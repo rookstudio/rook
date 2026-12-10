@@ -49,6 +49,16 @@ internal sealed record GameUpdateCheckInput(
     [property: Option("--instance", help: "Instance to check instead of the game default.")]
     string? Instance = null);
 
+[Command("re.platform/game.versions.list", Summary = "List versions one game can install",
+    PayloadType = "LauncherGameVersionList",
+    Execution = CommandExecution.ReadOnly,
+    Description =
+        "Lists the versions the game's own source offers, newest first when it has an order. A game "
+        + "that can only install its current build returns an empty list; it never invents rows.",
+    Examples = new[] { "rl game versions list --game eco:example", "rl game versions list --game eco:example --instance main" })]
+internal sealed class GameVersionsListCommand(IGameUpdateOperations service)
+    : ProductCommand<IGameUpdateOperations, GameVerifyInput>(service, "game.versions.list");
+
 [Command("re.platform/game.update.apply", Summary = "Update one game install",
     PayloadType = "GameUpdateResult",
     Execution = CommandExecution.LongRunning,
@@ -69,6 +79,8 @@ internal sealed record GameUpdateApplyInput(
     string? Game = null,
     [property: Option("--instance", help: "Instance to update instead of the game default.")]
     string? Instance = null,
+    [property: Option("--install-version", help: "Install this exact version instead of the current one.")]
+    string? Version = null,
     [property: Flag("--allow-download", help: "Allow the network access the game needs.",
         Effect = ParamEffect.Network)]
     bool AllowDownload = false,
@@ -115,6 +127,20 @@ internal sealed record GameRepairInput(
         Effect = ParamEffect.Write)]
     bool Yes = false);
 
+[Command("re.platform/game.update.policy", Summary = "Show or set the install-update policy",
+    PayloadType = "LauncherGameUpdatePolicyView",
+    Description =
+        "The strict flag decides what a failed mandatory check means. By default a game that "
+        + "requires its current client still launches on an unreachable update source, with a "
+        + "warning; with strict on, the launch is blocked and the fixing command is named.",
+    Examples = new[] { "rl game update policy", "rl game update policy --strict on", "rl game update policy --strict off" })]
+internal sealed class GameUpdatePolicyCommand(IGameUpdateOperations service)
+    : ProductCommand<IGameUpdateOperations, GameUpdatePolicyInput>(service, "game.update.policy");
+
+internal sealed record GameUpdatePolicyInput(
+    [property: Option("--strict", help: "on or off; omit to read the policy.")]
+    string? Strict = null);
+
 /// <summary>The command-facing service for the game-install surface.</summary>
 internal interface IGameUpdateOperations : IProductOperations;
 
@@ -155,6 +181,8 @@ internal sealed class GameUpdateOperations(GameUpdateWorkflow updates) : IGameUp
                 ("game.update.list", GameUpdateListInput value) => await ListAsync(value, ct),
                 ("game.update.check", GameUpdateCheckInput value) => await CheckAsync(value, ct),
                 ("game.update.apply", GameUpdateApplyInput value) => await ApplyAsync(value, ct),
+                ("game.versions.list", GameVerifyInput value) => await VersionsAsync(value, ct),
+                ("game.update.policy", GameUpdatePolicyInput value) => await PolicyAsync(value, ct),
                 ("game.verify", GameVerifyInput value) => await VerifyAsync(value, ct),
                 ("game.repair", GameRepairInput value) => await RepairAsync(value, ct),
                 _ => ProductCommandResult.Failure(
@@ -251,7 +279,14 @@ internal sealed class GameUpdateOperations(GameUpdateWorkflow updates) : IGameUp
         CancellationToken ct)
     {
         var result = await updates.ApplyAsync(
-                new GameUpdateRequest(input.Game ?? string.Empty, input.Instance, input.Yes, input.AllowDownload),
+                new GameUpdateRequest(
+                    input.Game ?? string.Empty,
+                    input.Instance,
+                    input.Yes,
+                    input.AllowDownload)
+                {
+                    Version = string.IsNullOrWhiteSpace(input.Version) ? null : input.Version.Trim(),
+                },
                 progress: null,
                 ct)
             .ConfigureAwait(false);
@@ -275,6 +310,72 @@ internal sealed class GameUpdateOperations(GameUpdateWorkflow updates) : IGameUp
                     ? [new[] { ProductPresentation.Cell(result.Summary) }]
                     : result.Steps.Select(step => new[] { ProductPresentation.Cell(step) })),
             result);
+    }
+
+    private async Task<ProductCommandResult> VersionsAsync(
+        GameVerifyInput input,
+        CancellationToken ct)
+    {
+        var versions = await updates.ListVersionsAsync(input.Game, input.Instance, ct)
+            .ConfigureAwait(false);
+        var fields = new List<ResultField> { new("Versions", versions.Count.ToString()) };
+        fields.AddRange(versions.Select(version => new ResultField(
+            version.Version,
+            string.Join(" · ", new[]
+            {
+                version.Label,
+                version.Channel,
+                version.Installed ? "installed" : null,
+                version.Source,
+            }.Where(part => !string.IsNullOrEmpty(part))))));
+        return new RichProductResult(
+            true,
+            fields,
+            ProductPresentation.Table(
+                "Selectable versions",
+                ["Version", "Label", "Channel", "Installed", "Source"],
+                versions.Select(version => new[]
+                {
+                    ProductPresentation.Cell(version.Version, Emphasis.Accent),
+                    ProductPresentation.Cell(version.Label),
+                    ProductPresentation.Cell(version.Channel, Emphasis.Muted),
+                    ProductPresentation.Cell(version.Installed ? "yes" : null),
+                    ProductPresentation.Cell(version.Source, Emphasis.Muted),
+                })),
+            new LauncherGameVersionList(versions));
+    }
+
+    private async Task<ProductCommandResult> PolicyAsync(
+        GameUpdatePolicyInput input,
+        CancellationToken ct)
+    {
+        if (input.Strict is { Length: > 0 } requested)
+        {
+            var strict = requested.Trim().ToLowerInvariant() switch
+            {
+                "on" or "true" or "1" => true,
+                "off" or "false" or "0" => false,
+                _ => throw new GameUpdateException(
+                    GameUpdateErrorCodes.InvalidPolicy,
+                    "--strict takes on or off."),
+            };
+            await updates.SetStrictAsync(strict, ct).ConfigureAwait(false);
+        }
+
+        var current = await updates.StrictAsync(ct).ConfigureAwait(false);
+        var summary = current
+            ? "Strict: a mandatory install check that fails blocks the launch."
+            : "Lenient: a failed check warns and the launch continues.";
+        var fields = new List<ResultField>
+        {
+            new("Strict", current ? "on" : "off"),
+            new("Summary", summary),
+        };
+        return new RichProductResult(
+            true,
+            fields,
+            ProductPresentation.Panel("Install update policy", fields),
+            new LauncherGameUpdatePolicyView(current, summary));
     }
 
     private async Task<ProductCommandResult> VerifyAsync(
@@ -304,6 +405,7 @@ internal sealed class GameUpdateOperations(GameUpdateWorkflow updates) : IGameUp
             new("Game", result.GameId),
             new("Complete", result.Complete ? "yes" : "no"),
             new("Checked", result.Checked.ToString(CultureInfo.InvariantCulture)),
+            new("Checked kind", result.ChecksKind),
             new("Missing", result.Missing.ToString(CultureInfo.InvariantCulture)),
             new("Repaired", result.Repaired.ToString(CultureInfo.InvariantCulture)),
             new("Summary", result.Summary),

@@ -6,10 +6,13 @@ namespace Re.Application.GameUpdates;
 /// same registration as its <see cref="IGameStatus"/>, resolves which game a request names, and runs
 /// the mandatory-install gate a launch path asks for. The game owns the client mutation; the platform
 /// owns discovery, consent and the stable refusals.</summary>
-public sealed class GameUpdateWorkflow(IGameStatusRegistry games) : IGameUpdateGate
+public sealed class GameUpdateWorkflow(
+    IGameStatusRegistry games,
+    IGameUpdatePolicySettings? settings = null) : IGameUpdateGate
 {
     private readonly IGameStatusRegistry _games =
         games ?? throw new ArgumentNullException(nameof(games));
+    private readonly IGameUpdatePolicySettings? _settings = settings;
 
     /// <summary>Every game that exposes an install update, with its answer when
     /// <paramref name="check"/> is true and the durable answer is unknown otherwise.</summary>
@@ -120,7 +123,7 @@ public sealed class GameUpdateWorkflow(IGameStatusRegistry games) : IGameUpdateG
         }
         catch (Exception exception)
         {
-            return new GameUpdateGate(true, true, Warning: exception.Message);
+            return await FailedCheckGateAsync(update: null, exception, ct).ConfigureAwait(false);
         }
 
         if (update is null)
@@ -154,8 +157,86 @@ public sealed class GameUpdateWorkflow(IGameStatusRegistry games) : IGameUpdateG
         }
         catch (Exception exception)
         {
-            return new GameUpdateGate(true, true, Warning: exception.Message);
+            return await FailedCheckGateAsync(update, exception, ct).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>Lists the versions one game can install. A game that offers no choice refuses with
+    /// <see cref="GameUpdateErrorCodes.VersionsUnavailable"/>.</summary>
+    public async Task<IReadOnlyList<GameVersionInfo>> ListVersionsAsync(
+        string? gameId,
+        string? instanceId,
+        CancellationToken ct = default)
+    {
+        var versions = await RequireVersionsAsync(gameId, ct).ConfigureAwait(false);
+        return await versions.ListAsync(instanceId, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Reads the strict policy. False when no settings seam is wired, which keeps every
+    /// host fail-open by default.</summary>
+    public async Task<bool> StrictAsync(CancellationToken ct = default)
+    {
+        if (_settings is null)
+            return false;
+        var value = await _settings.ReadAsync(GameUpdateSettingKeys.Strict, ct).ConfigureAwait(false);
+        return bool.TryParse(value, out var parsed) && parsed;
+    }
+
+    /// <summary>Writes the strict policy through the host's settings seam.</summary>
+    /// <exception cref="GameUpdateException">The host exposes no settings seam.</exception>
+    public async Task SetStrictAsync(bool strict, CancellationToken ct = default)
+    {
+        if (_settings is null)
+        {
+            throw new GameUpdateException(
+                GameUpdateErrorCodes.NoCapability,
+                "This host does not expose durable game-update settings.");
+        }
+
+        await _settings.WriteAsync(
+            GameUpdateSettingKeys.Strict,
+            strict ? "true" : "false",
+            ct).ConfigureAwait(false);
+    }
+
+    private async Task<GameUpdateGate> FailedCheckGateAsync(
+        IGameUpdate? update,
+        Exception exception,
+        CancellationToken ct)
+    {
+        if (update is { RequiresCurrentVersion: true } && await StrictAsync(ct).ConfigureAwait(false))
+        {
+            return new GameUpdateGate(true, false,
+                $"{update.GameId} requires its current client, the update source could not be "
+                + $"checked ({exception.Message}), and the strict policy is on.")
+            {
+                Next = $"rl game update check {update.GameId}",
+            };
+        }
+
+        return new GameUpdateGate(true, true, Warning: exception.Message);
+    }
+
+    private async Task<IGameVersions> RequireVersionsAsync(string? gameId, CancellationToken ct)
+    {
+        var matches = (await _games.ListAsync(ct).ConfigureAwait(false))
+            .OfType<IGameVersions>()
+            .Where(versions => string.IsNullOrWhiteSpace(gameId)
+                || string.Equals(versions.GameId, gameId, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(versions => versions.GameId, StringComparer.Ordinal)
+            .ToArray();
+        return matches.Length switch
+        {
+            1 => matches[0],
+            0 => throw new GameUpdateException(
+                GameUpdateErrorCodes.VersionsUnavailable,
+                string.IsNullOrWhiteSpace(gameId)
+                    ? "No installed game exposes a selectable version list."
+                    : $"No installed game exposes a selectable version list for '{gameId}'."),
+            _ => throw new GameUpdateException(
+                GameUpdateErrorCodes.AmbiguousGame,
+                "Several games expose version lists; pass the game to choose one."),
+        };
     }
 
     private async Task<IGameUpdate> RequireAsync(string? gameId, CancellationToken ct)
@@ -211,4 +292,21 @@ public sealed class GameUpdateWorkflow(IGameStatusRegistry games) : IGameUpdateG
             || string.Equals(verify.GameId, gameId, StringComparison.OrdinalIgnoreCase))
         .OrderBy(verify => verify.GameId, StringComparer.Ordinal)
         .ToArray();
+}
+
+/// <summary>Adapts the host's content settings seam to the game-install keys. The host already
+/// implements one durable key/value store; this keeps the game-install workflow from learning the
+/// CLI's settings surface.</summary>
+public sealed class GameUpdateSettings(IContentUpdatePolicySettings inner) : IGameUpdatePolicySettings
+{
+    private readonly IContentUpdatePolicySettings _inner =
+        inner ?? throw new ArgumentNullException(nameof(inner));
+
+    /// <inheritdoc />
+    public Task<string> ReadAsync(string key, CancellationToken ct = default) =>
+        _inner.ReadAsync(key, ct);
+
+    /// <inheritdoc />
+    public Task WriteAsync(string key, string value, CancellationToken ct = default) =>
+        _inner.WriteAsync(key, value, ct);
 }

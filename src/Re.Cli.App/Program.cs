@@ -259,8 +259,11 @@ ModuleServices CreateModuleServices(
     services.Provide(updateWorkflow);
     services.Provide<IContentUpdateGate>(updateWorkflow);
     var gameUpdates = new GameUpdateWorkflow(services.Require<IGameStatusRegistry>());
+    var gameUpdates = new GameUpdateWorkflow(
+        services.Require<IGameStatusRegistry>(), new GameUpdateSettings(settings));
     services.Provide(gameUpdates);
     services.Provide<IGameUpdateGate>(gameUpdates);
+    services.Provide<IGameLaunchGate>(new LauncherLaunchGate(updateWorkflow, gameUpdates));
     services.Provide<IJobs>(jobs);
     services.Provide(store);
     services.Provide(moduleReconciliation ?? reconciliation);

@@ -153,6 +153,12 @@ public sealed record LauncherContentUpdateList(IReadOnlyList<LauncherContentUpda
 /// <summary>Every installed game that exposes a game-install update.</summary>
 public sealed record LauncherGameUpdateList(IReadOnlyList<GameUpdateCheck> Updates);
 
+/// <summary>Every version one game can install.</summary>
+public sealed record LauncherGameVersionList(IReadOnlyList<GameVersionInfo> Versions);
+
+/// <summary>The durable game-install update policy this host serves.</summary>
+public sealed record LauncherGameUpdatePolicyView(bool Strict, string Summary);
+
 /// <summary>One applied game update. <c>Updated=false</c> is a successful no-op.</summary>
 public sealed record LauncherContentUpdateApplyView(
     string GameId,

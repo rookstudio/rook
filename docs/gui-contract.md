@@ -184,6 +184,8 @@ control runs `module registry install <id>` and refreshes the same overview/cata
 | `rl game update check` | `GameUpdateCheck` | Installed vs available client version, mandatory flag, source and the external command when the game's own launcher patches |
 | `rl game update apply` | `GameUpdateResult` | Install update outcome with the from/to versions and the steps that ran |
 | `rl game verify` / `repair` | `GameVerifyResult` | Declared-file findings (kind, path, repaired) and the integrity verdict |
+| `rl game versions list` | `LauncherGameVersionList` | Versions a game can install, with channel, label, source and which one is installed |
+| `rl game update policy` | `LauncherGameUpdatePolicyView` | Strict or lenient: what a failed mandatory check means at launch |
 | `rl content list` | `LauncherContentProfileList` | Every game's installed content profile |
 | `rl content search` | `LauncherContentPackageList` | One instance's catalog results |
 | `rl content plan` | `ContentResolution` | Exact packages and conflicts before any install |
@@ -260,7 +262,11 @@ question â€” is the installed client the version the game's own source expects â
 `externalCommand` when the game's own launcher owns the patch transport, in which case `apply`
 answers `game-update.not-owned` and a surface runs the named command instead. `GameVerifyResult`
 is the integrity answer: `complete`, `checked`, `missing`, `repaired` and per-file findings with a
-stable `kind`, so a table can mark a row without parsing prose. A repair never moves the version.
+stable `kind`, so a table can mark a row without parsing prose. `checksKind` (`files`, `presence`,
+`manifest`) says what the count counted, because two games' numbers are not comparable. A repair
+never moves the version. The desktop renders this as the client card in
+`apps/desktop/lib/src/ui/client_update_card.dart`: check, selectable versions, verify findings and
+the hand-off button, all driven by these payloads.
 The desktop can render both from the payload alone; the mod table is unrelated and stays content.
 
 The gRPC wire carries no game-shaped message. The home-screen read is

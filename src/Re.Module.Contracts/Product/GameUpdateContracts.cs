@@ -34,6 +34,15 @@ public static class GameUpdateErrorCodes
     /// <summary>The install is incomplete and the game refuses to run it until it is repaired.</summary>
     public const string RepairRequired = "game-update.repair-required";
 
+    /// <summary>The game exposes no selectable version list.</summary>
+    public const string VersionsUnavailable = "game-update.versions-unavailable";
+
+    /// <summary>The game cannot install the requested version.</summary>
+    public const string VersionUnsupported = "game-update.version-unsupported";
+
+    /// <summary>The policy value is not a valid token.</summary>
+    public const string InvalidPolicy = "game-update.invalid-policy";
+
     /// <summary>The adapter failed or refused to verify or repair the install.</summary>
     public const string VerifyFailed = "game-update.verify-failed";
 }
@@ -85,7 +94,12 @@ public sealed record GameUpdateRequest(
     string? GameId = null,
     string? InstanceId = null,
     bool Confirmed = false,
-    bool AllowDownload = false);
+    bool AllowDownload = false)
+{
+    /// <summary>The exact version to install, or null for the game's own current/default behaviour.
+    /// A game that cannot provide it refuses with <see cref="GameUpdateErrorCodes.VersionUnsupported"/>.</summary>
+    public string? Version { get; init; }
+}
 
 /// <summary>What one install update did. <see cref="Updated"/> is false when the adapter found
 /// nothing to move, which is a successful no-op rather than an error.</summary>
@@ -122,6 +136,11 @@ public interface IGameUpdate
 {
     /// <summary>Stable ecosystem id, shared with <see cref="IGameStatus.Id"/>.</summary>
     string GameId { get; }
+
+    /// <summary>True when the ecosystem makes the current version non-negotiable, so a failed check
+    /// is a launch risk rather than a hint. It only matters under the strict policy; the default
+    /// stays fail-open.</summary>
+    bool RequiresCurrentVersion => false;
 
     /// <summary>Compares the installed client with the game's update source. A null instance asks for
     /// the selected or default one. The check must not mutate durable state.</summary>
@@ -160,6 +179,11 @@ public sealed record GameVerifyResult(
 
     /// <summary>Non-blocking observations, such as a source that lists no hashes.</summary>
     public IReadOnlyList<string> Warnings { get; init; } = [];
+
+    /// <summary>What <see cref="Checked"/> counted: <c>files</c>, <c>presence</c> or
+    /// <c>manifest</c>. Numbers from different kinds are not comparable, so a surface shows the
+    /// token next to the count instead of summing them.</summary>
+    public string ChecksKind { get; init; } = "files";
 }
 
 /// <summary>One repair request. Repair restores what verification found missing; it is not an update

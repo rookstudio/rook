@@ -246,6 +246,18 @@ and one lifecycle.
 - `IGameUpdateGate.PrepareLaunchAsync` is the seam a launch path calls for a game whose version must
   match its server. It blocks only on a mandatory update that is still available and returns the
   exact fixing command in `Next`; an adapter failure becomes a `Warning`, never a failed launch.
+- `IGameVersions` answers "which versions can this game install", separate from "is the install
+  current". A game that offers every historical build and one that offers exactly one use the same
+  list; an empty list is honest, a fabricated row is not. `rl game versions list` and
+  `rl game update apply --install-version` are the neutral surfaces, and a game that cannot provide the
+  requested version refuses with `game-update.version-unsupported`.
+- `IGameLaunchGate.PrepareLaunchAsync` composes the content policy and the mandatory install check
+  into one `LaunchGateDecision`. A game's play path calls it once; content failures are warnings and
+  only a mandatory install update blocks. `GameUpdateSettingKeys.Strict` turns a failed mandatory
+  check into a block for games that declare `IGameUpdate.RequiresCurrentVersion`; the default stays
+  fail-open so an unreachable update source never strands a player.
+- `GameVerifyResult.ChecksKind` names what `Checked` counted (`files`, `presence`, `manifest`).
+  Two games' counts are not comparable, so a surface shows the token instead of summing numbers.
 - `rl game update list|check|apply` and `rl game verify|repair` are the neutral surfaces. Content
   updates stay on `rl content update ...`; the two capabilities are deliberately separate because
   one writes mods and the other writes the client.

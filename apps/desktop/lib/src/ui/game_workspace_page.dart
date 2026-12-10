@@ -12,6 +12,7 @@ import 'package:rook_desktop/src/ui/command_form.dart';
 import 'package:rook_desktop/src/ui/command_panel.dart';
 import 'package:rook_desktop/src/ui/components.dart';
 import 'package:rook_desktop/src/ui/launcher_glyphs.dart';
+import 'package:rook_desktop/src/ui/client_update_card.dart';
 import 'package:rook_desktop/src/ui/mods_panel.dart';
 
 /// One installed game as its own launcher. Everything specific to a game comes
@@ -297,6 +298,20 @@ class _GameWorkspacePageState extends State<GameWorkspacePage> {
                   ),
                 ),
               ],
+              const SizedBox(height: 22),
+              SectionHeader(
+                title: 'Client',
+                caption:
+                    'The installed game build, its selectable versions and the '
+                    'integrity check the module itself declares. A check reaches '
+                    'the game\'s own update source; nothing runs on page load.',
+              ),
+              const SizedBox(height: 10),
+              ClientUpdateCard(
+                controller: widget.controller,
+                gameId: widget.game.id,
+                instanceId: widget.game.selectedInstanceId,
+              ),
               if (_profiles.isNotEmpty) ...[
                 const SizedBox(height: 22),
                 SectionHeader(

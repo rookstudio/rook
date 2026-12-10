@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using FluentAssertions;
 using Re.Abi;
+using Re.Application.GameUpdates;
 using Re.Application.Operations;
 using Re.Cli.App;
 using Re.Cli.Commands;
@@ -261,6 +262,10 @@ public sealed class CommandExamplesTests
         host.AddPlugin(
             CommandCatalogPlugin.Id,
             new CommandCatalogPlugin(host),
+            TrustLevel.Signed);
+        host.AddPlugin(
+            GameUpdateProductPlugin.Id,
+            new GameUpdateProductPlugin(new GameUpdateWorkflow(new GameStatusRegistry())),
             TrustLevel.Signed);
         host.AddPlugin(
             ModuleManagementPlugin.Id,

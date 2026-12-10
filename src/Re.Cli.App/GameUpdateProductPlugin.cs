@@ -155,6 +155,8 @@ internal sealed class GameUpdateProductPlugin(GameUpdateWorkflow updates) : IPlu
         builder.Export<IGameUpdateGate>(_ => updates);
         builder.AddCommand<GameUpdateListCommand, GameUpdateListInput, ProductCommandResult>();
         builder.AddCommand<GameUpdateCheckCommand, GameUpdateCheckInput, ProductCommandResult>();
+        builder.AddCommand<GameVersionsListCommand, GameVerifyInput, ProductCommandResult>();
+        builder.AddCommand<GameUpdatePolicyCommand, GameUpdatePolicyInput, ProductCommandResult>();
         builder.AddCommand<GameUpdateApplyCommand, GameUpdateApplyInput, ProductCommandResult>();
         builder.AddCommand<GameVerifyCommand, GameVerifyInput, ProductCommandResult>();
         builder.AddCommand<GameRepairCommand, GameRepairInput, ProductCommandResult>();

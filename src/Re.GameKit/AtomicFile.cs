@@ -14,15 +14,27 @@ public static class AtomicFile
         WriteIndented = false,
     };
 
-    /// <summary>Writes bytes through a sibling temporary file and replaces the destination.</summary>
+    /// <summary>Writes bytes through a sibling temporary file and replaces the destination.
+    /// On Linux the final file is published by <see cref="ConfinedFileSet"/> through a no-follow
+    /// parent descriptor; the parent directory is the caller-selected root. The destination is
+    /// replaced even when it is a symbolic link, and no write follows the link.</summary>
     public static void Write(
         string path,
         ReadOnlySpan<byte> bytes,
         UnixFileMode? mode = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        var directory = Path.GetDirectoryName(Path.GetFullPath(path))
+        var full = Path.GetFullPath(path);
+        var directory = Path.GetDirectoryName(full)
             ?? throw new ArgumentException("The path has no parent directory.", nameof(path));
+        if (OperatingSystem.IsLinux())
+        {
+            var effective = mode ?? ExistingMode(full);
+            using var set = new ConfinedFileSet(directory);
+            set.Write(Path.GetFileName(full), bytes, effective);
+            set.Commit();
+            return;
+        }
         Directory.CreateDirectory(directory);
         var temporary = Temporary(path);
         try
@@ -56,8 +68,17 @@ public static class AtomicFile
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        var directory = Path.GetDirectoryName(Path.GetFullPath(path))
+        var full = Path.GetFullPath(path);
+        var directory = Path.GetDirectoryName(full)
             ?? throw new ArgumentException("The path has no parent directory.", nameof(path));
+        if (OperatingSystem.IsLinux())
+        {
+            var effective = mode ?? ExistingMode(full);
+            using var set = new ConfinedFileSet(directory);
+            set.Write(Path.GetFileName(full), bytes.Span, effective);
+            await set.CommitAsync(ct).ConfigureAwait(false);
+            return;
+        }
         Directory.CreateDirectory(directory);
         var temporary = Temporary(path);
         try
@@ -158,6 +179,20 @@ public static class AtomicFile
         Path.Combine(
             Path.GetDirectoryName(Path.GetFullPath(path))!,
             "." + Path.GetFileName(path) + "." + Guid.NewGuid().ToString("n") + ".tmp");
+
+    private static UnixFileMode? ExistingMode(string path)
+    {
+        if (OperatingSystem.IsWindows() || !File.Exists(path))
+            return null;
+        try
+        {
+            return File.GetUnixFileMode(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
 
     private static void ApplyMode(string temporary, string destination, UnixFileMode? mode)
     {

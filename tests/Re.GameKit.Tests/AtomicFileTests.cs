@@ -35,6 +35,40 @@ public sealed class AtomicFileTests
     }
 
     [Fact]
+    public void ReplacesASymbolicLinkWithoutWritingThroughIt()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        using var tree = new TempTree();
+        var outside = Path.Combine(tree.Root, "outside.txt");
+        File.WriteAllText(outside, "outside");
+        var link = Path.Combine(tree.Root, "state.json");
+        File.CreateSymbolicLink(link, outside);
+
+        AtomicFile.Write(link, "inside"u8);
+
+        File.ReadAllText(outside).Should().Be("outside");
+        new FileInfo(link).LinkTarget.Should().BeNull();
+        File.ReadAllText(link).Should().Be("inside");
+    }
+
+    [Fact]
+    public void PreservesTheDestinationModeOnLinux()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var tree = new TempTree();
+        var path = Path.Combine(tree.Root, "state.json");
+        File.WriteAllText(path, "old");
+        var mode = (UnixFileMode)0x1A0;
+        File.SetUnixFileMode(path, mode);
+
+        AtomicFile.Write(path, "new"u8);
+
+        (File.GetUnixFileMode(path) & (UnixFileMode)0x1FF).Should().Be(mode);
+    }
+
+    [Fact]
     public void Sha256IsLowerCaseHex()
     {
         AtomicFile.Sha256("hello"u8).Should()

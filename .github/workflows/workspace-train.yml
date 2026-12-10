@@ -30,31 +30,31 @@ jobs:
         with:
           repository: rookstudio/rook
           path: rook
-          ref: 71d9a8a2fadac46a515d3bd84285619eceda1e1f
+          ref: main
 
       - uses: actions/checkout@v4
         with:
           repository: rookstudio/rook-core
           path: rook-core
-          ref: 71d9a8a2fadac46a515d3bd84285619eceda1e1f
+          ref: main
 
       - uses: actions/checkout@v4
         with:
           repository: rookstudio/rook-games
           path: rook-games
-          ref: 71d9a8a2fadac46a515d3bd84285619eceda1e1f
+          ref: main
 
       - uses: actions/checkout@v4
         with:
           repository: rookstudio/rook-modules
           path: rook-modules
-          ref: 71d9a8a2fadac46a515d3bd84285619eceda1e1f
+          ref: main
 
       - uses: actions/checkout@v4
         with:
           repository: rookstudio/rook-registry
           path: rook-registry
-          ref: 71d9a8a2fadac46a515d3bd84285619eceda1e1f
+          ref: main
 
       - uses: actions/checkout@v4
         with:

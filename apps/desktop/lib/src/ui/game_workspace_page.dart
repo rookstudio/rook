@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:rook_desktop/src/domain/overview.dart';
+import 'package:rook_desktop/src/domain/payloads.g.dart';
 import 'package:rook_desktop/src/protocol/rook/v1/launcher.pb.dart';
 import 'package:rook_desktop/src/state/command_catalog.dart';
 import 'package:rook_desktop/src/state/command_data.dart';
@@ -11,6 +12,7 @@ import 'package:rook_desktop/src/ui/command_form.dart';
 import 'package:rook_desktop/src/ui/command_panel.dart';
 import 'package:rook_desktop/src/ui/components.dart';
 import 'package:rook_desktop/src/ui/launcher_glyphs.dart';
+import 'package:rook_desktop/src/ui/mods_panel.dart';
 
 /// One installed game as its own launcher. Everything specific to a game comes
 /// from its module: readiness and instances from the overview, and every action
@@ -38,6 +40,8 @@ class _GameWorkspacePageState extends State<GameWorkspacePage> {
   String? _bindingAccountId;
   String? _error;
   var _busy = false;
+  List<ContentProfile> _profiles = const [];
+  var _profilesLoaded = false;
 
   String get _root => commandRootForGame(widget.game.id);
 
@@ -48,6 +52,7 @@ class _GameWorkspacePageState extends State<GameWorkspacePage> {
     Future<void>.microtask(() async {
       await widget.controller.loadCommandCatalog();
       if (widget.game.capabilities.usesAccounts) await _loadBinding();
+      await _loadProfiles();
     });
   }
 
@@ -83,7 +88,29 @@ class _GameWorkspacePageState extends State<GameWorkspacePage> {
       _rawResult = result;
       if (!result.succeeded) _error = result.error;
     });
-    if (result.succeeded) await widget.controller.refresh();
+    if (result.succeeded) {
+      await widget.controller.refresh();
+      await _loadProfiles(force: true);
+    }
+  }
+
+  /// Reads this game's installed content profiles. A game that exposes no
+  /// content capability answers with a refusal; the section then stays absent
+  /// rather than turning a missing capability into an error.
+  Future<void> _loadProfiles({bool force = false}) async {
+    if (_profilesLoaded && !force) return;
+    final result = await widget.controller.runCommand(['content', 'list']);
+    if (!mounted) return;
+    final payload = result.succeeded ? commandPayload(result) : null;
+    final profiles = payload == null
+        ? const <ContentProfile>[]
+        : LauncherContentProfileList.fromJson(
+            payload,
+          ).profiles.where((profile) => profile.gameId == widget.game.id).toList();
+    setState(() {
+      _profilesLoaded = true;
+      _profiles = profiles;
+    });
   }
 
   Future<void> _loadBinding() async {
@@ -269,6 +296,34 @@ class _GameWorkspacePageState extends State<GameWorkspacePage> {
                     ],
                   ),
                 ),
+              ],
+              if (_profiles.isNotEmpty) ...[
+                const SizedBox(height: 22),
+                SectionHeader(
+                  title: 'Mods',
+                  caption:
+                      'Installed content per instance, with the order, enabled '
+                      'state and conflicts the module itself reports. Enable, '
+                      'reorder and sort use that module\'s own edit capability.',
+                  trailing: TextButton(
+                    onPressed: _busy ? null : () => _loadProfiles(force: true),
+                    child: const Text('Reload'),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                for (final profile in _profiles) ...[
+                  ModsPanel(
+                    controller: widget.controller,
+                    profile: profile,
+                    onChanged: (updated) => setState(() {
+                      _profiles = [
+                        for (final item in _profiles)
+                          if (item.instanceId == updated.instanceId) updated else item,
+                      ];
+                    }),
+                  ),
+                  const SizedBox(height: 10),
+                ],
               ],
               const SizedBox(height: 22),
               SectionHeader(

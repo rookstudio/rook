@@ -63,6 +63,18 @@ not know a game's name or command root in advance. The Stats page reads
 `rl stats summary` and renders the local play-time ledger the launch boundary
 records for every module; game cards also show total time and last played.
 
+A game workspace whose module exposes a content profile also renders a mod
+table above the generated commands: one card per instance with the rows the
+module reports, a drag handle for the active load order, an enable switch, a
+sort action when the game owns a sort, and the conflicts and warnings the game
+reports for the installed set. Every action goes back through
+`rl content enable|disable|order|sort --yes`, and the page takes the profile the
+command returns, so the table never guesses the new state. Add mod searches the
+module's own catalog through `rl content search` and starts
+`rl content install --yes --allow-download` on the streamed operation path,
+because an install is declared long-running. A game without an edit capability
+renders read-only rows; a game without content capability renders no section.
+
 The optional local-library module adds a richer collection to Library. The page
 runs its declared `library list` and `library status` commands, then renders a
 searchable grid/list with favorites, hidden entries, playtime, runner/prefix

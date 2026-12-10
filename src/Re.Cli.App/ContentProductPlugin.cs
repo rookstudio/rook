@@ -71,6 +71,94 @@ internal sealed record ContentPlanInput(
     [property: Option("--policy", help: "exact, latest or latest-compatible.")]
     string Policy = ContentVersionPolicies.LatestCompatible);
 
+[Command("re.platform/content.show", Summary = "Show one instance's content profile",
+    PayloadType = "ContentProfile",
+    Execution = CommandExecution.ReadOnly,
+    Description =
+        "Reads one instance's installed content with its load order, enabled state, conflicts and "
+        + "the edits the game allows. It never fetches metadata or writes an instance.",
+    Examples = new[] { "rl content show --instance main", "rl content show --game eco:example --instance main" })]
+internal sealed class ContentShowCommand(IContentOperations service)
+    : ProductCommand<IContentOperations, ContentShowInput>(service, "content.show");
+
+internal sealed record ContentShowInput(
+    [property: Option("--game", help: "Game whose profile to read; required when ambiguous.")]
+    string? Game = null,
+    [property: Option("--instance", help: "Instance whose content to read.")]
+    string? Instance = null);
+
+[Command("re.platform/content.enable", Summary = "Enable content in an instance",
+    PayloadType = "ContentProfile",
+    Description =
+        "Enables comma-separated entry ids through the game's own edit capability and returns the "
+        + "profile as it stands after the write. The game must expose IContentEdit with the "
+        + "Enabled edit; the command refuses without --yes.",
+    Examples = new[] { "rl content enable author.mod,other.mod --instance main --yes" })]
+internal sealed class ContentEnableCommand(IContentOperations service)
+    : ProductCommand<IContentOperations, ContentEditToggleInput>(service, "content.enable");
+
+[Command("re.platform/content.disable", Summary = "Disable content in an instance",
+    PayloadType = "ContentProfile",
+    Description =
+        "Disables comma-separated entry ids through the game's own edit capability. The game is "
+        + "closed by the game's own rule, not by the platform.",
+    Examples = new[] { "rl content disable author.mod --instance main --yes" })]
+internal sealed class ContentDisableCommand(IContentOperations service)
+    : ProductCommand<IContentOperations, ContentEditToggleInput>(service, "content.disable");
+
+internal sealed record ContentEditToggleInput(
+    [property: Argument("entries", help: "Comma-separated entry ids from the profile.")]
+    string Entries,
+    [property: Option("--game", help: "Game whose edit to use; required when ambiguous.")]
+    string? Game = null,
+    [property: Option("--instance", help: "Instance that owns the content.")]
+    string? Instance = null,
+    [property: Flag("--yes", help: "Confirm writing the game's own enabled state.",
+        Effect = ParamEffect.Write)]
+    bool Yes = false);
+
+[Command("re.platform/content.order", Summary = "Write an instance's content order",
+    PayloadType = "ContentProfile",
+    Description =
+        "Replaces the active order with exactly these entry ids, first to last, through the game's "
+        + "own edit capability. A game whose content has no order refuses. The command refuses "
+        + "without --yes.",
+    Examples = new[] { "rl content order core.mod,a.mod,b.mod --instance main --yes" })]
+internal sealed class ContentOrderCommand(IContentOperations service)
+    : ProductCommand<IContentOperations, ContentOrderInput>(service, "content.order");
+
+internal sealed record ContentOrderInput(
+    [property: Argument("entries", help: "Comma-separated entry ids in load order.")]
+    string Entries,
+    [property: Option("--game", help: "Game whose edit to use; required when ambiguous.")]
+    string? Game = null,
+    [property: Option("--instance", help: "Instance that owns the content.")]
+    string? Instance = null,
+    [property: Flag("--yes", help: "Confirm writing the game's own load order.",
+        Effect = ParamEffect.Write)]
+    bool Yes = false);
+
+[Command("re.platform/content.sort", Summary = "Sort an instance's content with the game's rule",
+    PayloadType = "ContentProfile",
+    Description =
+        "Asks the game to compute its own load order and write it. The game's algorithm, its "
+        + "refusals and its cycles stay the game's; the platform only carries the request.",
+    Examples = new[] { "rl content sort --instance main --yes", "rl content sort --instance main --yes --force" })]
+internal sealed class ContentSortCommand(IContentOperations service)
+    : ProductCommand<IContentOperations, ContentSortInput>(service, "content.sort");
+
+internal sealed record ContentSortInput(
+    [property: Option("--game", help: "Game whose edit to use; required when ambiguous.")]
+    string? Game = null,
+    [property: Option("--instance", help: "Instance that owns the content.")]
+    string? Instance = null,
+    [property: Flag("--force", help: "Write even when the game reports a cycle or a gap.",
+        Effect = ParamEffect.Write)]
+    bool Force = false,
+    [property: Flag("--yes", help: "Confirm writing the game's own load order.",
+        Effect = ParamEffect.Write)]
+    bool Yes = false);
+
 [Command("re.platform/content.install", Summary = "Install content into an instance",
     PayloadType = "ContentApplyResult",
     Execution = CommandExecution.LongRunning,
@@ -135,6 +223,11 @@ internal sealed class ContentOperationsAdapter(IGameStatusRegistry games) : ICon
             return (operation, input) switch
             {
                 ("content.list", ContentListInput value) => await ListAsync(value, ct),
+                ("content.show", ContentShowInput value) => await ShowAsync(value, ct),
+                ("content.enable", ContentEditToggleInput value) => await ToggleAsync(value, true, ct),
+                ("content.disable", ContentEditToggleInput value) => await ToggleAsync(value, false, ct),
+                ("content.order", ContentOrderInput value) => await OrderAsync(value, ct),
+                ("content.sort", ContentSortInput value) => await SortAsync(value, ct),
                 ("content.search", ContentSearchInput value) => await SearchAsync(value, ct),
                 ("content.plan", ContentPlanInput value) => await PlanAsync(value, ct),
                 ("content.install", ContentInstallInput value) => await InstallAsync(value, ct),
@@ -169,7 +262,7 @@ internal sealed class ContentOperationsAdapter(IGameStatusRegistry games) : ICon
                     continue;
                 }
 
-                profiles.Add(profile);
+                profiles.Add(StampEdits(game, profile));
             }
         }
 
@@ -324,6 +417,181 @@ internal sealed class ContentOperationsAdapter(IGameStatusRegistry games) : ICon
                 ProductPresentation.Cell(package.Source, Emphasis.Muted),
             }));
         return new RichProductResult(true, fields, view, result);
+    }
+
+    private async Task<ProductCommandResult> ShowAsync(
+        ContentShowInput input,
+        CancellationToken ct)
+    {
+        var (game, profile) = await ResolveAsync(input.Game, input.Instance, ct).ConfigureAwait(false);
+        return ProfileResult(StampEdits(game, profile), "Content");
+    }
+
+    private async Task<ProductCommandResult> ToggleAsync(
+        ContentEditToggleInput input,
+        bool enabled,
+        CancellationToken ct)
+    {
+        var (edit, profile) = await ResolveEditAsync(
+            input.Game,
+            input.Instance,
+            edits => edits.Enabled,
+            enabled ? "enable" : "disable",
+            ct).ConfigureAwait(false);
+        if (!input.Yes)
+        {
+            throw new ContentCapabilityException(
+                ContentErrorCodes.ConsentRequired,
+                "Changing enabled content writes the game's own state; re-run with --yes.");
+        }
+
+        var updated = await edit.SetEnabledAsync(
+                new ContentToggleRequest(
+                    profile.InstanceId, ParseIds(input.Entries), enabled, Confirmed: true),
+                ct)
+            .ConfigureAwait(false);
+        return ProfileResult(updated, enabled ? "Content enabled" : "Content disabled");
+    }
+
+    private async Task<ProductCommandResult> OrderAsync(
+        ContentOrderInput input,
+        CancellationToken ct)
+    {
+        var (edit, profile) = await ResolveEditAsync(
+            input.Game,
+            input.Instance,
+            edits => edits.Order,
+            "order",
+            ct).ConfigureAwait(false);
+        if (!input.Yes)
+        {
+            throw new ContentCapabilityException(
+                ContentErrorCodes.ConsentRequired,
+                "Writing a load order changes the game's own state; re-run with --yes.");
+        }
+
+        var updated = await edit.ReorderAsync(
+                new ContentOrderRequest(profile.InstanceId, ParseIds(input.Entries), Confirmed: true),
+                ct)
+            .ConfigureAwait(false);
+        return ProfileResult(updated, "Content order written");
+    }
+
+    private async Task<ProductCommandResult> SortAsync(
+        ContentSortInput input,
+        CancellationToken ct)
+    {
+        var (edit, profile) = await ResolveEditAsync(
+            input.Game,
+            input.Instance,
+            edits => edits.Sort,
+            "sort",
+            ct).ConfigureAwait(false);
+        if (!input.Yes)
+        {
+            throw new ContentCapabilityException(
+                ContentErrorCodes.ConsentRequired,
+                "Writing a computed order changes the game's own state; re-run with --yes.");
+        }
+
+        var updated = await edit.SortAsync(
+                new ContentSortRequest(profile.InstanceId, Confirmed: true, input.Force),
+                ct)
+            .ConfigureAwait(false);
+        return ProfileResult(updated, "Content sorted");
+    }
+
+    private async Task<(IContentEdit Edit, ContentProfile Profile)> ResolveEditAsync(
+        string? gameId,
+        string? instanceId,
+        Func<ContentEditView, bool> supports,
+        string verb,
+        CancellationToken ct)
+    {
+        var (game, profile) = await ResolveAsync(gameId, instanceId, ct).ConfigureAwait(false);
+        if (game is not IContentEdit edit)
+        {
+            throw new ContentCapabilityException(
+                ContentErrorCodes.NoEdit,
+                $"'{game.GameId}' exposes content listing but no edit capability.");
+        }
+
+        if (!supports(edit.Edits))
+        {
+            throw new ContentCapabilityException(
+                ContentErrorCodes.EditUnsupported,
+                $"'{game.GameId}' does not let the launcher {verb} its content.");
+        }
+
+        return (edit, StampEdits(game, profile));
+    }
+
+    private static ContentProfile StampEdits(IContentGame game, ContentProfile profile) =>
+        game is IContentEdit edit ? profile with { Edit = edit.Edits } : profile;
+
+    private static IReadOnlyList<string> ParseIds(string entries)
+    {
+        var ids = entries.Split(
+            [',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (ids.Length == 0)
+        {
+            throw new ContentCapabilityException(
+                ContentErrorCodes.InvalidPackage,
+                "Add at least one entry id from the profile.");
+        }
+
+        return ids.Distinct(StringComparer.Ordinal).ToArray();
+    }
+
+    private static ProductCommandResult ProfileResult(ContentProfile profile, string title)
+    {
+        var fields = new List<ResultField>
+        {
+            new("Instance", $"{profile.DisplayName} ({profile.InstanceId})"),
+            new("Entries", profile.Entries.Count.ToString()),
+        };
+        fields.AddRange(profile.Entries.Select(entry => new ResultField(
+            entry.Id,
+            string.Join(" · ", new[]
+            {
+                entry.Name,
+                entry.Version is null ? null : "v" + entry.Version,
+                entry.Enabled ? "enabled" : "disabled",
+                entry.Order is { } order ? "#" + (order + 1).ToString() : null,
+                entry.Source,
+            }.Where(part => !string.IsNullOrEmpty(part))))));
+        fields.AddRange(profile.Conflicts.Select(conflict =>
+            new ResultField("Conflict (" + conflict.Kind + ")", conflict.Message)));
+        fields.AddRange(profile.Warnings.Select(warning => new ResultField("Warning", warning)));
+        var edits = new List<string>();
+        if (profile.Edit.Enabled) edits.Add("enable/disable");
+        if (profile.Edit.Order) edits.Add("order");
+        if (profile.Edit.Sort) edits.Add("sort");
+        fields.Add(new ResultField("Edits", edits.Count == 0 ? "read-only" : string.Join(", ", edits)));
+
+        var rows = profile.Entries
+            .OrderBy(entry => entry.Order ?? int.MaxValue)
+            .ThenBy(entry => entry.Name, StringComparer.Ordinal)
+            .Select(entry => new[]
+            {
+                ProductPresentation.Cell(entry.Order is { } order ? (order + 1).ToString() : "—"),
+                ProductPresentation.Cell(entry.Name, Emphasis.Accent),
+                ProductPresentation.Cell(entry.Id, Emphasis.Muted),
+                ProductPresentation.Cell(entry.Version),
+                ProductPresentation.Cell(entry.Enabled ? "enabled" : "disabled"),
+                ProductPresentation.Cell(
+                    profile.ConflictsFor(entry.Id) is { Count: > 0 } conflicts
+                        ? string.Join("; ", conflicts.Select(conflict => conflict.Kind))
+                        : null),
+            });
+        return new RichProductResult(
+            true,
+            fields,
+            ProductPresentation.Table(
+                title,
+                ["Order", "Name", "Entry", "Version", "State", "Conflicts"],
+                rows),
+            profile);
     }
 
     private static IReadOnlyList<ContentSelection> ParseSelections(string packages)

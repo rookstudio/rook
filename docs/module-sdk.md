@@ -222,6 +222,16 @@ and one lifecycle.
 - `ContentApplyStages` names the shared progress tokens (`resolve`, `download`, `write`, `verify`,
   `complete`). A game may add its own token, but the first-party apply paths use these for a
   neutral progress surface.
+- `IContentEdit` mutates the content a game already lists: enabling or disabling entries,
+  writing an explicit order, and running the game's own sort. It declares a `ContentEditView` of what
+  it really performs, and the platform stamps that into every `ContentProfile` it returns as
+  `edit`, so a surface renders only the affordances the game supports. Each method returns the
+  profile as it stands after the write; a method the game does not declare must throw
+  `ContentCapabilityException(ContentErrorCodes.EditUnsupported, ...)` rather than no-op, and a
+  request without `Confirmed` is `ContentErrorCodes.ConsentRequired`. `ContentEntry.Order` is the
+  zero-based position in the active sequence; `ContentProfile.Conflicts` and `.Warnings` describe
+  the installed set, not a preview. `rl content show|enable|disable|order|sort` is the neutral
+  surface, and a game that cannot mutate content simply does not implement the interface.
 - `ISaveGame` returns `SaveSet` records: absolute roots, stable root ids, exclusions and a
   retention count. `SaveSnapshotWorkflow` owns capture, the content-addressed `SaveSnapshot`
   manifest, confirmation, the automatic safety snapshot, retention and restore confinement.

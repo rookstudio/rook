@@ -183,6 +183,10 @@ control runs `module registry install <id>` and refreshes the same overview/cata
 | `rl content list` | `LauncherContentProfileList` | Every game's installed content profile |
 | `rl content search` | `LauncherContentPackageList` | One instance's catalog results |
 | `rl content plan` | `ContentResolution` | Exact packages and conflicts before any install |
+| `rl content show` | `ContentProfile` | One instance's installed content: order, enabled state, conflicts and the edits its game allows |
+| `rl content enable` / `disable` | `ContentProfile` | Toggle result, already re-read after the write |
+| `rl content order` | `ContentProfile` | New load order, already re-read after the write |
+| `rl content sort` | `ContentProfile` | The game's own computed order, already re-read after the write |
 | `rl saves list` | `LauncherSaveSetList` | Save sets and snapshot counts |
 | `rl saves create` | `SaveSnapshot` | New platform save restore point |
 | `rl saves restore` | `SaveRestore` | Restore outcome with its safety snapshot |
@@ -232,6 +236,19 @@ preferred first read for a GUI: it inspects every `IGameStatus` a module registe
 `AddGame` exactly once and returns the account picker in the same snapshot. A game with no instance
 model is a row with an empty `instances` list and `capabilities.contributesInstances=false`, never a
 synthetic instance. A broken game becomes an unavailable row rather than failing the whole read.
+
+A mod table is built from `rl content list` or `rl content show`: each `ContentProfile` carries
+`entries` with a stable `id`, `order` (zero-based position in the game's active sequence, null when
+the entry is inactive or the game has no order), `enabled`, `dependencies`, and the profile's
+`conflicts` and `warnings` for the installed set, not for a preview plan. `profile.edit` says which
+mutations that game really supports (`enabled`, `order`, `sort`); a surface renders only those
+affordances and never infers an edit from the presence of rows. Mutations go back through
+`rl content enable|disable|order|sort` with `--yes`, and each returns the profile as it stands after
+the write, so a surface refreshes without a second read. A game with content but no edit capability
+answers `content.no-edit`; a game that supports some edits answers `content.edit-unsupported` for
+the others. The desktop game workspace renders exactly this: `ModsPanel` in
+`apps/desktop/lib/src/ui/mods_panel.dart` is game-neutral and draws a profile's rows, its drag
+handles, its toggles and its conflict banner from the payload alone.
 
 The gRPC wire carries no game-shaped message. The home-screen read is
 `RunCommand(['overview'])`: the shell decodes `data.payload` (`LauncherOverview`) into its own

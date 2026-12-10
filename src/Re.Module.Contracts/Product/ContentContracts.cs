@@ -108,6 +108,12 @@ public static class ContentErrorCodes
 
     /// <summary>The selected game exposes listing and planning but not apply.</summary>
     public const string NoApply = "content.no-apply";
+
+    /// <summary>The selected game exposes no edit capability at all.</summary>
+    public const string NoEdit = "content.no-edit";
+
+    /// <summary>The game cannot perform this particular edit; its profile says which ones it can.</summary>
+    public const string EditUnsupported = "content.edit-unsupported";
 }
 
 /// <summary>A refusal or failure from a content capability. The code is stable and safe to branch
@@ -136,6 +142,11 @@ public sealed record ContentEntry(
     /// <summary>Game-owned display facts keyed by a stable token. A surface ignores unknown keys.</summary>
     public IReadOnlyDictionary<string, string> Facts { get; init; } =
         new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>Zero-based position in the game's active content sequence, or null when the entry
+    /// is inactive or the game has no ordered active set. A surface renders order only when the
+    /// profile reports <see cref="ContentEditView.Order"/>.</summary>
+    public int? Order { get; init; }
 }
 
 /// <summary>One instance's content in a game-neutral shape. A game that has no content model
@@ -155,6 +166,74 @@ public sealed record ContentProfile(
     /// <summary>True when the profile carries a pack that owns the content set.</summary>
     public bool HasPack => Entries.Any(entry =>
         string.Equals(entry.Kind, ContentKinds.Modpack, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Conflicts inside the installed set as it stands now, not in a preview plan. The
+    /// kind is a stable token such as <c>missing</c>, <c>incompatible</c>, <c>cycle</c> or
+    /// <c>duplicate</c>; the message is for a person.</summary>
+    public IReadOnlyList<ContentConflict> Conflicts { get; init; } = [];
+
+    /// <summary>Non-blocking observations about the installed set.</summary>
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+
+    /// <summary>What a surface may change. The platform stamps this from the discovered
+    /// <see cref="IContentEdit"/>, so the profile is the only read a GUI needs.</summary>
+    public ContentEditView Edit { get; init; } = new();
+
+    /// <summary>Conflict rows grouped by entry id, for a surface that highlights rows.</summary>
+    public IReadOnlyList<ContentConflict> ConflictsFor(string entryId) =>
+        Conflicts.Where(conflict =>
+                string.Equals(conflict.PackageId, entryId, StringComparison.Ordinal))
+            .ToArray();
+}
+
+/// <summary>What a game lets a surface change about its installed content. A game declares only
+/// what it really supports: some expose no order, some expose an enabled list without an order,
+/// and some expose all three.</summary>
+public sealed record ContentEditView(bool Enabled = false, bool Order = false, bool Sort = false);
+
+/// <summary>Enable or disable exact entries. Ids are the stable entry ids the profile lists.</summary>
+public sealed record ContentToggleRequest(
+    string InstanceId,
+    IReadOnlyList<string> EntryIds,
+    bool Enabled,
+    bool Confirmed = false);
+
+/// <summary>Replace the active order with exactly these entry ids, in this sequence. The game
+/// refuses an id outside the active set and a list that drops an active entry.</summary>
+public sealed record ContentOrderRequest(
+    string InstanceId,
+    IReadOnlyList<string> EntryIds,
+    bool Confirmed = false);
+
+/// <summary>Ask the game to compute its own order and write it.</summary>
+public sealed record ContentSortRequest(
+    string InstanceId,
+    bool Confirmed = false,
+    bool Force = false);
+
+/// <summary>One game's edit surface over content it already lists through
+/// <see cref="IContentGame"/>. It mutates the game's own enabled state and order and returns the
+/// profile as it stands after the write, so a surface refreshes in one round trip. A game that
+/// cannot mutate content simply does not implement it; the method for an edit the game does not
+/// declare must refuse with <see cref="ContentErrorCodes.EditUnsupported"/> rather than pretend.
+/// Implementations are trusted startup code, exactly like every other module extension.</summary>
+public interface IContentEdit
+{
+    /// <summary>Stable ecosystem id, shared with <see cref="IGameStatus.Id"/>.</summary>
+    string GameId { get; }
+
+    /// <summary>The edits this game really performs.</summary>
+    ContentEditView Edits { get; }
+
+    /// <summary>Enables or disables the named entries and returns the profile after the write.</summary>
+    Task<ContentProfile> SetEnabledAsync(
+        ContentToggleRequest request, CancellationToken ct = default);
+
+    /// <summary>Writes a new active order and returns the profile after the write.</summary>
+    Task<ContentProfile> ReorderAsync(ContentOrderRequest request, CancellationToken ct = default);
+
+    /// <summary>Computes and writes the game's own order, returning the profile after the write.</summary>
+    Task<ContentProfile> SortAsync(ContentSortRequest request, CancellationToken ct = default);
 }
 
 /// <summary>A bounded content search. An empty query matches everything the provider offers; a

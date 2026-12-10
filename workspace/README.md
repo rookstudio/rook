@@ -24,12 +24,9 @@ requires them, requires a pull request, linear history and a merge queue, and fo
 force pushes. The ruleset is code: `workspace/rulesets/main.json`, applied by
 `workspace/apply-protection.sh`.
 
-`workspace.json` starts with `ciShape: caller`: during the rollout only the repository that owns
-the pull request has its workflow pins and job shape validated, so the conductor can land before
-every consumer does; legacy siblings get a warning. Once all five managed repositories carry the new jobs
-and `ref: main` pins, set `ciShape: all`; that makes the checks unconditional, and
-`apply-protection.sh` refuses to run before it. Delete `ciShape` and its warning branches after the
-promotion lands; a mode with one terminal value is deadweight.
+All five managed repositories carry the `gate` and `workspace` jobs and `ref: main` pins; the
+conductor checks that shape unconditionally. A repository without either job, or with a moving or
+stale `ref:`, fails `workspace`.
 
 ## What runs where
 
@@ -168,8 +165,7 @@ they can be bypassed with `--no-verify`, and CI still runs the same checks witho
    library and is not modified by this harness.
 3. Confirm a pull request reports both `gate` and `workspace`, and that a deliberate break turns
    each one red.
-4. Set `ciShape` to `all` in `workspace.json`, merge that change, and confirm every managed repository's
-   `workspace` job is still green.
+4. Confirm every managed repository's `workspace` job is green.
 5. Run `rook/workspace/apply-protection.sh`; it creates or updates the same ruleset in every
    repository.
 6. Run the nightly train once from `workflow_dispatch` and close the red-train issue only after a

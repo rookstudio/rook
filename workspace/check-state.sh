@@ -67,13 +67,10 @@ if [ -n "$only_repo" ]; then
 fi
 
 workspace_owner=$(ws_manifest '.owner')
-ci_shape=$(ws_manifest '.ciShape')
 external_names=$(jq -r '.externalRepos | keys[]' "$workspace_manifest" | tr '\n' ' ')
 if [ -n "$caller" ] && [ -z "$(ws_repo_path "$caller")" ]; then
   ws_fail "unknown caller repository: $caller"
 fi
-[ "$ci_shape" = caller ] || [ "$ci_shape" = all ] || \
-  ws_fail "workspace ciShape must be 'caller' or 'all', got '$ci_shape'"
 tracked_generated='(^|/)(bin|obj|artifacts|build|node_modules|\.dart_tool)/'
 
 check_remote() {
@@ -218,13 +215,8 @@ $(grep 'libs\\relib' /tmp/relib-case.txt)"
 }
 
 check_ci_shape() {
-  local name=$1 path=$2 ci_file hard=false problem=""
+  local name=$1 path=$2 ci_file problem=""
   ci_file=$path/.github/workflows/ci.yml
-  # During the rollout only the caller must have the new shape; once every managed repository carries it,
-  # workspace.json flips ciShape to "all" and the same check becomes unconditional.
-  if [ "$ci_shape" = all ] || { [ -n "$caller" ] && [ "$name" = "$caller" ]; }; then
-    hard=true
-  fi
   if [ ! -f "$ci_file" ]; then
     problem="has no .github/workflows/ci.yml"
   elif ! grep -q 'merge_group:' "$ci_file"; then
@@ -239,10 +231,7 @@ check_ci_shape() {
     problem="'workspace' job has no stable display name 'workspace'"
   fi
   [ -n "$problem" ] || return 0
-  if [ "$hard" = true ]; then
-    ws_fail "$name $problem"
-  fi
-  printf '  warning: %s %s (ciShape=caller rollout)\n' "$name" "$problem" >&2
+  ws_fail "$name $problem"
 }
 
 check_repo() {
@@ -264,12 +253,8 @@ $status"
   [ -z "$generated" ] || ws_fail "$name tracks generated output:
 $generated"
 
-  if [ "$ci_shape" = all ] || { [ -n "$caller" ] && [ "$name" = "$caller" ]; }; then
-    check_workflows "$name" "$path"
-    check_ci_shape "$name" "$path"
-  else
-    printf '  warning: %s workflow shape not enforced during the ciShape=caller rollout\n' "$name" >&2
-  fi
+  check_workflows "$name" "$path"
+  check_ci_shape "$name" "$path"
 }
 
 repo_names=$(ws_repo_names)
@@ -290,11 +275,7 @@ fi
 ws_step "repository state"
 while IFS= read -r name; do
   check_repo "$name"
-  if [ "$ci_shape" = all ] || { [ -n "$caller" ] && [ "$name" = "$caller" ]; }; then
-    printf '  %s: clean layout, CI shape, pinned main refs\n' "$name"
-  else
-    printf '  %s: clean layout (workflow shape pending ciShape=all)\n' "$name"
-  fi
+  printf '  %s: clean layout, CI shape, pinned main refs\n' "$name"
 done <<< "$repo_names"
 
 if [ -n "$only_repo" ]; then
@@ -378,11 +359,5 @@ game_offenders=$(grep -rniE "\b($game_names)\b" \
 $game_offenders"
 
 ws_step 'result'
-if [ "$ci_shape" = all ]; then
-  printf '  every required job is present: %s\n' "$(ws_manifest '.ci.requiredChecks | join(", ")')"
-elif [ -n "$caller" ]; then
-  printf '  caller %s enforced; siblings are legacy until ciShape=all\n' "$caller"
-else
-  printf '  ciShape=caller: workflow shape warnings only until ciShape=all\n'
-fi
+printf '  every required job is present: %s\n' "$(ws_manifest '.ci.requiredChecks | join(", ")')"
 printf '\n\033[32mWORKSPACE STATE GREEN\033[0m — %s repositories\n' "$(wc -w <<< "$repo_names" | tr -d ' ')"

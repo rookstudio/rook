@@ -93,7 +93,6 @@
     "drg",
     "deep rock galactic"
   ],
-  "ciShape": "all",
   "release": {
     "nuget": {
       "unattendedPrereleaseMaxCore": "1.0.1",

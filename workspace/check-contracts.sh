@@ -60,10 +60,6 @@ while IFS= read -r repo; do
   repo_path=$workspace_root/$(ws_repo_path "$repo")
   lock=$repo_path/$lock_rel
   if [ ! -f "$lock" ]; then
-    if [ "$(ws_manifest '.ciShape')" = caller ] && { [ -z "$caller" ] || [ "$repo" != "$caller" ]; }; then
-      printf '  warning: %s has no %s yet (ciShape=caller rollout)\n' "$repo" "$lock_rel" >&2
-      continue
-    fi
     ws_fail "$repo is missing $lock_rel"
   fi
   if ! git -C "$repo_path" ls-files --error-unmatch "$lock_rel" >/dev/null 2>&1; then

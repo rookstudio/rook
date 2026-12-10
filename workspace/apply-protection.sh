@@ -50,11 +50,6 @@ command -v jq >/dev/null 2>&1 || ws_fail 'jq is required'
 gh auth status >/dev/null 2>&1 || ws_fail 'gh is not authenticated'
 
 owner=$(ws_manifest '.owner')
-ci_shape=$(ws_manifest '.ciShape')
-if [ "$dry_run" != true ] && [ "$ci_shape" != all ]; then
-  ws_fail 'ciShape is caller; every managed repository must carry the gate/workspace jobs and merge_group
-  before branch protection is applied. Merge the rollout, set ciShape to all, then rerun.'
-fi
 checks=$(jq -c '.ci.requiredChecks' "$workspace_manifest")
 template=$workspace_script_dir/rulesets/main.json
 [ -f "$template" ] || ws_fail "missing ruleset template: $template"

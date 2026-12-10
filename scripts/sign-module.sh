@@ -91,11 +91,12 @@ else
     execution=$(jq -r '(.execution // "in-process") | ascii_downcase' "$package/module.json")
     contract=$(jq -r '.contractVersion // ""' "$package/module.json")
     after=$(jq -r '(.after // []) | join(",")' "$package/module.json")
+    after_optional=$(jq -r '(.afterOptional // []) | join(",")' "$package/module.json")
     settings=$(jq -r '(.settings // []) | sort | join(",")' "$package/module.json")
     capabilities=$(jq -r '(.capabilities // []) | sort | join(",")' "$package/module.json")
-    printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' \
+    printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' \
       "$schema" "$kind" "$distribution" "$assembly" "$entry" "$execution" \
-      "$contract" "$after" "$settings" "$capabilities" >>"$payload"
+      "$contract" "$after" "$after_optional" "$settings" "$capabilities" >>"$payload"
   fi
   while IFS=$'\t' read -r relative digest; do
     printf '%s\t%s\n' "$relative" "$digest" >>"$payload"

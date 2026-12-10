@@ -431,6 +431,9 @@ step 'release signing rotation'
 ./scripts/check-nuget-approval.sh || fail 'NuGet publish approval gate is missing'
 ./scripts/check-release-custody.sh || fail 'release custody policy is missing'
 
+step 'module signature payload'
+./scripts/check-module-signing.sh || fail 'module signature payload'
+
 step 'signed release update'
 ./scripts/check-release-update.sh "$archive" || fail 'signed release update'
 

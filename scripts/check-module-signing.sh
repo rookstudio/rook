@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Hermetic check of the module signature-v3 payload. The shell signer and the launcher verifier
+# must produce the same canonical text, including the afterOptional declaration line. A missing
+# line signs a different payload than the loader verifies, which only shows up after a real key
+# signs a real package.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+command -v openssl >/dev/null || { printf 'check-module-signing: openssl is required\n' >&2; exit 1; }
+command -v jq >/dev/null || { printf 'check-module-signing: jq is required\n' >&2; exit 1; }
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+package="$tmp/package"
+mkdir -p "$package"
+cat >"$package/module.json" <<'JSON'
+{
+  "schemaVersion": 2,
+  "id": "fixture",
+  "version": "1.2.3",
+  "kind": "Extension",
+  "distribution": "Standalone",
+  "assembly": "Fixture.dll",
+  "entry": "Fixture.Module",
+  "execution": "in-process",
+  "contractVersion": 3,
+  "minHostApi": 3,
+  "after": ["alpha"],
+  "afterOptional": ["accounts"],
+  "settings": ["z", "a"],
+  "capabilities": ["net", "fs"],
+  "permissions": ["network", "filesystem"]
+}
+JSON
+printf 'fixture\n' >"$package/Fixture.dll"
+printf 'extra\n' >"$package/extra.txt"
+openssl ecparam -name prime256v1 -genkey -noout -out "$tmp/private.pem"
+openssl pkey -in "$tmp/private.pem" -pubout -out "$tmp/public.pem"
+
+"$root/scripts/sign-module.sh" "$package" "$tmp/private.pem" >/dev/null
+
+manifest="$package/module.json"
+[ "$(jq -r '.signatureVersion' "$manifest")" = 3 ] || {
+  printf 'check-module-signing: signer did not emit signature version 3\n' >&2
+  exit 1
+}
+printf '%s' "$(jq -r '.signature' "$manifest")" | base64 -d >"$tmp/signature.der"
+
+canonical() {
+  local source=$1 target=$2 id version sha minimum permissions schema kind distribution
+  local assembly entry execution contract after after_optional settings capabilities
+  id=$(jq -r '.id' "$source")
+  version=$(jq -r '.version' "$source")
+  sha=$(sha256sum "$package/Fixture.dll" | cut -d' ' -f1)
+  minimum=$(jq -r '.minHostApi // 1' "$source")
+  permissions=$(jq -r '(.permissions // []) | sort | join(",")' "$source")
+  schema=$(jq -r '.schemaVersion // 1' "$source")
+  kind=$(jq -r '(.kind // "") | ascii_downcase' "$source")
+  distribution=$(jq -r '(.distribution // "") | ascii_downcase' "$source")
+  assembly=$(jq -r '.assembly' "$source")
+  entry=$(jq -r '.entry' "$source")
+  execution=$(jq -r '(.execution // "in-process") | ascii_downcase' "$source")
+  contract=$(jq -r '.contractVersion // ""' "$source")
+  after=$(jq -r '(.after // []) | join(",")' "$source")
+  after_optional=$(jq -r '(.afterOptional // []) | join(",")' "$source")
+  settings=$(jq -r '(.settings // []) | sort | join(",")' "$source")
+  capabilities=$(jq -r '(.capabilities // []) | sort | join(",")' "$source")
+
+  {
+    printf '%s\n%s\n%s\n%s\n%s\n%s\n' \
+      "$id" "$version" "$sha" "$minimum" "$permissions" "3"
+    printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' \
+      "$schema" "$kind" "$distribution" "$assembly" "$entry" "$execution" \
+      "$contract" "$after" "$after_optional" "$settings" "$capabilities"
+    while IFS= read -r relative; do
+      [ -n "$relative" ] || continue
+      printf '%s\t%s\n' "$relative" "$(sha256sum "$package/$relative" | cut -d' ' -f1)"
+    done < <(cd "$package" && find . -type f ! -name module.json -printf '%P\n' | LC_ALL=C sort)
+  } >"$target"
+}
+
+canonical "$manifest" "$tmp/payload"
+openssl dgst -sha256 -verify "$tmp/public.pem" \
+  -signature "$tmp/signature.der" "$tmp/payload" >/dev/null || {
+  printf 'check-module-signing: signature does not verify over the documented v3 payload\n' >&2
+  exit 1
+}
+
+jq '.afterOptional = ["tampered"]' "$manifest" >"$tmp/tampered.json"
+canonical "$tmp/tampered.json" "$tmp/tampered-payload"
+if openssl dgst -sha256 -verify "$tmp/public.pem" \
+    -signature "$tmp/signature.der" "$tmp/tampered-payload" >/dev/null 2>&1; then
+  printf 'check-module-signing: signature accepted a changed afterOptional declaration\n' >&2
+  exit 1
+fi
+
+printf 'module signature payload OK\n'

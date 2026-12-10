@@ -94,7 +94,15 @@ internal sealed partial class ModuleManagementOperations(
                     $"Module operation '{operation}' is not available in this build."),
             };
             result = RefreshLock(operation, result);
-            return await NotifyDaemonOfChangeAsync(operation, result, ct).ConfigureAwait(false);
+            result = await NotifyDaemonOfChangeAsync(operation, result, ct).ConfigureAwait(false);
+            if (result.Succeeded && MutatesCatalog(operation))
+            {
+                // A module add/remove/rebuild changes commands that no stable file timestamp
+                // necessarily covers (module code can register dynamic commands). The marker
+                // makes the next completion miss and rebuild instead of serving the old surface.
+                ProductCatalogRevision.Bump(services.Find<ProductPaths>());
+            }
+            return result;
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -155,6 +163,11 @@ internal sealed partial class ModuleManagementOperations(
             fields.Add(new ResultField("Warning", warning));
         return new ProductCommandResult(warnings.Count == 0, fields);
     }
+
+    private static bool MutatesCatalog(string operation) => operation is
+        "module.install" or "module.update" or "module.rollback" or "module.remove"
+        or "module.index.install" or "module.registry.install"
+        or "module.registry.update" or "module.restore" or "module.trust.accept";
 
     private ProductCommandResult RefreshLock(string operation, ProductCommandResult result)
     {

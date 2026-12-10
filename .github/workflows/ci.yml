@@ -27,7 +27,7 @@ jobs:
         with:
           repository: rookstudio/rook-core
           path: rook-core
-          ref: main
+          ref: 71d9a8a2fadac46a515d3bd84285619eceda1e1f
 
       # Respect.CommandLine is developed alongside this repository and consumed by
       # project reference through the RespectRoot property. The train tests current main, not a
@@ -36,7 +36,7 @@ jobs:
         with:
           repository: Hoxiee/Respect.CommandLine
           path: respect
-          ref: 592078ead1a78ce9e6d8c6fdae2446cb0abc5121
+          ref: 71d9a8a2fadac46a515d3bd84285619eceda1e1f
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -82,25 +82,25 @@ jobs:
         with:
           repository: rookstudio/rook-core
           path: rook-core
-          ref: main
+          ref: 71d9a8a2fadac46a515d3bd84285619eceda1e1f
 
       - uses: actions/checkout@v4
         with:
           repository: rookstudio/rook-games
           path: rook-games
-          ref: main
+          ref: 71d9a8a2fadac46a515d3bd84285619eceda1e1f
 
       - uses: actions/checkout@v4
         with:
           repository: rookstudio/rook-modules
           path: rook-modules
-          ref: main
+          ref: 71d9a8a2fadac46a515d3bd84285619eceda1e1f
 
       - uses: actions/checkout@v4
         with:
           repository: rookstudio/rook-registry
           path: rook-registry
-          ref: main
+          ref: 71d9a8a2fadac46a515d3bd84285619eceda1e1f
 
       - uses: actions/checkout@v4
         with:
@@ -112,7 +112,7 @@ jobs:
         with:
           repository: Hoxiee/Respect.CommandLine
           path: Respect.CommandLine
-          ref: 592078ead1a78ce9e6d8c6fdae2446cb0abc5121
+          ref: 71d9a8a2fadac46a515d3bd84285619eceda1e1f
 
       - uses: actions/setup-dotnet@v4
         with:

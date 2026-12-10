@@ -2,6 +2,40 @@
   "generatedBy": "tools/Re.PayloadGen",
   "schemaVersion": 2,
   "payloads": {
+    "CompletionCacheStatus": {
+      "schemaVersion": 2,
+      "properties": {
+        "snapshotPath": {
+          "type": "string",
+          "nullable": false
+        },
+        "exists": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "bytes": {
+          "type": "integer",
+          "nullable": false
+        },
+        "modifiedUtc": {
+          "type": "string",
+          "nullable": true,
+          "format": null
+        },
+        "fresh": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "revision": {
+          "type": "string",
+          "nullable": true
+        },
+        "frontendOnPath": {
+          "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
     "ContentApplyResult": {
       "schemaVersion": 2,
       "properties": {

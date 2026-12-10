@@ -113,7 +113,7 @@ without consulting `SHA256SUMS` or its signature.
 ## Install
 
 Download the archive, checksum list and signature from the latest release, then use the installer
-from the matching release tag. The release archive contains `rl` and `modules/`, not the installer:
+from the matching release tag. The release archive contains `rl`, `rl-complete` and `modules/`, not the installer:
 
 ```bash
 base=https://github.com/rookstudio/rook/releases/latest/download
@@ -140,7 +140,27 @@ Optional shell completion:
 ./install.sh --completion bash rl-linux-x64.tar.gz
 ./install.sh --completion zsh  rl-linux-x64.tar.gz
 ./install.sh --completion fish rl-linux-x64.tar.gz
+./install.sh --completion powershell rl-linux-x64.tar.gz
 ```
+
+Bash, zsh, fish and PowerShell use the AOT `rl-complete` frontend where the shell script supports a
+frontend call: the first live Tab writes a completion snapshot, and later Tabs answer from it in a
+few milliseconds. The generated script contains no absolute cache path, so `XDG_CACHE_HOME`,
+`RL_PORTABLE_ROOT` and a portable marker carry the cache with the profile. The fish and PowerShell
+scripts remain marked preview until they are exercised in CI on those shells.
+
+Inspect or rebuild the cache explicitly:
+
+```bash
+rl cache status
+rl cache refresh
+rl cache refresh --force
+```
+
+A module add/remove/update, a trust-mode change, or a profile switch invalidates the snapshot; the
+next live Tab or `rl cache refresh` rebuilds it. The snapshot is under
+`${XDG_CACHE_HOME:-$HOME/.cache}/rook/completion.json` (or the portable cache root). It is
+rebuildable and safe to delete.
 
 Without the installer, verify at least the archive digest and extract into the same tree the
 installer and `rl update apply` manage:
@@ -151,6 +171,7 @@ cli_root="${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli"
 mkdir -p "$cli_root" "$HOME/.local/bin"
 tar -xzf rl-linux-x64.tar.gz -C "$cli_root"
 ln -sfn "$cli_root/rl" "$HOME/.local/bin/rl"
+ln -sfn "$cli_root/rl-complete" "$HOME/.local/bin/rl-complete"
 export PATH="$HOME/.local/bin:$PATH"
 ```
 

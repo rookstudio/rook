@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>rl-complete</AssemblyName>
+    <RootNamespace>Re.Cli.Completion</RootNamespace>
+    <PublishAot>true</PublishAot>
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <DebugSymbols>false</DebugSymbols>
+    <DebugType>None</DebugType>
+    <AllowedReferenceRelatedFileExtensions>none</AllowedReferenceRelatedFileExtensions>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Linked, not project-referenced: the AOT frontend needs only the profile path rules, not the
+         SQLite-backed Re.Platform.Local assembly. The live CLI links the same partial class. -->
+    <Compile Include="..\..\src\Re.Cli.App\Completion\CompletionProfilePaths.cs" Link="CompletionProfilePaths.cs" />
+    <!-- The published binary is the frontend the installed shell script tries before rl. It must
+         stay a tiny AOT executable: a framework-dependent frontend costs more to start than the
+         live CLI composition it is meant to avoid. -->
+    <ProjectReference Include="$(RespectRoot)/src/Respect.CommandLine.Completion/Respect.CommandLine.Completion.csproj" />
+    <!-- Same SDK toolchain advisory as the AOT samples. -->
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-p3jp-9v83-76w9" />
+  </ItemGroup>
+
+</Project>

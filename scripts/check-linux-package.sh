@@ -21,10 +21,25 @@ run() {
     RL_MODULES= \
     PATH="$tmp/home/.local/bin:$PATH" "$@"
 }
-run "$root/scripts/install.sh" "$archive" >/dev/null
+run "$root/scripts/install.sh" "$archive" --completion bash >/dev/null
 run rl --version >/dev/null
 [ -x "$tmp/data/rook/cli/rl" ] || { printf 'first install has no rl\n' >&2; exit 1; }
+[ -x "$tmp/data/rook/cli/rl-complete" ] || { printf 'first install has no completion frontend\n' >&2; exit 1; }
+[ -x "$tmp/home/.local/bin/rl-complete" ] || { printf 'first install did not expose rl-complete\n' >&2; exit 1; }
+[ -f "$tmp/cache/rook/completion.json" ] || { printf 'first install wrote no completion snapshot\n' >&2; exit 1; }
+[ -f "$tmp/data/bash-completion/completions/rl" ] || { printf 'first install wrote no bash completion\n' >&2; exit 1; }
+grep -q -- 'rl-complete --app rl --' "$tmp/data/bash-completion/completions/rl" || {
+    printf 'bash completion does not use the frontend\n' >&2; exit 1;
+}
+if grep -q -- '--cache' "$tmp/data/bash-completion/completions/rl"; then
+    printf 'bash completion baked an absolute cache path\n' >&2; exit 1;
+fi
 [ ! -e "$tmp/data/rook/app" ] || { printf 'cli install created the desktop app tree\n' >&2; exit 1; }
+run rl completion complete -- 'rl ' >"$tmp/live-completion.txt"
+run "$tmp/home/.local/bin/rl-complete" --app rl -- 'rl ' >"$tmp/cached-completion.txt"
+cmp "$tmp/live-completion.txt" "$tmp/cached-completion.txt" || {
+    printf 'cached completion differs from live completion\n' >&2; exit 1;
+}
 mkdir -p "$tmp/data/rook/user-modules/persisted-module"
 if [ -n "$game_package" ]; then
   run rl module install "$game_package" >/dev/null
@@ -42,6 +57,20 @@ run rl --no-color --help | grep -q 'account'
 if [ -n "$game_package" ]; then
   run rl --no-color --help | grep -q 'minecraft'
 fi
+
+# The installed script passes no absolute cache path: a portable profile must move both the live
+# writer and the frontend without regenerating completion.
+portable="$tmp/portable"
+run env RL_PORTABLE_ROOT="$portable" rl completion complete -- 'rl ' >"$tmp/portable-live.txt"
+[ -f "$portable/cache/rook/completion.json" ] || {
+  printf 'portable profile wrote no completion snapshot\n' >&2; exit 1;
+}
+run env RL_PORTABLE_ROOT="$portable" "$tmp/home/.local/bin/rl-complete" \
+  --app rl -- 'rl ' >"$tmp/portable-cached.txt"
+cmp "$tmp/portable-live.txt" "$tmp/portable-cached.txt" || {
+  printf 'portable cached completion differs from live completion\n' >&2; exit 1;
+}
+
 run "$root/scripts/install.sh" --uninstall >/dev/null
 [ ! -e "$tmp/data/rook/cli" ] || { printf 'uninstall left the cli tree\n' >&2; exit 1; }
 [ ! -e "$tmp/data/rook/app" ] || { printf 'cli install created the desktop app tree\n' >&2; exit 1; }

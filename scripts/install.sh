@@ -2,7 +2,7 @@
 # Install a published rl Linux archive for the current user.
 #
 # Usage:
-#   scripts/install.sh [--sha256 HEX | --no-verify] [--completion bash|zsh|fish] [ARCHIVE]
+#   scripts/install.sh [--sha256 HEX | --no-verify] [--completion bash|zsh|fish|powershell] [ARCHIVE]
 #   scripts/install.sh --uninstall
 #
 # ARCHIVE defaults to artifacts/rl-linux-x64.tar.gz next to this repository and must contain
@@ -65,7 +65,7 @@ while [ "$#" -gt 0 ]; do
 done
 
 case "$completion" in
-    ""|bash|zsh|fish) ;;
+    ""|bash|zsh|fish|powershell) ;;
     *) printf 'install: unsupported completion shell %s\n' "$completion" >&2; exit 2 ;;
 esac
 if [ "$no_verify" = true ] && [ -n "$expected_sha256" ]; then
@@ -74,6 +74,7 @@ if [ "$no_verify" = true ] && [ -n "$expected_sha256" ]; then
 fi
 
 data_root="${XDG_DATA_HOME:-$HOME/.local/share}"
+cache_root="${XDG_CACHE_HOME:-$HOME/.cache}/rook"
 rook_root="$data_root/rook"
 cli="$rook_root/cli"
 bin_dir="$HOME/.local/bin"
@@ -81,7 +82,7 @@ bin_dir="$HOME/.local/bin"
 fail() { printf 'install: %s\n' "$1" >&2; exit 1; }
 
 if [ "$uninstall" = true ]; then
-    rm -f "$bin_dir/rl"
+    rm -f "$bin_dir/rl" "$bin_dir/rl-complete" "$cache_root/completion.json"
     rm -rf "$cli" "$cli.previous" "$rook_root/.transactions" "$rook_root/.updater"
     # `rl update rollback` leaves the replaced tree as cli.failed-<id> for diagnosis.
     for leftover in "$rook_root"/cli.failed-*; do
@@ -226,22 +227,39 @@ fi
 rm -rf "$old"
 ln -sfn "$cli/rl" "$bin_dir/rl"
 
+completion_args=()
+if [ -x "$cli/rl-complete" ]; then
+    # The frontend is a tiny AOT executable. A symlink keeps it on the same atomic tree swap as
+    # rl, so an update replaces both at once.
+    ln -sfn "$cli/rl-complete" "$bin_dir/rl-complete"
+    completion_args=(--frontend rl-complete)
+    mkdir -p "$cache_root"
+    # One slow composition now writes the snapshot. Every later Tab is answered by rl-complete;
+    # a changed module or profile makes the snapshot a miss and the next live completion rewrites it.
+    "$bin_dir/rl" completion complete -- 'rl ' >/dev/null 2>&1 || true
+fi
+
 if [ -n "$completion" ]; then
     case "$completion" in
         bash)
             dir="$data_root/bash-completion/completions"
             mkdir -p "$dir"
-            "$bin_dir/rl" completion bash > "$dir/rl"
+            "$bin_dir/rl" completion bash "${completion_args[@]}" > "$dir/rl"
             ;;
         zsh)
             dir="$data_root/zsh/site-functions"
             mkdir -p "$dir"
-            "$bin_dir/rl" completion zsh > "$dir/_rl"
+            "$bin_dir/rl" completion zsh "${completion_args[@]}" > "$dir/_rl"
             ;;
         fish)
             dir="${XDG_CONFIG_HOME:-$HOME/.config}/fish/completions"
             mkdir -p "$dir"
-            "$bin_dir/rl" completion fish > "$dir/rl.fish"
+            "$bin_dir/rl" completion fish "${completion_args[@]}" > "$dir/rl.fish"
+            ;;
+        powershell)
+            # PowerShell does not scan a completion directory; --install writes the file and
+            # prints the dot-source line for the user's profile.
+            "$bin_dir/rl" completion powershell "${completion_args[@]}" --install
             ;;
     esac
 fi

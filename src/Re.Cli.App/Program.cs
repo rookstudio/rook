@@ -302,7 +302,7 @@ var moduleRoot = hasConfiguredModuleRoot
     ? Path.GetFullPath(configuredModuleRoot!)
     : paths.UserModules;
 var bundledModuleRoot = Path.Combine(AppContext.BaseDirectory, "modules");
-var productSettings = new ProductSettingsService(store);
+var productSettings = new ProductSettingsService(store, paths);
 var settingsSnapshot = await productSettings.ListAsync(CancellationToken.None);
 string? Setting(string key) => settingsSnapshot.Settings
     .FirstOrDefault(item => string.Equals(item.Key, key, StringComparison.Ordinal))
@@ -353,6 +353,12 @@ if (File.Exists(revocationCache))
 }
 if (startupRevocationError is not null)
     Console.Error.WriteLine($"module: revocation: {startupRevocationError}");
+
+// One object owns the snapshot path, its freshness inputs and the live republish path. The shell
+// frontend resolves the same profile from its environment; the revision marker covers catalog
+// mutations (module install/trust mode) that leave no stable header input of their own.
+var completionCache = new CompletionCache(
+    paths, moduleRoot, bundledModuleRoot, moduleTrust, revocationCache);
 
 var moduleDeployment = new ModuleDeployment(
     moduleRoot,
@@ -492,6 +498,7 @@ Add(
         paths.Store,
         [
             new GameCompositionDoctorProbe(gameStatuses),
+            new CompletionCacheDoctorProbe(completionCache),
             .. modules.DoctorProbes,
         ],
         modules.Errors,
@@ -534,6 +541,10 @@ Add(
 Add(
     ModuleManagementPlugin.Id,
     new ModuleManagementPlugin(moduleDeployment, moduleServices),
+    TrustLevel.Trusted);
+Add(
+    CompletionCachePlugin.Id,
+    new CompletionCachePlugin(completionCache),
     TrustLevel.Trusted);
 
 await host.BuildAsync();
@@ -581,9 +592,20 @@ var app = ReCliApplication.Create(
     isolatedPluginIds,
     isolatedInvoker,
     dynamicSources);
+completionCache.Attach(app);
 if (LauncherGuide.IsHome(args))
     return await LauncherGuide.ShowAsync(app, args, modules.GameCommandRoots, modules.Modules.Count);
-return await CommandManual.RunAsync(app, args);
+var exitCode = await CommandManual.RunAsync(app, args);
+
+// A shell completion request already paid to compose the catalog. If the installed snapshot is
+// missing or stale, republish it from that same catalog so the next Tab uses the frontend. The
+// cache owns its failure handling: a refresh must never change the completion already written.
+if (CompletionCache.IsCompletionComplete(args))
+{
+    await completionCache.RefreshIfStaleAsync();
+}
+
+return exitCode;
 
 // The framework's prescan stops at `--`; the composition must agree, or a token after `--`
 // changes machine side effects without producing an envelope.
@@ -616,6 +638,7 @@ static IEnumerable<ReCliGroup> PlatformGroups() =>
     new("ops", "List the operations running in the daemon", 210),
     new("attach", "Follow a running background operation", 220),
     new("module", "List, install, verify, and remove launcher modules", 230),
+    new("cache", "Inspect or rebuild launcher caches", 235),
     new("stats", "See play time, sessions and current activity", 240),
     new("storage", "Inspect and verify the kernel content store", 250),
     new("feed", "Install a signed game-pack feed", 260),

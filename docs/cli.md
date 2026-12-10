@@ -44,6 +44,13 @@ alternate screen, pager or icon font is required.
 contracts assembly version. `rl kernel snapshot SUBJECT --kind KIND` reports what a snapshot would
 cover for any ecosystem that claims the snapshotable verb.
 
+## Completion cache
+
+`rl cache status` shows the frontend, snapshot path, age, revision and whether a Tab can be
+answered without composing the CLI. `rl cache refresh` writes the snapshot from the current
+catalog; `--force` rewrites a fresh one. The snapshot is completion-only: it is never consulted for
+command execution, and a stale or missing file falls back to the live CLI.
+
 ## Exit codes
 
 | Code | Meaning |

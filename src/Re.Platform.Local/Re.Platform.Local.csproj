@@ -5,6 +5,8 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Re.Platform.Local.Tests" />
+    <InternalsVisibleTo Include="Re.Cli.Tests" />
+    <InternalsVisibleTo Include="Re.Modules" />
     <InternalsVisibleTo Include="rl" />
   </ItemGroup>
   <ItemGroup>

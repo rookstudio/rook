@@ -5,6 +5,8 @@
 /// Decodes one declared payload by its contract name.
 Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
   switch (type) {
+    case 'CompletionCacheStatus':
+      return CompletionCacheStatus.fromJson(json);
     case 'ContentApplyResult':
       return ContentApplyResult.fromJson(json);
     case 'ContentResolution':
@@ -116,6 +118,7 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
 
 /// The schema version each payload root declares.
 const Map<String, int> payloadSchemaVersions = {
+  'CompletionCacheStatus': 2,
   'ContentApplyResult': 2,
   'ContentResolution': 2,
   'ContentStoreRebalance': 2,
@@ -169,6 +172,46 @@ const Map<String, int> payloadSchemaVersions = {
   'SaveRestore': 2,
   'SaveSnapshot': 2,
 };
+
+class CompletionCacheStatus {
+  const CompletionCacheStatus({
+    this.snapshotPath = '',
+    this.exists = false,
+    this.bytes = 0,
+    this.modifiedUtc = null,
+    this.fresh = false,
+    this.revision = null,
+    this.frontendOnPath = false,
+  });
+  final String snapshotPath;
+  final bool exists;
+  final int bytes;
+  final String? modifiedUtc;
+  final bool fresh;
+  final String? revision;
+  final bool frontendOnPath;
+
+  factory CompletionCacheStatus.fromJson(Map<String, dynamic> json) =>
+      CompletionCacheStatus(
+        snapshotPath: _string(json['snapshotPath']),
+        exists: _bool(json['exists']),
+        bytes: _int(json['bytes']),
+        modifiedUtc: _stringOrNull(json['modifiedUtc']),
+        fresh: _bool(json['fresh']),
+        revision: _stringOrNull(json['revision']),
+        frontendOnPath: _bool(json['frontendOnPath']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'snapshotPath': snapshotPath,
+        'exists': exists,
+        'bytes': bytes,
+        'modifiedUtc': modifiedUtc,
+        'fresh': fresh,
+        'revision': revision,
+        'frontendOnPath': frontendOnPath,
+      };
+}
 
 class ContentApplyResult {
   const ContentApplyResult({

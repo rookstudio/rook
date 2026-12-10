@@ -1,4 +1,5 @@
 using Re.Abi;
+using Re.Platform.Local;
 using Re.Product;
 
 namespace Re.Cli.App;
@@ -27,7 +28,7 @@ internal sealed record ProductSettingDefinition(
 /// <summary>Reads and writes product settings through the component store. Environment variables
 /// win over stored values, and stored values win over defaults; the reported source makes that
 /// precedence visible instead of silently flattening it.</summary>
-internal sealed class ProductSettingsService(IStore store) : ISettingsService, IUpdatePolicySettings
+internal sealed class ProductSettingsService(IStore store, ProductPaths? paths = null) : ISettingsService, IUpdatePolicySettings
 {
     private static EntityRef Ref() => new(ProductSettingsRecord.ComponentId, "product");
 
@@ -108,6 +109,12 @@ internal sealed class ProductSettingsService(IStore store) : ISettingsService, I
             Ref(),
             new ProductSettingsRecord { Values = values },
             ct).ConfigureAwait(false);
+        if (string.Equals(definition.Key, ProductSettingKeys.TrustMode, StringComparison.Ordinal))
+        {
+            // Trust mode changes which modules are admitted, so it changes the command catalog
+            // without touching a module directory. The snapshot marker turns that into a miss.
+            ProductCatalogRevision.Bump(paths);
+        }
         return Resolve(definition, values);
     }
 

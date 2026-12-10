@@ -27,6 +27,9 @@
     <Project Path="src/Re.GameKit/Re.GameKit.csproj" />
     <Project Path="src/Re.Cli.App/Re.Cli.App.csproj" />
   </Folder>
+  <Folder Name="/Tools/">
+    <Project Path="tools/Re.Cli.Completion/Re.Cli.Completion.csproj" />
+  </Folder>
   <Folder Name="/Tests/">
     <Project Path="tests/Re.Host.Tests/Re.Host.Tests.csproj" />
     <Project Path="tests/Re.Cli.Tests/Re.Cli.Tests.csproj" />

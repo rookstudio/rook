@@ -1,40 +1,31 @@
 # Releasing Rook
 
-## NuGet publication is explicit
+## NuGet publication policy
 
 No launcher, module or registry release publishes NuGet. The only publisher is
-`.github/workflows/sdk-release.yml`, and it has three independent gates:
+`.github/workflows/sdk-release.yml`.
 
-1. the repository variable `NUGET_PUBLISH_APPROVED` must be exactly `true`; the approval job
-   refuses otherwise;
-2. until the platform release is explicitly approved, the only allowed package version is
-   `0.1.0-pre` or `0.1.0-pre.N`; stable versions require `PLATFORM_RELEASED=true`;
-3. the publish job uses the protected `production` environment, which requires a reviewer.
+Prereleases below the `1.0.1` platform line (`0.x-pre`, `1.0.0-pre`, `1.0.1-pre`) are allowed
+unattended. A matching `sdk-v*` tag is enough; there is no approval variable and no reviewer gate
+for them. This is the intended pre-stabilization path.
 
-A `sdk-v*` tag or a manual dispatch is therefore not enough. For a pre-stabilization
-`0.1.0-pre` publish, set only the first variable; for a stable platform release, set both. Delete
-them immediately after the release:
+Stable versions, including `1.0.1`, require both repository variables:
+
+1. `NUGET_PUBLISH_APPROVED=true`
+2. `PLATFORM_RELEASED=true`
+
+The publish job uses the `production` environment for Trusted Publishing; it has no required
+reviewer because prereleases run unattended. The stable variables are the explicit release gate.
+Set them only on an explicit platform-release decision, and delete them immediately after:
 
 ```bash
-# Pre-stabilization (0.1.0-pre / 0.1.0-pre.N):
 gh variable set NUGET_PUBLISH_APPROVED --repo rookstudio/rook --body true
-
-# Stable platform release only:
 gh variable set PLATFORM_RELEASED --repo rookstudio/rook --body true
-
 gh variable delete NUGET_PUBLISH_APPROVED PLATFORM_RELEASED --repo rookstudio/rook
 ```
 
-The `approval` job runs before the protected environment and before `publish-sdk.sh`; a tag by
-itself fails the release. `scripts/check-nuget-approval.sh` (part of the gate) fails if either guard
-is removed or if another workflow starts calling `publish-sdk.sh`.
-
-## Retired NuGet versions
-
-`Re.Module.Sdk` and `Re.Module.Contracts` versions `1.0.0`, `1.1.0` and `2.0.0` were unlisted and
-deprecated on 2026-12-10. Exact versions remain restorable by a pinned consumer, but they are not
-searchable or selected by floating ranges and cannot be republished. Before stabilization, the
-active NuGet line is `0.1.0-pre` (or `0.1.0-pre.N`).
+The approval job runs before `publish-sdk.sh`; `scripts/check-nuget-approval.sh` (part of the gate)
+fails if the prerelease boundary or either stable variable guard is removed.
 
 A deliberate clean-start reset is a separate, destructive operation. Use the
 [release reset runbook](../workspace/release-reset.md) and its read-only preflight; do not

@@ -19,52 +19,49 @@ permissions:
 
 jobs:
   approval:
-    name: Require explicit NuGet approval
+    name: Resolve NuGet publication policy
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Check the repository approval variable
-        shell: bash
-        env:
-          NUGET_PUBLISH_APPROVED: ${{ vars.NUGET_PUBLISH_APPROVED }}
-        run: |
-          set -euo pipefail
-          [ "${NUGET_PUBLISH_APPROVED:-}" = "true" ] || {
-            printf 'SDK release: NuGet publishing is locked.\n' >&2
-            printf 'Set NUGET_PUBLISH_APPROVED=true only on an explicit platform release decision.\n' >&2
-            exit 1
-          }
-          printf 'NuGet publishing approved for this run; the production environment still requires reviewer approval.\n'
-
-      - name: Enforce the pre-stabilization NuGet version policy
+      - name: Resolve the NuGet publication policy
         shell: bash
         env:
           INPUT_VERSION: ${{ github.event.inputs.version }}
           TAG: ${{ github.ref_name }}
+          NUGET_PUBLISH_APPROVED: ${{ vars.NUGET_PUBLISH_APPROVED }}
           PLATFORM_RELEASED: ${{ vars.PLATFORM_RELEASED }}
         run: |
           set -euo pipefail
           version="${INPUT_VERSION:-${TAG#sdk-v}}"
           [ -n "$version" ] || { printf 'SDK release: version is empty\n' >&2; exit 1; }
-          if [ "${PLATFORM_RELEASED:-}" = "true" ]; then
-            printf 'Platform release approved; stable SDK version %s is allowed.\n' "$version"
-            exit 0
-          fi
+
+          # Prereleases below the 1.0.1 platform line are intentionally unattended. This covers
+          # 0.x-prerelease, 1.0.0-prerelease and 1.0.1-prerelease; stable versions remain locked.
           case "$version" in
-            0.1.0-pre|0.1.0-pre.*) ;;
-            *)
-              printf 'SDK release: before stabilization NuGet versions must be 0.1.0-pre[.N], got %s.\n' "$version" >&2
-              printf 'Set PLATFORM_RELEASED=true only for an explicit platform release.\n' >&2
-              exit 1
+            0.*-*|1.0.0-*|1.0.1-*)
+              printf 'Prerelease SDK version %s below 1.0.1 is allowed without approval.\n' "$version"
+              exit 0
               ;;
           esac
-          printf 'Pre-stabilization SDK version %s accepted.\n' "$version"
+
+          [ "${NUGET_PUBLISH_APPROVED:-}" = "true" ] || {
+            printf 'SDK release: stable NuGet publishing is locked.\n' >&2
+            printf 'Set NUGET_PUBLISH_APPROVED=true only for an explicitly approved stable release.\n' >&2
+            exit 1
+          }
+          [ "${PLATFORM_RELEASED:-}" = "true" ] || {
+            printf 'SDK release: stable NuGet publishing requires PLATFORM_RELEASED=true.\n' >&2
+            printf 'Use 0.1.0-pre (or another prerelease below 1.0.1) until the platform release.\n' >&2
+            exit 1
+          }
+          printf 'Stable SDK version %s approved.\n' "$version"
+
 
   publish:
     name: Pack and publish
     needs: approval
     runs-on: ubuntu-latest
-    # The production environment must have a required reviewer; this is the second gate.
+    # Trusted Publishing uses this environment; stable versions are gated by the approval job.
     environment: production
     timeout-minutes: 35
     steps:

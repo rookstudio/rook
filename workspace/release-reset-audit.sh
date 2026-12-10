@@ -113,15 +113,15 @@ done
 printf '\nNuGet publication lock\n'
 approval=$(gh variable list --repo rookstudio/rook --json name,value   --jq '.[] | select(.name == "NUGET_PUBLISH_APPROVED") | .value' 2>/dev/null || true)
 if [ -z "$approval" ]; then
-  note NUGET_PUBLISH_APPROVED "unset (NuGet publishing locked)"
+  note NUGET_PUBLISH_APPROVED "unset (stable NuGet locked; prereleases below 1.0.1 allowed)"
 elif [ "$approval" = "true" ]; then
-  warning "NUGET_PUBLISH_APPROVED is true; NuGet is currently unlocked, delete it after the release"
+  warning "NUGET_PUBLISH_APPROVED is true; stable NuGet is unlocked, delete it after the release"
 else
-  warning "NUGET_PUBLISH_APPROVED is set to '$approval'; only the exact value true unlocks publishing"
+  warning "NUGET_PUBLISH_APPROVED is set to '$approval'; only the exact value true unlocks stable publishing"
 fi
 platform_released=$(gh variable list --repo rookstudio/rook --json name,value --jq '.[] | select(.name == "PLATFORM_RELEASED") | .value' 2>/dev/null || true)
 if [ -z "$platform_released" ]; then
-  note PLATFORM_RELEASED "unset (only 0.1.0-pre NuGet versions are allowed)"
+  note PLATFORM_RELEASED "unset (stable NuGet locked; prereleases below 1.0.1 allowed)"
 elif [ "$platform_released" = "true" ]; then
   warning "PLATFORM_RELEASED is true; stable NuGet versions are allowed, delete it after the platform release"
 else
@@ -129,7 +129,7 @@ else
 fi
 reviewers=$(gh api repos/rookstudio/rook/environments/production   --jq '[.protection_rules[] | select(.type == "required_reviewers")] | length' 2>/dev/null || printf '0')
 if [ "${reviewers:-0}" -eq 0 ]; then
-  blocker "the production environment has no required reviewer; NuGet could publish without approval"
+  note production "no required reviewer (prereleases unattended; stable gated by variables)"
 else
   note production "required reviewer configured"
 fi

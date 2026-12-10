@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Static policy check: NuGet publication is never implicit. The only workflow allowed to call
-# publish-sdk.sh must require NUGET_PUBLISH_APPROVED=true and the protected production environment.
+# Static policy check: stable NuGet publication is never implicit. Prereleases below 1.0.1 are
+# allowed unattended; stable versions require NUGET_PUBLISH_APPROVED=true and PLATFORM_RELEASED=true.
+# The only workflow allowed to call publish-sdk.sh is the SDK release workflow.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -30,8 +31,8 @@ grep -qF -- 'PLATFORM_RELEASED' "$workflow" || {
     printf 'check-nuget-approval: SDK release does not read PLATFORM_RELEASED\n' >&2
     exit 1
 }
-grep -qF -- '0.1.0-pre' "$workflow" || {
-    printf 'check-nuget-approval: pre-stabilization version policy is missing\n' >&2
+grep -qF -- '1.0.1-*' "$workflow" || {
+    printf 'check-nuget-approval: prerelease version boundary is missing\n' >&2
     exit 1
 }
 

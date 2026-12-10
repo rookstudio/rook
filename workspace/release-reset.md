@@ -27,11 +27,11 @@ decision.
 4. **Keep schema and contract versions independent.** A product reset does not justify resetting
    `ModuleContract.Version`, payload schema versions, protocol versions or public API baselines.
    Bump those only for an actual breaking change.
-5. **NuGet publication stays locked during and after the reset.** A reset does not authorize a
-   NuGet publish. The only SDK publisher requires `NUGET_PUBLISH_APPROVED=true` and a reviewer
-   approval on the protected `production` environment. Until `PLATFORM_RELEASED=true` is set for an
-   explicit platform release, it also rejects every version except `0.1.0-pre[.N]`. Delete the
-   variables immediately after an approved release. See `docs/releasing.md`.
+5. **NuGet publication stays locked for stable versions during and after the reset.** A reset does
+   not authorize a stable NuGet publish. Prereleases below the 1.0.1 platform line (`0.x-pre`,
+   `1.0.0-pre`, `1.0.1-pre`) publish unattended. Stable versions require both
+   `NUGET_PUBLISH_APPROVED=true` and `PLATFORM_RELEASED=true`; delete the variables immediately
+   after an approved release. See `docs/releasing.md`.
 6. **Keep the signing keys unless rotation is deliberate.** The update, module, registry and
    revocation keys are anchored in the launcher. Rotating them requires a new launcher anchor and a
    sequenced `UPDATE_PREVIOUS_*` window; do not combine that with a version reset unless planned.
@@ -71,24 +71,25 @@ after the replacement is live, but it is not a clean slate.
 ## Pre-stabilization NuGet line
 
 Until the platform release is explicitly approved, the SDK package line is `0.1.0-pre` or
-`0.1.0-pre.N`. The workflow rejects any other version because `PLATFORM_RELEASED` is unset. This is
-a prerelease package: it is intentionally below the old `1.0.0`/`1.1.0`/`2.0.0` versions, which are
-unlisted and deprecated but still restorable by exact version.
+`0.1.0-pre.N`. Prereleases below 1.0.1 are allowed unattended; stable versions are rejected unless
+both `NUGET_PUBLISH_APPROVED=true` and `PLATFORM_RELEASED=true`. The pre line is intentionally
+below the old `1.0.0`/`1.1.0`/`2.0.0` versions, which are unlisted and deprecated but still
+restorable by exact version.
 
 The product and module lines are independent; they can be `1.0.1` while the SDK package is
 `0.1.0-pre`. Do not reset the contract/API version to match the package version.
 
-When the platform release is approved, set both gates for that run:
+Prereleases do not need variables. For a stable platform release, set both gates for that run:
 
 ```bash
 gh variable set NUGET_PUBLISH_APPROVED --repo rookstudio/rook --body true
 gh variable set PLATFORM_RELEASED --repo rookstudio/rook --body true
-# publish and approve the production environment
+# publish; no environment reviewer is configured
 gh variable delete NUGET_PUBLISH_APPROVED PLATFORM_RELEASED --repo rookstudio/rook
 ```
 
-Without `PLATFORM_RELEASED=true`, only the prerelease line is accepted. Unlisting/deprecating the
-old versions did not free those versions and is not a substitute for the new line.
+Without both variables, only prereleases below 1.0.1 are accepted. Unlisting/deprecating the old
+versions did not free those versions and is not a substitute for the new line.
 
 ## Preflight
 

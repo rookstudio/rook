@@ -10,9 +10,10 @@ same daemon and product state, not a finished GUI.
 Platform policy: Linux x86-64 is the supported and gated distribution target. Windows now has a
 native loopback daemon endpoint, detached `rl daemon start`, native `rl`/`rookd` builds and a
 Windows desktop build workflow; there is no signed Windows installer yet, so a Windows source build
-is a development path, not a distribution claim. macOS builds, daemons and live game checks are
-explicitly unverified. The Unix-only installer, tar layout and `0600`/`0700` rules below do not
-describe a Windows install.
+is a development path, not a distribution claim. macOS has a native Apple-silicon CLI/daemon build
+and smoke workflow, but no signed bundle, desktop startup or live game check; treat it as
+experimental. The Unix-only installer, tar layout and `0600`/`0700` rules below do not describe a
+Windows install.
 
 A Windows development build uses the same project graph without the Unix installer:
 

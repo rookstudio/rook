@@ -155,12 +155,14 @@ Publishing can require signed base modules: with `RL_REQUIRE_SIGNED_MODULES=1`,
 `scripts/publish-modules.sh` refuses to run unless `RL_MODULE_SIGNING_KEY` is set. The gate does
 not set either variable, so the release archive remains reproducible without a signing key.
 
-## Windows and macOS (workflow present, not executed here)
+## Windows and macOS (native CI, live acceptance still open)
 
-The desktop packaging workflow builds native bundles with Flutter. Windows service/socket,
-Secret Service-equivalent storage, macOS Keychain and notarization have not been exercised on a
-native host in this checkout. Treat those as unverified risks; do not claim a signed/notarized
-release until a native runner records the artifact and startup log.
+The Windows workflow builds the native CLI, daemon, desktop bundle and module suites; the macOS
+workflows build the Apple-silicon CLI, daemon, recipes runtime and Minecraft suites, and run the
+detached-daemon smoke. Windows service/socket, Secret Service-equivalent storage, macOS Keychain,
+notarization and signed desktop startup have not been exercised as an end-user acceptance run.
+Treat those as unverified risks; do not claim a signed/notarized release until a native runner
+records the artifact and startup log.
 
 ## Release checks
 
@@ -191,8 +193,8 @@ tag-triggered through `.github/workflows/sdk-release.yml`. The full procedure an
 |---|---|---|
 | Linux x64 CLI | gate + `scripts/check-linux-package.sh` install/upgrade/uninstall + smoke | none for the tarball |
 | Linux x64 desktop | versioned bundle, `.desktop`, package check when Flutter is installed | `gate.sh` skips the package step without Flutter; clean-VM window start / screenshot |
-| Windows x64 | workflow exists | no Windows host; cannot claim build, sockets, service or start |
-| macOS | workflow exists | no macOS host; cannot claim Keychain, signing, notarization or Gatekeeper |
+| Windows x64 | native workflow green; build, daemon endpoint and module suites | no live game journey or signed installer |
+| macOS | native workflow green; Apple-silicon CLI, daemon smoke, recipes and Minecraft suites | no live game journey, desktop startup, Keychain, signing, notarization or Gatekeeper |
 | Remote/CI | `gate` and `workspace` workflows exist; the workspace check builds consumers against current `main` | no verified push/tag/fresh-clone run; the registry index is published but its release is not exercised from CI |
 
 These rows are blockers, not flaky checks. They must not be marked green from a Linux checkout.

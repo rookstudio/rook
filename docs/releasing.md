@@ -39,9 +39,9 @@ Two independent release lines exist:
 | Module SDK | `sdk-vX.Y.Z` | `.github/workflows/sdk-release.yml` | `Re.Module.Contracts` and `Re.Module.Sdk` NuGet packages |
 
 The launcher release is a tag-triggered release; do not upload a hand-built archive and call it a
-release. The workflow checks out current `main` of `rook-core` and `Respect.CommandLine` — the
-same train CI tests — runs `./gate.sh` on the tagged commit, signs the checksums, writes the signed
-update manifest, and creates one immutable GitHub release. The `rook-core` and
+release. The workflow checks out `rook-core` and the pinned `Respect.CommandLine` revision, runs
+`./gate.sh` on the tagged commit, signs the checksums, writes the signed update manifest, and
+creates one immutable GitHub release. The `rook-core` and
 `Respect.CommandLine` commits are recorded as `core_commit=` / `respect_commit=` in
 `artifacts/BUILD-STAMP`, which travels with the release assets.
 
@@ -55,10 +55,10 @@ of them together:
 ```bash
 cd rook
 scripts/release.sh check
-scripts/release.sh prepare 1.1.0
+scripts/release.sh prepare 0.1.1-pre
 git diff -- Directory.Build.props apps/desktop daemon
 git add Directory.Build.props apps/desktop daemon
-git commit -m "chore(release): prepare v1.1.0"
+git commit -m "chore(release): prepare v0.1.1-pre"
 scripts/release.sh tag --push
 ```
 
@@ -117,21 +117,21 @@ existed.
 
 ## Version line
 
-The launcher, SDK and official modules start their public line at `1.0.0`. Earlier `2.x` numbers
-were temporary development labels and are not preserved as a compatibility line. All version
-carriers are updated together with `scripts/release.sh prepare`; registry and module manifests are
-reset in the same pass.
+The launcher, SDK and official modules start their pre-stabilization line at `0.1.0-pre`.
+Earlier `1.0.0`/`2.x` numbers were temporary development labels and are not preserved as a
+compatibility line. `scripts/release.sh prepare` updates the launcher carriers only; registry and
+module manifests are a separate staging step.
 
 ## SDK release
 
 The SDK packages have their own version and tag:
 
 ```bash
-scripts/pack-sdk.sh 1.0.0
+scripts/pack-sdk.sh 0.1.0-pre
 scripts/check-sdk-template.sh
 scripts/release.sh sdk-tag --push   # publishes through .github/workflows/sdk-release.yml
 # or publish locally:
-scripts/publish-sdk.sh 1.0.0
+scripts/publish-sdk.sh 0.1.0-pre
 ```
 
 The GitHub SDK workflow uses **NuGet Trusted Publishing**; it does not store a long-lived

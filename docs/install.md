@@ -161,7 +161,7 @@ Game modules are installed separately into `$XDG_DATA_HOME/rook/user-modules`; t
 lives outside both install roots and survives reinstall and upgrade.
 
 ```bash
-rl module install path/to/minecraft-1.0.0.tar.gz
+rl module install path/to/minecraft-0.1.0-pre.tar.gz
 rl status
 ```
 

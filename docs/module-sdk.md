@@ -38,7 +38,7 @@ that experiments and first-party modules use the same surface. See
 and launcher-game surfaces: one `IGameStatus` per game, a game-neutral `LauncherInstanceView`,
 typed launch refusals and a seeded platform service set. A module compiled against contract 1 or
 any other stamp is refused and must be rebuilt against host contract 3
-(`Re.Module.Contracts` package 2.0.0, assembly 3.0.0.0).
+(`Re.Module.Contracts` package 0.1.0-pre, assembly 3.0.0.0).
 
 Admission happens twice, in this order:
 
@@ -62,13 +62,13 @@ the assembly check if it was built against the old contract.
 
 ```xml
 <!-- extension module: commands, game status, account or share contributions -->
-<PackageReference Include="Re.Module.Contracts" Version="2.0.0" />
+<PackageReference Include="Re.Module.Contracts" Version="0.1.0-pre" />
 
 <!-- game module: also opens kernel sessions, renders terminal UI, uses GameKit/Steam helpers -->
-<PackageReference Include="Re.Module.Sdk" Version="2.0.0" />
+<PackageReference Include="Re.Module.Sdk" Version="0.1.0-pre" />
 ```
 
-Pin the version you tested. The current source line is `2.0.0` with assembly version `3.0.0.0` and
+Pin the version you tested. The current source line is `0.1.0-pre` with assembly version `3.0.0.0` and
 host contract 3. `dotnet add package` resolves the newest published version, which may not be this
 line; use an explicit version in the project file.
 
@@ -413,7 +413,7 @@ The extended schema is optional:
   "distribution": "bundled",
   "execution": "isolated",
   "id": "external-sample",
-  "version": "1.0.0",
+  "version": "0.1.0-pre",
   "assembly": "Re.Sample.ExternalModule.dll",
   "entry": "Re.Sample.ExternalModule.ExternalModule",
   "after": [],
@@ -488,7 +488,7 @@ not a malicious module.
   this one.
 - Host API: `minHostApi` is the minimum assembly API a module needs. Values below 1 or above
   `ModuleContract.Version` (3) are refused with a named diagnostic. Rebuilt in-tree modules declare
-  3; the scaffold writes `minHostApi: 3` and package version `2.0.0` by default.
+  3; the scaffold writes `minHostApi: 3` and package version `0.1.0-pre` by default.
 - Fields: unknown manifest fields are rejected instead of ignored. Renaming or removing a field is
   a schema change, not a compatibility shim.
 - Public API baselines cover `Re.Module.Contracts` and every bundled host assembly; this page does
@@ -670,11 +670,11 @@ rl module list
 rl --json module list
 rl module audit
 rl module verify ./Re.Sample.ExternalModule
-rl module verify game-1.0.0.tar.gz
+rl module verify game-0.1.0-pre.tar.gz
 rl module install ./Re.Sample.ExternalModule
-rl module install game-1.0.0.tar.gz
+rl module install game-0.1.0-pre.tar.gz
 rl module install ./Re.Sample.ExternalModule --replace
-rl module update game-1.0.0.tar.gz
+rl module update game-0.1.0-pre.tar.gz
 rl module registry update --all
 rl module rollback external-sample
 rl module remove external-sample --yes
@@ -761,8 +761,8 @@ A publisher can ship a signed local index instead of asking the user to name eve
   "modules": [
     {
       "id": "example.game",
-      "version": "1.0.0",
-      "path": "packages/example.game-1.0.0",
+      "version": "0.1.0-pre",
+      "path": "packages/example.game-0.1.0-pre",
       "sha256": "<sha256 of that package's module.json>",
       "dependencies": [{ "id": "example.core", "range": "^1.4.0" }]
     }

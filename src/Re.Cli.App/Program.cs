@@ -25,6 +25,7 @@ using Re.Platform.Local.Secrets;
 using Re.Product;
 using Re.Product.Sharing;
 using Respect.CommandLine;
+using System.Reflection;
 using System.Runtime.InteropServices;
 
 // The platform composition root. It knows the host, the kernel, the daemon and the module contract;
@@ -131,8 +132,21 @@ IProgress<OperationProgress>? operationProgress = machineReadable
     : new ConsoleOperationProgress(Console.Error);
 
 static string LauncherVersion() =>
-    $"{typeof(Program).Assembly.GetName().Version!.ToString(3)} (module contract {ModuleContract.Version}; "
+    $"{ProductVersion()} (module contract {ModuleContract.Version}; "
     + $"contracts {typeof(ModuleContract).Assembly.GetName().Version!.ToString(3)})";
+
+// The assembly file version is numeric; the release identity may carry a prerelease suffix.
+// Use the informational version and drop only the build metadata after '+'.
+static string ProductVersion()
+{
+    var informational = typeof(Program).Assembly
+        .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>()?
+        .InformationalVersion;
+    if (string.IsNullOrWhiteSpace(informational))
+        return typeof(Program).Assembly.GetName().Version!.ToString(3);
+    var plus = informational.IndexOf('+');
+    return plus < 0 ? informational : informational[..plus];
+}
 
 static string? TakeRootOption(
     IReadOnlyList<string> arguments,
@@ -418,6 +432,7 @@ Add(
             http,
             paths,
             productSettings,
+            currentVersion: ProductVersion(),
             daemonStatus: daemonGateway.StatusAsync,
             activeOperations: daemonGateway.ActiveOperationsAsync,
             restartDaemon: async token => await daemonGateway.RestartAsync(token)

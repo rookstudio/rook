@@ -37,7 +37,7 @@ Add `module.json` next to the project and copy it to the output:
   "schemaVersion": 2,
   "kind": "game",
   "id": "terraria",
-  "version": "1.0.0",
+  "version": "0.1.0-pre",
   "minHostApi": 3,
   "distribution": "registry",
   "assembly": "Re.Module.Terraria.dll",
@@ -66,7 +66,7 @@ using Re.Module.Sdk;
 [assembly: LauncherModuleContract(ModuleContract.Version)]
 ```
 
-Contract version 2 is the current module contract. Before the assembly is loaded the host reads
+Contract version 3 is the current module contract. Before the assembly is loaded the host reads
 its `Re.Module.Contracts` PE reference and refuses a different major with
 `MODULE_ABI_MISMATCH`; after load it also checks the `LauncherModuleContract` stamp exactly. A
 binary built against another stamp is refused before its types are constructed.

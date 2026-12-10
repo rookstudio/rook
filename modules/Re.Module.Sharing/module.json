@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "kind": "extension",
   "distribution": "bundled",
-  "version": "1.0.0",
+  "version": "0.1.0-pre",
   "id": "sharing",
   "assembly": "Re.Module.Sharing.dll",
   "entry": "Re.Module.Sharing.SharingModule",

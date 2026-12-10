@@ -35,7 +35,7 @@ public static partial class ModuleTemplate
     public const int MinimumHostApi = 3;
 
     /// <summary>The default contracts package version written when no project reference is supplied.</summary>
-    public const string DefaultContractsVersion = "1.0.0";
+    public const string DefaultContractsVersion = "0.1.0-pre";
 
     /// <summary>Creates the scaffold. A non-empty target directory is an error rather than a
     /// merge, so a typo cannot overwrite a module.</summary>

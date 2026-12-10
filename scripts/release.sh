@@ -4,7 +4,7 @@
 #
 # Usage:
 #   scripts/release.sh check
-#   scripts/release.sh prepare X.Y.Z
+#   scripts/release.sh prepare X.Y.Z[-prerelease][+build]
 #   scripts/release.sh tag [--push] [--dry-run]
 #   scripts/release.sh sdk-tag [--push] [--dry-run]
 #
@@ -79,18 +79,28 @@ case "${1:-}" in
     prepare)
         [ "$#" -eq 2 ] || { usage >&2; exit 2; }
         target="$2"
-        [[ "$target" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die \
-            "version must be X.Y.Z, got: $target"
+        [[ "$target" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]] || die \
+            "version must be X.Y.Z, X.Y.Z-prerelease or X.Y.Z+build, got: $target"
         require_clean
         current="$(version)"
         [ -n "$current" ] || die 'Directory.Build.props has no Version'
         [ "$target" != "$current" ] || die "version is already $current"
-        sed -i.bak -E \
-            -e "s:<Version>[^<]+</Version>:<Version>$target</Version>:" \
-            -e "s:<PackageVersion>[^<]+</PackageVersion>:<PackageVersion>$target</PackageVersion>:" \
+        # Windows resources take a numeric version: parse the core before any -prerelease/+build.
+        numeric="${target%%[-+]*}"
+        major="${numeric%%.*}"
+        rest="${numeric#*.}"
+        minor="${rest%%.*}"
+        patch="${rest#*.}"
+        # The desktop build number is its own counter; an explicit +build overrides it.
+        if [[ "$target" == *+* ]]; then
+            pub_version="$target"
+        else
+            pub_version="$target+1"
+        fi
+        sed -i.bak -E "s:<Version>[^<]+</Version>:<Version>$target</Version>:" \
             Directory.Build.props
         rm -f Directory.Build.props.bak
-        sed -i.bak -E "s|^version:[[:space:]]*[^+]+(\\+[0-9]+)?|version: $target+1|" \
+        sed -i.bak -E "s|^version:[[:space:]]*[^+]+(\+[0-9]+)?|version: $pub_version|" \
             apps/desktop/pubspec.yaml
         rm -f apps/desktop/pubspec.yaml.bak
         sed -i.bak -E "s|^version = \"[^\"]+\"$|version = \"$target\"|" daemon/Cargo.toml
@@ -101,10 +111,6 @@ case "${1:-}" in
         sed -i.bak -E "s|defaultValue: '[^']*'|defaultValue: '$target'|" \
             apps/desktop/lib/src/version.dart
         rm -f apps/desktop/lib/src/version.dart.bak
-        major="${target%%.*}"
-        rest="${target#*.}"
-        minor="${rest%%.*}"
-        patch="${rest#*.}"
         sed -i.bak -E \
             -e "s|^#define VERSION_AS_STRING \"[^\"]*\"|#define VERSION_AS_STRING \"$target\"|" \
             -e "s|^#define VERSION_AS_NUMBER [0-9,]+|#define VERSION_AS_NUMBER $major,$minor,$patch,0|" \

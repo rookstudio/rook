@@ -3,10 +3,10 @@
     <!-- Packaging passes the module manifest version as ModuleVersion, not the global Version
          property: a global Version would also re-version every referenced shared assembly and make
          two packages carry different copies of the same shared DLL. -->
-    <!-- A plain Version is the release identity scripts/release.sh reads. The conditional module
-         override below still wins for a module project packaged with ModuleVersion. -->
-    <Version>1.0.0</Version>
-    <Version Condition="'$(ModuleProject)' == 'true' and '$(ModuleVersion)' != ''">$(ModuleVersion)</Version>
+    <!-- One Version owner: this line is the release identity scripts/release.sh reads. The module
+         override for a project packaged with ModuleVersion lives in Directory.Build.targets, which
+         is imported after the project body. -->
+    <Version>0.1.0-pre</Version>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -15,8 +15,6 @@
     <AnalysisLevel>latest</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <Version Condition="'$(ModuleVersion)' == ''">1.0.0</Version>
-    <PackageVersion>1.0.0</PackageVersion>
 
     <!-- Respect.CommandLine is developed alongside this repo, not consumed as a package yet, so the
          app project-references it. The path lives HERE, once, instead of being repeated in every

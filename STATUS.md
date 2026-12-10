@@ -11,9 +11,9 @@ change control, not a long-term compatibility guarantee.
 This page is the source of truth for project maturity. Other documents link here for the full
 position and may repeat only the headline status.
 
-## What version `1.0.0` means
+## What version `0.1.0-pre` means
 
-`1.0.0` is the current launcher and package release line. It is the first public release, not a
+`0.1.0-pre` is the current pre-stabilization launcher and package release line. It is not a
 claim that the platform ABI is frozen or that every integration is production-proven.
 
 - The workspace contract mode is `stabilizing` (`workspace/workspace.json`). Public surfaces may
@@ -24,7 +24,7 @@ claim that the platform ABI is frozen or that every integration is production-pr
   been taken.
 - `ModuleContract.Version` is `3`, the current host API generation. A module built against another
   generation is refused before load and must be rebuilt.
-- `Re.Module.Contracts` and `Re.Module.Sdk` packages are version `2.0.0` with assembly version
+- `Re.Module.Contracts` and `Re.Module.Sdk` packages are version `0.1.0-pre` with assembly version
   `3.0.0.0`. The package version and the host API generation are different numbers on purpose.
 
 ## Release versus `main`

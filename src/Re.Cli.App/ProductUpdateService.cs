@@ -95,7 +95,7 @@ internal sealed class ProductUpdateService(
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly string _currentVersion = Normalize(
-        currentVersion ?? Assembly.GetEntryAssembly()?.GetName().Version?.ToString() ?? "2.0.2");
+        currentVersion ?? Assembly.GetEntryAssembly()?.GetName().Version?.ToString() ?? "0.1.0-pre");
     private readonly string _releaseKeyPem = releaseKeyPem ?? string.Empty;
     private readonly string _previousReleaseKeyPem = previousReleaseKeyPem ?? string.Empty;
 
@@ -1240,18 +1240,77 @@ internal sealed class ProductUpdateService(
             : string.Equals(published, "stable", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsNewer(string latest, string current) =>
-        Version.TryParse(latest, out var latestVersion)
-        && Version.TryParse(current, out var currentVersion)
-        && latestVersion > currentVersion;
+        CompareSemVer(latest, current) > 0;
+
+    private readonly record struct SemVer(int Major, int Minor, int Patch, string? Pre);
+
+    private static int CompareSemVer(string left, string right)
+    {
+        if (!TryParseSemVer(left, out var l) || !TryParseSemVer(right, out var r))
+            return 0;
+        var core = l.Major.CompareTo(r.Major);
+        if (core == 0) core = l.Minor.CompareTo(r.Minor);
+        if (core == 0) core = l.Patch.CompareTo(r.Patch);
+        return core != 0 ? core : ComparePrerelease(l.Pre, r.Pre);
+    }
+
+    private static bool TryParseSemVer(string version, out SemVer parsed)
+    {
+        parsed = default;
+        var text = version.Trim();
+        var plus = text.IndexOf('+');
+        if (plus >= 0) text = text[..plus];
+        string? pre = null;
+        var dash = text.IndexOf('-');
+        if (dash >= 0)
+        {
+            pre = text[(dash + 1)..];
+            text = text[..dash];
+        }
+        var parts = text.Split('.');
+        if (parts.Length < 3
+            || !int.TryParse(parts[0], out var major)
+            || !int.TryParse(parts[1], out var minor)
+            || !int.TryParse(parts[2], out var patch))
+            return false;
+        parsed = new SemVer(major, minor, patch, pre);
+        return true;
+    }
+
+    private static int ComparePrerelease(string? left, string? right)
+    {
+        if (left is null && right is null) return 0;
+        if (left is null) return 1;
+        if (right is null) return -1;
+        var l = left.Split('.');
+        var r = right.Split('.');
+        for (var i = 0; i < Math.Min(l.Length, r.Length); i++)
+        {
+            var ln = int.TryParse(l[i], out var li);
+            var rn = int.TryParse(r[i], out var ri);
+            int cmp;
+            if (ln && rn) cmp = li.CompareTo(ri);
+            else if (ln) cmp = -1;
+            else if (rn) cmp = 1;
+            else cmp = string.CompareOrdinal(l[i], r[i]);
+            if (cmp != 0) return cmp;
+        }
+        return l.Length.CompareTo(r.Length);
+    }
 
     private static string Normalize(string version)
     {
-        var text = version.Split('-', '+')[0];
-        if (!Version.TryParse(text, out var parsed))
-            return version;
-        return parsed.Revision > 0
+        var text = version.Trim();
+        var plus = text.IndexOf('+');
+        if (plus >= 0) text = text[..plus];
+        var dash = text.IndexOf('-');
+        var core = dash < 0 ? text : text[..dash];
+        if (!Version.TryParse(core, out var parsed))
+            return text;
+        var normalized = parsed.Revision > 0
             ? $"{parsed.Major}.{parsed.Minor}.{parsed.Build}.{parsed.Revision}"
             : $"{parsed.Major}.{parsed.Minor}.{parsed.Build}";
+        return dash < 0 ? normalized : $"{normalized}{text[dash..]}";
     }
 
     /// <summary>The current and, during a rotation window, previous update anchors. Both are

@@ -19,7 +19,7 @@ The gate needs the .NET 10 SDK, the Rust toolchain (`cargo`), `jq`, `bc`, `strin
 check. `protobuf-compiler` is required for the daemon.
 
 `rl --version` prints the launcher version, the module contract version (`ModuleContract.Version`,
-currently `2`) and the bundled `Re.Module.Contracts` assembly version (`2.0.0`), so a deployed
+currently `3`) and the bundled `Re.Module.Contracts` assembly version (`3.0.0.0`), so a deployed
 binary states both sides of the module compatibility boundary without loading a module.
 
 Official game packages are built by the sibling
@@ -34,7 +34,7 @@ modules, so the base archive cannot grow a game by accident. It publishes each m
 manifest's `version` passed as `-p:ModuleVersion`, so the module assembly and the manifest describe the
 same release; an explicit `AssemblyVersion` on a shared contract assembly is not overridden by the
 publish command. Every packaged module on this release line
-is built against host contract 3 (`Re.Module.Contracts` package 2.0.0, assembly 3.0.0.0) and
+is built against host contract 3 (`Re.Module.Contracts` package 0.1.0-pre, assembly 3.0.0.0) and
 declares `minHostApi: 3`; a module built against another
 contract major is refused before its assembly is loaded, so packaging a stale binary is not a
 working shortcut.

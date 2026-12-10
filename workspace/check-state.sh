@@ -113,6 +113,29 @@ check_workflows() {
 $hard$hard_env
 A managed sibling checkout must use 'ref: main' (or an expression); external repositories
 listed in workspace.json externalRepos may be pinned."
+    relib_ref=$(ws_manifest '.externalRepos.ReLib.ref // empty')
+    respect_ref=$(ws_manifest '.externalRepos["Respect.CommandLine"].ref // empty')
+    pin_bad=$(awk -v relib="$relib_ref" -v respect="$respect_ref" '
+      /^[[:space:]]*-?[[:space:]]*repository:/ {
+        repo = $0
+        sub(/^.*repository:[[:space:]]*/, "", repo)
+        sub(/[[:space:]]*$/, "", repo)
+        next
+      }
+      /^[[:space:]]+ref:/ {
+        ref = $0
+        sub(/^.*ref:[[:space:]]*/, "", ref)
+        sub(/[[:space:]]*$/, "", ref)
+        expected = ""
+        if (repo ~ /(^|\/)ReLib$/) expected = relib
+        else if (repo ~ /(^|\/)Respect\.CommandLine$/) expected = respect
+        if (expected != "" && ref !~ /^\$\{\{/ && ref != expected)
+          print FILENAME ":" NR ": " repo " -> " ref " (expected " expected ")"
+        repo = ""
+      }
+    ' "$wf")
+    [ -z "$pin_bad" ] || ws_fail "$name workflow pin disagrees with workspace.json:
+$pin_bad"
     bad=$(grep -nE '^[[:space:]]+ref:[[:space:]]*[^$[:space:]]' "$wf" \
       | grep -vE 'ref:[[:space:]]*(main|refs/heads/main|[0-9a-f]{40})[[:space:]]*$' || true)
     [ -z "$bad" ] || ws_fail "$name uses a non-main, non-expression ref in $wf:
@@ -129,6 +152,69 @@ $bad"
     ' "$wf")
     [ -z "$missing" ] || ws_fail "$name has a repository checkout without ref: in $wf (line $missing)"
   done
+}
+
+# The publisher entry is the source. In a pull request the two repositories cannot be updated
+# atomically, so only immutable fields and the package URL shape are compared. On main/train,
+# after staging, the central entry must be a full copy of the publisher entry.
+check_registry_triad() {
+  local central child count id version url kind min
+  while IFS= read -r central; do
+    id=$(jq -r '.id // empty' "$central")
+    [ -n "$id" ] || ws_fail "$central: registry entry has no id"
+    mapfile -t children < <(find "$workspace_root/rook-games" "$workspace_root/rook-modules" \
+      -path "*/registries/*/modules/$id.json" \
+      -not -path '*/bin/*' -not -path '*/obj/*' -not -path '*/artifacts/*' 2>/dev/null)
+    [ "${#children[@]}" -eq 1 ] || ws_fail \
+      "$central: expected exactly one publisher entry for '$id', found ${#children[@]}"
+    child=${children[0]}
+    if [ -n "$caller" ]; then
+      [ "$(jq -S '{id,kind,minHostApi}' "$central")" = \
+        "$(jq -S '{id,kind,minHostApi}' "$child")" ] || ws_fail \
+        "$central: id/kind/minHostApi differ from publisher entry $child"
+      version=$(jq -r '.version // empty' "$central")
+      url=$(jq -r '.package.url // empty' "$central")
+      [ -n "$version" ] && [ -n "$url" ] || ws_fail "$central: version or package.url is missing"
+      [ "$(basename "$url")" = "$id-$version.tar.gz" ] || ws_fail \
+        "$central: package.url '$url' does not match $id-$version.tar.gz"
+    else
+      cmp -s <(jq -Sc . "$central") <(jq -Sc . "$child") || ws_fail \
+        "$central: central entry is not a full copy of publisher entry $child (run staging or copy it)"
+    fi
+  done < <(find "$workspace_root/rook-registry/registries" -path '*/modules/*.json' \
+    -not -path '*/bin/*' -not -path '*/obj/*' 2>/dev/null)
+}
+
+check_duplicate_copies() {
+  local first repo file a b
+  a="$workspace_root/rook/scripts/contracts.sh"
+  b="$workspace_root/rook-core/scripts/contracts.sh"
+  if [ -f "$a" ] && [ -f "$b" ] && ! cmp -s <(tr -d '\r' <"$a") <(tr -d '\r' <"$b"); then
+    ws_fail "rook/scripts/contracts.sh and rook-core/scripts/contracts.sh differ; keep one copy"
+  fi
+  for file in global.json nuget.config; do
+    first=""
+    while IFS= read -r repo; do
+      path="$workspace_root/$(ws_repo_path "$repo")/$file"
+      [ -f "$path" ] || continue
+      if [ -z "$first" ]; then
+        first=$path
+      elif ! cmp -s <(tr -d '\r' <"$first") <(tr -d '\r' <"$path"); then
+        ws_fail "$repo/$file differs from $(basename "$(dirname "$first")")/$file"
+      fi
+    done < <(ws_repo_names)
+  done
+  if grep -rniE 'libs[\\/]+relib' "$workspace_root"/rook/.github/workflows \
+      "$workspace_root"/rook-core/.github/workflows \
+      "$workspace_root"/rook-games/.github/workflows \
+      "$workspace_root"/rook-modules/.github/workflows \
+      "$workspace_root"/rook-registry/.github/workflows >/tmp/relib-case.txt 2>/dev/null; then
+    if grep -q 'libs\\relib' /tmp/relib-case.txt; then
+      ws_fail "workflow uses lowercase libs\\relib; use libs/ReLib:
+$(grep 'libs\\relib' /tmp/relib-case.txt)"
+    fi
+  fi
+  rm -f /tmp/relib-case.txt
 }
 
 check_ci_shape() {
@@ -237,13 +323,40 @@ manifest_host=$(ws_manifest '.contracts.hostVersion')
   "ModuleContract.Version is $host_version, workspace manifest declares $manifest_host; update workspace.json deliberately"
 printf '  ModuleContract.Version = %s\n' "$host_version"
 
+contracts_csproj="$workspace_root/rook/src/Re.Module.Contracts/Re.Module.Contracts.csproj"
+sdk_csproj="$workspace_root/rook/src/Re.Module.Sdk/Re.Module.Sdk.csproj"
+for csproj in "$contracts_csproj" "$sdk_csproj"; do
+  [ -f "$csproj" ] || ws_fail "missing SDK project: $csproj"
+  asm_major=$(sed -n 's:.*<AssemblyVersion>\([0-9][0-9]*\)\..*:\1:p' "$csproj" | head -1)
+  [ "$asm_major" = "$host_version" ] || ws_fail \
+    "$csproj AssemblyVersion major is '${asm_major:-missing}', host contract is $host_version"
+done
+sdk_version=$(sed -n 's:.*<Version>\([^<]*\)</Version>.*:\1:p' "$sdk_csproj" | head -1)
+[ -n "$sdk_version" ] || ws_fail "cannot read <Version> from $sdk_csproj"
+file_version=$(sed -n 's:.*<FileVersion>\([^<]*\)</FileVersion>.*:\1:p' "$sdk_csproj" | head -1)
+expected_file_version=$(printf '%s' "$sdk_version" | sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+).*/\1.0/')
+[ "$file_version" = "$expected_file_version" ] || ws_fail \
+  "$sdk_csproj FileVersion is '${file_version:-missing}', expected '$expected_file_version' for Version $sdk_version"
+template=$(sed -n 's/.*DefaultContractsVersion = "\([^"]*\)".*/\1/p' \
+  "$workspace_root/rook/src/Re.Modules/ModuleTemplate.cs" | head -1)
+[ "$template" = "$sdk_version" ] || ws_fail \
+  "ModuleTemplate.DefaultContractsVersion is '${template:-missing}', SDK package Version is $sdk_version"
+
 while IFS= read -r module; do
   min=$(jq -r '.minHostApi // 1' "$module")
   case "$min" in ''|*[!0-9]*) ws_fail "$module: minHostApi is not an integer" ;; esac
   [ "$min" -le "$host_version" ] || ws_fail \
     "$module requires minHostApi $min, host contract is $host_version"
-done < <(find "$workspace_root/rook-games/games" "$workspace_root/rook-modules/modules" \
-  -name module.json -not -path '*/bin/*' -not -path '*/obj/*' -not -path '*/artifacts/*' 2>/dev/null)
+done < <(find "$workspace_root/rook-games/games" "$workspace_root/rook-games/unofficial" \
+  "$workspace_root/rook-modules/modules" "$workspace_root/rook/modules" \
+  -name module.json -not -path '*/bin/*' -not -path '*/obj/*' \
+  -not -path '*/artifacts/*' -not -path '*/samples/*' 2>/dev/null)
+
+ws_step 'registry triad'
+check_registry_triad
+
+ws_step 'duplicate copies'
+check_duplicate_copies
 
 ws_step 'dependency direction'
 core_refs=$(git -C "$workspace_root/rook-core" grep -nE 'RookRoot|(\.\./)+rook/|(\.\.\\)+rook\\' \

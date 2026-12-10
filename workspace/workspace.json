@@ -55,7 +55,8 @@
       "url": "https://github.com/Hoxiee/Respect.CommandLine.git",
       "usedBy": [
         "rook"
-      ]
+      ],
+      "ref": "592078ead1a78ce9e6d8c6fdae2446cb0abc5121"
     },
     "ReLib": {
       "path": "libs/ReLib",
@@ -63,7 +64,8 @@
       "usedBy": [
         "rook-games",
         "rook-modules"
-      ]
+      ],
+      "ref": "643d04708804bd42cef5cb8a961ea88fbe0c8fb8"
     }
   },
   "contracts": {
@@ -91,5 +93,19 @@
     "drg",
     "deep rock galactic"
   ],
-  "ciShape": "caller"
+  "ciShape": "all",
+  "release": {
+    "nuget": {
+      "unattendedPrereleaseMaxCore": "1.0.1",
+      "stableRequires": [
+        "NUGET_PUBLISH_APPROVED",
+        "PLATFORM_RELEASED"
+      ],
+      "retired": [
+        "1.0.0",
+        "1.1.0",
+        "2.0.0"
+      ]
+    }
+  }
 }

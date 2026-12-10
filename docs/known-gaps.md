@@ -18,8 +18,8 @@ supported.
   packages and `relays.json` can be published by the `registry-v*` tag workflow, which runs
   `rook-registry/scripts/release-registry.sh`; the tagged tree must contain the staged archives, and
   the manual script remains the fallback. The current published releases were produced with the
-  manual script and the `registry-YYYY-MM-DD.N` tag convention; the automated workflow path remains
-  release-operation work. An expired or withdrawn registry release is handled by
+  manual script and the `registry-YYYY-MM-DD.N` tag convention; the automated `registry-v*` path has
+  also published a registry end to end. An expired or withdrawn registry release is handled by
   republishing the generated branch, not by deleting immutable release assets.
 - Four distinct official ECDSA P-256 keys now sign updates/checksums, registry documents, module
   manifests and revocations. The launcher and installers embed only public halves. Rotation is a
@@ -95,10 +95,12 @@ supported.
   but does not generate input records or payload shapes; there is no schema generator for those.
   The built-in Dart/JSON payload registry covers the platform payloads, and a module payload is
   handed to a GUI as a raw map for the module's own adapter.
-- Consent is enforced by the command handler, not by the platform. `ParamEffect`, `preflight`,
-  `execution` and the generated form's authorization switch are catalog/presentation metadata; the
-  command still has to refuse without `--allow-sources`, `--allow-launch` or `--yes`. A third-party
-  command that ignores those flags is a module bug, not a platform rejection.
+- A command's `Requires` metadata is enforced centrally: the adapter maps it to a Respect
+  dependency, so a supplied option whose required consent/sibling flag is absent is refused before
+  the handler runs. `ParamEffect`, `preflight`, `execution` and the generated form's authorization
+  switch remain catalog/presentation metadata; a separate effect flag such as `--allow-write` still
+  has to be checked by the handler. A third-party command that ignores its own effect flag is a
+  module bug, not a platform rejection.
 - There is no public contract for a third-party install or import provider: the local library's
   Lutris/Steam/Heroic/GOG/Bottles/RetroArch importers and installer engine live inside that module,
   and the host's `IImport<T>` binding is an internal plugin seam. A new provider ships in its own

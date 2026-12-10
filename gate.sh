@@ -300,9 +300,17 @@ dotnet publish src/Re.Cli.App/Re.Cli.App.csproj \
   -p:PublishProfile=linux-x64 \
   --output "$publish_dir" \
   --nologo || fail 'publish rl'
+dotnet publish tools/Re.Cli.Completion/Re.Cli.Completion.csproj \
+  --configuration Release \
+  --runtime linux-x64 \
+  -p:PublishAot=true \
+  -p:NuGetAudit=false \
+  --output "$publish_dir" \
+  --nologo || fail 'publish rl-complete'
 [ -x "$publish_dir/rl" ] || fail 'published rl is missing or not executable'
-[ "$(find "$publish_dir" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 2 ] || \
-  fail 'publish output must contain rl and modules/'
+[ -x "$publish_dir/rl-complete" ] || fail 'published rl-complete is missing or not executable'
+[ "$(find "$publish_dir" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 3 ] || \
+  fail 'publish output must contain rl, rl-complete and modules/'
 find "$publish_dir" -type f -name '*.pdb' -print -quit | \
   grep -q . && fail 'publish output contains debug symbols'
 find "$publish_dir" -type f -name '*.cs' -print -quit | \
@@ -327,11 +335,11 @@ step 'module provenance'
 # the command returns. Archive the completed tree, and retry once if a stable tree was
 # not yet observable; a second failure is real and remains fatal.
 tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
-  -C "$publish_dir" -czf "$archive" rl modules && archived=true || archived=false
+  -C "$publish_dir" -czf "$archive" rl rl-complete modules && archived=true || archived=false
 if [ "$archived" != true ]; then
   sleep 1
   tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
-    -C "$publish_dir" -czf "$archive" rl modules || fail 'archive rl and modules'
+    -C "$publish_dir" -czf "$archive" rl rl-complete modules || fail 'archive rl, rl-complete and modules'
 fi
 sha256sum "$archive" >"$archive.sha256" || fail 'checksum the archive'
 [ -s "$archive.sha256" ] || fail 'archive checksum is empty'
@@ -343,8 +351,9 @@ mkdir -p "$smoke_root/home" "$smoke_root/data" "$smoke_root/config" \
 trap 'rm -f "$log" "${actual_totals:-}"; rm -rf "$smoke_root"' EXIT
 tar -C "$smoke_root/artifact" -xzf "$archive" || fail 'extract rl artifact'
 [ -x "$smoke_root/artifact/rl" ] || fail 'archived rl lost its executable mode'
-[ "$(find "$smoke_root/artifact" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 2 ] || \
-  fail 'the archive must contain rl and modules/'
+[ -x "$smoke_root/artifact/rl-complete" ] || fail 'archived rl-complete lost its executable mode'
+[ "$(find "$smoke_root/artifact" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 3 ] || \
+  fail 'the archive must contain rl, rl-complete and modules/'
 [ -f "$smoke_root/artifact/modules/accounts/module.json" ] || \
   fail 'the archive is missing the accounts module manifest'
 [ ! -e "$smoke_root/artifact/modules/accounts.microsoft" ] || \
@@ -420,6 +429,7 @@ step 'linux package lifecycle'
 step 'release signing rotation'
 ./scripts/check-release-signing.sh || fail 'release signing rotation'
 ./scripts/check-nuget-approval.sh || fail 'NuGet publish approval gate is missing'
+./scripts/check-release-custody.sh || fail 'release custody policy is missing'
 
 step 'signed release update'
 ./scripts/check-release-update.sh "$archive" || fail 'signed release update'

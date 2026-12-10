@@ -47,6 +47,15 @@ check_key() {
 }
 
 check_key current "$key"
+# An official key is release-environment material. Refuse it from a developer shell unless the
+# operator explicitly acknowledges a manual release. A generated drill key is not affected.
+official_update=15ead9c7e70e0d669199c78d3ef378b49cb7deb44971bfb780d889924e0443a5
+current_sha=$(openssl pkey -in "$key" -pubout 2>/dev/null | sha256sum | awk '{print $1}')
+if [ "$current_sha" = "$official_update" ] && [ "${GITHUB_ACTIONS:-}" != true ] \
+    && [ "${RL_RELEASE_SIGNING:-}" != 1 ]; then
+  printf 'sign-release: refusing the official update key outside CI; set RL_RELEASE_SIGNING=1 for an explicit manual release\n' >&2
+  exit 1
+fi
 if [ -n "$previous" ]; then
   [ -f "$previous" ] || {
     printf 'sign-release: previous key not found: %s\n' "$previous" >&2

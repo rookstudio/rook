@@ -30,6 +30,9 @@ jobs:
     name: Build and publish
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # Declared protected environment: configure required reviewers and a wait timer in the
+    # repository settings. The workflow cannot create that protection itself.
+    environment: production
     steps:
       - uses: actions/checkout@v4
         with:

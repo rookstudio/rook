@@ -76,7 +76,7 @@ the last artifact is built:
 
 ```bash
 scripts/release-checksums.sh artifacts
-scripts/sign-release.sh artifacts ~/keys/release-ec-private.pem
+RL_RELEASE_SIGNING=1 scripts/sign-release.sh artifacts ~/keys/release-ec-private.pem
 ```
 
 When an archive sits beside `SHA256SUMS` **and** `SHA256SUMS.sig`, the installer first verifies the

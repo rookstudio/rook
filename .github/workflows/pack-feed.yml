@@ -25,6 +25,8 @@ jobs:
   pack:
     name: Pack and verify the signed feed
     runs-on: ubuntu-latest
+    # A feed signature spends the module key; require the same protected review as a release.
+    environment: production
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4

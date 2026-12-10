@@ -157,8 +157,8 @@ adds the following checks:
 ```bash
 ./gate.sh
 ./scripts/release-checksums.sh artifacts
-./scripts/sign-release.sh artifacts "$RL_UPDATE_SIGNING_KEY"
-./scripts/build-update-manifest.sh "$VERSION" stable "Rook $VERSION" rl-linux-x64.tar.gz
+RL_RELEASE_SIGNING=1 ./scripts/sign-release.sh artifacts "$RL_UPDATE_SIGNING_KEY"
+RL_RELEASE_SIGNING=1 ./scripts/build-update-manifest.sh "$VERSION" stable "Rook $VERSION" rl-linux-x64.tar.gz
 ./scripts/check-linux-package.sh artifacts/rl-linux-x64.tar.gz
 ```
 

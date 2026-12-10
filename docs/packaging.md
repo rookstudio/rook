@@ -71,8 +71,9 @@ bytes. `./gate.sh` runs it after the last artifact-producing step, so the list a
 that run published.
 
 `scripts/sign-release.sh artifacts <ec-private-key.pem>` signs `SHA256SUMS` with
-`openssl dgst -sha256 -sign` and writes raw DER to `SHA256SUMS.sig`. It refuses a missing sums file
-and a non-P-256 key. The private key stays on the publisher's machine: the gate reads it from
+`openssl dgst -sha256 -sign` and writes raw DER to `SHA256SUMS.sig`. It refuses an official key
+outside GitHub Actions unless `RL_RELEASE_SIGNING=1` acknowledges a manual release, and refuses a
+missing sums file and a non-P-256 key. The private key stays on the publisher's machine: the gate reads it from
 `RL_UPDATE_SIGNING_KEY` only when that variable is set, and never copies it into `artifacts/`.
 Signing is optional, so an ordinary gate run never depends on the key. For a rotation release, set
 `RL_UPDATE_PREVIOUS_SIGNING_KEY` to the old key: the primary `.sig` is old-signed and `.sig.next` is

@@ -48,10 +48,13 @@ artifacts.
    `~/.config/rook-signing/update-private.pem` for rehearsals; the official key is never there.
 4. **Least privilege.** `rook` holds `UPDATE_SIGNING_KEY`/`MODULE_SIGNING_KEY`, `rook-modules`
    holds `MODULE_SIGNING_KEY`, and `rook-registry` holds `REGISTRY_SIGNING_KEY`; tag rights spend them.
-5. **Two-person approval (process).** A tag or dispatch should need a second maintainer's
-   approval. The release workflows read repository secrets and have no reviewer gate today; use a
-   protected GitHub Environment or a reviewed tag. Workflow edits can read secrets, so review
-   them too; this is not enforced by code.
+5. **Two-person approval (repository setting + declared workflow).** The launcher, module and
+   registry release jobs declare `environment: production`; configure that environment with
+   required reviewers and a short wait timer. `scripts/check-release-custody.sh` (one per owning
+   repository) fails the gate if a signing job drops the environment, carries a signing secret in
+   another workflow, or calls a release-signing script outside its release job. GitHub applies the
+   reviewers; the check only proves the repository side, so environment protection remains an
+   operator setting.
 6. **Offline backup (process).** Keep encrypted offline copies with split custody, outside CI and
    home directories; record and rehearse the public fingerprint. No backup automation exists here.
 7. **Audit trail (partly implemented).** `artifacts/BUILD-STAMP` records commit, dirty flag and
@@ -76,14 +79,20 @@ tag). The SDK workflow allows prereleases below 1.0.1 unattended; stable version
 `NUGET_PUBLISH_APPROVED=true` and `PLATFORM_RELEASED=true`. The launcher job compares the key
 with the compiled update anchor or pinned module fingerprint; the registry job compares it with
 `rook-registry/keys/official-registry-public.pem`.
-Both run `./gate.sh`, sign, and create one immutable release; `rook-registry` also requires a
-signed `revocations.json`. The `rook-modules` workflow only checks `MODULE_SIGNING_KEY` is
-non-empty and does not compare it with the module anchor: a remaining process gap.
+All three run `./gate.sh`, sign, and create one immutable release; `rook-registry` also requires a
+signed `revocations.json`. The launcher and module release jobs compare their key's public half
+with the embedded anchor fingerprint before signing. The feed-signing workflow also uses the
+protected environment because it spends the module key.
 
 A developer gate is unsigned unless a key is supplied. Without `RL_UPDATE_SIGNING_KEY`,
 `./gate.sh` prints `release checksums left unsigned: RL_UPDATE_SIGNING_KEY is not set`; base
 modules stay unsigned without `RL_MODULE_SIGNING_KEY`. The launcher release sets
 `RL_REQUIRE_SIGNED_MODULES=1`, so its gate refuses unsigned releases. Drills use a generated key.
+
+The update and module signing helpers also compare the supplied private key with the official
+public fingerprints. An official key outside GitHub Actions is refused unless the operator sets
+`RL_RELEASE_SIGNING=1`, which is the explicit manual-release acknowledgement. A generated drill
+key is never refused, so the rotation self-test remains local.
 
 Verify a published release with the embedded anchors, from a clean profile where possible:
 

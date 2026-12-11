@@ -367,6 +367,13 @@ internal static class ModuleCompatibility
         }
 
         var settings = new HashSet<string>(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(manifest.Version)
+            || manifest.Version.Length > 64
+            || HasControl(manifest.Version))
+        {
+            return $"Module '{manifest.Id}' has an invalid version.";
+        }
+
         foreach (var setting in manifest.Settings ?? [])
         {
             if (string.IsNullOrWhiteSpace(setting) || setting.Length > 128

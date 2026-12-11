@@ -6,6 +6,28 @@ namespace Re.Modules.Tests;
 public sealed class ModuleManifestValidationTests
 {
     [Fact]
+    public void ControlCharactersInVersionAreRefused()
+    {
+        using var tree = new TempTree();
+        var directory = tree.PathFor("module");
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(
+            Path.Combine(directory, "module.json"),
+            JsonSerializer.Serialize(new
+            {
+                schemaVersion = 3,
+                id = "test-module",
+                version = "1.0.0\nforged",
+                assembly = "Test.dll",
+                entry = "Test.Module",
+                minHostApi = 1,
+            }));
+
+        ModuleManifestReader.TryRead(directory, out _, out var error).Should().BeFalse();
+        error.Should().Contain("invalid version");
+    }
+
+    [Fact]
     public void ControlCharactersInSignedFilePathsAreRefused()
     {
         using var tree = new TempTree();

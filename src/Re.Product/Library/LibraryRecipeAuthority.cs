@@ -25,6 +25,14 @@ public interface ILibraryRecipeAuthority
         LibraryMetadataPatch patch,
         CancellationToken ct = default);
 
+    /// <summary>Replaces the named artwork roles. This is the explicit cache/import path; unlike
+    /// <see cref="UpdateMetadataAsync"/> it may overwrite a role the person set, because moving a
+    /// local image into the managed cache must update the stored path.</summary>
+    Task<LocalGame?> UpdateArtworkAsync(
+        string id,
+        LibraryArtworkPatch artwork,
+        CancellationToken ct = default);
+
     /// <summary>Rewrites one profile's DLL overrides atomically. The callback sees the current
     /// overrides and returns the replacement; a missing recipe or profile returns null.</summary>
     Task<LocalGame?> UpdateProfileOverridesAsync(

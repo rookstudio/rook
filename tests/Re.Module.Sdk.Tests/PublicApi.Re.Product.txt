@@ -22,6 +22,7 @@ type Re.Product.ICompatibilityRuntime
 type Re.Product.ILibraryRecipeAuthority
   method System.Threading.Tasks.Task<Re.Product.LibraryAddResult> AddAsync(Re.Product.LocalGame, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.LocalGame> GetAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.LocalGame> UpdateArtworkAsync(System.String, Re.Product.LibraryArtworkPatch, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.LocalGame> UpdateMetadataAsync(System.String, Re.Product.LibraryMetadataPatch, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.LocalGame> UpdateProfileOverridesAsync(System.String, System.String, System.Func<System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.LocalGame>> ListAsync(System.Threading.CancellationToken)

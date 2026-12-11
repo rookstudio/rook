@@ -193,7 +193,7 @@ tag-triggered through `.github/workflows/sdk-release.yml`. The full procedure an
 |---|---|---|
 | Linux x64 CLI | gate + `scripts/check-linux-package.sh` install/upgrade/uninstall + smoke | none for the tarball |
 | Linux x64 desktop | versioned bundle, `.desktop`, package check when Flutter is installed | `gate.sh` skips the package step without Flutter; clean-VM window start / screenshot |
-| Windows x64 | native workflow green; build, daemon endpoint and module suites | no live game journey or signed installer |
+| Windows x64 | native workflow green; build, daemon endpoint and module suites; package job builds and silently installs/uninstalls the per-user installer | no signed release, Windows update manifest or live game journey |
 | macOS | native workflow green; Apple-silicon CLI, daemon smoke, recipes and Minecraft suites | no live game journey, desktop startup, Keychain, signing, notarization or Gatekeeper |
 | Remote/CI | `gate` and `workspace` workflows exist; the workspace check builds consumers against current `main` | no verified push/tag/fresh-clone run; the registry index is published but its release is not exercised from CI |
 

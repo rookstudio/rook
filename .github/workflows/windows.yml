@@ -221,3 +221,61 @@ jobs:
           flutter pub get
           flutter build windows --release
         working-directory: apps/desktop
+
+  package:
+    name: Build the Windows package and installer
+    runs-on: windows-latest
+    env:
+      RespectRoot: ${{ github.workspace }}\respect
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: rook
+          submodules: recursive
+
+      - uses: actions/checkout@v4
+        with:
+          repository: rookstudio/rook-core
+          path: rook-core
+          ref: main
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Hoxiee/Respect.CommandLine
+          path: respect
+          ref: 71d9a8a2fadac46a515d3bd84285619eceda1e1f
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: rook/global.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: arduino/setup-protoc@v3
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+
+      - name: Build the package and installer
+        run: powershell -ExecutionPolicy Bypass -File scripts/package-windows.ps1 -CompileInstaller -RequireInstaller
+        working-directory: rook
+
+      - name: Verify install, update and uninstall lifecycle
+        run: powershell -ExecutionPolicy Bypass -File scripts/check-windows-package.ps1 -InstallSmoke -UpdateSmoke -PathSmoke
+        working-directory: rook
+
+      - name: Upload the Windows package
+        uses: actions/upload-artifact@v4
+        with:
+          name: rook-windows-package
+          path: |
+            rook/artifacts/rook-win-x64.zip
+            rook/artifacts/Rook-Setup-*.exe
+          if-no-files-found: error

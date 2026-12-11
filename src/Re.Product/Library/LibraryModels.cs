@@ -2,10 +2,12 @@ using System.Text.Json.Serialization;
 
 namespace Re.Product;
 
-/// <summary>One local game in the library. A game owns presentation metadata, artwork and one or
-/// more launch profiles; the game files are already installed unless a profile names an installer
-/// that is outside this module's current scope. Paths are stored as entered, with <c>~</c>
-/// expanded, so a missing file stays visible instead of being silently rewritten.</summary>
+/// <summary>One local game in the library. A game owns recipe metadata, artwork and one or more
+/// launch profiles; the game files are already installed unless a profile names an installer that
+/// is outside this module's current scope. Paths are stored as entered, with <c>~</c> expanded, so a
+/// missing file stays visible instead of being silently rewritten. Presentation fields here are
+/// recipe/import defaults: the user's adjustments live in the library overlay, which wins over
+/// these values.</summary>
 public sealed record LocalGame(
     string Id,
     string Name,

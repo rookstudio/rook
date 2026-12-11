@@ -25,6 +25,18 @@ public sealed record ArchiveLimits
     public bool AllowRelativeLinks { get; init; }
 }
 
+/// <summary>An archive whose container format this reader does not implement. It is thrown
+/// before any entry is parsed, so a caller can refuse the download or ask for a zip/tar
+/// replacement without extracting untrusted bytes as if they were tar.</summary>
+public sealed class ArchiveUnsupportedException(string format, string message) : Exception(message)
+{
+    /// <summary>Stable machine code for admission and CLI diagnostics.</summary>
+    public string Code => "archive.unsupported-format";
+
+    /// <summary>The detected container name, for example <c>7z</c> or <c>rar</c>.</summary>
+    public string Format { get; } = format;
+}
+
 /// <summary>One validated archive entry, without its bytes.</summary>
 public sealed record ArchiveEntryInfo(
     string Path,
@@ -380,7 +392,7 @@ public static class Archives
         var stream = File.OpenRead(archive);
         try
         {
-            Span<byte> magic = stackalloc byte[4];
+            Span<byte> magic = stackalloc byte[8];
             var read = stream.Read(magic);
             var header = magic[..read];
             if (read >= 2 && header[0] == 0x1F && header[1] == 0x8B)
@@ -389,6 +401,20 @@ public static class Archives
                 return new ArchiveSource(
                     new GZipStream(stream, CompressionMode.Decompress, leaveOpen: false),
                     ArchiveFormat.Tar);
+            }
+            if (Is7zHeader(header))
+            {
+                throw new ArchiveUnsupportedException(
+                    "7z",
+                    "The archive is 7z, which this reader does not support. "
+                    + "Publish a zip, tar, tar.gz or tar.xz archive instead.");
+            }
+            if (IsRarHeader(header))
+            {
+                throw new ArchiveUnsupportedException(
+                    "rar",
+                    "The archive is RAR, which this reader does not support. "
+                    + "Publish a zip, tar, tar.gz or tar.xz archive instead.");
             }
             if (IsZipHeader(header)
                 || (StartsWithPk(header) && HasEndOfCentralDirectory(stream)))
@@ -405,6 +431,24 @@ public static class Archives
             throw;
         }
     }
+
+    private static bool Is7zHeader(ReadOnlySpan<byte> header) =>
+        header.Length >= 6
+        && header[0] == 0x37
+        && header[1] == 0x7A
+        && header[2] == 0xBC
+        && header[3] == 0xAF
+        && header[4] == 0x27
+        && header[5] == 0x1C;
+
+    private static bool IsRarHeader(ReadOnlySpan<byte> header) =>
+        header.Length >= 7
+        && header[0] == 0x52
+        && header[1] == 0x61
+        && header[2] == 0x72
+        && header[3] == 0x21
+        && header[4] == 0x1A
+        && header[5] == 0x07;
 
     private static bool IsZipHeader(ReadOnlySpan<byte> header) =>
         header.Length >= 4

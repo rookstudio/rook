@@ -59,6 +59,48 @@ public sealed class ContentDeploymentCommandTests
     }
 
     [Fact]
+    public async Task ConflictsMergesPlanAndRecordConflictsWithStableKinds()
+    {
+        var planConflict = new ContentFileConflict(
+            new ContentFileTarget("game", "mods/a.jar"),
+            ["a", "b"],
+            ContentDeploymentErrorCodes.DuplicateTarget,
+            "Two entries claim the path.",
+            "a");
+        var recordConflict = new ContentFileConflict(
+            new ContentFileTarget("game", "mods/b.jar"),
+            ["b"],
+            ContentDeploymentErrorCodes.ModifiedTarget,
+            "The target changed after ownership was recorded.");
+        var game = new FakeDeploymentGame
+        {
+            Plan = new ContentDeploymentPlan(
+                "main", "plan", "plan-hash", ContentDeploymentMethods.Copy, false, [], [planConflict], []),
+            State = new ContentDeploymentState(
+                "main", "revision", ContentDeploymentMethods.Copy, [], [planConflict, recordConflict], []),
+        };
+        var adapter = Adapter(game);
+
+        var result = await adapter.ExecuteAsync(
+            "content.conflicts",
+            new ContentConflictsInput(Instance: "main"),
+            new NoContext(),
+            CancellationToken.None);
+
+        result.Succeeded.Should().BeTrue(result.Error?.Message);
+        var report = result.Payload.Should().BeOfType<ContentDeploymentPlan>().Subject;
+        report.CanApply.Should().BeFalse();
+        report.Conflicts.Should().HaveCount(2);
+        report.Conflicts.Select(conflict => conflict.Kind).Should().BeEquivalentTo(
+            [ContentDeploymentErrorCodes.DuplicateTarget, ContentDeploymentErrorCodes.ModifiedTarget]);
+        report.Conflicts[0].WinnerEntryId.Should().Be("a");
+        report.Conflicts[0].EntryIds.Should().Equal("a", "b");
+        game.PlanCalls.Should().Be(1);
+        game.InspectCalls.Should().Be(1);
+        game.ApplyCalls.Should().Be(0);
+    }
+
+    [Fact]
     public async Task DeployWithoutYesRefusesBeforeAnyCapabilityCall()
     {
         var game = new FakeDeploymentGame();
@@ -192,6 +234,66 @@ public sealed class ContentDeploymentCommandTests
     }
 
     [Fact]
+    public async Task IngestSelectsModifiedAndUntrackedAndCarriesTheirTargets()
+    {
+        var game = new FakeDeploymentGame
+        {
+            State = new ContentDeploymentState(
+                "main",
+                "revision",
+                ContentDeploymentMethods.Copy,
+                [
+                    new ContentFileState(
+                        new ContentFileTarget("game", "mods/edited.jar"),
+                        "edited", ContentDeploymentStates.Modified, "b", "a"),
+                    new ContentFileState(
+                        new ContentFileTarget("game", "mods/local.jar"),
+                        null, ContentDeploymentStates.Untracked, "c", null),
+                    new ContentFileState(
+                        new ContentFileTarget("game", "mods/ok.jar"),
+                        "ok", ContentDeploymentStates.Deployed, "d", "d"),
+                ],
+                [],
+                []),
+        };
+        var adapter = Adapter(game);
+
+        var result = await adapter.ExecuteAsync(
+            "content.ingest",
+            new ContentIngestInput(
+                Instance: "main", AllModified: true, AllUntracked: true, Yes: true),
+            new NoContext(),
+            CancellationToken.None);
+
+        result.Succeeded.Should().BeTrue(result.Error?.Message);
+        result.Payload.Should().BeOfType<ContentDeploymentIngestResult>()
+            .Which.Adopted.Should().Be(2);
+        game.IngestCalls.Should().Be(1);
+        game.LastIngest!.Confirmed.Should().BeTrue();
+        game.LastIngest.Targets!.Select(target => target.Target.RelativePath)
+            .Should().Equal("mods/edited.jar", "mods/local.jar");
+        game.LastIngest.Targets!.Select(target => target.EntryId)
+            .Should().Equal("edited", null);
+    }
+
+    [Fact]
+    public async Task IngestWithoutASelectorRefusesBeforeInspecting()
+    {
+        var game = new FakeDeploymentGame();
+        var adapter = Adapter(game);
+
+        var result = await adapter.ExecuteAsync(
+            "content.ingest",
+            new ContentIngestInput(Instance: "main", Yes: true),
+            new NoContext(),
+            CancellationToken.None);
+
+        result.Error!.Code.Should().Be(ContentDeploymentErrorCodes.PlanMismatch);
+        game.InspectCalls.Should().Be(0);
+        game.IngestCalls.Should().Be(0);
+    }
+
+    [Fact]
     public async Task VerifyUsesDeepInspectionAndReportsDriftAsAFinding()
     {
         var game = new FakeDeploymentGame
@@ -292,7 +394,7 @@ public sealed class ContentDeploymentCommandTests
     }
 
     private sealed class FakeDeploymentGame(string gameId = "eco:deploy")
-        : IGameStatus, IContentGame, IContentDeployment
+        : IGameStatus, IContentGame, IContentDeployment, IContentDeploymentIngest
     {
         public string Id => gameId;
 
@@ -308,6 +410,8 @@ public sealed class ContentDeploymentCommandTests
 
         public int PurgeCalls { get; private set; }
 
+        public int IngestCalls { get; private set; }
+
         public bool LastDeep { get; private set; }
 
         public string? LastMethod { get; private set; }
@@ -315,6 +419,8 @@ public sealed class ContentDeploymentCommandTests
         public ContentDeploymentRequest? LastRequest { get; private set; }
 
         public ContentDeploymentPurgeRequest? LastPurge { get; private set; }
+
+        public ContentDeploymentIngestRequest? LastIngest { get; private set; }
 
         public ContentDeploymentState State { get; init; } = new(
             "main",
@@ -404,6 +510,16 @@ public sealed class ContentDeploymentCommandTests
             PurgeCalls++;
             LastPurge = request;
             return Task.FromResult(Result with { OperationId = "purge" });
+        }
+
+        public Task<ContentDeploymentIngestResult> IngestAsync(
+            ContentDeploymentIngestRequest request,
+            CancellationToken ct = default)
+        {
+            IngestCalls++;
+            LastIngest = request;
+            return Task.FromResult(new ContentDeploymentIngestResult(
+                true, "ingest-attempt", "revision", request.Targets?.Count ?? 0, 0, []));
         }
     }
 

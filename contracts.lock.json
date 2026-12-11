@@ -3,14 +3,14 @@
   "contracts": {
     "Re.Module.Contracts": {
       "state": "unstable",
-      "version": 14,
+      "version": 15,
       "file": "tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Contracts.txt",
-      "sha256": "489fa07aa32135da7503e3c31e9c15323a0c495d548a83abcef07502e1dcf98b",
+      "sha256": "d41c556cd6e8445f94701d41ee8fabc92d8729d94ecf80535ef424d9a213703b",
       "lastDecision": {
         "date": "2026-12-11",
-        "reason": "Add the explicit deployment recovery entry, outcome and forget operation",
+        "reason": "Add external-change adoption, durable download queue, health codes and archive installer contracts",
         "adr": "",
-        "version": 14
+        "version": 15
       }
     }
   }

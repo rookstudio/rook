@@ -1134,6 +1134,82 @@ public sealed class ContentDeploymentEngineTests
     }
 
     [Fact]
+    public async Task IngestAdoptsAnEditedTargetAndTheNextPlanPreservesIt()
+    {
+        using var fixture = new DeploymentFixture();
+        var engine = fixture.Engine();
+        var source = fixture.WriteSource("a.bin", "ours");
+        await engine.ApplyAsync(
+            "instance", [fixture.Desired("a.bin", source)], DeploymentFixture.Confirmed());
+        fixture.WriteTarget("a.bin", "user edit");
+
+        var ingest = await engine.IngestAsync(
+            "instance",
+            new ContentDeploymentIngestRequest(
+                "instance",
+                Confirmed: true,
+                [new ContentDeploymentIngestTarget(new ContentFileTarget("game", "a.bin"))]));
+
+        ingest.Applied.Should().BeTrue();
+        ingest.Adopted.Should().Be(1);
+        ingest.Missing.Should().Be(0);
+        ingest.OperationId.Should().StartWith("ingest-");
+        var state = await engine.InspectAsync("instance");
+        var adopted = state.Files.Single(file => file.Target.RelativePath == "a.bin");
+        adopted.State.Should().Be(ContentDeploymentStates.External);
+        adopted.EntryId.Should().Be("external:game:a.bin");
+        adopted.PreviousSha256.Should().Be(AtomicFile.Sha256File(fixture.Target("a.bin")));
+
+        var plan = await engine.PlanAsync("instance", []);
+        plan.CanApply.Should().BeTrue();
+        plan.Operations.Should().BeEmpty(
+            "adopted bytes are not a game-owned file and are never removed by a plan");
+        fixture.ReadTarget("a.bin").Should().Be("user edit");
+
+        await engine.ApplyAsync("instance", [], DeploymentFixture.Confirmed(plan.PlanHash));
+        fixture.ReadTarget("a.bin").Should().Be("user edit");
+        (await engine.InspectAsync("instance")).Files
+            .Single(file => file.Target.RelativePath == "a.bin")
+            .State.Should().Be(ContentDeploymentStates.External);
+    }
+
+    [Fact]
+    public async Task IngestRequiresConsentAndLeavesMissingOrForeignTargetsAlone()
+    {
+        using var fixture = new DeploymentFixture();
+        var engine = fixture.Engine();
+        fixture.WriteTarget("untracked.bin", "person's file");
+
+        var refused = () => engine.IngestAsync(
+            "instance",
+            new ContentDeploymentIngestRequest(
+                "instance",
+                Confirmed: false,
+                [new ContentDeploymentIngestTarget(
+                    new ContentFileTarget("game", "untracked.bin"))]));
+        (await refused.Should().ThrowAsync<ContentCapabilityException>())
+            .Which.Code.Should().Be(ContentDeploymentErrorCodes.ConsentRequired);
+        fixture.ReadTarget("untracked.bin").Should().Be("person's file");
+
+        var result = await engine.IngestAsync(
+            "instance",
+            new ContentDeploymentIngestRequest(
+                "instance",
+                Confirmed: true,
+                [
+                    new ContentDeploymentIngestTarget(
+                        new ContentFileTarget("game", "untracked.bin")),
+                    new ContentDeploymentIngestTarget(
+                        new ContentFileTarget("game", "missing.bin")),
+                ]));
+
+        result.Adopted.Should().Be(1);
+        result.Missing.Should().Be(1);
+        result.Warnings.Should().Contain(warning => warning.Contains("missing.bin"));
+        fixture.ReadTarget("untracked.bin").Should().Be("person's file");
+    }
+
+    [Fact]
     public async Task PurgeRefusesWhenTheRecordedPathIsNowAFolder()
     {
         using var fixture = new DeploymentFixture();

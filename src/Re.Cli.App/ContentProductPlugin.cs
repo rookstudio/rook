@@ -249,8 +249,10 @@ internal sealed partial class ContentOperationsAdapter(
                 ("content.install", ContentInstallInput value) => await InstallAsync(value, ct),
                 ("content.status", ContentStatusInput value) => await StatusAsync(value, ct),
                 ("content.diff", ContentDiffInput value) => await DiffAsync(value, ct),
+                ("content.conflicts", ContentConflictsInput value) => await ConflictsAsync(value, ct),
                 ("content.deploy", ContentDeployInput value) => await DeployAsync(value, ct),
                 ("content.verify", ContentVerifyInput value) => await VerifyAsync(value, ct),
+                ("content.ingest", ContentIngestInput value) => await IngestAsync(value, ct),
                 ("content.purge", ContentPurgeInput value) => await PurgeAsync(value, ct),
                 _ => ProductCommandResult.Failure(
                     $"Content operation '{operation}' is not available in this build."),

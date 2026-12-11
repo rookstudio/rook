@@ -1,8 +1,34 @@
 type Re.Product.AccountCompleter
   ctor(Re.Product.IAccountListing)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.CompletionCandidate>> CompleteAsync(Re.Contracts.Commands.CompletionRequest, System.Threading.CancellationToken)
+type Re.Product.ArchiveExtractor
+  method System.Threading.Tasks.Task ExtractAsync(System.String, System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task ExtractAsync(System.String, System.String, System.Threading.CancellationToken)
+type Re.Product.ArchiveFailure
+  ctor(System.String, System.String)
+  property System.String Code
+type Re.Product.ArchiveFailureCodes
+  field System.String ChecksumMismatch = archive.checksum-mismatch
+  field System.String DownloadFailed = archive.download-failed
+  field System.String Invalid = archive.invalid
+type Re.Product.CompatibilityRunner
+  ctor(System.String, System.String, System.String, System.String)
+  method Re.Product.CompatibilityRunner <Clone>$()
+  method System.Boolean Equals(Re.Product.CompatibilityRunner)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.CompatibilityRunner, Re.Product.CompatibilityRunner)
+  method System.Boolean op_Inequality(Re.Product.CompatibilityRunner, Re.Product.CompatibilityRunner)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String)
+  property System.String Executable
+  property System.String Id
+  property System.String Kind
+  property System.String Version
 type Re.Product.IAccountListing
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.CompletionCandidate>> ListAsync(System.Threading.CancellationToken)
+type Re.Product.ICompatibilityRuntime
+  method System.Threading.Tasks.Task<Re.Product.CompatibilityRunner> FindRunnerAsync(System.String, System.Threading.CancellationToken)
 type Re.Product.ISettingsService
   method System.Threading.Tasks.Task<Re.Product.LauncherSettingView> GetAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.LauncherSettingView> SetAsync(System.String, System.String, System.Threading.CancellationToken)
@@ -769,6 +795,443 @@ type Re.Product.LauncherUpdateView
   property System.String LatestVersion
   property System.String Notes
   property System.String Source
+type Re.Product.LibraryExport
+  ctor(System.Int32, System.Collections.Generic.IReadOnlyList<Re.Product.LocalGame>)
+  method Re.Product.LibraryExport <Clone>$()
+  method System.Boolean Equals(Re.Product.LibraryExport)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LibraryExport, Re.Product.LibraryExport)
+  method System.Boolean op_Inequality(Re.Product.LibraryExport, Re.Product.LibraryExport)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Int32, ref System.Collections.Generic.IReadOnlyList<Re.Product.LocalGame>)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.LocalGame> Games
+  property System.Int32 SchemaVersion
+type Re.Product.LibraryImportEntry
+  ctor(System.String, System.String, System.String, System.String, System.String)
+  method Re.Product.LibraryImportEntry <Clone>$()
+  method System.Boolean Equals(Re.Product.LibraryImportEntry)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LibraryImportEntry, Re.Product.LibraryImportEntry)
+  method System.Boolean op_Inequality(Re.Product.LibraryImportEntry, Re.Product.LibraryImportEntry)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String)
+  property System.String Detail
+  property System.String Id
+  property System.String Name
+  property System.String Source
+  property System.String Status
+type Re.Product.LibraryImportResult
+  ctor(System.String, System.Int32, System.Int32, System.Int32, System.Collections.Generic.IReadOnlyList<Re.Product.LibraryImportEntry>, System.String)
+  method Re.Product.LibraryImportResult <Clone>$()
+  method System.Boolean Equals(Re.Product.LibraryImportResult)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LibraryImportResult, Re.Product.LibraryImportResult)
+  method System.Boolean op_Inequality(Re.Product.LibraryImportResult, Re.Product.LibraryImportResult)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Int32, ref System.Int32, ref System.Int32, ref System.Collections.Generic.IReadOnlyList<Re.Product.LibraryImportEntry>, ref System.String)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.LibraryImportEntry> Entries
+  property System.Int32 Found
+  property System.Int32 Imported
+  property System.Int32 Skipped
+  property System.String Detail
+  property System.String Source
+type Re.Product.LibraryRecipeStore
+  ctor(Re.Abi.IStore)
+  field System.String Kind = library.game
+  method System.Threading.Tasks.Task SaveAsync(Re.Product.LocalGame, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.LocalGame> GetAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.LocalGame> UpdateAsync(System.String, System.Func<Re.Product.LocalGame, Re.Product.LocalGame>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Boolean> DeleteAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Boolean> TryAddAsync(Re.Product.LocalGame, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.LocalGame>> ListAsync(System.Threading.CancellationToken)
+type Re.Product.LibraryRunner
+  field System.String Native = native
+  method Re.Product.LocalLaunchSpec Build(Re.Product.LocalLaunchProfile, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.LocalLaunchSpec BuildPrefixInit(Re.Product.LocalLaunchProfile)
+  method Re.Product.LocalLaunchSpec BuildTool(Re.Product.LocalLaunchProfile, System.String, System.String)
+  method Re.Product.LocalLaunchSpec BuildWinetricks(Re.Product.LocalLaunchProfile, System.Collections.Generic.IReadOnlyList<System.String>, System.String)
+  method Re.Product.LocalReadiness Inspect(Re.Product.LocalLaunchProfile)
+  method System.Boolean ProgramExists(System.String)
+  method System.Boolean ToolRunnerAvailable(Re.Product.LocalLaunchProfile)
+  method System.Diagnostics.ProcessStartInfo StartInfo(Re.Product.LocalLaunchSpec)
+  method System.String FindProgram(System.String)
+  method System.String Kind(Re.Product.LocalLaunchProfile)
+  method System.String RunnerFor(System.String, System.String)
+type Re.Product.LibraryRunnerKinds
+  field System.String Custom = custom
+  field System.String Emulator = emulator
+  field System.String Native = native
+  field System.String Proton = proton
+  field System.String Wine = wine
+  method System.Boolean IsKnown(System.String)
+  method System.String Infer(System.String, System.String)
+  method System.String Normalize(System.String)
+type Re.Product.LibraryStatusViews
+  method Re.Product.LocalGameStatus StatusOf(Re.Product.LocalGame, Re.Product.LocalLaunchProfile, Re.Product.GameStats)
+  method Re.Product.LocalLaunchProfileStatus ProfileStatus(Re.Product.LocalLaunchProfile)
+  method System.String DisplayRunner(System.String)
+  method System.String PlayCommand(Re.Product.LocalGame, Re.Product.LocalLaunchProfile)
+  method System.String StatusCommand(Re.Product.LocalGame, Re.Product.LocalLaunchProfile)
+type Re.Product.LibraryText
+  method System.Boolean IsValidId(System.String)
+  method System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> EnvironmentAssignments(System.String)
+  method System.Collections.Generic.IReadOnlyList<System.String> List(System.String)
+  method System.Collections.Generic.IReadOnlyList<System.String> Split(System.String)
+  method System.String Command(System.String, System.Collections.Generic.IReadOnlyList<System.String>)
+  method System.String ExpandPath(System.String)
+  method System.String NormalizeProgram(System.String)
+  method System.String Quote(System.String)
+type Re.Product.LocalGame
+  ctor(System.String, System.String, System.String, Re.Product.LocalGameMetadata, Re.Product.LocalGameArtwork, System.Collections.Generic.IReadOnlyList<Re.Product.LocalLaunchProfile>, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>, System.Boolean, System.Boolean, System.String, System.Nullable<System.DateTimeOffset>, System.Nullable<System.DateTimeOffset>, System.Int64, System.Int32)
+  method Re.Product.LocalGame <Clone>$()
+  method Re.Product.LocalLaunchProfile FindProfile(System.String)
+  method System.Boolean Equals(Re.Product.LocalGame)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LocalGame, Re.Product.LocalGame)
+  method System.Boolean op_Inequality(Re.Product.LocalGame, Re.Product.LocalGame)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref Re.Product.LocalGameMetadata, ref Re.Product.LocalGameArtwork, ref System.Collections.Generic.IReadOnlyList<Re.Product.LocalLaunchProfile>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Boolean, ref System.Boolean, ref System.String, ref System.Nullable<System.DateTimeOffset>, ref System.Nullable<System.DateTimeOffset>, ref System.Int64, ref System.Int32)
+  property Re.Product.LocalGameArtwork Artwork
+  property Re.Product.LocalGameArtwork ArtworkOrEmpty
+  property Re.Product.LocalGameMetadata Metadata
+  property Re.Product.LocalGameMetadata MetadataOrEmpty
+  property Re.Product.LocalLaunchProfile DefaultProfile
+  property System.Boolean Favorite
+  property System.Boolean Hidden
+  property System.Collections.Generic.IReadOnlyList<Re.Product.LocalLaunchProfile> ProfileList
+  property System.Collections.Generic.IReadOnlyList<Re.Product.LocalLaunchProfile> Profiles
+  property System.Collections.Generic.IReadOnlyList<System.String> Categories
+  property System.Collections.Generic.IReadOnlyList<System.String> Tags
+  property System.Int32 LaunchCount
+  property System.Int32 SchemaVersion
+  property System.Int64 PlaytimeSeconds
+  property System.Nullable<System.DateTimeOffset> AddedAt
+  property System.Nullable<System.DateTimeOffset> LastLaunchedAt
+  property System.String Id
+  property System.String Name
+  property System.String Notes
+  property System.String SortKey
+  property System.String SortName
+type Re.Product.LocalGameActionResult
+  ctor(System.Boolean, System.Boolean, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, Re.Product.LocalGameStatus, System.String, System.Nullable<System.Int32>, System.Boolean)
+  method Re.Product.LocalGameActionResult <Clone>$()
+  method System.Boolean Equals(Re.Product.LocalGameActionResult)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LocalGameActionResult, Re.Product.LocalGameActionResult)
+  method System.Boolean op_Inequality(Re.Product.LocalGameActionResult, Re.Product.LocalGameActionResult)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Boolean, ref System.Boolean, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref Re.Product.LocalGameStatus, ref System.String, ref System.Nullable<System.Int32>, ref System.Boolean)
+  property Re.Product.LocalGameStatus Status
+  property System.Boolean Accepted
+  property System.Boolean Preview
+  property System.Boolean Supervised
+  property System.Nullable<System.Int32> ExitCode
+  property System.String Action
+  property System.String Command
+  property System.String Error
+  property System.String ErrorCode
+  property System.String Id
+  property System.String Next
+  property System.String OperationId
+  property System.String ProcessId
+  property System.String ProfileId
+  property System.String Warning
+type Re.Product.LocalGameArtwork
+  ctor(System.String, System.String, System.String, System.String, System.String)
+  method Re.Product.LocalGameArtwork <Clone>$()
+  method System.Boolean Equals(Re.Product.LocalGameArtwork)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LocalGameArtwork, Re.Product.LocalGameArtwork)
+  method System.Boolean op_Inequality(Re.Product.LocalGameArtwork, Re.Product.LocalGameArtwork)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String)
+  property System.String Banner
+  property System.String Cover
+  property System.String Hero
+  property System.String Icon
+  property System.String Logo
+  property System.String Primary
+type Re.Product.LocalGameErrors
+  field System.String ArtworkFailed = library.artwork-failed
+  field System.String ArtworkInvalid = library.artwork-invalid
+  field System.String DaemonUnavailable = library.daemon-unavailable
+  field System.String Duplicate = library.duplicate
+  field System.String ExecutableMissing = library.executable-missing
+  field System.String ExportConfirmation = library.export-confirmation
+  field System.String ExportInvalid = library.export-invalid
+  field System.String IdInvalid = library.id-invalid
+  field System.String ImportFailed = library.import-failed
+  field System.String ImportSourceInvalid = library.import-source-invalid
+  field System.String ImportSourceMissing = library.import-source-missing
+  field System.String Invalid = library.invalid
+  field System.String LaunchFailed = library.launch-failed
+  field System.String MetadataFailed = library.metadata-failed
+  field System.String MetadataProviderInvalid = library.metadata-provider-invalid
+  field System.String MetadataUnavailable = library.metadata-unavailable
+  field System.String NotFound = library.not-found
+  field System.String PrefixFailed = library.prefix-failed
+  field System.String PrefixMissing = library.prefix-missing
+  field System.String PrefixNotInitialized = library.prefix-uninitialized
+  field System.String PrefixUnsupported = library.prefix-unsupported
+  field System.String ProfileDuplicate = library.profile-duplicate
+  field System.String ProfileInvalid = library.profile-invalid
+  field System.String ProfileLast = library.profile-last
+  field System.String ProfileNotFound = library.profile-not-found
+  field System.String RemoveConfirmation = library.remove-confirmation
+  field System.String RunnerMissing = library.runner-missing
+  field System.String SessionAlreadyRunning = library.session-already-running
+  field System.String SessionNotFound = library.session-not-found
+  field System.String SessionNotRunning = library.session-not-running
+  field System.String SessionUntracked = library.session-untracked
+  field System.String ToolFailed = library.tool-failed
+  field System.String ToolMissing = library.tool-missing
+  field System.String ToolUnsupported = library.tool-unsupported
+  field System.String WorkingDirectoryMissing = library.workdir-missing
+type Re.Product.LocalGameList
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.LocalGameView>, System.Int32)
+  method Re.Product.LocalGameList <Clone>$()
+  method System.Boolean Equals(Re.Product.LocalGameList)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LocalGameList, Re.Product.LocalGameList)
+  method System.Boolean op_Inequality(Re.Product.LocalGameList, Re.Product.LocalGameList)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.LocalGameView>, ref System.Int32)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.LocalGameView> Games
+  property System.Int32 Total
+type Re.Product.LocalGameMetadata
+  ctor(System.Nullable<System.Int32>, System.String, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.String, System.String)
+  method Re.Product.LocalGameMetadata <Clone>$()
+  method System.Boolean Equals(Re.Product.LocalGameMetadata)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LocalGameMetadata, Re.Product.LocalGameMetadata)
+  method System.Boolean op_Inequality(Re.Product.LocalGameMetadata, Re.Product.LocalGameMetadata)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Nullable<System.Int32>, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.String, ref System.String)
+  property System.Collections.Generic.IReadOnlyList<System.String> GenreList
+  property System.Collections.Generic.IReadOnlyList<System.String> Genres
+  property System.Nullable<System.Int32> Year
+  property System.String Description
+  property System.String Developer
+  property System.String Platform
+  property System.String Publisher
+  property System.String Source
+  property System.String SourceId
+type Re.Product.LocalGameStatus
+  ctor(System.String, System.String, System.String, System.Nullable<System.Int32>, System.String, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>, System.Boolean, System.Boolean, System.String, System.String, System.Boolean, System.String, System.Boolean, System.String, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>, System.String, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Boolean, System.Boolean, System.Boolean, System.Boolean, System.Boolean, System.String, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<Re.Product.LocalLaunchProfileStatus>, System.Nullable<System.DateTimeOffset>, System.Nullable<System.DateTimeOffset>, System.Int64, System.Int32, System.String)
+  method Re.Product.LocalGameStatus <Clone>$()
+  method System.Boolean Equals(Re.Product.LocalGameStatus)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LocalGameStatus, Re.Product.LocalGameStatus)
+  method System.Boolean op_Inequality(Re.Product.LocalGameStatus, Re.Product.LocalGameStatus)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Nullable<System.Int32>, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Boolean, ref System.Boolean, ref System.String, ref System.String, ref System.Boolean, ref System.String, ref System.Boolean, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.LocalLaunchProfileStatus>, ref System.Nullable<System.DateTimeOffset>, ref System.Nullable<System.DateTimeOffset>, ref System.Int64, ref System.Int32, ref System.String)
+  property System.Boolean CoverFound
+  property System.Boolean ExecutableFound
+  property System.Boolean Favorite
+  property System.Boolean Hidden
+  property System.Boolean LogoFound
+  property System.Boolean PrefixFound
+  property System.Boolean Ready
+  property System.Boolean RunnerFound
+  property System.Boolean WorkingDirectoryFound
+  property System.Collections.Generic.IReadOnlyList<Re.Product.LocalLaunchProfileStatus> Profiles
+  property System.Collections.Generic.IReadOnlyList<System.String> Categories
+  property System.Collections.Generic.IReadOnlyList<System.String> DllOverrides
+  property System.Collections.Generic.IReadOnlyList<System.String> EnvironmentKeys
+  property System.Collections.Generic.IReadOnlyList<System.String> Genres
+  property System.Collections.Generic.IReadOnlyList<System.String> Tags
+  property System.Collections.Generic.IReadOnlyList<System.String> Wrappers
+  property System.Int32 LaunchCount
+  property System.Int64 PlaytimeSeconds
+  property System.Nullable<System.DateTimeOffset> AddedAt
+  property System.Nullable<System.DateTimeOffset> LastLaunchedAt
+  property System.Nullable<System.Int32> Year
+  property System.String Arguments
+  property System.String Command
+  property System.String CoverPath
+  property System.String DefaultProfileId
+  property System.String Description
+  property System.String Developer
+  property System.String Executable
+  property System.String Id
+  property System.String LogoPath
+  property System.String Name
+  property System.String Next
+  property System.String Notes
+  property System.String Platform
+  property System.String Prefix
+  property System.String Publisher
+  property System.String Runner
+  property System.String RunnerId
+  property System.String RunnerKind
+  property System.String SelectedProfileId
+  property System.String SortName
+  property System.String Summary
+  property System.String WineArch
+  property System.String WorkingDirectory
+type Re.Product.LocalGameView
+  ctor(System.String, System.String, System.String, System.Nullable<System.Int32>, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>, System.String, System.String, System.Int32, System.Boolean, System.Boolean, System.Boolean, System.String, System.Nullable<System.DateTimeOffset>, System.Int64, System.String)
+  method Re.Product.LocalGameView <Clone>$()
+  method System.Boolean Equals(Re.Product.LocalGameView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LocalGameView, Re.Product.LocalGameView)
+  method System.Boolean op_Inequality(Re.Product.LocalGameView, Re.Product.LocalGameView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Nullable<System.Int32>, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.String, ref System.String, ref System.Int32, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.String, ref System.Nullable<System.DateTimeOffset>, ref System.Int64, ref System.String)
+  property System.Boolean Favorite
+  property System.Boolean Hidden
+  property System.Boolean Ready
+  property System.Collections.Generic.IReadOnlyList<System.String> Categories
+  property System.Collections.Generic.IReadOnlyList<System.String> Genres
+  property System.Collections.Generic.IReadOnlyList<System.String> Tags
+  property System.Int32 ProfileCount
+  property System.Int64 PlaytimeSeconds
+  property System.Nullable<System.DateTimeOffset> LastLaunchedAt
+  property System.Nullable<System.Int32> Year
+  property System.String ArtworkPath
+  property System.String Developer
+  property System.String Id
+  property System.String Name
+  property System.String Platform
+  property System.String Runner
+  property System.String RunnerKind
+  property System.String SortName
+  property System.String Summary
+type Re.Product.LocalLaunchProfile
+  ctor(System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, System.Boolean, System.String, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, System.Collections.Generic.IReadOnlyList<System.String>, System.String)
+  method Re.Product.LocalLaunchProfile <Clone>$()
+  method System.Boolean Equals(Re.Product.LocalLaunchProfile)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LocalLaunchProfile, Re.Product.LocalLaunchProfile)
+  method System.Boolean op_Inequality(Re.Product.LocalLaunchProfile, Re.Product.LocalLaunchProfile)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, ref System.Boolean, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.String)
+  property System.Boolean IsDefault
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> DllOverrides
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> DllOverridesOrEmpty
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Environment
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> EnvironmentOrEmpty
+  property System.Collections.Generic.IReadOnlyList<System.String> Wrappers
+  property System.Collections.Generic.IReadOnlyList<System.String> WrappersOrEmpty
+  property System.String Arguments
+  property System.String Executable
+  property System.String Id
+  property System.String Name
+  property System.String Prefix
+  property System.String Runner
+  property System.String RunnerArguments
+  property System.String RunnerId
+  property System.String RunnerKind
+  property System.String WineArch
+  property System.String WorkingDirectory
+type Re.Product.LocalLaunchProfileStatus
+  ctor(System.String, System.String, System.String, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>, System.String, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Boolean, System.Boolean, System.Boolean, System.Boolean, System.Boolean, System.Boolean, System.String, System.String)
+  method Re.Product.LocalLaunchProfileStatus <Clone>$()
+  method System.Boolean Equals(Re.Product.LocalLaunchProfileStatus)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LocalLaunchProfileStatus, Re.Product.LocalLaunchProfileStatus)
+  method System.Boolean op_Inequality(Re.Product.LocalLaunchProfileStatus, Re.Product.LocalLaunchProfileStatus)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.String, ref System.String)
+  property System.Boolean ExecutableFound
+  property System.Boolean IsDefault
+  property System.Boolean PrefixFound
+  property System.Boolean Ready
+  property System.Boolean RunnerFound
+  property System.Boolean WorkingDirectoryFound
+  property System.Collections.Generic.IReadOnlyList<System.String> DllOverrides
+  property System.Collections.Generic.IReadOnlyList<System.String> EnvironmentKeys
+  property System.Collections.Generic.IReadOnlyList<System.String> Wrappers
+  property System.String Arguments
+  property System.String Command
+  property System.String Executable
+  property System.String Id
+  property System.String Name
+  property System.String Prefix
+  property System.String Runner
+  property System.String RunnerId
+  property System.String RunnerKind
+  property System.String Summary
+  property System.String WineArch
+  property System.String WorkingDirectory
+type Re.Product.LocalLaunchSpec
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, System.String)
+  method Re.Product.LocalLaunchSpec <Clone>$()
+  method System.Boolean Equals(Re.Product.LocalLaunchSpec)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LocalLaunchSpec, Re.Product.LocalLaunchSpec)
+  method System.Boolean op_Inequality(Re.Product.LocalLaunchSpec, Re.Product.LocalLaunchSpec)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.String, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, ref System.String)
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Environment
+  property System.Collections.Generic.IReadOnlyList<System.String> Arguments
+  property System.String Display
+  property System.String Program
+  property System.String WorkingDirectory
+type Re.Product.LocalReadiness
+  ctor(System.Boolean, System.Boolean, System.Boolean, System.Boolean, System.Boolean, System.String)
+  method Re.Product.LocalReadiness <Clone>$()
+  method System.Boolean Equals(Re.Product.LocalReadiness)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LocalReadiness, Re.Product.LocalReadiness)
+  method System.Boolean op_Inequality(Re.Product.LocalReadiness, Re.Product.LocalReadiness)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.String)
+  property System.Boolean ExecutableFound
+  property System.Boolean PrefixFound
+  property System.Boolean Ready
+  property System.Boolean RunnerFound
+  property System.Boolean WorkingDirectoryFound
+  property System.String Summary
+type Re.Product.ManagedRunnerErrors
+  field System.String ArchiveInvalid = runner.archive-invalid
+  field System.String CatalogEntryNotFound = runner.catalog-missing
+  field System.String ChecksumMismatch = runner.checksum-mismatch
+  field System.String DownloadFailed = runner.download-failed
+  field System.String Duplicate = runner.duplicate
+  field System.String ExecutableMissing = runner.executable-missing
+  field System.String InUse = runner.in-use
+  field System.String InstallFailed = runner.install-failed
+  field System.String Invalid = runner.invalid
+  field System.String NotFound = runner.not-found
+  field System.String RemoveConfirmation = runner.remove-confirmation
+  field System.String RemoveFailed = runner.remove-failed
+type Re.Product.PrefixToolResult
+  ctor(System.String, System.String, System.String, System.String, System.String, System.String, System.Boolean, System.String, System.Nullable<System.Int32>, System.String, System.String, System.String)
+  method Re.Product.PrefixToolResult <Clone>$()
+  method System.Boolean Equals(Re.Product.PrefixToolResult)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.PrefixToolResult, Re.Product.PrefixToolResult)
+  method System.Boolean op_Inequality(Re.Product.PrefixToolResult, Re.Product.PrefixToolResult)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Boolean, ref System.String, ref System.Nullable<System.Int32>, ref System.String, ref System.String, ref System.String)
+  property System.Boolean Preview
+  property System.Nullable<System.Int32> ExitCode
+  property System.String Action
+  property System.String Command
+  property System.String Error
+  property System.String ErrorCode
+  property System.String GameId
+  property System.String Next
+  property System.String Prefix
+  property System.String ProcessId
+  property System.String ProfileId
+  property System.String Tool
 type Re.Product.ProductSettingException
   ctor(System.String, System.String)
   property System.String Code
@@ -780,3 +1243,10 @@ type Re.Product.ProductSettingKeys
   field System.String UpdateManifest = updates.manifest
   field System.String UpdateMaxConcurrency = updates.max-concurrency
   field System.String UpdatePolicy = updates.policies
+type Re.Product.VerifiedArchive
+  method System.String NormalizeAlgorithm(System.String)
+  method System.String NormalizeHash(System.String, System.String)
+  method System.Threading.Tasks.Task<System.String> DownloadAsync(System.String, System.String, System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.String> HashAsync(System.String, System.String, System.Threading.CancellationToken)
+type Re.Product.YamlSubset
+  method System.Object Parse(System.String)

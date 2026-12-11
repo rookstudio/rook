@@ -89,17 +89,49 @@ These commands are separate from `content install`, which installs packages thro
 
 ```bash
 rl content status --instance main
+rl content conflicts --instance main --json
 rl content diff --instance main --method copy
 rl content deploy --instance main --plan-hash <hash> --yes
 rl content verify --instance main --json
+rl content ingest --instance main --all-modified --all-untracked --yes
 rl content purge --instance main --yes
 ```
 
-`diff` is the read-only plan; `deploy` refuses without `--yes` and can pin that exact plan with
-`--plan-hash`. `verify` deep-hashes every recorded target and reports drift as findings while the
-command itself succeeds. `purge` removes only files the ownership record names, restores displaced
+`diff` is the read-only plan; `conflicts` returns the same plan plus every conflict the ownership
+record already reports, with stable kind, entry ids and winner. `deploy` refuses without `--yes` and
+can pin that exact plan with `--plan-hash`. `verify` deep-hashes every recorded target and reports
+drift as findings while the command itself succeeds. `ingest` records modified or untracked files as
+external bytes: it writes only the ownership record, and a later plan preserves those bytes rather
+than deleting them. `purge` removes only files the ownership record names, restores displaced
 backups and keeps edited files in the backup area. No command downloads content or names a game in
 the platform core.
+
+The download queue is a separate explicit surface, so a catalog install and a transfer are never
+confused:
+
+```bash
+rl content download enqueue https://example.invalid/mod.jar --destination /tmp/mod.jar --sha256 <hex>
+rl content download list
+rl content download run dl-0123456789abcdef --yes
+rl content download pause dl-0123456789abcdef
+rl content download resume dl-0123456789abcdef
+rl content download cancel dl-0123456789abcdef
+```
+
+An enqueue requires the digest and records intent only; `run` verifies the destination through
+`ContentFetcher` and resumes a verified `.part`. A running transfer is not preempted from another
+process: pause/cancel win when it finishes, and a resume starts from the part.
+
+A mapped archive can be previewed and applied without a game-specific installer:
+
+```bash
+rl content archive plan mod.zip --root /games/example --map Data=mods --json
+rl content archive apply mod.zip --root /games/example --map Data=mods --plan-hash <hash> --yes
+```
+
+`--map` is an explicit archive-prefix to target-prefix mapping; `--choice key=value` supplies
+headless choices. Zip, tar and tar.gz are supported; 7z and RAR are refused by their container
+header before any entry is parsed.
 
 ## Game-pack feeds
 

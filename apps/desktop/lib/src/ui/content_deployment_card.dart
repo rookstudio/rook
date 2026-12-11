@@ -205,6 +205,43 @@ class _ContentDeploymentCardState extends State<ContentDeploymentCard> {
     await widget.controller.startCommand(argv, label: 'Apply content file plan');
   }
 
+  Future<void> _ingest() async {
+    final state = _state;
+    if (state == null) return;
+    final modified = state.files
+        .where((file) => file.state == 'modified')
+        .toList(growable: false);
+    final untracked = state.files
+        .where((file) => file.state == 'untracked' && (file.entryId ?? '').isEmpty)
+        .toList(growable: false);
+    if (modified.isEmpty && untracked.isEmpty) return;
+    final approved = await showSheet<bool>(
+      context: context,
+      props: SheetProps(backgroundColor: context.colorScheme.surface),
+      builder: (context) => _IngestReview(
+        instanceId: widget.instanceId,
+        modified: modified.length,
+        untracked: untracked.length,
+      ),
+    );
+    if (!mounted || approved != true) return;
+    _error = null;
+    _notice = 'Adopting external changes into the ownership record…';
+    _startedOperation = true;
+    _sawRunning = false;
+    await widget.controller.startCommand(
+      [
+        'content',
+        'ingest',
+        ..._scope,
+        if (modified.isNotEmpty) '--all-modified',
+        if (untracked.isNotEmpty) '--all-untracked',
+        '--yes',
+      ],
+      label: 'Adopt external content changes',
+    );
+  }
+
   Future<void> _purge() async {
     final approved = await showSheet<bool>(
       context: context,
@@ -315,6 +352,17 @@ class _ContentDeploymentCardState extends State<ContentDeploymentCard> {
                   TextButton(
                     onPressed: locked ? null : _verify,
                     child: Text(_verifying ? 'Verifying…' : 'Verify'),
+                  ),
+                  TextButton(
+                    onPressed: locked ||
+                            state == null ||
+                            !state.files.any((file) =>
+                                file.state == 'modified' ||
+                                (file.state == 'untracked' &&
+                                    (file.entryId ?? '').isEmpty))
+                        ? null
+                        : _ingest,
+                    child: const Text('Adopt changes…'),
                   ),
                   TextButton(
                     onPressed: locked ? null : _purge,
@@ -504,7 +552,13 @@ class _Conflicts extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final conflict in conflicts.take(6))
+        Text(
+          'File conflicts (${conflicts.length})',
+          style: AppTextStyle.caption1
+              .of(context)
+              .copyWith(color: scheme.error, fontWeight: FontWeight.w600),
+        ),
+        for (final conflict in conflicts.take(20))
           Padding(
             padding: const EdgeInsets.only(top: 3),
             child: Row(
@@ -513,15 +567,40 @@ class _Conflicts extends StatelessWidget {
                 GlyphIcon(LauncherGlyphs.info, size: 13, color: scheme.error),
                 const SizedBox(width: 6),
                 Expanded(
-                  child: Text(
-                    '${conflict.target.rootId}/${conflict.target.relativePath}'
-                    '${conflict.kind.isEmpty ? '' : ' · ${conflict.kind}'}'
-                    '${conflict.message.isEmpty ? '' : ' — ${conflict.message}'}',
-                    style: AppTextStyle.caption1.of(context),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${conflict.target.rootId}/${conflict.target.relativePath}'
+                        '${conflict.kind.isEmpty ? '' : ' · ${conflict.kind}'}'
+                        '${conflict.message.isEmpty ? '' : ' — ${conflict.message}'}',
+                        style: AppTextStyle.caption1.of(context),
+                      ),
+                      if (conflict.entryIds.isNotEmpty ||
+                          (conflict.winnerEntryId?.isNotEmpty ?? false))
+                        Text(
+                          [
+                            if (conflict.entryIds.isNotEmpty)
+                              'entries ${conflict.entryIds.join(', ')}',
+                            if (conflict.winnerEntryId?.isNotEmpty ?? false)
+                              'winner ${conflict.winnerEntryId}',
+                          ].join(' · '),
+                          style: AppTextStyle.caption1
+                              .of(context)
+                              .copyWith(color: scheme.onSurfaceVariant),
+                        ),
+                    ],
                   ),
                 ),
               ],
             ),
+          ),
+        if (conflicts.length > 20)
+          Text(
+            '… ${conflicts.length - 20} more conflict(s)',
+            style: AppTextStyle.caption1
+                .of(context)
+                .copyWith(color: scheme.onSurfaceVariant),
           ),
       ],
     );
@@ -570,6 +649,64 @@ class _Verification extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+class _IngestReview extends StatelessWidget {
+  const _IngestReview({
+    required this.instanceId,
+    required this.modified,
+    required this.untracked,
+  });
+
+  final String instanceId;
+  final int modified;
+  final int untracked;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 460),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Adopt external changes?',
+              style: AppTextStyle.headline.of(context, emphasized: true),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '$modified modified and $untracked untracked file(s) will be '
+              'recorded as external for $instanceId. Their bytes stay exactly '
+              'as they are; a later reviewed plan will not remove them. This '
+              'writes the ownership record, not the files.',
+              style: AppTextStyle.footnote
+                  .of(context)
+                  .copyWith(color: scheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(false),
+                  child: const Text('Cancel'),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: () => Navigator.of(context).pop(true),
+                  child: const Text('Adopt'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

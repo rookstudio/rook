@@ -21,6 +21,7 @@ using Re.Modules.Management;
 using Re.Module.Sdk;
 using Re.Platform;
 using Re.Platform.Local;
+using Re.GameKit;
 using Re.Platform.Local.Jobs;
 using Re.Platform.Local.Secrets;
 using Re.Product;
@@ -516,6 +517,15 @@ Add(
     new CaptureProductPlugin(moduleServices.Require<IGameStatusRegistry>()),
     TrustLevel.Signed);
 Add(
+    ContentArchiveProductPlugin.Id,
+    new ContentArchiveProductPlugin(paths),
+    TrustLevel.Trusted);
+Add(
+    ContentDownloadProductPlugin.Id,
+    new ContentDownloadProductPlugin(
+        new ContentDownloadQueue(Path.Combine(paths.Data, "downloads"), http)),
+    TrustLevel.Trusted);
+Add(
     ContentUpdatePolicyProductPlugin.Id,
     new ContentUpdatePolicyProductPlugin(moduleServices.Require<ContentUpdateWorkflow>()),
     TrustLevel.Signed);
@@ -530,6 +540,7 @@ Add(
         paths.Store,
         [
             new GameCompositionDoctorProbe(gameStatuses),
+            new ContentDeploymentDoctorProbe(gameStatuses),
             new CompletionCacheDoctorProbe(completionCache),
             .. modules.DoctorProbes,
         ],

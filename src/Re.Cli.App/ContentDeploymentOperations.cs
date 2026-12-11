@@ -31,6 +31,57 @@ internal sealed partial class ContentOperationsAdapter
         return DeploymentPlanResult(plan);
     }
 
+    private async Task<ProductCommandResult> ConflictsAsync(
+        ContentConflictsInput input,
+        CancellationToken ct)
+    {
+        ValidateDeploymentMethod(input.Method);
+        var deployment = await ResolveDeploymentAsync(input.Game, input.Instance, ct)
+            .ConfigureAwait(false);
+        var plan = await deployment.PlanAsync(input.Instance!, input.Method, ct)
+            .ConfigureAwait(false);
+        var state = await deployment.InspectAsync(input.Instance!, deep: false, ct)
+            .ConfigureAwait(false);
+        return DeploymentPlanResult(MergeConflicts(plan, state));
+    }
+
+    private static ContentDeploymentPlan MergeConflicts(
+        ContentDeploymentPlan plan,
+        ContentDeploymentState state)
+    {
+        if (state.Conflicts.Count == 0)
+            return plan;
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var merged = new List<ContentFileConflict>(plan.Conflicts.Count + state.Conflicts.Count);
+        foreach (var conflict in plan.Conflicts.Concat(state.Conflicts))
+        {
+            var key = string.Join('\0',
+            [
+                conflict.Target.RootId,
+                conflict.Target.RelativePath,
+                conflict.Kind,
+                string.Join(',', conflict.EntryIds.OrderBy(id => id, StringComparer.Ordinal)),
+            ]);
+            if (seen.Add(key))
+                merged.Add(conflict);
+        }
+
+        var ordered = merged
+            .OrderBy(conflict => conflict.Target.RootId, StringComparer.Ordinal)
+            .ThenBy(conflict => conflict.Target.RelativePath, StringComparer.Ordinal)
+            .ThenBy(conflict => conflict.Kind, StringComparer.Ordinal)
+            .ToArray();
+        return plan with
+        {
+            CanApply = ordered.Length == 0 && plan.CanApply,
+            Conflicts = ordered,
+            Warnings = plan.Warnings.Concat(state.Warnings)
+                .Distinct(StringComparer.Ordinal)
+                .ToArray(),
+        };
+    }
+
     private async Task<ProductCommandResult> DeployAsync(
         ContentDeployInput input,
         CancellationToken ct)
@@ -49,6 +100,63 @@ internal sealed partial class ContentOperationsAdapter
                 ct)
             .ConfigureAwait(false);
         return DeploymentResult(result);
+    }
+
+    private async Task<ProductCommandResult> IngestAsync(
+        ContentIngestInput input,
+        CancellationToken ct)
+    {
+        RequireYes(input.Yes, "Adopting external files writes the ownership record; re-run with --yes.");
+        if (!input.AllModified && !input.AllUntracked)
+        {
+            throw new ContentCapabilityException(
+                ContentDeploymentErrorCodes.PlanMismatch,
+                "Pass --all-modified, --all-untracked, or both; no target is guessed.");
+        }
+        var deployment = await ResolveDeploymentAsync(input.Game, input.Instance, ct)
+            .ConfigureAwait(false);
+        if (deployment is not IContentDeploymentIngest ingest)
+        {
+            throw new ContentCapabilityException(
+                ContentDeploymentErrorCodes.NoCapability,
+                $"'{deployment.GameId}' exposes no external-change adoption capability.");
+        }
+        if (!string.Equals(ingest.GameId, deployment.GameId, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ContentCapabilityException(
+                ContentDeploymentErrorCodes.NoCapability,
+                $"'{deployment.GameId}' publishes adoption under a different game id.");
+        }
+
+        var state = await deployment.InspectAsync(input.Instance!, deep: false, ct)
+            .ConfigureAwait(false);
+        var selected = state.Files
+            .Where(file => (input.AllModified
+                    && file.State == ContentDeploymentStates.Modified)
+                || (input.AllUntracked
+                    && file.State == ContentDeploymentStates.Untracked
+                    && file.EntryId is null))
+            .OrderBy(file => file.Target.RootId, StringComparer.Ordinal)
+            .ThenBy(file => file.Target.RelativePath, StringComparer.Ordinal)
+            .ToArray();
+        if (selected.Length == 0)
+        {
+            throw new ContentCapabilityException(
+                ContentDeploymentErrorCodes.PlanMismatch,
+                "No modified or untracked targets match the requested adoption.");
+        }
+
+        var result = await ingest.IngestAsync(
+                new ContentDeploymentIngestRequest(
+                    input.Instance!,
+                    Confirmed: true,
+                    selected.Select(file => new ContentDeploymentIngestTarget(
+                        file.Target,
+                        file.State == ContentDeploymentStates.Modified ? file.EntryId : null))
+                        .ToArray()),
+                ct)
+            .ConfigureAwait(false);
+        return IngestResult(result);
     }
 
     private async Task<ProductCommandResult> VerifyAsync(
@@ -250,6 +358,36 @@ internal sealed partial class ContentOperationsAdapter
                 ["Operation", "Target", "Entry", "Reason"],
                 rows),
             plan);
+    }
+
+    private static ProductCommandResult IngestResult(ContentDeploymentIngestResult result)
+    {
+        var fields = new List<ResultField>
+        {
+            new("Applied", result.Applied ? "yes" : "no"),
+            new("Operation", result.OperationId),
+            new("Revision", result.Revision ?? "none"),
+            new("Adopted", result.Adopted.ToString()),
+            new("Missing", result.Missing.ToString()),
+        };
+        fields.AddRange(result.Warnings.Select(warning => new ResultField("Warning", warning)));
+        return new RichProductResult(
+            true,
+            fields,
+            ProductPresentation.Table(
+                "External adoption result",
+                ["Effect", "Count"],
+                [
+                    [
+                        ProductPresentation.Cell("Adopted", Emphasis.Accent),
+                        ProductPresentation.Cell(result.Adopted.ToString()),
+                    ],
+                    [
+                        ProductPresentation.Cell("Missing", Emphasis.Accent),
+                        ProductPresentation.Cell(result.Missing.ToString()),
+                    ],
+                ]),
+            result);
     }
 
     private static ProductCommandResult DeploymentResult(ContentDeploymentResult result)

@@ -224,6 +224,7 @@ type Re.Accounts.OfflineIdentity
   property System.String Name
   property System.String Uuid
 type Re.Application.Doctor.DoctorArea
+  field Re.Application.Doctor.DoctorArea ContentDeployment = 9
   field Re.Application.Doctor.DoctorArea ContentGeneration = 5
   field Re.Application.Doctor.DoctorArea Ecosystem = 8
   field Re.Application.Doctor.DoctorArea EffectJournal = 1
@@ -235,6 +236,14 @@ type Re.Application.Doctor.DoctorArea
   field Re.Application.Doctor.DoctorArea StorageCapacity = 7
   field System.Int32 value__
 type Re.Application.Doctor.DoctorCodes
+  field System.String ContentDeploymentConflict = content.conflict.file
+  field System.String ContentDeploymentInspectFailed = content.deploy.inspect-failed
+  field System.String ContentDeploymentMissing = content.deploy.missing-target
+  field System.String ContentDeploymentModified = content.deploy.modified
+  field System.String ContentDeploymentNone = content.deploy.none
+  field System.String ContentDeploymentOk = content.deploy.ok
+  field System.String ContentDeploymentUntracked = content.deploy.untracked
+  field System.String ContentDeploymentUnverified = content.deploy.unverified
   field System.String ContentGenerationOk = content-generation-ok
   field System.String ContentGenerationPending = content-generation-pending
   field System.String EffectJournalOk = effect-journal-ok
@@ -309,11 +318,13 @@ type Re.Application.Doctor.DoctorRemediations
   field System.String MigrateInstanceLayout = migrate-instance-layout
   field System.String RebalanceStorageTargets = rebalance-storage-targets
   field System.String RebuildMetadataCache = rebuild-metadata-cache
+  field System.String RecoverContentDeployment = recover-content-deployment
   field System.String RelocateStoreToWorldVolume = relocate-store-to-world-volume
   field System.String RepairInstall = repair-install
   field System.String ReselectJavaRuntime = reselect-java-runtime
   field System.String ResolveUnclosedIntent = resolve-unclosed-intent
   field System.String RetryOrInspectSubsystem = retry-or-inspect-subsystem
+  field System.String ReviewContentDeployment = review-content-deployment
   field System.String UpgradeToSupportedSchema = upgrade-to-supported-schema
 type Re.Application.Doctor.DoctorRepairDisposition
   field Re.Application.Doctor.DoctorRepairDisposition ExplicitRecovery = 2
@@ -990,6 +1001,87 @@ type Re.Product.ContentApplyStages
   field System.String Resolve = resolve
   field System.String Verify = verify
   field System.String Write = write
+type Re.Product.ContentArchiveFile
+  ctor(System.String, Re.Product.ContentFileTarget, System.Int64)
+  method Re.Product.ContentArchiveFile <Clone>$()
+  method System.Boolean Equals(Re.Product.ContentArchiveFile)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ContentArchiveFile, Re.Product.ContentArchiveFile)
+  method System.Boolean op_Inequality(Re.Product.ContentArchiveFile, Re.Product.ContentArchiveFile)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref Re.Product.ContentFileTarget, ref System.Int64)
+  property Re.Product.ContentFileTarget Target
+  property System.Int64 Size
+  property System.String ArchivePath
+type Re.Product.ContentArchiveInstallPlan
+  ctor(System.String, System.String, System.String, System.String, System.String, System.Boolean, System.Collections.Generic.IReadOnlyList<Re.Product.ContentArchiveFile>, System.Collections.Generic.IReadOnlyList<Re.Product.ContentFileConflict>, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  method Re.Product.ContentArchiveInstallPlan <Clone>$()
+  method System.Boolean Equals(Re.Product.ContentArchiveInstallPlan)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ContentArchiveInstallPlan, Re.Product.ContentArchiveInstallPlan)
+  method System.Boolean op_Inequality(Re.Product.ContentArchiveInstallPlan, Re.Product.ContentArchiveInstallPlan)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<Re.Product.ContentArchiveFile>, ref System.Collections.Generic.IReadOnlyList<Re.Product.ContentFileConflict>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  property System.Boolean CanApply
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Choices
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ContentArchiveFile> Files
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ContentFileConflict> Conflicts
+  property System.Collections.Generic.IReadOnlyList<System.String> Warnings
+  property System.String ArchivePath
+  property System.String ArchiveSha256
+  property System.String GameId
+  property System.String InstanceId
+  property System.String PlanHash
+type Re.Product.ContentArchiveInstallRequest
+  ctor(System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<Re.Product.ContentArchiveMapping>, Re.Product.ContentInstallChoices, System.Boolean, System.String)
+  method Re.Product.ContentArchiveInstallRequest <Clone>$()
+  method System.Boolean Equals(Re.Product.ContentArchiveInstallRequest)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ContentArchiveInstallRequest, Re.Product.ContentArchiveInstallRequest)
+  method System.Boolean op_Inequality(Re.Product.ContentArchiveInstallRequest, Re.Product.ContentArchiveInstallRequest)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.ContentArchiveMapping>, ref Re.Product.ContentInstallChoices, ref System.Boolean, ref System.String)
+  property Re.Product.ContentInstallChoices Choices
+  property System.Boolean Confirmed
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ContentArchiveMapping> Mappings
+  property System.String ArchivePath
+  property System.String ExpectedPlanHash
+  property System.String GameId
+  property System.String InstanceId
+type Re.Product.ContentArchiveInstallResult
+  ctor(System.String, System.String, System.String, System.Int32, Re.Product.ContentDeploymentResult, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.ContentArchiveInstallResult <Clone>$()
+  method System.Boolean Equals(Re.Product.ContentArchiveInstallResult)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ContentArchiveInstallResult, Re.Product.ContentArchiveInstallResult)
+  method System.Boolean op_Inequality(Re.Product.ContentArchiveInstallResult, Re.Product.ContentArchiveInstallResult)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Int32, ref Re.Product.ContentDeploymentResult, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property Re.Product.ContentDeploymentResult Deployment
+  property System.Collections.Generic.IReadOnlyList<System.String> Warnings
+  property System.Int32 Installed
+  property System.String GameId
+  property System.String InstanceId
+  property System.String PlanHash
+type Re.Product.ContentArchiveMapping
+  ctor(System.String, System.String, System.String, System.String, System.String)
+  method Re.Product.ContentArchiveMapping <Clone>$()
+  method System.Boolean Equals(Re.Product.ContentArchiveMapping)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ContentArchiveMapping, Re.Product.ContentArchiveMapping)
+  method System.Boolean op_Inequality(Re.Product.ContentArchiveMapping, Re.Product.ContentArchiveMapping)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String)
+  property System.String ArchivePrefix
+  property System.String ChoiceKey
+  property System.String ChoiceValue
+  property System.String RootId
+  property System.String TargetPrefix
 type Re.Product.ContentCapabilityException
   ctor(System.String, System.String)
   property System.String Code
@@ -1040,6 +1132,47 @@ type Re.Product.ContentDeploymentFile
   property System.String Origin
   property System.String Sha256
   property System.String SourcePath
+type Re.Product.ContentDeploymentIngestRequest
+  ctor(System.String, System.Boolean, System.Collections.Generic.IReadOnlyList<Re.Product.ContentDeploymentIngestTarget>)
+  method Re.Product.ContentDeploymentIngestRequest <Clone>$()
+  method System.Boolean Equals(Re.Product.ContentDeploymentIngestRequest)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ContentDeploymentIngestRequest, Re.Product.ContentDeploymentIngestRequest)
+  method System.Boolean op_Inequality(Re.Product.ContentDeploymentIngestRequest, Re.Product.ContentDeploymentIngestRequest)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<Re.Product.ContentDeploymentIngestTarget>)
+  property System.Boolean Confirmed
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ContentDeploymentIngestTarget> Targets
+  property System.String InstanceId
+type Re.Product.ContentDeploymentIngestResult
+  ctor(System.Boolean, System.String, System.String, System.Int32, System.Int32, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.ContentDeploymentIngestResult <Clone>$()
+  method System.Boolean Equals(Re.Product.ContentDeploymentIngestResult)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ContentDeploymentIngestResult, Re.Product.ContentDeploymentIngestResult)
+  method System.Boolean op_Inequality(Re.Product.ContentDeploymentIngestResult, Re.Product.ContentDeploymentIngestResult)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Boolean, ref System.String, ref System.String, ref System.Int32, ref System.Int32, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Boolean Applied
+  property System.Collections.Generic.IReadOnlyList<System.String> Warnings
+  property System.Int32 Adopted
+  property System.Int32 Missing
+  property System.String OperationId
+  property System.String Revision
+type Re.Product.ContentDeploymentIngestTarget
+  ctor(Re.Product.ContentFileTarget, System.String)
+  method Re.Product.ContentDeploymentIngestTarget <Clone>$()
+  method System.Boolean Equals(Re.Product.ContentDeploymentIngestTarget)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ContentDeploymentIngestTarget, Re.Product.ContentDeploymentIngestTarget)
+  method System.Boolean op_Inequality(Re.Product.ContentDeploymentIngestTarget, Re.Product.ContentDeploymentIngestTarget)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Product.ContentFileTarget, ref System.String)
+  property Re.Product.ContentFileTarget Target
+  property System.String EntryId
 type Re.Product.ContentDeploymentMethods
   field System.String Auto = auto
   field System.String Copy = copy
@@ -1054,6 +1187,7 @@ type Re.Product.ContentDeploymentOperationKinds
   field System.String Write = write
 type Re.Product.ContentDeploymentOrigins
   field System.String Content = content
+  field System.String External = external
   field System.String Game = game
   field System.String Generated = generated
 type Re.Product.ContentDeploymentPlan
@@ -1156,6 +1290,7 @@ type Re.Product.ContentDeploymentState
 type Re.Product.ContentDeploymentStates
   field System.String Conflict = conflict
   field System.String Deployed = deployed
+  field System.String External = external
   field System.String GameFile = game-file
   field System.String Ignored = ignored
   field System.String Missing = missing
@@ -1249,6 +1384,28 @@ type Re.Product.ContentFileTarget
   method System.Void Deconstruct(ref System.String, ref System.String)
   property System.String RelativePath
   property System.String RootId
+type Re.Product.ContentInstallChoices
+  ctor(System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  method Re.Product.ContentInstallChoices <Clone>$()
+  method System.Boolean Equals(Re.Product.ContentInstallChoices)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ContentInstallChoices, Re.Product.ContentInstallChoices)
+  method System.Boolean op_Inequality(Re.Product.ContentInstallChoices, Re.Product.ContentInstallChoices)
+  method System.Int32 GetHashCode()
+  method System.String Get(System.String)
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Values
+type Re.Product.ContentInstallErrorCodes
+  field System.String ChoiceRequired = content.install.choice-required
+  field System.String ConsentRequired = content.install.consent-required
+  field System.String DuplicateTarget = content.install.duplicate-target
+  field System.String Empty = content.install.empty
+  field System.String FileVsFolder = content.install.file-vs-folder
+  field System.String PathEscape = content.install.path-escape
+  field System.String PlanMismatch = content.install.plan-mismatch
+  field System.String SourceMissing = content.install.source-missing
+  field System.String UnsupportedFormat = content.install.unsupported-format
 type Re.Product.ContentInstanceIds
   field System.String Single = install
 type Re.Product.ContentKinds
@@ -1578,6 +1735,7 @@ type Re.Product.ContentUpdateResult
   property System.String Summary
   property System.String ToVersion
 type Re.Product.ContentUpdateSettingKeys
+  field System.String CheckCache = updates.check-cache
   field System.String MaxConcurrency = updates.max-concurrency
   field System.String Policies = updates.policies
 type Re.Product.ContentUpdateStatus
@@ -2241,6 +2399,9 @@ type Re.Product.IContentDeployment
   method System.Threading.Tasks.Task<Re.Product.ContentDeploymentResult> PurgeAsync(Re.Product.ContentDeploymentPurgeRequest, System.IProgress<Re.Product.ContentApplyProgress>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.ContentDeploymentState> InspectAsync(System.String, System.Boolean, System.Threading.CancellationToken)
   property System.String GameId
+type Re.Product.IContentDeploymentIngest
+  method System.Threading.Tasks.Task<Re.Product.ContentDeploymentIngestResult> IngestAsync(Re.Product.ContentDeploymentIngestRequest, System.Threading.CancellationToken)
+  property System.String GameId
 type Re.Product.IContentEdit
   method System.Threading.Tasks.Task<Re.Product.ContentProfile> ReorderAsync(Re.Product.ContentOrderRequest, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.ContentProfile> SetEnabledAsync(Re.Product.ContentToggleRequest, System.Threading.CancellationToken)
@@ -2251,6 +2412,10 @@ type Re.Product.IContentGame
   method System.Threading.Tasks.Task<Re.Product.ContentResolution> ResolveAsync(Re.Product.ContentPlanRequest, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.ContentPackage>> SearchAsync(Re.Product.ContentQuery, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.ContentProfile>> ListProfilesAsync(System.Threading.CancellationToken)
+  property System.String GameId
+type Re.Product.IContentInstaller
+  method System.Threading.Tasks.Task<Re.Product.ContentArchiveInstallPlan> PlanAsync(System.String, System.String, System.Collections.Generic.IReadOnlyList<Re.Product.ContentArchiveMapping>, Re.Product.ContentInstallChoices, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ContentArchiveInstallResult> ApplyAsync(Re.Product.ContentArchiveInstallRequest, System.IProgress<Re.Product.ContentApplyProgress>, System.Threading.CancellationToken)
   property System.String GameId
 type Re.Product.IContentOperations
 type Re.Product.IContentReferences

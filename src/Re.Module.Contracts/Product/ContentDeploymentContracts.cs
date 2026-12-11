@@ -32,6 +32,11 @@ public static class ContentDeploymentOrigins
 
     /// <summary>A baseline game file the deployment must never mutate.</summary>
     public const string Game = "game";
+
+    /// <summary>Bytes a person adopted into the ownership record. They are not part of the
+    /// game's desired set, so a later plan leaves them in place instead of treating the absence
+    /// from that set as a removal.</summary>
+    public const string External = "external";
 }
 
 /// <summary>The stable per-target states an inspection reports. A state is evidence about one
@@ -62,6 +67,10 @@ public static class ContentDeploymentStates
 
     /// <summary>A baseline game file; the engine never mutates it.</summary>
     public const string GameFile = "game-file";
+
+    /// <summary>Bytes adopted from the instance into the ownership record. They are reported
+    /// separately because they are not drift from a desired set.</summary>
+    public const string External = "external";
 }
 
 /// <summary>The stable operation kinds a plan contains. <see cref="Backup"/> and
@@ -267,6 +276,46 @@ public sealed record ContentDeploymentResult(
     int BackedUp,
     int Removed,
     IReadOnlyList<string> Warnings);
+
+/// <summary>One existing path to adopt as external bytes. <see cref="EntryId"/> is optional; a
+/// generated stable id is used when omitted, so a caller can adopt a user edit without inventing
+/// a catalog identity.</summary>
+public sealed record ContentDeploymentIngestTarget(
+    ContentFileTarget Target,
+    string? EntryId = null);
+
+/// <summary>A consented adoption of existing files into the ownership record. Adoption never
+/// writes file bytes; it records the digest, size and timestamp it found so a later plan preserves
+/// the file instead of treating it as an unowned edit.</summary>
+public sealed record ContentDeploymentIngestRequest(
+    string InstanceId,
+    bool Confirmed = false,
+    IReadOnlyList<ContentDeploymentIngestTarget>? Targets = null);
+
+/// <summary>What an adoption recorded. <see cref="Adopted"/> counts new and refreshed records;
+/// <see cref="Missing"/> names targets that were absent or unreadable and therefore not adopted.</summary>
+public sealed record ContentDeploymentIngestResult(
+    bool Applied,
+    string OperationId,
+    string? Revision,
+    int Adopted,
+    int Missing,
+    IReadOnlyList<string> Warnings);
+
+/// <summary>Optional adoption capability. A game exposes it on the same contribution as
+/// <see cref="IContentDeployment"/> when it wants users to keep externally changed or untracked
+/// files without the game's desired set deleting them on the next apply.</summary>
+public interface IContentDeploymentIngest
+{
+    /// <summary>Stable ecosystem id, shared with <see cref="IContentDeployment.GameId"/>.</summary>
+    string GameId { get; }
+
+    /// <summary>Records existing targets as external bytes under the instance lock. It refuses
+    /// without consent and never modifies a target's bytes.</summary>
+    Task<ContentDeploymentIngestResult> IngestAsync(
+        ContentDeploymentIngestRequest request,
+        CancellationToken ct = default);
+}
 
 /// <summary>Optional capability on a game contribution. The game supplies the desired files, roots
 /// and source paths; the engine supplies ownership, planning, applying, verification, purge and

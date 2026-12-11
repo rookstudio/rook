@@ -7,6 +7,7 @@ import 'package:rook_desktop/src/backend/fake_launcher_gateway.dart';
 import 'package:rook_desktop/src/protocol/rook/v1/launcher.pb.dart';
 import 'package:rook_desktop/src/state/launcher_controller.dart';
 import 'package:rook_desktop/src/ui/content_deployment_card.dart';
+import 'package:rook_desktop/src/ui/localizations.dart';
 import 'package:rook_desktop/src/ui/theme.dart';
 
 const _blockedPlan = {
@@ -26,9 +27,10 @@ const _blockedPlan = {
   'conflicts': [
     {
       'target': {'rootId': 'instance', 'relativePath': 'mods/a.jar'},
-      'entryIds': ['a'],
-      'kind': 'target-modified',
-      'message': 'The target changed after ownership was recorded.',
+      'entryIds': ['a', 'b'],
+      'kind': 'content.deployment.duplicate-target',
+      'message': 'Two entries claim the path.',
+      'winnerEntryId': 'a',
     },
   ],
   'warnings': ['A backup will be kept.'],
@@ -98,6 +100,14 @@ class _DeploymentGateway extends FakeLauncherGateway {
         },
         'diff' => plan,
         'verify' => _verify,
+        'ingest' => {
+          'applied': true,
+          'operationId': 'ingest-1',
+          'revision': 'r2',
+          'adopted': 1,
+          'missing': 0,
+          'warnings': [],
+        },
         _ => null,
       };
       if (json != null) {
@@ -107,6 +117,7 @@ class _DeploymentGateway extends FakeLauncherGateway {
             'status' => 'ContentDeploymentState',
             'diff' => 'ContentDeploymentPlan',
             'verify' => 'LauncherContentDeploymentVerification',
+            'ingest' => 'ContentDeploymentIngestResult',
             _ => '',
           },
           schemaVersion: 2,
@@ -127,6 +138,15 @@ Future<void> _pump(WidgetTester tester, _DeploymentGateway gateway) async {
   await tester.pumpWidget(
     PrismApp(
       theme: buildLauncherTheme(),
+      localizationsDelegates: const [LauncherUiDelegate()],
+      builder: (context, child) {
+        final size = MediaQuery.sizeOf(context);
+        return ViewScope(
+          size: size,
+          isMobile: false,
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
       home: SingleChildScrollView(
         child: ContentDeploymentCard(
           controller: controller,
@@ -148,10 +168,17 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('BLOCKED'), findsOneWidget);
+    expect(find.text('File conflicts (1)'), findsOneWidget);
     expect(
-      find.textContaining('The target changed after ownership was recorded.'),
+      find.textContaining('Two entries claim the path.'),
       findsOneWidget,
     );
+    expect(
+      find.textContaining('content.deployment.duplicate-target'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('entries a, b'), findsOneWidget);
+    expect(find.textContaining('winner a'), findsOneWidget);
     expect(find.textContaining('desired-missing'), findsOneWidget);
     final apply = tester.widget<FilledButton>(
       find.widgetWithText(FilledButton, 'Apply reviewed plan'),
@@ -183,6 +210,39 @@ void main() {
       'copy',
       '--plan-hash',
       'cccc3333dddd4444',
+      '--yes',
+    ]);
+  });
+
+  testWidgets('adopting external changes sends both selectors and confirms', (tester) async {
+    final gateway = _DeploymentGateway(plan: _readyPlan);
+    await _pump(tester, gateway);
+
+    await tester.tap(find.text('Check files'));
+    await tester.pumpAndSettle();
+    final adopt = tester.widget<TextButton>(
+      find.widgetWithText(TextButton, 'Adopt changes…'),
+    );
+    expect(adopt.onPressed, isNotNull);
+    await tester.ensureVisible(find.text('Adopt changes…'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Adopt changes…'));
+    await tester.pumpAndSettle();
+    expect(find.text('Adopt external changes?'), findsOneWidget);
+    expect(find.textContaining('1 modified and 0 untracked'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Adopt'));
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+
+    expect(gateway.startedCommands, isNotEmpty);
+    expect(gateway.startedCommands.first, [
+      'content',
+      'ingest',
+      '--game',
+      'eco:test',
+      '--instance',
+      'main',
+      '--all-modified',
       '--yes',
     ]);
   });

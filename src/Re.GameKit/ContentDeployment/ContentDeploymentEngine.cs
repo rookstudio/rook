@@ -143,6 +143,195 @@ public sealed class ContentDeploymentEngine
         return hadState;
     }
 
+    /// <summary>Adopts existing files into the ownership record without touching their bytes.
+    /// Each adopted target is recorded with <see cref="ContentDeploymentOrigins.External"/>, so a
+    /// later desired set that does not name it preserves it instead of removing or backing it up.
+    /// The write is one atomic lockfile replacement; there is no file effect to journal.</summary>
+    public async Task<ContentDeploymentIngestResult> IngestAsync(
+        string instanceId,
+        ContentDeploymentIngestRequest request,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(instanceId);
+        ArgumentNullException.ThrowIfNull(request);
+        if (!request.Confirmed)
+        {
+            throw new ContentCapabilityException(
+                ContentDeploymentErrorCodes.ConsentRequired,
+                "The caller did not confirm adopting external files.");
+        }
+        if (!string.Equals(request.InstanceId, instanceId, StringComparison.Ordinal))
+        {
+            throw new ContentCapabilityException(
+                ContentDeploymentErrorCodes.PlanMismatch,
+                "The request names a different instance than the call.");
+        }
+        if (request.Targets is not { Count: > 0 })
+        {
+            throw new ContentCapabilityException(
+                ContentDeploymentErrorCodes.PlanMismatch,
+                "No targets were supplied for adoption.");
+        }
+
+        using var handle = await AcquireLockAsync(ct).ConfigureAwait(false);
+        var lockfile = ContentDeploymentStore.Read(_stateDirectory, instanceId);
+        _ = Recover(lockfile);
+        var files = lockfile.Files.ToList();
+        var warnings = new List<string>();
+        var adopted = 0;
+        var missing = 0;
+        var folded = new Dictionary<string, ContentLockedFile>(StringComparer.Ordinal);
+        foreach (var file in files)
+            folded[Fold(file.RootId, file.RelativePath)] = file;
+
+        foreach (var item in request.Targets)
+        {
+            ct.ThrowIfCancellationRequested();
+            var target = item.Target;
+            if (IsIgnored(target.RootId, target.RelativePath))
+            {
+                warnings.Add(
+                    $"The target '{target.RootId}/{target.RelativePath}' is below an ignored prefix "
+                    + "and is left to the game.");
+                missing++;
+                continue;
+            }
+
+            string path;
+            try
+            {
+                path = TargetPath(target);
+                if (PathSafety.TryRelative(target.RelativePath, out var relative)
+                    && !string.Equals(relative, target.RelativePath, StringComparison.Ordinal))
+                {
+                    throw new ContentCapabilityException(
+                        ContentDeploymentErrorCodes.PathEscape,
+                        $"The target '{target.RelativePath}' is not a confined relative path.");
+                }
+                ContentDeploymentExecutor.EnsureNoSymlinkParents(path, _roots[target.RootId]);
+            }
+            catch (ContentCapabilityException exception)
+            {
+                warnings.Add(
+                    $"The target '{target.RootId}/{target.RelativePath}' cannot be adopted: "
+                    + exception.Message);
+                missing++;
+                continue;
+            }
+            catch (Exception exception) when (exception is IOException
+                or UnauthorizedAccessException)
+            {
+                warnings.Add(
+                    $"The target '{target.RootId}/{target.RelativePath}' cannot be read: "
+                    + exception.Message);
+                missing++;
+                continue;
+            }
+
+            FileInfo info;
+            try
+            {
+                info = new FileInfo(path);
+                if (!info.Exists || info.LinkTarget is not null)
+                {
+                    warnings.Add(
+                        $"The target '{target.RootId}/{target.RelativePath}' is not a regular file "
+                        + "and was not adopted.");
+                    missing++;
+                    continue;
+                }
+            }
+            catch (Exception exception) when (exception is IOException
+                or UnauthorizedAccessException or ArgumentException)
+            {
+                warnings.Add(
+                    $"The target '{target.RootId}/{target.RelativePath}' cannot be read: "
+                    + exception.Message);
+                missing++;
+                continue;
+            }
+
+            string sha;
+            long size;
+            DateTimeOffset modified;
+            try
+            {
+                sha = await AtomicFile.Sha256Async(path, ct).ConfigureAwait(false);
+                size = info.Length;
+                modified = info.LastWriteTimeUtc;
+            }
+            catch (Exception exception) when (exception is IOException
+                or UnauthorizedAccessException)
+            {
+                warnings.Add(
+                    $"The target '{target.RootId}/{target.RelativePath}' cannot be hashed: "
+                    + exception.Message);
+                missing++;
+                continue;
+            }
+
+            var key = Fold(target.RootId, target.RelativePath);
+            if (folded.TryGetValue(key, out var existing)
+                && string.Equals(existing.Origin, ContentDeploymentOrigins.Game, StringComparison.OrdinalIgnoreCase))
+            {
+                warnings.Add(
+                    $"The target '{target.RootId}/{target.RelativePath}' is a baseline game file "
+                    + "and was not adopted.");
+                missing++;
+                continue;
+            }
+            if (folded.TryGetValue(key, out existing)
+                && !string.Equals(existing.RelativePath, target.RelativePath, StringComparison.Ordinal)
+                && UsesCaseInsensitiveFileSystem())
+            {
+                warnings.Add(
+                    $"The target '{target.RootId}/{target.RelativePath}' collides by case with "
+                    + $"'{existing.RelativePath}' and was not adopted.");
+                missing++;
+                continue;
+            }
+
+            var entryId = string.IsNullOrWhiteSpace(item.EntryId)
+                ? $"external:{target.RootId}:{target.RelativePath}"
+                : item.EntryId!;
+            var record = new ContentLockedFile(
+                entryId,
+                target.RootId,
+                target.RelativePath,
+                sha.ToLowerInvariant(),
+                size,
+                modified,
+                ContentDeploymentOrigins.External);
+            var index = files.FindIndex(file =>
+                string.Equals(file.RootId, target.RootId, StringComparison.Ordinal)
+                && string.Equals(file.RelativePath, target.RelativePath, StringComparison.Ordinal));
+            if (index >= 0)
+                files[index] = record;
+            else
+                files.Add(record);
+            folded[key] = record;
+            adopted++;
+        }
+
+        if (adopted == 0)
+        {
+            return new ContentDeploymentIngestResult(
+                false, string.Empty, ContentDeploymentStore.Revision(lockfile.Files),
+                0, missing, warnings);
+        }
+
+        var revision = ContentDeploymentStore.Revision(files);
+        var operationId = "ingest-" + revision[..16];
+        var updated = lockfile with
+        {
+            Files = files,
+            OperationId = operationId,
+        };
+        var written = ContentDeploymentStore.Write(_stateDirectory, updated);
+        return new ContentDeploymentIngestResult(
+            true, operationId, written, adopted, missing, warnings);
+    }
+
     /// <summary>Previews the operations an apply with the same arguments would run. The plan hash
     /// depends only on the instance, method and ordered operations, so planning twice for the same
     /// inputs yields the same hash and an apply can be pinned to it.</summary>
@@ -534,6 +723,21 @@ public sealed class ContentDeploymentEngine
                 files.Add(new ContentFileState(
                     target, record.EntryId, ContentDeploymentStates.Unhashed, null,
                     record.Sha256, disk.Detail));
+                continue;
+            }
+
+            if (string.Equals(
+                    record.Origin,
+                    ContentDeploymentOrigins.External,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                files.Add(new ContentFileState(
+                    target,
+                    record.EntryId,
+                    ContentDeploymentStates.External,
+                    disk.Sha256,
+                    record.Sha256,
+                    "Adopted external bytes; a desired set does not remove them."));
                 continue;
             }
 
@@ -1020,6 +1224,11 @@ public sealed class ContentDeploymentEngine
                 ContentDeploymentErrorCodes.PathEscape, exception.Message);
         }
     }
+
+    private string Fold(string rootId, string relativePath) =>
+        (_layout.CaseInsensitive ?? UsesCaseInsensitiveFileSystem())
+            ? rootId + "\0" + relativePath.ToLowerInvariant()
+            : rootId + "\0" + relativePath;
 
     private bool IsIgnored(string rootId, string relativePath)
     {

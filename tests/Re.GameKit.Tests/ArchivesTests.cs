@@ -47,6 +47,35 @@ public sealed class ArchivesTests
     }
 
     [Fact]
+    public async Task RefusesSevenZipBeforeParsingEntries()
+    {
+        using var tree = new TempTree();
+        var archive = tree.PathOf("package.7z");
+        await File.WriteAllBytesAsync(
+            archive, [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C, 0x00, 0x04, 0x00, 0x00]);
+
+        var act = () => Archives.ListAsync(archive);
+
+        var error = (await act.Should().ThrowAsync<ArchiveUnsupportedException>()).Which;
+        error.Code.Should().Be("archive.unsupported-format");
+        error.Format.Should().Be("7z");
+    }
+
+    [Fact]
+    public async Task RefusesRarBeforeParsingEntries()
+    {
+        using var tree = new TempTree();
+        var archive = tree.PathOf("package.rar");
+        await File.WriteAllBytesAsync(
+            archive, [0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x00, 0x00, 0x00, 0x00]);
+
+        var act = () => Archives.ReadAllAsync(archive);
+
+        var error = (await act.Should().ThrowAsync<ArchiveUnsupportedException>()).Which;
+        error.Format.Should().Be("rar");
+    }
+
+    [Fact]
     public async Task EnforcesEntryLimit()
     {
         using var tree = new TempTree();

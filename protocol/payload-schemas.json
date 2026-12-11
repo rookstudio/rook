@@ -69,6 +69,100 @@
         }
       }
     },
+    "ContentArchiveInstallPlan": {
+      "schemaVersion": 2,
+      "properties": {
+        "gameId": {
+          "type": "string",
+          "nullable": false
+        },
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "archivePath": {
+          "type": "string",
+          "nullable": false
+        },
+        "archiveSha256": {
+          "type": "string",
+          "nullable": false
+        },
+        "planHash": {
+          "type": "string",
+          "nullable": false
+        },
+        "canApply": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "ref": "ContentArchiveFile",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "ref": "ContentFileConflict",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "choices": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "ContentDeploymentIngestResult": {
+      "schemaVersion": 2,
+      "properties": {
+        "applied": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "operationId": {
+          "type": "string",
+          "nullable": false
+        },
+        "revision": {
+          "type": "string",
+          "nullable": true
+        },
+        "adopted": {
+          "type": "integer",
+          "nullable": false
+        },
+        "missing": {
+          "type": "integer",
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
     "ContentDeploymentPlan": {
       "schemaVersion": 2,
       "properties": {
@@ -190,6 +284,78 @@
           "type": "array",
           "items": {
             "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "ContentDownloadItem": {
+      "schemaVersion": 2,
+      "properties": {
+        "id": {
+          "type": "string",
+          "nullable": false
+        },
+        "url": {
+          "type": "string",
+          "nullable": false
+        },
+        "destination": {
+          "type": "string",
+          "nullable": false
+        },
+        "sha256": {
+          "type": "string",
+          "nullable": false
+        },
+        "expectedBytes": {
+          "type": "integer",
+          "nullable": true
+        },
+        "status": {
+          "type": "string",
+          "nullable": false
+        },
+        "downloaded": {
+          "type": "integer",
+          "nullable": false
+        },
+        "total": {
+          "type": "integer",
+          "nullable": true
+        },
+        "error": {
+          "type": "string",
+          "nullable": true
+        },
+        "createdUtc": {
+          "type": "string",
+          "nullable": false,
+          "format": null
+        },
+        "updatedUtc": {
+          "type": "string",
+          "nullable": false,
+          "format": null
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "ContentDownloadList": {
+      "schemaVersion": 2,
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "ref": "ContentDownloadItem",
             "nullable": false
           },
           "nullable": false

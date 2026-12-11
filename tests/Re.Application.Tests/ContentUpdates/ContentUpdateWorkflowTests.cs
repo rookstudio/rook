@@ -53,6 +53,45 @@ public sealed class UpdateWorkflowTests
     }
 
     [Fact]
+    public async Task RepeatedChecksUseTheDurableCacheAndRefreshOrApplyBypassIt()
+    {
+        var settings = new FakeSettings();
+        var game = new FakeUpdate("eco:test");
+        var workflow = new ContentUpdateWorkflow(
+            Registry(game),
+            settings,
+            new FixedTime(new DateTimeOffset(2026, 12, 7, 12, 0, 0, TimeSpan.Zero)));
+
+        await workflow.ListAsync(check: true);
+        game.Checks.Should().Be(1);
+        await workflow.ListAsync(check: true);
+        game.Checks.Should().Be(1, "a five-minute cached answer is still evidence");
+
+        await workflow.ListAsync(check: true, refresh: true);
+        game.Checks.Should().Be(2);
+
+        await workflow.ApplyAsync("eco:test", confirmed: true);
+        await workflow.ListAsync(check: true);
+        game.Checks.Should().Be(3, "an apply invalidates the cached pre-apply answer");
+    }
+
+    [Fact]
+    public async Task AMalformedCheckCacheIsDiscardedInsteadOfRefusing()
+    {
+        var settings = new FakeSettings
+        {
+            [ContentUpdateSettingKeys.CheckCache] = "{not-json",
+        };
+        var game = new FakeUpdate("eco:test");
+        var workflow = new ContentUpdateWorkflow(Registry(game), settings);
+
+        var rows = await workflow.ListAsync(check: true);
+
+        rows.Should().ContainSingle();
+        game.Checks.Should().Be(1);
+    }
+
+    [Fact]
     public async Task ExternalStoresAreNotSchedulable()
     {
         var game = new FakeUpdate("eco:external") { Managed = false };
@@ -149,6 +188,7 @@ public sealed class UpdateWorkflowTests
         public bool Available { get; set; }
         public bool FailApply { get; set; }
         public int Applied { get; private set; }
+        public int Checks { get; private set; }
 
         public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
             Task.FromResult(new GameStatus(Id, DisplayName, true, "ready", [])
@@ -162,10 +202,13 @@ public sealed class UpdateWorkflowTests
 
         public Task<ContentUpdateCheck> CheckAsync(
             string? instanceId,
-            CancellationToken ct = default) =>
-            Task.FromResult(new ContentUpdateCheck(
+            CancellationToken ct = default)
+        {
+            Checks++;
+            return Task.FromResult(new ContentUpdateCheck(
                 GameId, instanceId ?? "main", "old", Available ? "new" : "old",
                 Available, Available ? "update available" : "current", []));
+        }
 
         public Task<ContentUpdateResult> ApplyAsync(
             ContentUpdateApplyRequest request,

@@ -9,18 +9,24 @@ type Re.Application.ContentUpdates.ContentUpdateWorkflow
   ctor(Re.Product.IGameStatusRegistry, Re.Product.IContentUpdatePolicySettings, System.TimeProvider)
   field System.Int32 MaximumConcurrency = 4
   field System.Int32 MinimumConcurrency = 1
+  field System.TimeSpan CheckCacheLifetime
   method System.Threading.Tasks.Task<Re.Product.ContentUpdateGate> PrepareLaunchAsync(System.String, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.ContentUpdatePolicy> GetPolicyAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.ContentUpdatePolicy> SetPolicyAsync(System.String, Re.Product.ContentUpdatePolicy, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.ContentUpdateResult> ApplyAsync(System.String, System.String, System.Boolean, System.IProgress<Re.Product.ContentUpdateProgress>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.ContentUpdateResult>> RunDueAsync(System.String, System.Boolean, System.IProgress<Re.Product.ContentUpdateProgress>, System.Threading.CancellationToken)
-  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.ContentUpdateStatus>> ListAsync(System.String, System.String, System.Boolean, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.ContentUpdateStatus>> ListAsync(System.String, System.String, System.Boolean, System.Threading.CancellationToken, System.Boolean)
   method System.Threading.Tasks.Task<System.Int32> GetMaxConcurrencyAsync(System.Threading.CancellationToken)
 type Re.Application.Diagnostics.DiagnosticsWorkflow
   ctor(Re.Product.IGameStatusRegistry)
   field System.Int32 MaximumFindings = 100
   field System.Int32 MaximumTailLines = 5000
   method System.Threading.Tasks.Task<Re.Product.DiagnosticReport> DiagnoseAsync(System.String, Re.Product.DiagnosticRequest, System.Threading.CancellationToken)
+type Re.Application.Doctor.ContentDeploymentDoctorProbe
+  ctor(Re.Product.IGameStatusRegistry)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Application.Doctor.DoctorFinding>> InspectAsync(System.Threading.CancellationToken)
+  property Re.Application.Doctor.DoctorArea Area
+  property System.String Id
 type Re.Application.Doctor.ContentGenerationDoctorProbe
   ctor(Re.Application.Doctor.IInstanceInventoryInspection)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Application.Doctor.DoctorFinding>> InspectAsync(System.Threading.CancellationToken)

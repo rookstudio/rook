@@ -71,6 +71,22 @@ public static class DoctorCodes
     public const string GameCompositionOk = "platform.game-composition-ok";
     /// <summary>Two game sources claimed one ecosystem id; the first won and the other is hidden.</summary>
     public const string GameCompositionConflict = "platform.game-composition-conflict";
+    /// <summary>Every inspected deployment matches its ownership record.</summary>
+    public const string ContentDeploymentOk = "content.deploy.ok";
+    /// <summary>The ownership record names a target that is absent.</summary>
+    public const string ContentDeploymentMissing = "content.deploy.missing-target";
+    /// <summary>A recorded target's bytes differ from the ownership record.</summary>
+    public const string ContentDeploymentModified = "content.deploy.modified";
+    /// <summary>Files under a deployment root are not named by the ownership record.</summary>
+    public const string ContentDeploymentUntracked = "content.deploy.untracked";
+    /// <summary>A recorded target could not be hashed within the inspection budget.</summary>
+    public const string ContentDeploymentUnverified = "content.deploy.unverified";
+    /// <summary>The deployment plan or ownership record reports a file-level conflict.</summary>
+    public const string ContentDeploymentConflict = "content.conflict.file";
+    /// <summary>The game's deployment could not be inspected; launch may still proceed.</summary>
+    public const string ContentDeploymentInspectFailed = "content.deploy.inspect-failed";
+    /// <summary>No game on this host exposes a file deployment to inspect.</summary>
+    public const string ContentDeploymentNone = "content.deploy.none";
 }
 
 /// <summary>Stable machine-readable remediation codes emitted by built-in doctor probes.</summary>
@@ -102,6 +118,10 @@ public static class DoctorRemediations
     public const string InstallManagedJavaRuntime = "install-managed-java-runtime";
     /// <summary>Install the instance to apply its desired content generation.</summary>
     public const string ApplyDesiredContent = "apply-desired-content";
+    /// <summary>Review the deployment plan and its file-level conflicts.</summary>
+    public const string ReviewContentDeployment = "review-content-deployment";
+    /// <summary>Run the deployment recovery/verify path before launching the game.</summary>
+    public const string RecoverContentDeployment = "recover-content-deployment";
 }
 
 /// <summary>Product subsystem inspected by a doctor probe.</summary>
@@ -125,6 +145,8 @@ public enum DoctorArea
     StorageCapacity,
     /// <summary>Installed ecosystem modules: load failures and composition diagnostics.</summary>
     Ecosystem,
+    /// <summary>Per-instance file deployment ownership, drift and conflicts.</summary>
+    ContentDeployment,
 }
 
 /// <summary>Severity of a typed doctor finding.</summary>

@@ -18,6 +18,7 @@ public sealed class CommandPayloadTypeTests
         _ = typeof(Re.Cli.App.OverviewCommand).Assembly;
         _ = typeof(Re.Module.Accounts.AccountListCommand).Assembly;
         _ = typeof(Re.Product.LauncherOverview).Assembly;
+        _ = typeof(Re.GameKit.ContentDownloadList).Assembly;
         _ = typeof(Re.Kernel.ContentStoreUsage).Assembly;
 
         var types = AppDomain.CurrentDomain.GetAssemblies()

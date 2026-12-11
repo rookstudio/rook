@@ -38,6 +38,25 @@ internal sealed record ContentDiffInput(
     [property: Option("--method", help: "auto, hardlink, symlink or copy.")]
     string Method = ContentDeploymentMethods.Auto);
 
+[Command("re.platform/content.conflicts", Summary = "List every file-level deployment conflict",
+    PayloadType = "ContentDeploymentPlan",
+    Execution = CommandExecution.ReadOnly,
+    Description =
+        "Plans the instance and adds the conflicts the ownership record already reports, so a "
+        + "caller sees every path that blocks an apply in one list. Each conflict carries a stable "
+        + "kind, the entry ids that claim it and the engine's winner when it has one. It never writes.",
+    Examples = new[] { "rl content conflicts --instance main --json" })]
+internal sealed class ContentConflictsCommand(IContentOperations service)
+    : ProductCommand<IContentOperations, ContentConflictsInput>(service, "content.conflicts");
+
+internal sealed record ContentConflictsInput(
+    [property: Option("--game", help: "Game whose deployment to inspect; required when ambiguous.")]
+    string? Game = null,
+    [property: Option("--instance", help: "Instance whose conflicts to list.")]
+    string? Instance = null,
+    [property: Option("--method", help: "auto, hardlink, symlink or copy.")]
+    string Method = ContentDeploymentMethods.Auto);
+
 [Command("re.platform/content.deploy", Summary = "Apply an instance's desired deployed files",
     PayloadType = "ContentDeploymentResult",
     Execution = CommandExecution.LongRunning,
@@ -63,6 +82,36 @@ internal sealed record ContentDeployInput(
     [property: Option("--plan-hash", help: "Apply only if the plan still has this hash.")]
     string? PlanHash = null,
     [property: Flag("--yes", help: "Confirm writing the instance's deployed files.",
+        Effect = ParamEffect.Write)]
+    bool Yes = false);
+
+[Command("re.platform/content.ingest", Summary = "Adopt external changes into the deployment record",
+    PayloadType = "ContentDeploymentIngestResult",
+    Execution = CommandExecution.LongRunning,
+    Description =
+        "Records modified or untracked files already under the instance as external bytes. It "
+        + "never writes file bytes; the adopted digest becomes ownership evidence, so a later "
+        + "desired set does not delete the person's edit. Refuses without --yes.",
+    Examples = new[]
+    {
+        "rl content ingest --instance main --all-modified --yes",
+        "rl content ingest --instance main --all-modified --all-untracked --yes",
+    })]
+internal sealed class ContentIngestCommand(IContentOperations service)
+    : ProductCommand<IContentOperations, ContentIngestInput>(service, "content.ingest");
+
+internal sealed record ContentIngestInput(
+    [property: Option("--game", help: "Game whose deployment to use; required when ambiguous.")]
+    string? Game = null,
+    [property: Option("--instance", help: "Instance whose external changes to adopt.")]
+    string? Instance = null,
+    [property: Flag("--all-modified", help: "Adopt every tracked target whose bytes changed.",
+        Effect = ParamEffect.Write)]
+    bool AllModified = false,
+    [property: Flag("--all-untracked", help: "Adopt every file no deployment record names.",
+        Effect = ParamEffect.Write)]
+    bool AllUntracked = false,
+    [property: Flag("--yes", help: "Confirm recording external files in the ownership record.",
         Effect = ParamEffect.Write)]
     bool Yes = false);
 

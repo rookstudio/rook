@@ -276,8 +276,10 @@ internal sealed partial class ContentOperationsAdapter(
         var profiles = new List<ContentProfile>();
         foreach (var game in candidates)
         {
-            foreach (var profile in await game.ListProfilesAsync(ct).ConfigureAwait(false))
+            foreach (var profile in await game.ListProfilesAsync(ct).ConfigureAwait(false) ?? [])
             {
+                if (profile is null)
+                    continue;
                 if (input.Instance is { Length: > 0 }
                     && !string.Equals(
                         profile.InstanceId, input.Instance, StringComparison.OrdinalIgnoreCase))
@@ -764,8 +766,8 @@ internal sealed partial class ContentOperationsAdapter(
         var matches = new List<(IContentGame Game, ContentProfile Profile)>();
         foreach (var game in await CandidatesAsync(gameId, ct).ConfigureAwait(false))
         {
-            var profile = (await game.ListProfilesAsync(ct).ConfigureAwait(false))
-                .FirstOrDefault(item => string.Equals(
+            var profile = (await game.ListProfilesAsync(ct).ConfigureAwait(false) ?? [])
+                .FirstOrDefault(item => item is not null && string.Equals(
                     item.InstanceId, instanceId, StringComparison.OrdinalIgnoreCase));
             if (profile is not null)
                 matches.Add((game, profile));

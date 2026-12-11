@@ -87,7 +87,24 @@ public sealed class ProductDoctor : IProductDoctor
                 ];
             }
 
-            foreach (var rawFinding in findings.OrderBy(item => item.Code, StringComparer.Ordinal))
+            if (findings is null)
+            {
+                findings =
+                [
+                    new DoctorFinding(
+                        DoctorCodes.ProbeFailed,
+                        DoctorSeverity.Error,
+                        DoctorRemediations.RetryOrInspectSubsystem,
+                        DoctorRepairDisposition.None)
+                    {
+                        Message = "probe returned no finding list.",
+                    },
+                ];
+            }
+
+            foreach (var rawFinding in findings
+                         .Where(item => item is not null)
+                         .OrderBy(item => item.Code, StringComparer.Ordinal))
             {
                 ct.ThrowIfCancellationRequested();
                 var finding = ModuleLoadFindings.Sanitize(rawFinding);

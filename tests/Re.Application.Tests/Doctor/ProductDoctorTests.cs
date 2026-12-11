@@ -360,12 +360,32 @@ public sealed class ProductDoctorTests
         }
     }
 
+    [Fact]
+    public async Task NullProbeFindingsAreAProbeFailureNotACrash()
+    {
+        var report = await new ProductDoctor(
+            [new NullProbe("broken", DoctorArea.ProductState)]).InspectAsync();
+
+        report.Diagnostics.Should().ContainSingle()
+            .Which.Code.Should().Be(DoctorCodes.ProbeFailed);
+        report.IsHealthy.Should().BeFalse();
+    }
+
     private sealed class ThrowingProbe(string id, DoctorArea area, string message) : IDoctorProbe
     {
         public string Id => id;
         public DoctorArea Area => area;
         public Task<IReadOnlyList<DoctorFinding>> InspectAsync(CancellationToken ct = default) =>
             throw new InvalidOperationException(message);
+    }
+
+    private sealed class NullProbe(string id, DoctorArea area) : IDoctorProbe
+    {
+        public string Id => id;
+        public DoctorArea Area => area;
+
+        public Task<IReadOnlyList<DoctorFinding>> InspectAsync(CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<DoctorFinding>>(null!);
     }
 
     private sealed class Journal(params JournalEntry[] entries) : IJournal

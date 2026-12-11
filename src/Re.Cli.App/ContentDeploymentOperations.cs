@@ -249,8 +249,8 @@ internal sealed partial class ContentOperationsAdapter
             if (candidate is not IContentGame content)
                 continue;
             profileCapable = true;
-            var profiles = await content.ListProfilesAsync(ct).ConfigureAwait(false);
-            if (profiles.Any(profile => string.Equals(
+            var profiles = await content.ListProfilesAsync(ct).ConfigureAwait(false) ?? [];
+            if (profiles.Any(profile => profile is not null && string.Equals(
                 profile.InstanceId, instanceId, StringComparison.OrdinalIgnoreCase)))
             {
                 matches.Add(candidate);

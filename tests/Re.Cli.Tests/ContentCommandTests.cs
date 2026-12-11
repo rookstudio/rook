@@ -342,6 +342,43 @@ public sealed class ContentCommandTests
             Task.FromResult(false);
     }
 
+    [Fact]
+    public async Task ANullProfileListIsAnEmptyListNotACrash()
+    {
+        var registry = new GameStatusRegistry();
+        registry.Add(new NullProfileGame());
+        var adapter = new ContentOperationsAdapter(registry);
+
+        var listed = await adapter.ExecuteAsync(
+            "content.list", new ContentListInput(), new NoContext(), CancellationToken.None);
+
+        listed.Succeeded.Should().BeTrue();
+        listed.Payload.Should().BeOfType<LauncherContentProfileList>()
+            .Which.Profiles.Should().BeEmpty();
+    }
+
+    private sealed class NullProfileGame : IGameStatus, IContentGame
+    {
+        public string Id => "eco:null-profiles";
+        public string DisplayName => "Null profiles";
+        public string GameId => Id;
+
+        public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
+            Task.FromResult(new GameStatus(Id, DisplayName, true, "ready", []));
+
+        public Task<IReadOnlyList<ContentProfile>> ListProfilesAsync(
+            CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ContentProfile>>(null!);
+
+        public Task<IReadOnlyList<ContentPackage>> SearchAsync(
+            ContentQuery query, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ContentPackage>>([]);
+
+        public Task<ContentResolution> ResolveAsync(
+            ContentPlanRequest request, CancellationToken ct = default) =>
+            Task.FromResult(new ContentResolution(true, []));
+    }
+
     private sealed class PlanOnlyGame : IGameStatus, IContentGame
     {
         public string Id => "eco:plan";

@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using Re.Abi;
 using Re.Application.Reconciliation;
 using Re.Application.SubjectRouting;
@@ -106,6 +107,16 @@ public sealed class LaunchWorkflow
                 ex.Message));
         }
 
+        var secretPlaceholders = description.Secrets.Keys.Concat(materials.OfType<LaunchSecretMaterial>()
+            .Select(material => material.Placeholder));
+        if (secretPlaceholders.Any(placeholder => !string.IsNullOrEmpty(placeholder) &&
+            (Contains(input.ServerAddress, placeholder) || Contains(input.Identity?.Id, placeholder)
+                || Contains(input.Target.Subject, placeholder) || Contains(input.Executable, placeholder))))
+        {
+            return Refused(route, new LaunchRefusal("launch.placeholder-in-input",
+                "A launch selection contains a reserved secret placeholder."));
+        }
+
         var storage = await SubjectRouter.DescribeStorageAsync(route.Storage, route.Subject, ct);
 
         // Post-exit hooks are part of one supervised launch: they react to the game's exit and
@@ -161,6 +172,8 @@ public sealed class LaunchWorkflow
                 secrets[lease.Placeholder] = lease.Alias;
             description = description with { Secrets = secrets };
         }
+
+        description = Snapshot(description);
 
         // A launch is one operation whose steps run in order: any pre-launch hooks, the main
         // process, then any post-exit hooks. Each is a declared, journalled process the supervisor
@@ -222,12 +235,12 @@ public sealed class LaunchWorkflow
             play = await BeginPlayAsync(route, description, operation, detach, ct);
             if (play is not null && play.Tracking == PlayTracking.Supervised)
                 heartbeat = HeartbeatLoopAsync(play.Session.SessionId, heartbeatCts.Token);
-            var starter = session.Supervisor.Bind(operation, plan.Main);
+            var starter = new ApprovedStarter(session.Supervisor.Bind(operation, plan.Main), description, detach);
             outcome = await route.Runner.StartAsync(
                 route.Subject,
                 request,
                 description,
-                detach ? new DetachedStarter(starter) : starter,
+                starter,
                 ct);
         }
         catch (Exception exception)
@@ -773,19 +786,63 @@ public sealed class LaunchWorkflow
             consent,
             description.Caveat);
 
-    // The ecosystem builds a supervised ProcessSpec because that is what its description promised.
-    // A detaching launch rewrites only that one request at the boundary; hooks keep their own
-    // supervised starters and still run in order.
-    private sealed class DetachedStarter(IProcessStarter inner) : IProcessStarter
+    private static bool Contains(string? input, string placeholder) =>
+        input?.Contains(placeholder, StringComparison.Ordinal) == true;
+
+    private static LaunchDescription Snapshot(LaunchDescription description) => description with
     {
-        public Task<ProcessOutcome> StartAsync(ProcessSpec spec, CancellationToken ct) =>
-            inner.StartAsync(
-                spec with
-                {
-                    WaitForExit = false,
-                    Ownership = ProcessOwnership.Detached,
-                },
-                ct);
+        Arguments = Array.AsReadOnly(description.Arguments.ToArray()),
+        Areas = description.Areas.ToFrozenDictionary(StringComparer.Ordinal),
+        Environment = description.Environment.ToFrozenDictionary(StringComparer.Ordinal),
+        Secrets = description.Secrets.ToFrozenDictionary(StringComparer.Ordinal),
+        PreLaunch = SnapshotHooks(description.PreLaunch),
+        PostExit = SnapshotHooks(description.PostExit),
+    };
+
+    private static IReadOnlyList<LaunchHook>? SnapshotHooks(IReadOnlyList<LaunchHook>? hooks) =>
+        hooks is null ? null : Array.AsReadOnly(hooks.Select(hook => hook with
+        {
+            Arguments = Array.AsReadOnly(hook.Arguments.ToArray()),
+            Areas = hook.Areas.ToFrozenDictionary(StringComparer.Ordinal),
+            Environment = hook.Environment.ToFrozenDictionary(StringComparer.Ordinal),
+        }).ToArray());
+
+    // Only the host may change ownership, for an explicit or daemon-default detach. Forward
+    // the immutable approved values, not the runner's collection instances.
+    private sealed class ApprovedStarter(IProcessStarter inner, LaunchDescription approved, bool detach)
+        : IProcessStarter
+    {
+        private int _used;
+
+        public Task<ProcessOutcome> StartAsync(ProcessSpec spec, CancellationToken ct)
+        {
+            if (Interlocked.Exchange(ref _used, 1) != 0)
+                throw new InvalidOperationException("the launch already reached its process boundary");
+
+            if (!string.Equals(spec.Executable, approved.Executable, StringComparison.Ordinal)
+                || !string.Equals(spec.WorkingArea, approved.WorkingArea, StringComparison.Ordinal)
+                || spec.Ownership != approved.Ownership
+                || spec.WaitForExit != (approved.Ownership == ProcessOwnership.Platform)
+                || !spec.ScrubSensitiveEnvironment
+                || !spec.Arguments.SequenceEqual(approved.Arguments, StringComparer.Ordinal)
+                || !Matches(spec.Areas, approved.Areas)
+                || !Matches(spec.Environment, approved.Environment)
+                || !Matches(spec.Secrets, approved.Secrets))
+            {
+                return Task.FromResult(new ProcessOutcome(false, false, null, null, null,
+                    "launch.process-not-approved", TimeSpan.Zero));
+            }
+
+            return inner.StartAsync(new ProcessSpec(approved.Executable, approved.Arguments,
+                approved.WorkingArea, approved.Areas, approved.Environment, approved.Secrets,
+                WaitForExit: !detach && approved.Ownership == ProcessOwnership.Platform,
+                spec.Censor.ToFrozenDictionary(StringComparer.Ordinal),
+                detach ? ProcessOwnership.Detached : approved.Ownership), ct);
+        }
+
+        private static bool Matches<T>(IReadOnlyDictionary<string, T> requested, IReadOnlyDictionary<string, T> expected)
+            => requested.Count == expected.Count && requested.All(pair =>
+                expected.TryGetValue(pair.Key, out var value) && EqualityComparer<T>.Default.Equals(pair.Value, value));
     }
 
     private sealed record RoutedLaunch(

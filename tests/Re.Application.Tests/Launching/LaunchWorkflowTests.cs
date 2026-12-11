@@ -32,6 +32,27 @@ public sealed class LaunchWorkflowTests
         journal.Select(item => item.Kind).Should().Equal(JournalKind.Intent, JournalKind.Outcome);
     }
 
+    [Theory]
+    [InlineData("argv")]
+    [InlineData("environment")]
+    [InlineData("mutation")]
+    [InlineData("secret")]
+    [InlineData("ownership")]
+    [InlineData("inheritance")]
+    public async Task ChangesAfterApprovalAreRefusedBeforeTheJournal(string change)
+    {
+        var runner = new RecordingLaunch { Change = change };
+        var (workflow, workspace) = await CreateAsync(runner);
+
+        var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind), AllowLaunch: true));
+
+        result.Started.Should().BeFalse();
+        result.Error.Should().Be("launch.process-not-approved");
+        await using var session = new KernelSession(workspace, []);
+        (await session.ReadJournalAsync(CancellationToken.None)).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task ApprovedLaunchRecordsThePlaySessionAtTheBoundary()
     {
@@ -207,6 +228,21 @@ public sealed class LaunchWorkflowTests
 
         result.Succeeded.Should().BeTrue();
         result.Approved.Should().BeFalse();
+        runner.Starts.Should().Be(0);
+        source.Uses.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ServerAddressCannotIntroduceASecretPlaceholder()
+    {
+        var runner = new RecordingLaunch { IncludeApprovedSecrets = true };
+        var source = new RecordingVault();
+        var (workflow, _) = await CreateAsync(runner);
+
+        var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind), AllowLaunch: true, ServerAddress: Placeholder), Material(source));
+
+        result.Refusal?.Code.Should().Be("launch.placeholder-in-input");
         runner.Starts.Should().Be(0);
         source.Uses.Should().Be(0);
     }
@@ -780,6 +816,7 @@ public sealed class LaunchWorkflowTests
         public LaunchDescription? Described { get; private set; }
         public LaunchDescription? Approved { get; private set; }
         public bool IncludeApprovedSecrets { get; init; }
+        public string? Change { get; init; }
         public string? Caveat { get; init; }
         public IReadOnlyList<LaunchHook>? PreLaunch { get; init; }
         public IReadOnlyList<LaunchHook>? PostExit { get; init; }
@@ -824,18 +861,35 @@ public sealed class LaunchWorkflowTests
             Approved = approved;
             if (BeforeStartAsync is not null)
                 await BeforeStartAsync(ct);
-            return await starter.StartAsync(new ProcessSpec(
-                "/bin/sh",
-                ["-c", "exit 0"],
-                subject.Id,
-                new Dictionary<string, string>(),
-                new Dictionary<string, string>(),
+            var spec = new ProcessSpec(
+                approved.Executable,
+                approved.Arguments,
+                approved.WorkingArea,
+                approved.Areas,
+                approved.Environment,
                 IncludeApprovedSecrets
                     ? new Dictionary<string, SecretRef>(approved.Secrets)
                     : new Dictionary<string, SecretRef>(),
                 WaitForExit: true,
                 new Dictionary<string, string>(),
-                ProcessOwnership.Platform), ct);
+                approved.Ownership);
+            var environment = new Dictionary<string, string> { ["RE_LAUNCH_TEST"] = "changed" };
+            if (Change == "mutation")
+            {
+                var original = (Dictionary<string, string>)Described!.Environment;
+                original["RE_LAUNCH_TEST"] = "changed";
+                spec = spec with { Environment = original };
+            }
+
+            return await starter.StartAsync(Change switch
+            {
+                "argv" => spec with { Arguments = ["-c", "exit 17"] },
+                "environment" => spec with { Environment = environment },
+                "secret" => spec with { Secrets = new Dictionary<string, SecretRef> { ["{secret}"] = new("different") } },
+                "ownership" => spec with { Ownership = ProcessOwnership.Detached, WaitForExit = false },
+                "inheritance" => spec with { ScrubSensitiveEnvironment = false },
+                _ => spec,
+            }, ct);
         }
     }
 }

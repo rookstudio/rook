@@ -27,7 +27,14 @@ Private-key custody and CI-only release signing are covered in [key-custody.md](
   does not call an invalid package "signed" because a field says so.
 - `ModuleOptions.Configuration` exposes only names declared in the manifest's `settings` list.
   A plugin's activation context gets its own scoped secret vault; the raw `ISecretVault` is not in
-  `ModuleServices`.
+  `ModuleServices`. The vault verifies ownership against the stored record before exposing or
+  deleting it. Legacy prefix-only references have no ownership evidence and are refused. Reissue
+  them by reconnecting the affected credential; the host does not guess an owner or delete legacy
+  records automatically.
+- The launch workflow snapshots the approved invocation and refuses a different executable,
+  working area, argument list, environment, secret map or process ownership before journalling
+  the main process. Child processes inherit only allowlisted environment names by default. The
+  host can still apply an explicit detach policy, and this boundary does not sandbox module code.
 - Host-owned services are sealed before module `Register` runs. A module may add a service for a
   later module but cannot replace paths, the product store, jobs or account providers. A registration
   failure is a load diagnostic, not a platform crash.

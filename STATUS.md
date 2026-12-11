@@ -21,7 +21,9 @@ claim that the platform ABI is frozen or that every integration is production-pr
   reason.
 - A contract change that is a decision rather than an accident also needs an ADR.
 - Freezing the contracts is a later, explicit step (`workspace/freeze-contracts.sh`). It has not
-  been taken.
+  been taken. Before freezing, require a green workspace train, shared conformance tests for the
+  fixture and production brokers, and regression coverage for secret custody, the approved launch
+  boundary, dynamic command ownership, and store migration and downgrade behavior.
 - `ModuleContract.Version` is `3`, the current host API generation. A module built against another
   generation is refused before load and must be rebuilt.
 - `Re.Module.Contracts` and `Re.Module.Sdk` packages are version `0.1.0-pre` with assembly version

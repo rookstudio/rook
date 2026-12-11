@@ -761,6 +761,12 @@ public static class LauncherModuleLoader
                     }
                     foreach (var game in builder.Games)
                     {
+                        if (string.IsNullOrWhiteSpace(game.Id))
+                        {
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' registers a game status with an empty id.");
+                            continue;
+                        }
                         if (!seenGameIds.Add(game.Id))
                         {
                             result.Errors.Add(
@@ -1154,30 +1160,35 @@ public static class LauncherModuleLoader
         public void AddPlugin(PluginId id, IPlugin plugin)
         {
             ArgumentNullException.ThrowIfNull(plugin);
+            ArgumentException.ThrowIfNullOrWhiteSpace(id.Value);
             Plugins.Add((id, plugin));
         }
 
         public void AddDoctorProbe(IDoctorProbe probe)
         {
             ArgumentNullException.ThrowIfNull(probe);
+            ArgumentException.ThrowIfNullOrWhiteSpace(probe.Id);
             DoctorProbes.Add(probe);
         }
 
         public void AddGame(IGameStatus game)
         {
             ArgumentNullException.ThrowIfNull(game);
+            ArgumentException.ThrowIfNullOrWhiteSpace(game.Id);
             Games.Add(game);
         }
 
         public void AddAccountProvider(IAccountProvider provider)
         {
             ArgumentNullException.ThrowIfNull(provider);
+            ArgumentException.ThrowIfNullOrWhiteSpace(provider.Id);
             AccountProviders.Add(provider);
         }
 
         public void AddShareGame(IShareGame game)
         {
             ArgumentNullException.ThrowIfNull(game);
+            ArgumentException.ThrowIfNullOrWhiteSpace(game.GameId);
             ShareGames.Add(game);
         }
 

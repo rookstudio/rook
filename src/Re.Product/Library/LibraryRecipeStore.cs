@@ -1,17 +1,22 @@
+using System.Runtime.CompilerServices;
 using Re.Abi;
 
 namespace Re.Product;
 
 /// <summary>Durable local-game entries in the shared product store. The store is the same SQLite
 /// component database the rest of the launcher uses, so removing the module does not delete a
-/// person's library and adding it back finds the same entries. One repository instance serializes
-/// its own writes so a daemon command cannot interleave an add with a rename.</summary>
+/// person's library and adding it back finds the same entries. Every repository instance over the
+/// same store shares one write gate, so a local command and an optional import/install module cannot
+/// interleave an add with a rename on a store that lacks an atomic transaction.</summary>
 public sealed class LibraryRecipeStore(IStore store)
 {
     public const string Kind = "library.game";
 
+    private static readonly ConditionalWeakTable<IStore, SemaphoreSlim> Gates = new();
+
     private readonly IStoreAtomic? _atomic = store as IStoreAtomic;
-    private readonly SemaphoreSlim _writeGate = new(1, 1);
+    private readonly SemaphoreSlim _writeGate =
+        Gates.GetValue(store, _ => new SemaphoreSlim(1, 1));
 
     public async Task<IReadOnlyList<LocalGame>> ListAsync(CancellationToken ct = default)
     {

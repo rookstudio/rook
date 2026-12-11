@@ -141,6 +141,8 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
       return ModuleRegistryUpdateView.fromJson(json);
     case 'ModuleRegistryView':
       return ModuleRegistryView.fromJson(json);
+    case 'ModuleShowView':
+      return ModuleShowView.fromJson(json);
     case 'PackFeedInstall':
       return PackFeedInstall.fromJson(json);
     case 'PlaySessionList':
@@ -230,6 +232,7 @@ const Map<String, int> payloadSchemaVersions = {
   'ModuleRegistryInstallView': 2,
   'ModuleRegistryUpdateView': 2,
   'ModuleRegistryView': 2,
+  'ModuleShowView': 2,
   'PackFeedInstall': 2,
   'PlaySessionList': 2,
   'PlayStatsClearView': 2,
@@ -4163,6 +4166,42 @@ class ModuleAuditView {
       };
 }
 
+class ModuleGameContribution {
+  const ModuleGameContribution({
+    this.id = '',
+    this.name = '',
+    this.storeIds = null,
+    this.executable = null,
+    this.roots = null,
+    this.tools = null,
+  });
+  final String id;
+  final String name;
+  final Map<String, String>? storeIds;
+  final String? executable;
+  final List<String>? roots;
+  final List<String>? tools;
+
+  factory ModuleGameContribution.fromJson(Map<String, dynamic> json) =>
+      ModuleGameContribution(
+        id: _string(json['id']),
+        name: _string(json['name']),
+        storeIds: json['storeIds'] == null ? null : _map(json['storeIds'], (item) => _string(item)),
+        executable: _stringOrNull(json['executable']),
+        roots: json['roots'] == null ? null : _list(json['roots'], (item) => _string(item)),
+        tools: json['tools'] == null ? null : _list(json['tools'], (item) => _string(item)),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'storeIds': storeIds,
+        'executable': executable,
+        'roots': roots,
+        'tools': tools,
+      };
+}
+
 class ModuleListEntry {
   const ModuleListEntry({
     this.id = '',
@@ -4552,6 +4591,26 @@ class ModuleRegistryView {
         'warning': warning,
         'modules': [for (final item in modules) item.toJson()],
         'sources': [for (final item in sources) item.toJson()],
+      };
+}
+
+class ModuleShowView {
+  const ModuleShowView({
+    required this.module,
+    this.games = const [],
+  });
+  final ModuleListEntry module;
+  final List<ModuleGameContribution> games;
+
+  factory ModuleShowView.fromJson(Map<String, dynamic> json) =>
+      ModuleShowView(
+        module: ModuleListEntry.fromJson(_object(json['module'])),
+        games: _list(json['games'], (item) => ModuleGameContribution.fromJson(_object(item))),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'module': module.toJson(),
+        'games': [for (final item in games) item.toJson()],
       };
 }
 

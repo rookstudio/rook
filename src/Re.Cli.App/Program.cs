@@ -240,6 +240,7 @@ ModuleServices CreateModuleServices(
     LaunchWorkflow? moduleLaunch = null)
 {
     var services = new ModuleServices();
+    services.Provide(new ModuleHealthRegistry());
     services.Provide(new DynamicCommandSourceRegistry());
     services.Provide(new AccountProviderRegistry());
     services.Provide(new ShareGameRegistry());
@@ -411,6 +412,7 @@ var modules = LauncherModuleLoader.Load(
     moduleServices,
     moduleTrust,
     revocations: startupRevocations);
+moduleServices.Require<ModuleHealthRegistry>().Observe(modules);
 ReportModuleDiagnostics(modules);
 try
 {
@@ -599,6 +601,7 @@ Add(
     TrustLevel.Trusted);
 
 await host.BuildAsync();
+moduleServices.Require<ModuleHealthRegistry>().ObserveHost(host, modules);
 
 var groups = modules.Groups
     .Select(group => new ReCliGroup(group.Name, group.Summary, group.Rank))

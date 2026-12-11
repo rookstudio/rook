@@ -486,6 +486,41 @@ public static class LauncherModuleLoader
                         + "game status; the GUI cannot list it. Add AddGame(...).");
                     continue;
                 }
+
+                var declaredGames = manifest.Contributes?.Games ?? [];
+                if (declaredGames.Count > 0)
+                {
+                    var actual = builder.Games
+                        .GroupBy(game => game.Id, StringComparer.Ordinal)
+                        .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
+                    var missing = declaredGames
+                        .Where(game => !actual.ContainsKey(game.Id))
+                        .Select(game => game.Id)
+                        .ToArray();
+                    var undeclared = actual.Keys
+                        .Where(id => declaredGames.All(game => !string.Equals(game.Id, id, StringComparison.Ordinal)))
+                        .ToArray();
+                    var duplicated = actual
+                        .Where(entry => entry.Value.Length > 1)
+                        .Select(entry => entry.Key)
+                        .ToArray();
+                    if (missing.Length > 0 || undeclared.Length > 0 || duplicated.Length > 0)
+                    {
+                        result.RemoveDynamicSources(addedSources);
+                        var detail = new List<string>();
+                        if (missing.Length > 0)
+                            detail.Add("missing AddGame: " + string.Join(", ", missing));
+                        if (undeclared.Length > 0)
+                            detail.Add("undeclared AddGame: " + string.Join(", ", undeclared));
+                        if (duplicated.Length > 0)
+                            detail.Add("duplicate AddGame: " + string.Join(", ", duplicated));
+                        result.Errors.Add(
+                            $"Module '{manifest.Id}' contributes.games does not match registration "
+                            + $"({string.Join("; ", detail)}).");
+                        continue;
+                    }
+                }
+
                 result.RecordDynamicSources(addedSources);
                 result.Modules.Add(
                     new LoadedModule(module, builder.Plugins)
@@ -689,7 +724,7 @@ public static class LauncherModuleLoader
                 }
             }
 
-            if (loadable && manifest.SchemaVersion >= ModuleManifest.CurrentSchemaVersion)
+            if (loadable && manifest.SchemaVersion >= ModuleManifest.OptionalOrderingSchemaVersion)
             {
                 foreach (var dependency in manifest.AfterOptional ?? [])
                 {

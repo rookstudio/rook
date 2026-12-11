@@ -407,6 +407,10 @@ the host-owned `PlatformVocabularyPlugin` at
 `TrustLevel.Trusted`, so a module admitted at `TrustLevel.Unsigned` can still contribute subject
 kinds and exercise a launch, which is the permissive-trust packaging case.
 
+`rl module show <id>` reads the same manifest audit and returns the declared `contributes.games`
+without loading the assembly. `rl module list --health` adds the load state and every plugin's
+activation state observed by the current process, attributed to the module that registered it.
+
 Use the host for the module's own acceptance suite as well as the generated happy path: it exposes
 the live `Host`, command declarations, `Games`, doctor probes, claimed daemon kinds, and the seeded
 `AccountProviders` and `ShareGames` registries.
@@ -474,7 +478,7 @@ The extended schema is optional:
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 3,
   "kind": "game",
   "distribution": "bundled",
   "execution": "isolated",
@@ -534,6 +538,21 @@ kind is refused before assembly load. It is a routing hint for surfaces, not a t
 and community modules declare the same field, and `module list`/`module audit` report it as `kind`
 so a surface can label a game without a game list.
 
+Schema 3 adds an optional declarative catalog:
+
+```json
+"contributes": {
+  "games": [
+    { "id": "eco:example", "name": "Example", "storeIds": { "steam": "123" } }
+  ]
+}
+```
+
+The catalog is read by `module show`, the registry and the desktop without loading the assembly. If
+a manifest declares games, the loader compares the exact id set with `AddGame(...)`: a missing,
+undeclared or duplicate runtime game refuses the module. `storeIds`, `executable`, `roots` and
+`tools` are descriptive metadata; they do not grant filesystem or process access.
+
 `settings` is an allowlist, not a declaration of intent. The loader scopes
 `ModuleOptions.Configuration` to exactly those names before calling `Register`; absent or empty
 means the module sees no deployment settings. Reading a name the manifest did not declare throws
@@ -549,9 +568,9 @@ not a malicious module.
   post-load assembly stamp must equal `ModuleContract.Version` (3) exactly. Either mismatch is
   refused before the module type is constructed; rebuild the module against the current Contracts
   package. There is no binary fallback or negotiation.
-- Manifest schema: this host accepts schema 1 and 2. A missing `schemaVersion` means 1. Schema 2
-  adds `afterOptional`; a future format must add a new schema version rather than silently reusing
-  this one.
+- Manifest schema: this host accepts schema 1, 2 and 3. A missing `schemaVersion` means 1.
+  Schema 2 adds `afterOptional`; schema 3 adds `contributes`. A future format must add a new schema
+  version rather than silently reusing this one.
 - Host API: `minHostApi` is the minimum assembly API a module needs. Values below 1 or above
   `ModuleContract.Version` (3) are refused with a named diagnostic. Rebuilt in-tree modules declare
   3; the scaffold writes `minHostApi: 3` and package version `0.1.0-pre` by default.

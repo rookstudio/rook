@@ -3,14 +3,14 @@
   "contracts": {
     "Re.Module.Contracts": {
       "state": "unstable",
-      "version": 16,
+      "version": 17,
       "file": "tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Contracts.txt",
-      "sha256": "33f4b77655309e08f2191c5be9b2533e8a25f9e95b68e763005bdcf1bd291eac",
+      "sha256": "26d7d4565a85cd9860c34e3ce1777e1bbca9b67579efdb865527b34152ad44c3",
       "lastDecision": {
         "date": "2026-12-11",
-        "reason": "Add schema-3 collection planning and the neutral content sort provider contract",
+        "reason": "Add schema-3 contributes.games catalog types and module show payload",
         "adr": "",
-        "version": 16
+        "version": 17
       }
     }
   }

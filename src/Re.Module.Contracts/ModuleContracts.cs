@@ -58,6 +58,22 @@ public static class ModuleKinds
             : ModuleKind.Extension;
 }
 
+/// <summary>One game a module declares in its manifest. The declaration is catalog metadata: it
+/// lets a registry, `rl module show` and the desktop name a game before any assembly is loaded.
+/// The loader still compares the ids with the games the module actually registers.</summary>
+public sealed record ModuleGameContribution(
+    string Id,
+    string Name,
+    IReadOnlyDictionary<string, string>? StoreIds = null,
+    string? Executable = null,
+    IReadOnlyList<string>? Roots = null,
+    IReadOnlyList<string>? Tools = null);
+
+/// <summary>The declarative section of a module manifest. It is additive and may be absent; a
+/// module that declares games is checked against its runtime <c>AddGame</c> calls.</summary>
+public sealed record ModuleContributions(
+    IReadOnlyList<ModuleGameContribution>? Games = null);
+
 /// <summary>Stamped on a module assembly so the loader can reject an incompatible contract before
 /// it enumerates or constructs any module type.</summary>
 [AttributeUsage(AttributeTargets.Assembly)]

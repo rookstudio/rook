@@ -2285,6 +2285,23 @@
         }
       }
     },
+    "ModuleShowView": {
+      "schemaVersion": 2,
+      "properties": {
+        "module": {
+          "ref": "ModuleListEntry",
+          "nullable": false
+        },
+        "games": {
+          "type": "array",
+          "items": {
+            "ref": "ModuleGameContribution",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
     "PackFeedInstall": {
       "schemaVersion": 2,
       "properties": {

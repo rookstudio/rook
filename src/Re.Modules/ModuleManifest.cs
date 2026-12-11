@@ -12,12 +12,16 @@ internal sealed record ModuleManifest
     /// <summary>The manifest file name below one module directory.</summary>
     public const string FileName = "module.json";
 
-    /// <summary>The newest manifest schema this host understands. Schema 1 predates optional
-    /// ordering; schema 2 adds <see cref="AfterOptional"/>. Both are accepted.</summary>
-    public const int CurrentSchemaVersion = 2;
+    /// <summary>The newest manifest schema this host understands. Schema 3 adds
+    /// <see cref="Contributes"/>, the declarative catalog a surface reads without loading the
+    /// assembly.</summary>
+    public const int CurrentSchemaVersion = 3;
 
     /// <summary>The oldest manifest schema this host still understands.</summary>
     public const int MinimumSchemaVersion = 1;
+
+    /// <summary>The schema that introduced optional ordering.</summary>
+    public const int OptionalOrderingSchemaVersion = 2;
 
     public string Id { get; init; } = string.Empty;
 
@@ -86,6 +90,10 @@ internal sealed record ModuleManifest
     /// descriptive, not permission grants, and the host does not enforce them.</summary>
     public IReadOnlyList<string>? Capabilities { get; init; }
 
+    /// <summary>Declarative catalog contributions. Schema 3; absent on older manifests. A game
+    /// module that declares games is checked against its runtime <c>AddGame</c> set.</summary>
+    public ModuleContributions? Contributes { get; init; }
+
     public string? Sha256 { get; init; }
 
     public string? Signature { get; init; }
@@ -121,7 +129,10 @@ internal sealed record ModuleManifest
         After?.ToArray() ?? [],
         SchemaVersion >= 2 ? AfterOptional?.ToArray() ?? [] : [],
         Settings?.ToArray() ?? [],
-        Capabilities?.ToArray() ?? []);
+        Capabilities?.ToArray() ?? [])
+    {
+        Games = Contributes?.Games?.ToArray() ?? [],
+    };
 }
 
 /// <summary>Reads one <c>module.json</c> with the shared completeness, schema, host-API and
@@ -287,6 +298,16 @@ internal static class ModuleCompatibility
                 + $"are '{ModuleKinds.Game}' and '{ModuleKinds.Extension}'.";
         }
 
+        if (manifest.Contributes is not null && manifest.SchemaVersion < 3)
+        {
+            return $"Module '{manifest.Id}' declares contributes but uses schema "
+                + $"{manifest.SchemaVersion}; contributes requires schema 3.";
+        }
+
+        var contributionError = ValidateContributions(manifest);
+        if (contributionError is not null)
+            return contributionError;
+
         if (!string.IsNullOrWhiteSpace(manifest.Distribution)
             && !string.Equals(manifest.Distribution, ModuleDistributions.Bundled, StringComparison.OrdinalIgnoreCase)
             && !string.Equals(manifest.Distribution, ModuleDistributions.Registry, StringComparison.OrdinalIgnoreCase))
@@ -303,6 +324,72 @@ internal static class ModuleCompatibility
 
         return ValidateCapabilities(manifest);
     }
+
+    private static string? ValidateContributions(ModuleManifest manifest)
+    {
+        var games = manifest.Contributes?.Games;
+        if (games is null || games.Count == 0)
+            return null;
+        if (games.Count > 32)
+            return $"Module '{manifest.Id}' declares {games.Count} games; the maximum is 32.";
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var game in games)
+        {
+            if (game is null || !IsContributionToken(game.Id))
+            {
+                return $"Module '{manifest.Id}' has an invalid contributed game id '{game?.Id}'.";
+            }
+            if (!seen.Add(game.Id))
+                return $"Module '{manifest.Id}' declares game '{game.Id}' twice.";
+            if (string.IsNullOrWhiteSpace(game.Name)
+                || game.Name.Length > 120
+                || HasControl(game.Name))
+            {
+                return $"Module '{manifest.Id}' game '{game.Id}' needs a display name "
+                    + "without control characters.";
+            }
+            if (game.StoreIds is { Count: > 16 })
+                return $"Module '{manifest.Id}' game '{game.Id}' declares more than 16 store ids.";
+            foreach (var (store, value) in game.StoreIds ?? new Dictionary<string, string>())
+            {
+                if (!IsStoreToken(store) || string.IsNullOrWhiteSpace(value)
+                    || value.Length > 128 || HasControl(value))
+                {
+                    return $"Module '{manifest.Id}' game '{game.Id}' has an invalid store id entry.";
+                }
+            }
+            if (game.Executable is { Length: > 512 } || HasControl(game.Executable))
+                return $"Module '{manifest.Id}' game '{game.Id}' has an invalid executable.";
+            foreach (var root in game.Roots ?? [])
+            {
+                if (string.IsNullOrWhiteSpace(root) || root.Length > 512 || HasControl(root))
+                    return $"Module '{manifest.Id}' game '{game.Id}' has an invalid root.";
+            }
+            foreach (var tool in game.Tools ?? [])
+            {
+                if (string.IsNullOrWhiteSpace(tool) || tool.Length > 512 || HasControl(tool))
+                    return $"Module '{manifest.Id}' game '{game.Id}' has an invalid tool.";
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsContributionToken(string? value) =>
+        value is { Length: > 0 and <= 96 }
+        && char.IsAsciiLetterOrDigit(value[0])
+        && value.All(character => char.IsAsciiLetterOrDigit(character)
+            || character is '-' or '_' or '.' or ':');
+
+    private static bool IsStoreToken(string? value) =>
+        value is { Length: > 0 and <= 32 }
+        && char.IsAsciiLetterOrDigit(value[0])
+        && value.All(character => char.IsAsciiLetterOrDigit(character)
+            || character is '-' or '_' or '.');
+
+    private static bool HasControl(string? value) =>
+        value is not null && value.Any(char.IsControl);
 
     private static string? ValidateCapabilities(ModuleManifest manifest)
     {

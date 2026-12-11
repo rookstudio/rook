@@ -1,6 +1,11 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 3,
   "kind": "game",
+  "contributes": {
+    "games": [
+      { "id": "eco:sample", "name": "Re.Sample.Game" }
+    ]
+  },
   "id": "sample-game",
   "version": "1.0.0",
   "assembly": "Re.Sample.Game.dll",

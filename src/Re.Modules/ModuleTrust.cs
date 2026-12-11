@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
+using Re.Module.Sdk;
 using System.Text;
 
 namespace Re.Modules;
@@ -379,7 +380,12 @@ public sealed record ModuleSignatureDeclarations(
     IReadOnlyList<string> After,
     IReadOnlyList<string> AfterOptional,
     IReadOnlyList<string> Settings,
-    IReadOnlyList<string> Capabilities);
+    IReadOnlyList<string> Capabilities)
+{
+    /// <summary>The declarative games the manifest contributes, ordered by id in the canonical
+    /// text. Absent on manifests without a schema-3 catalog.</summary>
+    public IReadOnlyList<ModuleGameContribution> Games { get; init; } = [];
+}
 
 /// <summary>The exact text a module signature covers. The canonical form is the manifest identity
 /// and host metadata plus, for version 2, every covered file digest, and for version 3 the
@@ -424,8 +430,9 @@ public sealed record ModuleSignaturePayload(
     /// order. Version 3 appends the declaration lines before the file lines:
     /// schemaVersion, normalized kind, normalized distribution, assembly, entry, normalized
     /// execution, contractVersion (or empty), declared-after order, declared-optional order, sorted
-    /// settings and sorted capabilities. Permissions and capability lists are sorted ordinally and
-    /// joined with commas; an empty set leaves an empty line.</summary>
+    /// settings and sorted capabilities, then one `game` line per contributed game (id, name,
+    /// sorted store ids, executable, roots, tools). Permissions, capability and store lists are
+    /// sorted ordinally and joined with commas; an empty set leaves an empty line.</summary>
     public string Canonical()
     {
         var permissions = JoinSorted(Permissions);
@@ -460,6 +467,22 @@ public sealed record ModuleSignaturePayload(
                 .Append('\n')
                 .Append(JoinSorted(declarations.Capabilities))
                 .Append('\n');
+            foreach (var game in (declarations.Games ?? [])
+                         .OrderBy(game => game.Id, StringComparer.Ordinal))
+            {
+                var stores = string.Join(
+                    ",",
+                    (game.StoreIds ?? new Dictionary<string, string>())
+                        .OrderBy(entry => entry.Key, StringComparer.Ordinal)
+                        .Select(entry => entry.Key + "=" + entry.Value));
+                builder.Append("game\t")
+                    .Append(game.Id).Append('\t')
+                    .Append(game.Name).Append('\t')
+                    .Append(stores).Append('\t')
+                    .Append(game.Executable ?? string.Empty).Append('\t')
+                    .Append(string.Join(",", game.Roots ?? [])).Append('\t')
+                    .Append(string.Join(",", game.Tools ?? [])).Append('\n');
+            }
         }
 
         foreach (var file in (Files ?? []).OrderBy(file => file.Path, StringComparer.Ordinal))

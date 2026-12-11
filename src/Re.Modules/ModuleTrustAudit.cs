@@ -32,6 +32,10 @@ public sealed record ModuleTrustAuditEntry(
     /// <summary>How the module executes: <c>in-process</c> or <c>isolated</c>. The latter runs its
     /// commands in a worker process; registration still happens in the host.</summary>
     public string Execution { get; init; } = ModuleExecution.InProcess;
+
+    /// <summary>Games the manifest declares without loading the assembly. Empty when the
+    /// manifest has no schema-3 catalog.</summary>
+    public IReadOnlyList<ModuleGameContribution> Games { get; init; } = [];
 }
 
 /// <summary>The result of auditing installed manifests without executing module code.</summary>
@@ -227,6 +231,7 @@ public static class ModuleTrustAudit
                     ? ModuleDistributions.Registry
                     : ModuleDistributions.Bundled,
                 Execution = ModuleExecution.Normalize(manifest.Execution),
+                Games = manifest.Contributes?.Games?.ToArray() ?? [],
             });
             if (trust.Error is not null)
                 errors.Add(trust.Error);

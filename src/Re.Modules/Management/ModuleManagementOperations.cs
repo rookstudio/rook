@@ -61,7 +61,8 @@ internal sealed partial class ModuleManagementOperations(
 
             var result = operation switch
             {
-                "module.list" when input is ModuleListInput inventory => List(inventory.Details),
+                "module.list" when input is ModuleListInput inventory => List(inventory.Details, inventory.Health),
+                "module.show" when input is ModuleShowInput show => Show(show),
                 "module.audit" => await AuditAsync(ct).ConfigureAwait(false),
                 "module.new" when input is ModuleNewInput create => New(create),
                 "module.install" when input is ModuleInstallInput install =>
@@ -369,7 +370,71 @@ internal sealed partial class ModuleManagementOperations(
         }
     }
 
-    private ProductCommandResult List(bool details)
+    private ProductCommandResult Show(ModuleShowInput input)
+    {
+        var entries = InspectRoots()
+            .SelectMany(audit => audit.Audit.Modules.Select(module => new ModuleListEntry(
+                module.Id,
+                module.Version,
+                module.Entry,
+                module.Assembly,
+                module.Directory,
+                module.Permissions,
+                module.Settings,
+                module.Capabilities,
+                module.Verification == ModuleVerification.Signed,
+                VerificationText(module.Verification))
+            {
+                Kind = module.Kind,
+                Root = audit.Root,
+                Origin = audit.Origin,
+                Distribution = module.Distribution,
+                Execution = module.Execution,
+            }))
+            .Where(entry => string.Equals(entry.Id, input.Id, StringComparison.Ordinal))
+            .ToArray();
+        if (entries.Length == 0)
+            return ProductCommandResult.Refusal(
+                "module.not-found", $"No installed module has id '{input.Id}'.");
+        if (entries.Length > 1)
+            return ProductCommandResult.Refusal(
+                "module.duplicate-id",
+                $"Module '{input.Id}' is installed in more than one root; remove the duplicate first.");
+
+        var entry = entries[0];
+        var fields = new List<ResultField>
+        {
+            new("Id", entry.Id),
+            new("Version", entry.Version),
+            new("Kind", entry.Kind),
+            new("Distribution", entry.Distribution),
+            new("Execution", entry.Execution),
+            new("Origin", entry.Origin),
+            new("Verification", entry.Verification),
+            new("Assembly", entry.Assembly),
+            new("Entry", entry.Entry),
+            new("Directory", entry.Directory),
+        };
+        var games = InspectRoots()
+            .SelectMany(audit => audit.Audit.Modules)
+            .Where(module => string.Equals(module.Id, entry.Id, StringComparison.Ordinal))
+            .SelectMany(module => module.Games)
+            .ToArray();
+        if (games.Length > 0)
+        {
+            foreach (var game in games)
+                fields.Add(new ResultField("Game", $"{game.Name} ({game.Id})"));
+        }
+        if (entry.Capabilities.Count > 0)
+            fields.Add(new ResultField("Capabilities", string.Join(", ", entry.Capabilities)));
+        if (entry.Permissions.Count > 0)
+            fields.Add(new ResultField("Permissions", string.Join(", ", entry.Permissions)));
+        if (entry.Settings.Count > 0)
+            fields.Add(new ResultField("Settings", string.Join(", ", entry.Settings)));
+        return new ProductCommandResult(true, fields, new ModuleShowView(entry, games));
+    }
+
+    private ProductCommandResult List(bool details, bool health)
     {
         var root = RootPath();
         var audits = InspectRoots();
@@ -432,6 +497,33 @@ internal sealed partial class ModuleManagementOperations(
         }
         foreach (var diagnostic in diagnostics)
             fields.Add(new ResultField("Warning", diagnostic));
+
+        if (health)
+        {
+            var observed = services.Find<ModuleHealthRegistry>();
+            if (observed is null)
+            {
+                fields.Add(new ResultField("Health", "unavailable in this composition"));
+            }
+            else
+            {
+                var snapshot = observed.Snapshot();
+                foreach (var module in snapshot)
+                {
+                    var plugins = module.Plugins.Count == 0
+                        ? "no plugins"
+                        : string.Join(", ", module.Plugins.Select(entry => $"{entry.Key}={entry.Value}"));
+                    fields.Add(new ResultField(
+                        "Health " + (module.ModuleId.Length == 0 ? "(loader)" : module.ModuleId),
+                        $"{module.State}; {plugins}"
+                        + (module.Errors.Count == 0
+                            ? string.Empty
+                            : "; " + string.Join(" | ", module.Errors))));
+                }
+                if (snapshot.Count == 0)
+                    fields.Add(new ResultField("Health", "no module load state observed"));
+            }
+        }
 
         var sections = new List<PresentationSection>();
         if (entries.Count == 0)

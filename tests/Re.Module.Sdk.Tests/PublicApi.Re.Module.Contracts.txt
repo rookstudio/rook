@@ -589,6 +589,33 @@ type Re.Module.Sdk.ModuleConformanceReport
   property System.String ModuleId
 type Re.Module.Sdk.ModuleContract
   field System.Int32 Version = 3
+type Re.Module.Sdk.ModuleContributions
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.ModuleGameContribution>)
+  method Re.Module.Sdk.ModuleContributions <Clone>$()
+  method System.Boolean Equals(Re.Module.Sdk.ModuleContributions)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Module.Sdk.ModuleContributions, Re.Module.Sdk.ModuleContributions)
+  method System.Boolean op_Inequality(Re.Module.Sdk.ModuleContributions, Re.Module.Sdk.ModuleContributions)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.ModuleGameContribution>)
+  property System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.ModuleGameContribution> Games
+type Re.Module.Sdk.ModuleGameContribution
+  ctor(System.String, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Module.Sdk.ModuleGameContribution <Clone>$()
+  method System.Boolean Equals(Re.Module.Sdk.ModuleGameContribution)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Module.Sdk.ModuleGameContribution, Re.Module.Sdk.ModuleGameContribution)
+  method System.Boolean op_Inequality(Re.Module.Sdk.ModuleGameContribution, Re.Module.Sdk.ModuleGameContribution)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> StoreIds
+  property System.Collections.Generic.IReadOnlyList<System.String> Roots
+  property System.Collections.Generic.IReadOnlyList<System.String> Tools
+  property System.String Executable
+  property System.String Id
+  property System.String Name
 type Re.Module.Sdk.ModuleKind
   field Re.Module.Sdk.ModuleKind Extension = 0
   field Re.Module.Sdk.ModuleKind Game = 1

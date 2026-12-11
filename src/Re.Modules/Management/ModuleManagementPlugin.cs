@@ -31,6 +31,7 @@ public sealed class ModuleManagementPlugin(ModuleDeployment deployment, ModuleSe
         // command sees the same root and trust policy the composition root computed.
         builder.Export<IModuleManagement>(_ => operations);
         builder.AddCommand<ModuleListCommand, ModuleListInput, ProductCommandResult>();
+        builder.AddCommand<ModuleShowCommand, ModuleShowInput, ProductCommandResult>();
         builder.AddCommand<ModuleAuditCommand, ModuleAuditInput, ProductCommandResult>();
         builder.AddCommand<ModuleNewCommand, ModuleNewInput, ProductCommandResult>();
         builder.AddCommand<ModuleInstallCommand, ModuleInstallInput, ProductCommandResult>();
@@ -72,7 +73,25 @@ internal sealed class ModuleListCommand(IModuleManagement service)
 /// <summary>Input for the module inventory.</summary>
 internal sealed record ModuleListInput(
     [property: Flag("--details", help: "Show module roots, entry assemblies and manifest details.")]
-    bool Details = false);
+    bool Details = false,
+    [property: Flag("--health", help:
+        "Show load and plugin activation health observed by this process.")]
+    bool Health = false);
+
+/// <summary>Shows one installed module's manifest catalog without loading its assembly.</summary>
+[Command("re.modules/module.show", Summary = "Show one installed module",
+    Execution = CommandExecution.ReadOnly,
+    PayloadType = "ModuleShowView",
+    Description =
+        "Read one installed module's manifest, trust evidence and declared games. The audit path "
+        + "does not load the module assembly or call Register.",
+    Examples = new[] { "rl module show minecraft", "rl --json module show hytale" })]
+internal sealed class ModuleShowCommand(IModuleManagement service)
+    : ProductCommand<IModuleManagement, ModuleShowInput>(service, "module.show");
+
+/// <summary>One installed module id.</summary>
+internal sealed record ModuleShowInput(
+    [property: Argument("id", help: "Installed module id to show.")] string Id);
 
 /// <summary>Verifies every installed module against the deployment trust policy.</summary>
 [Command("re.modules/module.audit", Summary = "Verify installed modules against the trust policy",
@@ -539,6 +558,12 @@ internal sealed record ModuleListView(
     /// <summary>Read-only roots that ship with the launcher.</summary>
     public IReadOnlyList<string> BundledRoots { get; init; } = [];
 }
+
+/// <summary>The typed payload of <c>module show</c>. The catalog comes from the manifest audit;
+/// no assembly was loaded.</summary>
+internal sealed record ModuleShowView(
+    ModuleListEntry Module,
+    IReadOnlyList<ModuleGameContribution> Games);
 
 /// <summary>One module as the trust audit loaded it.</summary>
 internal sealed record ModuleAuditEntry(

@@ -34,7 +34,7 @@ Add `module.json` next to the project and copy it to the output:
 
 ```json
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "kind": "game",
   "id": "terraria",
   "version": "0.1.0-pre",
@@ -42,7 +42,12 @@ Add `module.json` next to the project and copy it to the output:
   "distribution": "registry",
   "assembly": "Re.Module.Terraria.dll",
   "entry": "Re.Module.Terraria.TerrariaModule",
-  "afterOptional": ["accounts"]
+  "afterOptional": ["accounts"],
+  "contributes": {
+    "games": [
+      { "id": "eco:terraria", "name": "Terraria", "storeIds": { "steam": "105600" } }
+    ]
+  }
 }
 ```
 
@@ -53,7 +58,9 @@ playable ecosystem and `extension` (or absent) for account providers, tools and 
 `game` module must contribute one `IGameStatus` with `AddGame(...)`: the loader refuses a
 `kind: "game"` manifest that contributes none, and `ModuleConformance.Inspect(module, kind:
 ModuleKind.Game)` fails with `game.no-presence`. That is what keeps a game from loading as commands
-no GUI lists.
+no GUI lists. Schema 3 `contributes.games` is the catalog surface: `rl module show` and the desktop
+can name the game without loading the assembly, and the loader checks that the declared ids match
+the `AddGame` calls exactly.
 The loader refuses a manifest that escapes its directory, a mismatched entry type, a
 contract-version mismatch, an unknown `kind`, or a dependency cycle, and surfaces the failure as a
 startup diagnostic without taking the platform down.

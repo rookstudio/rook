@@ -219,7 +219,8 @@ public sealed class CaptureWorkflow(IGameStatusRegistry games)
         var validated = new List<CaptureRoot>(roots.Count);
         foreach (var root in roots)
         {
-            if (string.IsNullOrWhiteSpace(root.Id)
+            if (root is null
+                || string.IsNullOrWhiteSpace(root.Id)
                 || string.IsNullOrWhiteSpace(root.InstanceId)
                 || !Path.IsPathFullyQualified(root.Path)
                 || root.Extensions is null)

@@ -245,8 +245,8 @@ public sealed class ShareManager
         var target = platformTarget;
         if (target is null)
         {
-            var targets = await game.ListTargetsAsync(ct).ConfigureAwait(false);
-            target = targets.FirstOrDefault(candidate => string.Equals(
+            var targets = await game.ListTargetsAsync(ct).ConfigureAwait(false) ?? [];
+            target = targets.FirstOrDefault(candidate => candidate is not null && string.Equals(
                     candidate.Id, targetId, StringComparison.OrdinalIgnoreCase))
                 is { } matched
                 ? FromAdapter(game, matched)
@@ -260,7 +260,10 @@ public sealed class ShareManager
         var capture = await game.CaptureAsync(
             new ShareCaptureRequest(
                 adapterTarget, effectiveName, description, author, includeUserFiles),
-            ct).ConfigureAwait(false);
+            ct).ConfigureAwait(false)
+            ?? throw new ShareException(
+                ShareCodes.InvalidProfile,
+                $"{game.DisplayName} returned no capture.");
         var now = DateTimeOffset.UtcNow;
         var document = new ShareProfileDocument(
             ShareCodec.SchemaVersion,
@@ -344,8 +347,8 @@ public sealed class ShareManager
             ?? throw new ShareException(
                 ShareCodes.GameUnsupported,
                 $"The '{record.Document.GameDisplayName()}' adapter is no longer installed.");
-        var targets = await game.ListTargetsAsync(ct).ConfigureAwait(false);
-        var target = targets.FirstOrDefault(candidate => string.Equals(
+        var targets = await game.ListTargetsAsync(ct).ConfigureAwait(false) ?? [];
+        var target = targets.FirstOrDefault(candidate => candidate is not null && string.Equals(
                 candidate.Id, record.LocalTarget, StringComparison.OrdinalIgnoreCase))
             ?? throw new ShareException(
                 ShareCodes.ProfileNotFound,
@@ -359,7 +362,10 @@ public sealed class ShareManager
                 record.Document.Description,
                 record.Document.Author,
                 record.IncludeUserFiles),
-            ct).ConfigureAwait(false);
+            ct).ConfigureAwait(false)
+            ?? throw new ShareException(
+                ShareCodes.InvalidProfile,
+                $"{game.DisplayName} returned no capture.");
         var now = DateTimeOffset.UtcNow;
         var revision = checked(record.Document.Revision + 1);
         var document = record.Document with
@@ -436,7 +442,10 @@ public sealed class ShareManager
                 Include = options.Include,
                 Exclude = options.Exclude,
             },
-            ct).ConfigureAwait(false);
+            ct).ConfigureAwait(false)
+            ?? throw new ShareException(
+                ShareCodes.InvalidProfile,
+                $"{game.DisplayName} returned no preview.");
         var planId = ShareCodec.ComputePlanId(
             source.Document, preview, existing?.LocalTarget, options.Replace,
             options.Include, options.Exclude);
@@ -532,7 +541,10 @@ public sealed class ShareManager
                 Include = options.Include,
                 Exclude = options.Exclude,
             },
-            ct).ConfigureAwait(false);
+            ct).ConfigureAwait(false)
+            ?? throw new ShareException(
+                ShareCodes.InvalidProfile,
+                $"{game.DisplayName} returned no preview.");
         EnsureExpectedPlan(
             options,
             ShareCodec.ComputePlanId(
@@ -986,7 +998,10 @@ public sealed class ShareManager
                 Include = record.Include,
                 Exclude = record.Exclude,
             },
-            ct).ConfigureAwait(false);
+            ct).ConfigureAwait(false)
+            ?? throw new ShareException(
+                ShareCodes.InvalidProfile,
+                $"{game.DisplayName} returned no preview.");
         if (!preview.CanApply)
         {
             throw new ShareException(
@@ -1284,7 +1299,10 @@ public sealed class ShareManager
                 Include = record.Include,
                 Exclude = record.Exclude,
             }, ct)
-            .ConfigureAwait(false);
+            .ConfigureAwait(false)
+            ?? throw new ShareException(
+                ShareCodes.InvalidProfile,
+                $"{game.DisplayName} returned no preview.");
         if (!preview.CanApply)
         {
             throw new ShareException(

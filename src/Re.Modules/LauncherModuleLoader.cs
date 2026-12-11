@@ -843,11 +843,13 @@ public static class LauncherModuleLoader
 /// assembly the host also loads must be shared, or its interfaces exist as two runtime types and
 /// registration silently stops matching; a module-owned assembly must stay private, or two games
 /// would fight over one copy. The shared list stays explicit on purpose: an unknown <c>Re.*</c>
-/// assembly is warned about, never guessed into or out of the platform.</summary>
+/// assembly is warned about, never guessed into or out of the platform. A host compile reference
+/// alone does not make an assembly shared: the deciding question is whether its types cross a
+/// host-facing contract. <c>ModuleContractBoundaryTests</c> enforces that rule.</summary>
 internal static class ModuleAssemblySharing
 {
-    /// <summary>Platform assemblies the host ships or compiles against, plus the third-party
-    /// libraries whose runtime types must keep one identity.</summary>
+    /// <summary>Platform assemblies whose types may cross the host/module boundary. The host ships
+    /// one copy, and every module defers to it so interface and DTO identity stay exact.</summary>
     private static readonly HashSet<string> SharedAssemblies = new(StringComparer.Ordinal)
     {
         "Re.Abi",
@@ -883,9 +885,10 @@ internal static class ModuleAssemblySharing
         "Re.Module.Sdk",
     };
 
-    /// <summary>Platform-adjacent libraries shipped with a module rather than the host: the host
-    /// has no compile-time reference, so sharing them would defer to the default context and fail
-    /// to resolve. They stay module-local until the host actually loads them.</summary>
+    /// <summary>Official implementation libraries whose types do not cross a host-facing contract.
+    /// The host may compile-reference one for its own use, but the module generation loads its own
+    /// copy and shares one instance across modules. Moving one of these types into a contract is a
+    /// deliberate promotion to <see cref="SharedAssemblies"/>, never an accidental reference.</summary>
     private static readonly HashSet<string> ModuleOwnedAssemblies = new(StringComparer.Ordinal)
     {
         "Re.Accounts.ElyBy",

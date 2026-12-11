@@ -13,7 +13,7 @@ meets the product before the C# assembly list.
 |---|---|
 | Kernel | Neutral effect execution: journal, capabilities, realms, content store, recovery, bounded fetch and process supervision. It stores and interprets no game word. |
 | Host | Extension-point broker: plugin registration, policy and trust, component migrations, diagnostics, command registry and dispatcher. |
-| Product | Surface-neutral command contracts, workflows, reconciliation, supervised launch, progress and daemon submission. |
+| Product | Surface-neutral command contracts, product models, workflows, reconciliation, supervised launch, progress and daemon submission. Domain runtime implementations stay with their owning modules. |
 | Surfaces | The terminal CLI (`Re.Cli`/`Re.Cli.App`) and the desktop transport. Payloads and command groups are generated from module declarations, not hardcoded per game. |
 | Modules | Trusted startup packages. A game module adds one game's commands, status, adapters and launch behavior. The bundled `library` is a read model over every game contribution plus the user overlay; the bundled `library.local` contributes local recipes and their launchable subject. Optional providers add accounts, Steam, netplay, Discord presence and family game packs. |
 

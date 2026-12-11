@@ -1,16 +1,6 @@
 type Re.Product.AccountCompleter
   ctor(Re.Product.IAccountListing)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.CompletionCandidate>> CompleteAsync(Re.Contracts.Commands.CompletionRequest, System.Threading.CancellationToken)
-type Re.Product.ArchiveExtractor
-  method System.Threading.Tasks.Task ExtractAsync(System.String, System.String, System.String, System.Threading.CancellationToken)
-  method System.Threading.Tasks.Task ExtractAsync(System.String, System.String, System.Threading.CancellationToken)
-type Re.Product.ArchiveFailure
-  ctor(System.String, System.String)
-  property System.String Code
-type Re.Product.ArchiveFailureCodes
-  field System.String ChecksumMismatch = archive.checksum-mismatch
-  field System.String DownloadFailed = archive.download-failed
-  field System.String Invalid = archive.invalid
 type Re.Product.CompatibilityRunner
   ctor(System.String, System.String, System.String, System.String)
   method Re.Product.CompatibilityRunner <Clone>$()
@@ -892,43 +882,6 @@ type Re.Product.LibraryMetadataPatch
   property System.String Developer
   property System.String Platform
   property System.String Publisher
-type Re.Product.LibraryRunner
-  field System.String Native = native
-  method Re.Product.LocalLaunchSpec Build(Re.Product.LocalLaunchProfile, System.Collections.Generic.IReadOnlyList<System.String>)
-  method Re.Product.LocalLaunchSpec BuildPrefixInit(Re.Product.LocalLaunchProfile)
-  method Re.Product.LocalLaunchSpec BuildTool(Re.Product.LocalLaunchProfile, System.String, System.String)
-  method Re.Product.LocalLaunchSpec BuildWinetricks(Re.Product.LocalLaunchProfile, System.Collections.Generic.IReadOnlyList<System.String>, System.String)
-  method Re.Product.LocalReadiness Inspect(Re.Product.LocalLaunchProfile)
-  method System.Boolean ProgramExists(System.String)
-  method System.Boolean ToolRunnerAvailable(Re.Product.LocalLaunchProfile)
-  method System.Diagnostics.ProcessStartInfo StartInfo(Re.Product.LocalLaunchSpec)
-  method System.String FindProgram(System.String)
-  method System.String Kind(Re.Product.LocalLaunchProfile)
-  method System.String RunnerFor(System.String, System.String)
-type Re.Product.LibraryRunnerKinds
-  field System.String Custom = custom
-  field System.String Emulator = emulator
-  field System.String Native = native
-  field System.String Proton = proton
-  field System.String Wine = wine
-  method System.Boolean IsKnown(System.String)
-  method System.String Infer(System.String, System.String)
-  method System.String Normalize(System.String)
-type Re.Product.LibraryStatusViews
-  method Re.Product.LocalGameStatus StatusOf(Re.Product.LocalGame, Re.Product.LocalLaunchProfile, Re.Product.GameStats)
-  method Re.Product.LocalLaunchProfileStatus ProfileStatus(Re.Product.LocalLaunchProfile)
-  method System.String DisplayRunner(System.String)
-  method System.String PlayCommand(Re.Product.LocalGame, Re.Product.LocalLaunchProfile)
-  method System.String StatusCommand(Re.Product.LocalGame, Re.Product.LocalLaunchProfile)
-type Re.Product.LibraryText
-  method System.Boolean IsValidId(System.String)
-  method System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> EnvironmentAssignments(System.String)
-  method System.Collections.Generic.IReadOnlyList<System.String> List(System.String)
-  method System.Collections.Generic.IReadOnlyList<System.String> Split(System.String)
-  method System.String Command(System.String, System.Collections.Generic.IReadOnlyList<System.String>)
-  method System.String ExpandPath(System.String)
-  method System.String NormalizeProgram(System.String)
-  method System.String Quote(System.String)
 type Re.Product.LocalGame
   ctor(System.String, System.String, System.String, Re.Product.LocalGameMetadata, Re.Product.LocalGameArtwork, System.Collections.Generic.IReadOnlyList<Re.Product.LocalLaunchProfile>, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>, System.Boolean, System.Boolean, System.String, System.Nullable<System.DateTimeOffset>, System.Nullable<System.DateTimeOffset>, System.Int64, System.Int32)
   method Re.Product.LocalGame <Clone>$()
@@ -1211,37 +1164,6 @@ type Re.Product.LocalLaunchProfileStatus
   property System.String Summary
   property System.String WineArch
   property System.String WorkingDirectory
-type Re.Product.LocalLaunchSpec
-  ctor(System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, System.String)
-  method Re.Product.LocalLaunchSpec <Clone>$()
-  method System.Boolean Equals(Re.Product.LocalLaunchSpec)
-  method System.Boolean Equals(System.Object)
-  method System.Boolean op_Equality(Re.Product.LocalLaunchSpec, Re.Product.LocalLaunchSpec)
-  method System.Boolean op_Inequality(Re.Product.LocalLaunchSpec, Re.Product.LocalLaunchSpec)
-  method System.Int32 GetHashCode()
-  method System.String ToString()
-  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.String, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, ref System.String)
-  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Environment
-  property System.Collections.Generic.IReadOnlyList<System.String> Arguments
-  property System.String Display
-  property System.String Program
-  property System.String WorkingDirectory
-type Re.Product.LocalReadiness
-  ctor(System.Boolean, System.Boolean, System.Boolean, System.Boolean, System.Boolean, System.String)
-  method Re.Product.LocalReadiness <Clone>$()
-  method System.Boolean Equals(Re.Product.LocalReadiness)
-  method System.Boolean Equals(System.Object)
-  method System.Boolean op_Equality(Re.Product.LocalReadiness, Re.Product.LocalReadiness)
-  method System.Boolean op_Inequality(Re.Product.LocalReadiness, Re.Product.LocalReadiness)
-  method System.Int32 GetHashCode()
-  method System.String ToString()
-  method System.Void Deconstruct(ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.String)
-  property System.Boolean ExecutableFound
-  property System.Boolean PrefixFound
-  property System.Boolean Ready
-  property System.Boolean RunnerFound
-  property System.Boolean WorkingDirectoryFound
-  property System.String Summary
 type Re.Product.ManagedRunnerErrors
   field System.String ArchiveInvalid = runner.archive-invalid
   field System.String CatalogEntryNotFound = runner.catalog-missing
@@ -1288,10 +1210,3 @@ type Re.Product.ProductSettingKeys
   field System.String UpdateManifest = updates.manifest
   field System.String UpdateMaxConcurrency = updates.max-concurrency
   field System.String UpdatePolicy = updates.policies
-type Re.Product.VerifiedArchive
-  method System.String NormalizeAlgorithm(System.String)
-  method System.String NormalizeHash(System.String, System.String)
-  method System.Threading.Tasks.Task<System.String> DownloadAsync(System.String, System.String, System.String, System.String, System.Threading.CancellationToken)
-  method System.Threading.Tasks.Task<System.String> HashAsync(System.String, System.String, System.Threading.CancellationToken)
-type Re.Product.YamlSubset
-  method System.Object Parse(System.String)

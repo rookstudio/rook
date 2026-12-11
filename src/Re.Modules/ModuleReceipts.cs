@@ -63,7 +63,7 @@ internal static class ModuleReceiptStore
         var path = PathFor(root, id);
         if (!File.Exists(path))
             return null;
-        return JsonSerializer.Deserialize<ModuleReceipt>(File.ReadAllText(path), Json)
+        return JsonSerializer.Deserialize<ModuleReceipt>(RegularFile.ReadAllText(path), Json)
             ?? throw new InvalidDataException($"Module receipt '{path}' is empty.");
     }
 
@@ -87,7 +87,7 @@ internal static class ModuleReceiptStore
             try
             {
                 var receipt = JsonSerializer.Deserialize<ModuleReceipt>(
-                    File.ReadAllText(path),
+                    RegularFile.ReadAllText(path),
                     Json);
                 if (receipt is null
                     || receipt.SchemaVersion != ModuleReceipt.CurrentSchemaVersion

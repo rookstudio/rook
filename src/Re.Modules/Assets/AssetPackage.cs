@@ -208,7 +208,7 @@ public sealed class AssetPackageInstaller
                         manifest.DisplayName,
                         versionDirectory,
                         manifest.Entry,
-                        File.ReadAllText(entry)));
+                        RegularFile.ReadAllText(entry)));
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
                     or JsonException or AssetPackageException)
@@ -273,7 +273,7 @@ public sealed class AssetPackageInstaller
         {
             if (!File.Exists(CurrentPath()))
                 return null;
-            var current = JsonSerializer.Deserialize<CurrentAsset>(File.ReadAllText(CurrentPath()));
+            var current = JsonSerializer.Deserialize<CurrentAsset>(RegularFile.ReadAllText(CurrentPath()));
             return string.IsNullOrWhiteSpace(current?.Id) ? null : current.Id;
         }
         catch (Exception exception) when (exception is IOException or JsonException)
@@ -315,7 +315,7 @@ public sealed class AssetPackageInstaller
         try
         {
             manifest = JsonSerializer.Deserialize<AssetPackageManifest>(
-                File.ReadAllText(path), StrictJson);
+                RegularFile.ReadAllText(path), StrictJson);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
             or JsonException)
@@ -354,7 +354,7 @@ public sealed class AssetPackageInstaller
         string json;
         try
         {
-            json = await File.ReadAllTextAsync(path, ct).ConfigureAwait(false);
+            json = await RegularFile.ReadAllTextAsync(path, ct).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

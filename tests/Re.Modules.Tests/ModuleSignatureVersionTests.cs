@@ -53,6 +53,55 @@ public sealed class ModuleSignatureVersionTests
     }
 
     [Fact]
+    public void Version2RefusesASymlinkedDirectoryThatSuppliesAListedFile()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var tree = new TempTree();
+        var directory = tree.PathFor("linked");
+        var outside = tree.PathFor("outside");
+        Directory.CreateDirectory(Path.Combine(directory, "libs"));
+        Directory.CreateDirectory(outside);
+        File.WriteAllBytes(Path.Combine(directory, "Entry.dll"), [0x4d, 0x5a, 0x01]);
+        File.WriteAllBytes(Path.Combine(directory, "libs", "a.dll"), [0x01, 0x02]);
+        File.WriteAllBytes(Path.Combine(outside, "a.dll"), [0x01, 0x02]);
+        File.WriteAllBytes(Path.Combine(outside, "evil.dll"), [0x03]);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var entryDigest = ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, "Entry.dll"));
+        var files = new[]
+        {
+            new ModuleSignedFile("Entry.dll", entryDigest),
+            new ModuleSignedFile(
+                "libs/a.dll",
+                ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, "libs", "a.dll"))),
+        };
+        var payload = new ModuleSignaturePayload("linked", "1.0.0", entryDigest, 2, [])
+        {
+            SignatureVersion = ModuleSignaturePayload.AllFilesVersion,
+            Files = files,
+        };
+        var signature = Convert.ToBase64String(
+            key.SignData(
+                payload.CanonicalBytes(),
+                HashAlgorithmName.SHA256,
+                DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
+
+        // The listed bytes still match, but they now live outside the module directory; a sibling
+        // that was never signed is reachable through the same link.
+        Directory.Delete(Path.Combine(directory, "libs"), recursive: true);
+        Directory.CreateSymbolicLink(Path.Combine(directory, "libs"), outside);
+
+        var refused = ModuleTrustVerifier.VerifyManifest(
+            "linked", "1.0.0", "Entry.dll", entryDigest, signature,
+            ModuleTrustVerifier.SignatureAlgorithm, 2, [], directory,
+            new ModuleTrustPolicy(), key, null,
+            ModuleSignaturePayload.AllFilesVersion, files);
+
+        refused.Verification.Should().Be(ModuleVerification.Unsigned);
+        refused.Error.Should().Contain("symbolic link");
+    }
+
+    [Fact]
     public void Version3RequiresDeclarations()
     {
         using var tree = new TempTree();

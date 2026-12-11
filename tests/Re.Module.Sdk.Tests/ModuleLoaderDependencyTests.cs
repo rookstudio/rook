@@ -44,6 +44,33 @@ public sealed class ModuleLoaderDependencyTests
     }
 
     [Fact]
+    public void LoadedAssemblyRunsFromAPrivateSnapshotNotTheMutableInstallPath()
+    {
+        using var package = new TemporaryModule(null);
+        var loaded = LauncherModuleLoader.Load(package.Root, new ModuleServices());
+        try
+        {
+            loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
+            var module = loaded.Modules.Should().ContainSingle().Subject.Module;
+            var location = Path.GetFullPath(module.GetType().Assembly.Location);
+            location.Should().NotStartWith(
+                Path.GetFullPath(package.ModuleDirectory) + Path.DirectorySeparatorChar,
+                "the loader must execute the verified snapshot, not the mutable install tree");
+
+            // Corrupting the install copy after admission cannot change the snapshot that runs.
+            File.WriteAllBytes(
+                Path.Combine(package.ModuleDirectory, "Re.Sample.ExternalModule.dll"),
+                [0x4d, 0x5a]);
+            module.GetType().Assembly.GetName().Name.Should().Be("Re.Sample.ExternalModule");
+            File.Exists(location).Should().BeTrue();
+        }
+        finally
+        {
+            loaded.Dispose();
+        }
+    }
+
+    [Fact]
     public void PackageVerificationReportsAnUnsatisfiedDependencyWithoutLoadingCode()
     {
         const string missing = "missing-base";

@@ -903,8 +903,14 @@ internal sealed partial class ModuleManagementOperations(
             if (validationError is not null)
                 return ProductCommandResult.Failure(validationError);
 
-            var trustEntry = ModuleTrustAudit.Inspect(stagingRoot, deployment.TrustPolicy, revocations)
-                .Modules
+            var audit = ModuleTrustAudit.Inspect(stagingRoot, deployment.TrustPolicy, revocations);
+            if (!audit.Healthy)
+            {
+                return ProductCommandResult.Failure(
+                    "The staged package changed or failed its post-validation trust audit: "
+                    + string.Join("; ", audit.Errors));
+            }
+            var trustEntry = audit.Modules
                 .FirstOrDefault(entry => string.Equals(entry.Id, manifest.Id, StringComparison.Ordinal));
             var signer = ModuleTrustStore.ComputeSigner(deployment.TrustPolicy);
 
@@ -1056,11 +1062,17 @@ internal sealed partial class ModuleManagementOperations(
             if (validationError is not null)
                 return ProductCommandResult.Failure(validationError);
 
-            var trustEntry = ModuleTrustAudit.Inspect(
-                    temporaryRoot,
-                    deployment.TrustPolicy,
-                    feed.List)
-                .Modules
+            var audit = ModuleTrustAudit.Inspect(
+                temporaryRoot,
+                deployment.TrustPolicy,
+                feed.List);
+            if (!audit.Healthy)
+            {
+                return ProductCommandResult.Failure(
+                    "The rollback package failed its post-validation trust audit: "
+                    + string.Join("; ", audit.Errors));
+            }
+            var trustEntry = audit.Modules
                 .FirstOrDefault(entry => string.Equals(entry.Id, input.Id, StringComparison.Ordinal));
             var signer = ModuleTrustStore.ComputeSigner(deployment.TrustPolicy);
 
@@ -1587,6 +1599,12 @@ internal sealed partial class ModuleManagementOperations(
                     return ProductCommandResult.Failure(validationError);
 
                 var audit = ModuleTrustAudit.Inspect(stagingRoot, deployment.TrustPolicy, feed.List);
+                if (!audit.Healthy)
+                {
+                    return ProductCommandResult.Failure(
+                        "The staged registry packages changed or failed their post-validation trust "
+                        + "audit: " + string.Join("; ", audit.Errors));
+                }
                 var signer = ModuleTrustStore.ComputeSigner(deployment.TrustPolicy);
                 var resolvedVersions = new Dictionary<string, string>(installed, StringComparer.Ordinal);
                 foreach (var selection in selections)
@@ -1909,6 +1927,12 @@ internal sealed partial class ModuleManagementOperations(
                 return ProductCommandResult.Failure(validationError);
 
             var audit = ModuleTrustAudit.Inspect(stagingRoot, deployment.TrustPolicy, feed.List);
+            if (!audit.Healthy)
+            {
+                return ProductCommandResult.Failure(
+                    "The staged index packages changed or failed their post-validation trust audit: "
+                    + string.Join("; ", audit.Errors));
+            }
             var signer = ModuleTrustStore.ComputeSigner(deployment.TrustPolicy);
             var installedBefore = InstalledVersions();
             var resolvedVersions = new Dictionary<string, string>(

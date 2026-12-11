@@ -1,4 +1,5 @@
 using System.Globalization;
+using Re.GameKit;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -272,7 +273,7 @@ public sealed class ModuleRegistry
         try
         {
             return Load(
-                File.ReadAllText(path),
+                RegularFile.ReadAllText(path),
                 System.IO.Path.GetFullPath(path),
                 keys,
                 allowUnsigned,

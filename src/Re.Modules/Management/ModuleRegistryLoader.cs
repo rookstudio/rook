@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Re.GameKit;
 using System.Text;
 using System.Text.Json;
 using Re.Module.Sdk;
@@ -414,7 +415,7 @@ internal sealed class ModuleRegistryLoader(
             var path = sourceUri?.IsFile == true ? sourceUri.LocalPath : source;
             try
             {
-                return new DocumentRead(File.ReadAllText(path), null, false);
+                return new DocumentRead(RegularFile.ReadAllText(path), null, false);
             }
             catch (Exception exception) when (exception is IOException
                 or UnauthorizedAccessException
@@ -470,7 +471,7 @@ internal sealed class ModuleRegistryLoader(
     {
         try
         {
-            return File.Exists(path) ? File.ReadAllText(path) : null;
+            return File.Exists(path) ? RegularFile.ReadAllText(path) : null;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

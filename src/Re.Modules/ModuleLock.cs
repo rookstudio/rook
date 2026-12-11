@@ -93,7 +93,7 @@ internal static class ModuleLockStore
         try
         {
             var document = JsonSerializer.Deserialize<ModuleLockDocument>(
-                File.ReadAllText(path),
+                RegularFile.ReadAllText(path),
                 Json);
             if (document is null
                 || document.SchemaVersion != ModuleLockDocument.CurrentSchemaVersion

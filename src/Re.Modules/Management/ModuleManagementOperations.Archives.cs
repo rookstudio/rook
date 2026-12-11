@@ -85,8 +85,8 @@ internal sealed partial class ModuleManagementOperations
             return;
         const UnixFileMode permissions =
             UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
-            | UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute
-            | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
+            | UnixFileMode.GroupRead | UnixFileMode.GroupExecute
+            | UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
         var safe = mode & permissions;
         if (safe != 0)
             File.SetUnixFileMode(path, safe);

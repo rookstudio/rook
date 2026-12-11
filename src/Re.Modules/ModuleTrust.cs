@@ -1,7 +1,9 @@
 using System.Globalization;
+using Re.GameKit;
 using System.Security.Cryptography;
 using Re.Module.Sdk;
 using System.Text;
+using System.Runtime.InteropServices;
 
 namespace Re.Modules;
 
@@ -530,7 +532,7 @@ public static class ModuleTrustVerifier
     /// <summary>The lowercase hexadecimal SHA-256 of an assembly file.</summary>
     public static string ComputeSha256(string assemblyPath)
     {
-        using var stream = File.OpenRead(assemblyPath);
+        using var stream = RegularFile.OpenRead(assemblyPath);
         return Convert.ToHexStringLower(SHA256.HashData(stream));
     }
 
@@ -691,7 +693,7 @@ public static class ModuleTrustVerifier
         string pem;
         try
         {
-            pem = File.ReadAllText(path);
+            pem = RegularFile.ReadAllText(path);
         }
         catch (Exception exception) when (exception is IOException
             or UnauthorizedAccessException
@@ -828,6 +830,13 @@ public static class ModuleTrustVerifier
                 + $"{ModuleSignaturePayload.ManifestAndFilesVersion}.",
                 ModuleVerification.Unsigned);
         }
+
+        var assemblyPath = Path.Combine(moduleDirectory, assembly);
+        if (HasMultipleLinks(assemblyPath))
+            return new ModuleTrustCheck(
+                $"Module '{id}' entry assembly '{assembly}' is hard-linked; a module must contain "
+                + "its own bytes rather than an inode shared with another path.",
+                ModuleVerification.Unsigned);
 
         var allFiles = ModuleSignaturePayload.CoversFiles(signatureVersion);
         var signedFiles = files ?? [];
@@ -1072,6 +1081,76 @@ public static class ModuleTrustVerifier
         return null;
     }
 
+    /// <summary>Whether a regular file has more than one directory entry. A hard link does not
+    /// give a module its own bytes: another path can rewrite the inode after the digest check, and
+    /// an unlisted inode could carry sensitive content into a signed directory. Linux statx reads
+    /// the link count without following the path; other platforms keep their existing checks.</summary>
+    private static bool HasMultipleLinks(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                using var handle = File.OpenHandle(
+                    path, FileMode.Open, FileAccess.Read,
+                    FileShare.ReadWrite | FileShare.Delete);
+                return GetFileInformationByHandle(handle, out var information)
+                    && information.NumberOfLinks > 1;
+            }
+            catch (Exception exception) when (exception is IOException
+                or UnauthorizedAccessException)
+            {
+                return false; // the existing file checks report the real failure
+            }
+        }
+
+        if (!OperatingSystem.IsLinux())
+            return false;
+        try
+        {
+            var buffer = new byte[256];
+            if (Statx(ATFdcwd, path, ATSymlinkNoFollow, StatxNlink, buffer) != 0)
+                return false; // unreadable/missing is reported by the existing file checks
+            return BitConverter.ToUInt32(buffer, 16) > 1;
+        }
+        catch (Exception exception) when (exception is DllNotFoundException
+            or EntryPointNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    private const int ATFdcwd = -100;
+    private const int ATSymlinkNoFollow = 0x100;
+    private const uint StatxNlink = 0x4;
+
+    [DllImport("libc", SetLastError = true, EntryPoint = "statx")]
+    private static extern int Statx(
+        int dirfd, string pathname, int flags, uint mask, [Out] byte[] buffer);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetFileInformationByHandle(
+        Microsoft.Win32.SafeHandles.SafeFileHandle handle,
+        out ByHandleFileInformation information);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ByHandleFileInformation
+    {
+        public uint FileAttributes;
+        public uint CreationTimeLow;
+        public uint CreationTimeHigh;
+        public uint LastAccessTimeLow;
+        public uint LastAccessTimeHigh;
+        public uint LastWriteTimeLow;
+        public uint LastWriteTimeHigh;
+        public uint VolumeSerialNumber;
+        public uint FileSizeHigh;
+        public uint FileSizeLow;
+        public uint NumberOfLinks;
+        public uint FileIndexHigh;
+        public uint FileIndexLow;
+    }
+
     /// <summary>Whole-directory guarantees for signature version 2: the entry assembly is listed,
     /// every regular file under the module directory other than <c>module.json</c> is listed, and
     /// every listed file is a regular file inside the module directory whose bytes match the
@@ -1091,22 +1170,52 @@ public static class ModuleTrustVerifier
         var listed = new HashSet<string>(
             files.Select(file => file?.Path ?? string.Empty),
             StringComparer.Ordinal);
-        string[] onDisk;
+
+        // Walk the directory physically instead of letting EnumerationOptions skip reparse points:
+        // skipping a symlinked subdirectory hides every unlisted file below it, while a listed file
+        // under that link is still hashed through it. A signature version 2/3 claim is about bytes
+        // physically inside the module directory, so the first link is a refusal.
+        var onDisk = new List<string>();
+        var pending = new Stack<string>();
+        pending.Push(Path.GetFullPath(moduleDirectory));
         try
         {
-            onDisk = Directory
-                .EnumerateFiles(
-                    moduleDirectory,
-                    "*",
-                    new EnumerationOptions
+            while (pending.Count > 0)
+            {
+                var directory = pending.Pop();
+                foreach (var entry in Directory.EnumerateFileSystemEntries(directory))
+                {
+                    var attributes = File.GetAttributes(entry);
+                    var isDirectory = attributes.HasFlag(FileAttributes.Directory);
+                    FileSystemInfo info = isDirectory
+                        ? new DirectoryInfo(entry)
+                        : new FileInfo(entry);
+                    if (info.LinkTarget is not null
+                        || attributes.HasFlag(FileAttributes.ReparsePoint))
                     {
-                        RecurseSubdirectories = true,
-                        AttributesToSkip = FileAttributes.ReparsePoint,
-                        IgnoreInaccessible = false,
-                    })
-                .Select(file => Path.GetRelativePath(moduleDirectory, file).Replace('\\', '/'))
-                .Where(path => !string.Equals(path, "module.json", StringComparison.Ordinal))
-                .ToArray();
+                        var relativeLink = Path
+                            .GetRelativePath(moduleDirectory, entry)
+                            .Replace('\\', '/');
+                        return $"module directory contains a symbolic link or reparse point at "
+                            + $"'{relativeLink}'.";
+                    }
+
+                    if (isDirectory)
+                    {
+                        pending.Push(entry);
+                        continue;
+                    }
+
+                    var relative = Path
+                        .GetRelativePath(moduleDirectory, entry)
+                        .Replace('\\', '/');
+                    if (HasMultipleLinks(entry))
+                        return $"module file '{relative}' is hard-linked; a signed module must "
+                            + "contain its own bytes rather than an inode shared with another path.";
+                    if (!string.Equals(relative, "module.json", StringComparison.Ordinal))
+                        onDisk.Add(relative);
+                }
+            }
         }
         catch (Exception exception) when (exception is IOException
             or UnauthorizedAccessException
@@ -1114,6 +1223,8 @@ public static class ModuleTrustVerifier
         {
             return $"module directory could not be listed for its files: {exception.Message}";
         }
+
+        var onDiskSet = new HashSet<string>(onDisk, StringComparer.Ordinal);
 
         foreach (var path in onDisk)
         {
@@ -1154,6 +1265,9 @@ public static class ModuleTrustVerifier
             {
                 return $"file '{path}' is not a regular file.";
             }
+
+            if (!onDiskSet.Contains(path))
+                return $"file '{path}' is not a regular file physically inside the module directory.";
 
             string actual;
             try

@@ -6,21 +6,21 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-46 entries: 43 fixed, 0 open, 3 accepted.
+47 entries: 44 fixed, 0 open, 3 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 46 |
-| Fixed | 43 |
+| Entries | 47 |
+| Fixed | 44 |
 | Open | 0 |
 | Accepted | 3 |
 | Open P0 | 0 |
 | Open P1 | 0 |
-| Guard references | 78 |
-| Distinct guards | 60 |
+| Guard references | 81 |
+| Distinct guards | 61 |
 
 ## Open
 
@@ -42,6 +42,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
 | [FR-0053](ledger/FR-0053-a-plugin-failure-mapped-to-the-wrong-module.md) | 2026-12-11 | p1 | module | a plugin failure mapped to the wrong module |  | [`test`](../../tests/Re.Modules.Tests/ModuleHealthTests.cs) |
+| [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md) | 2026-12-11 | p1 | launcher/process | output redaction needs to account for overlapping literals |  | [`test`](../../tests/Re.Kernel.Tests/OutputRedactorTests.cs)<br>[`test`](../../tests/Re.Kernel.Tests/ProcessSupervisorTests.cs)<br>[`test`](../../tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs) |
 | [FR-0045](ledger/FR-0045-schema-bump-silently-disabled-optional-ordering.md) | 2026-12-11 | p1 | module | a schema bump silently disabled optional ordering |  | [`test`](../../tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs) |
 | [FR-0044](ledger/FR-0044-one-modules-configure-failure-aborted-resolution.md) | 2026-12-11 | p1 | module | one module's configure failure aborted resolution for every module |  | [`test`](../../tests/Re.Host.Tests/TransactionalResolutionTests.cs) |
 | [FR-0043](ledger/FR-0043-a-wide-input-type-took-the-whole-cli-down.md) | 2026-12-11 | p1 | tooling | a wide input type took the whole CLI down |  | [`test`](../../tests/Re.Cli.Tests/CommandInputWireTypeTests.cs) |
@@ -90,7 +91,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | Root | Entries | Fixed | Open | Accepted |
 |---|---:|---:|---:|---:|
 | sdk | 14 | 13 | 0 | 1 |
-| launcher | 8 | 7 | 0 | 1 |
+| launcher | 9 | 8 | 0 | 1 |
 | module | 8 | 8 | 0 | 0 |
 | game | 7 | 6 | 0 | 1 |
 | tooling | 7 | 7 | 0 | 0 |
@@ -111,10 +112,12 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook-games/games/terraria/tests/Re.Module.Terraria.Tests/TerrariaContentTests.cs`](https://github.com/rookstudio/rook-games/blob/main/games/terraria/tests/Re.Module.Terraria.Tests/TerrariaContentTests.cs) | test | [FR-0030](ledger/FR-0030-single-install-games-had-no-stable-content-instance-id.md), [FR-0033](ledger/FR-0033-workshop-version-pins-were-advisory.md) |
 | [`rook-modules/tests/Re.Module.Accounts.Tests/AccountMaterialTests.cs`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Accounts.Tests/AccountMaterialTests.cs) | test | [FR-0025](ledger/FR-0025-an-online-game-session-needed-two-secrets-through-a-one-secr.md), [FR-0027](ledger/FR-0027-account-login-and-session-contracts-assume-one-auth-shape.md) |
 | [`rook/tests/Re.Application.Tests/Product/GameStatusRegistryTests.cs`](../../tests/Re.Application.Tests/Product/GameStatusRegistryTests.cs) | test | [FR-0006](ledger/FR-0006-status-model-was-one-games-model.md), [FR-0011](ledger/FR-0011-game-cards-were-a-startup-snapshot.md) |
+| [`rook/tests/Re.Kernel.Tests/ProcessSupervisorTests.cs`](../../tests/Re.Kernel.Tests/ProcessSupervisorTests.cs) | test | [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md) |
 | [`rook/tests/Re.Module.Testing.Tests/ModuleTestHostTests.cs`](../../tests/Re.Module.Testing.Tests/ModuleTestHostTests.cs) | test | [FR-0002](ledger/FR-0002-unsigned-module-could-not-launch.md), [FR-0026](ledger/FR-0026-every-account-aware-test-rebuilt-the-account-stack.md) |
+| [`rook/tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs`](../../tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs) | test | [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-48 guards protect a single entry and are linked from that entry.
+47 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

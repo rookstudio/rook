@@ -358,6 +358,7 @@ internal sealed class LocalProcess
         ResolvedProcess spec, IEnumerable<string> sensitive, CancellationToken ct)
     {
         var startedAt = Stopwatch.GetTimestamp();
+        var censor = MergeCensor(spec.Censor, sensitive);
         using var process = new Process
         {
             StartInfo = StartInfo(spec),
@@ -379,8 +380,10 @@ internal sealed class LocalProcess
                     ProcessId: processId,
                     ProcessStartedAt: processStartedAt);
 
-            var stdout = ReadTailAsync(process.StandardOutput);
-            var stderr = ReadTailAsync(process.StandardError);
+            var stdout = ReadRedactedTailAsync(
+                process.StandardOutput, new OutputRedactor(censor));
+            var stderr = ReadRedactedTailAsync(
+                process.StandardError, new OutputRedactor(censor));
             try
             {
                 await process.WaitForExitAsync(ct);
@@ -392,8 +395,8 @@ internal sealed class LocalProcess
                 await process.WaitForExitAsync(CancellationToken.None);
             }
 
-            var output = Censor(await stdout, spec.Censor, sensitive);
-            var error = Censor(await stderr, spec.Censor, sensitive);
+            var output = await stdout;
+            var error = await stderr;
             var cancelled = ct.IsCancellationRequested;
             return new ProcessOutcome(
                 Started: true,
@@ -416,7 +419,7 @@ internal sealed class LocalProcess
             error is InvalidOperationException or System.ComponentModel.Win32Exception
                 or IOException or UnauthorizedAccessException)
         {
-            return Failed(Censor(error.Message, spec.Censor, sensitive), startedAt);
+            return Failed(OutputRedactor.Redact(error.Message, censor), startedAt);
         }
     }
 
@@ -444,8 +447,21 @@ internal sealed class LocalProcess
         return start;
     }
 
-    private static async Task<string> ReadTailAsync(StreamReader reader)
+    private static IReadOnlyDictionary<string, string> MergeCensor(
+        IReadOnlyDictionary<string, string> censor, IEnumerable<string> sensitive)
     {
+        var merged = new Dictionary<string, string>(censor, StringComparer.Ordinal);
+        foreach (var literal in sensitive)
+            if (literal.Length > 0)
+                merged[literal] = "[secret]";
+        return merged;
+    }
+
+    private static async Task<string> ReadRedactedTailAsync(
+        StreamReader reader, OutputRedactor redactor)
+    {
+        // The tail is bounded on the masked text, not the raw text: a short secret that expands to
+        // a long replacement must not push the captured stream past its retention bound.
         var tail = new StringBuilder(OutputLimit);
         var buffer = new char[4096];
         while (true)
@@ -453,25 +469,19 @@ internal sealed class LocalProcess
             var read = await reader.ReadAsync(buffer.AsMemory(), CancellationToken.None);
             if (read == 0)
                 break;
-            tail.Append(buffer, 0, read);
-            if (tail.Length > OutputLimit)
-                tail.Remove(0, tail.Length - OutputLimit);
+            AppendTail(tail, redactor.Feed(new string(buffer, 0, read)));
         }
+        AppendTail(tail, redactor.Flush());
         return tail.ToString();
     }
 
-    private static string Censor(
-        string value,
-        IReadOnlyDictionary<string, string> replacements,
-        IEnumerable<string> sensitive)
+    private static void AppendTail(StringBuilder tail, string text)
     {
-        foreach (var (literal, replacement) in replacements)
-            if (literal.Length > 0)
-                value = value.Replace(literal, replacement, StringComparison.Ordinal);
-        foreach (var literal in sensitive)
-            if (literal.Length > 0)
-                value = value.Replace(literal, "[secret]", StringComparison.Ordinal);
-        return value;
+        if (text.Length == 0)
+            return;
+        tail.Append(text);
+        if (tail.Length > OutputLimit)
+            tail.Remove(0, tail.Length - OutputLimit);
     }
 
     private static DateTimeOffset? TryStartTime(Process process)

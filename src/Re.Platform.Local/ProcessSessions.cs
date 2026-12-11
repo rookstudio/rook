@@ -294,6 +294,7 @@ internal sealed class LocalProcessSession : IProcessSession
     private readonly Action<ProcessSessionRecord> _persist;
     private readonly StringBuilder _tail = new();
     private readonly object _gate = new();
+    private readonly SemaphoreSlim _logGate = new(1, 1);
     private readonly long _startedTick = Stopwatch.GetTimestamp();
     private ProcessSessionRecord _record;
     private Process? _process;
@@ -766,6 +767,9 @@ internal sealed class LocalProcessSession : IProcessSession
 
     private async Task PumpAsync(StreamReader reader)
     {
+        // One redactor per stream: stdout and stderr are separate pipes, so a literal can never
+        // span the two; the carried suffix only needs to bridge reads of this one stream.
+        var redactor = new Re.Kernel.OutputRedactor(_spec?.Censor);
         var buffer = new char[4096];
         while (true)
         {
@@ -773,28 +777,41 @@ internal sealed class LocalProcessSession : IProcessSession
                 .ConfigureAwait(false);
             if (read == 0)
                 break;
-            var text = Censor(new string(buffer, 0, read));
-            lock (_gate)
+            await WriteOutputAsync(redactor.Feed(new string(buffer, 0, read)))
+                .ConfigureAwait(false);
+        }
+        await WriteOutputAsync(redactor.Flush()).ConfigureAwait(false);
+    }
+
+    private async Task WriteOutputAsync(string text)
+    {
+        if (text.Length == 0)
+            return;
+        lock (_gate)
+        {
+            _tail.Append(text);
+            if (_tail.Length > OutputLimit)
+                _tail.Remove(0, _tail.Length - OutputLimit);
+        }
+        if (_log is not null)
+        {
+            // stdout and stderr are pumped concurrently through one writer; StreamWriter permits
+            // only one pending async write, so the two streams take turns.
+            await _logGate.WaitAsync().ConfigureAwait(false);
+            try
             {
-                _tail.Append(text);
-                if (_tail.Length > OutputLimit)
-                    _tail.Remove(0, _tail.Length - OutputLimit);
+                await _log.WriteAsync(text.AsMemory(), CancellationToken.None)
+                    .ConfigureAwait(false);
             }
-            if (_log is not null)
-                await _log.WriteAsync(text.AsMemory(), CancellationToken.None).ConfigureAwait(false);
+            finally
+            {
+                _logGate.Release();
+            }
         }
     }
 
-    private string Censor(string value)
-    {
-        var censor = _spec?.Censor;
-        if (censor is null)
-            return value;
-        foreach (var (literal, replacement) in censor)
-            if (literal.Length > 0)
-                value = value.Replace(literal, replacement, StringComparison.Ordinal);
-        return value;
-    }
+    private string Censor(string value) =>
+        Re.Kernel.OutputRedactor.Redact(value, _spec?.Censor);
 
     private void PersistRecord() => _persist(_record);
 

@@ -9,6 +9,110 @@ namespace Re.Platform.Local.Tests;
 public sealed class ProcessSessionsTests
 {
     [Fact]
+    public async Task CensoringSurvivesASecretSplitAcrossPipeReads()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(), "re-process-sessions", Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            await using var sessions = new LocalProcessSessions(root);
+            var filler = new string('a', 4090);
+            var session = await sessions.StartAsync(new ProcessSessionSpec(
+                "/bin/sh",
+                [
+                    "-c",
+                    "printf '%s' \"$1\"; printf 'SECRET'; sleep 0.2; printf '%s' '-TOKEN'",
+                    "sh",
+                    filler,
+                ],
+                root,
+                new Dictionary<string, string>(StringComparer.Ordinal))
+            {
+                Censor = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["SECRET-TOKEN"] = "[secret]",
+                },
+            });
+
+            await session.WaitAsync();
+            var output = await session.ReadOutputAsync();
+
+            output.Should().Contain("[secret]");
+            output.Should().NotContain("SECRET");
+            output.Should().NotContain("-TOKEN");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
+    public async Task OverlappingCensorLiteralsAreMaskedAsOneSpan()
+    {
+        var root = NewRoot();
+        try
+        {
+            await using var sessions = new LocalProcessSessions(root);
+            var session = await sessions.StartAsync(new ProcessSessionSpec(
+                "/bin/sh",
+                ["-c", "printf 'SECRETALPHABETA'"],
+                root,
+                new Dictionary<string, string>(StringComparer.Ordinal))
+            {
+                Censor = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["SECRETALPHA"] = "[one]",
+                    ["ALPHABETA"] = "[two]",
+                },
+            });
+
+            await session.WaitAsync();
+            var output = await session.ReadOutputAsync();
+
+            output.Should().Be("[one]");
+            (await File.ReadAllTextAsync(session.OutputPath!)).Should().Be("[one]");
+            output.Should().NotContain("SECRETALPHA").And.NotContain("ALPHABETA");
+        }
+        finally
+        {
+            TryDelete(root);
+        }
+    }
+
+    [Fact]
+    public async Task ACensorReplacementIsNotRescannedForOtherLiterals()
+    {
+        var root = NewRoot();
+        try
+        {
+            await using var sessions = new LocalProcessSessions(root);
+            var session = await sessions.StartAsync(new ProcessSessionSpec(
+                "/bin/sh",
+                ["-c", "printf 'ALPHA'"],
+                root,
+                new Dictionary<string, string>(StringComparer.Ordinal))
+            {
+                Censor = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["ALPHA"] = "REPLACED",
+                    ["REPLACED"] = "[double]",
+                },
+            });
+
+            await session.WaitAsync();
+            var output = await session.ReadOutputAsync();
+
+            output.Should().Be("REPLACED");
+        }
+        finally
+        {
+            TryDelete(root);
+        }
+    }
+
+    [Fact]
     public async Task CapturesOutputAndReportsExitWithoutInheritingACredential()
     {
         var root = Path.Combine(Path.GetTempPath(), "re-process-sessions", Guid.NewGuid().ToString("n"));

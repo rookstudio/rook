@@ -45,8 +45,21 @@ class _LibraryPageState extends State<LibraryPage> {
     await controller.loadLocalLibrary(force: true);
   }
 
-  void _openLocalWorkspace(String id) {
-    final game = gameById(controller.overview, 'library:$id');
+  void _openWorkspace(String gameId) {
+    final game = gameById(controller.overview, gameId);
+    if (game != null) widget.onOpenGame(game);
+  }
+
+  void _openModuleWorkspace(LocalLibraryGame entry) {
+    // The overview is display-name deduplicated and may contain a different id for the same
+    // game. Exact id wins; the display name keeps the row reachable when it was deduplicated.
+    final exact = gameById(controller.overview, entry.platformId);
+    final fallback = exact == null
+        ? controller.overview?.games
+              .where((game) => game.name == entry.name)
+              .firstOrNull
+        : null;
+    final game = exact ?? fallback;
     if (game != null) widget.onOpenGame(game);
   }
 
@@ -54,28 +67,46 @@ class _LibraryPageState extends State<LibraryPage> {
   Widget build(BuildContext context) {
     final selected = _selected;
     if (selected != null) {
-      final workspace = gameById(controller.overview, 'library:${selected.id}');
+      final exact = gameById(controller.overview, selected.platformId);
+      final workspace =
+          exact ??
+          (selected.stale
+              ? null
+              : controller.overview?.games
+                    .where((game) => game.name == selected.name)
+                    .firstOrNull);
       return LocalGameDetail(
         controller: controller,
         item: selected,
         onBack: () => setState(() => _selected = null),
-        onOpenWorkspace: workspace == null ? null : _openLocalWorkspace,
+        onOpenWorkspace: workspace == null ? null : _openWorkspace,
       );
     }
     final overview = controller.overview;
     final local = controller.localLibrary;
-    final games = (overview?.games ?? const <Game>[])
-        .where((game) => local == null || !game.id.startsWith('library:'))
-        .toList();
-    final instanceCount = games.fold<int>(
+    final allGames = overview?.games ?? const <Game>[];
+    final moduleGames = uncoveredOverviewGames(local, allGames);
+    final entryCount = local?.games.length ?? 0;
+    final instanceCount = allGames.fold<int>(
       0,
       (sum, game) => sum + game.instances.length,
     );
-    final installed = games.fold<int>(
+    final installed = allGames.fold<int>(
       0,
       (sum, game) =>
           sum + game.instances.where((instance) => instance.installed).length,
     );
+    final subtitle = StringBuffer(
+      '$entryCount entr${entryCount == 1 ? 'y' : 'ies'} · '
+      '$instanceCount instance${instanceCount == 1 ? '' : 's'} · '
+      '$installed installed',
+    );
+    if (local != null && moduleGames.isNotEmpty) {
+      subtitle.write(
+        ' · ${moduleGames.length} module card'
+        '${moduleGames.length == 1 ? '' : 's'}',
+      );
+    }
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 900;
@@ -87,10 +118,7 @@ class _LibraryPageState extends State<LibraryPage> {
               PageIntro(
                 eyebrow: 'ROOK // LIBRARY',
                 title: 'Library',
-                subtitle:
-                    '${local?.total ?? 0} local · '
-                    '$instanceCount instance${instanceCount == 1 ? '' : 's'} · '
-                    '$installed installed · ${games.length} module${games.length == 1 ? '' : 's'}',
+                subtitle: subtitle.toString(),
                 trailing: wide
                     ? StatusPill(
                         label: 'MODULE DRIVEN',
@@ -112,49 +140,55 @@ class _LibraryPageState extends State<LibraryPage> {
                   padding: EdgeInsets.symmetric(vertical: 20),
                   child: LinearProgressIndicator(),
                 )
-              else if (controller.localLibraryError != null)
-                ErrorBanner(
-                  message: controller.localLibraryError!,
-                  onDismiss: controller.dismissError,
-                )
-              else if (local != null)
-                LocalLibraryBrowser(
-                  controller: controller,
-                  games: local.games,
-                  onOpen: (game) => setState(() => _selected = game),
-                  onCommand: _openCatalogCommand,
-                ),
-              if (local != null && games.isNotEmpty) ...[
-                const SizedBox(height: 24),
-                SectionHeader(
-                  title: 'Module cards',
-                  caption: 'Games and tools contributed by the other installed modules.',
-                ),
-              ],
-              if (games.isEmpty)
-                if (local == null)
-                  EmptyState(
-                    title: 'Nothing in the library',
-                    body:
-                        'Games ship separately. Discover installs a signed game '
-                        'package; its workspace appears here after a refresh. The '
-                        'launcher never bundles a game.',
-                    icon: LauncherGlyphs.library,
-                    action: FilledButton(
-                      onPressed: widget.onOpenDiscover,
-                      child: const Text('Discover games'),
-                    ),
-                  )
-                else
-                  const SizedBox.shrink()
-              else
-                for (final (index, game) in games.indexed) ...[
-                  if (index > 0) const SizedBox(height: 26),
-                  _GameSection(
-                    game: game,
-                    onOpen: () => widget.onOpenGame(game),
+              else ...[
+                if (controller.localLibraryError != null)
+                  ErrorBanner(
+                    message: controller.localLibraryError!,
+                    onDismiss: controller.dismissError,
+                  ),
+                if (local != null)
+                  LocalLibraryBrowser(
+                    controller: controller,
+                    games: local.games,
+                    onOpen: (game) => setState(() => _selected = game),
+                    onOpenWorkspace: _openModuleWorkspace,
+                    onCommand: _openCatalogCommand,
+                  ),
+                if (local != null && moduleGames.isNotEmpty) ...[
+                  const SizedBox(height: 24),
+                  SectionHeader(
+                    title: 'Other modules',
+                    caption:
+                        'Cards for modules whose games the library listing did '
+                        'not include.',
                   ),
                 ],
+                if (moduleGames.isEmpty) ...[
+                  if (local == null)
+                    EmptyState(
+                      title: 'Nothing in the library',
+                      body:
+                          'Games ship separately. Discover installs a signed game '
+                          'package; its workspace appears here after a refresh. The '
+                          'launcher never bundles a game.',
+                      icon: LauncherGlyphs.library,
+                      action: FilledButton(
+                        onPressed: widget.onOpenDiscover,
+                        child: const Text('Discover games'),
+                      ),
+                    )
+                  else
+                    const SizedBox.shrink(),
+                ] else ...[
+                  for (final (index, game) in moduleGames.indexed) ...[
+                    if (index > 0) const SizedBox(height: 26),
+                    _GameSection(
+                      game: game,
+                      onOpen: () => widget.onOpenGame(game),
+                    ),
+                  ],
+                ],
+              ],
             ],
           ),
         );

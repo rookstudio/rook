@@ -136,6 +136,7 @@ class LauncherController extends ChangeNotifier {
 
   void dismissError() {
     error = null;
+    localLibraryError = null;
     notifyListeners();
   }
 

@@ -1,9 +1,14 @@
-/// Tolerant decoders for the local library's typed command payloads.
+/// Tolerant decoders for the library catalog's typed command payloads.
 ///
 /// The desktop talks to the daemon through the generic command envelope, so
 /// these models live beside the overview instead of being generated protocol
-/// types. Missing optional fields never fail a page render.
+/// types. The listing is unified: local recipes and module contributions arrive
+/// as one row shape, while older modules that publish only the local fields keep
+/// decoding with their source and platform id inferred. Missing optional fields
+/// never fail a page render.
 library;
+
+import 'package:rook_desktop/src/domain/overview.dart';
 
 class LocalLibrary {
   LocalLibrary({List<LocalLibraryGame>? games, this.total = 0})
@@ -28,8 +33,9 @@ class LocalLibrary {
 }
 
 class LocalLibraryGame {
-  const LocalLibraryGame({
+  LocalLibraryGame({
     this.id = '',
+    this.gameId = '',
     this.name = '',
     this.sortName = '',
     this.year,
@@ -48,9 +54,24 @@ class LocalLibraryGame {
     this.lastLaunchedAt = '',
     this.playtimeSeconds = 0,
     this.artworkPath = '',
-  });
+    String source = '',
+    String kind = '',
+    this.installState = '',
+    this.installDetail = '',
+    this.launchCount = 0,
+    this.addedAt = '',
+    this.next = '',
+    this.stale = false,
+  }) : _source = source.trim().toLowerCase(),
+       _kind = kind.trim().toLowerCase();
 
+  /// The short id the local module uses for recipes (`library status <id>`).
   final String id;
+
+  /// The full platform id the contribution registers with the game registry,
+  /// for example `library:hades` or `steam:570`.
+  final String gameId;
+
   final String name;
   final String sortName;
   final int? year;
@@ -69,10 +90,77 @@ class LocalLibraryGame {
   final String lastLaunchedAt;
   final int playtimeSeconds;
   final String artworkPath;
+  final String installState;
+  final String installDetail;
+  final int launchCount;
+  final String addedAt;
+  final String next;
+
+  /// True when the catalog serves a durable last-known projection because the
+  /// live game status no longer reports this id. Such a row is never ready and
+  /// must not expose local recipe actions.
+  final bool stale;
+
+  final String _source;
+  final String _kind;
+
+  /// The stable origin token: `local`, `steam`, `recipe`, `module`, or another
+  /// source a module declares. Older modules publish no source; a short id is
+  /// the legacy local listing, a namespaced id is a module contribution.
+  String get source => _source.isNotEmpty ? _source : _inferredSource;
+
+  String get _inferredSource {
+    final full = (gameId.isNotEmpty ? gameId : id).toLowerCase();
+    if (full.startsWith('library:')) return 'local';
+    if (full.startsWith('steam:')) return 'steam';
+    return full.contains(':') ? 'module' : 'local';
+  }
+
+  /// The display bucket the catalog assigned, falling back to the same default
+  /// the module uses (`local`, `store`, `recipe`, `module`).
+  String get kind {
+    if (_kind.isNotEmpty) return _kind;
+    return switch (source) {
+      'local' => 'local',
+      'steam' => 'store',
+      'recipe' => 'recipe',
+      _ => 'module',
+    };
+  }
+
+  /// Whether this row is owned by the local recipe module.
+  bool get isLocal => source == 'local';
+
+  /// Whether the row may expose edit/status/remove/play. A stale projection
+  /// still remembers its local origin but has no live module behind it.
+  bool get hasLocalActions => isLocal && !stale;
+
+  /// The game id the overview and workspace pages use.
+  String get platformId {
+    if (gameId.isNotEmpty) return gameId;
+    if (id.isEmpty) return '';
+    if (isLocal) return id.startsWith('library:') ? id : 'library:$id';
+    return id;
+  }
+
+  String get sourceLabel => _tokenLabel(source);
+
+  String get kindLabel => _tokenLabel(kind);
+
+  String get installStateLabel => _tokenLabel(installState);
+
+  /// The state chip the grid reads: local entries keep the recipe readiness
+  /// vocabulary; module entries show the install state they publish.
+  String get stateLabel {
+    if (stale) return 'STALE';
+    if (!isLocal && installState.isNotEmpty) return installStateLabel;
+    return ready ? 'READY' : 'SETUP';
+  }
 
   factory LocalLibraryGame.fromJson(Map<String, dynamic> json) {
     return LocalLibraryGame(
       id: _text(json['id']),
+      gameId: _text(json['gameId']),
       name: _text(json['name']),
       sortName: _text(json['sortName']),
       year: json['year'] is num ? (json['year'] as num).toInt() : null,
@@ -91,10 +179,50 @@ class LocalLibraryGame {
       lastLaunchedAt: _text(json['lastLaunchedAt']),
       playtimeSeconds: _integer(json['playtimeSeconds']),
       artworkPath: _text(json['artworkPath']),
+      source: _text(json['source']),
+      kind: _text(json['kind']),
+      installState: _text(json['installState']),
+      installDetail: _text(json['installDetail']),
+      launchCount: _integer(json['launchCount']),
+      addedAt: _text(json['addedAt']),
+      next: _text(json['next']),
+      stale: _boolean(json['stale']) || _factIsTrue(json['facts'], 'stale'),
     );
   }
 
   String get sortKey => sortName.trim().isEmpty ? name : sortName;
+}
+
+/// The overview games the unified library listing does not already contain.
+///
+/// `library list` now returns local recipes and module contributions together,
+/// so a contribution that already appears as an entry must not be rendered a
+/// second time as an overview module card. Older library modules list only
+/// local recipes; those entries still cover their `library:<id>` overview
+/// game, while every other module game keeps its card.
+List<Game> uncoveredOverviewGames(LocalLibrary? library, Iterable<Game> games) {
+  if (library == null) return games.toList();
+  final covered = <String>{};
+  for (final entry in library.games) {
+    covered.add(entry.platformId);
+    covered.add(entry.id);
+    if (entry.isLocal) covered.add('library:${entry.id}');
+  }
+  return [
+    for (final game in games)
+      if (!covered.contains(game.id)) game,
+  ];
+}
+
+String _tokenLabel(String token) =>
+    token.trim().isEmpty ? '' : token.trim().replaceAll('-', ' ').toUpperCase();
+
+/// Reads a boolean fact tolerantly: newer payloads carry a top-level flag, but
+/// the catalog also publishes `facts["stale"] = "true"` for older readers.
+bool _factIsTrue(Object? value, String key) {
+  if (value is! Map) return false;
+  final fact = value[key];
+  return fact == true || (fact is String && fact.toLowerCase() == 'true');
 }
 
 class LocalLibraryDetail {
@@ -199,52 +327,55 @@ class LocalLibraryDetail {
       : logoPath;
 
   factory LocalLibraryDetail.fromJson(Map<String, dynamic> json) {
+    final value = json['entry'] is Map<String, dynamic>
+        ? json['entry'] as Map<String, dynamic>
+        : json;
     return LocalLibraryDetail(
-      id: _text(json['id']),
-      name: _text(json['name']),
-      sortName: _text(json['sortName']),
-      year: json['year'] is num ? (json['year'] as num).toInt() : null,
-      developer: _text(json['developer']),
-      publisher: _text(json['publisher']),
-      platform: _text(json['platform']),
-      description: _text(json['description']),
-      genres: _strings(json['genres']),
-      categories: _strings(json['categories']),
-      tags: _strings(json['tags']),
-      favorite: _boolean(json['favorite']),
-      hidden: _boolean(json['hidden']),
-      notes: _text(json['notes']),
-      logoPath: _text(json['logoPath']),
-      logoFound: _boolean(json['logoFound']),
-      coverPath: _text(json['coverPath']),
-      coverFound: _boolean(json['coverFound']),
-      runner: _text(json['runner']),
-      runnerKind: _text(json['runnerKind']),
-      runnerId: _text(json['runnerId']),
-      wineArch: _text(json['wineArch']),
-      dllOverrides: _strings(json['dllOverrides']),
-      wrappers: _strings(json['wrappers']),
-      executable: _text(json['executable']),
-      workingDirectory: _text(json['workingDirectory']),
-      prefix: _text(json['prefix']),
-      arguments: _text(json['arguments']),
-      environmentKeys: _strings(json['environmentKeys']),
-      executableFound: _boolean(json['executableFound']),
-      runnerFound: _boolean(json['runnerFound']),
-      workingDirectoryFound: _boolean(json['workingDirectoryFound']),
-      prefixFound: _boolean(json['prefixFound']),
-      ready: _boolean(json['ready']),
-      summary: _text(json['summary']),
-      next: _text(json['next']),
-      command: _text(json['command']),
-      defaultProfileId: _text(json['defaultProfileId']),
-      selectedProfileId: _text(json['selectedProfileId']),
-      addedAt: _text(json['addedAt']),
-      lastLaunchedAt: _text(json['lastLaunchedAt']),
-      playtimeSeconds: _integer(json['playtimeSeconds']),
-      launchCount: _integer(json['launchCount']),
+      id: _text(value['id']),
+      name: _text(value['name']),
+      sortName: _text(value['sortName']),
+      year: value['year'] is num ? (value['year'] as num).toInt() : null,
+      developer: _text(value['developer']),
+      publisher: _text(value['publisher']),
+      platform: _text(value['platform']),
+      description: _text(value['description']),
+      genres: _strings(value['genres']),
+      categories: _strings(value['categories']),
+      tags: _strings(value['tags']),
+      favorite: _boolean(value['favorite']),
+      hidden: _boolean(value['hidden']),
+      notes: _text(value['notes']),
+      logoPath: _text(value['logoPath']),
+      logoFound: _boolean(value['logoFound']),
+      coverPath: _text(value['coverPath']),
+      coverFound: _boolean(value['coverFound']),
+      runner: _text(value['runner']),
+      runnerKind: _text(value['runnerKind']),
+      runnerId: _text(value['runnerId']),
+      wineArch: _text(value['wineArch']),
+      dllOverrides: _strings(value['dllOverrides']),
+      wrappers: _strings(value['wrappers']),
+      executable: _text(value['executable']),
+      workingDirectory: _text(value['workingDirectory']),
+      prefix: _text(value['prefix']),
+      arguments: _text(value['arguments']),
+      environmentKeys: _strings(value['environmentKeys']),
+      executableFound: _boolean(value['executableFound']),
+      runnerFound: _boolean(value['runnerFound']),
+      workingDirectoryFound: _boolean(value['workingDirectoryFound']),
+      prefixFound: _boolean(value['prefixFound']),
+      ready: _boolean(value['ready']),
+      summary: _text(value['summary']),
+      next: _text(value['next']),
+      command: _text(value['command']),
+      defaultProfileId: _text(value['defaultProfileId']),
+      selectedProfileId: _text(value['selectedProfileId']),
+      addedAt: _text(value['addedAt']),
+      lastLaunchedAt: _text(value['lastLaunchedAt']),
+      playtimeSeconds: _integer(value['playtimeSeconds']),
+      launchCount: _integer(value['launchCount']),
       profiles: [
-        for (final item in _list(json['profiles']))
+        for (final item in _list(value['profiles']))
           if (item is Map<String, dynamic>) LocalLibraryProfile.fromJson(item),
       ],
     );

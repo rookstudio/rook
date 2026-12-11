@@ -523,220 +523,232 @@ public static class LauncherModuleLoader
                 if (stagedGames is not null)
                     staged.ReplaceForHost<IGameStatusRegistry>(stagedGames);
                 var sourcesBefore = dynamicSources?.Sources;
-                var sharedOptions = staged.Find<ModuleOptions>();
-                if (sharedOptions is not null)
-                    staged.ReplaceForHost(sharedOptions.WithSettings(manifest.Settings));
+                var netplay = staged.Find<NetplayGameRegistry>();
+                var netplayBefore = netplay?.Games.ToArray() ?? [];
+                var moduleAdmitted = false;
                 try
                 {
-                    module.Register(builder);
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    if (dynamicSources is not null)
-                    {
-                        var added = dynamicSources.Sources
-                            .Where(source => sourcesBefore is null
-                                || !sourcesBefore.Contains(source))
-                            .ToArray();
-                        result.RemoveDynamicSources(added);
-                    }
-                    result.Errors.Add(
-                        $"Module '{manifest.Id}' registration failed: {exception.Message}");
-                    continue;
-                }
-                finally
-                {
+                    var sharedOptions = staged.Find<ModuleOptions>();
                     if (sharedOptions is not null)
-                        staged.ReplaceForHost(sharedOptions);
-                }
-                var addedSources = dynamicSources is null
-                    ? []
-                    : dynamicSources.Sources
-                        .Where(source => sourcesBefore is null
-                            || !sourcesBefore.Contains(source))
-                        .ToArray();
-                if (stagedGames is { PendingGames.Count: > 0 } withGames)
-                {
-                    result.RemoveDynamicSources(addedSources);
-                    result.Errors.Add(
-                        $"Module '{manifest.Id}' registers game status "
-                        + $"{string.Join(", ", withGames.PendingGames.Select(game => game.Id))} "
-                        + "through the shared registry; use AddGame(...) so the catalog check can "
-                        + "see it.");
-                    continue;
-                }
-                if (stagedGames is { PendingRemovals.Count: > 0 } removing)
-                {
-                    result.RemoveDynamicSources(addedSources);
-                    result.Errors.Add(
-                        $"Module '{manifest.Id}' removes game status "
-                        + $"{string.Join(", ", removing.PendingRemovals)} during registration; "
-                        + "the loader only admits additive contributions.");
-                    continue;
-                }
-                if (stagedGames is { PendingProviderRemovals.Count: > 0 })
-                {
-                    result.RemoveDynamicSources(addedSources);
-                    result.Errors.Add(
-                        $"Module '{manifest.Id}' removes a game status provider during "
-                        + "registration; the loader only admits additive contributions.");
-                    continue;
-                }
-                if (manifest.IsGame && builder.Games.Count == 0)
-                {
-                    result.RemoveDynamicSources(addedSources);
-                    result.Errors.Add(
-                        $"Game module '{manifest.Id}' declares kind 'game' but contributes no "
-                        + "game status; the GUI cannot list it. Add AddGame(...).");
-                    continue;
-                }
-
-                var declaredGames = manifest.Contributes?.Games ?? [];
-                if (declaredGames.Count > 0)
-                {
-                    var actual = builder.Games
-                        .GroupBy(game => game.Id, StringComparer.Ordinal)
-                        .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
-                    var missing = declaredGames
-                        .Where(game => !actual.ContainsKey(game.Id))
-                        .Select(game => game.Id)
-                        .ToArray();
-                    var undeclared = actual.Keys
-                        .Where(id => declaredGames.All(game => !string.Equals(game.Id, id, StringComparison.Ordinal)))
-                        .ToArray();
-                    var duplicated = actual
-                        .Where(entry => entry.Value.Length > 1)
-                        .Select(entry => entry.Key)
-                        .ToArray();
-                    if (missing.Length > 0 || undeclared.Length > 0 || duplicated.Length > 0)
-                    {
-                        result.RemoveDynamicSources(addedSources);
-                        var detail = new List<string>();
-                        if (missing.Length > 0)
-                            detail.Add("missing AddGame: " + string.Join(", ", missing));
-                        if (undeclared.Length > 0)
-                            detail.Add("undeclared AddGame: " + string.Join(", ", undeclared));
-                        if (duplicated.Length > 0)
-                            detail.Add("duplicate AddGame: " + string.Join(", ", duplicated));
-                        result.Errors.Add(
-                            $"Module '{manifest.Id}' contributes.games does not match registration "
-                            + $"({string.Join("; ", detail)}).");
-                        continue;
-                    }
-                }
-
-                if (stagedGames is not null)
-                {
+                        staged.ReplaceForHost(sharedOptions.WithSettings(manifest.Settings));
                     try
                     {
-                        stagedGames.Commit();
+                        module.Register(builder);
                     }
                     catch (Exception exception) when (exception is not OperationCanceledException)
                     {
+                        if (dynamicSources is not null)
+                        {
+                            var added = dynamicSources.Sources
+                                .Where(source => sourcesBefore is null
+                                    || !sourcesBefore.Contains(source))
+                                .ToArray();
+                            result.RemoveDynamicSources(added);
+                        }
+                        result.Errors.Add(
+                            $"Module '{manifest.Id}' registration failed: {exception.Message}");
+                        continue;
+                    }
+                    finally
+                    {
+                        if (sharedOptions is not null)
+                            staged.ReplaceForHost(sharedOptions);
+                    }
+                    var addedSources = dynamicSources is null
+                        ? []
+                        : dynamicSources.Sources
+                            .Where(source => sourcesBefore is null
+                                || !sourcesBefore.Contains(source))
+                            .ToArray();
+                    if (stagedGames is { PendingGames.Count: > 0 } withGames)
+                    {
                         result.RemoveDynamicSources(addedSources);
                         result.Errors.Add(
-                            $"Module '{manifest.Id}' game registration could not be committed: "
-                            + exception.Message);
+                            $"Module '{manifest.Id}' registers game status "
+                            + $"{string.Join(", ", withGames.PendingGames.Select(game => game.Id))} "
+                            + "through the shared registry; use AddGame(...) so the catalog check can "
+                            + "see it.");
                         continue;
                     }
-                }
+                    if (stagedGames is { PendingRemovals.Count: > 0 } removing)
+                    {
+                        result.RemoveDynamicSources(addedSources);
+                        result.Errors.Add(
+                            $"Module '{manifest.Id}' removes game status "
+                            + $"{string.Join(", ", removing.PendingRemovals)} during registration; "
+                            + "the loader only admits additive contributions.");
+                        continue;
+                    }
+                    if (stagedGames is { PendingProviderRemovals.Count: > 0 })
+                    {
+                        result.RemoveDynamicSources(addedSources);
+                        result.Errors.Add(
+                            $"Module '{manifest.Id}' removes a game status provider during "
+                            + "registration; the loader only admits additive contributions.");
+                        continue;
+                    }
+                    if (manifest.IsGame && builder.Games.Count == 0)
+                    {
+                        result.RemoveDynamicSources(addedSources);
+                        result.Errors.Add(
+                            $"Game module '{manifest.Id}' declares kind 'game' but contributes no "
+                            + "game status; the GUI cannot list it. Add AddGame(...).");
+                        continue;
+                    }
 
-                result.RecordDynamicSources(addedSources);
-                var acceptedPlugins = new List<(PluginId Id, IPlugin Plugin)>();
-                foreach (var (pluginId, plugin) in builder.Plugins)
-                {
-                    if (!seenPluginIds.Add(pluginId))
+                    var declaredGames = manifest.Contributes?.Games ?? [];
+                    if (declaredGames.Count > 0)
                     {
-                        result.Errors.Add(
-                            $"Module '{manifest.Id}' plugin '{pluginId.Value}' is declared twice; "
-                            + "the later declaration is ignored.");
-                        continue;
+                        var actual = builder.Games
+                            .GroupBy(game => game.Id, StringComparer.Ordinal)
+                            .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
+                        var missing = declaredGames
+                            .Where(game => !actual.ContainsKey(game.Id))
+                            .Select(game => game.Id)
+                            .ToArray();
+                        var undeclared = actual.Keys
+                            .Where(id => declaredGames.All(game => !string.Equals(game.Id, id, StringComparison.Ordinal)))
+                            .ToArray();
+                        var duplicated = actual
+                            .Where(entry => entry.Value.Length > 1)
+                            .Select(entry => entry.Key)
+                            .ToArray();
+                        if (missing.Length > 0 || undeclared.Length > 0 || duplicated.Length > 0)
+                        {
+                            result.RemoveDynamicSources(addedSources);
+                            var detail = new List<string>();
+                            if (missing.Length > 0)
+                                detail.Add("missing AddGame: " + string.Join(", ", missing));
+                            if (undeclared.Length > 0)
+                                detail.Add("undeclared AddGame: " + string.Join(", ", undeclared));
+                            if (duplicated.Length > 0)
+                                detail.Add("duplicate AddGame: " + string.Join(", ", duplicated));
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' contributes.games does not match registration "
+                                + $"({string.Join("; ", detail)}).");
+                            continue;
+                        }
                     }
-                    result.RecordPluginVerification(pluginId, trust.Verification);
-                    result.Plugins.Add((pluginId, plugin));
-                    acceptedPlugins.Add((pluginId, plugin));
+
+                    if (stagedGames is not null)
+                    {
+                        try
+                        {
+                            stagedGames.Commit();
+                        }
+                        catch (Exception exception) when (exception is not OperationCanceledException)
+                        {
+                            result.RemoveDynamicSources(addedSources);
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' game registration could not be committed: "
+                                + exception.Message);
+                            continue;
+                        }
+                    }
+
+                    result.RecordDynamicSources(addedSources);
+                    var acceptedPlugins = new List<(PluginId Id, IPlugin Plugin)>();
+                    foreach (var (pluginId, plugin) in builder.Plugins)
+                    {
+                        if (!seenPluginIds.Add(pluginId))
+                        {
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' plugin '{pluginId.Value}' is declared twice; "
+                                + "the later declaration is ignored.");
+                            continue;
+                        }
+                        result.RecordPluginVerification(pluginId, trust.Verification);
+                        result.Plugins.Add((pluginId, plugin));
+                        acceptedPlugins.Add((pluginId, plugin));
+                    }
+                    result.Modules.Add(
+                        new LoadedModule(module, acceptedPlugins)
+                        {
+                            Permissions = manifest.Permissions?.ToArray() ?? [],
+                            Capabilities = manifest.Capabilities?.ToArray() ?? [],
+                            Execution = ModuleExecution.Normalize(manifest.Execution),
+                            Verification = trust.Verification,
+                            ContractVersion = abi.ActualVersion?.Major ?? ModuleContract.Version,
+                            ContractAssemblyVersion = abi.ActualVersion?.ToString()
+                                ?? ModuleAbi.HostAssemblyVersion,
+                            DeclaredContractVersion = manifest.ContractVersion,
+                        });
+                    if (liveGames is not null)
+                        staged.ReplaceForHost(liveGames);
+                    services.AbsorbFrom(staged);
+                    moduleAdmitted = true;
+                    var commandGroups = module.Groups;
+                    result.Groups.AddRange(commandGroups);
+                    if (manifest.IsGame)
+                        result.GameCommandRoots.UnionWith(commandGroups.Select(group => group.Name));
+                    foreach (var probe in builder.DoctorProbes)
+                    {
+                        if (!seenProbeIds.Add(probe.Id))
+                        {
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' doctor probe '{probe.Id}' is declared twice; "
+                                + "the later declaration is ignored.");
+                            continue;
+                        }
+                        result.DoctorProbes.Add(probe);
+                    }
+                    foreach (var game in builder.Games)
+                    {
+                        if (!seenGameIds.Add(game.Id))
+                        {
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' game status '{game.Id}' is declared twice; "
+                                + "the later declaration is ignored.");
+                            continue;
+                        }
+                        result.Games.Add(game);
+                    }
+                    foreach (var provider in builder.AccountProviders)
+                    {
+                        if (string.IsNullOrWhiteSpace(provider.Id))
+                        {
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' registers an account provider with an empty id.");
+                            continue;
+                        }
+                        if (!seenAccountProviderIds.Add(provider.Id))
+                        {
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' account provider '{provider.Id}' is declared "
+                                + "twice; the later declaration is ignored.");
+                            continue;
+                        }
+                        result.AccountProviders.Add(provider);
+                    }
+                    foreach (var game in builder.ShareGames)
+                    {
+                        if (string.IsNullOrWhiteSpace(game.GameId))
+                        {
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' registers a share adapter with an empty game id.");
+                            continue;
+                        }
+                        if (!seenShareGameIds.Add(game.GameId))
+                        {
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' share adapter for game '{game.GameId}' is "
+                                + "declared twice; the later declaration is ignored.");
+                            continue;
+                        }
+                        result.ShareGames.Add(game);
+                    }
+                    foreach (var (kind, handler) in builder.DaemonHandlers)
+                    {
+                        if (!result.DaemonHandlers.TryAdd(kind, handler))
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' claims daemon kind '{kind}' twice; "
+                                + "the first claimant stays.");
+                    }
                 }
-                result.Modules.Add(
-                    new LoadedModule(module, acceptedPlugins)
-                    {
-                        Permissions = manifest.Permissions?.ToArray() ?? [],
-                        Capabilities = manifest.Capabilities?.ToArray() ?? [],
-                        Execution = ModuleExecution.Normalize(manifest.Execution),
-                        Verification = trust.Verification,
-                        ContractVersion = abi.ActualVersion?.Major ?? ModuleContract.Version,
-                        ContractAssemblyVersion = abi.ActualVersion?.ToString()
-                            ?? ModuleAbi.HostAssemblyVersion,
-                        DeclaredContractVersion = manifest.ContractVersion,
-                    });
-                if (liveGames is not null)
-                    staged.ReplaceForHost(liveGames);
-                services.AbsorbFrom(staged);
-                var commandGroups = module.Groups;
-                result.Groups.AddRange(commandGroups);
-                if (manifest.IsGame)
-                    result.GameCommandRoots.UnionWith(commandGroups.Select(group => group.Name));
-                foreach (var probe in builder.DoctorProbes)
+                finally
                 {
-                    if (!seenProbeIds.Add(probe.Id))
-                    {
-                        result.Errors.Add(
-                            $"Module '{manifest.Id}' doctor probe '{probe.Id}' is declared twice; "
-                            + "the later declaration is ignored.");
-                        continue;
-                    }
-                    result.DoctorProbes.Add(probe);
-                }
-                foreach (var game in builder.Games)
-                {
-                    if (!seenGameIds.Add(game.Id))
-                    {
-                        result.Errors.Add(
-                            $"Module '{manifest.Id}' game status '{game.Id}' is declared twice; "
-                            + "the later declaration is ignored.");
-                        continue;
-                    }
-                    result.Games.Add(game);
-                }
-                foreach (var provider in builder.AccountProviders)
-                {
-                    if (string.IsNullOrWhiteSpace(provider.Id))
-                    {
-                        result.Errors.Add(
-                            $"Module '{manifest.Id}' registers an account provider with an empty id.");
-                        continue;
-                    }
-                    if (!seenAccountProviderIds.Add(provider.Id))
-                    {
-                        result.Errors.Add(
-                            $"Module '{manifest.Id}' account provider '{provider.Id}' is declared "
-                            + "twice; the later declaration is ignored.");
-                        continue;
-                    }
-                    result.AccountProviders.Add(provider);
-                }
-                foreach (var game in builder.ShareGames)
-                {
-                    if (string.IsNullOrWhiteSpace(game.GameId))
-                    {
-                        result.Errors.Add(
-                            $"Module '{manifest.Id}' registers a share adapter with an empty game id.");
-                        continue;
-                    }
-                    if (!seenShareGameIds.Add(game.GameId))
-                    {
-                        result.Errors.Add(
-                            $"Module '{manifest.Id}' share adapter for game '{game.GameId}' is "
-                            + "declared twice; the later declaration is ignored.");
-                        continue;
-                    }
-                    result.ShareGames.Add(game);
-                }
-                foreach (var (kind, handler) in builder.DaemonHandlers)
-                {
-                    if (!result.DaemonHandlers.TryAdd(kind, handler))
-                        result.Errors.Add(
-                            $"Module '{manifest.Id}' claims daemon kind '{kind}' twice; "
-                            + "the first claimant stays.");
+                    if (!moduleAdmitted)
+                        RollbackNetplay(netplay, netplayBefore);
                 }
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
@@ -748,6 +760,33 @@ public static class LauncherModuleLoader
         }
 
         return result;
+    }
+
+    /// <summary>Withdraws a rejected module's netplay adapters and restores any adapter it
+    /// replaced. The registry is a live shared object; registration is not staged by the service
+    /// bag.</summary>
+    internal static void RollbackNetplay(
+        NetplayGameRegistry? registry,
+        IReadOnlyList<INetplayGame> before)
+    {
+        if (registry is null)
+            return;
+
+        var previous = before.ToDictionary(game => game.GameId, StringComparer.OrdinalIgnoreCase);
+        foreach (var game in registry.Games.ToArray())
+        {
+            if (!previous.TryGetValue(game.GameId, out var existing)
+                || !ReferenceEquals(existing, game))
+            {
+                registry.Remove(game.GameId);
+            }
+        }
+
+        foreach (var game in before)
+        {
+            if (registry.Find(game.GameId) is null)
+                registry.Register(game);
+        }
     }
 
     /// <summary>Reports, without failing the load, a module directory that carries a

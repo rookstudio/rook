@@ -525,7 +525,7 @@ internal sealed class ContentDeploymentExecutor
                 + string.Join("; ", failures.Select(failure => failure.Message)));
         }
 
-        PruneEmptyDirectories(createdFolders);
+        PruneEmptyDirectories(createdFolders, roots.Values);
     }
 
     /// <summary>True when the journal entry left an observable effect. A move leaves its undo copy;
@@ -565,15 +565,25 @@ internal sealed class ContentDeploymentExecutor
         }
     }
 
-    private static void PruneEmptyDirectories(IReadOnlyList<string>? folders)
+    private static void PruneEmptyDirectories(
+        IReadOnlyList<string>? folders,
+        IEnumerable<string> roots)
     {
         if (folders is null)
             return;
+        var declared = roots.ToArray();
         for (var index = folders.Count - 1; index >= 0; index--)
         {
-            var folder = folders[index];
             try
             {
+                var folder = Path.GetFullPath(folders[index]);
+                var root = declared.FirstOrDefault(candidate =>
+                    !string.Equals(candidate, folder, StringComparison.Ordinal)
+                    && PathSafety.IsWithin(candidate, folder));
+                if (root is null)
+                    continue; // a journal cannot name a folder the deployment does not own
+
+                EnsureNoSymlinkParents(folder, root);
                 if (Directory.Exists(folder)
                     && new DirectoryInfo(folder).LinkTarget is null
                     && !Directory.EnumerateFileSystemEntries(folder).Any())
@@ -582,9 +592,10 @@ internal sealed class ContentDeploymentExecutor
                 }
             }
             catch (Exception exception) when (exception is IOException
-                or UnauthorizedAccessException)
+                or UnauthorizedAccessException
+                or ContentCapabilityException)
             {
-                // A non-empty or in-use folder stays; it is not evidence of corruption.
+                // A non-empty, linked or in-use folder stays; it is not evidence of corruption.
             }
         }
     }

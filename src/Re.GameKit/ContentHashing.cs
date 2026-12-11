@@ -32,6 +32,7 @@ public static class ContentHashes
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        RegularFile.EnsureRegular(path);
         var normalized = Normalize(algorithm);
         await using var stream = new FileStream(
             path,
@@ -50,6 +51,7 @@ public static class ContentHashes
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        RegularFile.EnsureRegular(path);
         ArgumentNullException.ThrowIfNull(algorithms);
         var names = algorithms
             .Select(Normalize)

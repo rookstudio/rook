@@ -353,7 +353,7 @@ public sealed class ContentFetcher(HttpClient http)
                 throw new ContentException(
                     "content.too-large",
                     $"Content is {info.Length} bytes, above the {request.MaxBytes} byte limit.");
-            await using var input = File.OpenRead(source);
+            await using var input = RegularFile.OpenRead(source);
             return await CopyObservedAsync(input, destination, algorithm, request, progress, ct)
                 .ConfigureAwait(false);
         }
@@ -389,13 +389,7 @@ public sealed class ContentFetcher(HttpClient http)
         IProgress<ContentProgress>? progress,
         CancellationToken ct)
     {
-        await using var output = new FileStream(
-            destination,
-            FileMode.Create,
-            FileAccess.Write,
-            FileShare.None,
-            BufferSize,
-            FileOptions.Asynchronous);
+        await using var output = CreatePart(destination, FileOptions.Asynchronous);
         using var hash = IncrementalHash.CreateHash(HashName(algorithm));
         var buffer = new byte[BufferSize];
         long total = 0;
@@ -427,7 +421,7 @@ public sealed class ContentFetcher(HttpClient http)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         var name = HashAlgorithm(algorithm);
-        await using var stream = File.OpenRead(path);
+        await using var stream = RegularFile.OpenRead(path);
         var hash = name switch
         {
             "sha1" => await SHA1.HashDataAsync(stream, ct).ConfigureAwait(false),
@@ -597,20 +591,8 @@ public sealed class ContentFetcher(HttpClient http)
         try
         {
             output = resume is null
-                ? new FileStream(
-                    part,
-                    FileMode.Create,
-                    FileAccess.Write,
-                    FileShare.None,
-                    BufferSize,
-                    FileOptions.Asynchronous)
-                : new FileStream(
-                    part,
-                    FileMode.Open,
-                    FileAccess.ReadWrite,
-                    FileShare.None,
-                    BufferSize,
-                    FileOptions.Asynchronous);
+                ? CreatePart(part, FileOptions.Asynchronous)
+                : OpenPart(part);
         }
         catch (IOException exception)
         {
@@ -764,13 +746,7 @@ public sealed class ContentFetcher(HttpClient http)
         FileStream output;
         try
         {
-            output = new FileStream(
-                part,
-                FileMode.Create,
-                FileAccess.Write,
-                FileShare.None,
-                BufferSize,
-                FileOptions.Asynchronous);
+            output = CreatePart(part, FileOptions.Asynchronous);
         }
         catch (IOException exception)
         {
@@ -782,7 +758,7 @@ public sealed class ContentFetcher(HttpClient http)
         await using (output)
         {
             using var hash = IncrementalHash.CreateHash(HashName(algorithm));
-            await using var input = File.OpenRead(url.LocalPath);
+            await using var input = RegularFile.OpenRead(url.LocalPath);
             var total = input.Length;
             long bytes = 0;
             progress?.Report(new ContentProgress(bytes, total));
@@ -830,7 +806,15 @@ public sealed class ContentFetcher(HttpClient http)
         long length;
         try
         {
-            length = new FileInfo(part).Length;
+            var info = new FileInfo(part);
+            if (info.LinkTarget is not null
+                || (info.Attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                TryDelete(part);
+                TryDelete(metadataPath);
+                return null;
+            }
+            length = info.Length;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -868,7 +852,7 @@ public sealed class ContentFetcher(HttpClient http)
         try
         {
             return File.Exists(path)
-                ? JsonSerializer.Deserialize<PartMetadata>(File.ReadAllText(path))
+                ? JsonSerializer.Deserialize<PartMetadata>(RegularFile.ReadAllText(path))
                 : null;
         }
         catch (Exception exception) when (exception is IOException
@@ -1003,6 +987,71 @@ public sealed class ContentFetcher(HttpClient http)
             && extension[1..].All(character => char.IsAsciiLetterOrDigit(character))
                 ? extension.ToLowerInvariant()
                 : null;
+    }
+
+    /// <summary>Creates a fresh part file without following a link planted at its path. Deleting a
+    /// pre-existing entry first is safe because a link is removed, never its target; a racing
+    /// replacement then fails <see cref="FileMode.CreateNew"/> instead of being written through.</summary>
+    private static FileStream CreatePart(string path, FileOptions options)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The create below reports the real conflict if the entry is still there.
+        }
+
+        try
+        {
+            return new FileStream(
+                path,
+                FileMode.CreateNew,
+                FileAccess.Write,
+                FileShare.None,
+                BufferSize,
+                options);
+        }
+        catch (IOException exception)
+        {
+            throw new ContentException(
+                "content.part-busy",
+                $"Download part '{path}' is not a fresh regular file: {exception.Message}");
+        }
+    }
+
+    /// <summary>Opens an existing part for resume after proving it is not a link. The check and the
+    /// open are separate syscalls, so a concurrent same-user replacement is still a race the caller
+    /// cannot win; a link that is already there when a transfer starts is refused instead of being
+    /// followed.</summary>
+    private static FileStream OpenPart(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            if (info.LinkTarget is not null
+                || (info.Attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                throw new ContentException(
+                    "content.part-busy",
+                    $"Download part '{path}' is a symbolic link or reparse point.");
+            }
+
+            return new FileStream(
+                path,
+                FileMode.Open,
+                FileAccess.ReadWrite,
+                FileShare.None,
+                BufferSize,
+                FileOptions.Asynchronous);
+        }
+        catch (IOException exception)
+        {
+            throw new ContentException(
+                "content.part-busy",
+                $"Download part '{path}' is in use by another transfer: {exception.Message}");
+        }
     }
 
     private static void TryDelete(string path)

@@ -77,6 +77,7 @@ internal static class ContentDeploymentLinks
     /// a crash cannot leave a successful-looking empty file.</summary>
     internal static void Copy(string source, string target)
     {
+        RegularFile.EnsureRegular(source);
         using var input = new FileStream(
             source, FileMode.Open, FileAccess.Read, FileShare.Read,
             128 * 1024, FileOptions.SequentialScan);

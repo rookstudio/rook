@@ -196,9 +196,22 @@ public sealed class ContentArchiveInstaller(
             throw new ContentCapabilityException(first.Kind, first.Message);
         }
 
+        // A predictable staging name is a pre-plantable write target: a link already at that path
+        // turns the trusted extraction root into a pointer outside the staging area. A fresh random
+        // sibling removes the pre-plant, and the reparse check refuses a race that still created one.
+        var stagingRoot = Path.GetFullPath(stagingDirectory);
+        Directory.CreateDirectory(stagingRoot);
         var staging = Path.Combine(
-            Path.GetFullPath(stagingDirectory), "install-" + plan.PlanHash[..16]);
+            stagingRoot,
+            "install-" + plan.PlanHash[..16] + "-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(staging);
+        if (new DirectoryInfo(staging).LinkTarget is not null
+            || (File.GetAttributes(staging) & FileAttributes.ReparsePoint) != 0)
+        {
+            throw new ContentCapabilityException(
+                ContentInstallErrorCodes.PathEscape,
+                $"The staging directory '{staging}' is a symbolic link or reparse point.");
+        }
         try
         {
             try

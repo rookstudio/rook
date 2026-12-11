@@ -49,7 +49,7 @@ public static class ContentCollectionPlanner
         string text;
         try
         {
-            text = await File.ReadAllTextAsync(path, ct).ConfigureAwait(false);
+            text = await RegularFile.ReadAllTextAsync(path, ct).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

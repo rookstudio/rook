@@ -543,6 +543,28 @@ public sealed class ArchivesTests
     }
 
     [Fact]
+    public async Task ExtractedWorldWritableModeLosesGroupAndOtherWrite()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        using var tree = new TempTree();
+        var archive = tree.PathOf("writable.zip");
+        CreateZip(archive, ("helper", "#!/bin/sh\nexit 0\n"u8.ToArray(), 0x1FF));
+        var destination = tree.PathOf("out");
+
+        await Archives.ExtractAsync(archive, destination);
+
+        var mode = File.GetUnixFileMode(Path.Combine(destination, "helper"));
+        (mode & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)).Should().Be(
+            (UnixFileMode)0,
+            "another local account must not be able to rewrite admitted content");
+        (mode & (UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute))
+            .Should().Be(
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute,
+                "the owner still needs to read, write and execute it");
+    }
+
+    [Fact]
     public async Task TypeOnlyZipExternalAttributesKeepReadablePermissions()
     {
         using var tree = new TempTree();

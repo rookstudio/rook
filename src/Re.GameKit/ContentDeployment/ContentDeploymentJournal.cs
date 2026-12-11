@@ -150,7 +150,7 @@ internal sealed class ContentDeploymentJournal : IDisposable
         string text;
         try
         {
-            text = File.ReadAllText(path);
+            text = RegularFile.ReadAllText(path);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

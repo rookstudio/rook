@@ -19,6 +19,8 @@
     <InternalsVisibleTo Include="Re.GameKit.Tests" />
     <InternalsVisibleTo Include="Re.GameKit.CrashHarness" />
     <InternalsVisibleTo Include="Re.Modules" />
+    <InternalsVisibleTo Include="Re.Steam" />
+    <InternalsVisibleTo Include="Re.Sharing" />
     <InternalsVisibleTo Include="rl" />
   </ItemGroup>
 </Project>

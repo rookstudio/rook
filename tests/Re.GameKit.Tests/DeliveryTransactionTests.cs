@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Re.GameKit;
 
@@ -102,6 +103,104 @@ public sealed class DeliveryTransactionTests
         File.ReadAllText(Path.Combine(target, "value")).Should().Be("old");
         Directory.Exists(backup).Should().BeFalse();
         Directory.EnumerateFiles(root.Journal, "*.json").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_recovery_journal_cannot_delete_a_path_outside_its_root()
+    {
+        using var root = new Root();
+        var victim = Path.Combine(
+            Path.GetTempPath(), "rook-journal-victim-" + Guid.NewGuid().ToString("N"));
+        File.WriteAllText(victim, "keep");
+        try
+        {
+            WriteJournal(
+                root,
+                "prepared",
+                new
+                {
+                    target = victim,
+                    staged = Path.Combine(root.Path, "gone"),
+                    backup = (string?)null,
+                    targetExisted = false,
+                });
+
+            var recover = () => DeliveryTransaction.Recover(root.Journal);
+
+            recover.Should().Throw<IOException>().WithMessage("*outside transaction root*");
+            File.ReadAllText(victim).Should().Be("keep");
+        }
+        finally
+        {
+            File.Delete(victim);
+        }
+    }
+
+    [Fact]
+    public void A_recovery_journal_cannot_cross_a_symlinked_parent()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var root = new Root();
+        var outside = Path.Combine(
+            Path.GetTempPath(), "rook-journal-outside-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(outside);
+        var victim = Path.Combine(outside, "victim");
+        File.WriteAllText(victim, "keep");
+        Directory.CreateSymbolicLink(Path.Combine(root.Path, "linked"), outside);
+        try
+        {
+            WriteJournal(
+                root,
+                "prepared",
+                new
+                {
+                    target = Path.Combine(root.Path, "linked", "victim"),
+                    staged = Path.Combine(root.Path, "gone"),
+                    backup = (string?)null,
+                    targetExisted = false,
+                });
+
+            var recover = () => DeliveryTransaction.Recover(root.Journal);
+
+            recover.Should().Throw<IOException>().WithMessage("*symbolic link*");
+            File.ReadAllText(victim).Should().Be("keep");
+        }
+        finally
+        {
+            Directory.Delete(outside, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_recovery_journal_with_an_unknown_state_is_refused()
+    {
+        using var root = new Root();
+        WriteJournal(root, "hand-edited", new
+        {
+            target = Path.Combine(root.Path, "module"),
+            staged = Path.Combine(root.Path, "gone"),
+            backup = (string?)null,
+            targetExisted = false,
+        });
+
+        var recover = () => DeliveryTransaction.Recover(root.Journal);
+
+        recover.Should().Throw<IOException>().WithMessage("*unsupported delivery journal*");
+    }
+
+    private static void WriteJournal(Root root, string state, object entry)
+    {
+        Directory.CreateDirectory(root.Journal);
+        File.WriteAllText(
+            Path.Combine(root.Journal, "crafted.json"),
+            JsonSerializer.Serialize(new
+            {
+                schemaVersion = 1,
+                operation = "module-install",
+                state,
+                entries = new[] { entry },
+            }));
     }
 
     [Fact]

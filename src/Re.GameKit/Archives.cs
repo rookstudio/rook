@@ -440,7 +440,7 @@ public static class Archives
 
     private static ArchiveSource Open(string archive)
     {
-        var stream = File.OpenRead(archive);
+        var stream = RegularFile.OpenRead(archive);
         try
         {
             Span<byte> magic = stackalloc byte[8];
@@ -883,7 +883,12 @@ public static class Archives
 
     private static UnixFileMode? EntryMode(int mode)
     {
-        var permissions = mode & 0x1FF;
+        // Package content is admitted, not authored by the installing user. Preserve the ordinary
+        // read/execute bits but never publish a file another local account can rewrite: a
+        // world-writable launcher binary or module assembly would let that account replace trusted
+        // code before the next start.
+        const int writableByAnother = 0x012; // 0o020 group write | 0o002 other write
+        var permissions = mode & 0x1FF & ~writableByAnother;
         return OperatingSystem.IsWindows() || permissions == 0
             ? null
             : (UnixFileMode)permissions;

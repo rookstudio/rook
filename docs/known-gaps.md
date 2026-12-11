@@ -78,13 +78,15 @@ supported.
   `library.compat` also exports the narrow `ICompatibilityRuntime`; `library.local` imports it
   optionally and falls back to system Wine/Proton when it is absent. Store kinds are unchanged,
   but before 1.0.0 the stored CLR type names moved (`Re.Module.Library.LocalGame` to
-  `Re.Product.LocalGame`, and the runner/component/install records into their new modules). There
-  is deliberately no migration shim in this pre-release line; a pre-split development store is
-  not upgraded, so re-add those recipes or start from a clean product store. Runtime helpers
-  shared by these modules live in the non-module assembly `Re.Module.Library.Runtime` (`runner`,
-  text/YAML parsing, status views, verified archives); `Re.Product` keeps only the models, the
-  authority contract and the compatibility seam, so the runtime never loads or mutates through a
-  Product type.
+  `Re.Product.LocalGame`, the overlay entry to
+  `Re.Module.Library.Runtime.LibraryOverlayEntry`, and the runner/component/install records into
+  their new modules). There is deliberately no migration shim in this pre-release line; a
+  pre-split development store is not upgraded, so re-add those recipes or start from a clean
+  product store. Runtime helpers shared by these modules live in the non-module assembly
+  `Re.Module.Library.Runtime` (`runner`, text/YAML parsing, status views, verified archives, the
+  overlay repository and its merge policy); `Re.Product` keeps only the models, the authority
+  contract and the compatibility seam, so the runtime never loads or mutates through a Product
+  type.
 - The local library importers are read-only snapshots of another launcher's files. They do not run
   the source client, do not keep watching it, and do not overwrite an existing Rook id. Steam
   shortcuts and installed Steam apps are deliberately separate sources (`steam` and

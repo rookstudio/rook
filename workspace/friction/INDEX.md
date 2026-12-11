@@ -6,21 +6,21 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-43 entries: 40 fixed, 0 open, 3 accepted.
+44 entries: 41 fixed, 0 open, 3 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 43 |
-| Fixed | 40 |
+| Entries | 44 |
+| Fixed | 41 |
 | Open | 0 |
 | Accepted | 3 |
 | Open P0 | 0 |
 | Open P1 | 0 |
-| Guard references | 75 |
-| Distinct guards | 58 |
+| Guard references | 76 |
+| Distinct guards | 59 |
 
 ## Open
 
@@ -41,6 +41,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
+| [FR-0044](ledger/FR-0044-one-modules-configure-failure-aborted-resolution.md) | 2026-12-11 | p1 | module | one module's configure failure aborted resolution for every module |  | [`test`](../../tests/Re.Host.Tests/TransactionalResolutionTests.cs) |
 | [FR-0043](ledger/FR-0043-a-wide-input-type-took-the-whole-cli-down.md) | 2026-12-11 | p1 | tooling | a wide input type took the whole CLI down |  | [`test`](../../tests/Re.Cli.Tests/CommandInputWireTypeTests.cs) |
 | [FR-0042](ledger/FR-0042-deployment-recovery-trusted-the-wrong-proof.md) | 2026-12-11 | p0 | game/content | deployment recovery trusted the wrong commit proof |  | [`test`](../../tests/Re.GameKit.Tests/DeploymentCrashHarnessTests.cs) |
 | [FR-0041](ledger/FR-0041-hytale-mods-had-no-file-owner.md) | 2026-12-11 | p1 | game/content | Hytale mod files had no ownership record |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/Catalog/HytaleContentDeploymentTests.cs) |
@@ -90,7 +91,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | launcher | 8 | 7 | 0 | 1 |
 | game | 7 | 6 | 0 | 1 |
 | tooling | 7 | 7 | 0 | 0 |
-| module | 5 | 5 | 0 | 0 |
+| module | 6 | 6 | 0 | 0 |
 | conductor | 1 | 1 | 0 | 0 |
 | contracts | 1 | 1 | 0 | 0 |
 
@@ -111,7 +112,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs`](../../tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs) | test | [FR-0002](ledger/FR-0002-unsigned-module-could-not-launch.md), [FR-0027](ledger/FR-0027-account-login-and-session-contracts-assume-one-auth-shape.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-46 guards protect a single entry and are linked from that entry.
+47 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

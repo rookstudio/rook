@@ -318,36 +318,104 @@ public sealed class PluginHost
         if (_configured)
             return;
 
-        // Phase 1 — synchronous registration, no side effects.
+        // Phase 1 — configure every plugin into a fresh builder. A plugin that throws leaves
+        // only its own partial declarations behind; nothing reaches host state until phase 3.
+        var staged = new List<(RegisteredPlugin Plugin, List<ExportEntry> Exports)>();
+        var stagedExports = new Dictionary<Type, List<ExportEntry>>();
+        var failed = new HashSet<PluginId>();
+
         foreach (var plugin in _plugins)
         {
-            plugin.Plugin.Configure(plugin.Builder);
+            var builder = new PluginBuilder(plugin.Id);
+            plugin.Builder = builder;
+            plugin.Container = null;
             plugin.State = PluginState.Resolved;
-        }
 
-        foreach (var plugin in _plugins)
-        {
-            foreach (var (type, factory) in plugin.Builder.Exports)
+            try
             {
-                if (!_exports.TryGetValue(type, out var entries))
-                {
-                    entries = new List<ExportEntry>();
-                    _exports[type] = entries;
-                }
-
-                entries.Add(new ExportEntry(factory, plugin.Id));
-                plugin.Builder.Services.AddTransient(type, sp => factory(sp));
+                plugin.Plugin.Configure(builder);
+                foreach (var (type, factory) in builder.Exports)
+                    builder.Services.AddTransient(type, sp => factory(sp));
+                plugin.Container = builder.Services.BuildServiceProvider();
+            }
+            catch (Exception ex)
+            {
+                FailResolution(plugin, new ExtensionPointId("re.configure"),
+                    $"configure failed: {ex.Message}", ex);
+                failed.Add(plugin.Id);
+                plugin.Builder = new PluginBuilder(plugin.Id);
+                continue;
             }
 
-            plugin.Container = plugin.Builder.Services.BuildServiceProvider();
+            var exports = builder.Exports
+                .Select(export => new ExportEntry(export.Type, export.Factory, plugin.Id))
+                .ToList();
+            staged.Add((plugin, exports));
+
+            foreach (var entry in exports)
+            {
+                if (!stagedExports.TryGetValue(entry.Type, out var entries))
+                    stagedExports[entry.Type] = entries = new List<ExportEntry>();
+                entries.Add(entry);
+            }
         }
 
-        foreach (var plugin in _plugins)
+        // Phase 2 — imports see every surviving export regardless of registration order. The
+        // failed set is read dynamically so a later failure also invalidates dependants.
+        foreach (var (plugin, _) in staged)
+            foreach (var import in plugin.Builder.Imports)
+                import.SetResolver(() => ResolveStaged(import.ServiceType, plugin.Container!, stagedExports, failed));
+
+        bool changed;
+        do
+        {
+            changed = false;
+            foreach (var (plugin, _) in staged)
+            {
+                if (failed.Contains(plugin.Id))
+                    continue;
+
+                var missing = plugin.Builder.Imports.FirstOrDefault(
+                    import => import.Policy == ImportPolicy.Required && !import.IsResolvable);
+                if (missing is null)
+                    continue;
+
+                FailResolution(plugin, new ExtensionPointId("re.import"),
+                    $"required import of {missing.ServiceType} is unavailable");
+                failed.Add(plugin.Id);
+                changed = true;
+            }
+        }
+        while (changed);
+
+        // Phase 3 — commit survivors in the same order the host has always applied them:
+        // exports first (so imports resolve), then components, then points, then contributions.
+        foreach (var (plugin, exports) in staged)
+        {
+            if (failed.Contains(plugin.Id))
+                continue;
+
+            foreach (var entry in exports)
+            {
+                if (!_exports.TryGetValue(entry.Type, out var entries))
+                    _exports[entry.Type] = entries = new List<ExportEntry>();
+                entries.Add(entry);
+            }
+        }
+
+        foreach (var (plugin, _) in staged)
+        {
+            if (failed.Contains(plugin.Id))
+                continue;
             foreach (var component in plugin.Builder.Components)
                 _store.Register(component);
+        }
 
         // First declaration of an id wins the policy.
-        foreach (var plugin in _plugins)
+        foreach (var (plugin, _) in staged)
+        {
+            if (failed.Contains(plugin.Id))
+                continue;
             foreach (var (id, policy, contributionType) in plugin.Builder.DeclaredExtensionPoints)
                 if (!_extensionPoints.ContainsKey(id))
                     _extensionPoints[id] = new ExtensionPointState
@@ -357,10 +425,14 @@ public sealed class PluginHost
                         Policy = policy,
                         DeclaredBy = plugin.Id,
                     };
+        }
 
         // An id nobody declared surfaces as UnknownToHost, never an exception; Pending is kept
         // so reconciliation can rebuild static entries on re-enable.
-        foreach (var plugin in _plugins)
+        foreach (var (plugin, _) in staged)
+        {
+            if (failed.Contains(plugin.Id))
+                continue;
             foreach (var (id, pending) in plugin.Builder.StaticContributions)
             {
                 if (_extensionPoints.TryGetValue(id, out var state))
@@ -374,23 +446,47 @@ public sealed class PluginHost
                         "no extension point is declared for this id"));
                 }
             }
+        }
 
-        foreach (var plugin in _plugins)
+        // Rebind imports to committed host state; the staging resolver's lifetime ends here.
+        foreach (var (plugin, _) in staged)
         {
+            if (failed.Contains(plugin.Id))
+                continue;
             foreach (var import in plugin.Builder.Imports)
-            {
                 import.SetResolver(() => ResolveService(import.ServiceType, plugin.Container!));
-                if (import.Policy == ImportPolicy.Required && !import.IsResolvable)
-                {
-                    plugin.State = PluginState.Failed;
-                    _diagnostics[plugin.Id].Add(new(
-                        new ExtensionPointId("re.import"), plugin.Id, ContributionVerdict.Misconfigured,
-                        $"required import of {import.ServiceType} is unavailable"));
-                }
-            }
         }
 
         _configured = true;
+    }
+
+    private void FailResolution(
+        RegisteredPlugin plugin, ExtensionPointId point, string reason, Exception? exception = null)
+    {
+        plugin.State = PluginState.Failed;
+        plugin.Container = null;
+        foreach (var import in plugin.Builder.Imports)
+            import.SetResolver(() => null);
+        _diagnostics[plugin.Id].Add(new(point, plugin.Id, ContributionVerdict.Misconfigured, reason));
+        if (exception is not null)
+            _logger.LogError(exception, "Plugin {Id} failed to resolve", plugin.Id.Value);
+    }
+
+    private static object? ResolveStaged(
+        Type serviceType,
+        IServiceProvider container,
+        IReadOnlyDictionary<Type, List<ExportEntry>> stagedExports,
+        IReadOnlySet<PluginId> failed)
+    {
+        if (container.GetService(serviceType) is { } own)
+            return own;
+
+        if (stagedExports.TryGetValue(serviceType, out var entries))
+            foreach (var entry in entries)
+                if (!failed.Contains(entry.Source) && entry.Factory(container) is { } value)
+                    return value;
+
+        return null;
     }
 
     private async Task ActivatePluginAsync(RegisteredPlugin plugin, CancellationToken ct)
@@ -617,7 +713,7 @@ public sealed class PluginHost
         return ctor.Invoke(new[] { value!, source, meta })!;
     }
 
-    private sealed record ExportEntry(Func<IServiceProvider, object> Factory, PluginId Source);
+    private sealed record ExportEntry(Type Type, Func<IServiceProvider, object> Factory, PluginId Source);
 
     private sealed class NoopDisposable : IDisposable
     {

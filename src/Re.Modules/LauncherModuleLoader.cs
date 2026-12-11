@@ -560,6 +560,22 @@ public static class LauncherModuleLoader
                             .Where(source => sourcesBefore is null
                                 || !sourcesBefore.Contains(source))
                             .ToArray();
+                    if (netplay is not null)
+                    {
+                        var replaced = netplayBefore
+                            .Where(game => !ReferenceEquals(netplay.Find(game.GameId), game))
+                            .Select(game => game.GameId)
+                            .ToArray();
+                        if (replaced.Length > 0)
+                        {
+                            result.RemoveDynamicSources(addedSources);
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' replaces or removes netplay adapter "
+                                + $"{string.Join(", ", replaced)} during registration; the loader "
+                                + "only admits additive contributions.");
+                            continue;
+                        }
+                    }
                     if (stagedGames is { PendingGames.Count: > 0 } withGames)
                     {
                         result.RemoveDynamicSources(addedSources);

@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using FluentAssertions;
 using Re.Abi;
 using Re.Kernel.Contracts;
@@ -184,6 +185,10 @@ public class CrossEcosystemPayoffTests
         }
 
         public void Component<TComponent>() where TComponent : class =>
+            throw new NotSupportedException();
+
+        public void Component<TComponent>(Func<JsonObject, JsonObject?> migrate)
+            where TComponent : class =>
             throw new NotSupportedException();
     }
 

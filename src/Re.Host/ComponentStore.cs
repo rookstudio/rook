@@ -22,10 +22,24 @@ internal interface IComponentRegistration
 
     /// <summary>Whether that repair is silent.</summary>
     bool SilentRepair { get; }
+
+    /// <summary>An explicit migration from an older JSON shape, or null for shape repair only.</summary>
+    Func<JsonObject, JsonObject?>? Migrate { get; }
 }
 
 /// <summary>A component value at rest: the schema version it was written as, plus its JSON body.</summary>
 internal sealed record StoredComponent(int Version, JsonObject Data);
+
+/// <summary>A durable migration intent/outcome for one component row. The record is written before
+/// the migrated value and after it, so a crash leaves an intent that the next read can replay.</summary>
+internal sealed record ComponentMigrationRecord(
+    string Operation,
+    string Component,
+    string Entity,
+    int FromVersion,
+    int ToVersion,
+    string State,
+    string? Error);
 
 internal enum ComponentQuarantineReason
 {
@@ -225,6 +239,75 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
                 + $"{definition.CurrentVersion}; downgrades are not repaired.");
             await QuarantineAsync(quarantine, ct);
             throw Failure(quarantine);
+        }
+
+        if (raw.Version < definition.CurrentVersion && definition.Migrate is not null)
+        {
+            var migrationEntity = new EntityRef(
+                "re.host.component-migration",
+                entity.Kind + "/" + entity.Id);
+            var operation = Guid.NewGuid().ToString("n");
+            await _inner.SetAsync(
+                migrationEntity,
+                new ComponentMigrationRecord(
+                    operation,
+                    entity.Kind,
+                    entity.Id,
+                    raw.Version,
+                    definition.CurrentVersion,
+                    "intent",
+                    null),
+                ct);
+            try
+            {
+                var migrated = definition.Migrate(raw.Data)
+                    ?? throw new JsonException("The component migration returned null.");
+                var migratedValue = JsonSerializer.Deserialize<T>(migrated)
+                    ?? throw new JsonException("The migrated payload deserialized to null.");
+                await _inner.SetAsync(
+                    entity,
+                    new StoredComponent(
+                        definition.CurrentVersion,
+                        JsonSerializer.SerializeToNode(migratedValue)!.AsObject()),
+                    ct);
+                await _inner.SetAsync(
+                    migrationEntity,
+                    new ComponentMigrationRecord(
+                        operation,
+                        entity.Kind,
+                        entity.Id,
+                        raw.Version,
+                        definition.CurrentVersion,
+                        "done",
+                        null),
+                    ct);
+                await ClearQuarantineAsync(entity, ct);
+                return migratedValue;
+            }
+            catch (Exception ex) when (ex is JsonException or NotSupportedException
+                or InvalidOperationException)
+            {
+                await _inner.SetAsync(
+                    migrationEntity,
+                    new ComponentMigrationRecord(
+                        operation,
+                        entity.Kind,
+                        entity.Id,
+                        raw.Version,
+                        definition.CurrentVersion,
+                        "failed",
+                        ex.Message),
+                    ct);
+                var quarantine = new ComponentQuarantine(
+                    entity.Kind,
+                    entity.Id,
+                    ComponentQuarantineReason.DeserializationFailed,
+                    raw.Version,
+                    definition.CurrentVersion,
+                    "Component migration failed: " + ex.Message);
+                await QuarantineAsync(quarantine, ct);
+                throw Failure(quarantine, ex);
+            }
         }
 
         if (raw.Version < definition.CurrentVersion

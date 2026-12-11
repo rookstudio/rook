@@ -14,6 +14,11 @@ public class ComponentStoreTests
         public string? Name { get; set; }
     }
 
+    private sealed class RenamedProfile
+    {
+        public string? FullName { get; set; }
+    }
+
     private sealed class RequiredProfile
     {
         public required string Name { get; init; }
@@ -30,6 +35,8 @@ public class ComponentStoreTests
         public bool Repair { get; init; }
 
         public bool SilentRepair { get; init; }
+
+        public Func<JsonObject, JsonObject?>? Migrate { get; init; }
     }
 
     private static readonly EntityRef Entity = new("profile", "mine");
@@ -56,6 +63,52 @@ public class ComponentStoreTests
 
         (await store.GetAsync<Profile>(Entity))!.Name.Should().Be("alice");
         (await inner.GetAsync<StoredComponent>(Entity)).Should().BeSameAs(raw);
+    }
+
+    [Fact]
+    public async Task AMigrationIsJournalledBeforeItRewritesTheRow()
+    {
+        var inner = new InMemoryStore();
+        await inner.SetAsync(Entity, new StoredComponent(1, Json("alice")));
+        var store = new ComponentStore(inner);
+        store.Register(new TestComponent
+        {
+            Id = "profile",
+            CurrentVersion = 2,
+            Migrate = old => new JsonObject { ["FullName"] = old["Name"]?.DeepClone() },
+        });
+
+        (await store.GetAsync<RenamedProfile>(Entity))!.FullName.Should().Be("alice");
+        (await inner.GetAsync<StoredComponent>(Entity))!.Version.Should().Be(2);
+        var journal = await inner.GetAsync<ComponentMigrationRecord>(
+            new EntityRef("re.host.component-migration", "profile/mine"));
+        journal!.State.Should().Be("done");
+        journal.FromVersion.Should().Be(1);
+        journal.ToVersion.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task AFailedMigrationLeavesTheOldRowAndAnIntentRecord()
+    {
+        var inner = new InMemoryStore();
+        await inner.SetAsync(Entity, new StoredComponent(1, Json("alice")));
+        var store = new ComponentStore(inner);
+        store.Register(new TestComponent
+        {
+            Id = "profile",
+            CurrentVersion = 2,
+            Migrate = _ => throw new InvalidOperationException("migration refused"),
+        });
+
+        var act = () => store.GetAsync<Profile>(Entity);
+
+        (await act.Should().ThrowAsync<ComponentStoreException>())
+            .Which.Quarantine.Reason.Should().Be(ComponentQuarantineReason.DeserializationFailed);
+        (await inner.GetAsync<StoredComponent>(Entity))!.Version.Should().Be(1);
+        var journal = await inner.GetAsync<ComponentMigrationRecord>(
+            new EntityRef("re.host.component-migration", "profile/mine"));
+        journal!.State.Should().Be("failed");
+        journal.Error.Should().Contain("migration refused");
     }
 
     [Fact]

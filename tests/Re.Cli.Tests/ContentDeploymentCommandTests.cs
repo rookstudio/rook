@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Reflection;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
@@ -587,6 +588,11 @@ public sealed class ContentDeploymentCommandTests
             Commands.Add(typeof(TCommand));
 
         public void Component<TComponent>()
+            where TComponent : class
+        {
+        }
+
+        public void Component<TComponent>(Func<JsonObject, JsonObject?> migrate)
             where TComponent : class
         {
         }

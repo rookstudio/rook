@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Reflection;
 using Re.Abi;
 using Re.Contracts.Commands;
@@ -262,6 +263,10 @@ public static class ModuleConformance
             Commands.Add(typeof(TCommand));
 
         public void Component<TComponent>() where TComponent : class
+        {
+        }
+
+        public void Component<TComponent>(Func<JsonObject, JsonObject?> migrate) where TComponent : class
         {
         }
     }

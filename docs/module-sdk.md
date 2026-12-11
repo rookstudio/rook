@@ -802,11 +802,12 @@ one process may write the same record; otherwise its own process-local gate cann
 processes from racing.
 
 A component whose stored version is older than the current `[Component]` version is quarantined by
-default. Declaring `Repair = true` (or `SilentRepair = true`) opts into a shape repair: the store
-re-reads the older JSON as the current type and rewrites the row at the current version. A payload
-that does not deserialize stays quarantined and is never dropped. This is compatibility repair for
-additive shapes, not a semantic migration chain; a field rename or meaning change still needs a
-versioned migration step before the component is read.
+default. `builder.Component<T>(oldJson => migratedJson)` opts into a semantic migration: the store
+writes a durable migration intent, applies the callback, deserializes the result as `T`, rewrites
+the row at the current version, and records `done`. A crash after the intent is replayed by the next
+read; a callback that returns null or throws leaves the old row untouched, records `failed`, and
+quarantines the entity. Declaring `Repair = true` (or `SilentRepair = true`) remains the lighter
+option for additive shapes where the old JSON already deserializes as the current type.
 
 `module list` reports the writable root, the bundled roots, trust mode, revocation freshness,
 trust-history state, each module's version/entry/assembly, verified trust evidence, declared

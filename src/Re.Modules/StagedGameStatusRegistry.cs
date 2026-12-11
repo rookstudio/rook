@@ -134,6 +134,8 @@ internal sealed class StagedGameStatusRegistry : IGameStatusRegistry
             {
                 foreach (var game in await provider.ListAsync(ct))
                 {
+                    if (game is null || string.IsNullOrWhiteSpace(game.Id))
+                        continue;
                     if (!_removed.Contains(game.Id) && ids.Add(game.Id))
                         games.Add(game);
                 }

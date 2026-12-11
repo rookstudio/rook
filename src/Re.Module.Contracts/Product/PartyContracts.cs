@@ -148,8 +148,26 @@ public sealed class PartyInviteRegistry
         ProductCommandResult? refusal = null;
         foreach (var joiner in _joiners)
         {
-            var result = await joiner.JoinAsync(
-                code, launch, instance, confirmed, context, ct).ConfigureAwait(false);
+            ProductCommandResult? result;
+            try
+            {
+                result = await joiner.JoinAsync(
+                    code, launch, instance, confirmed, context, ct).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                refusal ??= ProductCommandResult.Refusal(
+                    "party.join-failed",
+                    $"Party joiner '{joiner.SourceId}' failed: {exception.Message}");
+                continue;
+            }
+            if (result is null)
+            {
+                refusal ??= ProductCommandResult.Refusal(
+                    "party.join-failed",
+                    $"Party joiner '{joiner.SourceId}' returned no result.");
+                continue;
+            }
             if (result.Succeeded)
                 return result;
             refusal ??= result;

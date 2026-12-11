@@ -97,6 +97,19 @@ public sealed class StagedGameStatusRegistryTests
         (await staged.ListAsync()).Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task NullAndEmptyProviderEntriesAreIgnoredDuringRegistration()
+    {
+        var live = new GameStatusRegistry();
+        var staged = new StagedGameStatusRegistry(live);
+        staged.AddProvider(new FakeProvider(
+            null!, new FakeStatus(""), new FakeStatus("valid")));
+
+        var games = await staged.ListAsync();
+
+        games.Select(game => game.Id).Should().Equal("valid");
+    }
+
     private sealed class FakeStatus : IGameStatus
     {
         public FakeStatus(string id) => Id = id;

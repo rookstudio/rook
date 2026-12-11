@@ -10,6 +10,7 @@
   <ItemGroup>
     <!-- Prefix containment and the authorizing-handle interface are kernel internals, not API: they
          must be testable without becoming a surface anyone can build on. -->
+    <InternalsVisibleTo Include="Re.Application" />
     <InternalsVisibleTo Include="Re.Kernel.Tests" />
     <InternalsVisibleTo Include="Re.Cli.Tests" />
     <InternalsVisibleTo Include="Re.Acceptance.Tests" />

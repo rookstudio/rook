@@ -43,6 +43,18 @@ public sealed class ApplyLeaseTests : IDisposable
     }
 
     [Fact]
+    public async Task RecoveryRefusesWhileAnApplyLeaseIsHeld()
+    {
+        using var held = ApplyLease.Acquire(_workspace);
+        await using var session = new KernelSession(_workspace, []);
+
+        var recovery = () => session.RecoverAsync(CancellationToken.None);
+
+        await recovery.Should().ThrowAsync<ApplyLeaseBusyException>()
+            .WithMessage(ApplyLeaseBusyException.Refusal);
+    }
+
+    [Fact]
     public void ReleasingReleasesTheLeaseAndLeavesTheRecordFile()
     {
         var first = ApplyLease.Acquire(_workspace);

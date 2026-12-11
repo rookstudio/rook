@@ -427,9 +427,12 @@ public sealed class LocalRealm : IRealm
 
         foreach (var seal in _seals)
         {
-            if (string.Equals(
-                    EffectFamily(seal.Kind), EffectFamily(_kind), StringComparison.Ordinal)
-                && CapabilityBroker.Covers(seal.Prefix, relative))
+            var prefix = SealPrefix(seal);
+            if (prefix is null
+                || !string.Equals(
+                    EffectFamily(seal.Kind), EffectFamily(_kind), StringComparison.Ordinal))
+                continue;
+            if (prefix.Length == 0 || CapabilityBroker.Covers(prefix, relative))
             {
                 throw new CapabilityRefusedException(new Diagnostic(
                     "realm.sealed", null, null,
@@ -449,6 +452,34 @@ public sealed class LocalRealm : IRealm
         }
 
         return resolved;
+    }
+
+    /// <summary>Seals are declared by modules that may name an absolute root (and may use the
+    /// host's path separators). Enforcement compares realm-relative targets, so convert a prefix
+    /// under this root to its relative suffix; a prefix outside this realm can never match here.</summary>
+    private string? SealPrefix(Seal seal)
+    {
+        if (string.IsNullOrEmpty(seal.Prefix))
+            return string.Empty;
+        var normalized = seal.Prefix.Replace('\\', '/');
+        if (!Path.IsPathRooted(seal.Prefix))
+            return normalized;
+        try
+        {
+            var absolute = Path.GetFullPath(seal.Prefix);
+            var relative = Path.GetRelativePath(_root, absolute).Replace('\\', '/');
+            if (relative is "." or ".."
+                || relative.StartsWith("../", StringComparison.Ordinal)
+                || Path.IsPathRooted(relative))
+            {
+                return relative == "." ? string.Empty : null;
+            }
+            return relative;
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
     }
 
     private static string EffectFamily(string kind) =>

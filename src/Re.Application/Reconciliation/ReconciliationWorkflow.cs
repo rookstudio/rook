@@ -222,7 +222,7 @@ public sealed class ReconciliationWorkflow
         RecoveryReport recovered;
         await using (var recoverySession = new KernelSession(
             _workspace, [], realmRoots: RealmRootsOf(storage)))
-            recovered = await recoverySession.RecoverAsync(ct);
+            recovered = await recoverySession.RecoverAsync(ct, leaseHeld: true);
         if (recovered.Quarantined.Count > 0)
         {
             return Result(

@@ -460,6 +460,7 @@ internal sealed record ResolvedProcess(
 internal sealed class LocalProcess
 {
     private const int OutputLimit = 64 * 1024;
+    private static readonly TimeSpan DrainGrace = TimeSpan.FromSeconds(2);
 
     public async Task<ProcessOutcome> StartAsync(
         ResolvedProcess spec, IEnumerable<string> sensitive, CancellationToken ct)
@@ -502,8 +503,20 @@ internal sealed class LocalProcess
                 await process.WaitForExitAsync(CancellationToken.None);
             }
 
-            var output = await stdout;
-            var error = await stderr;
+            // The direct child can exit while a descendant it spawned still holds the inherited
+            // stdout/stderr pipes. Waiting for EOF would then hang the operation forever; bound
+            // the drain and keep only a tail that actually completed.
+            try
+            {
+                await Task.WhenAll(stdout, stderr).WaitAsync(DrainGrace);
+            }
+            catch (TimeoutException)
+            {
+                Observe(stdout);
+                Observe(stderr);
+            }
+            var output = stdout.IsCompletedSuccessfully ? await stdout : string.Empty;
+            var error = stderr.IsCompletedSuccessfully ? await stderr : string.Empty;
             var cancelled = ct.IsCancellationRequested;
             return new ProcessOutcome(
                 Started: true,
@@ -581,6 +594,13 @@ internal sealed class LocalProcess
         AppendTail(tail, redactor.Flush());
         return tail.ToString();
     }
+
+    private static void Observe(Task task) =>
+        _ = task.ContinueWith(
+            completed => _ = completed.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
 
     private static void AppendTail(StringBuilder tail, string text)
     {

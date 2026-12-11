@@ -192,6 +192,7 @@ public sealed record KernelWorkspace(string Root)
 /// journal database, and a probe of the staging area for what the filesystem can do.</summary>
 public sealed class KernelSession : IAsyncDisposable
 {
+    private readonly KernelWorkspace _workspace;
     private readonly SqliteJournal _journal;
     private readonly IReadOnlyDictionary<string, LocalRealm> _realms;
     private readonly LocalRealm _defaultRealm;
@@ -276,6 +277,7 @@ public sealed class KernelSession : IAsyncDisposable
         IReadOnlyList<KernelRealmRoot>? realmRoots,
         IManagedProcessHost? managedHost = null)
     {
+        _workspace = workspace;
         Directory.CreateDirectory(workspace.Root);
         _journal = new SqliteJournal(workspace.Journal);
 
@@ -375,15 +377,33 @@ public sealed class KernelSession : IAsyncDisposable
     /// records whose target is gone — a harmless accelerator sweep folded into the pass that already
     /// runs once before work begins, so the ledger tracks live projections rather than growing
     /// without bound.</summary>
-    public async Task<RecoveryReport> RecoverAsync(CancellationToken ct)
+    public Task<RecoveryReport> RecoverAsync(CancellationToken ct) =>
+        RecoverAsync(ct, leaseHeld: false);
+
+    /// <summary>Recovery is a writer: it can discard a staged tree or close a process intent. Take
+    /// the workspace apply lease unless the caller already holds it (reconciliation spans recovery
+    /// and apply under one lease).</summary>
+    internal async Task<RecoveryReport> RecoverAsync(CancellationToken ct, bool leaseHeld)
     {
-        // Recovery observes through the same root router the apply path uses, so an intent written
-        // against an external root is classified against that root and not against the world.
-        var report = await new Recovery(_journal, Observer, _rootIds, _missingRoots)
-            .RunAsync(ct).ConfigureAwait(false);
-        foreach (var realm in _realms.Values)
-            await realm.PruneOrphanedProjectionsAsync(ct).ConfigureAwait(false);
-        return report;
+        IDisposable? lease = null;
+        try
+        {
+            if (!leaseHeld)
+                lease = ApplyLease.Acquire(_workspace);
+
+            // Recovery observes through the same root router the apply path uses, so an intent
+            // written against an external root is classified against that root and not against
+            // the world.
+            var report = await new Recovery(_journal, Observer, _rootIds, _missingRoots)
+                .RunAsync(ct).ConfigureAwait(false);
+            foreach (var realm in _realms.Values)
+                await realm.PruneOrphanedProjectionsAsync(ct).ConfigureAwait(false);
+            return report;
+        }
+        finally
+        {
+            lease?.Dispose();
+        }
     }
 
     /// <summary>Reads every journal row, oldest first.</summary>

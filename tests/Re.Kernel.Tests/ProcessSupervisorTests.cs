@@ -369,6 +369,40 @@ public sealed class ProcessSupervisorTests
     }
 
     [Fact]
+    public async Task ADescendantHoldingTheOutputPipeDoesNotHangTheOutcome()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        var root = Path.Combine(Path.GetTempPath(), $"re-proc-drain-{Guid.NewGuid():N}");
+        try
+        {
+            var realm = Realm(root);
+            await using var journal = new RecordingJournal();
+            var supervisor = new ProcessSupervisor(
+                journal,
+                Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
+                new Secrets(), realm);
+            var spec = Spec() with
+            {
+                Arguments = ["-c", "printf 'parent\\n'; (sleep 3) & exit 0"],
+            };
+
+            var task = supervisor.Bind(new OperationId("run:drain"), Step())
+                .StartAsync(spec, CancellationToken.None);
+            var finished = await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(5)));
+
+            finished.Should().BeSameAs(task, "a held pipe must not pin the process outcome");
+            var outcome = await task;
+            outcome.Started.Should().BeTrue();
+            outcome.ExitCode.Should().Be(0);
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
     public async Task ACensorReplacementIsNotRescannedForOtherLiterals()
     {
         var root = Path.Combine(Path.GetTempPath(), $"re-proc-rescan-{Guid.NewGuid():N}");

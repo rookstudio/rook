@@ -54,6 +54,32 @@ public sealed class LaunchWorkflowTests
     }
 
     [Fact]
+    public async Task NullOrIncompleteLaunchDescriptionsAreTypedRefusals()
+    {
+        var nullRunner = new RecordingLaunch { ReturnNullDescription = true };
+        var (nullWorkflow, _) = await CreateAsync(nullRunner);
+        var nullResult = await nullWorkflow.LaunchAsync(new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind), AllowLaunch: true));
+        nullResult.Refusal!.Code.Should().Be("launch.undescribable");
+        nullRunner.Starts.Should().Be(0);
+
+        var incomplete = new LaunchDescription(
+            "/bin/sh",
+            null!,
+            "subject",
+            new Dictionary<string, string>(),
+            new Dictionary<string, SecretRef>(),
+            ProcessOwnership.Platform,
+            null);
+        var badRunner = new RecordingLaunch { DescribedOverride = incomplete };
+        var (badWorkflow, _) = await CreateAsync(badRunner);
+        var badResult = await badWorkflow.LaunchAsync(new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind), AllowLaunch: true));
+        badResult.Refusal!.Code.Should().Be("launch.undescribable");
+        badRunner.Starts.Should().Be(0);
+    }
+
+    [Fact]
     public async Task ApprovedLaunchRecordsThePlaySessionAtTheBoundary()
     {
         var store = new Re.Testing.InMemoryStore();
@@ -822,12 +848,18 @@ public sealed class LaunchWorkflowTests
         public IReadOnlyList<LaunchHook>? PostExit { get; init; }
         public Func<CancellationToken, Task>? BeforeStartAsync { get; init; }
         public PlayDescriptor? Play { get; init; }
+        public LaunchDescription? DescribedOverride { get; init; }
+        public bool ReturnNullDescription { get; init; }
 
         public Task<LaunchDescription> DescribeAsync(
             EntityRef subject,
             LaunchRequest request,
             CancellationToken ct)
         {
+            if (ReturnNullDescription)
+                return Task.FromResult<LaunchDescription>(null!);
+            if (DescribedOverride is not null)
+                return Task.FromResult(DescribedOverride);
             var described = new LaunchDescription(
                 "/bin/sh",
                 ["-c", "exit 0"],

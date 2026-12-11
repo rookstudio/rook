@@ -426,20 +426,9 @@ foreach (var error in ModuleContributionApplication.ApplyShareGames(
 {
     Console.Error.WriteLine($"module: {error}");
 }
+var deferredModulePlugins = new List<(PluginId Id, IPlugin Plugin, TrustLevel Trust)>();
 foreach (var (id, plugin) in modules.Plugins)
-{
-    try
-    {
-        Add(id, plugin, modules.TrustLevelOf(id));
-    }
-    catch (Exception exception) when (exception is InvalidOperationException
-        or ArgumentException)
-    {
-        moduleServices.Require<ModuleHealthRegistry>()
-            .RecordPluginRejection(modules, id, exception.Message);
-        Console.Error.WriteLine($"module: plugin '{id.Value}' rejected: {exception.Message}");
-    }
-}
+    deferredModulePlugins.Add((id, plugin, modules.TrustLevelOf(id)));
 
 // A game module still declares one static contribution through AddGame; extension modules add
 // providers that re-read their own source on every surface read. Both land in the same registry.
@@ -601,6 +590,23 @@ Add(
     CompletionCachePlugin.Id,
     new CompletionCachePlugin(completionCache),
     TrustLevel.Trusted);
+
+// Core plugins are registered first; a module that claims one of their ids is rejected by the
+// same module health path as any other duplicate instead of aborting composition.
+foreach (var (id, plugin, trust) in deferredModulePlugins)
+{
+    try
+    {
+        Add(id, plugin, trust);
+    }
+    catch (Exception exception) when (exception is InvalidOperationException
+        or ArgumentException)
+    {
+        moduleServices.Require<ModuleHealthRegistry>()
+            .RecordPluginRejection(modules, id, exception.Message);
+        Console.Error.WriteLine($"module: plugin '{id.Value}' rejected: {exception.Message}");
+    }
+}
 
 await host.BuildAsync();
 moduleServices.Require<ModuleHealthRegistry>().ObserveHost(host, modules);
@@ -876,6 +882,18 @@ async Task RunScheduledUpdatesAsync(ModuleServices services, CancellationToken c
 async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
 {
     var moduleHost = new PluginHost(store, new AppEvents(), jobs, secrets);
+    // Every host gets the vocabulary points before module plugins: a daemon handler routes
+    // launch and reconciliation through SubjectRouter, which asks for these extension points
+    // unconditionally. Core plugins are registered first so a module that claims a core id is
+    // the duplicate the module loop can reject, not an uncaught collision later.
+    moduleHost.AddPlugin(
+        PlatformVocabularyPlugin.PluginId,
+        new PlatformVocabularyPlugin(),
+        TrustLevel.Trusted);
+    moduleHost.AddPlugin(
+        PlayStatsProductPlugin.Id,
+        new PlayStatsProductPlugin(playStats, playStats, daemon: true),
+        TrustLevel.Trusted);
     var moduleReconciliation = new ReconciliationWorkflow(moduleHost, workspace, fetcher);
     var moduleLaunch = new LaunchWorkflow(
         moduleHost,
@@ -933,10 +951,6 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
         foreach (var game in loaded.Games)
             gameStatuses.Add(game);
 
-        moduleHost.AddPlugin(
-            PlayStatsProductPlugin.Id,
-            new PlayStatsProductPlugin(playStats, playStats, daemon: true),
-            TrustLevel.Trusted);
         await moduleHost.BuildAsync();
 
         return new DaemonModuleHost.Generation(loaded, moduleHost, services);

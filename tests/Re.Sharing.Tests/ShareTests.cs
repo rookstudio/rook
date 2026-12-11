@@ -271,6 +271,8 @@ public sealed class ShareManagerTests : IDisposable
         var forced = await follower.SyncAsync(force: true);
         forced.Items.Should().ContainSingle()
             .Which.Status.Should().Be(ShareStatuses.Updated);
+        followerGame.LastApply!.Force.Should().BeTrue(
+            "a forced sync must reach the adapter's overwrite policy");
         (await follower.RequireAsync(imported.Record.Id)).Document.Revision.Should().Be(3);
     }
 

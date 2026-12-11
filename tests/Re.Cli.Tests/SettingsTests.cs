@@ -47,6 +47,50 @@ public sealed class SettingsTests
     }
 
     [Fact]
+    public async Task Internal_update_settings_round_trip_without_appearing_in_the_user_list()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"re-settings-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var store = new SqliteAppStore(Path.Combine(directory, "product.db"));
+            var settings = new ProductSettingsService(store);
+
+            var cache = await settings.GetAsync(
+                ContentUpdateSettingKeys.CheckCache, CancellationToken.None);
+            cache.Value.Should().Be("{}");
+            cache.Source.Should().Be("default");
+
+            await settings.SetAsync(
+                ContentUpdateSettingKeys.CheckCache,
+                "{\"game:one\":{\"available\":true}}",
+                CancellationToken.None);
+            await settings.SetAsync(
+                GameUpdateSettingKeys.Strict, "true", CancellationToken.None);
+
+            var reopened = new ProductSettingsService(store);
+            (await reopened.GetAsync(
+                ContentUpdateSettingKeys.CheckCache, CancellationToken.None))
+                .Value.Should().Contain("game:one");
+            (await reopened.GetAsync(
+                GameUpdateSettingKeys.Strict, CancellationToken.None))
+                .Value.Should().Be("true");
+
+            var listed = await reopened.ListAsync(CancellationToken.None);
+            listed.Settings.Select(item => item.Key).Should().NotContain(
+                new[]
+                {
+                    ContentUpdateSettingKeys.CheckCache,
+                    GameUpdateSettingKeys.Strict,
+                });
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task An_unknown_key_or_invalid_value_is_refused_with_a_code()
     {
         var directory = Path.Combine(Path.GetTempPath(), $"re-settings-{Guid.NewGuid():N}");

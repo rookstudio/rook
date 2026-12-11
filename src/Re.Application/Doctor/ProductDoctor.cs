@@ -89,17 +89,7 @@ public sealed class ProductDoctor : IProductDoctor
 
             if (findings is null)
             {
-                findings =
-                [
-                    new DoctorFinding(
-                        DoctorCodes.ProbeFailed,
-                        DoctorSeverity.Error,
-                        DoctorRemediations.RetryOrInspectSubsystem,
-                        DoctorRepairDisposition.None)
-                    {
-                        Message = "probe returned no finding list.",
-                    },
-                ];
+                findings = [ProbeFailure("probe returned no finding list.")];
             }
 
             foreach (var rawFinding in findings
@@ -107,8 +97,20 @@ public sealed class ProductDoctor : IProductDoctor
                          .OrderBy(item => item.Code, StringComparer.Ordinal))
             {
                 ct.ThrowIfCancellationRequested();
-                var finding = ModuleLoadFindings.Sanitize(rawFinding);
-                Validate(finding);
+                DoctorFinding finding;
+                try
+                {
+                    finding = ModuleLoadFindings.Sanitize(rawFinding);
+                    Validate(finding);
+                }
+                catch (Exception exception)
+                    when (exception is not OperationCanceledException and not OutOfMemoryException)
+                {
+                    // One malformed module finding is a probe failure, not a reason to lose every
+                    // other subsystem's report. The exception text is deliberately not copied.
+                    finding = ProbeFailure(
+                        $"probe returned an invalid finding ({exception.GetType().Name}).");
+                }
                 if (diagnostics.Count == _diagnosticLimit)
                 {
                     truncated = true;
@@ -134,6 +136,15 @@ public sealed class ProductDoctor : IProductDoctor
 
         return new DoctorReport(Array.AsReadOnly(diagnostics.ToArray()), truncated);
     }
+
+    private static DoctorFinding ProbeFailure(string message) => new(
+        DoctorCodes.ProbeFailed,
+        DoctorSeverity.Error,
+        DoctorRemediations.RetryOrInspectSubsystem,
+        DoctorRepairDisposition.None)
+    {
+        Message = message,
+    };
 
     private static void Validate(DoctorFinding finding)
     {

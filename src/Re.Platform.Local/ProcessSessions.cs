@@ -872,8 +872,6 @@ internal sealed class LocalProcessSession : IProcessSession
             using var process = Process.GetProcessById(value);
             if (process.HasExited)
                 return false;
-            if (startedAt is null)
-                return true;
             return StartTimeMatches(process, startedAt);
         }
         catch (ArgumentException)
@@ -892,10 +890,8 @@ internal sealed class LocalProcessSession : IProcessSession
 
     private static bool StartTimeMatches(Process process, DateTimeOffset? expected)
     {
-        if (expected is null)
-            return true;
-        if (TryStartTime(process) is not { } actual)
-            return true;
+        if (expected is null || TryStartTime(process) is not { } actual)
+            return false;
         return (actual - expected.Value).Duration() <= StartTimeTolerance;
     }
 

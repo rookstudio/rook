@@ -817,7 +817,8 @@ public sealed class ShareManager
                         break;
                     case ShareStatuses.LocalChanges when force:
                         var forced = await ApplyUpdateAsync(
-                            record, check.Remote!, false, false, ct).ConfigureAwait(false);
+                            record, check.Remote!, force: true, automatic: false, ct)
+                            .ConfigureAwait(false);
                         items.Add(new ShareSyncItem(
                             record.Id, DisplayName(record), ShareStatuses.Updated,
                             forced.Document.Revision, check.Detail));

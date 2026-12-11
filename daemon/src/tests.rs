@@ -68,6 +68,22 @@ async fn an_endless_backend_line_is_refused_before_it_is_buffered() {
     assert!(result.is_err(), "a frame larger than the cap must fail closed");
 }
 
+#[tokio::test]
+async fn a_large_but_legitimate_result_frame_is_accepted() {
+    let (mut client, server) = tokio::io::duplex(64 * 1024);
+    let payload = 2 * 1024 * 1024;
+    let writer = tokio::spawn(async move {
+        client.write_all(&vec![b'a'; payload]).await.unwrap();
+        client.write_all(b"\n").await.unwrap();
+        client.flush().await.unwrap();
+    });
+    let mut reader = BufReader::new(server);
+    let result = read_line_bounded(&mut reader, MAX_FRAME_BYTES).await;
+    writer.await.unwrap();
+    let line = result.expect("a result under the bound must parse").expect("one line");
+    assert_eq!(line.trim_end().len(), payload);
+}
+
 fn backend_for(socket: PathBuf) -> Backend {
     Backend::at(
         socket,

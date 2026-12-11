@@ -85,10 +85,12 @@ else
     "$id" "$version" "$sha" "$minimum" "$permissions" "$signature_version" >"$payload"
   if [ "$signature_version" -eq 3 ]; then
     schema=$(jq -r '.schemaVersion // 1' "$package/module.json")
-    kind=$(jq -r '(.kind // "") | ascii_downcase' "$package/module.json")
-    distribution=$(jq -r '(.distribution // "") | ascii_downcase' "$package/module.json")
+    # Match ModuleTrust.Normalize: surrounding whitespace is not part of the signed value,
+    # and the module reader treats a whitespace-only kind/distribution as absent.
+    kind=$(jq -r '(.kind // "") | gsub("^\\s+|\\s+$"; "") | ascii_downcase' "$package/module.json")
+    distribution=$(jq -r '(.distribution // "") | gsub("^\\s+|\\s+$"; "") | ascii_downcase' "$package/module.json")
     entry=$(jq -r '.entry' "$package/module.json")
-    execution=$(jq -r '(.execution // "in-process") | ascii_downcase' "$package/module.json")
+    execution=$(jq -r '(.execution // "in-process") | gsub("^\\s+|\\s+$"; "") | ascii_downcase' "$package/module.json")
     contract=$(jq -r '.contractVersion // ""' "$package/module.json")
     after=$(jq -r '(.after // []) | join(",")' "$package/module.json")
     after_optional=$(jq -r '(.afterOptional // []) | join(",")' "$package/module.json")

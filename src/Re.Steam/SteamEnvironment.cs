@@ -530,7 +530,7 @@ public sealed class SteamEnvironment
             apps[appId] = new SteamApp(
                 appId,
                 name,
-                install ?? Path.Combine(common, installDir ?? string.Empty),
+                install ?? common,
                 library.Root,
                 ValveKeyValues.String(state, "buildid"),
                 updated,

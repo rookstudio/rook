@@ -106,6 +106,13 @@ public sealed class LaunchWorkflow
                 "No process effect can be proposed until the launch is describable.",
                 ex.Message));
         }
+        if (DescriptionProblem(description) is { } descriptionProblem)
+        {
+            return Refused(route, new LaunchRefusal(
+                "launch.undescribable",
+                "No process effect can be proposed until the launch is describable.",
+                descriptionProblem));
+        }
 
         var secretPlaceholders = description.Secrets.Keys.Concat(materials.OfType<LaunchSecretMaterial>()
             .Select(material => material.Placeholder));
@@ -785,6 +792,50 @@ public sealed class LaunchWorkflow
             steps.SelectMany(step => step.Effects).ToArray(),
             consent,
             description.Caveat);
+
+    private static string? DescriptionProblem(LaunchDescription? description)
+    {
+        if (description is null)
+            return "the runner returned no launch description";
+        if (string.IsNullOrWhiteSpace(description.Executable))
+            return "the launch description has no executable";
+        if (string.IsNullOrWhiteSpace(description.WorkingArea))
+            return "the launch description has no working area";
+        if (description.Arguments is null || description.Areas is null
+            || description.Secrets is null || description.Environment is null)
+            return "the launch description has a null collection";
+        if (description.Arguments.Any(argument => argument is null)
+            || description.Areas.Any(pair => pair.Key is null || pair.Value is null)
+            || description.Secrets.Any(pair => pair.Key is null)
+            || description.Environment.Any(pair => pair.Key is null || pair.Value is null))
+            return "the launch description has a null entry";
+        if (HooksProblem(description.PreLaunch) is { } pre)
+            return "pre-launch " + pre;
+        if (HooksProblem(description.PostExit) is { } post)
+            return "post-exit " + post;
+        return null;
+    }
+
+    private static string? HooksProblem(IReadOnlyList<LaunchHook>? hooks)
+    {
+        if (hooks is null)
+            return null;
+        foreach (var hook in hooks)
+        {
+            if (hook is null)
+                return "contains a null hook";
+            if (string.IsNullOrWhiteSpace(hook.Executable)
+                || string.IsNullOrWhiteSpace(hook.WorkingArea))
+                return $"hook '{hook.Label}' has no executable or working area";
+            if (hook.Arguments is null || hook.Areas is null || hook.Environment is null)
+                return $"hook '{hook.Label}' has a null collection";
+            if (hook.Arguments.Any(argument => argument is null)
+                || hook.Areas.Any(pair => pair.Key is null || pair.Value is null)
+                || hook.Environment.Any(pair => pair.Key is null || pair.Value is null))
+                return $"hook '{hook.Label}' has a null entry";
+        }
+        return null;
+    }
 
     private static bool Contains(string? input, string placeholder) =>
         input?.Contains(placeholder, StringComparison.Ordinal) == true;

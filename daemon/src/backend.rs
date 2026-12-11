@@ -378,7 +378,10 @@ impl Connection {
 
 /// One newline-terminated frame, capped before it can grow without bound. A backend that sends an
 /// endless line is a broken peer, not a reason for the edge to allocate until the process dies.
-pub(crate) const MAX_FRAME_BYTES: usize = 1 << 20;
+// The core retains up to 4 MiB of command stdout and copies the same payload into both
+// `payloadJson` and `dataJson`; JSON escaping can roughly double it again. The edge bound must
+// cover a legitimate result, not only protect against an endless line.
+pub(crate) const MAX_FRAME_BYTES: usize = 16 << 20;
 
 pub(crate) async fn read_line_bounded<R>(
     reader: &mut R,

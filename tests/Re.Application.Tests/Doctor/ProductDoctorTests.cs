@@ -68,6 +68,37 @@ public sealed class ProductDoctorTests
     }
 
     [Fact]
+    public async Task OneMalformedFindingBecomesAProbeFailureWithoutHidingTheReport()
+    {
+        var doctor = new ProductDoctor(
+        [
+            new Probe(
+                "module-load",
+                DoctorArea.Ecosystem,
+                [
+                    new DoctorFinding(string.Empty, DoctorSeverity.Warning),
+                    new DoctorFinding("healthy", DoctorSeverity.Information),
+                ]),
+            new Probe(
+                "product-state",
+                DoctorArea.ProductState,
+                [new DoctorFinding("state-ok", DoctorSeverity.Information)]),
+        ]);
+
+        var report = await doctor.InspectAsync();
+
+        report.Diagnostics.Should().Contain(item =>
+            item.Code == DoctorCodes.ProbeFailed
+            && item.Probe == "module-load"
+            && item.Message!.Contains("invalid finding", StringComparison.Ordinal));
+        report.Diagnostics.Should().Contain(item =>
+            item.Code == "healthy" && item.Probe == "module-load");
+        report.Diagnostics.Should().Contain(item =>
+            item.Code == "state-ok" && item.Probe == "product-state");
+        report.Diagnostics.Should().OnlyContain(item => item.Code != string.Empty);
+    }
+
+    [Fact]
     public void ModuleLoadErrors_KeepOnlyAValidatedModuleId()
     {
         const string path = "/home/fixture/secret-store/modules/example.dll";

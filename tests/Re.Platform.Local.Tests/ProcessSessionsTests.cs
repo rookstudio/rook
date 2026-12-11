@@ -346,6 +346,45 @@ public sealed class ProcessSessionsTests
     }
 
     [Fact]
+    public async Task AnUnprovableStartTimeIsNotTreatedAsALiveOwnedProcess()
+    {
+        var root = NewRoot();
+        try
+        {
+            var pid = Environment.ProcessId;
+            var logPath = Path.Combine(root, "proc-unknown-start.log");
+            await File.WriteAllTextAsync(logPath, "recorded");
+            LocalProcessSessions.WriteRecord(root, new ProcessSessionRecord(
+                LocalProcessSessions.SchemaVersion,
+                "proc-unknown-start",
+                pid,
+                DateTimeOffset.UtcNow.AddHours(-1),
+                "sh",
+                root,
+                logPath,
+                DateTimeOffset.UtcNow.AddHours(-1),
+                LocalProcessSessions.RunningState,
+                null,
+                null,
+                Environment.ProcessId,
+                null));
+
+            await using var sessions = new LocalProcessSessions(root);
+            var session = sessions.Find("proc-unknown-start");
+            session.Should().NotBeNull();
+            await session!.StopAsync();
+
+            IsAlive(pid).Should().BeTrue("the test process must not be killed");
+            session.HasExited.Should().BeTrue(
+                "a record without a provable start time cannot own a live pid");
+        }
+        finally
+        {
+            TryDelete(root);
+        }
+    }
+
+    [Fact]
     public async Task TheManagedHostExposesTheSameDurableSession()
     {
         var root = NewRoot();

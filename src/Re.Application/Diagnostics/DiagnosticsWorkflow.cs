@@ -43,7 +43,8 @@ public sealed class DiagnosticsWorkflow(IGameStatusRegistry games)
         }
 
         var game = await ResolveAsync(gameId, ct).ConfigureAwait(false);
-        var sources = await game.ListSourcesAsync(request.InstanceId, ct).ConfigureAwait(false);
+        var sources = await game.ListSourcesAsync(request.InstanceId, ct).ConfigureAwait(false)
+            ?? [];
         ValidateSources(sources);
         if (request.SourceId is { Length: > 0 } requested
             && !sources.Any(source =>

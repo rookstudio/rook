@@ -14,8 +14,11 @@ internal sealed partial class ContentOperationsAdapter
     {
         var deployment = await ResolveDeploymentAsync(input.Game, input.Instance, ct)
             .ConfigureAwait(false);
-        var state = await deployment.InspectAsync(input.Instance!, deep: false, ct)
-            .ConfigureAwait(false);
+        var state = Normalize(await deployment.InspectAsync(input.Instance!, deep: false, ct)
+            .ConfigureAwait(false)
+            ?? throw new ContentCapabilityException(
+                ContentDeploymentErrorCodes.NoCapability,
+                $"'{deployment.GameId}' returned no deployment state."));
         return DeploymentStateResult(state);
     }
 
@@ -26,8 +29,11 @@ internal sealed partial class ContentOperationsAdapter
         ValidateDeploymentMethod(input.Method);
         var deployment = await ResolveDeploymentAsync(input.Game, input.Instance, ct)
             .ConfigureAwait(false);
-        var plan = await deployment.PlanAsync(input.Instance!, input.Method, ct)
-            .ConfigureAwait(false);
+        var plan = Normalize(await deployment.PlanAsync(input.Instance!, input.Method, ct)
+            .ConfigureAwait(false)
+            ?? throw new ContentCapabilityException(
+                ContentDeploymentErrorCodes.NoCapability,
+                $"'{deployment.GameId}' returned no deployment plan."));
         return DeploymentPlanResult(plan);
     }
 
@@ -38,10 +44,16 @@ internal sealed partial class ContentOperationsAdapter
         ValidateDeploymentMethod(input.Method);
         var deployment = await ResolveDeploymentAsync(input.Game, input.Instance, ct)
             .ConfigureAwait(false);
-        var plan = await deployment.PlanAsync(input.Instance!, input.Method, ct)
-            .ConfigureAwait(false);
-        var state = await deployment.InspectAsync(input.Instance!, deep: false, ct)
-            .ConfigureAwait(false);
+        var plan = Normalize(await deployment.PlanAsync(input.Instance!, input.Method, ct)
+            .ConfigureAwait(false)
+            ?? throw new ContentCapabilityException(
+                ContentDeploymentErrorCodes.NoCapability,
+                $"'{deployment.GameId}' returned no deployment plan."));
+        var state = Normalize(await deployment.InspectAsync(input.Instance!, deep: false, ct)
+            .ConfigureAwait(false)
+            ?? throw new ContentCapabilityException(
+                ContentDeploymentErrorCodes.NoCapability,
+                $"'{deployment.GameId}' returned no deployment state."));
         return DeploymentPlanResult(MergeConflicts(plan, state));
     }
 
@@ -54,7 +66,8 @@ internal sealed partial class ContentOperationsAdapter
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var merged = new List<ContentFileConflict>(plan.Conflicts.Count + state.Conflicts.Count);
-        foreach (var conflict in plan.Conflicts.Concat(state.Conflicts))
+        foreach (var conflict in plan.Conflicts.Concat(state.Conflicts)
+                     .Where(conflict => conflict is not null))
         {
             var key = string.Join('\0',
             [
@@ -90,7 +103,7 @@ internal sealed partial class ContentOperationsAdapter
         ValidateDeploymentMethod(input.Method);
         var deployment = await ResolveDeploymentAsync(input.Game, input.Instance, ct)
             .ConfigureAwait(false);
-        var result = await deployment.ApplyAsync(
+        var result = Normalize(await deployment.ApplyAsync(
                 new ContentDeploymentRequest(
                     input.Instance!,
                     Confirmed: true,
@@ -98,7 +111,10 @@ internal sealed partial class ContentOperationsAdapter
                     ExpectedPlanHash: input.PlanHash),
                 progress: _applyProgress,
                 ct)
-            .ConfigureAwait(false);
+            .ConfigureAwait(false)
+            ?? throw new ContentCapabilityException(
+                ContentDeploymentErrorCodes.NoCapability,
+                $"'{deployment.GameId}' returned no deployment result."));
         return DeploymentResult(result);
     }
 
@@ -128,8 +144,11 @@ internal sealed partial class ContentOperationsAdapter
                 $"'{deployment.GameId}' publishes adoption under a different game id.");
         }
 
-        var state = await deployment.InspectAsync(input.Instance!, deep: false, ct)
-            .ConfigureAwait(false);
+        var state = Normalize(await deployment.InspectAsync(input.Instance!, deep: false, ct)
+            .ConfigureAwait(false)
+            ?? throw new ContentCapabilityException(
+                ContentDeploymentErrorCodes.NoCapability,
+                $"'{deployment.GameId}' returned no deployment state."));
         var selected = state.Files
             .Where(file => (input.AllModified
                     && file.State == ContentDeploymentStates.Modified)
@@ -146,7 +165,7 @@ internal sealed partial class ContentOperationsAdapter
                 "No modified or untracked targets match the requested adoption.");
         }
 
-        var result = await ingest.IngestAsync(
+        var result = Normalize(await ingest.IngestAsync(
                 new ContentDeploymentIngestRequest(
                     input.Instance!,
                     Confirmed: true,
@@ -155,7 +174,10 @@ internal sealed partial class ContentOperationsAdapter
                         file.State == ContentDeploymentStates.Modified ? file.EntryId : null))
                         .ToArray()),
                 ct)
-            .ConfigureAwait(false);
+            .ConfigureAwait(false)
+            ?? throw new ContentCapabilityException(
+                ContentDeploymentErrorCodes.NoCapability,
+                $"'{ingest.GameId}' returned no adoption result."));
         return IngestResult(result);
     }
 
@@ -165,8 +187,11 @@ internal sealed partial class ContentOperationsAdapter
     {
         var deployment = await ResolveDeploymentAsync(input.Game, input.Instance, ct)
             .ConfigureAwait(false);
-        var state = await deployment.InspectAsync(input.Instance!, deep: true, ct)
-            .ConfigureAwait(false);
+        var state = Normalize(await deployment.InspectAsync(input.Instance!, deep: true, ct)
+            .ConfigureAwait(false)
+            ?? throw new ContentCapabilityException(
+                ContentDeploymentErrorCodes.NoCapability,
+                $"'{deployment.GameId}' returned no deployment state."));
         return DeploymentVerificationResult(state);
     }
 
@@ -177,14 +202,17 @@ internal sealed partial class ContentOperationsAdapter
         RequireYes(input.Yes, "Purging content removes deployed files; re-run with --yes.");
         var deployment = await ResolveDeploymentAsync(input.Game, input.Instance, ct)
             .ConfigureAwait(false);
-        var result = await deployment.PurgeAsync(
+        var result = Normalize(await deployment.PurgeAsync(
                 new ContentDeploymentPurgeRequest(
                     input.Instance!,
                     Confirmed: true,
                     Force: input.Force),
                 progress: _applyProgress,
                 ct)
-            .ConfigureAwait(false);
+            .ConfigureAwait(false)
+            ?? throw new ContentCapabilityException(
+                ContentDeploymentErrorCodes.NoCapability,
+                $"'{deployment.GameId}' returned no deployment result."));
         return DeploymentResult(result);
     }
 
@@ -289,6 +317,34 @@ internal sealed partial class ContentOperationsAdapter
                 $"The deployment method '{method}' is not supported.");
         }
     }
+
+    private static ContentDeploymentState Normalize(ContentDeploymentState state) =>
+        state with
+        {
+            Files = (state.Files ?? []).Where(file => file is not null).ToArray(),
+            Conflicts = (state.Conflicts ?? []).Where(conflict => conflict is not null).ToArray(),
+            Warnings = (state.Warnings ?? []).Where(warning => !string.IsNullOrWhiteSpace(warning)).ToArray(),
+        };
+
+    private static ContentDeploymentPlan Normalize(ContentDeploymentPlan plan) =>
+        plan with
+        {
+            Operations = (plan.Operations ?? []).Where(operation => operation is not null).ToArray(),
+            Conflicts = (plan.Conflicts ?? []).Where(conflict => conflict is not null).ToArray(),
+            Warnings = (plan.Warnings ?? []).Where(warning => !string.IsNullOrWhiteSpace(warning)).ToArray(),
+        };
+
+    private static ContentDeploymentResult Normalize(ContentDeploymentResult result) =>
+        result with
+        {
+            Warnings = (result.Warnings ?? []).Where(warning => !string.IsNullOrWhiteSpace(warning)).ToArray(),
+        };
+
+    private static ContentDeploymentIngestResult Normalize(ContentDeploymentIngestResult result) =>
+        result with
+        {
+            Warnings = (result.Warnings ?? []).Where(warning => !string.IsNullOrWhiteSpace(warning)).ToArray(),
+        };
 
     private static void RequireYes(bool yes, string message)
     {

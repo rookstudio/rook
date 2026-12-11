@@ -415,6 +415,12 @@ public sealed class ContentDeploymentCommandTests
 
         public bool LastDeep { get; private set; }
 
+        public bool NullState { get; init; }
+
+        public bool NullPlan { get; init; }
+
+        public bool NullResult { get; init; }
+
         public string? LastMethod { get; private set; }
 
         public ContentDeploymentRequest? LastRequest { get; private set; }
@@ -474,7 +480,9 @@ public sealed class ContentDeploymentCommandTests
         {
             InspectCalls++;
             LastDeep = deep;
-            return Task.FromResult(State with { InstanceId = instanceId });
+            return NullState
+                ? Task.FromResult<ContentDeploymentState>(null!)
+                : Task.FromResult(State with { InstanceId = instanceId });
         }
 
         public Task<ContentDeploymentPlan> PlanAsync(
@@ -484,7 +492,9 @@ public sealed class ContentDeploymentCommandTests
         {
             PlanCalls++;
             LastMethod = method;
-            return Task.FromResult(Plan with { InstanceId = instanceId, Method = method });
+            return NullPlan
+                ? Task.FromResult<ContentDeploymentPlan>(null!)
+                : Task.FromResult(Plan with { InstanceId = instanceId, Method = method });
         }
 
         public Task<ContentDeploymentRecovery> RecoverAsync(
@@ -500,7 +510,9 @@ public sealed class ContentDeploymentCommandTests
             ApplyCalls++;
             LastRequest = request;
             progress?.Report(new ContentApplyProgress("write", 1, 2));
-            return Task.FromResult(Result);
+            return NullResult
+                ? Task.FromResult<ContentDeploymentResult>(null!)
+                : Task.FromResult(Result);
         }
 
         public Task<ContentDeploymentResult> PurgeAsync(
@@ -522,6 +534,28 @@ public sealed class ContentDeploymentCommandTests
             return Task.FromResult(new ContentDeploymentIngestResult(
                 true, "ingest-attempt", "revision", request.Targets?.Count ?? 0, 0, []));
         }
+    }
+
+    [Fact]
+    public async Task NullDeploymentResultsAreStableRefusals()
+    {
+        var state = await Adapter(new FakeDeploymentGame { NullState = true }).ExecuteAsync(
+            "content.status", new ContentStatusInput(Instance: "main"),
+            new NoContext(), CancellationToken.None);
+        state.Succeeded.Should().BeFalse();
+        state.Error!.Code.Should().Be(ContentDeploymentErrorCodes.NoCapability);
+
+        var plan = await Adapter(new FakeDeploymentGame { NullPlan = true }).ExecuteAsync(
+            "content.diff", new ContentDiffInput(Instance: "main"),
+            new NoContext(), CancellationToken.None);
+        plan.Succeeded.Should().BeFalse();
+        plan.Error!.Code.Should().Be(ContentDeploymentErrorCodes.NoCapability);
+
+        var apply = await Adapter(new FakeDeploymentGame { NullResult = true }).ExecuteAsync(
+            "content.deploy", new ContentDeployInput(Instance: "main", Yes: true),
+            new NoContext(), CancellationToken.None);
+        apply.Succeeded.Should().BeFalse();
+        apply.Error!.Code.Should().Be(ContentDeploymentErrorCodes.NoCapability);
     }
 
     private sealed class PlanOnlyGame : IGameStatus, IContentGame

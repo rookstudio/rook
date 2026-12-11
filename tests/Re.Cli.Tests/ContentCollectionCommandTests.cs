@@ -97,6 +97,48 @@ public sealed class ContentCollectionCommandTests
         }
     }
 
+    [Fact]
+    public async Task NullAdapterResultsAreRefusalsNotCrashes()
+    {
+        var directory = Directory.CreateTempSubdirectory("rl-collection-null-");
+        try
+        {
+            var file = Path.Combine(directory.FullName, "collection.json");
+            await File.WriteAllTextAsync(file, """
+                {
+                  "schemaVersion": 3,
+                  "id": "example",
+                  "gameId": "eco:test",
+                  "name": "Example",
+                  "phases": ["install"],
+                  "entries": [{"id": "core", "source": "modrinth:core"}]
+                }
+                """);
+
+            var nullPlan = new GameStatusRegistry();
+            nullPlan.Add(new FakeGame { NullResolve = true });
+            var plan = await new ContentCollectionOperations(nullPlan).ExecuteAsync(
+                "content.collection.apply",
+                new ContentCollectionApplyInput(file, "eco:test", "main", Yes: true),
+                new NoContext(), CancellationToken.None);
+            plan.Succeeded.Should().BeFalse();
+            plan.Error!.Code.Should().Be(ContentErrorCodes.Unresolvable);
+
+            var nullApply = new GameStatusRegistry();
+            nullApply.Add(new FakeGame { NullApply = true });
+            var apply = await new ContentCollectionOperations(nullApply).ExecuteAsync(
+                "content.collection.apply",
+                new ContentCollectionApplyInput(file, "eco:test", "main", Yes: true),
+                new NoContext(), CancellationToken.None);
+            apply.Succeeded.Should().BeFalse();
+            apply.Error!.Code.Should().Be(ContentErrorCodes.NoApply);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     private sealed class FakeGame : IGameStatus, IContentGame, IContentApply
     {
         public string Id => "eco:test";
@@ -106,6 +148,10 @@ public sealed class ContentCollectionCommandTests
         public string GameId => Id;
 
         public List<IReadOnlyList<ContentSelection>> Applies { get; } = [];
+
+        public bool NullResolve { get; init; }
+
+        public bool NullApply { get; init; }
 
         public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
             Task.FromResult(new GameStatus(Id, DisplayName, true, "ready", []));
@@ -120,7 +166,9 @@ public sealed class ContentCollectionCommandTests
 
         public Task<ContentResolution> ResolveAsync(
             ContentPlanRequest request, CancellationToken ct = default) =>
-            Task.FromResult(new ContentResolution(
+            NullResolve
+                ? Task.FromResult<ContentResolution>(null!)
+                : Task.FromResult(new ContentResolution(
                 true,
                 request.Selections.Select(selection => new ContentPackage(
                     selection.PackageId, selection.PackageId, ContentKinds.Mod,
@@ -132,6 +180,8 @@ public sealed class ContentCollectionCommandTests
             CancellationToken ct = default)
         {
             Applies.Add(request.Selections);
+            if (NullApply)
+                return Task.FromResult<ContentApplyResult>(null!);
             return Task.FromResult(new ContentApplyResult(
                 true,
                 request.Selections.Select(selection => new ContentPackage(

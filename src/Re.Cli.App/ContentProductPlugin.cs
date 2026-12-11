@@ -321,7 +321,7 @@ internal sealed partial class ContentOperationsAdapter(
     {
         var (game, profile) = await ResolveAsync(
             input.Game, input.Instance, ct).ConfigureAwait(false);
-        var packages = await game.SearchAsync(
+        var packages = (await game.SearchAsync(
             new ContentQuery(
                 profile.InstanceId,
                 input.Query,
@@ -332,8 +332,10 @@ internal sealed partial class ContentOperationsAdapter(
                 Page = Math.Max(1, input.Page),
                 GameVersion = profile.GameVersion,
             },
-            ct).ConfigureAwait(false);
-        var fields = packages.Count == 0
+            ct).ConfigureAwait(false) ?? [])
+            .Where(package => package is not null)
+            .ToArray();
+        var fields = packages.Length == 0
             ? [new ResultField("Results", "none")]
             : packages.Select(package => new ResultField(
                 $"{package.Id}",
@@ -364,22 +366,40 @@ internal sealed partial class ContentOperationsAdapter(
 
         var resolution = await game.ResolveAsync(
             new ContentPlanRequest(profile.InstanceId, selections, input.Policy), ct)
-            .ConfigureAwait(false);
+            .ConfigureAwait(false)
+            ?? throw new ContentCapabilityException(
+                ContentErrorCodes.Unresolvable,
+                $"{profile.DisplayName} returned no content plan.");
+        var packages = (resolution.Packages ?? [])
+            .Where(package => package is not null)
+            .ToArray();
+        var conflicts = (resolution.Conflicts ?? [])
+            .Where(conflict => conflict is not null)
+            .ToArray();
+        var warnings = (resolution.Warnings ?? [])
+            .Where(warning => !string.IsNullOrWhiteSpace(warning))
+            .ToArray();
+        resolution = resolution with
+        {
+            Packages = packages,
+            Conflicts = conflicts,
+            Warnings = warnings,
+        };
         var fields = new List<ResultField>
         {
             new("Instance", profile.InstanceId),
-            new("Packages", resolution.Packages.Count.ToString()),
+            new("Packages", packages.Length.ToString()),
         };
-        fields.AddRange(resolution.Packages.Select(package => new ResultField(
+        fields.AddRange(packages.Select(package => new ResultField(
             package.Id,
             $"{package.Version ?? "—"} — {package.Source ?? "unknown"}")));
-        fields.AddRange(resolution.Conflicts.Select(conflict =>
+        fields.AddRange(conflicts.Select(conflict =>
             new ResultField("Conflict", $"{conflict.Kind}: {conflict.Message}")));
-        fields.AddRange(resolution.Warnings.Select(warning => new ResultField("Warning", warning)));
+        fields.AddRange(warnings.Select(warning => new ResultField("Warning", warning)));
         var view = ProductPresentation.Table(
             $"Content plan for {profile.DisplayName}",
             ["Package", "Version", "Source", "Dependencies"],
-            resolution.Packages.Select(package => new[]
+            packages.Select(package => new[]
             {
                 ProductPresentation.Cell(package.Id, Emphasis.Accent),
                 ProductPresentation.Cell(package.Version),
@@ -443,7 +463,10 @@ internal sealed partial class ContentOperationsAdapter(
                     input.AllowDownload,
                     Confirmed: true),
                 progress: _applyProgress,
-                ct).ConfigureAwait(false);
+                ct).ConfigureAwait(false)
+                ?? throw new ContentCapabilityException(
+                    ContentErrorCodes.NoApply,
+                    $"{profile.DisplayName} returned no content apply result.");
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -464,16 +487,22 @@ internal sealed partial class ContentOperationsAdapter(
                         + restore)]));
         }
 
+        var appliedPackages = (result.Packages ?? [])
+            .Where(package => package is not null)
+            .ToArray();
+        var appliedWarnings = (result.Warnings ?? [])
+            .Where(warning => !string.IsNullOrWhiteSpace(warning))
+            .ToArray();
         var fields = new List<ResultField>
         {
             new("Instance", $"{profile.DisplayName} ({profile.InstanceId})"),
             new("Applied", result.Applied ? "yes" : "no"),
-            new("Packages", result.Packages.Count.ToString()),
+            new("Packages", appliedPackages.Length.ToString()),
         };
-        fields.AddRange(result.Packages.Select(package => new ResultField(
+        fields.AddRange(appliedPackages.Select(package => new ResultField(
             package.Id,
             $"{package.Version ?? "—"} — {package.Source ?? "unknown"}")));
-        fields.AddRange(result.Warnings.Select(warning => new ResultField("Warning", warning)));
+        fields.AddRange(appliedWarnings.Select(warning => new ResultField("Warning", warning)));
         if (result.NextCommand is { } nextCommand)
             fields.Add(new ResultField("Next", nextCommand.ToCommandLine()));
         else if (!string.IsNullOrWhiteSpace(result.Next))
@@ -482,7 +511,7 @@ internal sealed partial class ContentOperationsAdapter(
         var view = ProductPresentation.Table(
             $"Content applied to {profile.DisplayName}",
             ["Package", "Name", "Version", "Source"],
-            result.Packages.Select(package => new[]
+            appliedPackages.Select(package => new[]
             {
                 ProductPresentation.Cell(package.Id, Emphasis.Accent),
                 ProductPresentation.Cell(package.Name),

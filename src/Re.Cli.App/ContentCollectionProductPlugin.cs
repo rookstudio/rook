@@ -221,10 +221,13 @@ internal sealed class ContentCollectionOperations(IGameStatusRegistry games)
             var resolution = await content.ResolveAsync(
                     new ContentPlanRequest(input.Instance, cumulative.ToArray(), input.Policy),
                     ct)
-                .ConfigureAwait(false);
+                .ConfigureAwait(false)
+                ?? throw new ContentCapabilityException(
+                    ContentErrorCodes.Unresolvable,
+                    $"{content.GameId} returned no collection phase plan.");
             if (!resolution.CanApply)
             {
-                var conflict = resolution.Conflicts.FirstOrDefault();
+                var conflict = (resolution.Conflicts ?? []).FirstOrDefault();
                 throw new ContentCapabilityException(
                     ContentErrorCodes.Unresolvable,
                     conflict is null
@@ -240,15 +243,19 @@ internal sealed class ContentCollectionOperations(IGameStatusRegistry games)
                         Confirmed: true),
                     progress: null,
                     ct)
-                .ConfigureAwait(false);
+                .ConfigureAwait(false)
+                ?? throw new ContentCapabilityException(
+                    ContentErrorCodes.NoApply,
+                    $"{apply.GameId} returned no collection phase apply result.");
             if (!result.Applied)
             {
                 throw new ContentCapabilityException(
                     ContentErrorCodes.Unresolvable,
                     $"The game did not apply the '{phase.Phase}' phase.");
             }
-            applied = result.Packages.ToList();
-            warnings.AddRange(result.Warnings);
+            applied = (result.Packages ?? []).Where(package => package is not null).ToList();
+            warnings.AddRange((result.Warnings ?? [])
+                .Where(warning => !string.IsNullOrWhiteSpace(warning)));
             next = result.Next;
         }
 

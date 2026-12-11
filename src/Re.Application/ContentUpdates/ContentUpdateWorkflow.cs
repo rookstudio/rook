@@ -318,6 +318,8 @@ public sealed class ContentUpdateWorkflow(
             if (!byId.TryGetValue(update.GameId, out var status))
                 continue;
             var inspected = await status.InspectAsync(ct).ConfigureAwait(false);
+            if (inspected is null)
+                continue;
             // IContentUpdate mutates content, never the install. A store-owned game whose binary the
             // launcher must not touch can still schedule its own mod updates, so the mod surface is
             // the second qualifying capability.

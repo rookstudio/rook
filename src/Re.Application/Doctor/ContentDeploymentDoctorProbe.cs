@@ -53,8 +53,18 @@ public sealed class ContentDeploymentDoctorProbe(IGameStatusRegistry games) : ID
                 continue;
             }
 
+            if (profiles is null)
+            {
+                findings.Add(Failed(deployment.GameId, null));
+                continue;
+            }
             foreach (var profile in profiles)
             {
+                if (profile is null)
+                {
+                    findings.Add(Failed(deployment.GameId, null));
+                    continue;
+                }
                 ct.ThrowIfCancellationRequested();
                 inspected++;
                 ContentDeploymentState state;
@@ -74,6 +84,11 @@ public sealed class ContentDeploymentDoctorProbe(IGameStatusRegistry games) : ID
                     continue;
                 }
 
+                if (state is null)
+                {
+                    findings.Add(Failed(deployment.GameId, profile.InstanceId));
+                    continue;
+                }
                 AddFindings(findings, deployment.GameId, profile.InstanceId, state);
             }
         }

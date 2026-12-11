@@ -224,6 +224,40 @@ public sealed class UpdateWorkflowTests
         }
     }
 
+    [Fact]
+    public async Task ANullInspectionDoesNotHideAnotherUpdateSource()
+    {
+        var workflow = new ContentUpdateWorkflow(
+            Registry(new NullInspectUpdate("eco:null"), new FakeUpdate("eco:valid")),
+            new FakeSettings());
+
+        var rows = await workflow.ListAsync(check: false);
+
+        rows.Should().ContainSingle().Which.GameId.Should().Be("eco:valid");
+    }
+
+    private sealed class NullInspectUpdate(string gameId) : IGameStatus, IContentUpdate
+    {
+        public string Id => gameId;
+        public string DisplayName => gameId;
+        public string GameId => gameId;
+        public bool Managed => true;
+        public bool Mods => false;
+
+        public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
+            Task.FromResult<GameStatus>(null!);
+
+        public Task<ContentUpdateCheck> CheckAsync(
+            string? instanceId, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<ContentUpdateResult> ApplyAsync(
+            ContentUpdateApplyRequest request,
+            IProgress<ContentUpdateProgress>? progress = null,
+            CancellationToken ct = default) =>
+            throw new NotSupportedException();
+    }
+
     private sealed class FakeSettings : IContentUpdatePolicySettings
     {
         private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal)

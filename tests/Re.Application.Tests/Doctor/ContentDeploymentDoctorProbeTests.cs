@@ -100,6 +100,22 @@ public sealed class ContentDeploymentDoctorProbeTests
         finding.Details!["instance"].Should().Be("main");
     }
 
+    [Fact]
+    public async Task NullProfilesAndNullStatesBecomeInspectFailures()
+    {
+        var profiles = new GameStatusRegistry();
+        profiles.Add(new DeploymentGame { NullProfiles = true });
+        var profileFindings = await new ContentDeploymentDoctorProbe(profiles).InspectAsync();
+        profileFindings.Should().ContainSingle()
+            .Which.Code.Should().Be(DoctorCodes.ContentDeploymentInspectFailed);
+
+        var state = new GameStatusRegistry();
+        state.Add(new DeploymentGame { NullState = true });
+        var stateFindings = await new ContentDeploymentDoctorProbe(state).InspectAsync();
+        stateFindings.Should().ContainSingle()
+            .Which.Code.Should().Be(DoctorCodes.ContentDeploymentInspectFailed);
+    }
+
     private sealed class DeploymentGame : IGameStatus, IContentGame, IContentDeployment
     {
         public string Id => "eco:deploy";
@@ -117,15 +133,21 @@ public sealed class ContentDeploymentDoctorProbeTests
 
         public Exception? Failure { get; init; }
 
+        public bool NullProfiles { get; init; }
+
+        public bool NullState { get; init; }
+
         public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
             Task.FromResult(new GameStatus(Id, DisplayName, true, "ready", []));
 
         public Task<IReadOnlyList<ContentProfile>> ListProfilesAsync(
             CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<ContentProfile>>(
-            [
-                new ContentProfile(Id, "main", "Main", "1.0", [], new ContentPolicy()),
-            ]);
+            NullProfiles
+                ? Task.FromResult<IReadOnlyList<ContentProfile>>(null!)
+                : Task.FromResult<IReadOnlyList<ContentProfile>>(
+                [
+                    new ContentProfile(Id, "main", "Main", "1.0", [], new ContentPolicy()),
+                ]);
 
         public Task<IReadOnlyList<ContentPackage>> SearchAsync(
             ContentQuery query, CancellationToken ct = default) =>
@@ -139,9 +161,11 @@ public sealed class ContentDeploymentDoctorProbeTests
             string instanceId, bool deep = false, CancellationToken ct = default)
         {
             InspectCalls++;
-            return Failure is null
-                ? Task.FromResult(State with { InstanceId = instanceId })
-                : Task.FromException<ContentDeploymentState>(Failure);
+            if (Failure is not null)
+                return Task.FromException<ContentDeploymentState>(Failure);
+            return NullState
+                ? Task.FromResult<ContentDeploymentState>(null!)
+                : Task.FromResult(State with { InstanceId = instanceId });
         }
 
         public Task<ContentDeploymentPlan> PlanAsync(

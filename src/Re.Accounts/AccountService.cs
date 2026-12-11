@@ -24,7 +24,12 @@ public sealed class AccountService(
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(providerId);
-        ArgumentNullException.ThrowIfNull(result);
+        if (result?.Draft is null)
+        {
+            throw new AccountProviderException(
+                "login-incomplete",
+                $"Account provider '{providerId}' returned no account profile.");
+        }
         ArgumentException.ThrowIfNullOrWhiteSpace(result.Draft.DisplayName);
 
         var existing = await FindByNameAsync(providerId, result.Draft.DisplayName, ct);
@@ -129,6 +134,12 @@ public sealed class AccountService(
         {
             var current = AccountCredentialCodec.Deserialize(serialized);
             var refreshed = await provider.RefreshAsync(account, current, ct);
+            if (refreshed?.Draft is null)
+            {
+                throw new AccountProviderException(
+                    "refresh-incomplete",
+                    $"{provider.DisplayName} returned no refreshed profile.");
+            }
             if (refreshed.Credential is not { } credential)
                 throw new AccountProviderException(
                     "refresh-unavailable",
@@ -215,8 +226,9 @@ public sealed class AccountService(
         ArgumentNullException.ThrowIfNull(account);
         ArgumentNullException.ThrowIfNull(capabilities);
         var provider = providers.Require(account.Provider);
+        var advertised = provider.Capabilities ?? [];
         var capability = capabilities.FirstOrDefault(requested =>
-            provider.Capabilities.Contains(requested, StringComparer.Ordinal));
+            advertised.Contains(requested, StringComparer.Ordinal));
         if (capability is null)
         {
             throw new AccountProviderException(
@@ -260,7 +272,7 @@ public sealed class AccountService(
     {
         ArgumentNullException.ThrowIfNull(account);
         ArgumentException.ThrowIfNullOrWhiteSpace(capability);
-        return providers.Find(account.Provider)?.Capabilities.Contains(
+        return providers.Find(account.Provider)?.Capabilities?.Contains(
             capability,
             StringComparer.Ordinal) == true;
     }

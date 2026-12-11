@@ -525,6 +525,8 @@ public static class LauncherModuleLoader
                 var sourcesBefore = dynamicSources?.Sources;
                 var netplay = staged.Find<NetplayGameRegistry>();
                 var netplayBefore = netplay?.Games.ToArray() ?? [];
+                var serverBrowsers = staged.Find<ServerBrowserRegistry>();
+                var serverBrowsersBefore = serverBrowsers?.List().ToArray() ?? [];
                 var moduleAdmitted = false;
                 try
                 {
@@ -572,6 +574,27 @@ public static class LauncherModuleLoader
                             result.Errors.Add(
                                 $"Module '{manifest.Id}' replaces or removes netplay adapter "
                                 + $"{string.Join(", ", replaced)} during registration; the loader "
+                                + "only admits additive contributions.");
+                            continue;
+                        }
+                    }
+                    if (serverBrowsers is not null)
+                    {
+                        var beforeById = serverBrowsersBefore.ToDictionary(
+                            browser => browser.GameId, StringComparer.Ordinal);
+                        var after = serverBrowsers.List().ToDictionary(
+                            browser => browser.GameId, StringComparer.Ordinal);
+                        var changed = beforeById
+                            .Where(entry => !after.TryGetValue(entry.Key, out var browser)
+                                || !ReferenceEquals(entry.Value, browser))
+                            .Select(entry => entry.Key)
+                            .ToArray();
+                        if (changed.Length > 0)
+                        {
+                            result.RemoveDynamicSources(addedSources);
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' replaces or removes server browser "
+                                + $"{string.Join(", ", changed)} during registration; the loader "
                                 + "only admits additive contributions.");
                             continue;
                         }
@@ -764,7 +787,10 @@ public static class LauncherModuleLoader
                 finally
                 {
                     if (!moduleAdmitted)
+                    {
                         RollbackNetplay(netplay, netplayBefore);
+                        RollbackServerBrowsers(serverBrowsers, serverBrowsersBefore);
+                    }
                 }
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
@@ -776,6 +802,34 @@ public static class LauncherModuleLoader
         }
 
         return result;
+    }
+
+    /// <summary>Withdraws a rejected module's server browsers and restores any it replaced.</summary>
+    internal static void RollbackServerBrowsers(
+        ServerBrowserRegistry? registry,
+        IReadOnlyList<IServerBrowser> before)
+    {
+        if (registry is null)
+            return;
+
+        var previous = before.ToDictionary(browser => browser.GameId, StringComparer.Ordinal);
+        foreach (var browser in registry.List().ToArray())
+        {
+            if (!previous.TryGetValue(browser.GameId, out var existing)
+                || !ReferenceEquals(existing, browser))
+            {
+                registry.Remove(browser.GameId);
+            }
+        }
+
+        foreach (var browser in before)
+        {
+            if (!registry.List().Any(current =>
+                    string.Equals(current.GameId, browser.GameId, StringComparison.Ordinal)))
+            {
+                registry.Add(browser);
+            }
+        }
     }
 
     /// <summary>Withdraws a rejected module's netplay adapters and restores any adapter it

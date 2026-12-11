@@ -65,6 +65,7 @@ internal sealed record ComponentQuarantine(
 internal sealed class ComponentStore : IStore, IStoreAtomic
 {
     private const string QuarantineKind = "re.host.component-quarantine";
+    private const string MigrationKind = "re.host.component-migration";
 
     private readonly IStore _inner;
     private readonly SemaphoreSlim _atomicFallback = new(1, 1);
@@ -80,8 +81,8 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
 
     public void Register(IComponentRegistration definition)
     {
-        if (definition.Id == QuarantineKind)
-            throw new InvalidOperationException($"Component id '{QuarantineKind}' is reserved by the host.");
+        if (definition.Id is QuarantineKind or MigrationKind)
+            throw new InvalidOperationException($"Component id '{definition.Id}' is reserved by the host.");
 
         _definitions[definition.Id] = definition;
     }
@@ -216,7 +217,8 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
         }
 
         await foreach (var (entity, value) in _inner.QueryAsync<T>(ct))
-            if (entity.Kind != QuarantineKind && !_definitions.ContainsKey(entity.Kind))
+            if (entity.Kind is not (QuarantineKind or MigrationKind)
+                && !_definitions.ContainsKey(entity.Kind))
                 yield return (entity, value);
     }
 
@@ -244,7 +246,7 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
         if (raw.Version < definition.CurrentVersion && definition.Migrate is not null)
         {
             var migrationEntity = new EntityRef(
-                "re.host.component-migration",
+                MigrationKind,
                 entity.Kind + "/" + entity.Id);
             var operation = Guid.NewGuid().ToString("n");
             await _inner.SetAsync(
@@ -260,7 +262,8 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
                 ct);
             try
             {
-                var migrated = definition.Migrate(raw.Data)
+                var migrated = definition.Migrate(
+                        (JsonObject)raw.Data.DeepClone())
                     ?? throw new JsonException("The component migration returned null.");
                 var migratedValue = JsonSerializer.Deserialize<T>(migrated)
                     ?? throw new JsonException("The migrated payload deserialized to null.");
@@ -284,8 +287,7 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
                 await ClearQuarantineAsync(entity, ct);
                 return migratedValue;
             }
-            catch (Exception ex) when (ex is JsonException or NotSupportedException
-                or InvalidOperationException)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 await _inner.SetAsync(
                     migrationEntity,
@@ -358,6 +360,19 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
             throw Failure(quarantine);
         }
 
+        if (raw.Version == definition.CurrentVersion && definition.Migrate is not null)
+        {
+            var migrationEntity = new EntityRef(MigrationKind, entity.Kind + "/" + entity.Id);
+            var record = await _inner.GetAsync<ComponentMigrationRecord>(migrationEntity, ct);
+            if (record is { State: not "done" })
+            {
+                await _inner.SetAsync(
+                    migrationEntity,
+                    record with { State = "done", Error = null },
+                    ct);
+            }
+        }
+
         T? typed;
         try
         {
@@ -413,8 +428,8 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
 
     private static void RejectReserved(EntityRef entity)
     {
-        if (entity.Kind == QuarantineKind)
-            throw new InvalidOperationException($"Entity kind '{QuarantineKind}' is reserved by the host.");
+        if (entity.Kind is QuarantineKind or MigrationKind)
+            throw new InvalidOperationException($"Entity kind '{entity.Kind}' is reserved by the host.");
     }
 
     private static EntityRef QuarantineEntity(EntityRef entity) =>

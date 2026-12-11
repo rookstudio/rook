@@ -112,6 +112,50 @@ public class ComponentStoreTests
     }
 
     [Fact]
+    public async Task AnIntentLeftAfterTheRowWasMigratedIsClosedOnTheNextRead()
+    {
+        var inner = new InMemoryStore();
+        await inner.SetAsync(Entity, new StoredComponent(2, Json("alice")));
+        await inner.SetAsync(
+            new EntityRef("re.host.component-migration", "profile/mine"),
+            new ComponentMigrationRecord("op", "profile", "mine", 1, 2, "intent", null));
+        var store = new ComponentStore(inner);
+        store.Register(new TestComponent
+        {
+            Id = "profile",
+            CurrentVersion = 2,
+            Migrate = old => old,
+        });
+
+        (await store.GetAsync<Profile>(Entity))!.Name.Should().Be("alice");
+        var journal = await inner.GetAsync<ComponentMigrationRecord>(
+            new EntityRef("re.host.component-migration", "profile/mine"));
+        journal!.State.Should().Be("done");
+    }
+
+    [Fact]
+    public async Task AnArbitraryMigrationExceptionStillLeavesTheOldRowAndAFailedRecord()
+    {
+        var inner = new InMemoryStore();
+        await inner.SetAsync(Entity, new StoredComponent(1, Json("alice")));
+        var store = new ComponentStore(inner);
+        store.Register(new TestComponent
+        {
+            Id = "profile",
+            CurrentVersion = 2,
+            Migrate = _ => throw new Exception("unexpected"),
+        });
+
+        var act = () => store.GetAsync<Profile>(Entity);
+
+        await act.Should().ThrowAsync<ComponentStoreException>();
+        (await inner.GetAsync<StoredComponent>(Entity))!.Version.Should().Be(1);
+        var journal = await inner.GetAsync<ComponentMigrationRecord>(
+            new EntityRef("re.host.component-migration", "profile/mine"));
+        journal!.State.Should().Be("failed");
+    }
+
+    [Fact]
     public async Task RepairRewritesAnOlderCompatibleRowAtTheCurrentVersion()
     {
         var inner = new InMemoryStore();

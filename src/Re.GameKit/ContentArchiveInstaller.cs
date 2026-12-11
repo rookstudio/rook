@@ -30,7 +30,7 @@ public sealed class ContentArchiveInstaller(
         ContentInstallChoices choices,
         CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(instanceId);
+        RequireInstanceId(instanceId);
         ArgumentException.ThrowIfNullOrWhiteSpace(archivePath);
         ArgumentNullException.ThrowIfNull(mappings);
         ArgumentNullException.ThrowIfNull(choices);
@@ -286,6 +286,16 @@ public sealed class ContentArchiveInstaller(
                 // A staging directory is rebuildable; a failed cleanup must not turn a committed
                 // install into a failure. It is removed by the next plan's staging name.
             }
+        }
+    }
+
+    private static void RequireInstanceId(string instanceId)
+    {
+        if (!PathSafety.TryFileStem(instanceId, 64, out var reason))
+        {
+            throw new ContentCapabilityException(
+                ContentInstallErrorCodes.PathEscape,
+                $"The instance id '{instanceId}' is not a safe state directory name: {reason}");
         }
     }
 

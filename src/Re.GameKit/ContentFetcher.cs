@@ -111,6 +111,7 @@ public sealed class ContentFetcher(HttpClient http)
                 : Path.GetExtension(request.Url.AbsolutePath))
             ?? ".bin";
         var cached = Path.Combine(cache, algorithm + "-" + checksum + extension);
+        using var transfer = AcquireTransferLock(cached);
 
         if (File.Exists(cached))
         {
@@ -182,6 +183,7 @@ public sealed class ContentFetcher(HttpClient http)
         var directory = Path.GetDirectoryName(destination)
             ?? throw new ArgumentException("The destination has no parent directory.", nameof(destination));
         Directory.CreateDirectory(directory);
+        using var transfer = AcquireTransferLock(destination);
         if (File.Exists(destination))
         {
             var existing = await HashAsync(destination, algorithm, ct).ConfigureAwait(false);
@@ -257,6 +259,7 @@ public sealed class ContentFetcher(HttpClient http)
         var key = AtomicFile.Sha256(System.Text.Encoding.UTF8.GetBytes(request.Url.AbsoluteUri));
         var cached = Path.Combine(cache, "observed-" + key + extension);
         var sidecar = cached + ".observed";
+        using var transfer = AcquireTransferLock(cached);
 
         var reused = await TryReadObservedCacheAsync(cached, sidecar, request, algorithm, ct)
             .ConfigureAwait(false);
@@ -987,6 +990,33 @@ public sealed class ContentFetcher(HttpClient http)
             && extension[1..].All(character => char.IsAsciiLetterOrDigit(character))
                 ? extension.ToLowerInvariant()
                 : null;
+    }
+
+    /// <summary>A per-destination transfer lease. Two fetchers for the same file would otherwise
+    /// unlink each other's part and one could publish the other's incomplete bytes; the lock is a
+    /// separate file so a crash never leaves a half-owned content file behind.</summary>
+    internal static FileStream AcquireTransferLock(string destination)
+    {
+        var directory = Path.Combine(Path.GetDirectoryName(destination)!, ".transfer-locks");
+        Directory.CreateDirectory(directory);
+        var key = AtomicFile.Sha256(
+            System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(destination)));
+        try
+        {
+            return new FileStream(
+                Path.Combine(directory, key + ".lock"),
+                FileMode.OpenOrCreate,
+                FileAccess.ReadWrite,
+                FileShare.None,
+                bufferSize: 1,
+                FileOptions.None);
+        }
+        catch (IOException exception)
+        {
+            throw new ContentException(
+                "content.part-busy",
+                $"Another transfer owns '{destination}': {exception.Message}");
+        }
     }
 
     /// <summary>Creates a fresh part file without following a link planted at its path. Deleting a

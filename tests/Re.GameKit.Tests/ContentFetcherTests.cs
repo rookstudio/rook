@@ -99,6 +99,29 @@ public sealed class ContentFetcherTests
     }
 
     [Fact]
+    public async Task AConcurrentTransferOfTheSameDestinationIsRefusedBeforeItCanClobberThePart()
+    {
+        using var tree = new TempTree();
+        var source = tree.PathOf("source.bin");
+        await File.WriteAllTextAsync(source, "payload");
+        var checksum = Convert.ToHexStringLower(
+            SHA256.HashData(await File.ReadAllBytesAsync(source)));
+        var destination = tree.PathOf("target.bin");
+        using var http = new HttpClient();
+        var fetcher = new ContentFetcher(http);
+
+        using var held = ContentFetcher.AcquireTransferLock(destination);
+        var act = () => fetcher.DownloadToAsync(
+            new ContentRequest(FileUri(source), tree.PathOf("cache"), checksum),
+            destination);
+
+        (await act.Should().ThrowAsync<ContentException>())
+            .Which.Code.Should().Be("content.part-busy");
+        File.Exists(destination).Should().BeFalse();
+        File.Exists(destination + ".part").Should().BeFalse();
+    }
+
+    [Fact]
     public async Task VerifiesABodyReadFromARealLoopbackSocket()
     {
         using var tree = new TempTree();

@@ -8,6 +8,23 @@ namespace Re.GameKit.Tests;
 public sealed class ContentDeploymentJournalSecurityTests
 {
     [Fact]
+    public void AJournalOperationIdOutsideTheBackupDirectoryIsRefused()
+    {
+        using var tree = new TempTree();
+        var state = Path.Combine(tree.Root, "state");
+        Directory.CreateDirectory(state);
+        File.WriteAllText(
+            Path.Combine(state, ContentDeploymentStore.JournalName),
+            "{\"type\":\"header\",\"version\":1,\"operationId\":\"../victim\","
+            + "\"planHash\":\"abc\",\"count\":0}\n");
+
+        var read = () => ContentDeploymentJournal.Read(state);
+
+        (read.Should().Throw<ContentCapabilityException>())
+            .Which.Code.Should().Be(ContentDeploymentErrorCodes.JournalInvalid);
+    }
+
+    [Fact]
     public void AnUndoPathOutsideTheStateDirectoryIsRefused()
     {
         using var tree = new TempTree();

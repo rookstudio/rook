@@ -229,7 +229,7 @@ internal sealed class ContentArchiveOperations(ProductPaths paths) : IContentArc
         var installer = new ContentFomodInstaller(
             GameId,
             engine,
-            Path.Combine(paths.Cache, "fomod-install", input.Instance));
+            Path.Combine(paths.Cache, "fomod-install", SafeInstance(input.Instance)));
         var result = await installer.ApplyAsync(
                 input.Instance,
                 plan,
@@ -299,18 +299,29 @@ internal sealed class ContentArchiveOperations(ProductPaths paths) : IContentArc
         new(
             GameId,
             Engine(root, instance),
-            Path.Combine(paths.Cache, "archive-install", instance));
+            Path.Combine(paths.Cache, "archive-install", SafeInstance(instance)));
 
     private ContentDeploymentEngine Engine(string root, string instance)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         return new ContentDeploymentEngine(
-            Path.Combine(paths.Data, "archive-install", instance),
+            Path.Combine(paths.Data, "archive-install", SafeInstance(instance)),
             new ContentDeploymentLayout(
                 [new ContentRoot("root", Path.GetFullPath(root))],
                 [],
                 CaseInsensitive: null,
                 ContentDeploymentMethods.Copy));
+    }
+
+    private static string SafeInstance(string instance)
+    {
+        if (!PathSafety.TryFileStem(instance, 64, out var reason))
+        {
+            throw new ContentCapabilityException(
+                ContentInstallErrorCodes.PathEscape,
+                $"The instance id '{instance}' is not a safe state directory name: {reason}");
+        }
+        return instance;
     }
 
     private static IReadOnlyList<ContentArchiveMapping> Mappings(string? value)

@@ -44,6 +44,26 @@ public sealed class ContentDownloadQueueTests
     }
 
     [Fact]
+    public async Task DestinationsThatDifferOnlyByCaseAreDistinctOnCaseSensitiveHosts()
+    {
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
+            return;
+        using var tree = new TempTree();
+        using var http = new HttpClient();
+        var queue = new ContentDownloadQueue(tree.PathOf("queue"), http);
+        var upper = tree.PathOf("Mods/A.bin");
+        var lower = tree.PathOf("mods/a.bin");
+
+        var first = await queue.EnqueueAsync(new ContentDownloadRequest(
+            new Uri("https://example.invalid/a"), upper, new string('a', 64)));
+        var second = await queue.EnqueueAsync(new ContentDownloadRequest(
+            new Uri("https://example.invalid/b"), lower, new string('b', 64)));
+
+        first.Id.Should().NotBe(second.Id);
+        (await queue.ListAsync()).Should().HaveCount(2);
+    }
+
+    [Fact]
     public async Task PauseResumeAndCancelAreDurableStatuses()
     {
         using var tree = new TempTree();

@@ -205,6 +205,15 @@ internal sealed class ContentDeploymentJournal : IDisposable
             throw Invalid(path, "The journal header is missing or unsupported.", null);
         }
 
+        if (!PathSafety.TryFileStem(header.OperationId, 128, out var operationIdReason))
+        {
+            throw Invalid(
+                path,
+                $"The journal operation id is not a safe backup directory name: "
+                + operationIdReason,
+                null);
+        }
+
         var entries = new Dictionary<int, ContentJournalOperation>();
         var done = new HashSet<int>();
         var folders = new List<string>();

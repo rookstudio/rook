@@ -27,7 +27,13 @@ public sealed class ContentFomodInstaller(
         IProgress<ContentApplyProgress>? progress = null,
         CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(instanceId);
+        if (!PathSafety.TryFileStem(instanceId, 64, out var instanceReason))
+        {
+            throw new ContentCapabilityException(
+                ContentInstallErrorCodes.PathEscape,
+                $"The instance id '{instanceId}' is not a safe state directory name: "
+                + instanceReason);
+        }
         ArgumentNullException.ThrowIfNull(plan);
         if (!confirmed)
         {
@@ -48,9 +54,19 @@ public sealed class ContentFomodInstaller(
             throw new ContentCapabilityException(first.Kind, first.Message);
         }
 
+        var stagingRoot = Path.GetFullPath(stagingDirectory);
+        Directory.CreateDirectory(stagingRoot);
         var staging = Path.Combine(
-            Path.GetFullPath(stagingDirectory), "fomod-" + plan.PlanHash[..16]);
+            stagingRoot,
+            "fomod-" + plan.PlanHash[..16] + "-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(staging);
+        if (new DirectoryInfo(staging).LinkTarget is not null
+            || (File.GetAttributes(staging) & FileAttributes.ReparsePoint) != 0)
+        {
+            throw new ContentCapabilityException(
+                ContentInstallErrorCodes.PathEscape,
+                $"The staging directory '{staging}' is a symbolic link or reparse point.");
+        }
         try
         {
             try

@@ -50,6 +50,33 @@ public sealed class ContentArchiveInstallerTests
         (await engine.InspectAsync("main")).Files.Should().HaveCount(2);
     }
 
+    [Theory]
+    [InlineData("/tmp/state")]
+    [InlineData("../escape")]
+    [InlineData("a/b")]
+    [InlineData(".")]
+    [InlineData(" ")]
+    public async Task AnUnsafeInstanceIdIsRefusedBeforeItBecomesAStateDirectory(string instance)
+    {
+        using var tree = new TempTree();
+        var installer = new ContentArchiveInstaller(
+            "eco:archive",
+            new ContentDeploymentEngine(
+                tree.PathOf("state"),
+                new ContentDeploymentLayout(
+                    [new ContentRoot("game", tree.PathOf("game"))], [], CaseInsensitive: false)),
+            tree.PathOf("staging"));
+
+        var act = () => installer.PlanAsync(
+            instance,
+            tree.PathOf("missing.zip"),
+            [new ContentArchiveMapping(string.Empty, string.Empty, "game")],
+            new ContentInstallChoices());
+
+        (await act.Should().ThrowAsync<ContentCapabilityException>())
+            .Which.Code.Should().Be(ContentInstallErrorCodes.PathEscape);
+    }
+
     [Fact]
     public async Task ARequiredChoiceBlocksThePlanAndAnExplicitChoiceAllowsIt()
     {

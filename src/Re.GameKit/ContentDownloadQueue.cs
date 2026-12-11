@@ -98,6 +98,10 @@ public sealed class ContentDownloadQueue
     private const string LockName = "downloads.lock";
 
     private static readonly JsonSerializerOptions Json = AtomicFile.JsonOptions;
+    private static readonly StringComparison DestinationComparison =
+        OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
 
     private readonly string _stateDirectory;
     private readonly ContentFetcher _fetcher;
@@ -125,7 +129,7 @@ public sealed class ContentDownloadQueue
         var digest = request.Sha256.ToLowerInvariant();
         var destination = Path.GetFullPath(request.Destination);
         var existing = items.FirstOrDefault(item =>
-            string.Equals(item.Destination, destination, StringComparison.OrdinalIgnoreCase));
+            string.Equals(item.Destination, destination, DestinationComparison));
         if (existing is not null)
         {
             if (!string.Equals(existing.Sha256, digest, StringComparison.OrdinalIgnoreCase))

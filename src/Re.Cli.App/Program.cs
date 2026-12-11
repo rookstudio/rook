@@ -434,6 +434,8 @@ foreach (var (id, plugin) in modules.Plugins)
     }
     catch (InvalidOperationException exception)
     {
+        moduleServices.Require<ModuleHealthRegistry>()
+            .RecordPluginRejection(modules, id, exception.Message);
         Console.Error.WriteLine($"module: plugin '{id.Value}' rejected: {exception.Message}");
     }
 }
@@ -916,6 +918,8 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
             }
             catch (InvalidOperationException exception)
             {
+                services.Require<ModuleHealthRegistry>()
+                    .RecordPluginRejection(loaded, id, exception.Message);
                 Console.Error.WriteLine(
                     $"module: plugin '{id.Value}' rejected: {exception.Message}");
             }

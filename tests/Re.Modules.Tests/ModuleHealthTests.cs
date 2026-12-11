@@ -70,6 +70,23 @@ public sealed class ModuleHealthTests
             && entry.State == "loaded");
     }
 
+    [Fact]
+    public void APluginTheHostRefusedIsNotReportedAsResolved()
+    {
+        var pluginId = new PluginId("re.duplicate");
+        var set = new LauncherModuleSet();
+        set.Modules.Add(new LoadedModule(new FakeModule("owner"), [(pluginId, new FailingPlugin())]));
+        var health = new ModuleHealthRegistry();
+        health.Observe(set);
+
+        health.RecordPluginRejection(set, pluginId, "already registered");
+
+        var entry = health.Snapshot().Single();
+        entry.State.Should().Be("degraded");
+        entry.Plugins[pluginId.Value].Should().Be("rejected");
+        entry.Errors.Single().Should().Contain("already registered");
+    }
+
     private sealed class FailingPlugin : IPlugin
     {
         public void Configure(IPluginBuilder builder) { }

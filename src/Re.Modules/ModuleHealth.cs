@@ -83,6 +83,28 @@ public sealed class ModuleHealthRegistry
         }
     }
 
+    /// <summary>Records a plugin the host refused to register, so health does not keep claiming
+    /// the loader-resolved plugin is active.</summary>
+    public void RecordPluginRejection(
+        LauncherModuleSet set, PluginId pluginId, string error)
+    {
+        ArgumentNullException.ThrowIfNull(set);
+        ArgumentNullException.ThrowIfNull(error);
+        var owner = set.Modules.FirstOrDefault(module =>
+            module.Plugins.Any(plugin => plugin.Id == pluginId));
+        if (owner is null)
+            return;
+
+        lock (_gate)
+        {
+            var entry = Get(owner.Module.Id);
+            entry.Plugins[pluginId.Value] = "rejected";
+            entry.Errors.Add($"Plugin '{pluginId.Value}' rejected: {error}");
+            if (entry.State is "loaded" or "unknown")
+                entry.State = "degraded";
+        }
+    }
+
     /// <summary>Returns a stable snapshot ordered by module id.</summary>
     public IReadOnlyList<ModuleHealth> Snapshot()
     {

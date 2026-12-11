@@ -265,9 +265,7 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
 
         if (raw.Version < definition.CurrentVersion && definition.Migrate is not null)
         {
-            var migrationEntity = new EntityRef(
-                MigrationKind,
-                entity.Kind + "/" + entity.Id);
+            var migrationEntity = MigrationEntity(entity);
             var operation = Guid.NewGuid().ToString("n");
             await _inner.SetAsync(
                 migrationEntity,
@@ -391,7 +389,7 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
 
         if (raw.Version == definition.CurrentVersion && definition.Migrate is not null)
         {
-            var migrationEntity = new EntityRef(MigrationKind, entity.Kind + "/" + entity.Id);
+            var migrationEntity = MigrationEntity(entity);
             var record = await _inner.GetAsync<ComponentMigrationRecord>(migrationEntity, ct);
             if (record is { State: not "done" })
             {
@@ -550,6 +548,9 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
 
     private static EntityRef QuarantineEntity(EntityRef entity) =>
         new(QuarantineKind, $"{Uri.EscapeDataString(entity.Kind)}/{Uri.EscapeDataString(entity.Id)}");
+
+    private static EntityRef MigrationEntity(EntityRef entity) =>
+        new(MigrationKind, $"{Uri.EscapeDataString(entity.Kind)}/{Uri.EscapeDataString(entity.Id)}");
 
     private static ComponentStoreException Failure(
         ComponentQuarantine quarantine,

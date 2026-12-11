@@ -321,6 +321,48 @@ public class ComponentStoreTests
     }
 
     [Fact]
+    public async Task MigrationJournalKeysDoNotCollideAcrossEntityRefs()
+    {
+        var inner = new InMemoryStore();
+        var first = new EntityRef("profile/one", "x");
+        var second = new EntityRef("profile", "one/x");
+        await inner.SetAsync(first, new StoredComponent(1, Json("first")));
+        await inner.SetAsync(second, new StoredComponent(1, Json("second")));
+        var store = new ComponentStore(inner);
+        foreach (var kind in new[] { first.Kind, second.Kind })
+        {
+            store.Register(new TestComponent
+            {
+                Id = kind,
+                ComponentType = typeof(RenamedProfile),
+                CurrentVersion = 2,
+                Migrate = payload => new JsonObject
+                {
+                    ["FullName"] = payload["Name"]?.DeepClone(),
+                },
+            });
+        }
+
+        (await store.GetAsync<RenamedProfile>(first))!.FullName.Should().Be("first");
+        (await store.GetAsync<RenamedProfile>(second))!.FullName.Should().Be("second");
+
+        var firstJournal = await inner.GetAsync<ComponentMigrationRecord>(
+            MigrationKey(first));
+        var secondJournal = await inner.GetAsync<ComponentMigrationRecord>(
+            MigrationKey(second));
+        firstJournal!.State.Should().Be("done");
+        secondJournal!.State.Should().Be("done");
+        firstJournal.Component.Should().Be(first.Kind);
+        firstJournal.Entity.Should().Be(first.Id);
+        secondJournal.Component.Should().Be(second.Kind);
+        secondJournal.Entity.Should().Be(second.Id);
+    }
+
+    private static EntityRef MigrationKey(EntityRef entity) => new(
+        "re.host.component-migration",
+        $"{Uri.EscapeDataString(entity.Kind)}/{Uri.EscapeDataString(entity.Id)}");
+
+    [Fact]
     public async Task AtomicMutatorsFallBackWhenTheInnerStoreHasNoCapability()
     {
         var inner = new InMemoryStore();

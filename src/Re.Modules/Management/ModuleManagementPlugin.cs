@@ -85,7 +85,7 @@ internal sealed record ModuleListInput(
     Description =
         "Read one installed module's manifest, trust evidence and declared games. The audit path "
         + "does not load the module assembly or call Register.",
-    Examples = new[] { "rl module show minecraft", "rl --json module show hytale" })]
+    Examples = new[] { "rl module show example-game", "rl --json module show example-provider" })]
 internal sealed class ModuleShowCommand(IModuleManagement service)
     : ProductCommand<IModuleManagement, ModuleShowInput>(service, "module.show");
 

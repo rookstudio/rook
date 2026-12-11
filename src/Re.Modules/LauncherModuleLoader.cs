@@ -697,7 +697,7 @@ public static class LauncherModuleLoader
                         }
                     }
 
-                    var commandGroups = module.Groups;
+                    var commandGroups = module.Groups?.ToArray();
                     if (commandGroups is null)
                     {
                         result.RemoveDynamicSources(addedSources);

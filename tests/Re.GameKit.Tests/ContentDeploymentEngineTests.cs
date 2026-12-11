@@ -876,6 +876,32 @@ public sealed class ContentDeploymentEngineTests
     }
 
     [Fact]
+    public async Task UnverifiedRefusalNamesTheCountTheCapAndTheFirstPath()
+    {
+        using var fixture = new DeploymentFixture();
+        var engine = fixture.Engine(
+            new ContentDeploymentLimits { MaxHashedFiles = 1 },
+            defaultMethod: ContentDeploymentMethods.Copy);
+        var first = fixture.WriteSource("a.bin", "alpha");
+        var second = fixture.WriteSource("b.bin", "beta");
+        var desired = new[]
+        {
+            fixture.Desired("a.bin", first, "one"),
+            fixture.Desired("b.bin", second, "two"),
+        };
+        await engine.ApplyAsync("instance", desired, DeploymentFixture.Confirmed());
+
+        var plan = await engine.PlanAsync("instance", desired);
+
+        plan.CanApply.Should().BeFalse();
+        var conflict = plan.Conflicts.Should().ContainSingle().Subject;
+        conflict.Kind.Should().Be(ContentDeploymentErrorCodes.Unverified);
+        conflict.Message.Should().Contain("1 recorded file");
+        conflict.Message.Should().Contain("hash cap of 1");
+        conflict.Message.Should().Contain("'b.bin'");
+    }
+
+    [Fact]
     public async Task InstanceMismatchRefusesBeforeAnyEffect()
     {
         using var fixture = new DeploymentFixture();

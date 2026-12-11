@@ -354,7 +354,8 @@ public sealed class ContentDeploymentEngine
             _roots,
             _ignored,
             _layout.CaseInsensitive ?? UsesCaseInsensitiveFileSystem(),
-            _limits.MaxUntracked);
+            _limits.MaxUntracked,
+            _limits.MaxHashedFiles);
 
         var conflicts = data.Conflicts.ToList();
         var needed = data.Operations

@@ -101,7 +101,8 @@ internal static class ContentDeploymentPlanner
         IReadOnlyDictionary<string, string> roots,
         IReadOnlyList<(string RootId, string RelativePath)> ignored,
         bool caseInsensitive,
-        int maxUntracked)
+        int maxUntracked,
+        int maxHashedFiles)
     {
         _ = instanceId;
         var conflicts = new List<ContentFileConflict>();
@@ -187,6 +188,7 @@ internal static class ContentDeploymentPlanner
         CheckCaseCollisions(accepted, previousMap, scan, ignored, caseInsensitive, conflicts);
 
         var decisions = new List<(DeploymentEvidence Evidence, DeploymentDecision Decision)>();
+        var unproven = new List<(ContentFileTarget Target, string EntryId)>();
         foreach (var (key, target) in targets)
         {
             desiredMap.TryGetValue(key, out var current);
@@ -214,18 +216,26 @@ internal static class ContentDeploymentPlanner
             if (previous is not null && disk is not null && !disk.Unreadable
                 && !disk.IsSymlink && disk.Sha256 is null)
             {
-                conflicts.Add(new ContentFileConflict(
-                    target,
-                    [evidence.EntryId ?? string.Empty],
-                    ContentDeploymentErrorCodes.Unverified,
-                    $"'{target.RelativePath}' is recorded but its bytes could not be proven; "
-                    + "it is never removed without a digest."));
+                unproven.Add((target, evidence.EntryId ?? previous.EntryId));
             }
             decisions.Add((evidence, Decide(
                 evidence.Disk,
                 evidence.Previous,
                 evidence.Current,
                 evidence.DiskMatchesPrevious)));
+        }
+
+        if (unproven.Count > 0)
+        {
+            // One refusal for the whole set: a caller needs the size of the problem and where to
+            // look first, not hundreds of identical lines.
+            conflicts.Add(new ContentFileConflict(
+                unproven[0].Target,
+                [unproven[0].EntryId],
+                ContentDeploymentErrorCodes.Unverified,
+                $"{unproven.Count} recorded file(s) could not be proven within the hash cap of "
+                + $"{maxHashedFiles} files; nothing is changed. The first is "
+                + $"'{unproven[0].Target.RelativePath}'."));
         }
 
         var operations = new List<ContentOperation>();

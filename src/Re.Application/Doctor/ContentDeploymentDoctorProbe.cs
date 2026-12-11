@@ -119,29 +119,33 @@ public sealed class ContentDeploymentDoctorProbe(IGameStatusRegistry games) : ID
         string instanceId,
         ContentDeploymentState state)
     {
-        AddState(findings, gameId, instanceId, state.Files
+        var files = (state.Files ?? []).Where(file => file is not null).ToArray();
+        AddState(findings, gameId, instanceId, files
             .Where(file => file.State == ContentDeploymentStates.Missing)
             .Select(file => file.Target), DoctorCodes.ContentDeploymentMissing,
             DoctorSeverity.Error, DoctorRemediations.RecoverContentDeployment,
             DoctorRepairDisposition.ManagedState);
-        AddState(findings, gameId, instanceId, state.Files
+        AddState(findings, gameId, instanceId, files
             .Where(file => file.State == ContentDeploymentStates.Modified)
             .Select(file => file.Target), DoctorCodes.ContentDeploymentModified,
             DoctorSeverity.Warning, DoctorRemediations.ReviewContentDeployment,
             DoctorRepairDisposition.UserOwnedData);
-        AddState(findings, gameId, instanceId, state.Files
+        AddState(findings, gameId, instanceId, files
             .Where(file => file.State == ContentDeploymentStates.Untracked)
             .Select(file => file.Target), DoctorCodes.ContentDeploymentUntracked,
             DoctorSeverity.Information, DoctorRemediations.ReviewContentDeployment,
             DoctorRepairDisposition.UserOwnedData);
-        AddState(findings, gameId, instanceId, state.Files
+        AddState(findings, gameId, instanceId, files
             .Where(file => file.State is ContentDeploymentStates.Unhashed
                 or ContentDeploymentStates.Conflict)
             .Select(file => file.Target), DoctorCodes.ContentDeploymentUnverified,
             DoctorSeverity.Warning, DoctorRemediations.RecoverContentDeployment,
             DoctorRepairDisposition.None);
 
-        var conflicts = state.Conflicts.Take(8).ToArray();
+        var conflicts = (state.Conflicts ?? [])
+            .Where(conflict => conflict is not null)
+            .Take(8)
+            .ToArray();
         foreach (var conflict in conflicts)
         {
             var details = Details(gameId, instanceId);
@@ -174,6 +178,7 @@ public sealed class ContentDeploymentDoctorProbe(IGameStatusRegistry games) : ID
         DoctorRepairDisposition disposition)
     {
         var ordered = targets
+            .Where(target => target is not null)
             .OrderBy(target => target.RootId, StringComparer.Ordinal)
             .ThenBy(target => target.RelativePath, StringComparer.Ordinal)
             .ToArray();

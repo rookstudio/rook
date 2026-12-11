@@ -122,7 +122,8 @@ public sealed class DiagnosticsWorkflow(IGameStatusRegistry games)
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var source in sources)
         {
-            if (string.IsNullOrWhiteSpace(source.Id)
+            if (source is null
+                || string.IsNullOrWhiteSpace(source.Id)
                 || !ids.Add(source.Id)
                 || !Path.IsPathFullyQualified(source.Path))
             {

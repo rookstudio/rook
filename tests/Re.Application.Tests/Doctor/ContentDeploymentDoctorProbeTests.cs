@@ -116,6 +116,23 @@ public sealed class ContentDeploymentDoctorProbeTests
             .Which.Code.Should().Be(DoctorCodes.ContentDeploymentInspectFailed);
     }
 
+    [Fact]
+    public async Task NullStateListsAreTreatedAsEmpty()
+    {
+        var registry = new GameStatusRegistry();
+        registry.Add(new DeploymentGame
+        {
+            State = new ContentDeploymentState(
+                "main", "revision", ContentDeploymentMethods.Copy,
+                null!, null!, null!),
+        });
+
+        var findings = await new ContentDeploymentDoctorProbe(registry).InspectAsync();
+
+        findings.Should().ContainSingle()
+            .Which.Code.Should().Be(DoctorCodes.ContentDeploymentOk);
+    }
+
     private sealed class DeploymentGame : IGameStatus, IContentGame, IContentDeployment
     {
         public string Id => "eco:deploy";

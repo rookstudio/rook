@@ -6,21 +6,21 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-39 entries: 36 fixed, 0 open, 3 accepted.
+40 entries: 37 fixed, 0 open, 3 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 39 |
-| Fixed | 36 |
+| Entries | 40 |
+| Fixed | 37 |
 | Open | 0 |
 | Accepted | 3 |
 | Open P0 | 0 |
 | Open P1 | 0 |
-| Guard references | 71 |
-| Distinct guards | 54 |
+| Guard references | 72 |
+| Distinct guards | 55 |
 
 ## Open
 
@@ -41,6 +41,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
+| [FR-0040](ledger/FR-0040-content-declarations-outran-their-registration-list.md) | 2026-12-11 | p1 | tooling | Content declarations outran a second registration list |  | [`test`](../../tests/Re.Cli.Tests/ContentDeploymentCommandTests.cs) |
 | [FR-0039](ledger/FR-0039-a-declared-command-that-was-never-registered-was-invisible.md) | 2026-12-11 | p1 | tooling | A declared command that was never registered was invisible to every check |  | [`test`](../../tests/Re.Cli.Tests/GameUpdateRoutesTests.cs) |
 | [FR-0038](ledger/FR-0038-the-game-install-update-surface-had-no-owner-after-the-conte.md) | 2026-12-11 | p1 | contracts | The game-install update surface had no owner after the content rename |  | [`test`](../../tests/Re.Application.Tests/GameUpdates/GameUpdateWorkflowTests.cs) |
 | [FR-0037](ledger/FR-0037-ss14-engine-host-wrote-through-a-read-only-connection.md) | 2026-12-10 | p0 | game/ss14 | The default SS14 engine host wrote its content registration through a read-only connection |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/ss14/tests/Re.Eco.SS14.Tests/SS14ClientFilesTests.cs) |
@@ -84,9 +85,9 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 |---|---:|---:|---:|---:|
 | sdk | 14 | 13 | 0 | 1 |
 | launcher | 8 | 7 | 0 | 1 |
+| tooling | 6 | 6 | 0 | 0 |
 | game | 5 | 4 | 0 | 1 |
 | module | 5 | 5 | 0 | 0 |
-| tooling | 5 | 5 | 0 | 0 |
 | conductor | 1 | 1 | 0 | 0 |
 | contracts | 1 | 1 | 0 | 0 |
 
@@ -107,7 +108,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs`](../../tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs) | test | [FR-0002](ledger/FR-0002-unsigned-module-could-not-launch.md), [FR-0027](ledger/FR-0027-account-login-and-session-contracts-assume-one-auth-shape.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-42 guards protect a single entry and are linked from that entry.
+43 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

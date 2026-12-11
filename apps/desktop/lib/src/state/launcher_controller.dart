@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:rook_desktop/src/backend/launcher_gateway.dart';
+import 'package:rook_desktop/src/domain/appearance.dart';
 import 'package:rook_desktop/src/domain/library.dart';
 import 'package:rook_desktop/src/domain/overview.dart';
 import 'package:rook_desktop/src/state/command_catalog.dart';
@@ -30,6 +31,7 @@ class LauncherController extends ChangeNotifier {
   int _lastDeliveredSequence = 0;
 
   Overview? overview;
+  LauncherAppearance? appearance;
   LocalLibrary? localLibrary;
   bool loading = true;
   bool localLibraryLoading = false;
@@ -97,11 +99,27 @@ class LauncherController extends ChangeNotifier {
       daemonVersion = hello.daemonVersion;
       overview = await _gateway.getOverview();
       operations = await _gateway.listOperations();
+      await loadAppearance();
     } catch (exception) {
       error = _message(exception);
     } finally {
       loading = false;
       notifyListeners();
+    }
+  }
+
+  /// Reads the selected data-only package. A missing or malformed pointer keeps
+  /// the built-in theme and labels; it never blocks startup.
+  Future<void> loadAppearance() async {
+    try {
+      final result = await runCommand(['asset', 'current']);
+      if (!result.succeeded) return;
+      appearance = LauncherAppearance.fromCurrentPayload(
+        decodeJsonObject(result.payloadJson),
+      );
+      notifyListeners();
+    } catch (_) {
+      // Appearance is optional; the shell stays usable without it.
     }
   }
 

@@ -412,6 +412,23 @@ the live `Host`, command declarations, `Games`, doctor probes, claimed daemon ki
 `AccountProviders` and `ShareGames` registries.
 It does not exercise durable SQLite, a real JVM, Steam, a terminal or a network.
 
+### Pinned archives
+
+`PinnedArchiveHarness` runs an installer or FOMOD planner only after the fixture archive matches a
+recorded SHA-256. It uses the real `ContentArchiveInstaller`/`ContentFomodPlanner`; no network or
+game install is involved.
+
+```csharp
+var archive = new PinnedArchive("fixtures/mod.zip", "<64-hex>");
+var plan = await PinnedArchiveHarness.PlanAsync(
+    installer, archive, "main", mappings, choices);
+var fomod = await PinnedArchiveHarness.PlanFomodAsync(
+    archive, gameVersion: "1.20", choices);
+```
+
+A digest mismatch, a missing archive and an apply request naming another archive are typed
+`PinnedArchiveException` refusals, so a stale fixture fails before the module sees its bytes.
+
 ## Scaffold
 
 ```bash

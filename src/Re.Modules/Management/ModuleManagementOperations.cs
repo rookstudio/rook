@@ -6,6 +6,7 @@ using Re.GameKit;
 using Re.Application.Operations;
 using Re.Contracts.Commands;
 using Re.Modules;
+using Re.Modules.Assets;
 using Re.Module.Sdk;
 using Re.Platform.Local;
 using Re.Vocab.Core;
@@ -1216,7 +1217,8 @@ internal sealed partial class ModuleManagementOperations(
         foreach (var (title, offers) in new[]
         {
             ("Games", entries.Where(entry => entry.Kind == ModuleKinds.Game)),
-            ("Extensions", entries.Where(entry => entry.Kind != ModuleKinds.Game)),
+            ("Extensions", entries.Where(entry => entry.Kind == ModuleKinds.Extension)),
+            ("Assets", entries.Where(entry => entry.Kind == "assets")),
         })
         {
             var cards = offers.Select(entry =>
@@ -1293,6 +1295,61 @@ internal sealed partial class ModuleManagementOperations(
             .ConfigureAwait(false);
     }
 
+    /// <summary>Installs a registry resolution made only of data-only packages. Each archive is
+    /// still downloaded through the digest-checking loader and then validated by the asset
+    /// installer; no module generation, receipt or trust audit is involved.</summary>
+    private async Task<ProductCommandResult> InstallAssetResolutionAsync(
+        ModuleRegistryLoader loader,
+        ModuleRegistry registry,
+        ModuleRegistryResolution resolution,
+        ModuleRegistryInstallInput input,
+        CancellationToken ct)
+    {
+        var installer = new AssetPackageInstaller(deployment.AssetRoot);
+        var installed = new List<AssetPackageInfo>();
+        foreach (var selection in resolution.Packages)
+        {
+            var download = await loader.DownloadAsync(registry, selection.Entry, ct)
+                .ConfigureAwait(false);
+            if (download.Path is null)
+                return ProductCommandResult.Failure(download.Error!);
+            try
+            {
+                installed.Add(await installer.InstallAsync(
+                    download.Path,
+                    selection.Entry.Package.Sha256,
+                    input.Replace,
+                    ct).ConfigureAwait(false));
+            }
+            catch (AssetPackageException exception)
+            {
+                return ProductCommandResult.Refusal(exception.Code, exception.Message);
+            }
+        }
+
+        return new ProductCommandResult(
+            true,
+            [
+                new ResultField(
+                    "Installed",
+                    string.Join(", ", installed.Select(package => $"{package.Id} {package.Version}"))),
+                new ResultField("Assets", installed.Count.ToString(CultureInfo.InvariantCulture)),
+            ],
+            new
+            {
+                assets = installed.Select(package => new
+                {
+                    id = package.Id,
+                    version = package.Version,
+                    kind = package.Kind,
+                    displayName = package.DisplayName,
+                    root = package.Root,
+                    entry = package.Entry,
+                    payloadJson = package.PayloadJson,
+                }).ToArray(),
+            });
+    }
+
     /// <summary>Stages, validates and commits an already resolved registry set. Callers that
     /// resolve one root and callers that resolve every installed root share this path, so the
     /// transaction and receipt rules cannot drift.</summary>
@@ -1306,6 +1363,15 @@ internal sealed partial class ModuleManagementOperations(
     {
         var registry = load.Registry
             ?? throw new InvalidOperationException("The registry was not loaded.");
+        if (resolution.Packages.Any(selection => selection.Entry.Kind == "assets"))
+        {
+            return resolution.Packages.All(selection => selection.Entry.Kind == "assets")
+                ? await InstallAssetResolutionAsync(loader, registry, resolution, input, ct)
+                    .ConfigureAwait(false)
+                : ProductCommandResult.Failure(
+                    "A registry resolution cannot mix data-only asset packages with executable modules.");
+        }
+
         var installed = InstalledVersions();
         var selections = new List<ModuleRegistrySelection>();
         var skipped = new List<string>();

@@ -18,6 +18,7 @@
     <ProjectReference Include="..\Re.Cli\Re.Cli.csproj" />
     <ProjectReference Include="..\Re.Cli.UiKit\Re.Cli.UiKit.csproj" />
     <ProjectReference Include="..\Re.Product\Re.Product.csproj" />
+    <ProjectReference Include="..\Re.GameKit\Re.GameKit.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Spectre.Console" />

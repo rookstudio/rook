@@ -286,6 +286,7 @@ game before implementing it.
 | Known gaps and unverified paths | [`docs/known-gaps.md`](docs/known-gaps.md) |
 | Integration evidence | [`docs/integration-matrix.md`](docs/integration-matrix.md) |
 | Module SDK | [`docs/module-sdk.md`](docs/module-sdk.md) |
+| Data-only themes and locales | [`docs/asset-packages.md`](docs/asset-packages.md) |
 | Game module checklist | [`docs/game-module.md`](docs/game-module.md) |
 | Netplay | [`docs/netplay.md`](docs/netplay.md) |
 | Sharing | [`docs/sharing.md`](docs/sharing.md) |

@@ -18,25 +18,9 @@ class RookApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return PrismApp(
-      title: 'Rook',
-      debugShowCheckedModeBanner: false,
-      themeMode: ThemeMode.dark,
-      theme: buildLauncherTheme(),
-      darkTheme: buildLauncherTheme(),
-      localizationsDelegates: const [LauncherUiDelegate()],
-      builder: (context, child) {
-        final size = MediaQuery.sizeOf(context);
-        return ViewScope(
-          size: size,
-          isMobile: size.width < 900,
-          child: child ?? const SizedBox.shrink(),
-        );
-      },
-      home: gateway == null
-          ? const _BackendLoader()
-          : _ConnectedLauncher(gateway: gateway!),
-    );
+    return gateway == null
+        ? const _BackendLoader()
+        : _ConnectedLauncher(gateway: gateway!);
   }
 }
 
@@ -99,7 +83,33 @@ class _ConnectedLauncherState extends State<_ConnectedLauncher> {
   }
 
   @override
-  Widget build(BuildContext context) => LauncherShell(controller: _controller);
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: _controller,
+      builder: (context, _) {
+        final appearance = _controller.appearance;
+        return PrismApp(
+          title: 'Rook',
+          debugShowCheckedModeBanner: false,
+          themeMode: ThemeMode.dark,
+          theme: buildLauncherTheme(appearance),
+          darkTheme: buildLauncherTheme(appearance),
+          localizationsDelegates: [
+            LauncherUiDelegate(appearance?.strings ?? const {}),
+          ],
+          builder: (context, child) {
+            final size = MediaQuery.sizeOf(context);
+            return ViewScope(
+              size: size,
+              isMobile: size.width < 900,
+              child: child ?? const SizedBox.shrink(),
+            );
+          },
+          home: LauncherShell(controller: _controller),
+        );
+      },
+    );
+  }
 }
 
 class _BootScreen extends StatelessWidget {
@@ -110,6 +120,18 @@ class _BootScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return PrismApp(
+      title: 'Rook',
+      debugShowCheckedModeBanner: false,
+      themeMode: ThemeMode.dark,
+      theme: buildLauncherTheme(),
+      darkTheme: buildLauncherTheme(),
+      localizationsDelegates: const [LauncherUiDelegate()],
+      home: Builder(builder: _buildBody),
+    );
+  }
+
+  Widget _buildBody(BuildContext context) {
     final scheme = context.colorScheme;
     return Surface(
       color: scheme.surface,

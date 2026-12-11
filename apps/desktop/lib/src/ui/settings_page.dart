@@ -24,6 +24,8 @@ class _SettingsPageState extends State<SettingsPage> {
   LauncherSettingsList _settings = const LauncherSettingsList();
   LauncherUpdateView? _update;
   LauncherUpdateView? _desktopUpdate;
+  List<Map<String, dynamic>> _assets = const [];
+  String? _appliedAssetId;
   CommandResult? _updateResult;
   CommandResult? _desktopUpdateResult;
   String? _error;
@@ -56,12 +58,43 @@ class _SettingsPageState extends State<SettingsPage> {
         final payload = typedCommandPayload(result);
         if (payload is LauncherSettingsList) _settings = payload;
       }
+      await _loadAssets();
     } catch (exception) {
       _error = exception.toString();
     } finally {
       if (mounted) {
         setState(() => _loading = false);
       }
+    }
+  }
+
+  Future<void> _loadAssets() async {
+    final result = await _controller.runCommand(['asset', 'list']);
+    if (!result.succeeded) return;
+    final payload = decodeJsonObject(result.payloadJson);
+    final raw = payload?['assets'];
+    if (raw is! List) return;
+    _assets = [
+      for (final entry in raw)
+        if (entry is Map) Map<String, dynamic>.from(entry),
+    ];
+    final current = payload?['current'];
+    _appliedAssetId = current is Map ? current['id'] as String? : null;
+  }
+
+  Future<void> _applyAsset(String id) async {
+    setState(() => _busy = true);
+    try {
+      final result = await _controller.runCommand(
+        ['asset', 'apply', id],
+        reportFailure: true,
+      );
+      if (result.succeeded) {
+        await _controller.loadAppearance();
+        await _loadAssets();
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -199,6 +232,40 @@ class _SettingsPageState extends State<SettingsPage> {
                       color: scheme.secondary,
                     ),
                   ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              _SettingsCard(
+                title: 'Appearance packages',
+                trailing: TextButton(
+                  onPressed: _locked ? null : _load,
+                  child: const Text('Refresh'),
+                ),
+                children: [
+                  if (_assets.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 12),
+                      child: Text(
+                        'No theme or locale package is installed. '
+                        'Install one with rl asset install.',
+                      ),
+                    )
+                  else
+                    for (final asset in _assets)
+                      _SettingRow(
+                        icon: LauncherGlyphs.settings,
+                        title: asset['displayName'] as String? ?? asset['id'] as String? ?? '',
+                        subtitle:
+                            '${asset['kind']} · ${asset['version']} · ${asset['id']}',
+                        trailing: TextButton(
+                          onPressed: _locked || _appliedAssetId == asset['id']
+                              ? null
+                              : () => _applyAsset(asset['id'] as String),
+                          child: Text(
+                            _appliedAssetId == asset['id'] ? 'Applied' : 'Apply',
+                          ),
+                        ),
+                      ),
                 ],
               ),
               const SizedBox(height: 14),

@@ -590,6 +590,10 @@ Add(
     new ModuleManagementPlugin(moduleDeployment, moduleServices),
     TrustLevel.Trusted);
 Add(
+    AssetManagementPlugin.Id,
+    new AssetManagementPlugin(moduleDeployment),
+    TrustLevel.Trusted);
+Add(
     CompletionCachePlugin.Id,
     new CompletionCachePlugin(completionCache),
     TrustLevel.Trusted);

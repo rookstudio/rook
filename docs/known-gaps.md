@@ -91,7 +91,8 @@ supported.
   fact; the generation is cache hygiene and is advanced best-effort after a successful write. A
   crash or unavailable state write between them can serve stale overlay data only until the
   catalog's one-second TTL, not permanently. A store with multi-entity transactions would remove
-  that window, but the current `IStoreAtomic` contract is single-entity.
+  that window, but the current `IStoreAtomic` contract is single-entity. Overlay `--clear` removes
+  the user opinion and reveals the contribution/recipe fallback; it is not a hard delete.
 - The local library importers are read-only snapshots of another launcher's files. They do not run
   the source client, do not keep watching it, and do not overwrite an existing Rook id. Steam
   shortcuts and installed Steam apps are deliberately separate sources (`steam` and

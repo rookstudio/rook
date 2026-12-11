@@ -1,0 +1,68 @@
+using FluentAssertions;
+using Re.Product;
+
+namespace Re.Modules.Tests;
+
+public sealed class StagedGameStatusRegistryTests
+{
+    [Fact]
+    public async Task AProviderIsVisibleDuringRegistrationButNotLiveBeforeCommit()
+    {
+        var live = new GameStatusRegistry();
+        live.Add(new FakeStatus("live"));
+        var staged = new StagedGameStatusRegistry(live);
+        staged.AddProvider(new FakeProvider(new FakeStatus("provider")));
+
+        (await staged.ListAsync()).Select(game => game.Id)
+            .Should().BeEquivalentTo(["live", "provider"]);
+        (await live.ListAsync()).Select(game => game.Id)
+            .Should().BeEquivalentTo(["live"]);
+
+        staged.Commit();
+
+        (await live.ListAsync()).Select(game => game.Id)
+            .Should().BeEquivalentTo(["live", "provider"]);
+    }
+
+    [Fact]
+    public async Task ARejectedRegistrationLeavesTheLiveRegistryUntouched()
+    {
+        var live = new GameStatusRegistry();
+        var staged = new StagedGameStatusRegistry(live);
+        staged.Add(new FakeStatus("pending"));
+        staged.AddProvider(new FakeProvider(new FakeStatus("provider")));
+
+        (await staged.ListAsync()).Select(game => game.Id)
+            .Should().BeEquivalentTo(["pending", "provider"]);
+        (await live.ListAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ACommittedViewSeesLaterLiveChanges()
+    {
+        var live = new GameStatusRegistry();
+        var staged = new StagedGameStatusRegistry(live);
+        staged.Commit();
+
+        live.Add(new FakeStatus("later"));
+
+        (await staged.ListAsync()).Select(game => game.Id)
+            .Should().BeEquivalentTo(["later"]);
+    }
+
+    private sealed class FakeStatus : IGameStatus
+    {
+        public FakeStatus(string id) => Id = id;
+
+        public string Id { get; }
+        public string DisplayName => Id;
+        public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
+            Task.FromResult(new GameStatus(Id, DisplayName, true, string.Empty, []));
+    }
+
+    private sealed class FakeProvider(params IGameStatus[] games) : IGameStatusProvider
+    {
+        public Task<IReadOnlyList<IGameStatus>> ListAsync(CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<IGameStatus>>(games);
+    }
+}

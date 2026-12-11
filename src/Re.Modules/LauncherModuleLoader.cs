@@ -9,6 +9,7 @@ using Re.Product;
 using Re.Product.Sharing;
 using Re.Module.Sdk;
 using Re.Modules;
+using Re.GameKit;
 
 namespace Re.Modules;
 
@@ -53,6 +54,7 @@ public sealed class LauncherModuleSet : IDisposable
     private AssemblyLoadContext? _context;
     private DynamicCommandSourceRegistry? _dynamicSources;
     private readonly List<IDynamicCommandSource> _contributedDynamicSources = [];
+    private readonly List<string> _snapshots = [];
 
     /// <summary>True until <see cref="Unload"/> has been called. A set without loaded assemblies
     /// has nothing to unload.</summary>
@@ -147,7 +149,27 @@ public sealed class LauncherModuleSet : IDisposable
         }
         _pluginVerification.Clear();
         context.Unload();
+        foreach (var snapshot in _snapshots)
+            LauncherModuleSet.TryDeleteDirectory(snapshot);
+        _snapshots.Clear();
         return true;
+    }
+
+    internal void RecordSnapshot(string path) => _snapshots.Add(path);
+
+    internal static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+                Directory.Delete(path, recursive: true);
+        }
+        catch (Exception exception)
+            when (exception is IOException or UnauthorizedAccessException)
+        {
+            // A collectible context releases its files when the runtime reaches collection; the
+            // next process start removes the private snapshot if Windows still holds a handle.
+        }
     }
 
     internal void AttachDynamicSourceRegistry(DynamicCommandSourceRegistry? registry) =>
@@ -383,14 +405,56 @@ public static class LauncherModuleLoader
                 continue;
             }
 
-            var abi = ModuleAbi.Inspect(path);
-            if (abi.Describe(manifest.Id) is { } abiError)
+            var snapshot = SnapshotModule(manifest, result.Errors);
+            if (snapshot is null)
+                continue;
+            var snapshotPath = Path.GetFullPath(
+                Path.Combine(snapshot, manifest.Assembly));
+            var snapshotPrefix = snapshot.EndsWith(Path.DirectorySeparatorChar)
+                ? snapshot
+                : snapshot + Path.DirectorySeparatorChar;
+            if (!snapshotPath.StartsWith(snapshotPrefix, StringComparison.Ordinal))
             {
-                result.Errors.Add(abiError);
+                result.Errors.Add(
+                    $"Module '{manifest.Id}' assembly '{manifest.Assembly}' escapes its snapshot.");
+                LauncherModuleSet.TryDeleteDirectory(snapshot);
                 continue;
             }
 
-            var dependencyErrors = ModuleAbi.InspectDependencies(manifest.Directory, path);
+            var snapshotTrust = ModuleTrustVerifier.VerifyManifest(
+                manifest.Id,
+                manifest.Version,
+                manifest.Assembly,
+                manifest.Sha256,
+                manifest.Signature,
+                manifest.SignatureAlgorithm,
+                manifest.MinHostApi,
+                manifest.Permissions,
+                snapshot,
+                policy,
+                null,
+                trustKeyError,
+                manifest.SignatureVersion,
+                manifest.Files,
+                revocations,
+                trustKeys.Keys,
+                manifest.SignatureDeclarations());
+            if (snapshotTrust.Error is not null)
+            {
+                result.Errors.Add(snapshotTrust.Error);
+                LauncherModuleSet.TryDeleteDirectory(snapshot);
+                continue;
+            }
+
+            var abi = ModuleAbi.Inspect(snapshotPath);
+            if (abi.Describe(manifest.Id) is { } abiError)
+            {
+                result.Errors.Add(abiError);
+                LauncherModuleSet.TryDeleteDirectory(snapshot);
+                continue;
+            }
+
+            var dependencyErrors = ModuleAbi.InspectDependencies(snapshot, snapshotPath);
             if (dependencyErrors.Count > 0)
             {
                 foreach (var (dependency, error) in dependencyErrors)
@@ -399,10 +463,12 @@ public static class LauncherModuleLoader
                         $"Module '{manifest.Id}' dependency '{Path.GetFileName(dependency)}' "
                         + $"{error}.");
                 }
+                LauncherModuleSet.TryDeleteDirectory(snapshot);
                 continue;
             }
 
-            admitted.Add((manifest, path, trust, abi));
+            result.RecordSnapshot(snapshot);
+            admitted.Add((manifest, snapshotPath, snapshotTrust, abi));
         }
 
         var context = new ModuleLoadContext([.. admitted.Select(item => item.Path)]);
@@ -451,18 +517,11 @@ public static class LauncherModuleLoader
                 var staged = services.Fork();
                 var builder = new ModuleBuilder(staged);
                 var liveGames = staged.Find<IGameStatusRegistry>();
-                var beforeGames = liveGames is null
-                    ? []
-                    : liveGames.ListAsync().GetAwaiter().GetResult()
-                        .Select(game => game.Id)
-                        .ToHashSet(StringComparer.Ordinal);
-                if (liveGames is not null)
-                {
-                    var stagingGames = new GameStatusRegistry();
-                    foreach (var game in liveGames.ListAsync().GetAwaiter().GetResult())
-                        stagingGames.Add(game);
-                    staged.ReplaceForHost<IGameStatusRegistry>(stagingGames);
-                }
+                var stagedGames = liveGames is null
+                    ? null
+                    : new StagedGameStatusRegistry(liveGames);
+                if (stagedGames is not null)
+                    staged.ReplaceForHost<IGameStatusRegistry>(stagedGames);
                 var sourcesBefore = dynamicSources?.Sources;
                 var sharedOptions = staged.Find<ModuleOptions>();
                 if (sharedOptions is not null)
@@ -496,22 +555,32 @@ public static class LauncherModuleLoader
                         .Where(source => sourcesBefore is null
                             || !sourcesBefore.Contains(source))
                         .ToArray();
-                var stagedGames = staged.Find<IGameStatusRegistry>();
-                if (stagedGames is not null)
+                if (stagedGames is { PendingGames.Count: > 0 } withGames)
                 {
-                    var direct = stagedGames.ListAsync().GetAwaiter().GetResult()
-                        .Select(game => game.Id)
-                        .Where(id => !beforeGames.Contains(id))
-                        .ToArray();
-                    if (direct.Length > 0)
-                    {
-                        result.RemoveDynamicSources(addedSources);
-                        result.Errors.Add(
-                            $"Module '{manifest.Id}' registers game status "
-                            + $"{string.Join(", ", direct)} through the shared registry; use "
-                            + "AddGame(...) so the catalog check can see it.");
-                        continue;
-                    }
+                    result.RemoveDynamicSources(addedSources);
+                    result.Errors.Add(
+                        $"Module '{manifest.Id}' registers game status "
+                        + $"{string.Join(", ", withGames.PendingGames.Select(game => game.Id))} "
+                        + "through the shared registry; use AddGame(...) so the catalog check can "
+                        + "see it.");
+                    continue;
+                }
+                if (stagedGames is { PendingRemovals.Count: > 0 } removing)
+                {
+                    result.RemoveDynamicSources(addedSources);
+                    result.Errors.Add(
+                        $"Module '{manifest.Id}' removes game status "
+                        + $"{string.Join(", ", removing.PendingRemovals)} during registration; "
+                        + "the loader only admits additive contributions.");
+                    continue;
+                }
+                if (stagedGames is { PendingProviderRemovals.Count: > 0 })
+                {
+                    result.RemoveDynamicSources(addedSources);
+                    result.Errors.Add(
+                        $"Module '{manifest.Id}' removes a game status provider during "
+                        + "registration; the loader only admits additive contributions.");
+                    continue;
                 }
                 if (manifest.IsGame && builder.Games.Count == 0)
                 {
@@ -552,6 +621,22 @@ public static class LauncherModuleLoader
                         result.Errors.Add(
                             $"Module '{manifest.Id}' contributes.games does not match registration "
                             + $"({string.Join("; ", detail)}).");
+                        continue;
+                    }
+                }
+
+                if (stagedGames is not null)
+                {
+                    try
+                    {
+                        stagedGames.Commit();
+                    }
+                    catch (Exception exception) when (exception is not OperationCanceledException)
+                    {
+                        result.RemoveDynamicSources(addedSources);
+                        result.Errors.Add(
+                            $"Module '{manifest.Id}' game registration could not be committed: "
+                            + exception.Message);
                         continue;
                     }
                 }
@@ -691,6 +776,61 @@ public static class LauncherModuleLoader
                 $"Module '{manifest.Id}' carries platform assembly '{name}' that is neither "
                 + "shared with the host nor module-owned; it loads as a module-local copy. "
                 + "Add it to ModuleAssemblySharing.SharedAssemblies if the host also loads it.");
+        }
+    }
+
+    /// <summary>Copies one admitted module into a private snapshot and verifies that snapshot in
+    /// full. The loader executes only the snapshot, so replacing a file in the mutable install
+    /// directory after admission cannot change the bytes that run. Symlinked directories and FIFOs
+    /// are refused; a symlinked regular file is copied as bytes, never as a link.</summary>
+    private static string? SnapshotModule(ModuleManifest manifest, List<string> errors)
+    {
+        var snapshot = Path.Combine(
+            Path.GetTempPath(), "rl-module-load-" + Guid.NewGuid().ToString("n"));
+        try
+        {
+            CopySnapshot(manifest.Directory, snapshot);
+            if (!OperatingSystem.IsWindows())
+                File.SetUnixFileMode(
+                    snapshot,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            return snapshot;
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or ArgumentException)
+        {
+            errors.Add(
+                $"Module '{manifest.Id}' could not be snapshotted for loading: {exception.Message}");
+            LauncherModuleSet.TryDeleteDirectory(snapshot);
+            return null;
+        }
+    }
+
+    private static void CopySnapshot(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (var entry in Directory.EnumerateFileSystemEntries(source))
+        {
+            var relative = Path.GetRelativePath(source, entry);
+            var target = Path.Combine(destination, relative);
+            var attributes = File.GetAttributes(entry);
+            if (attributes.HasFlag(FileAttributes.Directory))
+            {
+                if (new DirectoryInfo(entry).LinkTarget is not null)
+                    throw new IOException(
+                        $"module directory contains the symlinked directory '{relative}'");
+                CopySnapshot(entry, target);
+                continue;
+            }
+
+            RegularFile.EnsureRegular(entry);
+            using var input = RegularFile.OpenRead(entry);
+            using var output = new FileStream(
+                target, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                128 * 1024, FileOptions.WriteThrough);
+            input.CopyTo(output);
+            output.Flush(flushToDisk: true);
         }
     }
 

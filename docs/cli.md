@@ -138,11 +138,14 @@ A portable schema-3 collection can be validated and ordered without resolving or
 ```bash
 rl content collection plan collection.json --json
 rl content collection plan collection.json --choice optional.mod=yes --json
+rl content collection apply collection.json --game eco:example --instance main --yes
 ```
 
 The plan selects optional entries from explicit choices, orders the declared phases, checks
-dependencies/conflicts and validates patch targets. A game adapter remains the apply boundary; the
-command never fetches a provider or writes an instance.
+dependencies/conflicts and validates patch targets. Apply resolves and writes each non-empty phase
+in order through the game's own `IContentGame`/`IContentApply`; each phase carries the cumulative
+selection so a later barrier does not drop an earlier one. Patches remain plan evidence, not a
+platform mutation.
 
 A FOMOD archive can be reviewed without a game-specific module:
 

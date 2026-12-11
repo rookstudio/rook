@@ -285,9 +285,10 @@ supported.
   optional choices, dependencies/conflicts and patch targets through
   `rl content collection plan`; `ContentSortPlanner` is a deterministic masters/after/before
   topological order for an `IContentSortProvider`; and `ContentKnownFileIndex` stores SHA-256 plus
-  provider MD5/xxHash3 identities. There is no collection apply, no shipped Bethesda provider and
-  no provider-known-file feed yet: those need a game-neutral collection installer and a signed
-  source, so a collection plan is evidence, not a promise of installation.
+  provider MD5/xxHash3 identities. `content collection apply` resolves and writes each phase through
+  the game's own `IContentApply` with cumulative selections; collection patches are still plan
+  evidence only. There is no shipped Bethesda provider and no provider-known-file feed yet: those
+  need a game-specific provider and a signed source.
 - 7z is read through SharpCompress under the same entry/total/link limits as zip/tar; RAR remains
   refused at the container header. The package and MIT notice are recorded in
   [`THIRD-PARTY.md`](../THIRD-PARTY.md).

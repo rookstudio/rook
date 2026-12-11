@@ -518,7 +518,7 @@ Add(
     TrustLevel.Signed);
 Add(
     ContentCollectionProductPlugin.Id,
-    new ContentCollectionProductPlugin(),
+    new ContentCollectionProductPlugin(moduleServices.Require<IGameStatusRegistry>()),
     TrustLevel.Trusted);
 Add(
     ContentArchiveProductPlugin.Id,

@@ -87,6 +87,11 @@ supported.
   overlay repository and its merge policy); `Re.Product` keeps only the models, the authority
   contract and the compatibility seam, so the runtime never loads or mutates through a Product
   type.
+- An overlay entry and its cross-process generation are two store writes. The entry is the durable
+  fact; the generation is cache hygiene and is advanced best-effort after a successful write. A
+  crash or unavailable state write between them can serve stale overlay data only until the
+  catalog's one-second TTL, not permanently. A store with multi-entity transactions would remove
+  that window, but the current `IStoreAtomic` contract is single-entity.
 - The local library importers are read-only snapshots of another launcher's files. They do not run
   the source client, do not keep watching it, and do not overwrite an existing Rook id. Steam
   shortcuts and installed Steam apps are deliberately separate sources (`steam` and

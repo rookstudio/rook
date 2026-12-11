@@ -427,7 +427,16 @@ foreach (var error in ModuleContributionApplication.ApplyShareGames(
     Console.Error.WriteLine($"module: {error}");
 }
 foreach (var (id, plugin) in modules.Plugins)
-    Add(id, plugin, modules.TrustLevelOf(id));
+{
+    try
+    {
+        Add(id, plugin, modules.TrustLevelOf(id));
+    }
+    catch (InvalidOperationException exception)
+    {
+        Console.Error.WriteLine($"module: plugin '{id.Value}' rejected: {exception.Message}");
+    }
+}
 
 // A game module still declares one static contribution through AddGame; extension modules add
 // providers that re-read their own source on every surface read. Both land in the same registry.
@@ -900,7 +909,17 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
         }
 
         foreach (var (id, plugin) in loaded.Plugins)
-            moduleHost.AddPlugin(id, plugin, loaded.TrustLevelOf(id));
+        {
+            try
+            {
+                moduleHost.AddPlugin(id, plugin, loaded.TrustLevelOf(id));
+            }
+            catch (InvalidOperationException exception)
+            {
+                Console.Error.WriteLine(
+                    $"module: plugin '{id.Value}' rejected: {exception.Message}");
+            }
+        }
 
         // Each daemon generation owns a fresh registry; a static game module contribution is
         // seeded alongside the providers its modules registered during Register.

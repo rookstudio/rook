@@ -244,6 +244,7 @@ public sealed class ContentDeploymentEngine
         // record with the old content; recovery then removes the uncommitted content and the next
         // apply relinks it, which Inspect reports as Missing. A close marker therefore always means
         // "the record already names these files".
+        ContentDeploymentFaults.Reach("effects-before-record");
         var appliedRevision = WriteRecord(
             instanceId,
             resolved,
@@ -252,7 +253,9 @@ public sealed class ContentDeploymentEngine
             execution.Backups,
             operationId,
             execution.CreatedFolders);
+        ContentDeploymentFaults.Reach("record-before-close");
         journal.Close();
+        ContentDeploymentFaults.Reach("close-before-delete");
         journal.Delete();
         CleanupUndo(operationId);
         return new ContentDeploymentResult(
@@ -316,18 +319,20 @@ public sealed class ContentDeploymentEngine
         var operationId = ContentDeploymentPlanner.AttemptId(planHash);
 
         var execution = new DeploymentExecution(0, 0, 0, [], []);
+        ContentDeploymentJournal? journal = null;
         if (operations.Count > 0)
         {
-            var journal = ContentDeploymentJournal.Create(
-                _stateDirectory, operationId, planHash, operations.Count);
+            journal = ContentDeploymentJournal.Create(
+                _stateDirectory,
+                operationId,
+                planHash,
+                operations.Count,
+                ContentDeploymentStore.Revision(empty));
             var executor = new ContentDeploymentExecutor(
                 _roots, _stateDirectory, journal, operationId, method, true, empty);
             execution = await executor
                 .ExecuteAsync(operations, progress, ct)
                 .ConfigureAwait(false);
-            journal.Close();
-            journal.Delete();
-            CleanupUndo(operationId);
         }
 
         var (restoreWarnings, remaining) = RestoreBackups(lockfile.Backups);
@@ -341,7 +346,19 @@ public sealed class ContentDeploymentEngine
                 + $"'{Path.Combine(ContentDeploymentStore.BackupDirectory, operationId, "manifest.json")}'.");
         }
         RemoveEmptyDirectories(lockfile.Directories);
+
+        // Deleting the ownership record is the purge's commit point. The journal must outlive it:
+        // recovery compares the journal's empty revision with the record, so a crash before this
+        // line rolls the effects back, while a crash after it completes the purge.
+        ContentDeploymentFaults.Reach("purge-record-before-close");
         ContentDeploymentStore.Write(_stateDirectory, lockfile, delete: true);
+        if (journal is not null)
+        {
+            ContentDeploymentFaults.Reach("purge-close-before-delete");
+            journal.Close();
+            journal.Delete();
+            CleanupUndo(operationId);
+        }
         return new ContentDeploymentResult(
             true,
             operationId,
@@ -870,20 +887,39 @@ public sealed class ContentDeploymentEngine
             // are committed and the record is authoritative.
             ContentDeploymentJournal.TryDelete(
                 Path.Combine(_stateDirectory, ContentDeploymentStore.JournalName));
+            CleanupUndo(parsed.OperationId);
             return new ContentDeploymentRecovery(
                 lockfile.InstanceId, true, parsed.OperationId,
                 ContentDeploymentRecoveryOutcomes.Committed, []);
         }
-        if (parsed.Revision is { Length: > 0 } revision
+
+        var recordRevision = ContentDeploymentStore.Revision(lockfile.Files);
+        var revisionMatches = parsed.Revision is { Length: > 0 } revision
+            && string.Equals(revision, recordRevision, StringComparison.OrdinalIgnoreCase);
+        // An ownership revision alone is not proof: a retry that relinks an accepted set keeps the
+        // same revision. The operation id distinguishes a record written by this attempt from the
+        // record that was already there when the attempt started.
+        var recordWrittenByThisAttempt = revisionMatches
+            && parsed.OperationId is { Length: > 0 } operationId
+            && string.Equals(lockfile.OperationId, operationId, StringComparison.Ordinal);
+        // Purge deletes the ownership record before closing its journal. An empty record is the
+        // only remaining evidence that the delete happened; the journal revision is the hash of
+        // an empty file set, not the old set.
+        var purgeRecordDeleted = lockfile.Files.Count == 0
+            && lockfile.Backups.Count == 0
+            && lockfile.Directories.Count == 0
+            && revisionMatches
             && string.Equals(
-                revision,
-                ContentDeploymentStore.Revision(lockfile.Files),
-                StringComparison.OrdinalIgnoreCase))
+                parsed.Revision,
+                ContentDeploymentStore.Revision(Array.Empty<ContentLockedFile>()),
+                StringComparison.OrdinalIgnoreCase);
+        if (recordWrittenByThisAttempt || purgeRecordDeleted)
         {
-            // The record was written and only the close marker is missing. Rolling back now would
-            // un-own files the record names; complete the commit instead.
+            // The record was written (or deliberately deleted) and only the close marker is
+            // missing. Rolling back now would un-own files the record names; complete the commit.
             ContentDeploymentJournal.TryDelete(
                 Path.Combine(_stateDirectory, ContentDeploymentStore.JournalName));
+            CleanupUndo(parsed.OperationId);
             return new ContentDeploymentRecovery(
                 lockfile.InstanceId, true, parsed.OperationId,
                 ContentDeploymentRecoveryOutcomes.Committed, []);

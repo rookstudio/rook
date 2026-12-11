@@ -3,6 +3,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Re.Abi;
+using Re.Application;
 using Re.Cli.App;
 using Re.Product;
 using Re.Testing;
@@ -103,6 +104,30 @@ public sealed class ContentDeploymentCommandTests
         game.LastRequest.Method.Should().Be(ContentDeploymentMethods.Hardlink);
         game.LastRequest.ExpectedPlanHash.Should().Be("plan-hash");
         game.PurgeCalls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task DeployMapsTheEngineStageOntoOperationProgress()
+    {
+        var game = new FakeDeploymentGame();
+        var registry = new GameStatusRegistry();
+        registry.Add(game);
+        var stages = new List<OperationProgress>();
+        var adapter = new ContentOperationsAdapter(
+            registry, progress: new InlineProgress<OperationProgress>(stages.Add));
+
+        var result = await adapter.ExecuteAsync(
+            "content.deploy",
+            new ContentDeployInput(Instance: "main", Yes: true),
+            new NoContext(),
+            CancellationToken.None);
+
+        result.Succeeded.Should().BeTrue(result.Error?.Message);
+        stages.Should().ContainSingle();
+        stages[0].StageKey.Should().Be("content.write");
+        stages[0].CompletedFiles.Should().Be(1);
+        stages[0].TotalFiles.Should().Be(2);
+        stages[0].Fraction.Should().Be(0.5);
     }
 
     [Fact]
@@ -367,6 +392,7 @@ public sealed class ContentDeploymentCommandTests
         {
             ApplyCalls++;
             LastRequest = request;
+            progress?.Report(new ContentApplyProgress("write", 1, 2));
             return Task.FromResult(Result);
         }
 
@@ -467,4 +493,10 @@ public sealed class ContentDeploymentCommandTests
             public object? GetService(Type serviceType) => null;
         }
     }
+}
+
+
+internal sealed class InlineProgress<T>(Action<T> report) : IProgress<T>
+{
+    public void Report(T value) => report(value);
 }

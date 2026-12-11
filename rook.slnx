@@ -35,6 +35,7 @@
     <Project Path="tests/Re.Cli.Tests/Re.Cli.Tests.csproj" />
     <Project Path="tests/Re.Kernel.Tests/Re.Kernel.Tests.csproj" />
     <Project Path="tests/Re.Kernel.CrashHarness/Re.Kernel.CrashHarness.csproj" />
+    <Project Path="tests/Re.GameKit.CrashHarness/Re.GameKit.CrashHarness.csproj" />
     <Project Path="tests/Re.Steam.Tests/Re.Steam.Tests.csproj" />
     <Project Path="tests/Re.GameKit.Tests/Re.GameKit.Tests.csproj" />
     <Project Path="tests/Re.Application.Tests/Re.Application.Tests.csproj" />

@@ -723,6 +723,9 @@ public sealed class ContentDeploymentEngineTests
         var state = fixture.State;
         var lockfile = ContentDeploymentStore.Read(state, "instance");
         var revision = ContentDeploymentStore.Revision(lockfile.Files);
+        // The record must name the attempt that wrote it; revision equality alone is also true
+        // for a retry that replaces a missing file with the same bytes.
+        ContentDeploymentStore.Write(state, lockfile with { OperationId = "op-test" });
         var movedFull = Path.Combine(state, "backups", "op-test", "undo-0");
         Directory.CreateDirectory(Path.GetDirectoryName(movedFull)!);
         File.Move(fixture.Target("a.bin"), movedFull);
@@ -755,6 +758,126 @@ public sealed class ContentDeploymentEngineTests
         result.Linked.Should().Be(1);
         fixture.ReadTarget("a.bin").Should().Be("v1");
         File.Exists(Path.Combine(state, "deployment.journal.jsonl")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AJournalForAnotherAttemptWithTheSameRevisionRollsBack()
+    {
+        using var fixture = new DeploymentFixture();
+        var engine = fixture.Engine();
+        var source = fixture.WriteSource("a.bin", "v1");
+        var desired = fixture.Desired("a.bin", source);
+        await engine.ApplyAsync("instance", [desired], DeploymentFixture.Confirmed());
+        var state = fixture.State;
+        var lockfile = ContentDeploymentStore.Read(state, "instance");
+        ContentDeploymentStore.Write(state, lockfile with { OperationId = "old-attempt" });
+        var revision = ContentDeploymentStore.Revision(lockfile.Files);
+        var movedFull = Path.Combine(state, "backups", "op-test", "undo-0");
+        Directory.CreateDirectory(Path.GetDirectoryName(movedFull)!);
+        File.Move(fixture.Target("a.bin"), movedFull);
+        var header = new ContentJournalLine(
+            "header",
+            Version: 1,
+            OperationId: "op-test",
+            PlanHash: new string('a', 64),
+            Revision: revision);
+        var entry = new ContentJournalLine(
+            "entry",
+            Index: 0,
+            Operation: new ContentJournalOperation(
+                ContentDeploymentOperationKinds.Unlink,
+                "game",
+                "a.bin",
+                desired.EntryId,
+                desired.Sha256,
+                "backups/op-test/undo-0"));
+        File.WriteAllText(
+            Path.Combine(state, "deployment.journal.jsonl"),
+            string.Join('\n', [
+                JsonSerializer.Serialize(header, AtomicFile.JsonOptions),
+                JsonSerializer.Serialize(entry, AtomicFile.JsonOptions),
+            ]) + "\n");
+
+        var recovery = await engine.RecoverAsync("instance");
+
+        recovery.Outcome.Should().Be(ContentDeploymentRecoveryOutcomes.RolledBack);
+        fixture.ReadTarget("a.bin").Should().Be("v1");
+        File.Exists(Path.Combine(state, "deployment.journal.jsonl")).Should().BeFalse();
+        File.Exists(movedFull).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task PurgeEffectsBeforeTheRecordDeleteRollBack()
+    {
+        using var fixture = new DeploymentFixture();
+        var engine = fixture.Engine();
+        var source = fixture.WriteSource("a.bin", "v1");
+        await engine.ApplyAsync(
+            "instance", [fixture.Desired("a.bin", source)], DeploymentFixture.Confirmed());
+        var state = fixture.State;
+        var lockfile = ContentDeploymentStore.Read(state, "instance");
+        var undo = Path.Combine(state, "backups", "purge-op", "undo-0");
+        Directory.CreateDirectory(Path.GetDirectoryName(undo)!);
+        File.Move(fixture.Target("a.bin"), undo);
+        WritePurgeJournal(state, "purge-op");
+
+        var recovery = await engine.RecoverAsync("instance");
+
+        recovery.Outcome.Should().Be(ContentDeploymentRecoveryOutcomes.RolledBack);
+        fixture.ReadTarget("a.bin").Should().Be("v1");
+        File.Exists(Path.Combine(state, "deployment.journal.jsonl")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task PurgeAfterTheRecordDeleteCommitsAndDropsScratch()
+    {
+        using var fixture = new DeploymentFixture();
+        var engine = fixture.Engine();
+        var source = fixture.WriteSource("a.bin", "v1");
+        await engine.ApplyAsync(
+            "instance", [fixture.Desired("a.bin", source)], DeploymentFixture.Confirmed());
+        var state = fixture.State;
+        var lockfile = ContentDeploymentStore.Read(state, "instance");
+        var undo = Path.Combine(state, "backups", "purge-op", "undo-0");
+        Directory.CreateDirectory(Path.GetDirectoryName(undo)!);
+        File.Move(fixture.Target("a.bin"), undo);
+        WritePurgeJournal(state, "purge-op");
+        ContentDeploymentStore.Write(state, lockfile, delete: true);
+
+        var recovery = await engine.RecoverAsync("instance");
+
+        recovery.Outcome.Should().Be(ContentDeploymentRecoveryOutcomes.Committed);
+        File.Exists(fixture.Target("a.bin")).Should().BeFalse();
+        File.Exists(undo).Should().BeFalse();
+        File.Exists(Path.Combine(state, "deployment.journal.jsonl")).Should().BeFalse();
+    }
+
+    private static void WritePurgeJournal(string state, string operationId)
+    {
+        var header = new ContentJournalLine(
+            "header",
+            Version: 1,
+            OperationId: operationId,
+            PlanHash: new string('b', 64),
+            Revision: ContentDeploymentStore.Revision(Array.Empty<ContentLockedFile>()));
+        var entry = new ContentJournalLine(
+            "entry",
+            Index: 0,
+            Operation: new ContentJournalOperation(
+                ContentDeploymentOperationKinds.Unlink,
+                "game",
+                "a.bin",
+                "entry",
+                null,
+                $"backups/{operationId}/undo-0"));
+        var done = new ContentJournalLine("done", Index: 0);
+        File.WriteAllText(
+            Path.Combine(state, "deployment.journal.jsonl"),
+            string.Join('\n', [
+                JsonSerializer.Serialize(header, AtomicFile.JsonOptions),
+                JsonSerializer.Serialize(entry, AtomicFile.JsonOptions),
+                JsonSerializer.Serialize(done, AtomicFile.JsonOptions),
+            ]) + "\n");
     }
 
     [Fact]

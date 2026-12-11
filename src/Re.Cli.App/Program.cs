@@ -504,7 +504,8 @@ Add(
     new ContentProductPlugin(
         moduleServices.Require<IGameStatusRegistry>(),
         moduleServices.Require<IGameTargetRegistry>(),
-        moduleServices.Require<IGameTargetCheckpoints>()),
+        moduleServices.Require<IGameTargetCheckpoints>(),
+        operationProgress),
     TrustLevel.Signed);
 Add(
     DiagnosticsProductPlugin.Id,

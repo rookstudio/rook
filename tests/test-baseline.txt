@@ -1,7 +1,7 @@
+Re.GameKit.Tests=242+0
 Re.Acceptance.Tests=5+0
 Re.Application.Tests=212+0
 Re.Cli.Tests=493+0
-Re.GameKit.Tests=128+0
 Re.Host.Tests=49+0
 Re.Kernel.Tests=258+0
 Re.Module.Sdk.Tests=98+0

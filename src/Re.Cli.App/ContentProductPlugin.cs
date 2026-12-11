@@ -1,4 +1,5 @@
 using Re.Abi;
+using Re.Application;
 using Re.Contracts.Commands;
 using Re.Product;
 using Re.Module.Sdk;
@@ -195,14 +196,15 @@ internal sealed record ContentInstallInput(
 internal sealed class ContentProductPlugin(
     IGameStatusRegistry games,
     IGameTargetRegistry? targets = null,
-    IGameTargetCheckpoints? checkpoints = null) : IPlugin
+    IGameTargetCheckpoints? checkpoints = null,
+    IProgress<OperationProgress>? progress = null) : IPlugin
 {
     internal static readonly PluginId Id = new("re.platform.content");
 
     public void Configure(IPluginBuilder builder)
     {
         builder.Export<IContentOperations>(
-            _ => new ContentOperationsAdapter(games, targets, checkpoints));
+            _ => new ContentOperationsAdapter(games, targets, checkpoints, progress));
         // The attribute is the route declaration: register every content command in this assembly
         // instead of maintaining a second list that can silently omit a command.
         builder.AddCommandsFromAssembly(
@@ -218,10 +220,13 @@ internal sealed class ContentProductPlugin(
 internal sealed partial class ContentOperationsAdapter(
     IGameStatusRegistry games,
     IGameTargetRegistry? targets = null,
-    IGameTargetCheckpoints? checkpoints = null) : IContentOperations
+    IGameTargetCheckpoints? checkpoints = null,
+    IProgress<OperationProgress>? progress = null) : IContentOperations
 {
     private readonly IGameTargetRegistry? _targets = targets;
     private readonly IGameTargetCheckpoints? _checkpoints = checkpoints;
+    private readonly IProgress<ContentApplyProgress>? _applyProgress =
+        progress is null ? null : new ContentProgressAdapter(progress);
 
     public async Task<ProductCommandResult> ExecuteAsync(
         string operation,
@@ -433,7 +438,7 @@ internal sealed partial class ContentOperationsAdapter(
                     input.Policy,
                     input.AllowDownload,
                     Confirmed: true),
-                progress: null,
+                progress: _applyProgress,
                 ct).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
@@ -774,5 +779,30 @@ internal sealed partial class ContentOperationsAdapter(
                 ContentErrorCodes.Ambiguous,
                 $"Several games expose instance '{instanceId}'; pass --game to choose one."),
         };
+    }
+}
+
+
+/// <summary>Maps the engine's neutral apply stage onto the operation surface. The engine already
+/// emits stable stage tokens and file counts; no UI or wire change is needed.</summary>
+internal sealed class ContentProgressAdapter(IProgress<OperationProgress> sink)
+    : IProgress<ContentApplyProgress>
+{
+    public void Report(ContentApplyProgress value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        var total = value.Total;
+        var fraction = value.Fraction
+            ?? (total > 0 ? Math.Clamp(value.Done / (double)total, 0, 1) : 0);
+        sink.Report(new OperationProgress(
+            "content",
+            OperationStatus.Running,
+            $"content.{value.Stage}",
+            value.Stage,
+            fraction,
+            value.Done,
+            total,
+            0,
+            0));
     }
 }

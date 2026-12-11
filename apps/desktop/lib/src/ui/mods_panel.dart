@@ -707,8 +707,11 @@ class _AddModSheetState extends State<_AddModSheet> {
   final _query = TextEditingController();
   var _searching = false;
   var _installing = false;
+  var _planning = false;
   String? _error;
   List<ContentPackage> _results = const [];
+  ContentResolution? _resolution;
+  ContentPackage? _plannedPackage;
   var _searched = false;
 
   @override
@@ -744,6 +747,8 @@ class _AddModSheetState extends State<_AddModSheet> {
       _searching = false;
       _searched = true;
       _results = packages;
+      _resolution = null;
+      _plannedPackage = null;
       if (!result.succeeded) _error = result.error;
       if (result.succeeded && packages.isEmpty) {
         _error = 'No compatible result. The catalog may be unavailable for '
@@ -752,9 +757,51 @@ class _AddModSheetState extends State<_AddModSheet> {
     });
   }
 
-  Future<void> _install(ContentPackage package) async {
-    if (_installing) return;
-    setState(() => _installing = true);
+  /// Resolves the complete package closure before any byte is downloaded. The
+  /// install command has no plan-hash flag, so this preview is advisory; the
+  /// deployment engine still refuses a file plan that changed underneath it.
+  Future<void> _plan(ContentPackage package) async {
+    if (_planning || _installing) return;
+    setState(() {
+      _planning = true;
+      _error = null;
+      _resolution = null;
+      _plannedPackage = package;
+    });
+    final result = await widget.controller.runCommand([
+      'content',
+      'plan',
+      package.id,
+      '--instance',
+      widget.profile.instanceId,
+      '--game',
+      widget.profile.gameId,
+    ]);
+    if (!mounted) return;
+    final payload = result.succeeded ? commandPayload(result) : null;
+    setState(() {
+      _planning = false;
+      if (payload == null) {
+        _plannedPackage = null;
+        _error = result.error.isEmpty
+            ? 'The launcher core could not resolve this package.'
+            : result.error;
+        return;
+      }
+      _resolution = ContentResolution.fromJson(payload);
+    });
+  }
+
+  Future<void> _install() async {
+    final package = _plannedPackage;
+    final resolution = _resolution;
+    if (_installing ||
+        package == null ||
+        resolution == null ||
+        !resolution.canApply) {
+      return;
+    }
+    _installing = true;
     final argv = [
       'content',
       'install',
@@ -823,6 +870,15 @@ class _AddModSheetState extends State<_AddModSheet> {
                   style: AppTextStyle.caption1.of(context).copyWith(color: scheme.error),
                 ),
               ],
+              if (_resolution case final resolution?) ...[
+                const SizedBox(height: 10),
+                _ResolutionReview(
+                  resolution: resolution,
+                  selector: _plannedPackage?.id ?? '',
+                  busy: _planning || _installing,
+                  onInstall: _install,
+                ),
+              ],
               const SizedBox(height: 8),
               Flexible(
                 child: _results.isEmpty
@@ -883,10 +939,14 @@ class _AddModSheetState extends State<_AddModSheet> {
                                 ),
                                 const SizedBox(width: 8),
                                 TextButton(
-                                  onPressed: _installing
+                                  onPressed: _installing || _planning
                                       ? null
-                                      : () => _install(package),
-                                  child: const Text('Install'),
+                                      : () => _plan(package),
+                                  child: Text(
+                                    _plannedPackage?.id == package.id
+                                        ? 'Plan'
+                                        : 'Review',
+                                  ),
                                 ),
                               ],
                             ),
@@ -909,6 +969,109 @@ class _AddModSheetState extends State<_AddModSheet> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _ResolutionReview extends StatelessWidget {
+  const _ResolutionReview({
+    required this.resolution,
+    required this.selector,
+    required this.busy,
+    required this.onInstall,
+  });
+
+  final ContentResolution resolution;
+  final String selector;
+  final bool busy;
+  final VoidCallback onInstall;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  resolution.canApply
+                      ? 'Plan · ${resolution.packages.length} package(s)'
+                      : 'Plan blocked · ${resolution.conflicts.length} conflict(s)',
+                  style: AppTextStyle.footnote.of(context, emphasized: true),
+                ),
+              ),
+              StatusPill(
+                label: resolution.canApply ? 'CAN APPLY' : 'BLOCKED',
+                color: resolution.canApply ? scheme.primary : scheme.error,
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Resolved from $selector. Install re-resolves this advisory plan; '
+            'the file deployment engine still previews and pins its own plan.',
+            style: AppTextStyle.caption1
+                .of(context)
+                .copyWith(color: scheme.onSurfaceVariant),
+          ),
+          for (final package in resolution.packages.take(8))
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Text(
+                '${package.name.isEmpty ? package.id : package.name}'
+                '${package.version == null ? '' : ' · ${package.version}'}',
+                style: AppTextStyle.caption1.of(context),
+              ),
+            ),
+          if (resolution.packages.length > 8)
+            Text(
+              '… ${resolution.packages.length - 8} more package(s)',
+              style: AppTextStyle.caption1
+                  .of(context)
+                  .copyWith(color: scheme.onSurfaceVariant),
+            ),
+          for (final conflict in resolution.conflicts.take(4))
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Text(
+                '${conflict.kind} · ${conflict.message}',
+                style: AppTextStyle.caption1
+                    .of(context)
+                    .copyWith(color: scheme.error),
+              ),
+            ),
+          for (final warning in resolution.warnings.take(4))
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Text(
+                warning,
+                style: AppTextStyle.caption1
+                    .of(context)
+                    .copyWith(color: scheme.tertiary),
+              ),
+            ),
+          const SizedBox(height: 6),
+          Align(
+            alignment: Alignment.centerRight,
+            child: FilledButton(
+              onPressed: !busy && resolution.canApply ? onInstall : null,
+              child: Text(
+                resolution.canApply
+                    ? 'Install ${resolution.packages.length} package(s)'
+                    : 'Resolve conflicts first',
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

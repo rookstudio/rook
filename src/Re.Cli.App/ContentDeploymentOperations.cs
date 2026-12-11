@@ -45,7 +45,7 @@ internal sealed partial class ContentOperationsAdapter
                     Confirmed: true,
                     Method: input.Method,
                     ExpectedPlanHash: input.PlanHash),
-                progress: null,
+                progress: _applyProgress,
                 ct)
             .ConfigureAwait(false);
         return DeploymentResult(result);
@@ -74,7 +74,7 @@ internal sealed partial class ContentOperationsAdapter
                     input.Instance!,
                     Confirmed: true,
                     Force: input.Force),
-                progress: null,
+                progress: _applyProgress,
                 ct)
             .ConfigureAwait(false);
         return DeploymentResult(result);

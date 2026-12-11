@@ -62,6 +62,7 @@ internal sealed class ContentDeploymentExecutor
             entries.Add(entry);
             _journal.AppendEntry(index, entry);
         }
+        ContentDeploymentFaults.Reach("entries-before-effects");
 
         var linked = 0;
         var backedUp = 0;
@@ -171,6 +172,7 @@ internal sealed class ContentDeploymentExecutor
                         $"Unknown deployment operation kind '{operation.Kind}'.");
             }
 
+            ContentDeploymentFaults.Reach($"{operation.Kind}-before-done", index);
             _journal.Done(index);
             done.Add(index);
             progress?.Report(new ContentApplyProgress(
@@ -350,6 +352,7 @@ internal sealed class ContentDeploymentExecutor
                 }
             }
 
+            ContentDeploymentFaults.Reach("temp-before-rename", 0);
             File.Move(temporary, target, overwrite: false);
         }
         catch

@@ -166,6 +166,7 @@ public sealed class ModuleSignatureVersionTests
         File.WriteAllText(
             Path.Combine(module, "module.json"),
             """{"schemaVersion":1,"id":"sample","version":"1.0.0","assembly":"sample.dll","entry":"Sample","minHostApi":2}""");
+        File.WriteAllBytes(Path.Combine(module, "sample.dll"), [0x4d, 0x5a]);
 
         var result = LauncherModuleLoader.Load(
             [tree.PathFor("")],
@@ -178,6 +179,7 @@ public sealed class ModuleSignatureVersionTests
         var audit = ModuleTrustAudit.Inspect(tree.PathFor(""), policy);
         audit.Healthy.Should().BeFalse();
         audit.Errors.Should().Contain(error => error.Contains("revocation"));
+        audit.Modules.Should().ContainSingle(entry => entry.Id == "sample");
 
         var package = ModuleTrustAudit.VerifyPackage(module, policy);
         package.Valid.Should().BeFalse();

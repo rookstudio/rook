@@ -293,6 +293,12 @@ public sealed class PluginHost
         }
 
         var sourcePlugin = _plugins.First(p => p.Id == source);
+        if (!IsActivationLive(sourcePlugin))
+        {
+            _diagnostics[source].Add(new(id, source, ContributionVerdict.Misconfigured,
+                "the plugin is not active; a contribution after deactivation is ignored"));
+            return NoopDisposable.Instance;
+        }
         if (state.Policy.MinimumTrust > sourcePlugin.Trust)
         {
             _diagnostics[source].Add(new(id, source, ContributionVerdict.DeniedByTrust,
@@ -316,10 +322,16 @@ public sealed class PluginHost
         where TEvent : class
     {
         var owner = _plugins.First(p => p.Id == plugin);
+        if (!IsActivationLive(owner))
+            return NoopDisposable.Instance;
         var handle = _events.Subscribe(handler);
         owner.Subscriptions.Add(handle);
         return new UnsubscribeHandle(owner, handle);
     }
+
+    private static bool IsActivationLive(RegisteredPlugin plugin) =>
+        !plugin.Lifetime.IsCancellationRequested
+        && plugin.State is PluginState.Activating or PluginState.Active;
 
     private async Task EnsureResolvedAsync(CancellationToken ct)
     {
@@ -395,6 +407,27 @@ public sealed class PluginHost
             }
         }
         while (changed);
+
+        // A component id is a global entity kind. Reject a duplicate before any commit: the
+        // first surviving declaration wins, and the conflicting plugin is failed through the
+        // normal diagnostics path instead of throwing out of composition.
+        var componentOwners = new Dictionary<string, PluginId>(StringComparer.Ordinal);
+        foreach (var (plugin, _) in staged)
+        {
+            if (failed.Contains(plugin.Id))
+                continue;
+            var conflict = plugin.Builder.Components.FirstOrDefault(component =>
+                componentOwners.ContainsKey(component.Id)
+                || !componentOwners.TryAdd(component.Id, plugin.Id));
+            if (conflict is null)
+                continue;
+            var owner = componentOwners[conflict.Id];
+            FailResolution(
+                plugin,
+                new ExtensionPointId("re.component"),
+                $"component '{conflict.Id}' is already registered by '{owner.Value}'");
+            failed.Add(plugin.Id);
+        }
 
         // Phase 3 — commit survivors in the same order the host has always applied them:
         // exports first (so imports resolve), then components, then points, then contributions.

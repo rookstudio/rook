@@ -42,6 +42,17 @@ internal sealed record ComponentMigrationRecord(
     string State,
     string? Error);
 
+/// <summary>The original row copied aside before an explicit recovery replaces a quarantined
+/// component. A recovery is lossy by definition; this record keeps the bytes that were refused.</summary>
+internal sealed record ComponentRecoveryRecord(
+    string Component,
+    string Entity,
+    ComponentQuarantineReason Reason,
+    int StoredVersion,
+    int CurrentVersion,
+    StoredComponent? Original,
+    DateTimeOffset RecoveredAtUtc);
+
 internal enum ComponentQuarantineReason
 {
     VersionMismatch,
@@ -67,6 +78,7 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
 {
     private const string QuarantineKind = "re.host.component-quarantine";
     private const string MigrationKind = "re.host.component-migration";
+    private const string RecoveryKind = "re.host.component-recovery";
 
     private readonly IStore _inner;
     private readonly SemaphoreSlim _atomicFallback = new(1, 1);
@@ -86,10 +98,13 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
 
     public void Register(IComponentRegistration definition)
     {
-        if (definition.Id is QuarantineKind or MigrationKind)
+        if (definition.Id is QuarantineKind or MigrationKind or RecoveryKind)
             throw new InvalidOperationException($"Component id '{definition.Id}' is reserved by the host.");
+        if (_definitions.ContainsKey(definition.Id))
+            throw new InvalidOperationException(
+                $"Component id '{definition.Id}' is already registered; component kinds are global.");
 
-        _definitions[definition.Id] = definition;
+        _definitions.Add(definition.Id, definition);
     }
 
     public async Task<T?> GetAsync<T>(EntityRef entity, CancellationToken ct = default) where T : class
@@ -97,11 +112,7 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
         RejectReserved(entity);
         if (!_definitions.TryGetValue(entity.Kind, out var definition))
             return await _inner.GetAsync<T>(entity, ct);
-
-        await LoadQuarantineAsync(ct);
-        if (_quarantined.TryGetValue(entity, out var existing)
-            && !CanRecover(existing, definition))
-            throw Failure(existing);
+        RequireType<T>(entity, definition);
 
         for (var attempt = 0; ; attempt++)
         {
@@ -124,24 +135,174 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
     public async Task SetAsync<T>(EntityRef entity, T value, CancellationToken ct = default) where T : class
     {
         RejectReserved(entity);
-        if (_definitions.TryGetValue(entity.Kind, out var definition))
+        if (!_definitions.TryGetValue(entity.Kind, out var definition))
         {
-            var json = JsonSerializer.SerializeToNode(value)!.AsObject();
-            await _inner.SetAsync(entity, new StoredComponent(definition.CurrentVersion, json), ct);
-            await ClearQuarantineAsync(entity, ct);
+            await _inner.SetAsync(entity, value, ct);
             return;
         }
+        RequireType<T>(entity, definition);
 
-        await _inner.SetAsync(entity, value, ct);
+        var quarantine = await ReadDurableQuarantineAsync(entity, ct);
+        if (quarantine is not null)
+            throw Failure(quarantine);
+
+        var json = JsonSerializer.SerializeToNode(value)!.AsObject();
+        await WriteComponentAsync(
+            entity,
+            new StoredComponent(definition.CurrentVersion, json),
+            definition,
+            ct);
     }
 
     public async Task<bool> DeleteAsync<T>(EntityRef entity, CancellationToken ct = default) where T : class
     {
         RejectReserved(entity);
+        if (_definitions.TryGetValue(entity.Kind, out var definition))
+        {
+            var quarantine = await ReadDurableQuarantineAsync(entity, ct);
+            if (quarantine is not null)
+                throw Failure(quarantine);
+
+            var current = await _inner.GetAsync<StoredComponent>(entity, ct);
+            if (current is null)
+                return false;
+            if (current.Version > definition.CurrentVersion)
+                throw FutureVersion(entity, current.Version, definition.CurrentVersion);
+        }
+
         var removed = await _inner.DeleteAsync<object>(entity, ct);
-        await ClearQuarantineAsync(entity, ct);
+        if (removed)
+            await ClearQuarantineAsync(entity, ct);
         return removed;
     }
+
+    /// <summary>Explicitly replaces a quarantined component. The caller must have seen the durable
+    /// quarantine record; the original row is copied aside before it is replaced and the write is a
+    /// compare-and-swap against the bytes that were quarantined.</summary>
+    internal async Task<T> RecoverAsync<T>(
+        EntityRef entity,
+        T value,
+        ComponentQuarantine expected,
+        CancellationToken ct = default) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        RejectReserved(entity);
+        if (!_definitions.TryGetValue(entity.Kind, out var definition))
+            throw new InvalidOperationException($"Entity '{entity}' is not a registered component.");
+        RequireType<T>(entity, definition);
+        if (expected.Entity != entity)
+            throw new InvalidOperationException(
+                $"The quarantine record belongs to '{expected.Entity}', not '{entity}'.");
+
+        var durable = await _inner.GetAsync<ComponentQuarantine>(QuarantineEntity(entity), ct);
+        if (durable != expected)
+            throw new InvalidOperationException(
+                $"The quarantine record for '{entity}' changed; refresh the component before "
+                + "recovering it.");
+
+        var current = await _inner.GetAsync<StoredComponent>(entity, ct);
+        var json = JsonSerializer.SerializeToNode(value)!.AsObject();
+        var next = new StoredComponent(definition.CurrentVersion, json);
+        await _inner.SetAsync(
+            RecoveryEntity(entity),
+            new ComponentRecoveryRecord(
+                entity.Kind,
+                entity.Id,
+                expected.Reason,
+                expected.StoredVersion,
+                definition.CurrentVersion,
+                current,
+                DateTimeOffset.UtcNow),
+            ct);
+
+        if (current is null)
+        {
+            await WriteComponentAsync(entity, next, definition, ct);
+        }
+        else if (!await TryReplaceAsync(entity, current, next, ct))
+        {
+            throw new ConcurrentComponentWriteException(entity);
+        }
+
+        await ClearQuarantineAsync(entity, ct);
+        return value;
+    }
+
+    private async Task WriteComponentAsync(
+        EntityRef entity,
+        StoredComponent next,
+        IComponentRegistration definition,
+        CancellationToken ct)
+    {
+        if (_inner is IStoreAtomic atomic)
+        {
+            for (var attempt = 0; attempt < 3; attempt++)
+            {
+                var ahead = false;
+                var result = await atomic.UpdateAsync<StoredComponent>(
+                    entity,
+                    current =>
+                    {
+                        if (current.Version > definition.CurrentVersion)
+                        {
+                            ahead = true;
+                            return current;
+                        }
+                        return next;
+                    },
+                    ct);
+                if (ahead)
+                    throw FutureVersion(
+                        entity,
+                        (await _inner.GetAsync<StoredComponent>(entity, ct))?.Version
+                            ?? definition.CurrentVersion,
+                        definition.CurrentVersion);
+                if (result.Written)
+                    return;
+                if (result.Status == StoreWriteStatus.TypeMismatch)
+                    throw TypeMismatch(entity, definition);
+
+                var added = await atomic.TryAddAsync(entity, next, ct);
+                if (added.Written)
+                    return;
+                if (added.Status == StoreWriteStatus.TypeMismatch)
+                    throw TypeMismatch(entity, definition);
+                if (added.Status != StoreWriteStatus.AlreadyExists)
+                    throw new InvalidOperationException(
+                        $"Component '{entity}' could not be written ({added.Status}).");
+            }
+            throw new ConcurrentComponentWriteException(entity);
+        }
+
+        var current = await _inner.GetAsync<StoredComponent>(entity, ct);
+        if (current is not null && current.Version > definition.CurrentVersion)
+            throw FutureVersion(entity, current.Version, definition.CurrentVersion);
+        await _inner.SetAsync(entity, next, ct);
+    }
+
+    private static void RequireType<T>(EntityRef entity, IComponentRegistration definition)
+    {
+        if (definition.ComponentType != typeof(T))
+        {
+            throw new ComponentTypeMismatchException(
+                entity,
+                definition.ComponentType,
+                typeof(T));
+        }
+    }
+
+    private static InvalidOperationException TypeMismatch(
+        EntityRef entity,
+        IComponentRegistration definition) =>
+        new($"Component '{entity}' is not stored as the registered "
+            + $"{definition.ComponentType.Name} shape.");
+
+    private static InvalidOperationException FutureVersion(
+        EntityRef entity,
+        int stored,
+        int current) =>
+        new($"Component '{entity}' is at stored version {stored}, newer than current version "
+            + $"{current}; refusing an ordinary overwrite. Use an explicit recovery.");
 
     /// <inheritdoc />
     public async Task<StoreWriteResult<T>> TryAddAsync<T>(
@@ -217,10 +378,6 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
             if (!_definitions.TryGetValue(entity.Kind, out var definition)
                 || definition.ComponentType != typeof(T))
                 continue;
-            if (_quarantined.TryGetValue(entity, out var existing)
-                && !CanRecover(existing, definition))
-                continue;
-
             T? typed;
             try
             {
@@ -237,7 +394,7 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
         }
 
         await foreach (var (entity, value) in _inner.QueryAsync<T>(ct))
-            if (entity.Kind is not (QuarantineKind or MigrationKind)
+            if (entity.Kind is not (QuarantineKind or MigrationKind or RecoveryKind)
                 && !_definitions.ContainsKey(entity.Kind))
                 yield return (entity, value);
     }
@@ -504,11 +661,17 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
         }
     }
 
-    private static bool CanRecover(
-        ComponentQuarantine quarantine,
-        IComponentRegistration definition) =>
-        quarantine.Reason != ComponentQuarantineReason.FutureVersion
-        && (definition.Migrate is not null || definition.Repair || definition.SilentRepair);
+    private async Task<ComponentQuarantine?> ReadDurableQuarantineAsync(
+        EntityRef entity,
+        CancellationToken ct)
+    {
+        var record = await _inner.GetAsync<ComponentQuarantine>(QuarantineEntity(entity), ct);
+        if (record is null)
+            _quarantined.Remove(entity);
+        else
+            _quarantined[entity] = record;
+        return record;
+    }
 
     private async Task LoadQuarantineAsync(CancellationToken ct)
     {
@@ -542,7 +705,7 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
 
     private static void RejectReserved(EntityRef entity)
     {
-        if (entity.Kind is QuarantineKind or MigrationKind)
+        if (entity.Kind is QuarantineKind or MigrationKind or RecoveryKind)
             throw new InvalidOperationException($"Entity kind '{entity.Kind}' is reserved by the host.");
     }
 
@@ -551,6 +714,12 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
 
     private static EntityRef MigrationEntity(EntityRef entity) =>
         new(MigrationKind, $"{Uri.EscapeDataString(entity.Kind)}/{Uri.EscapeDataString(entity.Id)}");
+
+    private static EntityRef RecoveryEntity(EntityRef entity) =>
+        new(
+            RecoveryKind,
+            $"{Uri.EscapeDataString(entity.Kind)}/{Uri.EscapeDataString(entity.Id)}/"
+            + Guid.NewGuid().ToString("n"));
 
     private static ComponentStoreException Failure(
         ComponentQuarantine quarantine,
@@ -566,6 +735,16 @@ internal sealed record ComponentRepair(EntityRef Entity, int FromVersion, int To
 
 internal sealed class ConcurrentComponentWriteException(EntityRef entity)
     : Exception($"Component '{entity}' changed while it was being migrated; retrying.");
+
+/// <summary>A caller asked for a component kind as a CLR type other than the registered shape.
+/// No row is read or written; a wrong type must not quarantine or reinterpret healthy data.</summary>
+internal sealed class ComponentTypeMismatchException(
+    EntityRef entity,
+    Type registered,
+    Type requested)
+    : InvalidOperationException(
+        $"Component '{entity}' is registered as {registered.Name}, not {requested.Name}; "
+        + "refusing the mismatched store operation.");
 
 /// <summary>Thrown when a component load is refused. The component's at-rest payload is preserved.</summary>
 internal sealed class ComponentStoreException : InvalidOperationException

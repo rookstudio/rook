@@ -173,6 +173,15 @@ public sealed class ModuleSignatureVersionTests
             new ModuleTrustPolicy { RequireRevocation = true });
 
         result.Errors.Should().Contain(error => error.Contains("revocation"));
+
+        var policy = new ModuleTrustPolicy { RequireRevocation = true };
+        var audit = ModuleTrustAudit.Inspect(tree.PathFor(""), policy);
+        audit.Healthy.Should().BeFalse();
+        audit.Errors.Should().Contain(error => error.Contains("revocation"));
+
+        var package = ModuleTrustAudit.VerifyPackage(module, policy);
+        package.Valid.Should().BeFalse();
+        package.Error.Should().Contain("revocation");
     }
 
     private static ModuleSignatureDeclarations Declarations(string entry) => new(

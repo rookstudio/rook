@@ -74,6 +74,7 @@ public class ComponentStoreTests
         store.Register(new TestComponent
         {
             Id = "profile",
+            ComponentType = typeof(RenamedProfile),
             CurrentVersion = 2,
             Migrate = old => new JsonObject { ["FullName"] = old["Name"]?.DeepClone() },
         });
@@ -169,6 +170,7 @@ public class ComponentStoreTests
         upgraded.Register(new TestComponent
         {
             Id = "profile",
+            ComponentType = typeof(RenamedProfile),
             CurrentVersion = 2,
             Migrate = payload => new JsonObject
             {
@@ -191,6 +193,7 @@ public class ComponentStoreTests
         store.Register(new TestComponent
         {
             Id = "profile",
+            ComponentType = typeof(RenamedProfile),
             CurrentVersion = 2,
             Migrate = payload =>
             {
@@ -256,6 +259,7 @@ public class ComponentStoreTests
         store.Register(new TestComponent
         {
             Id = "profile",
+            ComponentType = typeof(RequiredProfile),
             CurrentVersion = 2,
             Repair = true,
         });
@@ -276,6 +280,7 @@ public class ComponentStoreTests
         store.Register(new TestComponent
         {
             Id = "profile",
+            ComponentType = typeof(RenamedProfile),
             CurrentVersion = 2,
             Migrate = payload => new JsonObject
             {
@@ -425,7 +430,12 @@ public class ComponentStoreTests
     {
         var inner = new InMemoryStore();
         var store = new ComponentStore(inner);
-        store.Register(Definition(1));
+        store.Register(new TestComponent
+        {
+            Id = "profile",
+            ComponentType = typeof(RequiredProfile),
+            CurrentVersion = 1,
+        });
         var raw = new StoredComponent(1, new JsonObject { ["Name"] = new JsonObject() });
         await inner.SetAsync(Entity, raw);
 
@@ -438,20 +448,119 @@ public class ComponentStoreTests
     }
 
     [Fact]
-    public async Task SetAfterQuarantine_ReplacesPayload_AndClearsDurableRecord()
+    public async Task OrdinarySetAfterQuarantineIsRefused_UntilExplicitRecovery()
     {
         var inner = new InMemoryStore();
         var first = new ComponentStore(inner);
         first.Register(Definition(2));
-        await inner.SetAsync(Entity, new StoredComponent(1, Json("old")));
-        await Assert.ThrowsAsync<ComponentStoreException>(() => first.GetAsync<Profile>(Entity));
+        var raw = new StoredComponent(1, Json("old"));
+        await inner.SetAsync(Entity, raw);
+        var failure = await Assert.ThrowsAsync<ComponentStoreException>(
+            () => first.GetAsync<Profile>(Entity));
 
-        await first.SetAsync(Entity, new Profile { Name = "recovered" });
+        await Assert.ThrowsAsync<ComponentStoreException>(
+            () => first.SetAsync(Entity, new Profile { Name = "ordinary" }));
+        await Assert.ThrowsAsync<ComponentStoreException>(
+            () => first.DeleteAsync<Profile>(Entity));
+        (await inner.GetAsync<StoredComponent>(Entity)).Should().BeSameAs(raw);
+
+        await first.RecoverAsync(
+            Entity, new Profile { Name = "recovered" }, failure.Quarantine);
 
         var restarted = new ComponentStore(inner);
         restarted.Register(Definition(2));
         (await restarted.GetAsync<Profile>(Entity))!.Name.Should().Be("recovered");
         restarted.Quarantined.Should().BeEmpty();
+
+        var backups = new List<ComponentRecoveryRecord>();
+        await foreach (var row in inner.QueryAsync<ComponentRecoveryRecord>())
+            backups.Add(row.Value);
+        backups.Should().ContainSingle();
+        backups[0].Original.Should().BeSameAs(raw);
+        backups[0].Reason.Should().Be(ComponentQuarantineReason.VersionMismatch);
+    }
+
+    [Fact]
+    public async Task ADeserializationFailureIsRecoveredOnlyThroughTheExplicitPath()
+    {
+        var inner = new InMemoryStore();
+        var store = new ComponentStore(inner);
+        store.Register(new TestComponent
+        {
+            Id = "profile",
+            ComponentType = typeof(RequiredProfile),
+            CurrentVersion = 1,
+        });
+        var raw = new StoredComponent(1, new JsonObject { ["Name"] = new JsonObject() });
+        await inner.SetAsync(Entity, raw);
+        var failure = await Assert.ThrowsAsync<ComponentStoreException>(
+            () => store.GetAsync<RequiredProfile>(Entity));
+
+        await Assert.ThrowsAsync<ComponentStoreException>(
+            () => store.SetAsync(Entity, new RequiredProfile { Name = "recovered" }));
+
+        await store.RecoverAsync(
+            Entity, new RequiredProfile { Name = "recovered" }, failure.Quarantine);
+        (await store.GetAsync<RequiredProfile>(Entity))!.Name.Should().Be("recovered");
+        (await inner.GetAsync<StoredComponent>(Entity)).Should().NotBeSameAs(raw);
+    }
+
+    [Fact]
+    public async Task AStaleQuarantineDoesNotHideAValidRowWrittenByAnotherProcess()
+    {
+        var inner = new InMemoryStore();
+        await inner.SetAsync(Entity, new StoredComponent(1, Json("old")));
+        var old = new ComponentStore(inner);
+        old.Register(Definition(2));
+        await Assert.ThrowsAsync<ComponentStoreException>(() => old.GetAsync<Profile>(Entity));
+
+        // Another process repaired the row while this one still had the old cache.
+        await inner.SetAsync(Entity, new StoredComponent(2, Json("new")));
+
+        var restarted = new ComponentStore(inner);
+        restarted.Register(Definition(2));
+        (await restarted.GetAsync<Profile>(Entity))!.Name.Should().Be("new");
+        restarted.Quarantined.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task WrongComponentTypeIsRefusedWithoutQuarantiningHealthyData()
+    {
+        var inner = new InMemoryStore();
+        var raw = new StoredComponent(1, Json("alice"));
+        await inner.SetAsync(Entity, raw);
+        var store = new ComponentStore(inner);
+        store.Register(Definition(1));
+
+        await Assert.ThrowsAsync<ComponentTypeMismatchException>(
+            () => store.GetAsync<RenamedProfile>(Entity));
+        await Assert.ThrowsAsync<ComponentTypeMismatchException>(
+            () => store.SetAsync(Entity, new RenamedProfile { FullName = "wrong" }));
+        (await inner.GetAsync<StoredComponent>(Entity)).Should().BeSameAs(raw);
+        store.Quarantined.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AnOrdinaryWriteCannotDowngradeANewerStoredVersion()
+    {
+        var inner = new InMemoryStore();
+        var raw = new StoredComponent(2, Json("future"));
+        await inner.SetAsync(Entity, raw);
+        var store = new ComponentStore(inner);
+        store.Register(Definition(1));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => store.SetAsync(Entity, new Profile { Name = "old client" }));
+        (await inner.GetAsync<StoredComponent>(Entity)).Should().BeSameAs(raw);
+    }
+
+    [Fact]
+    public void DuplicateComponentRegistrationIsRefused()
+    {
+        var store = new ComponentStore(new InMemoryStore());
+        store.Register(Definition(1));
+        var duplicate = () => store.Register(Definition(2));
+        duplicate.Should().Throw<InvalidOperationException>();
     }
 
     [Fact]

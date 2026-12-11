@@ -180,9 +180,12 @@ public sealed class LauncherModuleSet : IDisposable
 
     internal void RemoveDynamicSources(IEnumerable<IDynamicCommandSource> sources)
     {
+        var removed = sources.ToArray();
+        _contributedDynamicSources.RemoveAll(
+            source => removed.Any(item => ReferenceEquals(item, source)));
         if (_dynamicSources is null)
             return;
-        foreach (var source in sources)
+        foreach (var source in removed)
             _dynamicSources.Remove(source);
     }
 
@@ -272,8 +275,7 @@ public static class LauncherModuleLoader
         if (policy.Mode == ModuleTrustMode.Pinned && !keyConfigured)
             result.Errors.Add("Module trust is pinned but RL_MODULE_TRUST_KEY is not set.");
 
-        if (policy.Mode == ModuleTrustMode.Pinned
-            && (trustKeys.Keys.Count == 0 || trustKeys.Error is not null))
+        if (policy.Mode == ModuleTrustMode.Pinned && trustKeys.Keys.Count == 0)
             return result;
 
         if (revocations is not null)
@@ -523,6 +525,7 @@ public static class LauncherModuleLoader
                 if (stagedGames is not null)
                     staged.ReplaceForHost<IGameStatusRegistry>(stagedGames);
                 var sourcesBefore = dynamicSources?.Sources;
+                IDynamicCommandSource[] addedSources = [];
                 var netplay = staged.Find<NetplayGameRegistry>();
                 var netplayBefore = netplay?.Games.ToArray() ?? [];
                 var serverBrowsers = staged.Find<ServerBrowserRegistry>();
@@ -559,12 +562,31 @@ public static class LauncherModuleLoader
                         if (sharedOptions is not null)
                             staged.ReplaceForHost(sharedOptions);
                     }
-                    var addedSources = dynamicSources is null
+                    addedSources = dynamicSources is null
                         ? []
                         : dynamicSources.Sources
                             .Where(source => sourcesBefore is null
                                 || !sourcesBefore.Contains(source))
                             .ToArray();
+                    if (dynamicSources is not null && sourcesBefore is not null)
+                    {
+                        var currentSources = dynamicSources.Sources.ToHashSet(
+                            ReferenceEqualityComparer.Instance);
+                        var removedSources = sourcesBefore
+                            .Where(source => !currentSources.Contains(source))
+                            .ToArray();
+                        if (removedSources.Length > 0)
+                        {
+                            foreach (var source in removedSources)
+                                dynamicSources.Add(source);
+                            result.RemoveDynamicSources(addedSources);
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' removes another module's dynamic command "
+                                + "source during registration; the loader only admits additive "
+                                + "contributions.");
+                            continue;
+                        }
+                    }
                     if (netplay is not null)
                     {
                         var replaced = netplayBefore
@@ -850,6 +872,7 @@ public static class LauncherModuleLoader
                 {
                     if (!moduleAdmitted)
                     {
+                        result.RemoveDynamicSources(addedSources);
                         RollbackNetplay(netplay, netplayBefore);
                         RollbackServerBrowsers(serverBrowsers, serverBrowsersBefore);
                         RollbackParty(parties, partySourcesBefore, partyJoinersBefore);

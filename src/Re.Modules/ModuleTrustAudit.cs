@@ -113,6 +113,15 @@ public static class ModuleTrustAudit
         if (policy.Mode == ModuleTrustMode.Pinned && keys.Keys.Count == 0)
             return new ModuleTrustAuditResult(trustMode, entries, errors);
 
+        if (revocations is null && policy.RequireRevocation)
+        {
+            errors.Add(
+                "Module revocation is required but no verified revocation list is available.");
+            // Keep auditing: a list command must still show installed manifests, with the
+            // missing revocation evidence reported as an error. Only the package verifier is
+            // fail-closed.
+        }
+
         ModuleRevocationList? revocationList = null;
         var revocationState = "not-configured";
         if (revocations is not null)
@@ -152,6 +161,8 @@ public static class ModuleTrustAudit
                     errors.Add(
                         $"Module revocation list '{policy.RevocationPath}' expired more than "
                         + $"{policy.OfflineGraceDays} days ago.");
+                    if (policy.Mode == ModuleTrustMode.Pinned || policy.RequireRevocation)
+                        return new ModuleTrustAuditResult(trustMode, entries, errors);
                 }
             }
         }
@@ -282,6 +293,13 @@ public static class ModuleTrustAudit
         if (policy.Mode == ModuleTrustMode.Pinned && keys.Keys.Count == 0)
             return Failure(errors, trustMode);
 
+        if (revocations is null && policy.RequireRevocation)
+        {
+            errors.Add(
+                "Module revocation is required but no verified revocation list is available.");
+            return Failure(errors, trustMode);
+        }
+
         ModuleRevocationList? revocationList = revocations;
         if (revocations is null && !string.IsNullOrWhiteSpace(policy.RevocationPath))
         {
@@ -311,6 +329,8 @@ public static class ModuleTrustAudit
                 errors.Add(
                     $"Module revocation list '{policy.RevocationPath}' expired more than "
                     + $"{policy.OfflineGraceDays} days ago.");
+                if (policy.Mode == ModuleTrustMode.Pinned || policy.RequireRevocation)
+                    return Failure(errors, trustMode);
             }
         }
 

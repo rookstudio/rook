@@ -157,17 +157,83 @@ internal sealed class StagedGameStatusRegistry : IGameStatusRegistry
         if (_committed)
             return;
 
-        foreach (var game in _added)
-            _live.Add(game);
-        foreach (var provider in _providers)
-            _live.AddProvider(provider);
-        foreach (var provider in _removedProviders)
-            _live.RemoveProvider(provider);
-        foreach (var gameId in _removed)
-            _live.Remove(gameId);
+        // A removal is not reversible through the public registry (there is no provider
+        // enumeration), so snapshot the game cards and the provider references this commit will
+        // remove and restore them if a later mutation throws.
+        var liveBefore = _removed.Count > 0
+            ? _live.ListAsync().GetAwaiter().GetResult()
+            : [];
+        var removedBefore = liveBefore
+            .Where(game => _removed.Contains(game.Id))
+            .ToArray();
 
-        if (_pendingChanged is not null)
-            _live.Changed += _pendingChanged;
+        // Read every module-supplied id before touching the live registry. A throwing getter on
+        // the second game must not leave the first one committed.
+        var pendingIds = new string[_added.Count];
+        for (var index = 0; index < _added.Count; index++)
+        {
+            pendingIds[index] = _added[index].Id;
+            if (string.IsNullOrWhiteSpace(pendingIds[index]))
+                throw new InvalidOperationException("A staged game has an empty id.");
+        }
+
+        var liveIds = _live.StaticIds.ToHashSet(StringComparer.Ordinal);
+        var addedIds = new List<string>();
+        var addedProviders = new List<IGameStatusProvider>();
+        var removedIds = new List<string>();
+        var removedProviders = new List<IGameStatusProvider>();
+        try
+        {
+            for (var index = 0; index < _added.Count; index++)
+            {
+                if (!liveIds.Add(pendingIds[index]))
+                    continue;
+                addedIds.Add(pendingIds[index]);
+                _live.Add(_added[index]);
+            }
+            foreach (var provider in _providers)
+            {
+                addedProviders.Add(provider);
+                _live.AddProvider(provider);
+            }
+            foreach (var provider in _removedProviders)
+            {
+                if (_live.RemoveProvider(provider))
+                    removedProviders.Add(provider);
+            }
+            foreach (var gameId in _removed)
+            {
+                if (_live.Remove(gameId))
+                    removedIds.Add(gameId);
+            }
+            if (_pendingChanged is not null)
+                _live.Changed += _pendingChanged;
+        }
+        catch
+        {
+            foreach (var provider in addedProviders)
+            {
+                try { _live.RemoveProvider(provider); }
+                catch (Exception) { /* preserve the original failure */ }
+            }
+            foreach (var gameId in addedIds)
+            {
+                try { _live.Remove(gameId); }
+                catch (Exception) { /* preserve the original failure */ }
+            }
+            foreach (var provider in removedProviders)
+            {
+                try { _live.AddProvider(provider); }
+                catch (Exception) { /* preserve the original failure */ }
+            }
+            foreach (var game in removedBefore)
+            {
+                try { _live.Add(game); }
+                catch (Exception) { /* preserve the original failure */ }
+            }
+            throw;
+        }
+
         _added.Clear();
         _providers.Clear();
         _removedProviders.Clear();

@@ -697,6 +697,15 @@ public static class LauncherModuleLoader
                         }
                     }
 
+                    var commandGroups = module.Groups;
+                    if (commandGroups is null)
+                    {
+                        result.RemoveDynamicSources(addedSources);
+                        result.Errors.Add(
+                            $"Module '{manifest.Id}' returned a null command group list.");
+                        continue;
+                    }
+
                     if (stagedGames is not null)
                     {
                         try
@@ -744,7 +753,6 @@ public static class LauncherModuleLoader
                         staged.ReplaceForHost(liveGames);
                     services.AbsorbFrom(staged);
                     moduleAdmitted = true;
-                    var commandGroups = module.Groups;
                     result.Groups.AddRange(commandGroups);
                     if (manifest.IsGame)
                         result.GameCommandRoots.UnionWith(commandGroups.Select(group => group.Name));

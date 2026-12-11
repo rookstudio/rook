@@ -112,6 +112,37 @@ public sealed class ContentDeploymentEngine
         return InspectState(instanceId, lockfile, scan);
     }
 
+    /// <summary>Recovers one interrupted apply or purge under the instance lock. It never applies a
+    /// desired set; a launched game must never see a journal whose effects are half committed.</summary>
+    public async Task<ContentDeploymentRecovery> RecoverAsync(
+        string instanceId, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(instanceId);
+        using var handle = await AcquireLockAsync(ct).ConfigureAwait(false);
+        var lockfile = ContentDeploymentStore.Read(_stateDirectory, instanceId);
+        return Recover(lockfile);
+    }
+
+    /// <summary>Forgets one instance's ownership record, journal and backups under the engine
+    /// lock. Recovery runs first; a journal that cannot be recovered refuses the forget so an
+    /// instance id cannot be reused while its files are half committed.</summary>
+    public async Task<bool> ForgetAsync(string instanceId, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(instanceId);
+        using var handle = await AcquireLockAsync(ct).ConfigureAwait(false);
+        var lockfile = ContentDeploymentStore.Read(_stateDirectory, instanceId);
+        var hadState = lockfile.Files.Count > 0
+            || lockfile.Backups.Count > 0
+            || lockfile.Directories.Count > 0
+            || Directory.Exists(Path.Combine(_stateDirectory, ContentDeploymentStore.BackupDirectory));
+        _ = Recover(lockfile);
+        ContentDeploymentStore.Write(_stateDirectory, lockfile, delete: true);
+        ContentDeploymentJournal.TryDelete(
+            Path.Combine(_stateDirectory, ContentDeploymentStore.JournalName));
+        TryDeleteDirectory(Path.Combine(_stateDirectory, ContentDeploymentStore.BackupDirectory));
+        return hadState;
+    }
+
     /// <summary>Previews the operations an apply with the same arguments would run. The plan hash
     /// depends only on the instance, method and ordered operations, so planning twice for the same
     /// inputs yields the same hash and an apply can be pinned to it.</summary>
@@ -168,7 +199,7 @@ public sealed class ContentDeploymentEngine
         var (resolved, autoFallback) = ResolveMethod(request.Method);
         using var handle = await AcquireLockAsync(ct).ConfigureAwait(false);
         var lockfile = ContentDeploymentStore.Read(_stateDirectory, instanceId);
-        Recover(lockfile);
+        _ = Recover(lockfile);
         var scan = await ContentDeploymentScanner
             .ScanAsync(
                 _roots,
@@ -825,18 +856,23 @@ public sealed class ContentDeploymentEngine
         string InstanceId,
         IReadOnlyList<ContentLockedBackup> Backups);
 
-    private void Recover(ContentDeploymentLockfile lockfile)
+    private ContentDeploymentRecovery Recover(ContentDeploymentLockfile lockfile)
     {
         var parsed = ContentDeploymentJournal.Read(_stateDirectory);
         if (parsed is null)
-            return;
+        {
+            return new ContentDeploymentRecovery(
+                lockfile.InstanceId, false, null, ContentDeploymentRecoveryOutcomes.None, []);
+        }
         if (parsed.Closed)
         {
             // The run reached its close record after the ownership record was written: the effects
             // are committed and the record is authoritative.
             ContentDeploymentJournal.TryDelete(
                 Path.Combine(_stateDirectory, ContentDeploymentStore.JournalName));
-            return;
+            return new ContentDeploymentRecovery(
+                lockfile.InstanceId, true, parsed.OperationId,
+                ContentDeploymentRecoveryOutcomes.Committed, []);
         }
         if (parsed.Revision is { Length: > 0 } revision
             && string.Equals(
@@ -848,7 +884,9 @@ public sealed class ContentDeploymentEngine
             // un-own files the record names; complete the commit instead.
             ContentDeploymentJournal.TryDelete(
                 Path.Combine(_stateDirectory, ContentDeploymentStore.JournalName));
-            return;
+            return new ContentDeploymentRecovery(
+                lockfile.InstanceId, true, parsed.OperationId,
+                ContentDeploymentRecoveryOutcomes.Committed, []);
         }
         try
         {
@@ -864,6 +902,9 @@ public sealed class ContentDeploymentEngine
         }
         ContentDeploymentJournal.TryDelete(
             Path.Combine(_stateDirectory, ContentDeploymentStore.JournalName));
+        return new ContentDeploymentRecovery(
+            lockfile.InstanceId, true, parsed.OperationId,
+            ContentDeploymentRecoveryOutcomes.RolledBack, []);
     }
 
     private static IReadOnlySet<string> RequiredHashes(ContentDeploymentLockfile lockfile)
@@ -990,6 +1031,19 @@ public sealed class ContentDeploymentEngine
     private static string EmptyOperationId(string instanceId) =>
         "op-" + Convert.ToHexStringLower(
             SHA256.HashData(Encoding.UTF8.GetBytes(instanceId + "|purge|empty")))[..16];
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+                Directory.Delete(path, recursive: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // A leftover backup directory is inert; the engine record is already gone.
+        }
+    }
 
     private static string NormalizeRoot(string path)
     {

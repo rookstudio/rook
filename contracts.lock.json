@@ -3,14 +3,14 @@
   "contracts": {
     "Re.Module.Contracts": {
       "state": "unstable",
-      "version": 13,
+      "version": 14,
       "file": "tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Contracts.txt",
-      "sha256": "bad2fcbf9f2e59b04768b8688e21fca5b643d62c7eecf48245f32ff4f6117255",
+      "sha256": "489fa07aa32135da7503e3c31e9c15323a0c495d548a83abcef07502e1dcf98b",
       "lastDecision": {
         "date": "2026-12-11",
-        "reason": "Add optional game-neutral content deployment capability and its plan/state records",
+        "reason": "Add the explicit deployment recovery entry, outcome and forget operation",
         "adr": "",
-        "version": 13
+        "version": 14
       }
     }
   }

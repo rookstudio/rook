@@ -342,6 +342,9 @@ type Re.Application.Launching.ApplicationLaunchResult
   property System.String Diagnostics
   property System.String Error
   property System.String SessionId
+type Re.Application.Launching.ContentDeploymentRecoveryGate
+  ctor(Re.Product.IGameStatusRegistry)
+  method System.Threading.Tasks.Task<Re.Product.LaunchGateDecision> PrepareLaunchAsync(System.String, System.String, System.Threading.CancellationToken)
 type Re.Application.Launching.LaunchPreview
   ctor(Re.Abi.PluginId, Re.Abi.EntityRef, Re.Vocab.Core.LaunchDescription, System.Collections.Generic.IReadOnlyList<Re.Kernel.Contracts.Effect>, System.String, System.String)
   method Re.Application.Launching.LaunchPreview <Clone>$()
@@ -404,7 +407,7 @@ type Re.Application.Launching.LaunchWorkflow
   method System.Threading.Tasks.Task<Re.Application.Launching.ApplicationLaunchResult> LaunchAsync(Re.Application.Launching.ApplicationLaunchRequest, System.Collections.Generic.IReadOnlyList<Re.Application.Launching.LaunchSecretMaterial>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Application.Launching.ApplicationLaunchResult> LaunchAsync(Re.Application.Launching.ApplicationLaunchRequest, System.Threading.CancellationToken)
 type Re.Application.Launching.LauncherLaunchGate
-  ctor(Re.Product.IContentUpdateGate, Re.Product.IGameUpdateGate)
+  ctor(Re.Product.IContentUpdateGate, Re.Product.IGameUpdateGate, Re.Product.IGameLaunchGate)
   method System.Threading.Tasks.Task<Re.Product.LaunchGateDecision> PrepareLaunchAsync(System.String, System.String, System.Threading.CancellationToken)
 type Re.Application.OperationPlan
   ctor(System.String, System.Collections.Generic.IEnumerable<Re.Application.OperationStage>)

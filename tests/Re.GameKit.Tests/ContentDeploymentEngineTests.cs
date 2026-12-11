@@ -943,6 +943,74 @@ public sealed class ContentDeploymentEngineTests
     }
 
     [Fact]
+    public async Task ForgetRemovesTheOwnershipRecordAndBackupsAfterRecovery()
+    {
+        using var fixture = new DeploymentFixture();
+        var engine = fixture.Engine();
+        fixture.WriteTarget("a.bin", "foreign");
+        var source = fixture.WriteSource("a.bin", "ours");
+        await engine.ApplyAsync(
+            "instance", [fixture.Desired("a.bin", source)], DeploymentFixture.Confirmed());
+        Directory.Exists(Path.Combine(fixture.State, "backups")).Should().BeTrue();
+
+        var forgot = await engine.ForgetAsync("instance");
+
+        forgot.Should().BeTrue();
+        File.Exists(Path.Combine(fixture.State, "lockfile.json")).Should().BeFalse();
+        File.Exists(Path.Combine(fixture.State, "deployment.journal.jsonl")).Should().BeFalse();
+        Directory.Exists(Path.Combine(fixture.State, "backups")).Should().BeFalse();
+        File.Exists(fixture.Target("a.bin")).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task RecoveryEntryRollsBackAnInterruptedCreationWithoutApplyingDesiredFiles()
+    {
+        using var fixture = new DeploymentFixture();
+        var engine = fixture.Engine();
+        fixture.WriteTarget("a.bin", "half");
+        var state = fixture.State;
+        Directory.CreateDirectory(state);
+        var header = new ContentJournalLine(
+            "header", Version: 1, OperationId: "op-test", PlanHash: new string('a', 64));
+        var entry = new ContentJournalLine(
+            "entry",
+            Index: 0,
+            Operation: new ContentJournalOperation(
+                ContentDeploymentOperationKinds.Link,
+                "game",
+                "a.bin",
+                "entry",
+                AtomicFile.Sha256File(fixture.Target("a.bin")),
+                null));
+        File.WriteAllText(
+            Path.Combine(state, "deployment.journal.jsonl"),
+            string.Join('\n', [
+                JsonSerializer.Serialize(header, AtomicFile.JsonOptions),
+                JsonSerializer.Serialize(entry, AtomicFile.JsonOptions),
+            ]) + "\n");
+
+        var recovery = await engine.RecoverAsync("instance");
+
+        recovery.Recovered.Should().BeTrue();
+        recovery.Outcome.Should().Be(ContentDeploymentRecoveryOutcomes.RolledBack);
+        recovery.OperationId.Should().Be("op-test");
+        File.Exists(fixture.Target("a.bin")).Should().BeFalse();
+        File.Exists(Path.Combine(state, "deployment.journal.jsonl")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task RecoveryEntryWithoutAJournalIsANoop()
+    {
+        using var fixture = new DeploymentFixture();
+        var recovery = await fixture.Engine().RecoverAsync("instance");
+
+        recovery.Recovered.Should().BeFalse();
+        recovery.Outcome.Should().Be(ContentDeploymentRecoveryOutcomes.None);
+        File.Exists(Path.Combine(fixture.State, "lockfile.json")).Should().BeFalse();
+        File.Exists(Path.Combine(fixture.State, "deployment.journal.jsonl")).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task PurgeRefusesWhenTheRecordedPathIsNowAFolder()
     {
         using var fixture = new DeploymentFixture();

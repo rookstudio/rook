@@ -1087,6 +1087,25 @@ type Re.Product.ContentDeploymentPurgeRequest
   property System.Boolean Confirmed
   property System.Boolean Force
   property System.String InstanceId
+type Re.Product.ContentDeploymentRecovery
+  ctor(System.String, System.Boolean, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.ContentDeploymentRecovery <Clone>$()
+  method System.Boolean Equals(Re.Product.ContentDeploymentRecovery)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ContentDeploymentRecovery, Re.Product.ContentDeploymentRecovery)
+  method System.Boolean op_Inequality(Re.Product.ContentDeploymentRecovery, Re.Product.ContentDeploymentRecovery)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Boolean, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Boolean Recovered
+  property System.Collections.Generic.IReadOnlyList<System.String> Warnings
+  property System.String InstanceId
+  property System.String OperationId
+  property System.String Outcome
+type Re.Product.ContentDeploymentRecoveryOutcomes
+  field System.String Committed = committed
+  field System.String None = none
+  field System.String RolledBack = rolled-back
 type Re.Product.ContentDeploymentRequest
   ctor(System.String, System.Boolean, System.String, System.String)
   method Re.Product.ContentDeploymentRequest <Clone>$()
@@ -2217,6 +2236,7 @@ type Re.Product.IContentApply
   property System.String GameId
 type Re.Product.IContentDeployment
   method System.Threading.Tasks.Task<Re.Product.ContentDeploymentPlan> PlanAsync(System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ContentDeploymentRecovery> RecoverAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.ContentDeploymentResult> ApplyAsync(Re.Product.ContentDeploymentRequest, System.IProgress<Re.Product.ContentApplyProgress>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.ContentDeploymentResult> PurgeAsync(Re.Product.ContentDeploymentPurgeRequest, System.IProgress<Re.Product.ContentApplyProgress>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.ContentDeploymentState> InspectAsync(System.String, System.Boolean, System.Threading.CancellationToken)

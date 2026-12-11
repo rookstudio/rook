@@ -148,9 +148,11 @@ type Re.GameKit.ConfinedFileSet
 type Re.GameKit.ContentDeploymentEngine
   ctor(System.String, Re.GameKit.ContentDeploymentLayout)
   method System.Threading.Tasks.Task<Re.Product.ContentDeploymentPlan> PlanAsync(System.String, System.Collections.Generic.IReadOnlyList<Re.Product.ContentDeploymentFile>, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ContentDeploymentRecovery> RecoverAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.ContentDeploymentResult> ApplyAsync(System.String, System.Collections.Generic.IReadOnlyList<Re.Product.ContentDeploymentFile>, Re.Product.ContentDeploymentRequest, System.IProgress<Re.Product.ContentApplyProgress>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.ContentDeploymentResult> PurgeAsync(System.String, Re.Product.ContentDeploymentPurgeRequest, System.IProgress<Re.Product.ContentApplyProgress>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.ContentDeploymentState> InspectAsync(System.String, System.Boolean, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Boolean> ForgetAsync(System.String, System.Threading.CancellationToken)
 type Re.GameKit.ContentDeploymentLayout
   ctor(System.Collections.Generic.IReadOnlyList<Re.Product.ContentRoot>, System.Collections.Generic.IReadOnlyList<Re.Product.ContentFileTarget>, System.Nullable<System.Boolean>, System.String)
   method Re.GameKit.ContentDeploymentLayout <Clone>$()

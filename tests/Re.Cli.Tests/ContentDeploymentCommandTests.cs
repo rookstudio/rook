@@ -355,6 +355,11 @@ public sealed class ContentDeploymentCommandTests
             return Task.FromResult(Plan with { InstanceId = instanceId, Method = method });
         }
 
+        public Task<ContentDeploymentRecovery> RecoverAsync(
+            string instanceId, CancellationToken ct = default) =>
+            Task.FromResult(new ContentDeploymentRecovery(
+                instanceId, false, null, ContentDeploymentRecoveryOutcomes.None, []));
+
         public Task<ContentDeploymentResult> ApplyAsync(
             ContentDeploymentRequest request,
             IProgress<ContentApplyProgress>? progress = null,

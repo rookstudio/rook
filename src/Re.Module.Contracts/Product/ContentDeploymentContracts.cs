@@ -235,6 +235,28 @@ public sealed record ContentDeploymentPurgeRequest(
     bool Confirmed = false,
     bool Force = false);
 
+/// <summary>The stable outcomes a recovery pass reports.</summary>
+public static class ContentDeploymentRecoveryOutcomes
+{
+    /// <summary>There was no interrupted run.</summary>
+    public const string None = "none";
+
+    /// <summary>The interrupted effects were rolled back; the old record remains authoritative.</summary>
+    public const string RolledBack = "rolled-back";
+
+    /// <summary>The run had already written its ownership record; its effects stay committed.</summary>
+    public const string Committed = "committed";
+}
+
+/// <summary>What a recovery pass found and did. Recovery is the only deployment call a host may
+/// make before launch without applying a desired set; it never reads content or plan input.</summary>
+public sealed record ContentDeploymentRecovery(
+    string InstanceId,
+    bool Recovered,
+    string? OperationId,
+    string Outcome,
+    IReadOnlyList<string> Warnings);
+
 /// <summary>The outcome of an apply or purge. Counts are effects that actually ran; a plan that
 /// needed no step returns zero without being called unsuccessful.</summary>
 public sealed record ContentDeploymentResult(
@@ -274,6 +296,11 @@ public interface IContentDeployment
         ContentDeploymentRequest request,
         IProgress<ContentApplyProgress>? progress = null,
         CancellationToken ct = default);
+
+    /// <summary>Recovers one interrupted run under the engine lock, without applying or purging.
+    /// A host calls this before launch so a half-applied instance never reaches the game.</summary>
+    Task<ContentDeploymentRecovery> RecoverAsync(
+        string instanceId, CancellationToken ct = default);
 
     /// <summary>Removes the deployment's files, preserving edited files in the backup area and
     /// restoring recorded backups where the target is absent.</summary>

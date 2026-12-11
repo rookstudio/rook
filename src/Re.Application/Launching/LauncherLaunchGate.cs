@@ -8,10 +8,12 @@ namespace Re.Application.Launching;
 /// forget one of them and two games cannot disagree about what "may launch" means.</summary>
 public sealed class LauncherLaunchGate(
     IContentUpdateGate? content = null,
-    IGameUpdateGate? install = null) : IGameLaunchGate
+    IGameUpdateGate? install = null,
+    IGameLaunchGate? deploymentRecovery = null) : IGameLaunchGate
 {
     private readonly IContentUpdateGate? _content = content;
     private readonly IGameUpdateGate? _install = install;
+    private readonly IGameLaunchGate? _deploymentRecovery = deploymentRecovery;
 
     /// <inheritdoc />
     public async Task<LaunchGateDecision> PrepareLaunchAsync(
@@ -21,6 +23,21 @@ public sealed class LauncherLaunchGate(
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(gameId);
         var warnings = new List<string>();
+
+        if (_deploymentRecovery is not null)
+        {
+            var recovered = await _deploymentRecovery
+                .PrepareLaunchAsync(gameId, instanceId, ct)
+                .ConfigureAwait(false);
+            if (!recovered.Allowed)
+            {
+                return recovered with
+                {
+                    Warnings = [.. warnings, .. recovered.Warnings],
+                };
+            }
+            warnings.AddRange(recovered.Warnings);
+        }
 
         if (_content is not null)
         {

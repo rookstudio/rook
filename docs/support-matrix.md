@@ -71,7 +71,7 @@ compiled module above; a catalog entry alone is not an integration. Use
 | Surface | Integration | Verification | Notes |
 |---|---|---|---|
 | Installed Steam apps | External launcher | Automated | Fake Steam roots. A live client run is unverified. Steam owns download, compatibility tool and process; Rook lists and hands off. |
-| Local library entries | Library only | Automated | The bundled `library` core shows every platform game and local recipe with overlay; `library.local` imports from Lutris, Steam shortcuts, Heroic, GOG, Bottles and RetroArch and owns native, Wine, Proton, emulator and wrapper recipes. A local recipe launches through `LaunchWorkflow`; a game entry returns the game's own typed play command. |
+| Local library entries | Library only | Automated | The bundled `library` core shows every platform game and local recipe with overlay; `library.local` owns native, Wine, Proton, emulator and wrapper recipes. The optional `library.compat`, `library.import`, `library.install` and `library.metadata` providers add managed runners/components, launcher imports, typed installers and online metadata without changing the core. A local recipe launches through `LaunchWorkflow`; a game entry returns the game's own typed play command. |
 | Netplay | Platform capability | Automated | Sidecar state/control tests plus the opt-in live Linux host/guest script; Windows CI smoke. TCP/UDP tunnels, invites, admission, reconnect. No game join is live-verified yet. |
 | Shared profiles | Platform capability | Automated | Portable codes, feeds and attachments; no hosted discovery or account backend. Attachments are capped at 24 MiB. |
 

@@ -68,10 +68,14 @@ supported.
   finalized by the daemon reconciler. Without a running daemon, `rl library running` can show the
   last known `running` row until a later reconcile; the core deliberately does not write from a
   read-only command.
-- `library.local` still owns the managed Wine/Proton runner, component and prefix surface. A
-  separate `library.compat` module would need a shared `ICompatibilityRuntime` contract (and a
-  data migration for the existing `library.runner`/`library.component` records); until then the
-  compatibility seam is internal to `library.local`, not a second published module.
+- The optional library providers are separate registry modules: `library.compat` owns managed
+  Wine/Proton runners, DXVK/VKD3D components and prefix tools; `library.import` owns read-only
+  launcher scanners; `library.install` owns typed installer recipes; `library.metadata` owns
+  artwork caching and online metadata. They share the product-internal `LibraryRecipeStore` and
+  `ICompatibilityRuntime` seams in `Re.Product`. `library.local` imports the compatibility runtime
+  optionally and falls back to system Wine/Proton when it is absent; the existing
+  `library.runner`/`library.component` records keep their store kinds, so installing compat does
+  not require a data migration.
 - The local library importers are read-only snapshots of another launcher's files. They do not run
   the source client, do not keep watching it, and do not overwrite an existing Rook id. Steam
   shortcuts and installed Steam apps are deliberately separate sources (`steam` and
@@ -234,7 +238,21 @@ supported.
   operations.
 
 - Game-neutral content is read/plan/install plus optional file deployment
-  (`rl content list|search|plan|install` and `status|diff|deploy|verify|purge`). Install is a
+  (`rl content list|search|plan|install` and `status|conflicts|diff|deploy|verify|ingest|purge`).
+  `content ingest` adopts modified or untracked bytes as external records: it writes the ownership
+  record only, and the engine preserves those records when a later desired set does not name them.
+  A game's own desired entry at the same path still replaces the external file through a backup.
+- The durable download queue (`rl content download ...`) is single-writer per state directory. It
+  deduplicates destination+digest, keeps alternate URLs as aliases, and reuses the fetcher's
+  verified `.part`; a process cannot preempt another process's socket, so pause/cancel become final
+  when the active transfer ends and resume starts from the part. The queue is explicit, not a
+  daemon scheduler.
+- The mapped archive installer (`rl content archive plan|apply`) is neutral and mapping-driven: a
+  caller supplies the root, archive-prefix mappings and headless choices. It extracts zip/tar under
+  the normal archive limits and hands the selected files to the deployment engine. 7z and RAR are
+  refused at plan time. Vendor dialects such as FOMOD are not interpreted here; a module supplies
+  the mapping and choice data instead.
+- Install is a
   delegated `IContentApply`: the game owns the closure and package mutation, and a game without the
   capability returns `content.no-apply`. A game that also exposes `IContentDeployment` gets the
   platform's neutral ownership/plan/journal/backup engine; games without it are unchanged. Search

@@ -32,7 +32,10 @@ present.
 `scripts/publish-modules.sh` selects bundled modules by the manifest's `kind` and rejects game
 modules, so the base archive cannot grow a game by accident. It also publishes the two bundled
 library modules from the sibling `rook-modules` checkout (`library`, `library.local`), selected by
-`distribution: bundled`; optional registry modules in that checkout are skipped. It publishes each module with the
+`distribution: bundled`; optional registry modules in that checkout are skipped. The four
+optional library providers (`library.compat`, `library.import`, `library.install`,
+`library.metadata`) are packaged from `rook-modules` with `scripts/package-module.sh` and published
+under the `library` child registry. It publishes each module with the
 manifest's `version` passed as `-p:ModuleVersion`, so the module assembly and the manifest describe the
 same release; an explicit `AssemblyVersion` on a shared contract assembly is not overridden by the
 publish command. Every packaged module on this release line

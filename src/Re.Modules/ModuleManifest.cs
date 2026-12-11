@@ -365,12 +365,25 @@ internal static class ModuleCompatibility
                 return $"Module '{manifest.Id}' has an invalid id.";
         }
 
+        var settings = new HashSet<string>(StringComparer.Ordinal);
         foreach (var setting in manifest.Settings ?? [])
         {
             if (string.IsNullOrWhiteSpace(setting) || setting.Length > 128
-                || HasControl(setting))
+                || HasControl(setting) || HasCanonicalDelimiter(setting)
+                || !settings.Add(setting))
             {
-                return $"Module '{manifest.Id}' has an invalid settings entry.";
+                return $"Module '{manifest.Id}' has an invalid settings entry or a duplicate.";
+            }
+        }
+
+        var permissions = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var permission in manifest.Permissions ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(permission) || permission.Length > 128
+                || HasControl(permission) || HasCanonicalDelimiter(permission)
+                || !permissions.Add(permission))
+            {
+                return $"Module '{manifest.Id}' has an invalid permissions entry or a duplicate.";
             }
         }
 

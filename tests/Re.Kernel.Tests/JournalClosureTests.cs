@@ -36,6 +36,17 @@ public class JournalClosureTests : IAsyncLifetime
         new Dictionary<string, string> { [$"{id}/target"] = "deadbeef" });
 
     [Fact]
+    public async Task ADuplicateStepIdInOneBarrierIsRefusedBeforeAnyRow()
+    {
+        var write = () => _journal.WriteIntentsAsync(
+            new OperationId("op"), new[] { Step("same"), Step("same") }, CancellationToken.None);
+
+        await write.Should().ThrowAsync<ArgumentException>();
+        (await _journal.ReadAllAsync(CancellationToken.None)).Should().BeEmpty(
+            "the barrier is refused before its first row, so recovery never sees an ambiguous pair");
+    }
+
+    [Fact]
     public async Task ACompletedStepClosesItsIntent()
     {
         await _journal.WriteIntentsAsync(new OperationId("op"), new[] { Step("s") }, CancellationToken.None);

@@ -36,6 +36,23 @@ public sealed class ProcessSupervisor : ISupervisor
     {
     }
 
+    /// <summary>Creates process supervision over every realm the session opened. The default realm
+    /// serves steps without a root; a step naming another root is resolved only through this map,
+    /// so a process cannot borrow the default world's paths when it declared an external one.</summary>
+    internal ProcessSupervisor(
+        IJournal journal,
+        ICapabilityBroker broker,
+        ISecretVault secrets,
+        LocalRealm defaultRealm,
+        IReadOnlyDictionary<string, LocalRealm> realms,
+        IManagedProcessHost? managedHost = null)
+        : this(
+            journal, broker,
+            new LocalProcessExecutor(secrets, defaultRealm, realms),
+            managedHost)
+    {
+    }
+
     internal ProcessSupervisor(
         IJournal journal,
         ICapabilityBroker broker,
@@ -76,8 +93,9 @@ public sealed class ProcessSupervisor : ISupervisor
         {
             capability = await _broker.IssueAsync(step, ct);
             outcome = _managedHost is not null && spec.Ownership == ProcessOwnership.Detached
-                ? await _executor.StartManagedAsync(spec, capability, _managedHost, ct)
-                : await _executor.StartAsync(spec, capability, ct);
+                ? await _executor.StartManagedAsync(
+                    spec, capability, _managedHost, step.Root, ct)
+                : await _executor.StartAsync(spec, capability, step.Root, ct);
         }
         catch (OperationCanceledException)
         {
@@ -134,6 +152,12 @@ public sealed class ProcessSupervisor : ISupervisor
                 "process.shape", null, null,
                 $"step '{step.Id.Value}' must declare exactly its working and argument areas"));
 
+        if (spec.Areas.Keys.Any(string.IsNullOrEmpty) || spec.Secrets.Keys.Any(string.IsNullOrEmpty)
+            || spec.Areas.Keys.Intersect(spec.Secrets.Keys, StringComparer.Ordinal).Any())
+            throw new CapabilityRefusedException(new Diagnostic(
+                "process.placeholders", null, null,
+                "process area and secret placeholders must be nonempty and distinct"));
+
         if (spec.Ownership == ProcessOwnership.Platform && !spec.WaitForExit)
             throw new CapabilityRefusedException(new Diagnostic(
                 "process.ownership", null, null,
@@ -167,6 +191,12 @@ internal interface IProcessExecutor
     Task<ProcessOutcome> StartAsync(
         ProcessSpec spec, ICapability capability, CancellationToken ct);
 
+    /// <summary>Starts one process in the realm the step names. The default forwards to the
+    /// root-agnostic overload so an executor that has only one realm keeps working.</summary>
+    Task<ProcessOutcome> StartAsync(
+        ProcessSpec spec, ICapability capability, string? root, CancellationToken ct) =>
+        StartAsync(spec, capability, ct);
+
     /// <summary>Starts a detached request through the durable managed-session host. The default
     /// refuses so a test executor can prove it was never asked to reach the host.</summary>
     Task<ProcessOutcome> StartManagedAsync(
@@ -176,20 +206,49 @@ internal interface IProcessExecutor
         CancellationToken ct) =>
         Task.FromException<ProcessOutcome>(new NotSupportedException(
             "this executor cannot start a managed detached process"));
+
+    /// <summary>Managed variant that routes to the step's declared realm; see the root-agnostic
+    /// overload.</summary>
+    Task<ProcessOutcome> StartManagedAsync(
+        ProcessSpec spec,
+        ICapability capability,
+        IManagedProcessHost host,
+        string? root,
+        CancellationToken ct) =>
+        StartManagedAsync(spec, capability, host, ct);
 }
 
-internal sealed class LocalProcessExecutor(ISecretVault secrets, LocalRealm realm) : IProcessExecutor
+internal sealed class LocalProcessExecutor : IProcessExecutor
 {
     private const string ProcessKind = "proc";
+    private readonly ISecretVault _secrets;
+    private readonly LocalRealm _defaultRealm;
+    private readonly IReadOnlyDictionary<string, LocalRealm> _realms;
     private readonly LocalProcess _process = new();
 
-    public Task<ProcessOutcome> StartAsync(
-        ProcessSpec spec, ICapability capability, CancellationToken ct)
+    public LocalProcessExecutor(
+        ISecretVault secrets,
+        LocalRealm realm,
+        IReadOnlyDictionary<string, LocalRealm>? realms = null)
     {
-        var replacements = ResolveAreas(spec, capability);
+        _secrets = secrets;
+        _defaultRealm = realm;
+        _realms = realms ?? new Dictionary<string, LocalRealm>(StringComparer.Ordinal);
+    }
+
+    public Task<ProcessOutcome> StartAsync(
+        ProcessSpec spec, ICapability capability, CancellationToken ct) =>
+        StartAsync(spec, capability, root: null, ct);
+
+    public Task<ProcessOutcome> StartAsync(
+        ProcessSpec spec, ICapability capability, string? root, CancellationToken ct)
+    {
+        var realm = RealmFor(root);
+        var replacements = ResolveAreas(spec, capability, realm);
         return WithSecretsAsync(
             spec,
             capability,
+            realm,
             replacements,
             spec.Secrets.ToList(),
             index: 0,
@@ -201,12 +260,22 @@ internal sealed class LocalProcessExecutor(ISecretVault secrets, LocalRealm real
         ProcessSpec spec,
         ICapability capability,
         IManagedProcessHost host,
+        CancellationToken ct) =>
+        StartManagedAsync(spec, capability, host, root: null, ct);
+
+    public Task<ProcessOutcome> StartManagedAsync(
+        ProcessSpec spec,
+        ICapability capability,
+        IManagedProcessHost host,
+        string? root,
         CancellationToken ct)
     {
-        var replacements = ResolveAreas(spec, capability);
+        var realm = RealmFor(root);
+        var replacements = ResolveAreas(spec, capability, realm);
         return WithSecretsAsync(
             spec,
             capability,
+            realm,
             replacements,
             spec.Secrets.ToList(),
             index: 0,
@@ -214,7 +283,20 @@ internal sealed class LocalProcessExecutor(ISecretVault secrets, LocalRealm real
             ct);
     }
 
-    private Dictionary<string, string> ResolveAreas(ProcessSpec spec, ICapability capability)
+    private LocalRealm RealmFor(string? root)
+    {
+        if (string.IsNullOrEmpty(root)
+            || string.Equals(root, KernelRealmRoot.DefaultId, StringComparison.Ordinal))
+            return _defaultRealm;
+        if (_realms.TryGetValue(root, out var realm))
+            return realm;
+        throw new CapabilityRefusedException(new Diagnostic(
+            "realm.unknown-root", null, null,
+            $"process step names realm root '{root}', which this session never opened"));
+    }
+
+    private static Dictionary<string, string> ResolveAreas(
+        ProcessSpec spec, ICapability capability, LocalRealm realm)
     {
         // This is the last line before any path can reach Process.Start. A forged, revoked or
         // attenuated handle stops here without asking the OS for anything.
@@ -273,6 +355,7 @@ internal sealed class LocalProcessExecutor(ISecretVault secrets, LocalRealm real
     private Task<ProcessOutcome> WithSecretsAsync(
         ProcessSpec spec,
         ICapability capability,
+        LocalRealm realm,
         Dictionary<string, string> replacements,
         IReadOnlyList<KeyValuePair<string, SecretRef>> secretEntries,
         int index,
@@ -281,31 +364,54 @@ internal sealed class LocalProcessExecutor(ISecretVault secrets, LocalRealm real
     {
         if (index == secretEntries.Count)
             return start(
-                Resolve(spec, capability, replacements),
+                Resolve(spec, capability, realm, replacements),
                 secretEntries.Select(entry => replacements[entry.Key]));
 
         var (placeholder, reference) = secretEntries[index];
-        return secrets.UseAsync(
+        return _secrets.UseAsync(
             reference,
             value =>
             {
                 replacements[placeholder] = value;
                 return WithSecretsAsync(
-                    spec, capability, replacements, secretEntries, index + 1, start, ct);
+                    spec, capability, realm, replacements, secretEntries, index + 1, start, ct);
             },
             ct);
     }
 
-    private ResolvedProcess Resolve(
+    private static ResolvedProcess Resolve(
         ProcessSpec spec,
         ICapability capability,
+        LocalRealm realm,
         IReadOnlyDictionary<string, string> replacements)
     {
-        string Replace(string value)
+        // Match the longest placeholder at each position in the original template. An inserted
+        // path or plaintext is never scanned, even if it contains another placeholder.
+        var ordered = replacements.OrderByDescending(pair => pair.Key.Length).ToArray();
+        string Replace(string template)
         {
-            foreach (var (placeholder, replacement) in replacements)
-                value = value.Replace(placeholder, replacement, StringComparison.Ordinal);
-            return value;
+            if (ordered.Length == 0)
+                return template;
+
+            var result = new StringBuilder(template.Length);
+            for (var offset = 0; offset < template.Length;)
+            {
+                var found = false;
+                foreach (var (placeholder, replacement) in ordered)
+                {
+                    if (placeholder.Length == 0 || !template.AsSpan(offset).StartsWith(placeholder, StringComparison.Ordinal))
+                        continue;
+
+                    result.Append(replacement);
+                    offset += placeholder.Length;
+                    found = true;
+                    break;
+                }
+
+                if (!found)
+                    result.Append(template[offset++]);
+            }
+            return result.ToString();
         }
 
         var censor = new Dictionary<string, string>(spec.Censor, StringComparer.Ordinal);
@@ -314,9 +420,9 @@ internal sealed class LocalProcessExecutor(ISecretVault secrets, LocalRealm real
                 censor[value] = "[secret]";
 
         return new ResolvedProcess(
-            ResolveExecutable(spec.Executable),
+            ResolveExecutable(realm, spec.Executable),
             spec.Arguments.Select(Replace).ToList(),
-            WorkingDirectory(capability, spec.WorkingArea),
+            WorkingDirectory(realm, capability, spec.WorkingArea),
             spec.Environment.ToDictionary(p => p.Key, p => Replace(p.Value), StringComparer.Ordinal),
             spec.WaitForExit,
             censor,
@@ -328,14 +434,15 @@ internal sealed class LocalProcessExecutor(ISecretVault secrets, LocalRealm real
     // path only here, after the proc capability above already authorized exactly this executable.
     // The realm keeps its escape and relative-component refusals, so a target that is neither a
     // clean absolute path nor a confined world address never reaches Process.Start.
-    private string ResolveExecutable(string executable) =>
+    private static string ResolveExecutable(LocalRealm realm, string executable) =>
         Path.IsPathRooted(executable) ? executable : realm.Inspect(executable);
 
     // The working directory is where the child starts, not a file the platform writes. An external
     // ecosystem may own its game folder outside the realm; the step's fs
     // effect has already been checked against the capability, so the realm only has to resolve
     // targets it owns. A realm-relative target keeps the confined path.
-    private string WorkingDirectory(ICapability capability, string workingArea) =>
+    private static string WorkingDirectory(
+        LocalRealm realm, ICapability capability, string workingArea) =>
         Path.IsPathRooted(workingArea)
             ? workingArea
             : realm.Locate(capability, workingArea);

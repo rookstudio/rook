@@ -288,7 +288,7 @@ public sealed class KernelSession : IAsyncDisposable
             // journalled intent and this restart is evidence recovery must see, not something the
             // session should quietly recreate and report as "nothing was there".
             var existed = Directory.Exists(root.Path);
-            realms[root.Id] = OpenRealm(root, workspace);
+            realms[root.Id] = OpenRealm(root, workspace, seals);
             if (!existed && !string.Equals(root.Id, KernelRealmRoot.DefaultId, StringComparison.Ordinal))
                 missing.Add(root.Id);
         }
@@ -340,7 +340,8 @@ public sealed class KernelSession : IAsyncDisposable
             new ArtifactTreeProjectionExecutor(_defaultRealm, archiveExecutor, ResolveRealm), _broker,
             adaptive: new AdaptiveBarrierPolicy(BarrierPolicy.Default.MaxConcurrency));
         Supervisor = new ProcessSupervisor(
-            _journal, _broker, secrets ?? RefusingSecretVault.Instance, _defaultRealm, managedHost);
+            _journal, _broker, secrets ?? RefusingSecretVault.Instance,
+            _defaultRealm, _realms, managedHost);
         Questions = new QuestionChannel();
     }
 
@@ -435,7 +436,8 @@ public sealed class KernelSession : IAsyncDisposable
     /// its own projection ledger so an accelerator record for one root can never be read against
     /// another root's identical relative target; the default root keeps the workspace's original
     /// ledger so an existing one stays valid.</summary>
-    private static LocalRealm OpenRealm(KernelRealmRoot root, KernelWorkspace workspace)
+    private static LocalRealm OpenRealm(
+        KernelRealmRoot root, KernelWorkspace workspace, IReadOnlyList<Seal>? seals)
     {
         var projections = string.Equals(root.Id, KernelRealmRoot.DefaultId, StringComparison.Ordinal)
             ? workspace.Projections
@@ -444,7 +446,8 @@ public sealed class KernelSession : IAsyncDisposable
             root.Path, workspace.Stage, workspace.Store,
             storeCapacities: workspace.StoreCapacities ?? [],
             storeRoots: workspace.StoreRoots,
-            projections: projections);
+            projections: projections,
+            seals: seals);
     }
 
     private static string RootKey(string id) =>

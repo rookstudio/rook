@@ -9,6 +9,330 @@ namespace Re.Kernel.Tests;
 public sealed class ProcessSupervisorTests
 {
     [Fact]
+    public async Task Inv01_AnUngrantedProcessIsRefusedBeforeIntentOrSpawn()
+    {
+        await using var journal = new RecordingJournal();
+        var executor = new RecordingExecutor(journal);
+        var supervisor = new ProcessSupervisor(
+            journal,
+            Broker(proc: Array.Empty<string>(), fs: new[] { "subject" }),
+            executor);
+
+        var start = () => supervisor.Bind(new OperationId("run:1"), Step()).StartAsync(
+            Spec(), CancellationToken.None);
+
+        await start.Should().ThrowAsync<CapabilityRefusedException>();
+        journal.Events.Should().BeEmpty(
+            "a request that never acquired a handle has no outside effect to recover");
+        executor.Calls.Should().Be(0, "refusal must happen before the spawn seam is reached");
+    }
+
+    [Fact]
+    public async Task Inv03_IntentIsDurableBeforeTheSpawnSeamAndOneOutcomeClosesIt()
+    {
+        await using var journal = new RecordingJournal();
+        var executor = new RecordingExecutor(journal);
+        var supervisor = new ProcessSupervisor(
+            journal,
+            Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
+            executor);
+
+        var outcome = await supervisor.Bind(new OperationId("run:1"), Step()).StartAsync(
+            Spec(), CancellationToken.None);
+
+        outcome.Successful.Should().BeTrue();
+        journal.Events.Should().Equal("intent", "spawn", "outcome");
+        executor.Calls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task AProcessAreaResolvesInsideTheDeclaredRealm()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        var root = Path.Combine(
+            Path.GetTempPath(), "re-process-realm-" + Guid.NewGuid().ToString("n"));
+        try
+        {
+            var defaultRealm = Realm(Path.Combine(root, "default"));
+            var external = Realm(Path.Combine(root, "external"));
+            var externalWork = Path.Combine(root, "external", "world", "subject");
+            await using var journal = new RecordingJournal();
+            var broker = new CapabilityBroker(
+                new Dictionary<string, IReadOnlyList<string>>
+                {
+                    ["proc"] = new[] { "/bin/pwd" },
+                    ["fs"] = new[] { "subject" },
+                },
+                seals: null,
+                roots: new[] { "external" });
+            var executor = new LocalProcessExecutor(
+                new Secrets(),
+                defaultRealm,
+                new Dictionary<string, LocalRealm>(StringComparer.Ordinal)
+                {
+                    ["external"] = external,
+                });
+            var supervisor = new ProcessSupervisor(journal, broker, executor);
+            var step = new StepEnvelope(
+                new StepId("process:external"),
+                new[]
+                {
+                    new Effect("proc", "/bin/pwd", Write: true),
+                    new Effect("fs", "subject", Write: false),
+                },
+                Reversibility.Irreversible,
+                Interruptible: false,
+                new Payload("test/process@1", default))
+            {
+                Root = "external",
+            };
+            var spec = new ProcessSpec(
+                Executable: "/bin/pwd",
+                Arguments: Array.Empty<string>(),
+                WorkingArea: "subject",
+                Areas: new Dictionary<string, string>(),
+                Environment: new Dictionary<string, string>(),
+                Secrets: new Dictionary<string, SecretRef>(),
+                WaitForExit: true,
+                Censor: new Dictionary<string, string>(),
+                Ownership: ProcessOwnership.Platform);
+
+            var outcome = await supervisor.Bind(new OperationId("run:external"), step)
+                .StartAsync(spec, CancellationToken.None);
+
+            outcome.Successful.Should().BeTrue(outcome.Error);
+            outcome.StandardOutput.Should().NotBeNull();
+            Path.GetFullPath(outcome.StandardOutput!.Trim()).Should().Be(
+                Path.GetFullPath(externalWork),
+                "the process must start in the named root, not the session default");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
+    public async Task ADeclaredRealmRootIsPassedToTheExecutor()
+    {
+        await using var journal = new RecordingJournal();
+        var executor = new RecordingExecutor(journal);
+        var broker = new CapabilityBroker(
+            new Dictionary<string, IReadOnlyList<string>>
+            {
+                ["proc"] = new[] { "/bin/sh" },
+                ["fs"] = new[] { "subject" },
+            },
+            seals: null,
+            roots: new[] { "external" });
+        var supervisor = new ProcessSupervisor(journal, broker, executor);
+        var step = Step() with { Root = "external" };
+
+        var outcome = await supervisor.Bind(new OperationId("run:external"), step)
+            .StartAsync(Spec(), CancellationToken.None);
+
+        outcome.Successful.Should().BeTrue();
+        executor.Root.Should().Be("external",
+            "the executor must resolve areas and the executable against the named realm, not the default one");
+    }
+
+    [Fact]
+    public async Task Inv04_CancellationAfterIntentStillClosesItExactlyOnce()
+    {
+        await using var journal = new RecordingJournal();
+        var executor = new RecordingExecutor(journal) { Cancel = true };
+        var supervisor = new ProcessSupervisor(
+            journal,
+            Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
+            executor);
+
+        var outcome = await supervisor.Bind(new OperationId("run:1"), Step()).StartAsync(
+            Spec(), CancellationToken.None);
+
+        outcome.Successful.Should().BeFalse();
+        outcome.Error.Should().Contain("cancelled");
+        journal.Events.Should().Equal("intent", "spawn", "outcome");
+    }
+
+    [Fact]
+    public async Task GenericExecutorFailureReturnsStableDiagnosticWithoutExceptionText()
+    {
+        const string secret = "executor-error-secret-sentinel";
+        await using var journal = new RecordingJournal();
+        var supervisor = new ProcessSupervisor(
+            journal,
+            Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
+            new ThrowingExecutor(secret));
+
+        var outcome = await supervisor.Bind(new OperationId("run:error"), Step()).StartAsync(
+            Spec(), CancellationToken.None);
+
+        outcome.Successful.Should().BeFalse();
+        outcome.Error.Should().Be("process.start-failed").And.NotContain(secret);
+        journal.Events.Should().Equal("intent", "outcome");
+    }
+
+    [Fact]
+    public async Task Inv01_AForgedProcessHandleCannotReachTheOperatingSystem()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"re-proc-forged-{Guid.NewGuid():N}");
+        try
+        {
+            var realm = Realm(root);
+            var executor = new LocalProcessExecutor(new Secrets(), realm);
+            var start = () => executor.StartAsync(
+                Spec(), new ForgedCapability(), CancellationToken.None);
+
+            await start.Should().ThrowAsync<CapabilityRefusedException>()
+                .WithMessage("*not issued by the kernel*");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ABoundProcessBoundaryIsSingleUse()
+    {
+        await using var journal = new RecordingJournal();
+        var supervisor = new ProcessSupervisor(
+            journal,
+            Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
+            new RecordingExecutor(journal));
+        var starter = supervisor.Bind(new OperationId("run:1"), Step());
+
+        await starter.StartAsync(Spec(), CancellationToken.None);
+        var second = () => starter.StartAsync(Spec(), CancellationToken.None);
+
+        await second.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*already reached*");
+    }
+
+    [Fact]
+    public async Task SecretValuesExistOnlyInsideTheSpawnCallbackAndAreCensored()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"re-proc-secret-{Guid.NewGuid():N}");
+        try
+        {
+            var realm = Realm(root);
+            var broker = Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" });
+            var secrets = new Secrets();
+            var secret = await secrets.StoreAsync("do-not-leak");
+            await using var journal = new RecordingJournal();
+            var supervisor = new ProcessSupervisor(journal, broker, secrets, realm);
+            var spec = Spec() with
+            {
+                Arguments = new[] { "-c", "printf '%s' \"$1\"; printf '%s' \"$1\" >&2", "sh", "{token}" },
+                Secrets = new Dictionary<string, SecretRef> { ["{token}"] = secret },
+            };
+
+            var outcome = await supervisor.Bind(new OperationId("run:secret"), Step()).StartAsync(
+                spec, CancellationToken.None);
+
+            outcome.Started.Should().BeTrue();
+            outcome.Successful.Should().BeTrue();
+            outcome.StandardOutput.Should().Be("[secret]");
+            outcome.StandardError.Should().Be("[secret]");
+            outcome.StandardOutput.Should().NotContain("do-not-leak");
+            outcome.StandardError.Should().NotContain("do-not-leak");
+            secrets.ActiveCallbacks.Should().Be(0,
+                "the value must not survive the callback that supervised the child");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ProcessTemplatesNeverRescanInsertedValues()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"re-proc-template-{Guid.NewGuid():N}");
+        try
+        {
+            var realm = Realm(root);
+            var broker = Broker(proc: ["/bin/sh"], fs: ["subject"]);
+            var secrets = new Secrets();
+            var first = await secrets.StoreAsync("literal {second}");
+            var second = await secrets.StoreAsync("another literal");
+            var host = new RecordingManagedHost();
+            await using var journal = new RecordingJournal();
+            var supervisor = new ProcessSupervisor(journal, broker, secrets, realm, host);
+            var spec = DetachedSpec() with
+            {
+                Arguments = ["{first}", "{second}"],
+                Environment = new Dictionary<string, string> { ["EXAMPLE"] = "value={first}" },
+                Secrets = new Dictionary<string, SecretRef> { ["{first}"] = first, ["{second}"] = second },
+            };
+
+            var outcome = await supervisor.Bind(new OperationId("run:template"), Step())
+                .StartAsync(spec, CancellationToken.None);
+
+            outcome.Started.Should().BeTrue();
+            host.Spec!.Arguments.Should().Equal("literal {second}", "another literal");
+            host.Spec.Environment["EXAMPLE"].Should().Be("value=literal {second}");
+            host.Spec.ToString().Should().NotContain("literal");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task TwoSecretValuesAreSubstitutedAndCensoredIndependently()
+    {
+        // The launch contract grew a multi-secret shape for online game sessions. The kernel is
+        // the last place a value can become visible in output, so prove both slots resolve, a
+        // repeated placeholder sees the same value, and neither literal reaches the captured
+        // streams. This is the guard the platform-level two-material test will lean on.
+        var root = Path.Combine(Path.GetTempPath(), $"re-proc-two-secrets-{Guid.NewGuid():N}");
+        try
+        {
+            var realm = Realm(root);
+            var broker = Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" });
+            var secrets = new Secrets();
+            var identity = await secrets.StoreAsync("identity-do-not-leak");
+            var session = await secrets.StoreAsync("session-do-not-leak");
+            await using var journal = new RecordingJournal();
+            var supervisor = new ProcessSupervisor(journal, broker, secrets, realm);
+            var spec = Spec() with
+            {
+                Arguments =
+                [
+                    "-c",
+                    "printf '%s|%s|%s' \"$1\" \"$2\" \"$1\"",
+                    "sh",
+                    "{identity}",
+                    "{session}",
+                ],
+                Secrets = new Dictionary<string, SecretRef>
+                {
+                    ["{identity}"] = identity,
+                    ["{session}"] = session,
+                },
+            };
+
+            var outcome = await supervisor.Bind(new OperationId("run:two-secrets"), Step())
+                .StartAsync(spec, CancellationToken.None);
+
+            outcome.Started.Should().BeTrue();
+            outcome.Successful.Should().BeTrue();
+            outcome.StandardOutput.Should().Be("[secret]|[secret]|[secret]");
+            outcome.StandardOutput.Should().NotContain("identity-do-not-leak")
+                .And.NotContain("session-do-not-leak");
+            secrets.ActiveCallbacks.Should().Be(0,
+                "both values must be consumed inside the supervised spawn callback");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task OverlappingCensorLiteralsAreMaskedAsOneSpan()
     {
         var root = Path.Combine(Path.GetTempPath(), $"re-proc-overlap-{Guid.NewGuid():N}");
@@ -150,203 +474,6 @@ public sealed class ProcessSupervisorTests
             outcome.StandardOutput.Should().NotBeNullOrEmpty();
             outcome.StandardOutput!.Length.Should().BeLessOrEqualTo(64 * 1024);
             outcome.StandardOutput.Should().NotContain("X");
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
-    }
-
-    [Fact]
-    public async Task Inv01_AnUngrantedProcessIsRefusedBeforeIntentOrSpawn()
-    {
-        await using var journal = new RecordingJournal();
-        var executor = new RecordingExecutor(journal);
-        var supervisor = new ProcessSupervisor(
-            journal,
-            Broker(proc: Array.Empty<string>(), fs: new[] { "subject" }),
-            executor);
-
-        var start = () => supervisor.Bind(new OperationId("run:1"), Step()).StartAsync(
-            Spec(), CancellationToken.None);
-
-        await start.Should().ThrowAsync<CapabilityRefusedException>();
-        journal.Events.Should().BeEmpty(
-            "a request that never acquired a handle has no outside effect to recover");
-        executor.Calls.Should().Be(0, "refusal must happen before the spawn seam is reached");
-    }
-
-    [Fact]
-    public async Task Inv03_IntentIsDurableBeforeTheSpawnSeamAndOneOutcomeClosesIt()
-    {
-        await using var journal = new RecordingJournal();
-        var executor = new RecordingExecutor(journal);
-        var supervisor = new ProcessSupervisor(
-            journal,
-            Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
-            executor);
-
-        var outcome = await supervisor.Bind(new OperationId("run:1"), Step()).StartAsync(
-            Spec(), CancellationToken.None);
-
-        outcome.Successful.Should().BeTrue();
-        journal.Events.Should().Equal("intent", "spawn", "outcome");
-        executor.Calls.Should().Be(1);
-    }
-
-    [Fact]
-    public async Task Inv04_CancellationAfterIntentStillClosesItExactlyOnce()
-    {
-        await using var journal = new RecordingJournal();
-        var executor = new RecordingExecutor(journal) { Cancel = true };
-        var supervisor = new ProcessSupervisor(
-            journal,
-            Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
-            executor);
-
-        var outcome = await supervisor.Bind(new OperationId("run:1"), Step()).StartAsync(
-            Spec(), CancellationToken.None);
-
-        outcome.Successful.Should().BeFalse();
-        outcome.Error.Should().Contain("cancelled");
-        journal.Events.Should().Equal("intent", "spawn", "outcome");
-    }
-
-    [Fact]
-    public async Task GenericExecutorFailureReturnsStableDiagnosticWithoutExceptionText()
-    {
-        const string secret = "executor-error-secret-sentinel";
-        await using var journal = new RecordingJournal();
-        var supervisor = new ProcessSupervisor(
-            journal,
-            Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
-            new ThrowingExecutor(secret));
-
-        var outcome = await supervisor.Bind(new OperationId("run:error"), Step()).StartAsync(
-            Spec(), CancellationToken.None);
-
-        outcome.Successful.Should().BeFalse();
-        outcome.Error.Should().Be("process.start-failed").And.NotContain(secret);
-        journal.Events.Should().Equal("intent", "outcome");
-    }
-
-    [Fact]
-    public async Task Inv01_AForgedProcessHandleCannotReachTheOperatingSystem()
-    {
-        var root = Path.Combine(Path.GetTempPath(), $"re-proc-forged-{Guid.NewGuid():N}");
-        try
-        {
-            var realm = Realm(root);
-            var executor = new LocalProcessExecutor(new Secrets(), realm);
-            var start = () => executor.StartAsync(
-                Spec(), new ForgedCapability(), CancellationToken.None);
-
-            await start.Should().ThrowAsync<CapabilityRefusedException>()
-                .WithMessage("*not issued by the kernel*");
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
-    }
-
-    [Fact]
-    public async Task ABoundProcessBoundaryIsSingleUse()
-    {
-        await using var journal = new RecordingJournal();
-        var supervisor = new ProcessSupervisor(
-            journal,
-            Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
-            new RecordingExecutor(journal));
-        var starter = supervisor.Bind(new OperationId("run:1"), Step());
-
-        await starter.StartAsync(Spec(), CancellationToken.None);
-        var second = () => starter.StartAsync(Spec(), CancellationToken.None);
-
-        await second.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*already reached*");
-    }
-
-    [Fact]
-    public async Task SecretValuesExistOnlyInsideTheSpawnCallbackAndAreCensored()
-    {
-        var root = Path.Combine(Path.GetTempPath(), $"re-proc-secret-{Guid.NewGuid():N}");
-        try
-        {
-            var realm = Realm(root);
-            var broker = Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" });
-            var secrets = new Secrets();
-            var secret = await secrets.StoreAsync("do-not-leak");
-            await using var journal = new RecordingJournal();
-            var supervisor = new ProcessSupervisor(journal, broker, secrets, realm);
-            var spec = Spec() with
-            {
-                Arguments = new[] { "-c", "printf '%s' \"$1\"; printf '%s' \"$1\" >&2", "sh", "{token}" },
-                Secrets = new Dictionary<string, SecretRef> { ["{token}"] = secret },
-            };
-
-            var outcome = await supervisor.Bind(new OperationId("run:secret"), Step()).StartAsync(
-                spec, CancellationToken.None);
-
-            outcome.Started.Should().BeTrue();
-            outcome.Successful.Should().BeTrue();
-            outcome.StandardOutput.Should().Be("[secret]");
-            outcome.StandardError.Should().Be("[secret]");
-            outcome.StandardOutput.Should().NotContain("do-not-leak");
-            outcome.StandardError.Should().NotContain("do-not-leak");
-            secrets.ActiveCallbacks.Should().Be(0,
-                "the value must not survive the callback that supervised the child");
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
-    }
-
-    [Fact]
-    public async Task TwoSecretValuesAreSubstitutedAndCensoredIndependently()
-    {
-        // The launch contract grew a multi-secret shape for online game sessions. The kernel is
-        // the last place a value can become visible in output, so prove both slots resolve, a
-        // repeated placeholder sees the same value, and neither literal reaches the captured
-        // streams. This is the guard the platform-level two-material test will lean on.
-        var root = Path.Combine(Path.GetTempPath(), $"re-proc-two-secrets-{Guid.NewGuid():N}");
-        try
-        {
-            var realm = Realm(root);
-            var broker = Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" });
-            var secrets = new Secrets();
-            var identity = await secrets.StoreAsync("identity-do-not-leak");
-            var session = await secrets.StoreAsync("session-do-not-leak");
-            await using var journal = new RecordingJournal();
-            var supervisor = new ProcessSupervisor(journal, broker, secrets, realm);
-            var spec = Spec() with
-            {
-                Arguments =
-                [
-                    "-c",
-                    "printf '%s|%s|%s' \"$1\" \"$2\" \"$1\"",
-                    "sh",
-                    "{identity}",
-                    "{session}",
-                ],
-                Secrets = new Dictionary<string, SecretRef>
-                {
-                    ["{identity}"] = identity,
-                    ["{session}"] = session,
-                },
-            };
-
-            var outcome = await supervisor.Bind(new OperationId("run:two-secrets"), Step())
-                .StartAsync(spec, CancellationToken.None);
-
-            outcome.Started.Should().BeTrue();
-            outcome.Successful.Should().BeTrue();
-            outcome.StandardOutput.Should().Be("[secret]|[secret]|[secret]");
-            outcome.StandardOutput.Should().NotContain("identity-do-not-leak")
-                .And.NotContain("session-do-not-leak");
-            secrets.ActiveCallbacks.Should().Be(0,
-                "both values must be consumed inside the supervised spawn callback");
         }
         finally
         {
@@ -712,6 +839,14 @@ public sealed class ProcessSupervisorTests
     {
         public int Calls { get; private set; }
         public bool Cancel { get; init; }
+        public string? Root { get; private set; }
+
+        public Task<ProcessOutcome> StartAsync(
+            ProcessSpec spec, ICapability capability, string? root, CancellationToken ct)
+        {
+            Root = root;
+            return StartAsync(spec, capability, ct);
+        }
 
         public Task<ProcessOutcome> StartAsync(
             ProcessSpec spec, ICapability capability, CancellationToken ct)

@@ -1085,6 +1085,108 @@ type Re.Product.ContentArchiveMapping
 type Re.Product.ContentCapabilityException
   ctor(System.String, System.String)
   property System.String Code
+type Re.Product.ContentCollection
+  ctor(System.Int32, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<Re.Product.ContentCollectionEntry>)
+  method Re.Product.ContentCollection <Clone>$()
+  method System.Boolean Equals(Re.Product.ContentCollection)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ContentCollection, Re.Product.ContentCollection)
+  method System.Boolean op_Inequality(Re.Product.ContentCollection, Re.Product.ContentCollection)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Int32, ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<Re.Product.ContentCollectionEntry>)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ContentCollectionEntry> Entries
+  property System.Collections.Generic.IReadOnlyList<System.String> Phases
+  property System.Int32 SchemaVersion
+  property System.String GameId
+  property System.String Id
+  property System.String Name
+type Re.Product.ContentCollectionChoices
+  ctor(System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  method Re.Product.ContentCollectionChoices <Clone>$()
+  method System.Boolean Equals(Re.Product.ContentCollectionChoices)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean Includes(System.String)
+  method System.Boolean op_Equality(Re.Product.ContentCollectionChoices, Re.Product.ContentCollectionChoices)
+  method System.Boolean op_Inequality(Re.Product.ContentCollectionChoices, Re.Product.ContentCollectionChoices)
+  method System.Int32 GetHashCode()
+  method System.String Get(System.String)
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Values
+type Re.Product.ContentCollectionEntry
+  ctor(System.String, System.String, System.String, System.String, System.Boolean, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<Re.Product.ContentCollectionPatch>, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  method Re.Product.ContentCollectionEntry <Clone>$()
+  method System.Boolean Equals(Re.Product.ContentCollectionEntry)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ContentCollectionEntry, Re.Product.ContentCollectionEntry)
+  method System.Boolean op_Inequality(Re.Product.ContentCollectionEntry, Re.Product.ContentCollectionEntry)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<Re.Product.ContentCollectionPatch>, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  property System.Boolean Optional
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Choices
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ContentCollectionPatch> Patches
+  property System.Collections.Generic.IReadOnlyList<System.String> ConflictsWith
+  property System.Collections.Generic.IReadOnlyList<System.String> DependsOn
+  property System.String Id
+  property System.String Phase
+  property System.String Source
+  property System.String Version
+type Re.Product.ContentCollectionErrorCodes
+  field System.String DuplicateEntry = content.collection.duplicate-entry
+  field System.String DuplicatePatch = content.collection.duplicate-patch
+  field System.String EntryConflict = content.collection.entry-conflict
+  field System.String InvalidDocument = content.collection.invalid-document
+  field System.String InvalidPhase = content.collection.invalid-phase
+  field System.String MissingDependency = content.collection.missing-dependency
+  field System.String PatchEscape = content.collection.patch-escape
+  field System.String UnknownPhase = content.collection.unknown-phase
+  field System.String UnsupportedSchema = content.collection.unsupported-schema
+type Re.Product.ContentCollectionPatch
+  ctor(System.String, System.String, System.Boolean)
+  method Re.Product.ContentCollectionPatch <Clone>$()
+  method System.Boolean Equals(Re.Product.ContentCollectionPatch)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ContentCollectionPatch, Re.Product.ContentCollectionPatch)
+  method System.Boolean op_Inequality(Re.Product.ContentCollectionPatch, Re.Product.ContentCollectionPatch)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean)
+  property System.Boolean Remove
+  property System.String Source
+  property System.String Target
+type Re.Product.ContentCollectionPhasePlan
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.ContentCollectionPhasePlan <Clone>$()
+  method System.Boolean Equals(Re.Product.ContentCollectionPhasePlan)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ContentCollectionPhasePlan, Re.Product.ContentCollectionPhasePlan)
+  method System.Boolean op_Inequality(Re.Product.ContentCollectionPhasePlan, Re.Product.ContentCollectionPhasePlan)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Collections.Generic.IReadOnlyList<System.String> EntryIds
+  property System.String Phase
+type Re.Product.ContentCollectionPlan
+  ctor(System.String, System.String, System.Boolean, System.Collections.Generic.IReadOnlyList<Re.Product.ContentCollectionPhasePlan>, System.Collections.Generic.IReadOnlyList<Re.Product.ContentFileConflict>, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  method Re.Product.ContentCollectionPlan <Clone>$()
+  method System.Boolean Equals(Re.Product.ContentCollectionPlan)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ContentCollectionPlan, Re.Product.ContentCollectionPlan)
+  method System.Boolean op_Inequality(Re.Product.ContentCollectionPlan, Re.Product.ContentCollectionPlan)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<Re.Product.ContentCollectionPhasePlan>, ref System.Collections.Generic.IReadOnlyList<Re.Product.ContentFileConflict>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  property System.Boolean CanApply
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Choices
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ContentCollectionPhasePlan> Phases
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ContentFileConflict> Conflicts
+  property System.Collections.Generic.IReadOnlyList<System.String> Warnings
+  property System.String CollectionId
+  property System.String GameId
+type Re.Product.ContentCollectionSchemas
+  field System.Int32 Current = 3
 type Re.Product.ContentConflict
   ctor(System.String, System.String, System.String)
   method Re.Product.ContentConflict <Clone>$()
@@ -1584,6 +1686,67 @@ type Re.Product.ContentSelection
   property System.Boolean Enabled
   property System.String PackageId
   property System.String Version
+type Re.Product.ContentSortConflict
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.String)
+  method Re.Product.ContentSortConflict <Clone>$()
+  method System.Boolean Equals(Re.Product.ContentSortConflict)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ContentSortConflict, Re.Product.ContentSortConflict)
+  method System.Boolean op_Inequality(Re.Product.ContentSortConflict, Re.Product.ContentSortConflict)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.String)
+  property System.Collections.Generic.IReadOnlyList<System.String> EntryIds
+  property System.String Kind
+  property System.String Message
+type Re.Product.ContentSortConflictKinds
+  field System.String Cycle = cycle
+  field System.String Duplicate = duplicate
+  field System.String MissingMaster = missing-master
+  field System.String MissingReference = missing-reference
+type Re.Product.ContentSortEntry
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>, System.Boolean)
+  method Re.Product.ContentSortEntry <Clone>$()
+  method System.Boolean Equals(Re.Product.ContentSortEntry)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ContentSortEntry, Re.Product.ContentSortEntry)
+  method System.Boolean op_Inequality(Re.Product.ContentSortEntry, Re.Product.ContentSortEntry)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Boolean)
+  property System.Boolean Enabled
+  property System.Collections.Generic.IReadOnlyList<System.String> After
+  property System.Collections.Generic.IReadOnlyList<System.String> Before
+  property System.Collections.Generic.IReadOnlyList<System.String> Masters
+  property System.String Id
+type Re.Product.ContentSortPlan
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<Re.Product.ContentSortConflict>, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.ContentSortPlan <Clone>$()
+  method System.Boolean Equals(Re.Product.ContentSortPlan)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ContentSortPlan, Re.Product.ContentSortPlan)
+  method System.Boolean op_Inequality(Re.Product.ContentSortPlan, Re.Product.ContentSortPlan)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<Re.Product.ContentSortConflict>, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Boolean CanApply
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ContentSortConflict> Conflicts
+  property System.Collections.Generic.IReadOnlyList<System.String> Order
+  property System.Collections.Generic.IReadOnlyList<System.String> Warnings
+  property System.String InstanceId
+type Re.Product.ContentSortProviderRequest
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<Re.Product.ContentSortEntry>, System.Boolean)
+  method Re.Product.ContentSortProviderRequest <Clone>$()
+  method System.Boolean Equals(Re.Product.ContentSortProviderRequest)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ContentSortProviderRequest, Re.Product.ContentSortProviderRequest)
+  method System.Boolean op_Inequality(Re.Product.ContentSortProviderRequest, Re.Product.ContentSortProviderRequest)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.ContentSortEntry>, ref System.Boolean)
+  property System.Boolean Confirmed
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ContentSortEntry> Entries
+  property System.String InstanceId
 type Re.Product.ContentSortRequest
   ctor(System.String, System.Boolean, System.Boolean)
   method Re.Product.ContentSortRequest <Clone>$()
@@ -2420,6 +2583,9 @@ type Re.Product.IContentInstaller
 type Re.Product.IContentOperations
 type Re.Product.IContentReferences
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<System.String>> ListReferencedAsync(System.Threading.CancellationToken)
+type Re.Product.IContentSortProvider
+  method System.Threading.Tasks.Task<Re.Product.ContentSortPlan> PlanAsync(Re.Product.ContentSortProviderRequest, System.Threading.CancellationToken)
+  property System.String GameId
 type Re.Product.IContentUpdate
   method System.Threading.Tasks.Task<Re.Product.ContentUpdateCheck> CheckAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.ContentUpdateResult> ApplyAsync(Re.Product.ContentUpdateApplyRequest, System.IProgress<Re.Product.ContentUpdateProgress>, System.Threading.CancellationToken)

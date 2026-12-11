@@ -130,6 +130,55 @@
         }
       }
     },
+    "ContentCollectionPlan": {
+      "schemaVersion": 2,
+      "properties": {
+        "collectionId": {
+          "type": "string",
+          "nullable": false
+        },
+        "gameId": {
+          "type": "string",
+          "nullable": false
+        },
+        "canApply": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "phases": {
+          "type": "array",
+          "items": {
+            "ref": "ContentCollectionPhasePlan",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "ref": "ContentFileConflict",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "choices": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
     "ContentDeploymentIngestResult": {
       "schemaVersion": 2,
       "properties": {

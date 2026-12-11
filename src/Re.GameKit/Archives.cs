@@ -1,6 +1,9 @@
 using System.Buffers.Binary;
 using System.Formats.Tar;
 using System.IO.Compression;
+using SharpCompress.Archives;
+using SharpCompress.Common;
+using SharpCompress.Readers;
 
 namespace Re.GameKit;
 
@@ -26,14 +29,14 @@ public sealed record ArchiveLimits
 }
 
 /// <summary>An archive whose container format this reader does not implement. It is thrown
-/// before any entry is parsed, so a caller can refuse the download or ask for a zip/tar
+/// before any entry is parsed, so a caller can refuse the download or ask for a supported
 /// replacement without extracting untrusted bytes as if they were tar.</summary>
 public sealed class ArchiveUnsupportedException(string format, string message) : Exception(message)
 {
     /// <summary>Stable machine code for admission and CLI diagnostics.</summary>
     public string Code => "archive.unsupported-format";
 
-    /// <summary>The detected container name, for example <c>7z</c> or <c>rar</c>.</summary>
+    /// <summary>The detected container name, for example <c>rar</c>.</summary>
     public string Format { get; } = format;
 }
 
@@ -51,8 +54,10 @@ public sealed record ArchiveEntryData(
     byte[] Content,
     int UnixMode);
 
-/// <summary>Zip and tar reader with one confinement/limit policy. It never extracts through a
-/// symlink and never trusts an entry name; callers choose the destination and optional prefix.</summary>
+/// <summary>Zip, tar and 7z reader with one confinement/limit policy. 7z decompression is provided
+/// by SharpCompress (MIT); the reader still owns entry-name validation, link refusal, limits and
+/// destination confinement. It never extracts through a symlink and never trusts an entry name;
+/// callers choose the destination and optional prefix.</summary>
 public static class Archives
 {
     private static readonly byte[] EndOfCentralDirectorySignature = [0x50, 0x4B, 0x05, 0x06];
@@ -66,9 +71,12 @@ public static class Archives
         ArgumentException.ThrowIfNullOrWhiteSpace(archive);
         var effective = limits ?? new ArchiveLimits();
         using var source = Open(archive);
-        return source.Format == ArchiveFormat.Zip
-            ? ListZip(source.Stream, effective, ct)
-            : await ListTarAsync(source.Stream, effective, ct).ConfigureAwait(false);
+        return source.Format switch
+        {
+            ArchiveFormat.Zip => ListZip(source.Stream, effective, ct),
+            ArchiveFormat.SevenZip => ListSevenZip(source.Stream, effective, ct),
+            _ => await ListTarAsync(source.Stream, effective, ct).ConfigureAwait(false),
+        };
     }
 
     /// <summary>Reads a ZIP held in memory into validated entries. A convenience for mod packages
@@ -123,6 +131,36 @@ public static class Archives
                         entry.Open(), length, effective.MaxEntryBytes, budget, entry.FullName, ct)
                         .ConfigureAwait(false);
                 entries.Add(new ArchiveEntryData(path, directory, content, Mode(entry)));
+            }
+            return entries;
+        }
+
+        if (source.Format == ArchiveFormat.SevenZip)
+        {
+            await using var sevenZip = await ArchiveFactory.OpenAsyncArchive(source.Stream);
+            await using var reader = await sevenZip.ExtractAllEntriesAsync();
+            while (await reader.MoveToNextEntryAsync(ct).ConfigureAwait(false))
+            {
+                var entry = reader.Entry;
+                if (!TrySevenZipEntry(
+                        entry, effective, entries.Count, out var path, out var directory, out _))
+                    continue;
+                var length = directory ? 0 : entry.Size;
+                byte[] content;
+                if (directory)
+                {
+                    content = [];
+                }
+                else
+                {
+                    await using var data = await reader.OpenEntryStreamAsync(ct)
+                        .ConfigureAwait(false);
+                    content = await ReadBoundedAsync(
+                            data, length, effective.MaxEntryBytes, budget, path, ct)
+                        .ConfigureAwait(false);
+                }
+                entries.Add(new ArchiveEntryData(
+                    path, directory, content, entry.Attrib ?? 0));
             }
             return entries;
         }
@@ -195,6 +233,12 @@ public static class Archives
             : PathSafety.Relative(stripPrefix);
         using var set = new ConfinedFileSet(rootPath);
         using var source = Open(archive);
+        if (source.Format == ArchiveFormat.SevenZip)
+        {
+            ExtractSevenZip(
+                source.Stream, rootPath, destination, prefix, effective, set, ct);
+            return;
+        }
         var budget = new ArchiveBudget(effective);
         var count = 0;
         var targets = new HashSet<string>(ArchivePathComparison);
@@ -312,6 +356,13 @@ public static class Archives
             : PathSafety.Relative(stripPrefix);
         using var set = new ConfinedFileSet(rootPath);
         using var source = Open(archive);
+        if (source.Format == ArchiveFormat.SevenZip)
+        {
+            await ExtractSevenZipAsync(
+                    source.Stream, rootPath, destination, prefix, effective, set, ct)
+                .ConfigureAwait(false);
+            return;
+        }
         var budget = new ArchiveBudget(effective);
         var count = 0;
         var targets = new HashSet<string>(ArchivePathComparison);
@@ -404,10 +455,8 @@ public static class Archives
             }
             if (Is7zHeader(header))
             {
-                throw new ArchiveUnsupportedException(
-                    "7z",
-                    "The archive is 7z, which this reader does not support. "
-                    + "Publish a zip, tar, tar.gz or tar.xz archive instead.");
+                stream.Position = 0;
+                return new ArchiveSource(stream, ArchiveFormat.SevenZip);
             }
             if (IsRarHeader(header))
             {
@@ -547,6 +596,146 @@ public static class Archives
             entries.Add(new ArchiveEntryInfo(path, directory, length, Mode(entry)));
         }
         return entries;
+    }
+
+    private static IReadOnlyList<ArchiveEntryInfo> ListSevenZip(
+        Stream stream,
+        ArchiveLimits limits,
+        CancellationToken ct)
+    {
+        using var archive = ArchiveFactory.OpenArchive(stream);
+        var entries = new List<ArchiveEntryInfo>();
+        long total = 0;
+        foreach (var entry in archive.Entries)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!TrySevenZipEntry(
+                    entry, limits, entries.Count, out var path, out var directory, out _))
+                continue;
+            var length = directory ? 0 : entry.Size;
+            total = AddBytes(total, length, limits);
+            entries.Add(new ArchiveEntryInfo(
+                path, directory, length, SevenZipMode(entry)));
+        }
+        return entries;
+    }
+
+    private static int SevenZipMode(IEntry entry) =>
+        ((entry.Attrib ?? 0) & 0xF000) is 0x1000 or 0x4000 or 0x8000 or 0xA000 or 0xC000
+            ? entry.Attrib!.Value
+            : 0;
+
+    private static bool TrySevenZipEntry(
+        IEntry entry,
+        ArchiveLimits limits,
+        int count,
+        out string path,
+        out bool directory,
+        out string? _)
+    {
+        path = string.Empty;
+        directory = entry.IsDirectory;
+        _ = null;
+        if (count >= limits.MaxEntries)
+            throw new ArchiveLimitException($"The archive has more than {limits.MaxEntries} entries.");
+        if (entry.IsEncrypted)
+            throw new ArchiveLimitException("Encrypted 7z entries are not supported.");
+        var name = entry.Key;
+        if (string.IsNullOrWhiteSpace(name))
+            throw new ArchiveLimitException("A 7z entry has no name.");
+        var mode = entry.Attrib ?? 0;
+        if (limits.RejectLinks && (mode & 0xF000) == 0xA000)
+            throw new ArchiveLimitException($"Archive entry '{name}' is a symbolic link.");
+        if (!PathSafety.TryRelative(name, out path))
+            throw new PathSafetyException($"Archive entry '{name}' escapes the destination.");
+        if (limits.RejectLinks && entry.LinkTarget is { Length: > 0 })
+            throw new ArchiveLimitException($"Archive entry '{name}' is a link.");
+        return true;
+    }
+
+    private static void ExtractSevenZip(
+        Stream stream,
+        string rootPath,
+        string destination,
+        string? prefix,
+        ArchiveLimits limits,
+        ConfinedFileSet set,
+        CancellationToken ct)
+    {
+        using var archive = ArchiveFactory.OpenArchive(stream);
+        using var reader = archive.ExtractAllEntries();
+        var budget = new ArchiveBudget(limits);
+        var count = 0;
+        var targets = new HashSet<string>(ArchivePathComparison);
+        while (reader.MoveToNextEntry())
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!TrySevenZipEntry(
+                    reader.Entry, limits, count, out var name, out var directory, out _))
+                continue;
+            count++;
+            if (!ApplyPrefix(name, prefix, out var relative))
+                continue;
+            TrackTarget(targets, relative, name);
+            var target = Below(destination, relative);
+            if (directory)
+            {
+                RefuseLinkedEntry(rootPath, target, directory: true);
+                set.CreateDirectory(target);
+                continue;
+            }
+            RefuseLinkedEntry(rootPath, target, directory: false);
+            EnsureDeclaredFits(reader.Entry.Size, limits.MaxEntryBytes, name);
+            using var input = reader.OpenEntryStream();
+            using var bounded = new BoundedEntryStream(
+                input, reader.Entry.Size, budget, name);
+            set.Write(target, bounded, EntryMode(SevenZipMode(reader.Entry)));
+        }
+        set.Commit();
+    }
+
+    private static async Task ExtractSevenZipAsync(
+        Stream stream,
+        string rootPath,
+        string destination,
+        string? prefix,
+        ArchiveLimits limits,
+        ConfinedFileSet set,
+        CancellationToken ct)
+    {
+        await using var archive = await ArchiveFactory.OpenAsyncArchive(stream);
+        await using var reader = await archive.ExtractAllEntriesAsync();
+        var budget = new ArchiveBudget(limits);
+        var count = 0;
+        var targets = new HashSet<string>(ArchivePathComparison);
+        while (await reader.MoveToNextEntryAsync(ct).ConfigureAwait(false))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!TrySevenZipEntry(
+                    reader.Entry, limits, count, out var name, out var directory, out _))
+                continue;
+            count++;
+            if (!ApplyPrefix(name, prefix, out var relative))
+                continue;
+            TrackTarget(targets, relative, name);
+            var target = Below(destination, relative);
+            if (directory)
+            {
+                RefuseLinkedEntry(rootPath, target, directory: true);
+                set.CreateDirectory(target);
+                continue;
+            }
+            RefuseLinkedEntry(rootPath, target, directory: false);
+            EnsureDeclaredFits(reader.Entry.Size, limits.MaxEntryBytes, name);
+            await using var input = await reader.OpenEntryStreamAsync(ct)
+                .ConfigureAwait(false);
+            await using var bounded = new BoundedEntryStream(
+                input, reader.Entry.Size, budget, name);
+            await set.WriteAsync(
+                    target, bounded, EntryMode(SevenZipMode(reader.Entry)), ct)
+                .ConfigureAwait(false);
+        }
+        await set.CommitAsync(ct).ConfigureAwait(false);
     }
 
     private static string ValidateZipEntry(
@@ -945,6 +1134,7 @@ public static class Archives
     {
         Zip,
         Tar,
+        SevenZip,
     }
 
     private sealed record ArchiveSource(Stream Stream, ArchiveFormat Format) : IDisposable

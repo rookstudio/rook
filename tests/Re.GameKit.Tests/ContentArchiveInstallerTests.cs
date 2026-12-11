@@ -85,26 +85,35 @@ public sealed class ContentArchiveInstallerTests
     }
 
     [Fact]
-    public async Task SevenZipIsRefusedAtPlanTime()
+    public async Task SevenZipInstallsThroughTheSameEngine()
     {
         using var tree = new TempTree();
         var archive = tree.PathOf("package.7z");
-        await File.WriteAllBytesAsync(
-            archive, [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C, 0, 0]);
+        await File.WriteAllBytesAsync(archive, Convert.FromBase64String(
+            "N3q8ryccAAQxllSNcQAAAAAAAAAgAAAAAAAAAD15xhYBAAhhbHBoYWJldGEAAACBMweuD86xsaEJKq7TqoUmKBP7lbRiE/l82CHq649EKsW+CIBUYI0NAWNbBQBiSo7r5yJLLfsD9FQr1mHYWe0H2jdwr+51OYxDPdp7T1H3wf/XWx+iGDtPIFFDZvOWsQAAABcGDQEJZAAHCwEAASMDAQEFXQAQAAAMdgoBeHG1ZgAA"));
+        var game = tree.PathOf("game");
+        var engine = new ContentDeploymentEngine(
+            tree.PathOf("state"),
+            new ContentDeploymentLayout(
+                [new ContentRoot("game", game)], [], CaseInsensitive: false));
         var installer = new ContentArchiveInstaller(
-            "eco:archive",
-            new ContentDeploymentEngine(
-                tree.PathOf("state"),
-                new ContentDeploymentLayout(
-                    [new ContentRoot("game", tree.PathOf("game"))], [])),
-            tree.PathOf("staging"));
+            "eco:archive", engine, tree.PathOf("staging"));
 
-        var act = () => installer.PlanAsync(
-            "main", archive, [new ContentArchiveMapping("", "", "game")],
+        var plan = await installer.PlanAsync(
+            "main", archive, [new ContentArchiveMapping(string.Empty, string.Empty, "game")],
             new ContentInstallChoices());
 
-        (await act.Should().ThrowAsync<ContentCapabilityException>())
-            .Which.Code.Should().Be(ContentInstallErrorCodes.UnsupportedFormat);
+        plan.CanApply.Should().BeTrue();
+        plan.Files.Select(file => file.Target.RelativePath)
+            .Should().BeEquivalentTo(["a.txt", "sub/b.txt"]);
+        var result = await installer.ApplyAsync(new ContentArchiveInstallRequest(
+            "eco:archive", "main", archive,
+            [new ContentArchiveMapping(string.Empty, string.Empty, "game")],
+            new ContentInstallChoices(),
+            Confirmed: true,
+            ExpectedPlanHash: plan.PlanHash));
+        result.Installed.Should().Be(2);
+        (await File.ReadAllTextAsync(Path.Combine(game, "a.txt"))).Should().Be("alpha");
     }
 
     private static void CreateZip(string path, params (string Name, string Content)[] entries)

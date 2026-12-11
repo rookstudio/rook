@@ -3,14 +3,14 @@
   "contracts": {
     "Re.Module.Contracts": {
       "state": "unstable",
-      "version": 15,
+      "version": 16,
       "file": "tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Contracts.txt",
-      "sha256": "d41c556cd6e8445f94701d41ee8fabc92d8729d94ecf80535ef424d9a213703b",
+      "sha256": "33f4b77655309e08f2191c5be9b2533e8a25f9e95b68e763005bdcf1bd291eac",
       "lastDecision": {
         "date": "2026-12-11",
-        "reason": "Add external-change adoption, durable download queue, health codes and archive installer contracts",
+        "reason": "Add schema-3 collection planning and the neutral content sort provider contract",
         "adr": "",
-        "version": 15
+        "version": 16
       }
     }
   }

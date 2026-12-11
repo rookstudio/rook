@@ -3,7 +3,8 @@ namespace Re.Product;
 /// <summary>Stable refusals for an archive installer plan and apply.</summary>
 public static class ContentInstallErrorCodes
 {
-    /// <summary>The archive format is not implemented (7z and RAR are explicit refusals).</summary>
+    /// <summary>The archive format is not implemented (RAR is an explicit refusal; 7z is
+    /// supported by the platform reader).</summary>
     public const string UnsupportedFormat = "content.install.unsupported-format";
 
     /// <summary>A mapping or archive entry is not a confined relative path.</summary>

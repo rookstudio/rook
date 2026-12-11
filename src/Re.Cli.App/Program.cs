@@ -517,6 +517,10 @@ Add(
     new CaptureProductPlugin(moduleServices.Require<IGameStatusRegistry>()),
     TrustLevel.Signed);
 Add(
+    ContentCollectionProductPlugin.Id,
+    new ContentCollectionProductPlugin(),
+    TrustLevel.Trusted);
+Add(
     ContentArchiveProductPlugin.Id,
     new ContentArchiveProductPlugin(paths),
     TrustLevel.Trusted);

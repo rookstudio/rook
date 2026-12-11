@@ -47,18 +47,22 @@ public sealed class ArchivesTests
     }
 
     [Fact]
-    public async Task RefusesSevenZipBeforeParsingEntries()
+    public async Task ExtractsSevenZipWithTheSameLimits()
     {
         using var tree = new TempTree();
         var archive = tree.PathOf("package.7z");
-        await File.WriteAllBytesAsync(
-            archive, [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C, 0x00, 0x04, 0x00, 0x00]);
+        await File.WriteAllBytesAsync(archive, Convert.FromBase64String(
+            "N3q8ryccAAQxllSNcQAAAAAAAAAgAAAAAAAAAD15xhYBAAhhbHBoYWJldGEAAACBMweuD86xsaEJKq7TqoUmKBP7lbRiE/l82CHq649EKsW+CIBUYI0NAWNbBQBiSo7r5yJLLfsD9FQr1mHYWe0H2jdwr+51OYxDPdp7T1H3wf/XWx+iGDtPIFFDZvOWsQAAABcGDQEJZAAHCwEAASMDAQEFXQAQAAAMdgoBeHG1ZgAA"));
+        var destination = tree.PathOf("out");
 
-        var act = () => Archives.ListAsync(archive);
-
-        var error = (await act.Should().ThrowAsync<ArchiveUnsupportedException>()).Which;
-        error.Code.Should().Be("archive.unsupported-format");
-        error.Format.Should().Be("7z");
+        var listed = await Archives.ListAsync(archive);
+        listed.Select(entry => entry.Path).Should().BeEquivalentTo(["a.txt", "sub/b.txt"]);
+        var all = await Archives.ReadAllAsync(archive);
+        all.Single(entry => entry.Path == "a.txt").Content
+            .Should().Equal("alpha"u8.ToArray());
+        await Archives.ExtractAsync(archive, destination);
+        (await File.ReadAllTextAsync(Path.Combine(destination, "a.txt"))).Should().Be("alpha");
+        (await File.ReadAllTextAsync(Path.Combine(destination, "sub/b.txt"))).Should().Be("beta");
     }
 
     [Fact]

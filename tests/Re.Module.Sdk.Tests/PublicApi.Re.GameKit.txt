@@ -154,6 +154,10 @@ type Re.GameKit.ContentArchiveInstaller
   method System.Threading.Tasks.Task<Re.Product.ContentArchiveInstallPlan> PlanAsync(System.String, System.String, System.Collections.Generic.IReadOnlyList<Re.Product.ContentArchiveMapping>, Re.Product.ContentInstallChoices, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.ContentArchiveInstallResult> ApplyAsync(Re.Product.ContentArchiveInstallRequest, System.IProgress<Re.Product.ContentApplyProgress>, System.Threading.CancellationToken)
   property System.String GameId
+type Re.GameKit.ContentCollectionPlanner
+  method Re.Product.ContentCollection Parse(System.String)
+  method Re.Product.ContentCollectionPlan Plan(Re.Product.ContentCollection, Re.Product.ContentCollectionChoices)
+  method System.Threading.Tasks.Task<Re.Product.ContentCollection> LoadAsync(System.String, System.Threading.CancellationToken)
 type Re.GameKit.ContentDeploymentEngine
   ctor(System.String, Re.GameKit.ContentDeploymentLayout)
   method System.Threading.Tasks.Task<Re.Product.ContentDeploymentIngestResult> IngestAsync(System.String, Re.Product.ContentDeploymentIngestRequest, System.Threading.CancellationToken)
@@ -334,6 +338,36 @@ type Re.GameKit.ContentFomodPlugin
   property System.Collections.Generic.IReadOnlyList<System.String> Flags
   property System.String Group
   property System.String Name
+type Re.GameKit.ContentHashAlgorithms
+  field System.String Md5 = md5
+  field System.String Sha256 = sha256
+  field System.String XxHash3 = xxhash3
+type Re.GameKit.ContentHashes
+  method System.String Normalize(System.String)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>> ComputeAllAsync(System.String, System.Collections.Generic.IEnumerable<System.String>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.String> ComputeAsync(System.IO.Stream, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.String> ComputeAsync(System.String, System.String, System.Threading.CancellationToken)
+type Re.GameKit.ContentKnownFile
+  ctor(System.String, System.Int64, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  method Re.GameKit.ContentKnownFile <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ContentKnownFile)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ContentKnownFile, Re.GameKit.ContentKnownFile)
+  method System.Boolean op_Inequality(Re.GameKit.ContentKnownFile, Re.GameKit.ContentKnownFile)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Int64, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Digests
+  property System.Int64 Size
+  property System.String Id
+type Re.GameKit.ContentKnownFileIndex
+  ctor()
+  method Re.GameKit.ContentKnownFileIndex Load(System.String)
+  method System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentKnownFile> FindBySize(System.Int64)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentKnownFile>> MatchAsync(System.String, System.Collections.Generic.IEnumerable<System.String>, System.Threading.CancellationToken)
+  method System.Void Add(Re.GameKit.ContentKnownFile)
+  method System.Void Save(System.String)
+  property System.Int32 Count
 type Re.GameKit.ContentProgress
   ctor(System.Int64, System.Nullable<System.Int64>)
   method Re.GameKit.ContentProgress <Clone>$()
@@ -364,6 +398,8 @@ type Re.GameKit.ContentRequest
   property System.String CacheExtension
   property System.String Checksum
   property System.Uri Url
+type Re.GameKit.ContentSortPlanner
+  method Re.Product.ContentSortPlan Plan(System.String, System.Collections.Generic.IReadOnlyList<Re.Product.ContentSortEntry>)
 type Re.GameKit.DisplayText
   method System.String Home(System.String)
   method System.String Home(System.String, System.String)

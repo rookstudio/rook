@@ -130,8 +130,19 @@ rl content archive apply mod.zip --root /games/example --map Data=mods --plan-ha
 ```
 
 `--map` is an explicit archive-prefix to target-prefix mapping; `--choice key=value` supplies
-headless choices. Zip, tar and tar.gz are supported; 7z and RAR are refused by their container
-header before any entry is parsed.
+headless choices. Zip, tar, tar.gz and 7z are supported under the same entry/total/link limits;
+RAR is still refused by its container header before any entry is parsed.
+
+A portable schema-3 collection can be validated and ordered without resolving or downloading it:
+
+```bash
+rl content collection plan collection.json --json
+rl content collection plan collection.json --choice optional.mod=yes --json
+```
+
+The plan selects optional entries from explicit choices, orders the declared phases, checks
+dependencies/conflicts and validates patch targets. A game adapter remains the apply boundary; the
+command never fetches a provider or writes an instance.
 
 A FOMOD archive can be reviewed without a game-specific module:
 

@@ -7,6 +7,10 @@
     <PackageDescription>Game-facing building blocks: confined paths, atomic files, bounded archives, verified downloads, tool processes and Java discovery.</PackageDescription>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="SharpCompress" />
+    <PackageReference Include="System.IO.Hashing" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" />
     <ProjectReference Include="..\..\..\rook-core\src\Re.Vocab.Core\Re.Vocab.Core.csproj" />
     <ProjectReference Include="..\Re.Module.Contracts\Re.Module.Contracts.csproj" />

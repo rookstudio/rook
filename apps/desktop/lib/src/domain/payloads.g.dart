@@ -11,6 +11,8 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
       return ContentApplyResult.fromJson(json);
     case 'ContentArchiveInstallPlan':
       return ContentArchiveInstallPlan.fromJson(json);
+    case 'ContentCollectionPlan':
+      return ContentCollectionPlan.fromJson(json);
     case 'ContentDeploymentIngestResult':
       return ContentDeploymentIngestResult.fromJson(json);
     case 'ContentDeploymentPlan':
@@ -163,6 +165,7 @@ const Map<String, int> payloadSchemaVersions = {
   'CompletionCacheStatus': 2,
   'ContentApplyResult': 2,
   'ContentArchiveInstallPlan': 2,
+  'ContentCollectionPlan': 2,
   'ContentDeploymentIngestResult': 2,
   'ContentDeploymentPlan': 2,
   'ContentDeploymentResult': 2,
@@ -378,6 +381,66 @@ class ContentArchiveInstallPlan {
         'planHash': planHash,
         'canApply': canApply,
         'files': [for (final item in files) item.toJson()],
+        'conflicts': [for (final item in conflicts) item.toJson()],
+        'warnings': warnings,
+        'choices': choices,
+      };
+}
+
+class ContentCollectionPhasePlan {
+  const ContentCollectionPhasePlan({
+    this.phase = '',
+    this.entryIds = const [],
+  });
+  final String phase;
+  final List<String> entryIds;
+
+  factory ContentCollectionPhasePlan.fromJson(Map<String, dynamic> json) =>
+      ContentCollectionPhasePlan(
+        phase: _string(json['phase']),
+        entryIds: _list(json['entryIds'], (item) => _string(item)),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'phase': phase,
+        'entryIds': entryIds,
+      };
+}
+
+class ContentCollectionPlan {
+  const ContentCollectionPlan({
+    this.collectionId = '',
+    this.gameId = '',
+    this.canApply = false,
+    this.phases = const [],
+    this.conflicts = const [],
+    this.warnings = const [],
+    this.choices = const {},
+  });
+  final String collectionId;
+  final String gameId;
+  final bool canApply;
+  final List<ContentCollectionPhasePlan> phases;
+  final List<ContentFileConflict> conflicts;
+  final List<String> warnings;
+  final Map<String, String> choices;
+
+  factory ContentCollectionPlan.fromJson(Map<String, dynamic> json) =>
+      ContentCollectionPlan(
+        collectionId: _string(json['collectionId']),
+        gameId: _string(json['gameId']),
+        canApply: _bool(json['canApply']),
+        phases: _list(json['phases'], (item) => ContentCollectionPhasePlan.fromJson(_object(item))),
+        conflicts: _list(json['conflicts'], (item) => ContentFileConflict.fromJson(_object(item))),
+        warnings: _list(json['warnings'], (item) => _string(item)),
+        choices: _map(json['choices'], (item) => _string(item)),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'collectionId': collectionId,
+        'gameId': gameId,
+        'canApply': canApply,
+        'phases': [for (final item in phases) item.toJson()],
         'conflicts': [for (final item in conflicts) item.toJson()],
         'warnings': warnings,
         'choices': choices,

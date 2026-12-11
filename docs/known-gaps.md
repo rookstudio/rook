@@ -263,7 +263,8 @@ supported.
 - The mapped archive installer (`rl content archive plan|apply`) is neutral and mapping-driven: a
   caller supplies the root, archive-prefix mappings and headless choices. It extracts zip/tar under
   the normal archive limits and hands the selected files to the deployment engine. 7z and RAR are
-  refused at plan time. `rl content archive fomod` parses `fomod/ModuleConfig.xml` with explicit
+  refused at plan time (7z is read through SharpCompress under the same limits; RAR remains an
+  explicit refusal). `rl content archive fomod` parses `fomod/ModuleConfig.xml` with explicit
   headless group choices and evaluates flag and game-version dependencies. `fomod-apply` verifies
   the plan hash and writes the selected sources through the deployment engine. A file dependency
   needs an installed-file inventory and is reported as unresolved rather than guessed; a FOMOD
@@ -280,6 +281,16 @@ supported.
   content-addressed library, then rebuilds the integration pak; a failed deployment restores the
   profile document. Terraria verifies a pinned `ContentSelection.Version` against the current
   Workshop catalog and refuses a mismatch instead of silently installing the current item.
+- P2 content planning is additive and read-only: schema-3 collections expose ordered phases,
+  optional choices, dependencies/conflicts and patch targets through
+  `rl content collection plan`; `ContentSortPlanner` is a deterministic masters/after/before
+  topological order for an `IContentSortProvider`; and `ContentKnownFileIndex` stores SHA-256 plus
+  provider MD5/xxHash3 identities. There is no collection apply, no shipped Bethesda provider and
+  no provider-known-file feed yet: those need a game-neutral collection installer and a signed
+  source, so a collection plan is evidence, not a promise of installation.
+- 7z is read through SharpCompress under the same entry/total/link limits as zip/tar; RAR remains
+  refused at the container header. The package and MIT notice are recorded in
+  [`THIRD-PARTY.md`](../THIRD-PARTY.md).
 - Save snapshots are local manifests only (`rl saves`), for a game that implements `ISaveGame`
   (Minecraft and RimWorld today); no hosted or cross-device save sync is implemented. Their blobs
   are exposed through `IContentReferences`, and a game collector unions that set with its own

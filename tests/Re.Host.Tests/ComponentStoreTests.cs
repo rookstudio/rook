@@ -26,6 +26,10 @@ public class ComponentStoreTests
         public Type ComponentType { get; init; } = typeof(Profile);
 
         public required int CurrentVersion { get; init; }
+
+        public bool Repair { get; init; }
+
+        public bool SilentRepair { get; init; }
     }
 
     private static readonly EntityRef Entity = new("profile", "mine");
@@ -52,6 +56,43 @@ public class ComponentStoreTests
 
         (await store.GetAsync<Profile>(Entity))!.Name.Should().Be("alice");
         (await inner.GetAsync<StoredComponent>(Entity)).Should().BeSameAs(raw);
+    }
+
+    [Fact]
+    public async Task RepairRewritesAnOlderCompatibleRowAtTheCurrentVersion()
+    {
+        var inner = new InMemoryStore();
+        await inner.SetAsync(Entity, new StoredComponent(1, Json("alice")));
+        var store = new ComponentStore(inner);
+        store.Register(new TestComponent
+        {
+            Id = "profile",
+            CurrentVersion = 2,
+            Repair = true,
+        });
+
+        (await store.GetAsync<Profile>(Entity))!.Name.Should().Be("alice");
+        (await inner.GetAsync<StoredComponent>(Entity))!.Version.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task ARepairThatCannotDeserializeStillQuarantines()
+    {
+        var inner = new InMemoryStore();
+        await inner.SetAsync(Entity, new StoredComponent(1, new JsonObject { ["Name"] = 42 }));
+        var store = new ComponentStore(inner);
+        store.Register(new TestComponent
+        {
+            Id = "profile",
+            CurrentVersion = 2,
+            Repair = true,
+        });
+
+        var act = () => store.GetAsync<RequiredProfile>(Entity);
+
+        (await act.Should().ThrowAsync<ComponentStoreException>())
+            .Which.Quarantine.Reason.Should().Be(ComponentQuarantineReason.DeserializationFailed);
+        (await inner.GetAsync<StoredComponent>(Entity))!.Version.Should().Be(1);
     }
 
     [Fact]

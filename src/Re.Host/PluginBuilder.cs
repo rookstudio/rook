@@ -85,4 +85,8 @@ internal sealed class ComponentRegistration<TComponent> : IComponentRegistration
     public Type ComponentType => typeof(TComponent);
 
     public int CurrentVersion => _attribute.Version;
+
+    public bool Repair => _attribute.Repair;
+
+    public bool SilentRepair => _attribute.SilentRepair;
 }

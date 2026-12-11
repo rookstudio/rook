@@ -16,6 +16,12 @@ internal interface IComponentRegistration
     Type ComponentType { get; }
 
     int CurrentVersion { get; }
+
+    /// <summary>Whether an older payload may be re-read as the current shape and rewritten.</summary>
+    bool Repair { get; }
+
+    /// <summary>Whether that repair is silent.</summary>
+    bool SilentRepair { get; }
 }
 
 /// <summary>A component value at rest: the schema version it was written as, plus its JSON body.</summary>
@@ -207,6 +213,52 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
         CancellationToken ct)
         where T : class
     {
+        if (raw.Version > definition.CurrentVersion)
+        {
+            var quarantine = new ComponentQuarantine(
+                entity.Kind,
+                entity.Id,
+                ComponentQuarantineReason.FutureVersion,
+                raw.Version,
+                definition.CurrentVersion,
+                $"Stored version {raw.Version} is newer than current version "
+                + $"{definition.CurrentVersion}; downgrades are not repaired.");
+            await QuarantineAsync(quarantine, ct);
+            throw Failure(quarantine);
+        }
+
+        if (raw.Version < definition.CurrentVersion
+            && (definition.Repair || definition.SilentRepair))
+        {
+            try
+            {
+                var repaired = JsonSerializer.Deserialize<T>(raw.Data);
+                if (repaired is not null)
+                {
+                    await _inner.SetAsync(
+                        entity,
+                        new StoredComponent(
+                            definition.CurrentVersion,
+                            JsonSerializer.SerializeToNode(repaired)!.AsObject()),
+                        ct);
+                    await ClearQuarantineAsync(entity, ct);
+                    return repaired;
+                }
+            }
+            catch (Exception ex) when (ex is JsonException or NotSupportedException)
+            {
+                var quarantine = new ComponentQuarantine(
+                    entity.Kind,
+                    entity.Id,
+                    ComponentQuarantineReason.DeserializationFailed,
+                    raw.Version,
+                    definition.CurrentVersion,
+                    "The older payload does not deserialize as the current shape: " + ex.Message);
+                await QuarantineAsync(quarantine, ct);
+                throw Failure(quarantine, ex);
+            }
+        }
+
         if (raw.Version != definition.CurrentVersion)
         {
             var quarantine = new ComponentQuarantine(

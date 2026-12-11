@@ -267,10 +267,11 @@ internal static class ModuleCompatibility
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var file in manifest.Files)
             {
-                if (file is null || string.IsNullOrEmpty(file.Path) || !seen.Add(file.Path))
+                if (file is null || string.IsNullOrEmpty(file.Path)
+                    || HasControl(file.Path) || !seen.Add(file.Path))
                 {
-                    return $"Module '{manifest.Id}' files list contains an empty or duplicate path "
-                        + $"'{file?.Path}'.";
+                    return $"Module '{manifest.Id}' files list contains an empty, control-bearing "
+                        + $"or duplicate path '{file?.Path}'.";
                 }
             }
         }

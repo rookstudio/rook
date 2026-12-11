@@ -1291,7 +1291,8 @@ public static class ModuleTrustVerifier
         if (string.IsNullOrEmpty(path)
             || path.Contains('\0')
             || path.Contains('\\')
-            || path.Contains(':'))
+            || path.Contains(':')
+            || path.Any(char.IsControl))
         {
             return false;
         }

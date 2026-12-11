@@ -9,6 +9,91 @@ namespace Re.Platform.Local.Tests;
 public sealed class ProcessSessionsTests
 {
     [Fact]
+    public async Task CapturesOutputAndReportsExitWithoutInheritingACredential()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "re-process-sessions", Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(root);
+        var inheritedName = "RL_TEST_SESSION_TOKEN";
+        var previous = Environment.GetEnvironmentVariable(inheritedName);
+        Environment.SetEnvironmentVariable(inheritedName, "do-not-leak");
+        try
+        {
+            await using var sessions = new LocalProcessSessions(root);
+            var session = await sessions.StartAsync(new ProcessSessionSpec(
+                "/bin/sh",
+                ["-c", $"printf '%s' \"${{{inheritedName}-unset}}\"; printf '\\nhello-from-child\\n'; exit 3"],
+                root,
+                new Dictionary<string, string>(StringComparer.Ordinal)));
+
+            var result = await session.WaitAsync();
+
+            result.Started.Should().BeTrue();
+            result.ExitCode.Should().Be(3);
+            result.Successful.Should().BeFalse();
+            session.HasExited.Should().BeTrue();
+            session.OutputPath.Should().NotBeNull();
+            var output = await session.ReadOutputAsync();
+            output.Should().Contain("unset");
+            output.Should().Contain("hello-from-child");
+            output.Should().NotContain("do-not-leak");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(inheritedName, previous);
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
+    public async Task ARecordCannotNameALogOrIdOutsideTheLedger()
+    {
+        var root = NewRoot();
+        var victim = Path.Combine(
+            Path.GetTempPath(), "re-session-victim-" + Guid.NewGuid().ToString("n"));
+        File.WriteAllText(victim, "private");
+        try
+        {
+            var forged = new ProcessSessionRecord(
+                LocalProcessSessions.SchemaVersion,
+                "../victim",
+                Environment.ProcessId,
+                DateTimeOffset.UtcNow,
+                "sh",
+                root,
+                victim,
+                DateTimeOffset.UtcNow,
+                LocalProcessSessions.ExitedState,
+                0,
+                null,
+                Environment.ProcessId,
+                null);
+            File.WriteAllText(
+                Path.Combine(root, "forged.json"),
+                System.Text.Json.JsonSerializer.Serialize(
+                    forged, new System.Text.Json.JsonSerializerOptions(
+                        System.Text.Json.JsonSerializerDefaults.Web)));
+            if (!OperatingSystem.IsWindows())
+            {
+                File.CreateSymbolicLink(
+                    Path.Combine(root, "linked.json"),
+                    Path.Combine(root, "forged.json"));
+            }
+
+            await using var sessions = new LocalProcessSessions(root);
+
+            sessions.Find("forged").Should().BeNull();
+            sessions.Find("../victim").Should().BeNull();
+            sessions.List().Should().BeEmpty();
+            File.ReadAllText(victim).Should().Be("private");
+        }
+        finally
+        {
+            File.Delete(victim);
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
     public async Task CensoringSurvivesASecretSplitAcrossPipeReads()
     {
         var root = Path.Combine(
@@ -113,37 +198,32 @@ public sealed class ProcessSessionsTests
     }
 
     [Fact]
-    public async Task CapturesOutputAndReportsExitWithoutInheritingACredential()
+    public async Task CapturedOutputIsOwnerOnly()
     {
-        var root = Path.Combine(Path.GetTempPath(), "re-process-sessions", Guid.NewGuid().ToString("n"));
+        if (!OperatingSystem.IsLinux())
+            return;
+        var root = Path.Combine(
+            Path.GetTempPath(), "re-process-sessions", Guid.NewGuid().ToString("n"));
         Directory.CreateDirectory(root);
-        var inheritedName = "RL_TEST_SESSION_TOKEN";
-        var previous = Environment.GetEnvironmentVariable(inheritedName);
-        Environment.SetEnvironmentVariable(inheritedName, "do-not-leak");
         try
         {
             await using var sessions = new LocalProcessSessions(root);
             var session = await sessions.StartAsync(new ProcessSessionSpec(
                 "/bin/sh",
-                ["-c", $"printf '%s' \"${{{inheritedName}-unset}}\"; printf '\\nhello-from-child\\n'; exit 3"],
+                ["-c", "printf 'session-output'"],
                 root,
                 new Dictionary<string, string>(StringComparer.Ordinal)));
 
-            var result = await session.WaitAsync();
+            await session.WaitAsync();
 
-            result.Started.Should().BeTrue();
-            result.ExitCode.Should().Be(3);
-            result.Successful.Should().BeFalse();
-            session.HasExited.Should().BeTrue();
-            session.OutputPath.Should().NotBeNull();
-            var output = await session.ReadOutputAsync();
-            output.Should().Contain("unset");
-            output.Should().Contain("hello-from-child");
-            output.Should().NotContain("do-not-leak");
+            File.GetUnixFileMode(session.OutputPath!).Should().Be(
+                UnixFileMode.UserRead | UnixFileMode.UserWrite,
+                "captured command output can contain user or secret-bearing data");
+            File.GetUnixFileMode(Path.Combine(root, session.Id + ".json")).Should().Be(
+                UnixFileMode.UserRead | UnixFileMode.UserWrite);
         }
         finally
         {
-            Environment.SetEnvironmentVariable(inheritedName, previous);
             try { Directory.Delete(root, recursive: true); } catch (IOException) { }
         }
     }

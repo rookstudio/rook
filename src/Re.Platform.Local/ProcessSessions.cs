@@ -70,7 +70,7 @@ public sealed class LocalProcessSessions : IProcessSessions, IAsyncDisposable
     public IProcessSession? Find(string id)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (string.IsNullOrWhiteSpace(id))
+        if (!IsSafeId(id))
             return null;
         if (!_sessions.ContainsKey(id))
             AdoptRecord(id);
@@ -79,6 +79,13 @@ public sealed class LocalProcessSessions : IProcessSessions, IAsyncDisposable
         session.Refresh();
         return session;
     }
+
+    /// <summary>A session id is a file stem, never a path. Rejecting separators and dot segments
+    /// before combining keeps Find/Prune/Persist inside the ledger root.</summary>
+    private static bool IsSafeId(string? id) =>
+        id is { Length: > 0 and <= 128 }
+        && id.All(character =>
+            char.IsAsciiLetterOrDigit(character) || character is '-' or '_');
 
     internal async Task<ManagedProcessStatus> StartManagedAsync(
         ManagedProcessSpec spec, CancellationToken ct)
@@ -177,11 +184,38 @@ public sealed class LocalProcessSessions : IProcessSessions, IAsyncDisposable
 
     private void AdoptFile(string path)
     {
-        if (!TryReadRecord(path, out var record) || _sessions.ContainsKey(record.Id))
+        if (new FileInfo(path).LinkTarget is not null)
+            return; // a linked record would let its JSON name a log outside this ledger
+        if (!TryReadRecord(path, out var record))
             return;
+        var stem = Path.GetFileNameWithoutExtension(path);
+        if (!string.Equals(stem, record.Id, StringComparison.Ordinal)
+            || !IsSafeId(record.Id)
+            || !IsConfinedLogPath(record.LogPath)
+            || _sessions.ContainsKey(record.Id))
+        {
+            return;
+        }
         var adopted = LocalProcessSession.Adopt(record, _logRoot, Persist);
         if (!_sessions.TryAdd(record.Id, adopted))
             adopted.DisposeResources();
+    }
+
+    private bool IsConfinedLogPath(string path)
+    {
+        try
+        {
+            var full = Path.GetFullPath(path);
+            var prefix = Path.TrimEndingDirectorySeparator(_logRoot)
+                + Path.DirectorySeparatorChar;
+            return full.StartsWith(prefix, StringComparison.Ordinal);
+        }
+        catch (Exception exception) when (exception is ArgumentException
+            or NotSupportedException
+            or PathTooLongException)
+        {
+            return false;
+        }
     }
 
     private void Prune()
@@ -191,7 +225,11 @@ public sealed class LocalProcessSessions : IProcessSessions, IAsyncDisposable
             return;
         foreach (var path in Directory.EnumerateFiles(_logRoot, "*.json"))
         {
+            var stem = Path.GetFileNameWithoutExtension(path);
             if (TryReadRecord(path, out var record)
+                && string.Equals(stem, record.Id, StringComparison.Ordinal)
+                && IsSafeId(record.Id)
+                && IsConfinedLogPath(record.LogPath)
                 && !string.Equals(record.State, RunningState, StringComparison.Ordinal))
                 records.Add(record);
         }
@@ -224,6 +262,9 @@ public sealed class LocalProcessSessions : IProcessSessions, IAsyncDisposable
 
     internal static void WriteRecord(string logRoot, ProcessSessionRecord record)
     {
+        if (!IsSafeId(record.Id))
+            throw new ArgumentException(
+                $"'{record.Id}' is not a valid process-session id.", nameof(record));
         var path = Path.Combine(logRoot, record.Id + ".json");
         var temp = path + ".tmp-" + Guid.NewGuid().ToString("N");
         var bytes = JsonSerializer.SerializeToUtf8Bytes(record, JsonOptions);
@@ -395,11 +436,18 @@ internal sealed class LocalProcessSession : IProcessSession
         var spec = _spec
             ?? throw new InvalidOperationException("an adopted session cannot be started");
         _log = new StreamWriter(
-            new FileStream(_logPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite),
+            new FileStream(_logPath, FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite),
             new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
         {
             AutoFlush = true,
         };
+        // The command output is user and sometimes secret-bearing data; the owning directory is
+        // private, but the file is narrowed too so a copied or re-permissioned ledger cannot leak it.
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(
+                _logPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
 
         var start = new ProcessStartInfo
         {

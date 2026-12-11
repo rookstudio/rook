@@ -1,4 +1,5 @@
 using System.Text;
+using Re.GameKit;
 using System.Text.Json;
 using Re.Abi;
 using Re.Product;
@@ -1193,7 +1194,7 @@ public sealed class ShareManager
                 .ToArray();
             if (files.Length == 1)
                 return new ShareSourceRead(
-                    ShareCodec.Decode(await File.ReadAllTextAsync(files[0], ct)
+                    ShareCodec.Decode(await RegularFile.ReadAllTextAsync(files[0], ct)
                         .ConfigureAwait(false)),
                     "file",
                     path);
@@ -1206,7 +1207,7 @@ public sealed class ShareManager
         }
         if (File.Exists(path))
         {
-            var body = await File.ReadAllTextAsync(path, ct).ConfigureAwait(false);
+            var body = await RegularFile.ReadAllTextAsync(path, ct).ConfigureAwait(false);
             return new ShareSourceRead(ShareCodec.Decode(body), "file", path);
         }
         throw new ShareException(
@@ -1235,7 +1236,7 @@ public sealed class ShareManager
             var named = Path.Combine(path, Slug(DisplayName(record)) + ".rlshare");
             if (File.Exists(named))
                 return new ShareSourceRead(
-                    ShareCodec.Decode(await File.ReadAllTextAsync(named, ct)
+                    ShareCodec.Decode(await RegularFile.ReadAllTextAsync(named, ct)
                         .ConfigureAwait(false)),
                     "file",
                     path);
@@ -1244,7 +1245,7 @@ public sealed class ShareManager
                 .ToArray();
             if (files.Length == 1)
                 return new ShareSourceRead(
-                    ShareCodec.Decode(await File.ReadAllTextAsync(files[0], ct)
+                    ShareCodec.Decode(await RegularFile.ReadAllTextAsync(files[0], ct)
                         .ConfigureAwait(false)),
                     "file",
                     path);
@@ -1258,7 +1259,7 @@ public sealed class ShareManager
         if (File.Exists(path))
         {
             return new ShareSourceRead(
-                ShareCodec.Decode(await File.ReadAllTextAsync(path, ct).ConfigureAwait(false)),
+                ShareCodec.Decode(await RegularFile.ReadAllTextAsync(path, ct).ConfigureAwait(false)),
                 "file",
                 path);
         }

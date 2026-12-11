@@ -406,6 +406,23 @@ public sealed class SqliteAppStoreTests : IDisposable
     }
 
     [Fact]
+    public void ASymlinkedDatabaseIsRefusedWithoutTouchingItsTarget()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        Directory.CreateDirectory(_root);
+        var victim = Path.Combine(_root, "victim.db");
+        File.WriteAllText(victim, "keep");
+        var path = Path.Combine(_root, "product.db");
+        File.CreateSymbolicLink(path, victim);
+
+        var open = () => new SqliteAppStore(path);
+
+        open.Should().Throw<InvalidOperationException>().WithMessage("*symbolic link*");
+        File.ReadAllText(victim).Should().Be("keep");
+    }
+
+    [Fact]
     public void NewDatabaseAndDirectoryArePrivateOnLinux()
     {
         if (!OperatingSystem.IsLinux())

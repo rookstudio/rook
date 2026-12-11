@@ -419,11 +419,6 @@ internal sealed partial class ModuleManagementOperations(
             new("Entry", entry.Entry),
             new("Directory", entry.Directory),
         };
-        var games = InspectRoots()
-            .SelectMany(audit => audit.Audit.Modules)
-            .Where(module => string.Equals(module.Id, entry.Id, StringComparison.Ordinal))
-            .SelectMany(module => module.Games)
-            .ToArray();
         var games = module.Games.ToArray();
         if (games.Length > 0)
         {

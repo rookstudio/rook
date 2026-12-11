@@ -145,6 +145,26 @@ type Re.GameKit.ConfinedFileSet
   method System.Void Write(System.String, System.ReadOnlySpan<System.Byte>, System.Nullable<System.IO.UnixFileMode>)
   method System.Void Write(System.String, System.ReadOnlySpan<System.Byte>, System.Nullable<System.IO.UnixFileMode>, System.Boolean)
   property System.String Root
+type Re.GameKit.ContentDeploymentEngine
+  ctor(System.String, Re.GameKit.ContentDeploymentLayout)
+  method System.Threading.Tasks.Task<Re.Product.ContentDeploymentPlan> PlanAsync(System.String, System.Collections.Generic.IReadOnlyList<Re.Product.ContentDeploymentFile>, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ContentDeploymentResult> ApplyAsync(System.String, System.Collections.Generic.IReadOnlyList<Re.Product.ContentDeploymentFile>, Re.Product.ContentDeploymentRequest, System.IProgress<Re.Product.ContentApplyProgress>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ContentDeploymentResult> PurgeAsync(System.String, Re.Product.ContentDeploymentPurgeRequest, System.IProgress<Re.Product.ContentApplyProgress>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ContentDeploymentState> InspectAsync(System.String, System.Boolean, System.Threading.CancellationToken)
+type Re.GameKit.ContentDeploymentLayout
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.ContentRoot>, System.Collections.Generic.IReadOnlyList<Re.Product.ContentFileTarget>, System.Nullable<System.Boolean>, System.String)
+  method Re.GameKit.ContentDeploymentLayout <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ContentDeploymentLayout)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ContentDeploymentLayout, Re.GameKit.ContentDeploymentLayout)
+  method System.Boolean op_Inequality(Re.GameKit.ContentDeploymentLayout, Re.GameKit.ContentDeploymentLayout)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.ContentRoot>, ref System.Collections.Generic.IReadOnlyList<Re.Product.ContentFileTarget>, ref System.Nullable<System.Boolean>, ref System.String)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ContentFileTarget> IgnoredPrefixes
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ContentRoot> Roots
+  property System.Nullable<System.Boolean> CaseInsensitive
+  property System.String DefaultMethod
 type Re.GameKit.ContentException
   ctor(System.String, System.String)
   property System.String Code

@@ -414,27 +414,17 @@ var modules = LauncherModuleLoader.Load(
     revocations: startupRevocations);
 moduleServices.Require<ModuleHealthRegistry>().Observe(modules);
 ReportModuleDiagnostics(modules);
-try
+var accountProviders = moduleServices.Require<AccountProviderRegistry>();
+foreach (var error in ModuleContributionApplication.ApplyAccountProviders(
+    accountProviders, modules.AccountProviders))
 {
-    var accountProviders = moduleServices.Require<AccountProviderRegistry>();
-    foreach (var provider in modules.AccountProviders)
-        accountProviders.Register(provider);
+    Console.Error.WriteLine($"module: {error}");
 }
-catch (Exception exception) when (exception is InvalidOperationException
-    or ArgumentException)
+var shareGames = moduleServices.Require<ShareGameRegistry>();
+foreach (var error in ModuleContributionApplication.ApplyShareGames(
+    shareGames, modules.ShareGames))
 {
-    Console.Error.WriteLine($"module: account provider rejected: {exception.Message}");
-}
-try
-{
-    var shareGames = moduleServices.Require<ShareGameRegistry>();
-    foreach (var game in modules.ShareGames)
-        shareGames.Add(game);
-}
-catch (Exception exception) when (exception is InvalidOperationException
-    or ArgumentException)
-{
-    Console.Error.WriteLine($"module: share adapter rejected: {exception.Message}");
+    Console.Error.WriteLine($"module: {error}");
 }
 foreach (var (id, plugin) in modules.Plugins)
     Add(id, plugin, modules.TrustLevelOf(id));
@@ -896,25 +886,17 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
     ReportModuleDiagnostics(loaded);
     try
     {
-        try
+        var accountProviders = services.Require<AccountProviderRegistry>();
+        foreach (var error in ModuleContributionApplication.ApplyAccountProviders(
+            accountProviders, loaded.AccountProviders))
         {
-            var accountProviders = services.Require<AccountProviderRegistry>();
-            foreach (var provider in loaded.AccountProviders)
-                accountProviders.Register(provider);
+            Console.Error.WriteLine($"module: {error}");
         }
-        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
+        var shareGames = services.Require<ShareGameRegistry>();
+        foreach (var error in ModuleContributionApplication.ApplyShareGames(
+            shareGames, loaded.ShareGames))
         {
-            Console.Error.WriteLine($"module: account provider rejected: {exception.Message}");
-        }
-        try
-        {
-            var shareGames = services.Require<ShareGameRegistry>();
-            foreach (var game in loaded.ShareGames)
-                shareGames.Add(game);
-        }
-        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
-        {
-            Console.Error.WriteLine($"module: share adapter rejected: {exception.Message}");
+            Console.Error.WriteLine($"module: {error}");
         }
 
         foreach (var (id, plugin) in loaded.Plugins)

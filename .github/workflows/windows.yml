@@ -177,6 +177,10 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      - uses: arduino/setup-protoc@v3
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Build rookd
         run: cargo build --release --locked --manifest-path daemon/Cargo.toml
         working-directory: rook

@@ -958,7 +958,6 @@ type Re.Product.LocalGameArtwork
 type Re.Product.LocalGameErrors
   field System.String ArtworkFailed = library.artwork-failed
   field System.String ArtworkInvalid = library.artwork-invalid
-  field System.String DaemonUnavailable = library.daemon-unavailable
   field System.String Duplicate = library.duplicate
   field System.String ExecutableMissing = library.executable-missing
   field System.String ExportConfirmation = library.export-confirmation
@@ -968,7 +967,6 @@ type Re.Product.LocalGameErrors
   field System.String ImportSourceInvalid = library.import-source-invalid
   field System.String ImportSourceMissing = library.import-source-missing
   field System.String Invalid = library.invalid
-  field System.String LaunchFailed = library.launch-failed
   field System.String MetadataFailed = library.metadata-failed
   field System.String MetadataProviderInvalid = library.metadata-provider-invalid
   field System.String MetadataUnavailable = library.metadata-unavailable
@@ -983,10 +981,6 @@ type Re.Product.LocalGameErrors
   field System.String ProfileNotFound = library.profile-not-found
   field System.String RemoveConfirmation = library.remove-confirmation
   field System.String RunnerMissing = library.runner-missing
-  field System.String SessionAlreadyRunning = library.session-already-running
-  field System.String SessionNotFound = library.session-not-found
-  field System.String SessionNotRunning = library.session-not-running
-  field System.String SessionUntracked = library.session-untracked
   field System.String ToolFailed = library.tool-failed
   field System.String ToolMissing = library.tool-missing
   field System.String ToolUnsupported = library.tool-unsupported

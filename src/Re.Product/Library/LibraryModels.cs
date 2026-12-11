@@ -302,9 +302,6 @@ public static class LocalGameErrors
     /// <summary>The working directory does not exist.</summary>
     public const string WorkingDirectoryMissing = "library.workdir-missing";
 
-    /// <summary>The operating system refused to start the process.</summary>
-    public const string LaunchFailed = "library.launch-failed";
-
     /// <summary>Removing an entry needs the explicit <c>--yes</c> flag.</summary>
     public const string RemoveConfirmation = "library.remove-confirmation";
 
@@ -356,23 +353,8 @@ public static class LocalGameErrors
     /// <summary>The selected runner kind cannot initialize a prefix.</summary>
     public const string PrefixUnsupported = "library.prefix-unsupported";
 
-    /// <summary>The prefix initializer exited non-zero or did not start.</summary>
+    /// <summary>A prefix initializer exited non-zero or did not start.</summary>
     public const string PrefixFailed = "library.prefix-failed";
-
-    /// <summary>A supervised launch needs the background daemon.</summary>
-    public const string DaemonUnavailable = "library.daemon-unavailable";
-
-    /// <summary>A running launch already holds the game's launch lock.</summary>
-    public const string SessionAlreadyRunning = "library.session-already-running";
-
-    /// <summary>The requested session does not exist in the retained history.</summary>
-    public const string SessionNotFound = "library.session-not-found";
-
-    /// <summary>The session already ended or was abandoned.</summary>
-    public const string SessionNotRunning = "library.session-not-running";
-
-    /// <summary>A one-shot launch was explicit and has no supervised exit or playtime.</summary>
-    public const string SessionUntracked = "library.session-untracked";
 
     /// <summary>A prefix exists but has no wine registry yet.</summary>
     public const string PrefixNotInitialized = "library.prefix-uninitialized";

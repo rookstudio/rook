@@ -242,6 +242,11 @@ supported.
   `content ingest` adopts modified or untracked bytes as external records: it writes the ownership
   record only, and the engine preserves those records when a later desired set does not name them.
   A game's own desired entry at the same path still replaces the external file through a backup.
+- Content-update checks are cached per game/instance for five minutes in the durable update settings;
+  `rl content update list --refresh` bypasses the cache and a successful apply invalidates it. The
+  cache stores the adapter's answer, not a deployment hash, so it shortens repeated policy/launch
+  checks but does not make a first check incremental. A per-file size/mtime hash cache remains a
+  later optimization; `content verify` still deep-hashes every recorded target.
 - The durable download queue (`rl content download ...`) is single-writer per state directory. It
   deduplicates destination+digest, keeps alternate URLs as aliases, and reuses the fetcher's
   verified `.part`; a process cannot preempt another process's socket, so pause/cancel become final

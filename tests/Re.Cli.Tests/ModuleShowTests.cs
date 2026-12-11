@@ -60,6 +60,54 @@ public sealed class ModuleShowTests
         }
     }
 
+    [Fact]
+    public async Task ShowRefusesACatalogWhoseSignatureDidNotVerify()
+    {
+        var directory = Directory.CreateTempSubdirectory("rl-module-show-bad-");
+        try
+        {
+            var module = Path.Combine(directory.FullName, "user-modules", "catalog");
+            Directory.CreateDirectory(module);
+            var digest = new string('0', 64);
+            await File.WriteAllTextAsync(Path.Combine(module, "Catalog.dll"), "not an assembly");
+            await File.WriteAllTextAsync(Path.Combine(module, "module.json"), $$"""
+                {
+                  "schemaVersion": 3,
+                  "kind": "game",
+                  "id": "catalog",
+                  "assembly": "Catalog.dll",
+                  "entry": "Catalog.Module",
+                  "minHostApi": 3,
+                  "sha256": "{{digest}}",
+                  "signature": "AAAA",
+                  "signatureAlgorithm": "ecdsa-p256-sha256",
+                  "signatureVersion": 3,
+                  "files": [{ "path": "Catalog.dll", "sha256": "{{digest}}" }],
+                  "contributes": {
+                    "games": [{ "id": "eco:catalog", "name": "Catalog Game" }]
+                  }
+                }
+                """);
+            var deployment = new ModuleDeployment(
+                Path.Combine(directory.FullName, "user-modules"),
+                ModuleTrustPolicy.Permissive);
+            var operations = new ModuleManagementOperations(deployment, new ModuleServices());
+
+            var result = await operations.ExecuteAsync(
+                "module.show",
+                new ModuleShowInput("catalog"),
+                new NoContext(),
+                CancellationToken.None);
+
+            result.Succeeded.Should().BeFalse();
+            result.Error!.Code.Should().Be("module.untrusted");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     private sealed class NoContext : IExecutionContext
     {
         public PluginId Caller => new("re.cli.tests");

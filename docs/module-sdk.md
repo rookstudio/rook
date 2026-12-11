@@ -631,12 +631,15 @@ Version 3 appends the declaration lines before the file lines:
 <id>\n<version>\n<sha256>\n<minHostApi>\n<comma-joined permissions>\n3\n
 <schemaVersion>\n<kind>\n<distribution>\n<assembly>\n<entry>\n<execution>\n
 <contractVersion-or-empty>\n<after-joined>\n<afterOptional-joined>\n<sorted settings>\n<sorted capabilities>\n
+<game>\t<id>\t<name>\t<store-id=value,...>\t<executable>\t<roots-joined>\t<tools-joined>\n (one per game, sorted by id)
 <path>\t<sha256>\n...
 ```
 
 Version 3 covers every file and the manifest declarations the loader acts on: schema version,
 kind, distribution, assembly, entry, execution mode, contract version, `after` order, settings and
-capabilities. Changing any of them requires re-signing. Version 3 is the signer default.
+capabilities, plus one `game` line per `contributes.games` entry (id, name, store ids sorted by
+key, executable, roots and tools). Changing any of them requires re-signing. Version 3 is the signer
+default; a signed module that declares `contributes` must use version 3.
 
 `signatureVersion: 2` and `3` require a non-empty `files` array that includes the entry `assembly`.
 Every listed path must be relative and contain no `..`, absolute root, backslash, drive/stream
@@ -803,11 +806,15 @@ processes from racing.
 
 A component whose stored version is older than the current `[Component]` version is quarantined by
 default. `builder.Component<T>(oldJson => migratedJson)` opts into a semantic migration: the store
-writes a durable migration intent, applies the callback, deserializes the result as `T`, rewrites
-the row at the current version, and records `done`. A crash after the intent is replayed by the next
-read; a callback that returns null or throws leaves the old row untouched, records `failed`, and
-quarantines the entity. Declaring `Repair = true` (or `SilentRepair = true`) remains the lighter
-option for additive shapes where the old JSON already deserializes as the current type.
+writes a durable migration intent, applies the callback to a clone, deserializes the result as `T`,
+compare-and-swaps the row at the current version, and records `done`. A concurrent writer makes the
+swap fail and the read retry against the new value; a crash after the intent is replayed by the next
+read. A callback that returns null or throws leaves the old row untouched, records `failed`, and
+quarantines the entity. A durable older-version quarantine is retried once the component declares a
+migration or repair, so an upgrade can recover a row a previous release quarantined. Declaring
+`Repair = true` remains the lighter option for additive shapes where the old JSON already
+deserializes as the current type; it records the repair in `ComponentStore.Repairs`. `SilentRepair`
+performs the same rewrite without recording a repair entry.
 
 `module list` reports the writable root, the bundled roots, trust mode, revocation freshness,
 trust-history state, each module's version/entry/assembly, verified trust evidence, declared

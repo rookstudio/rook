@@ -26,6 +26,21 @@ public sealed class ModuleHealthTests
             && entry.Errors.Single().Contains("trust", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void ALoadedModuleThatLostAContributionIsDegraded()
+    {
+        var set = new LauncherModuleSet();
+        set.Modules.Add(new LoadedModule(new FakeModule("loaded"), []));
+        set.Errors.Add("Module 'loaded' game status 'eco:x' is declared twice; the later declaration is ignored.");
+        var health = new ModuleHealthRegistry();
+
+        health.Observe(set);
+
+        health.Snapshot().Should().Contain(entry => entry.ModuleId == "loaded"
+            && entry.State == "degraded"
+            && entry.Errors.Count == 1);
+    }
+
     private sealed class FakeModule(string id) : ILauncherModule
     {
         public string Id => id;

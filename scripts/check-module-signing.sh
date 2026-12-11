@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Hermetic check of the module signature-v3 payload. The shell signer and the launcher verifier
-# must produce the same canonical text, including the afterOptional declaration line. A missing
-# line signs a different payload than the loader verifies, which only shows up after a real key
-# signs a real package.
+# must produce the same canonical text, including the afterOptional and game declaration lines. A
+# missing line signs a different payload than the loader verifies, which only shows up after a real
+# key signs a real package.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -15,7 +15,7 @@ package="$tmp/package"
 mkdir -p "$package"
 cat >"$package/module.json" <<'JSON'
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "id": "fixture",
   "version": "1.2.3",
   "kind": "Extension",
@@ -29,7 +29,17 @@ cat >"$package/module.json" <<'JSON'
   "afterOptional": ["accounts"],
   "settings": ["z", "a"],
   "capabilities": ["net", "fs"],
-  "permissions": ["network", "filesystem"]
+  "permissions": ["network", "filesystem"],
+  "contributes": {
+    "games": [{
+      "id": "eco:fixture",
+      "name": "Fixture Game",
+      "storeIds": {"steam": "42", "xbox": "x"},
+      "executable": "Fixture.exe",
+      "roots": ["data", "saves"],
+      "tools": ["tool"]
+    }]
+  }
 }
 JSON
 printf 'fixture\n' >"$package/Fixture.dll"
@@ -48,7 +58,7 @@ printf '%s' "$(jq -r '.signature' "$manifest")" | base64 -d >"$tmp/signature.der
 
 canonical() {
   local source=$1 target=$2 id version sha minimum permissions schema kind distribution
-  local assembly entry execution contract after after_optional settings capabilities
+  local assembly entry execution contract after after_optional settings capabilities games
   id=$(jq -r '.id' "$source")
   version=$(jq -r '.version' "$source")
   sha=$(sha256sum "$package/Fixture.dll" | cut -d' ' -f1)
@@ -65,6 +75,18 @@ canonical() {
   after_optional=$(jq -r '(.afterOptional // []) | join(",")' "$source")
   settings=$(jq -r '(.settings // []) | sort | join(",")' "$source")
   capabilities=$(jq -r '(.capabilities // []) | sort | join(",")' "$source")
+  games=$(jq -r '
+    (.contributes.games // [])
+    | sort_by(.id)[]
+    | [
+        "game", .id, .name,
+        ((.storeIds // {}) | to_entries | sort_by(.key)
+          | map("\(.key)=\(.value)") | join(",")),
+        (.executable // ""),
+        ((.roots // []) | join(",")),
+        ((.tools // []) | join(","))
+      ] | join("\t")
+  ' "$source")
 
   {
     printf '%s\n%s\n%s\n%s\n%s\n%s\n' \
@@ -72,6 +94,9 @@ canonical() {
     printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' \
       "$schema" "$kind" "$distribution" "$assembly" "$entry" "$execution" \
       "$contract" "$after" "$after_optional" "$settings" "$capabilities"
+    if [ -n "$games" ]; then
+      printf '%s\n' "$games"
+    fi
     while IFS= read -r relative; do
       [ -n "$relative" ] || continue
       printf '%s\t%s\n' "$relative" "$(sha256sum "$package/$relative" | cut -d' ' -f1)"
@@ -86,11 +111,11 @@ openssl dgst -sha256 -verify "$tmp/public.pem" \
   exit 1
 }
 
-jq '.afterOptional = ["tampered"]' "$manifest" >"$tmp/tampered.json"
+jq '.contributes.games[0].name = "Tampered Game"' "$manifest" >"$tmp/tampered.json"
 canonical "$tmp/tampered.json" "$tmp/tampered-payload"
 if openssl dgst -sha256 -verify "$tmp/public.pem" \
     -signature "$tmp/signature.der" "$tmp/tampered-payload" >/dev/null 2>&1; then
-  printf 'check-module-signing: signature accepted a changed afterOptional declaration\n' >&2
+  printf 'check-module-signing: signature accepted a changed game declaration\n' >&2
   exit 1
 fi
 

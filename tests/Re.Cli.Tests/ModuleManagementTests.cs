@@ -5,6 +5,7 @@ using System.Text.Json;
 using FluentAssertions;
 using Re.Abi;
 using Re.Cli.App;
+using Re.GameKit;
 using Re.Modules;
 using Re.Modules.Management;
 using Re.Module.Sdk;
@@ -618,7 +619,7 @@ public sealed class ModuleManagementTests
         var rl = await HarnessAsync(layout.Root);
         (await rl.RunAsync("module", "install", package)).Exit.Should().Be(0);
         var target = Path.Combine(layout.Root, SampleId);
-        Directory.Delete(target, recursive: true);
+        TestDirectory.Delete(target);
         CopyDirectory(package, target);
         File.AppendAllText(Path.Combine(target, "Re.Sample.ExternalModule.dll"), "tampered");
 
@@ -719,23 +720,24 @@ public sealed class ModuleManagementTests
         Directory.CreateDirectory(journal);
         File.WriteAllText(
             Path.Combine(journal, "crashed.json"),
-            """
-            {
-              "schemaVersion": 1,
-              "operation": "module-install",
-              "state": "prepared",
-              "entries": [
+            System.Text.Json.JsonSerializer.Serialize(
+                new
                 {
-                  "target": "TARGET",
-                  "staged": "STAGED",
-                  "backup": "BACKUP",
-                  "targetExisted": true
-                }
-              ]
-            }
-            """.Replace("TARGET", target, StringComparison.Ordinal)
-                .Replace("STAGED", Path.Combine(layout.Root, "gone"), StringComparison.Ordinal)
-                .Replace("BACKUP", backup, StringComparison.Ordinal));
+                    schemaVersion = 1,
+                    operation = "module-install",
+                    state = "prepared",
+                    entries = new[]
+                    {
+                        new
+                        {
+                            target,
+                            staged = Path.Combine(layout.Root, "gone"),
+                            backup,
+                            targetExisted = true,
+                        },
+                    },
+                },
+                AtomicFile.JsonOptions));
 
         var error = ModuleDelivery.Recover(layout.Root);
 
@@ -790,7 +792,7 @@ public sealed class ModuleManagementTests
         }
         finally
         {
-            Directory.Delete(root, recursive: true);
+            TestDirectory.Delete(root);
         }
     }
 
@@ -801,10 +803,12 @@ public sealed class ModuleManagementTests
     {
         var tar = destination + ".tar";
         TarFile.CreateFromDirectory(source, tar, includeBaseDirectory);
-        using var input = File.OpenRead(tar);
-        using var output = File.Create(destination);
-        using var gzip = new GZipStream(output, CompressionLevel.SmallestSize);
-        input.CopyTo(gzip);
+        using (var input = File.OpenRead(tar))
+        using (var output = File.Create(destination))
+        using (var gzip = new GZipStream(output, CompressionLevel.SmallestSize))
+        {
+            input.CopyTo(gzip);
+        }
         File.Delete(tar);
     }
 
@@ -928,7 +932,7 @@ public sealed class ModuleManagementTests
             try
             {
                 if (Directory.Exists(Base))
-                    Directory.Delete(Base, recursive: true);
+                    TestDirectory.Delete(Base);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {

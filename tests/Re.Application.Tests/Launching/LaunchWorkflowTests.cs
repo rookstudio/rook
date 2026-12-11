@@ -109,7 +109,7 @@ public sealed class LaunchWorkflowTests
     {
         var runner = new RecordingLaunch
         {
-            PostExit = [Hook("Post-exit hook", "exit 0")],
+            PostExit = [Hook("Post-exit hook", 0)],
         };
         var managed = new RecordingManagedHost();
         var (workflow, _) = await CreateAsync(runner, playTracker: null, managedHost: managed);
@@ -132,7 +132,7 @@ public sealed class LaunchWorkflowTests
         var stats = new PlayStatsService(new InMemoryStore());
         var runner = new RecordingLaunch
         {
-            PostExit = [Hook("Post-exit hook", "exit 0")],
+            PostExit = [Hook("Post-exit hook", 0)],
         };
         var managed = new RecordingManagedHost();
         var (workflow, _) = await CreateAsync(
@@ -495,7 +495,7 @@ public sealed class LaunchWorkflowTests
     {
         var runner = new RecordingLaunch
         {
-            PreLaunch = [Hook("Pre-launch hook", "exit 3")],
+            PreLaunch = [Hook("Pre-launch hook", 3)],
         };
         var (workflow, workspace) = await CreateAsync(runner);
 
@@ -521,8 +521,8 @@ public sealed class LaunchWorkflowTests
     {
         var runner = new RecordingLaunch
         {
-            PreLaunch = [Hook("Pre-launch hook", "exit 0")],
-            PostExit = [Hook("Post-exit hook", "exit 0")],
+            PreLaunch = [Hook("Pre-launch hook", 0)],
+            PostExit = [Hook("Post-exit hook", 0)],
         };
         var (workflow, workspace) = await CreateAsync(runner);
 
@@ -553,7 +553,7 @@ public sealed class LaunchWorkflowTests
     {
         var runner = new RecordingLaunch
         {
-            PostExit = [Hook("Post-exit hook", "exit 5")],
+            PostExit = [Hook("Post-exit hook", 5)],
         };
         var (workflow, _) = await CreateAsync(runner);
 
@@ -572,8 +572,8 @@ public sealed class LaunchWorkflowTests
     {
         var runner = new RecordingLaunch
         {
-            PreLaunch = [Hook("Pre-launch hook", "exit 0")],
-            PostExit = [Hook("Post-exit hook", "exit 0")],
+            PreLaunch = [Hook("Pre-launch hook", 0)],
+            PostExit = [Hook("Post-exit hook", 0)],
         };
         var (workflow, _) = await CreateAsync(runner);
 
@@ -586,13 +586,19 @@ public sealed class LaunchWorkflowTests
         result.Consent.Should().Contain("stage 0").And.Contain("stage 1").And.Contain("stage 2");
     }
 
-    private static LaunchHook Hook(string label, string command) => new(
+    private static LaunchHook Hook(string label, int exitCode) => new(
         label,
-        "/bin/sh",
-        ["-c", command],
+        Fixture(exitCode),
+        [],
         "subject",
         new Dictionary<string, string>(),
         new Dictionary<string, string>());
+
+    /// <summary>A real executable that exits with the chosen code, replacing a POSIX shell on
+    /// every platform.</summary>
+    private static string Fixture(int exitCode) => TestProcess.Executable(
+        Path.Combine(Path.GetTempPath(), $"re-launch-{Guid.NewGuid():N}"),
+        $"exit {exitCode}");
 
     private const string Kind = "eco:test/launch";
     private const string Placeholder = "${access_token}";
@@ -775,6 +781,8 @@ public sealed class LaunchWorkflowTests
 
     private sealed class RecordingLaunch : ILaunchable
     {
+        private static readonly string LaunchExecutable = Fixture(0);
+
         public int Starts { get; private set; }
         public LaunchRequest? Request { get; private set; }
         public LaunchDescription? Described { get; private set; }
@@ -792,8 +800,8 @@ public sealed class LaunchWorkflowTests
             CancellationToken ct)
         {
             var described = new LaunchDescription(
-                "/bin/sh",
-                ["-c", "exit 0"],
+                LaunchExecutable,
+                [],
                 subject.Id,
                 new Dictionary<string, string>(),
                 new Dictionary<string, SecretRef>(),
@@ -825,8 +833,8 @@ public sealed class LaunchWorkflowTests
             if (BeforeStartAsync is not null)
                 await BeforeStartAsync(ct);
             return await starter.StartAsync(new ProcessSpec(
-                "/bin/sh",
-                ["-c", "exit 0"],
+                LaunchExecutable,
+                [],
                 subject.Id,
                 new Dictionary<string, string>(),
                 new Dictionary<string, string>(),

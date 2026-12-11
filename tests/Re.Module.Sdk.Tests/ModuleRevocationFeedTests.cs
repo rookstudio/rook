@@ -274,7 +274,7 @@ public sealed class ModuleRevocationFeedTests
         try
         {
             if (Directory.Exists(path))
-                Directory.Delete(path, recursive: true);
+                TestDirectory.Delete(path);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

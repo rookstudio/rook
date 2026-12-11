@@ -65,7 +65,7 @@ internal static class DaemonEndpoint
                 File.SetUnixFileMode(
                     temporary,
                     UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            File.Move(temporary, path, overwrite: true);
+            Publish(temporary, path);
         }
         finally
         {
@@ -76,6 +76,29 @@ internal static class DaemonEndpoint
             catch (IOException)
             {
                 // The temporary file is inside the private runtime directory.
+            }
+        }
+    }
+
+    /// <summary>Publishes the finished record. A client may read the previous endpoint at the same
+    /// moment; Windows' MoveFileEx refuses to replace a file with an open reader, while
+    /// File.Replace is the atomic-replace primitive that tolerates one.</summary>
+    private static void Publish(string temporary, string path)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                if (OperatingSystem.IsWindows() && File.Exists(path))
+                    File.Replace(temporary, path, destinationBackupFileName: null);
+                else
+                    File.Move(temporary, path, overwrite: true);
+                return;
+            }
+            catch (Exception exception) when (attempt < 20
+                && exception is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(5);
             }
         }
     }

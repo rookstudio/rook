@@ -26,7 +26,9 @@ public sealed class ModuleUnloadTests
                 "the unloaded assembly load context must release the module assembly");
 
             // LoadFromAssemblyPath keeps the file mapped on Windows until the collectible context
-            // unloads. Overwriting proves the release without relying on a Unix-only delete.
+            // unloads. Overwriting proves the release without relying on a Unix-only delete; the
+            // runtime finishes the unload asynchronously, so wait for the mapping to drop.
+            WaitForWritable(old.AssemblyPath);
             File.WriteAllBytes(old.AssemblyPath, [0x4d, 0x5a]);
             File.Copy(typeof(ExternalModule).Assembly.Location, old.AssemblyPath, overwrite: true);
 
@@ -156,13 +158,37 @@ public sealed class ModuleUnloadTests
         }
     }
 
+    /// <summary>Waits until the runtime has released the loaded image so the file accepts a write.
+    /// A collectible context unloads cooperatively: the assembly and module objects can be dead
+    /// while the loader's section is still mapped.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void WaitForWritable(string path)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                using var probe = new FileStream(
+                    path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+                return;
+            }
+            catch (Exception exception) when (attempt < 100
+                && exception is IOException or UnauthorizedAccessException)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                Thread.Sleep(25);
+            }
+        }
+    }
+
     private static void DeleteDirectory(string path)
     {
         for (var attempt = 0; ; attempt++)
         {
             try
             {
-                Directory.Delete(path, recursive: true);
+                TestDirectory.Delete(path);
                 return;
             }
             catch (Exception exception) when (attempt < 19

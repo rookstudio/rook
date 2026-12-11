@@ -17,7 +17,7 @@ public sealed class ApplyLeaseTests : IDisposable
     {
         try
         {
-            Directory.Delete(_root, recursive: true);
+            TestDirectory.Delete(_root);
         }
         catch (IOException)
         {

@@ -82,7 +82,7 @@ public sealed class ModuleAssemblySharingTests
         finally
         {
             if (Directory.Exists(basePath))
-                Directory.Delete(basePath, recursive: true);
+                TestDirectory.Delete(basePath);
         }
     }
 }

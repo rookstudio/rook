@@ -1272,6 +1272,6 @@ public sealed class ModuleTrustTests
     private static void Delete(string directory)
     {
         if (Directory.Exists(directory))
-            Directory.Delete(directory, recursive: true);
+            TestDirectory.Delete(directory);
     }
 }

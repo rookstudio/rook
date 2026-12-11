@@ -42,7 +42,7 @@ public sealed class SettingsTests
         }
         finally
         {
-            Directory.Delete(directory, recursive: true);
+            TestDirectory.Delete(directory);
         }
     }
 
@@ -74,7 +74,7 @@ public sealed class SettingsTests
         }
         finally
         {
-            Directory.Delete(directory, recursive: true);
+            TestDirectory.Delete(directory);
         }
     }
 }

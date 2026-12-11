@@ -22,7 +22,8 @@ public sealed class JavaHomesTests
         using var tree = new TempTree();
         var home = tree.PathOf("jdk-25");
         Directory.CreateDirectory(Path.Combine(home, "bin"));
-        await File.WriteAllTextAsync(Path.Combine(home, "bin", "java"), string.Empty);
+        await File.WriteAllTextAsync(
+            Path.Combine(home, "bin", OperatingSystem.IsWindows() ? "java.exe" : "java"), string.Empty);
         await File.WriteAllTextAsync(Path.Combine(home, "release"), "JAVA_VERSION=\"25.0.1\"\n");
 
         var probe = new Probe();
@@ -41,7 +42,8 @@ public sealed class JavaHomesTests
         using var tree = new TempTree();
         var home = tree.PathOf("jdk-17");
         Directory.CreateDirectory(Path.Combine(home, "bin"));
-        await File.WriteAllTextAsync(Path.Combine(home, "bin", "java"), string.Empty);
+        await File.WriteAllTextAsync(
+            Path.Combine(home, "bin", OperatingSystem.IsWindows() ? "java.exe" : "java"), string.Empty);
         await File.WriteAllTextAsync(Path.Combine(home, "release"), "JAVA_VERSION=\"17.0.9\"\n");
 
         var found = await JavaHomes.FindAsync(

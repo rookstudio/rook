@@ -19,6 +19,7 @@ internal sealed partial class ModuleManagementOperations(
 {
     private const string StagingDirectoryName = ".staging";
     private const string BackupDirectoryName = ".backups";
+    private const string RemovingDirectoryName = ".removing";
     private const int MaximumBackups = 3;
     private const int MaximumIdLength = 64;
     private const int MaximumArchiveEntries = 4096;
@@ -56,6 +57,8 @@ internal sealed partial class ModuleManagementOperations(
                     return ProductCommandResult.Failure(
                         $"Module delivery recovery failed: {exception.Message}");
                 }
+
+                SweepRemoving();
             }
 
             var result = operation switch
@@ -1946,11 +1949,11 @@ internal sealed partial class ModuleManagementOperations(
         }
 
         if ((attributes & FileAttributes.Directory) != 0)
-            Directory.Delete(target, recursive: true);
+            RemoveWithTombstone(root, target);
         else
             File.Delete(target);
 
-        TryDeletePath(Path.Combine(root, BackupDirectoryName, input.Id));
+        RemoveWithTombstone(root, Path.Combine(root, BackupDirectoryName, input.Id));
         TryDeleteEmptyDirectory(Path.Combine(root, BackupDirectoryName));
         TryDeletePath(ModuleReceiptStore.PathFor(root, input.Id));
         TryDeleteEmptyDirectory(ModuleReceiptStore.DirectoryFor(root));
@@ -1962,6 +1965,68 @@ internal sealed partial class ModuleManagementOperations(
                 new ResultField("Removed", target),
                 new ResultField("Next", RestartAdvice),
             ]);
+    }
+
+    /// <summary>Deletes an installed module tree. Windows refuses to delete an assembly that this
+    /// process has loaded, and the command surface always loads the startup modules before it runs;
+    /// the tree that cannot be deleted is renamed out of discovery instead, and the next process
+    /// deletes the tombstone. Unix deletes it directly.</summary>
+    private static void RemoveWithTombstone(string root, string target)
+    {
+        var isDirectory = Directory.Exists(target);
+        if (!isDirectory && !File.Exists(target))
+            return;
+
+        try
+        {
+            if (isDirectory)
+                Directory.Delete(target, recursive: true);
+            else
+                File.Delete(target);
+            return;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            var name = Path.GetFileName(target);
+            var quarantine = Path.Combine(
+                root, RemovingDirectoryName,
+                name + "-" + Guid.NewGuid().ToString("N") + (isDirectory ? string.Empty : ".file"));
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(quarantine)!);
+                if (isDirectory)
+                    Directory.Move(target, quarantine);
+                else
+                    File.Move(target, quarantine);
+            }
+            catch (Exception move) when (move is IOException or UnauthorizedAccessException)
+            {
+                throw new IOException(
+                    $"Module '{name}' could not be deleted ({exception.Message}) or moved "
+                    + $"aside ({move.Message}). Close any process using it and retry.",
+                    move);
+            }
+            TryDeletePath(quarantine);
+        }
+    }
+
+    /// <summary>Removes tombstones left by a process that still had the module's assembly mapped.
+    /// Called before module operations so the next run finishes the previous removal.</summary>
+    private void SweepRemoving()
+    {
+        var removing = Path.Combine(RootPath(), RemovingDirectoryName);
+        if (!Directory.Exists(removing))
+            return;
+        try
+        {
+            foreach (var entry in Directory.EnumerateFileSystemEntries(removing))
+                TryDeletePath(entry);
+            TryDeleteEmptyDirectory(removing);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // A concurrent process may still hold a tombstone; the next run sweeps it.
+        }
     }
 
     /// <summary>Runs the production loader over a staging root. A package that produced any

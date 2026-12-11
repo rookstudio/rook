@@ -149,7 +149,7 @@ public sealed class ModuleSignatureVersionTests
         public void Dispose()
         {
             if (Directory.Exists(_root))
-                Directory.Delete(_root, recursive: true);
+                TestDirectory.Delete(_root);
         }
     }
 }

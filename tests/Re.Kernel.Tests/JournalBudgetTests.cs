@@ -45,34 +45,38 @@ public class JournalBudgetTests
     {
         var path = Path.Combine(Path.GetTempPath(), $"re-journal-bench-{barrier}-{Steps}.db");
         foreach (var suffix in new[] { "", "-wal", "-shm" })
-            File.Delete(path + suffix);
-
-        await using var journal = new SqliteJournal(path);
-        var operation = new OperationId("bench");
-        var batch = new List<(StepEnvelope, IReadOnlyDictionary<string, string>)>();
+            TestDirectory.DeleteFile(path + suffix);
 
         var stopwatch = Stopwatch.StartNew();
-        for (var i = 0; i < Steps; i++)
+        // Windows keeps the database and its WAL/SHM files locked until the journal is disposed,
+        // so the measurement owns the journal and the cleanup runs after that scope.
+        await using (var journal = new SqliteJournal(path))
         {
-            batch.Add((Step(i), new Dictionary<string, string> { [$"f{i}"] = "deadbeef" }));
-            if (batch.Count < barrier)
-                continue;
+            var operation = new OperationId("bench");
+            var batch = new List<(StepEnvelope, IReadOnlyDictionary<string, string>)>();
 
-            await journal.WriteIntentsAsync(operation, batch, CancellationToken.None);
-            await journal.WriteOutcomesAsync(operation, batch, CancellationToken.None);
-            batch.Clear();
-        }
+            for (var i = 0; i < Steps; i++)
+            {
+                batch.Add((Step(i), new Dictionary<string, string> { [$"f{i}"] = "deadbeef" }));
+                if (batch.Count < barrier)
+                    continue;
 
-        if (batch.Count > 0)
-        {
-            await journal.WriteIntentsAsync(operation, batch, CancellationToken.None);
-            await journal.WriteOutcomesAsync(operation, batch, CancellationToken.None);
+                await journal.WriteIntentsAsync(operation, batch, CancellationToken.None);
+                await journal.WriteOutcomesAsync(operation, batch, CancellationToken.None);
+                batch.Clear();
+            }
+
+            if (batch.Count > 0)
+            {
+                await journal.WriteIntentsAsync(operation, batch, CancellationToken.None);
+                await journal.WriteOutcomesAsync(operation, batch, CancellationToken.None);
+            }
         }
 
         stopwatch.Stop();
 
         foreach (var suffix in new[] { "", "-wal", "-shm" })
-            File.Delete(path + suffix);
+            TestDirectory.DeleteFile(path + suffix);
 
         return stopwatch.Elapsed;
     }

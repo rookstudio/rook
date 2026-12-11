@@ -115,7 +115,7 @@ public sealed class DaemonSocketTests
             cts.Cancel();
             await serving;
             if (File.Exists(socket))
-                File.Delete(socket);
+                TestDirectory.DeleteFile(socket);
         }
     }
 
@@ -142,7 +142,7 @@ public sealed class DaemonSocketTests
             cts.Cancel();
             await serving;
             if (File.Exists(socket))
-                File.Delete(socket);
+                TestDirectory.DeleteFile(socket);
         }
     }
 
@@ -151,10 +151,11 @@ public sealed class DaemonSocketTests
     {
         var socket = TempSocketPath();
         var pidPath = TempPidPath();
-        using var sleeper = Process.Start(new ProcessStartInfo("/bin/sleep")
+        var fixture = Path.Combine(Path.GetTempPath(), $"re-socket-{Guid.NewGuid():N}");
+        var executable = TestProcess.Executable(fixture, "sleep 30000");
+        using var sleeper = Process.Start(new ProcessStartInfo(executable)
         {
             UseShellExecute = false,
-            ArgumentList = { "30" },
         })!;
         try
         {
@@ -182,7 +183,8 @@ public sealed class DaemonSocketTests
             if (File.Exists(pidPath))
                 File.Delete(pidPath);
             if (File.Exists(socket))
-                File.Delete(socket);
+                TestDirectory.DeleteFile(socket);
+            TestDirectory.Delete(fixture);
         }
     }
 

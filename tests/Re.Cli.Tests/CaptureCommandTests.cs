@@ -92,7 +92,7 @@ public sealed class CaptureCommandTests
         public void Dispose()
         {
             if (Directory.Exists(Root))
-                Directory.Delete(Root, recursive: true);
+                TestDirectory.Delete(Root);
         }
     }
 

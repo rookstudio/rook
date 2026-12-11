@@ -603,7 +603,7 @@ public sealed class RecipePackFeedTests
         {
             try
             {
-                Directory.Delete(Path, recursive: true);
+                TestDirectory.Delete(Path);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {

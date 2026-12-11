@@ -26,7 +26,7 @@ public sealed class ExternalRootTests : IDisposable
     public void Dispose()
     {
         if (Directory.Exists(_root))
-            Directory.Delete(_root, recursive: true);
+            TestDirectory.Delete(_root);
     }
 
     private KernelRealmRoot[] Roots() => [new(GameRootId, GameRoot)];

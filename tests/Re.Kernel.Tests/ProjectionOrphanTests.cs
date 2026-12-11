@@ -58,7 +58,7 @@ public sealed class ProjectionOrphanTests
         await rig.Realm.RecordProjectionAsync("was/here", promise, "digest", default);
 
         // The generation the projection belonged to is gone; the record now dangles and is reclaimed.
-        Directory.Delete(target, recursive: true);
+        TestDirectory.Delete(target);
 
         (await rig.Realm.PruneOrphanedProjectionsAsync(default)).Should().Be(1);
         (await rig.Realm.RecordedProjectionDigestAsync("was/here", promise, default))
@@ -90,7 +90,7 @@ public sealed class ProjectionOrphanTests
         {
             try
             {
-                Directory.Delete(_root, recursive: true);
+                TestDirectory.Delete(_root);
             }
             catch (IOException)
             {

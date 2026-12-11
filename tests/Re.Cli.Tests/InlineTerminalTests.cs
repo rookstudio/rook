@@ -14,7 +14,7 @@ public sealed class InlineTerminalTests
         using var writer = new StringWriter();
         var prompt = new TerminalPrompt(new StringReader("2\n"), writer, TerminalCapabilities.Plain with { Width = 25 });
         (await prompt.SelectAsync("Pick [profile]", ["A long first choice that wraps", "Second choice"])).Should().Be(1);
-        var text = writer.ToString();
+        var text = writer.ToString().Replace("\r\n", "\n");
         text.Should().Contain("[profile]").And.Contain("1. A long first").And.Contain("2. Second choice").And.EndWith(" ");
         text.Should().NotContain("\u001b").And.NotContain("\r");
         text.Split('\n').Should().OnlyContain(line => line.GetCellWidth() <= 25);

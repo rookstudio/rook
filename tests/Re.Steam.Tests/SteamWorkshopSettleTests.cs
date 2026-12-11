@@ -42,9 +42,9 @@ public sealed class SteamWorkshopSettleTests
                 size += 10;
                 return (1, size);
             },
-            TimeSpan.FromMilliseconds(5),
+            TimeSpan.FromMilliseconds(250),
             "item never stopped growing",
-            delay: (_, _) => Task.Delay(TimeSpan.FromMilliseconds(1)));
+            delay: (_, _) => Task.Delay(TimeSpan.FromMilliseconds(5)));
 
         await act.Should().ThrowAsync<TimeoutException>()
             .WithMessage("item never stopped growing");

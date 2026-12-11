@@ -801,6 +801,13 @@ the atomic path so their stored version is never bypassed. A repository should u
 one process may write the same record; otherwise its own process-local gate cannot prevent two CLI
 processes from racing.
 
+A component whose stored version is older than the current `[Component]` version is quarantined by
+default. Declaring `Repair = true` (or `SilentRepair = true`) opts into a shape repair: the store
+re-reads the older JSON as the current type and rewrites the row at the current version. A payload
+that does not deserialize stays quarantined and is never dropped. This is compatibility repair for
+additive shapes, not a semantic migration chain; a field rename or meaning change still needs a
+versioned migration step before the component is read.
+
 `module list` reports the writable root, the bundled roots, trust mode, revocation freshness,
 trust-history state, each module's version/entry/assembly, verified trust evidence, declared
 permissions and settings, origin (`bundled` or `user`), plus an explicit trusted-code warning.

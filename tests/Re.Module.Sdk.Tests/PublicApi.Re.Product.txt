@@ -29,6 +29,12 @@ type Re.Product.IAccountListing
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.CompletionCandidate>> ListAsync(System.Threading.CancellationToken)
 type Re.Product.ICompatibilityRuntime
   method System.Threading.Tasks.Task<Re.Product.CompatibilityRunner> FindRunnerAsync(System.String, System.Threading.CancellationToken)
+type Re.Product.ILibraryRecipeAuthority
+  method System.Threading.Tasks.Task<Re.Product.LibraryAddResult> AddAsync(Re.Product.LocalGame, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.LocalGame> GetAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.LocalGame> UpdateMetadataAsync(System.String, Re.Product.LibraryMetadataPatch, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.LocalGame> UpdateProfileOverridesAsync(System.String, System.String, System.Func<System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.LocalGame>> ListAsync(System.Threading.CancellationToken)
 type Re.Product.ISettingsService
   method System.Threading.Tasks.Task<Re.Product.LauncherSettingView> GetAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.LauncherSettingView> SetAsync(System.String, System.String, System.Threading.CancellationToken)
@@ -795,6 +801,37 @@ type Re.Product.LauncherUpdateView
   property System.String LatestVersion
   property System.String Notes
   property System.String Source
+type Re.Product.LibraryAddResult
+  ctor(System.Boolean, Re.Product.LocalGame, System.String, System.String)
+  method Re.Product.LibraryAddResult <Clone>$()
+  method Re.Product.LibraryAddResult Refused(System.String, System.String)
+  method Re.Product.LibraryAddResult Success(Re.Product.LocalGame)
+  method System.Boolean Equals(Re.Product.LibraryAddResult)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LibraryAddResult, Re.Product.LibraryAddResult)
+  method System.Boolean op_Inequality(Re.Product.LibraryAddResult, Re.Product.LibraryAddResult)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Boolean, ref Re.Product.LocalGame, ref System.String, ref System.String)
+  property Re.Product.LocalGame Game
+  property System.Boolean Added
+  property System.String Code
+  property System.String Message
+type Re.Product.LibraryArtworkPatch
+  ctor(System.String, System.String, System.String, System.String, System.String)
+  method Re.Product.LibraryArtworkPatch <Clone>$()
+  method System.Boolean Equals(Re.Product.LibraryArtworkPatch)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LibraryArtworkPatch, Re.Product.LibraryArtworkPatch)
+  method System.Boolean op_Inequality(Re.Product.LibraryArtworkPatch, Re.Product.LibraryArtworkPatch)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String)
+  property System.String Banner
+  property System.String Cover
+  property System.String Hero
+  property System.String Icon
+  property System.String Logo
 type Re.Product.LibraryExport
   ctor(System.Int32, System.Collections.Generic.IReadOnlyList<Re.Product.LocalGame>)
   method Re.Product.LibraryExport <Clone>$()
@@ -838,15 +875,23 @@ type Re.Product.LibraryImportResult
   property System.Int32 Skipped
   property System.String Detail
   property System.String Source
-type Re.Product.LibraryRecipeStore
-  ctor(Re.Abi.IStore)
-  field System.String Kind = library.game
-  method System.Threading.Tasks.Task SaveAsync(Re.Product.LocalGame, System.Threading.CancellationToken)
-  method System.Threading.Tasks.Task<Re.Product.LocalGame> GetAsync(System.String, System.Threading.CancellationToken)
-  method System.Threading.Tasks.Task<Re.Product.LocalGame> UpdateAsync(System.String, System.Func<Re.Product.LocalGame, Re.Product.LocalGame>, System.Threading.CancellationToken)
-  method System.Threading.Tasks.Task<System.Boolean> DeleteAsync(System.String, System.Threading.CancellationToken)
-  method System.Threading.Tasks.Task<System.Boolean> TryAddAsync(Re.Product.LocalGame, System.Threading.CancellationToken)
-  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.LocalGame>> ListAsync(System.Threading.CancellationToken)
+type Re.Product.LibraryMetadataPatch
+  ctor(System.Nullable<System.Int32>, System.String, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>, Re.Product.LibraryArtworkPatch)
+  method Re.Product.LibraryMetadataPatch <Clone>$()
+  method System.Boolean Equals(Re.Product.LibraryMetadataPatch)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LibraryMetadataPatch, Re.Product.LibraryMetadataPatch)
+  method System.Boolean op_Inequality(Re.Product.LibraryMetadataPatch, Re.Product.LibraryMetadataPatch)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Nullable<System.Int32>, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref Re.Product.LibraryArtworkPatch)
+  property Re.Product.LibraryArtworkPatch Artwork
+  property System.Collections.Generic.IReadOnlyList<System.String> Genres
+  property System.Nullable<System.Int32> Year
+  property System.String Description
+  property System.String Developer
+  property System.String Platform
+  property System.String Publisher
 type Re.Product.LibraryRunner
   field System.String Native = native
   method Re.Product.LocalLaunchSpec Build(Re.Product.LocalLaunchProfile, System.Collections.Generic.IReadOnlyList<System.String>)

@@ -71,9 +71,12 @@ supported.
 - The optional library providers are separate registry modules: `library.compat` owns managed
   Wine/Proton runners, DXVK/VKD3D components and prefix tools; `library.import` owns read-only
   launcher scanners; `library.install` owns typed installer recipes; `library.metadata` owns
-  artwork caching and online metadata. They share the product-internal `LibraryRecipeStore` and
-  `ICompatibilityRuntime` seams in `Re.Product`. `library.local` imports the compatibility runtime
-  optionally and falls back to system Wine/Proton when it is absent; the existing
+  artwork caching and online metadata. All four declare `after: ["library.local"]` and write
+  recipes only through `ILibraryRecipeAuthority`, which `library.local` owns and implements over
+  its internal `LibraryRecipeStore`. That keeps profile validation, duplicate handling and the
+  manual-metadata precedence in one module; the raw store is not a cross-module contract.
+  `library.compat` also exports the narrow `ICompatibilityRuntime`; `library.local` imports it
+  optionally and falls back to system Wine/Proton when it is absent. The existing
   `library.runner`/`library.component` records keep their store kinds, so installing compat does
   not require a data migration.
 - The local library importers are read-only snapshots of another launcher's files. They do not run

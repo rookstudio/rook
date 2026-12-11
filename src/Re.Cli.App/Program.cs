@@ -432,7 +432,8 @@ foreach (var (id, plugin) in modules.Plugins)
     {
         Add(id, plugin, modules.TrustLevelOf(id));
     }
-    catch (InvalidOperationException exception)
+    catch (Exception exception) when (exception is InvalidOperationException
+        or ArgumentException)
     {
         moduleServices.Require<ModuleHealthRegistry>()
             .RecordPluginRejection(modules, id, exception.Message);
@@ -916,7 +917,8 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
             {
                 moduleHost.AddPlugin(id, plugin, loaded.TrustLevelOf(id));
             }
-            catch (InvalidOperationException exception)
+            catch (Exception exception) when (exception is InvalidOperationException
+                or ArgumentException)
             {
                 services.Require<ModuleHealthRegistry>()
                     .RecordPluginRejection(loaded, id, exception.Message);

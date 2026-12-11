@@ -20,6 +20,18 @@ public sealed class PluginRegistrationTests
         host.InstalledPlugins.Should().ContainSingle().Which.Id.Should().Be(id);
     }
 
+    [Fact]
+    public void EmptyPluginIdsAreRefused()
+    {
+        var host = new PluginHost(
+            new InMemoryStore(), new InMemoryEvents(), new InMemoryJobs(), new InMemorySecretVault());
+
+        var add = () => host.AddPlugin(new PluginId(""), new EmptyPlugin(), TrustLevel.Trusted);
+
+        add.Should().Throw<ArgumentException>();
+        host.InstalledPlugins.Should().BeEmpty();
+    }
+
     private sealed class EmptyPlugin : TestPlugin
     {
         public override void Configure(IPluginBuilder builder)

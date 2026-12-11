@@ -69,6 +69,8 @@ public sealed class PluginHost
     /// id is the source of store keys, secret scope and permissions, never derived.</summary>
     public void AddPlugin(PluginId id, IPlugin plugin, TrustLevel trust)
     {
+        ArgumentNullException.ThrowIfNull(plugin);
+        ArgumentException.ThrowIfNullOrWhiteSpace(id.Value);
         if (_plugins.Any(existing => existing.Id == id))
         {
             throw new InvalidOperationException(

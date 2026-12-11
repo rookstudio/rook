@@ -583,6 +583,8 @@ public static class LauncherModuleLoader
                             ?? ModuleAbi.HostAssemblyVersion,
                         DeclaredContractVersion = manifest.ContractVersion,
                     });
+                if (liveGames is not null)
+                    staged.ReplaceForHost(liveGames);
                 services.AbsorbFrom(staged);
                 var commandGroups = module.Groups;
                 result.Groups.AddRange(commandGroups);

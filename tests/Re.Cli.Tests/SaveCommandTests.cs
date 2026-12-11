@@ -101,6 +101,23 @@ public sealed class SaveCommandTests
             .Which.Sets.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task ANullSaveRootListIsAnInvalidSaveSet()
+    {
+        using var temp = new TempWorkspace();
+        var registry = new GameStatusRegistry();
+        registry.Add(new FakeGame(temp) { NullRoots = true });
+        var adapter = new SaveOperationsAdapter(
+            registry, new SaveSnapshotWorkflow(new InMemoryStore(), temp.Workspace));
+
+        var result = await adapter.ExecuteAsync(
+            "saves.create", new SaveCreateInput(Instance: "main"),
+            new NoContext(), CancellationToken.None);
+
+        result.Succeeded.Should().BeFalse();
+        result.Error!.Code.Should().Be(SaveErrorCodes.InvalidSaveSet);
+    }
+
     private sealed class FakeGame(TempWorkspace temp, string gameId = "eco:test")
         : IGameStatus, ISaveGame
     {
@@ -111,6 +128,8 @@ public sealed class SaveCommandTests
         public string GameId => gameId;
 
         public bool NullList { get; init; }
+
+        public bool NullRoots { get; init; }
 
         public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
             Task.FromResult(new GameStatus(Id, DisplayName, true, "ready", []));
@@ -128,7 +147,7 @@ public sealed class SaveCommandTests
             "main",
             "Test instance",
             "1.0",
-            [new SaveRoot("saves", Path.Combine(temp.Root, "saves"))]);
+            NullRoots ? null! : [new SaveRoot("saves", Path.Combine(temp.Root, "saves"))]);
     }
 
     private sealed class TempWorkspace : IDisposable

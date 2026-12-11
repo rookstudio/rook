@@ -143,7 +143,7 @@ public sealed class ContentDeploymentDoctorProbe(IGameStatusRegistry games) : ID
             DoctorRepairDisposition.None);
 
         var conflicts = (state.Conflicts ?? [])
-            .Where(conflict => conflict is not null)
+            .Where(conflict => conflict is not null && conflict.Target is not null)
             .Take(8)
             .ToArray();
         foreach (var conflict in conflicts)
@@ -151,8 +151,9 @@ public sealed class ContentDeploymentDoctorProbe(IGameStatusRegistry games) : ID
             var details = Details(gameId, instanceId);
             details["target"] = Target(conflict.Target);
             details["kind"] = conflict.Kind;
-            if (conflict.EntryIds.Count > 0)
-                details["entries"] = string.Join(',', conflict.EntryIds.Take(8));
+            var entryIds = conflict.EntryIds ?? [];
+            if (entryIds.Count > 0)
+                details["entries"] = string.Join(',', entryIds.Take(8));
             if (!string.IsNullOrWhiteSpace(conflict.WinnerEntryId))
                 details["winner"] = conflict.WinnerEntryId!;
             findings.Add(new DoctorFinding(

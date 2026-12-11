@@ -13,6 +13,7 @@ internal sealed class StagedGameStatusRegistry : IGameStatusRegistry
     private readonly List<IGameStatusProvider> _providers = [];
     private readonly List<IGameStatusProvider> _removedProviders = [];
     private readonly HashSet<string> _removed = new(StringComparer.Ordinal);
+    private EventHandler? _pendingChanged;
     private bool _committed;
 
     public StagedGameStatusRegistry(IGameStatusRegistry live) =>
@@ -24,8 +25,20 @@ internal sealed class StagedGameStatusRegistry : IGameStatusRegistry
     /// <inheritdoc />
     public event EventHandler? Changed
     {
-        add => _live.Changed += value;
-        remove => _live.Changed -= value;
+        add
+        {
+            if (_committed)
+                _live.Changed += value;
+            else
+                _pendingChanged += value;
+        }
+        remove
+        {
+            if (_committed)
+                _live.Changed -= value;
+            else
+                _pendingChanged -= value;
+        }
     }
 
     /// <summary>Static games added during registration and not yet committed.</summary>
@@ -150,10 +163,13 @@ internal sealed class StagedGameStatusRegistry : IGameStatusRegistry
         foreach (var gameId in _removed)
             _live.Remove(gameId);
 
+        if (_pendingChanged is not null)
+            _live.Changed += _pendingChanged;
         _added.Clear();
         _providers.Clear();
         _removedProviders.Clear();
         _removed.Clear();
+        _pendingChanged = null;
         _committed = true;
     }
 }

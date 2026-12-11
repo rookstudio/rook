@@ -38,6 +38,22 @@ public sealed class StagedGameStatusRegistryTests
     }
 
     [Fact]
+    public async Task ARejectedRegistrationLeavesNoChangedSubscription()
+    {
+        var live = new GameStatusRegistry();
+        var staged = new StagedGameStatusRegistry(live);
+        var raised = 0;
+        staged.Changed += (_, _) => raised++;
+
+        live.Add(new FakeStatus("before-commit"));
+        raised.Should().Be(0);
+
+        staged.Commit();
+        live.Add(new FakeStatus("after-commit"));
+        raised.Should().Be(1);
+    }
+
+    [Fact]
     public async Task ACommittedViewSeesLaterLiveChanges()
     {
         var live = new GameStatusRegistry();

@@ -6,21 +6,21 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-45 entries: 42 fixed, 0 open, 3 accepted.
+46 entries: 43 fixed, 0 open, 3 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 45 |
-| Fixed | 42 |
+| Entries | 46 |
+| Fixed | 43 |
 | Open | 0 |
 | Accepted | 3 |
 | Open P0 | 0 |
 | Open P1 | 0 |
-| Guard references | 77 |
-| Distinct guards | 59 |
+| Guard references | 78 |
+| Distinct guards | 60 |
 
 ## Open
 
@@ -41,6 +41,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
+| [FR-0053](ledger/FR-0053-a-plugin-failure-mapped-to-the-wrong-module.md) | 2026-12-11 | p1 | module | a plugin failure mapped to the wrong module |  | [`test`](../../tests/Re.Modules.Tests/ModuleHealthTests.cs) |
 | [FR-0045](ledger/FR-0045-schema-bump-silently-disabled-optional-ordering.md) | 2026-12-11 | p1 | module | a schema bump silently disabled optional ordering |  | [`test`](../../tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs) |
 | [FR-0044](ledger/FR-0044-one-modules-configure-failure-aborted-resolution.md) | 2026-12-11 | p1 | module | one module's configure failure aborted resolution for every module |  | [`test`](../../tests/Re.Host.Tests/TransactionalResolutionTests.cs) |
 | [FR-0043](ledger/FR-0043-a-wide-input-type-took-the-whole-cli-down.md) | 2026-12-11 | p1 | tooling | a wide input type took the whole CLI down |  | [`test`](../../tests/Re.Cli.Tests/CommandInputWireTypeTests.cs) |
@@ -90,8 +91,8 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 |---|---:|---:|---:|---:|
 | sdk | 14 | 13 | 0 | 1 |
 | launcher | 8 | 7 | 0 | 1 |
+| module | 8 | 8 | 0 | 0 |
 | game | 7 | 6 | 0 | 1 |
-| module | 7 | 7 | 0 | 0 |
 | tooling | 7 | 7 | 0 | 0 |
 | conductor | 1 | 1 | 0 | 0 |
 | contracts | 1 | 1 | 0 | 0 |
@@ -113,7 +114,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Module.Testing.Tests/ModuleTestHostTests.cs`](../../tests/Re.Module.Testing.Tests/ModuleTestHostTests.cs) | test | [FR-0002](ledger/FR-0002-unsigned-module-could-not-launch.md), [FR-0026](ledger/FR-0026-every-account-aware-test-rebuilt-the-account-stack.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-47 guards protect a single entry and are linked from that entry.
+48 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

@@ -273,6 +273,67 @@ type Re.GameKit.ContentFetcher
   method System.Threading.Tasks.Task<Re.GameKit.VerifiedContent> FetchAsync(Re.GameKit.ContentRequest, System.IProgress<Re.GameKit.ContentProgress>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.GameKit.VerifiedContent> FetchObservedAsync(Re.GameKit.ObservedContentRequest, System.IProgress<Re.GameKit.ContentProgress>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.String> HashAsync(System.String, System.String, System.Threading.CancellationToken)
+type Re.GameKit.ContentFomodErrorCodes
+  field System.String ChoiceRequired = content.fomod.choice-required
+  field System.String DuplicateTarget = content.fomod.duplicate-target
+  field System.String InvalidConfig = content.fomod.invalid-config
+  field System.String MissingConfig = content.fomod.missing-config
+  field System.String PathEscape = content.fomod.path-escape
+  field System.String UnresolvedCondition = content.fomod.unresolved-condition
+  field System.String UnsupportedFormat = content.fomod.unsupported-format
+type Re.GameKit.ContentFomodFile
+  ctor(System.String, System.String)
+  method Re.GameKit.ContentFomodFile <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ContentFomodFile)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ContentFomodFile, Re.GameKit.ContentFomodFile)
+  method System.Boolean op_Inequality(Re.GameKit.ContentFomodFile, Re.GameKit.ContentFomodFile)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String)
+  property System.String Destination
+  property System.String Source
+type Re.GameKit.ContentFomodInstaller
+  ctor(System.String, Re.GameKit.ContentDeploymentEngine, System.String, System.String)
+  method System.Threading.Tasks.Task<Re.Product.ContentArchiveInstallResult> ApplyAsync(System.String, Re.GameKit.ContentFomodPlan, System.Boolean, System.String, System.IProgress<Re.Product.ContentApplyProgress>, System.Threading.CancellationToken)
+  property System.String GameId
+type Re.GameKit.ContentFomodPlan
+  ctor(System.String, System.String, System.String, System.String, System.Boolean, System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentFomodFile>, System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentFomodPlugin>, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<Re.Product.ContentFileConflict>, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  method Re.GameKit.ContentFomodPlan <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ContentFomodPlan)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ContentFomodPlan, Re.GameKit.ContentFomodPlan)
+  method System.Boolean op_Inequality(Re.GameKit.ContentFomodPlan, Re.GameKit.ContentFomodPlan)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentFomodFile>, ref System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentFomodPlugin>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<Re.Product.ContentFileConflict>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  property System.Boolean CanApply
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Choices
+  property System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentFomodFile> Files
+  property System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentFomodPlugin> SelectedPlugins
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ContentFileConflict> Conflicts
+  property System.Collections.Generic.IReadOnlyList<System.String> Flags
+  property System.Collections.Generic.IReadOnlyList<System.String> Warnings
+  property System.String ArchivePath
+  property System.String ArchiveSha256
+  property System.String ModuleName
+  property System.String PlanHash
+type Re.GameKit.ContentFomodPlanner
+  method System.Threading.Tasks.Task<Re.GameKit.ContentFomodPlan> PlanAsync(System.String, System.String, Re.Product.ContentInstallChoices, System.Threading.CancellationToken)
+type Re.GameKit.ContentFomodPlugin
+  ctor(System.String, System.String, System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentFomodFile>, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.GameKit.ContentFomodPlugin <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ContentFomodPlugin)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ContentFomodPlugin, Re.GameKit.ContentFomodPlugin)
+  method System.Boolean op_Inequality(Re.GameKit.ContentFomodPlugin, Re.GameKit.ContentFomodPlugin)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentFomodFile>, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentFomodFile> Files
+  property System.Collections.Generic.IReadOnlyList<System.String> Flags
+  property System.String Group
+  property System.String Name
 type Re.GameKit.ContentProgress
   ctor(System.Int64, System.Nullable<System.Int64>)
   method Re.GameKit.ContentProgress <Clone>$()

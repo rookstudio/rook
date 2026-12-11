@@ -133,6 +133,20 @@ rl content archive apply mod.zip --root /games/example --map Data=mods --plan-ha
 headless choices. Zip, tar and tar.gz are supported; 7z and RAR are refused by their container
 header before any entry is parsed.
 
+A FOMOD archive can be reviewed without a game-specific module:
+
+```bash
+rl content archive fomod mod.zip --choice Variant=A --game-version 1.20 --json
+rl content archive fomod-apply mod.zip --root /games/example --choice Variant=A \
+  --plan-hash <hash> --yes
+```
+
+The planner reads `fomod/ModuleConfig.xml`, applies explicit group selections, evaluates flag and
+game-version dependencies, and lists exact source/destination files. A file dependency needs an
+installed-file inventory and is reported as unresolved instead of guessed. The apply command
+verifies the plan hash, extracts only the selected sources and writes them through the deployment
+engine with copy semantics and backups.
+
 ## Game-pack feeds
 
 A separately shipped game-pack feed is signed data under the product data root, not a module

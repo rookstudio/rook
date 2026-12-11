@@ -250,8 +250,11 @@ supported.
 - The mapped archive installer (`rl content archive plan|apply`) is neutral and mapping-driven: a
   caller supplies the root, archive-prefix mappings and headless choices. It extracts zip/tar under
   the normal archive limits and hands the selected files to the deployment engine. 7z and RAR are
-  refused at plan time. Vendor dialects such as FOMOD are not interpreted here; a module supplies
-  the mapping and choice data instead.
+  refused at plan time. `rl content archive fomod` parses `fomod/ModuleConfig.xml` with explicit
+  headless group choices and evaluates flag and game-version dependencies. `fomod-apply` verifies
+  the plan hash and writes the selected sources through the deployment engine. A file dependency
+  needs an installed-file inventory and is reported as unresolved rather than guessed; a FOMOD
+  condition that needs that inventory is not applied.
 - Install is a
   delegated `IContentApply`: the game owns the closure and package mutation, and a game without the
   capability returns `content.no-apply`. A game that also exposes `IContentDeployment` gets the

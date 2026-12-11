@@ -23,6 +23,8 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
       return ContentDownloadItem.fromJson(json);
     case 'ContentDownloadList':
       return ContentDownloadList.fromJson(json);
+    case 'ContentFomodPlan':
+      return ContentFomodPlan.fromJson(json);
     case 'ContentProfile':
       return ContentProfile.fromJson(json);
     case 'ContentResolution':
@@ -167,6 +169,7 @@ const Map<String, int> payloadSchemaVersions = {
   'ContentDeploymentState': 2,
   'ContentDownloadItem': 2,
   'ContentDownloadList': 2,
+  'ContentFomodPlan': 2,
   'ContentProfile': 2,
   'ContentResolution': 2,
   'ContentStoreRebalance': 2,
@@ -798,6 +801,110 @@ class ContentFileTarget {
   Map<String, dynamic> toJson() => {
         'rootId': rootId,
         'relativePath': relativePath,
+      };
+}
+
+class ContentFomodFile {
+  const ContentFomodFile({
+    this.source = '',
+    this.destination = '',
+  });
+  final String source;
+  final String destination;
+
+  factory ContentFomodFile.fromJson(Map<String, dynamic> json) =>
+      ContentFomodFile(
+        source: _string(json['source']),
+        destination: _string(json['destination']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'source': source,
+        'destination': destination,
+      };
+}
+
+class ContentFomodPlan {
+  const ContentFomodPlan({
+    this.moduleName = '',
+    this.archivePath = '',
+    this.archiveSha256 = '',
+    this.planHash = '',
+    this.canApply = false,
+    this.files = const [],
+    this.selectedPlugins = const [],
+    this.flags = const [],
+    this.conflicts = const [],
+    this.warnings = const [],
+    this.choices = const {},
+  });
+  final String moduleName;
+  final String archivePath;
+  final String archiveSha256;
+  final String planHash;
+  final bool canApply;
+  final List<ContentFomodFile> files;
+  final List<ContentFomodPlugin> selectedPlugins;
+  final List<String> flags;
+  final List<ContentFileConflict> conflicts;
+  final List<String> warnings;
+  final Map<String, String> choices;
+
+  factory ContentFomodPlan.fromJson(Map<String, dynamic> json) =>
+      ContentFomodPlan(
+        moduleName: _string(json['moduleName']),
+        archivePath: _string(json['archivePath']),
+        archiveSha256: _string(json['archiveSha256']),
+        planHash: _string(json['planHash']),
+        canApply: _bool(json['canApply']),
+        files: _list(json['files'], (item) => ContentFomodFile.fromJson(_object(item))),
+        selectedPlugins: _list(json['selectedPlugins'], (item) => ContentFomodPlugin.fromJson(_object(item))),
+        flags: _list(json['flags'], (item) => _string(item)),
+        conflicts: _list(json['conflicts'], (item) => ContentFileConflict.fromJson(_object(item))),
+        warnings: _list(json['warnings'], (item) => _string(item)),
+        choices: _map(json['choices'], (item) => _string(item)),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'moduleName': moduleName,
+        'archivePath': archivePath,
+        'archiveSha256': archiveSha256,
+        'planHash': planHash,
+        'canApply': canApply,
+        'files': [for (final item in files) item.toJson()],
+        'selectedPlugins': [for (final item in selectedPlugins) item.toJson()],
+        'flags': flags,
+        'conflicts': [for (final item in conflicts) item.toJson()],
+        'warnings': warnings,
+        'choices': choices,
+      };
+}
+
+class ContentFomodPlugin {
+  const ContentFomodPlugin({
+    this.group = '',
+    this.name = '',
+    this.files = const [],
+    this.flags = const [],
+  });
+  final String group;
+  final String name;
+  final List<ContentFomodFile> files;
+  final List<String> flags;
+
+  factory ContentFomodPlugin.fromJson(Map<String, dynamic> json) =>
+      ContentFomodPlugin(
+        group: _string(json['group']),
+        name: _string(json['name']),
+        files: _list(json['files'], (item) => ContentFomodFile.fromJson(_object(item))),
+        flags: _list(json['flags'], (item) => _string(item)),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'group': group,
+        'name': name,
+        'files': [for (final item in files) item.toJson()],
+        'flags': flags,
       };
 }
 

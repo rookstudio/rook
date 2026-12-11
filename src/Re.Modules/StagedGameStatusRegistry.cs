@@ -87,10 +87,11 @@ internal sealed class StagedGameStatusRegistry : IGameStatusRegistry
         if (_committed)
             return _live.RemoveProvider(provider);
 
-        var removed = _providers.Remove(provider);
+        if (_providers.Remove(provider))
+            return true;
         if (!_removedProviders.Contains(provider))
             _removedProviders.Add(provider);
-        return removed || _removedProviders.Contains(provider);
+        return true;
     }
 
     /// <inheritdoc />

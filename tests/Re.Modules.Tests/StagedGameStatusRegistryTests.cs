@@ -66,6 +66,37 @@ public sealed class StagedGameStatusRegistryTests
             .Should().BeEquivalentTo(["later"]);
     }
 
+    [Fact]
+    public void RemovingAProviderAddedDuringRegistrationLeavesNothingToRemove()
+    {
+        var live = new GameStatusRegistry();
+        var staged = new StagedGameStatusRegistry(live);
+        var provider = new FakeProvider(new FakeStatus("provider"));
+        staged.AddProvider(provider);
+
+        staged.RemoveProvider(provider).Should().BeTrue();
+
+        staged.PendingProviders.Should().BeEmpty();
+        staged.PendingProviderRemovals.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task RemovingALiveProviderIsDeferredUntilCommit()
+    {
+        var live = new GameStatusRegistry();
+        var provider = new FakeProvider(new FakeStatus("provider"));
+        live.AddProvider(provider);
+        var staged = new StagedGameStatusRegistry(live);
+
+        staged.RemoveProvider(provider).Should().BeTrue();
+        staged.PendingProviderRemovals.Should().ContainSingle().Which.Should().BeSameAs(provider);
+        (await staged.ListAsync()).Select(game => game.Id).Should().BeEquivalentTo(["provider"]);
+
+        staged.Commit();
+        staged.PendingProviderRemovals.Should().BeEmpty();
+        (await staged.ListAsync()).Should().BeEmpty();
+    }
+
     private sealed class FakeStatus : IGameStatus
     {
         public FakeStatus(string id) => Id = id;

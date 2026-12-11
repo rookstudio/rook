@@ -413,8 +413,8 @@ type Re.Kernel.LocalArchiveFetcher
   method System.Threading.Tasks.Task FetchAsync(Re.Kernel.Contracts.ICapability, Re.Kernel.Contracts.Effect, System.IO.Stream, System.Threading.CancellationToken)
   property System.String Kind
 type Re.Kernel.LocalRealm
-  ctor(System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreRootCapacity>, System.String, System.Nullable<Re.Kernel.MaterializationPolicy>, System.String, System.Nullable<System.Int64>, System.String, System.Collections.Generic.IReadOnlyList<System.String>)
-  ctor(System.String, System.String, System.String, System.String, System.Nullable<Re.Kernel.MaterializationPolicy>, System.String, System.Nullable<System.Int64>, System.String, System.Collections.Generic.IReadOnlyList<System.String>)
+  ctor(System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreRootCapacity>, System.String, System.Nullable<Re.Kernel.MaterializationPolicy>, System.String, System.Nullable<System.Int64>, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<Re.Kernel.Seal>)
+  ctor(System.String, System.String, System.String, System.String, System.Nullable<Re.Kernel.MaterializationPolicy>, System.String, System.Nullable<System.Int64>, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<Re.Kernel.Seal>)
   field System.String StoreSourceKind = store
   method System.Boolean Exists(System.String)
   method System.Byte[] Read(Re.Kernel.Contracts.ICapability, System.String)

@@ -44,6 +44,7 @@
     <InternalsVisibleTo Include="Re.Module.Steam" />
     <InternalsVisibleTo Include="Re.Module.Steam.Tests" />
     <InternalsVisibleTo Include="Re.Module.Library" />
+    <InternalsVisibleTo Include="Re.Module.Library.Local" />
     <InternalsVisibleTo Include="Re.Module.Library.Tests" />
   </ItemGroup>
   <ItemGroup>

@@ -322,12 +322,14 @@ step 'publish base modules'
 ./scripts/publish-modules.sh "$publish_dir" || fail 'publish modules'
 [ -f "$publish_dir/modules/accounts/module.json" ] || fail 'base is missing accounts'
 [ -f "$publish_dir/modules/sharing/module.json" ] || fail 'base is missing sharing'
+[ -f "$publish_dir/modules/library/module.json" ] || fail 'base is missing library'
+[ -f "$publish_dir/modules/library.local/module.json" ] || fail 'base is missing library.local'
 for manifest in "$publish_dir"/modules/*/module.json; do
   [ "$(jq -r '.kind // "extension"' "$manifest")" = game ] && \
     fail "base artifact contains game module $manifest"
 done
-[ "$(find "$publish_dir/modules" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 2 ] || \
-  fail 'base artifact must contain only accounts and sharing'
+[ "$(find "$publish_dir/modules" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 4 ] || \
+  fail 'base artifact must contain accounts, sharing, library and library.local'
 
 step 'module provenance'
 ./scripts/check-module-provenance.sh "$publish_dir" || fail 'base module provenance'
@@ -362,6 +364,10 @@ tar -C "$smoke_root/artifact" -xzf "$archive" || fail 'extract rl artifact'
   fail 'the base archive must not bundle the Ely.by provider'
 [ -f "$smoke_root/artifact/modules/sharing/module.json" ] || \
   fail 'the archive is missing the sharing module manifest'
+[ -f "$smoke_root/artifact/modules/library/module.json" ] || \
+  fail 'the archive is missing the library module manifest'
+[ -f "$smoke_root/artifact/modules/library.local/module.json" ] || \
+  fail 'the archive is missing the library.local module manifest'
 [ ! -e "$smoke_root/artifact/modules/minecraft" ] || \
   fail 'the base archive must not contain a game module'
 smoke_env=(
@@ -390,16 +396,17 @@ help=$(timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color --h
   fail 'archived rl help required a runtime service, network, or system .NET'
 [[ "$help" == *'Usage'* && "$help" == *'Launcher commands'* && "$help" == *'rl module --help'* ]] || \
   fail 'archived rl returned unexpected help output'
-[[ "$help" == *'account'* && "$help" == *'share'* ]] || \
+[[ "$help" == *'account'* && "$help" == *'share'* && "$help" == *'library'* ]] || \
   fail 'archived rl did not load its platform modules'
 module_listing=$(env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color module list) || \
   fail 'module list failed after loading the base modules'
-[[ "$module_listing" == *'accounts'* && "$module_listing" == *'sharing'* ]] || \
-  fail 'base module list is missing accounts or sharing'
+[[ "$module_listing" == *'accounts'* && "$module_listing" == *'sharing'* && \
+   "$module_listing" == *'library'* && "$module_listing" == *'library.local'* ]] || \
+  fail 'base module list is missing accounts, sharing, library or library.local'
 home=$(timeout 15 env "${smoke_env[@]}" COLUMNS=80 "$smoke_root/artifact/rl" --no-color) || \
   fail 'archived rl could not open the launcher home'
 [[ "$home" == *"Rook Launcher  ${version#rl }"* && "$home" == *'No game shortcuts'* && \
-   "$home" == *'2 loaded'* && "$home" == *'rl module registry list'* ]] || \
+   "$home" == *'4 loaded'* && "$home" == *'rl module registry list'* ]] || \
   fail 'archived rl home lost the release identity, library or first action'
 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color journal show >/dev/null || \
   fail 'archived rl could not cold-extract and open its native SQLite journal'

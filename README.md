@@ -36,7 +36,9 @@ you install on top of it.
 ## What Rook does
 
 - **One game library.** Installed games, Steam titles, imported launchers and local entries appear
-  in `rl status` and `rl overview` with the next action for each.
+  in one `rl library` read, with favorite/hidden/categories/tags/notes/custom artwork and the next
+  action for each. A game keeps its own instances, accounts, content and launch command; a local
+  recipe launches through the shared `LaunchWorkflow`.
 - **Mods and instances.** Native integrations own their loader and mod lifecycle; family packs
   cover a closed set of BepInEx/Thunderstore and MelonLoader games with data instead of a compiled
   module per game.

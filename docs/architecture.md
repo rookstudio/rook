@@ -15,7 +15,7 @@ meets the product before the C# assembly list.
 | Host | Extension-point broker: plugin registration, policy and trust, component migrations, diagnostics, command registry and dispatcher. |
 | Product | Surface-neutral command contracts, workflows, reconciliation, supervised launch, progress and daemon submission. |
 | Surfaces | The terminal CLI (`Re.Cli`/`Re.Cli.App`) and the desktop transport. Payloads and command groups are generated from module declarations, not hardcoded per game. |
-| Modules | Trusted startup packages. A game module adds one game's commands, status, adapters and launch behavior. Optional providers add accounts, Steam, the local library, netplay, Discord presence and family game packs. |
+| Modules | Trusted startup packages. A game module adds one game's commands, status, adapters and launch behavior. The bundled `library` is a read model over every game contribution plus the user overlay; the bundled `library.local` contributes local recipes and their launchable subject. Optional providers add accounts, Steam, netplay, Discord presence and family game packs. |
 
 ## Repositories
 
@@ -24,7 +24,7 @@ meets the product before the C# assembly list.
 | `rook` (this repository) | Launcher host, CLI, desktop shell, sharing and bundled platform modules. |
 | [`rook-core`](https://github.com/rookstudio/rook-core) | Contract and SDK packages: ABI, command, kernel, vocabulary, game contracts and the conformance bench. Never references `rook`. |
 | [`rook-games`](https://github.com/rookstudio/rook-games) | First-party game modules, one self-contained directory per compiled game. |
-| [`rook-modules`](https://github.com/rookstudio/rook-modules) | Official non-game modules: account providers, Steam, local library, netplay, Discord, family game packs. |
+| [`rook-modules`](https://github.com/rookstudio/rook-modules) | Official non-game modules: account providers, Steam, netplay, Discord, family game packs, and the two bundled library modules (`library`, `library.local`). |
 | [`rook-registry`](https://github.com/rookstudio/rook-registry) | Signed discovery documents and release scripts. |
 | [`ReLib`](https://github.com/rookstudio/ReLib) | Standalone Minecraft Java metadata, install, launch, Java and auth libraries. |
 

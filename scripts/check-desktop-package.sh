@@ -24,6 +24,14 @@ done
   printf 'Desktop package is missing the platform account module\n' >&2
   exit 1
 }
+[ -f "$package/modules/library/module.json" ] || {
+  printf 'Desktop package is missing the library module\n' >&2
+  exit 1
+}
+[ -f "$package/modules/library.local/module.json" ] || {
+  printf 'Desktop package is missing the local library module\n' >&2
+  exit 1
+}
 [ ! -e "$package/modules/minecraft" ] || {
   printf 'Desktop package must not bundle a game module\n' >&2
   exit 1

@@ -48,7 +48,7 @@ void main() {
   });
 
   test(
-    'library payloads and supervised launch cross the real daemon',
+    'library payloads and a background launch cross the real daemon',
     () async {
       final catalog = await gateway.runCommand(const ['commands']);
       expect(catalog.succeeded, isTrue, reason: catalog.error);
@@ -99,10 +99,14 @@ void main() {
       expect(result.succeeded, isTrue, reason: result.error);
       final launched = decodeJsonObject(result.payloadJson);
       expect(launched, isNotNull);
-      expect(launched!['supervised'], isTrue);
+      expect(launched!['supervised'], isFalse);
+      expect(launched['processId'], isA<String>());
       expect(launched['operationId'], isA<String>());
 
       await _waitFor(() async {
+        // The daemon's play-time reconciler runs on a 30-second tick; the manual repair path
+        // settles the detached session immediately so the acceptance does not wait a tick.
+        await gateway.runCommand(const ['stats', 'repair']);
         final current = await gateway.runCommand(const [
           'library',
           'status',
@@ -124,5 +128,5 @@ Future<void> _waitFor(Future<bool> Function() check) async {
     if (await check()) return;
     await Future<void>.delayed(const Duration(milliseconds: 200));
   }
-  fail('the supervised launch did not record playtime within 10 seconds');
+  fail('the background launch did not record playtime within 10 seconds');
 }

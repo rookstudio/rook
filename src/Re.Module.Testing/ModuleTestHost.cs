@@ -4,6 +4,7 @@ using Re.Application;
 using Re.Application.Doctor;
 using Re.Application.Launching;
 using Re.Application.Operations;
+using Re.Application.Play;
 using Re.Application.Reconciliation;
 using Re.Abi;
 using Re.Contracts.Commands;
@@ -637,8 +638,18 @@ public sealed class ModuleTestHost : IAsyncDisposable
             ?? new ReconciliationWorkflow(host, workspace);
         if (services.Find<ReconciliationWorkflow>() is null)
             services.Provide(reconciliation);
+        // A module launch is only observable when the workflow records play-time. Seed one
+        // service for both interfaces unless the test supplied its own, so a library or game
+        // test sees the same session the production composition root does.
+        var playStats = services.Find<IPlayStats>() as PlayStatsService
+            ?? services.Find<IPlayTracker>() as PlayStatsService
+            ?? new PlayStatsService(store);
+        if (services.Find<IPlayStats>() is null)
+            services.Provide<IPlayStats>(playStats);
+        if (services.Find<IPlayTracker>() is null)
+            services.Provide<IPlayTracker>(playStats);
         var launch = services.Find<LaunchWorkflow>()
-            ?? new LaunchWorkflow(host, workspace, reconciliation);
+            ?? new LaunchWorkflow(host, workspace, reconciliation, playTracker: playStats);
         if (services.Find<LaunchWorkflow>() is null)
             services.Provide(launch);
 

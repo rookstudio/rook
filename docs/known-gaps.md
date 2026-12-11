@@ -60,6 +60,18 @@ supported.
 
 ## Modules and trust
 
+- The unified `library` core does not dispatch another module's command in-process. For a game
+  entry, `rl library play <game>` returns the game's typed `next` command (for example
+  `rl minecraft play ...`); a GUI must follow that command so accounts, instances and content stay
+  with the game. Only a local recipe is launched directly by the core through `LaunchWorkflow`.
+- A detached local launch is recorded in the platform play-time ledger, but its terminal state is
+  finalized by the daemon reconciler. Without a running daemon, `rl library running` can show the
+  last known `running` row until a later reconcile; the core deliberately does not write from a
+  read-only command.
+- `library.local` still owns the managed Wine/Proton runner, component and prefix surface. A
+  separate `library.compat` module would need a shared `ICompatibilityRuntime` contract (and a
+  data migration for the existing `library.runner`/`library.component` records); until then the
+  compatibility seam is internal to `library.local`, not a second published module.
 - The local library importers are read-only snapshots of another launcher's files. They do not run
   the source client, do not keep watching it, and do not overwrite an existing Rook id. Steam
   shortcuts and installed Steam apps are deliberately separate sources (`steam` and
@@ -291,9 +303,10 @@ supported.
   [`support-matrix.md`](support-matrix.md).
 - Steam and Library home cards are dynamic: each module registers an `IGameStatusProvider` on the
   shared `IGameStatusRegistry`, and every `rl status`/`rl overview` read re-queries it. Steam
-  re-discovers the local library on a 5-second TTL (local file I/O, no network); the Library
-  provider calls `repository.ListAsync` on every read. An app installed or a recipe imported or
-  removed while the daemon runs appears or disappears on the next read without a module reload.
+  re-discovers the local library on a 5-second TTL (local file I/O, no network); `library.local`
+  calls `repository.ListAsync` on every read, and the `library` core reads the registry plus its
+  `library.overlay` store. An app installed or a recipe imported or removed while the daemon runs
+  appears or disappears on the next read without a module reload.
   The desktop shell still needs a new read to see a change; there is no change-push notification
   over the wire.
 - Terraria is Steam-only: Steam owns its install, updates and process, and the launcher reports

@@ -157,7 +157,7 @@ internal static class ModuleManifestReader
         try
         {
             var parsed = JsonSerializer.Deserialize<ModuleManifest>(
-                RegularFile.ReadAllText(path),
+                File.ReadAllText(path),
                 Json);
             if (parsed is null
                 || string.IsNullOrWhiteSpace(parsed.Id)

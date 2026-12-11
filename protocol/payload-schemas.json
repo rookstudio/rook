@@ -69,6 +69,133 @@
         }
       }
     },
+    "ContentDeploymentPlan": {
+      "schemaVersion": 2,
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "operationId": {
+          "type": "string",
+          "nullable": false
+        },
+        "planHash": {
+          "type": "string",
+          "nullable": false
+        },
+        "method": {
+          "type": "string",
+          "nullable": false
+        },
+        "canApply": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "operations": {
+          "type": "array",
+          "items": {
+            "ref": "ContentOperation",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "ref": "ContentFileConflict",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "ContentDeploymentResult": {
+      "schemaVersion": 2,
+      "properties": {
+        "applied": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "operationId": {
+          "type": "string",
+          "nullable": false
+        },
+        "revision": {
+          "type": "string",
+          "nullable": true
+        },
+        "linked": {
+          "type": "integer",
+          "nullable": false
+        },
+        "backedUp": {
+          "type": "integer",
+          "nullable": false
+        },
+        "removed": {
+          "type": "integer",
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "ContentDeploymentState": {
+      "schemaVersion": 2,
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "revision": {
+          "type": "string",
+          "nullable": true
+        },
+        "method": {
+          "type": "string",
+          "nullable": true
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "ref": "ContentFileState",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "ref": "ContentFileConflict",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
     "ContentProfile": {
       "schemaVersion": 2,
       "properties": {
@@ -678,6 +805,67 @@
           "type": "array",
           "items": {
             "ref": "LauncherCommandView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherContentDeploymentVerification": {
+      "schemaVersion": 2,
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "ok": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "revision": {
+          "type": "string",
+          "nullable": true
+        },
+        "tracked": {
+          "type": "integer",
+          "nullable": false
+        },
+        "deployed": {
+          "type": "integer",
+          "nullable": false
+        },
+        "modified": {
+          "type": "integer",
+          "nullable": false
+        },
+        "missing": {
+          "type": "integer",
+          "nullable": false
+        },
+        "unverified": {
+          "type": "integer",
+          "nullable": false
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "ref": "ContentFileState",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "ref": "ContentFileConflict",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
             "nullable": false
           },
           "nullable": false

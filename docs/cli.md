@@ -80,6 +80,27 @@ local or community source. The trust anchors, key rotation and update rules are 
 A game adds its own command group when its module is installed. See the
 [support matrix](support-matrix.md) for what each integration actually covers.
 
+## Content deployment
+
+A game that exposes `IContentDeployment` gets a neutral file-deployment surface. The game supplies
+the desired files and roots; the platform owns the lockfile, plan, journal, backups and recovery.
+These commands are separate from `content install`, which installs packages through the game's own
+`IContentApply`.
+
+```bash
+rl content status --instance main
+rl content diff --instance main --method copy
+rl content deploy --instance main --plan-hash <hash> --yes
+rl content verify --instance main --json
+rl content purge --instance main --yes
+```
+
+`diff` is the read-only plan; `deploy` refuses without `--yes` and can pin that exact plan with
+`--plan-hash`. `verify` deep-hashes every recorded target and reports drift as findings while the
+command itself succeeds. `purge` removes only files the ownership record names, restores displaced
+backups and keeps edited files in the backup area. No command downloads content or names a game in
+the platform core.
+
 ## Game-pack feeds
 
 A separately shipped game-pack feed is signed data under the product data root, not a module

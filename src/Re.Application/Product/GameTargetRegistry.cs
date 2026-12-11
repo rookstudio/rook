@@ -245,7 +245,7 @@ public sealed class GameTargetRegistry(IGameStatusRegistry games) : IGameTargetR
     private static string[] Capabilities(IGameStatus game, GameStatus status)
     {
         var capabilities = new List<string>();
-        if (game is IContentGame or IContentApply)
+        if (game is IContentGame or IContentApply or IContentDeployment)
             capabilities.Add(GameTargetCapabilities.Content);
         if (game is ISaveGame)
             capabilities.Add(GameTargetCapabilities.Saves);

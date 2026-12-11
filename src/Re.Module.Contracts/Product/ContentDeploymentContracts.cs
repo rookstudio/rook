@@ -246,10 +246,12 @@ public sealed record ContentDeploymentResult(
     int Removed,
     IReadOnlyList<string> Warnings);
 
-/// <summary>Optional capability on the same game contribution that exposes <see cref="IContentGame"/>.
-/// The game supplies the desired files, roots and source paths; the engine supplies ownership,
-/// planning, applying, verification, purge and crash recovery. Implementations are trusted code:
-/// the engine confines paths and never follows a link out of a root, but it is not a sandbox.</summary>
+/// <summary>Optional capability on a game contribution. The game supplies the desired files, roots
+/// and source paths; the engine supplies ownership, planning, applying, verification, purge and
+/// crash recovery. A game with instances normally also exposes <see cref="IContentGame"/> so the
+/// deployment can be resolved by instance, but a single-install game may expose this alone.
+/// Implementations are trusted code: the engine confines paths and never follows a link out of a
+/// root, but it is not a sandbox.</summary>
 public interface IContentDeployment
 {
     /// <summary>Stable ecosystem id, shared with <see cref="IGameStatus.Id"/>.</summary>

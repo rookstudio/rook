@@ -9,6 +9,12 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
       return CompletionCacheStatus.fromJson(json);
     case 'ContentApplyResult':
       return ContentApplyResult.fromJson(json);
+    case 'ContentDeploymentPlan':
+      return ContentDeploymentPlan.fromJson(json);
+    case 'ContentDeploymentResult':
+      return ContentDeploymentResult.fromJson(json);
+    case 'ContentDeploymentState':
+      return ContentDeploymentState.fromJson(json);
     case 'ContentProfile':
       return ContentProfile.fromJson(json);
     case 'ContentResolution':
@@ -43,6 +49,8 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
       return LauncherCaptureView.fromJson(json);
     case 'LauncherCommandCatalog':
       return LauncherCommandCatalog.fromJson(json);
+    case 'LauncherContentDeploymentVerification':
+      return LauncherContentDeploymentVerification.fromJson(json);
     case 'LauncherContentPackageList':
       return LauncherContentPackageList.fromJson(json);
     case 'LauncherContentProfileList':
@@ -144,6 +152,9 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
 const Map<String, int> payloadSchemaVersions = {
   'CompletionCacheStatus': 2,
   'ContentApplyResult': 2,
+  'ContentDeploymentPlan': 2,
+  'ContentDeploymentResult': 2,
+  'ContentDeploymentState': 2,
   'ContentProfile': 2,
   'ContentResolution': 2,
   'ContentStoreRebalance': 2,
@@ -161,6 +172,7 @@ const Map<String, int> payloadSchemaVersions = {
   'LauncherCaptureShareView': 2,
   'LauncherCaptureView': 2,
   'LauncherCommandCatalog': 2,
+  'LauncherContentDeploymentVerification': 2,
   'LauncherContentPackageList': 2,
   'LauncherContentProfileList': 2,
   'LauncherContentUpdateApplyView': 2,
@@ -305,6 +317,126 @@ class ContentConflict {
       };
 }
 
+class ContentDeploymentPlan {
+  const ContentDeploymentPlan({
+    this.instanceId = '',
+    this.operationId = '',
+    this.planHash = '',
+    this.method = '',
+    this.canApply = false,
+    this.operations = const [],
+    this.conflicts = const [],
+    this.warnings = const [],
+  });
+  final String instanceId;
+  final String operationId;
+  final String planHash;
+  final String method;
+  final bool canApply;
+  final List<ContentOperation> operations;
+  final List<ContentFileConflict> conflicts;
+  final List<String> warnings;
+
+  factory ContentDeploymentPlan.fromJson(Map<String, dynamic> json) =>
+      ContentDeploymentPlan(
+        instanceId: _string(json['instanceId']),
+        operationId: _string(json['operationId']),
+        planHash: _string(json['planHash']),
+        method: _string(json['method']),
+        canApply: _bool(json['canApply']),
+        operations: _list(json['operations'], (item) => ContentOperation.fromJson(_object(item))),
+        conflicts: _list(json['conflicts'], (item) => ContentFileConflict.fromJson(_object(item))),
+        warnings: _list(json['warnings'], (item) => _string(item)),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'instanceId': instanceId,
+        'operationId': operationId,
+        'planHash': planHash,
+        'method': method,
+        'canApply': canApply,
+        'operations': [for (final item in operations) item.toJson()],
+        'conflicts': [for (final item in conflicts) item.toJson()],
+        'warnings': warnings,
+      };
+}
+
+class ContentDeploymentResult {
+  const ContentDeploymentResult({
+    this.applied = false,
+    this.operationId = '',
+    this.revision = null,
+    this.linked = 0,
+    this.backedUp = 0,
+    this.removed = 0,
+    this.warnings = const [],
+  });
+  final bool applied;
+  final String operationId;
+  final String? revision;
+  final int linked;
+  final int backedUp;
+  final int removed;
+  final List<String> warnings;
+
+  factory ContentDeploymentResult.fromJson(Map<String, dynamic> json) =>
+      ContentDeploymentResult(
+        applied: _bool(json['applied']),
+        operationId: _string(json['operationId']),
+        revision: _stringOrNull(json['revision']),
+        linked: _int(json['linked']),
+        backedUp: _int(json['backedUp']),
+        removed: _int(json['removed']),
+        warnings: _list(json['warnings'], (item) => _string(item)),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'applied': applied,
+        'operationId': operationId,
+        'revision': revision,
+        'linked': linked,
+        'backedUp': backedUp,
+        'removed': removed,
+        'warnings': warnings,
+      };
+}
+
+class ContentDeploymentState {
+  const ContentDeploymentState({
+    this.instanceId = '',
+    this.revision = null,
+    this.method = null,
+    this.files = const [],
+    this.conflicts = const [],
+    this.warnings = const [],
+  });
+  final String instanceId;
+  final String? revision;
+  final String? method;
+  final List<ContentFileState> files;
+  final List<ContentFileConflict> conflicts;
+  final List<String> warnings;
+
+  factory ContentDeploymentState.fromJson(Map<String, dynamic> json) =>
+      ContentDeploymentState(
+        instanceId: _string(json['instanceId']),
+        revision: _stringOrNull(json['revision']),
+        method: _stringOrNull(json['method']),
+        files: _list(json['files'], (item) => ContentFileState.fromJson(_object(item))),
+        conflicts: _list(json['conflicts'], (item) => ContentFileConflict.fromJson(_object(item))),
+        warnings: _list(json['warnings'], (item) => _string(item)),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'instanceId': instanceId,
+        'revision': revision,
+        'method': method,
+        'files': [for (final item in files) item.toJson()],
+        'conflicts': [for (final item in conflicts) item.toJson()],
+        'warnings': warnings,
+      };
+}
+
 class ContentEditView {
   const ContentEditView({
     this.enabled = false,
@@ -378,6 +510,126 @@ class ContentEntry {
         'dependencies': dependencies,
         'facts': facts,
         'order': order,
+      };
+}
+
+class ContentFileConflict {
+  const ContentFileConflict({
+    required this.target,
+    this.entryIds = const [],
+    this.kind = '',
+    this.message = '',
+    this.winnerEntryId = null,
+  });
+  final ContentFileTarget target;
+  final List<String> entryIds;
+  final String kind;
+  final String message;
+  final String? winnerEntryId;
+
+  factory ContentFileConflict.fromJson(Map<String, dynamic> json) =>
+      ContentFileConflict(
+        target: ContentFileTarget.fromJson(_object(json['target'])),
+        entryIds: _list(json['entryIds'], (item) => _string(item)),
+        kind: _string(json['kind']),
+        message: _string(json['message']),
+        winnerEntryId: _stringOrNull(json['winnerEntryId']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'target': target.toJson(),
+        'entryIds': entryIds,
+        'kind': kind,
+        'message': message,
+        'winnerEntryId': winnerEntryId,
+      };
+}
+
+class ContentFileState {
+  const ContentFileState({
+    required this.target,
+    this.entryId = null,
+    this.state = '',
+    this.sha256 = null,
+    this.previousSha256 = null,
+    this.detail = null,
+  });
+  final ContentFileTarget target;
+  final String? entryId;
+  final String state;
+  final String? sha256;
+  final String? previousSha256;
+  final String? detail;
+
+  factory ContentFileState.fromJson(Map<String, dynamic> json) =>
+      ContentFileState(
+        target: ContentFileTarget.fromJson(_object(json['target'])),
+        entryId: _stringOrNull(json['entryId']),
+        state: _string(json['state']),
+        sha256: _stringOrNull(json['sha256']),
+        previousSha256: _stringOrNull(json['previousSha256']),
+        detail: _stringOrNull(json['detail']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'target': target.toJson(),
+        'entryId': entryId,
+        'state': state,
+        'sha256': sha256,
+        'previousSha256': previousSha256,
+        'detail': detail,
+      };
+}
+
+class ContentFileTarget {
+  const ContentFileTarget({
+    this.rootId = '',
+    this.relativePath = '',
+  });
+  final String rootId;
+  final String relativePath;
+
+  factory ContentFileTarget.fromJson(Map<String, dynamic> json) =>
+      ContentFileTarget(
+        rootId: _string(json['rootId']),
+        relativePath: _string(json['relativePath']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'rootId': rootId,
+        'relativePath': relativePath,
+      };
+}
+
+class ContentOperation {
+  const ContentOperation({
+    this.kind = '',
+    required this.target,
+    this.entryId = null,
+    this.reason = '',
+    this.expectedSha256 = null,
+  });
+  final String kind;
+  final ContentFileTarget target;
+  final String? entryId;
+  final String reason;
+  final String? expectedSha256;
+
+  factory ContentOperation.fromJson(Map<String, dynamic> json) =>
+      ContentOperation(
+        kind: _string(json['kind']),
+        target: ContentFileTarget.fromJson(_object(json['target'])),
+        entryId: _stringOrNull(json['entryId']),
+        reason: _string(json['reason']),
+        expectedSha256: _stringOrNull(json['expectedSha256']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'kind': kind,
+        'target': target.toJson(),
+        'entryId': entryId,
+        'reason': reason,
+        'expectedSha256': expectedSha256,
       };
 }
 
@@ -1694,6 +1946,62 @@ class LauncherCommandView {
         'execution': execution,
         'preflight': preflight,
         'payloadType': payloadType,
+      };
+}
+
+class LauncherContentDeploymentVerification {
+  const LauncherContentDeploymentVerification({
+    this.instanceId = '',
+    this.ok = false,
+    this.revision = null,
+    this.tracked = 0,
+    this.deployed = 0,
+    this.modified = 0,
+    this.missing = 0,
+    this.unverified = 0,
+    this.findings = const [],
+    this.conflicts = const [],
+    this.warnings = const [],
+  });
+  final String instanceId;
+  final bool ok;
+  final String? revision;
+  final int tracked;
+  final int deployed;
+  final int modified;
+  final int missing;
+  final int unverified;
+  final List<ContentFileState> findings;
+  final List<ContentFileConflict> conflicts;
+  final List<String> warnings;
+
+  factory LauncherContentDeploymentVerification.fromJson(Map<String, dynamic> json) =>
+      LauncherContentDeploymentVerification(
+        instanceId: _string(json['instanceId']),
+        ok: _bool(json['ok']),
+        revision: _stringOrNull(json['revision']),
+        tracked: _int(json['tracked']),
+        deployed: _int(json['deployed']),
+        modified: _int(json['modified']),
+        missing: _int(json['missing']),
+        unverified: _int(json['unverified']),
+        findings: _list(json['findings'], (item) => ContentFileState.fromJson(_object(item))),
+        conflicts: _list(json['conflicts'], (item) => ContentFileConflict.fromJson(_object(item))),
+        warnings: _list(json['warnings'], (item) => _string(item)),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'instanceId': instanceId,
+        'ok': ok,
+        'revision': revision,
+        'tracked': tracked,
+        'deployed': deployed,
+        'modified': modified,
+        'missing': missing,
+        'unverified': unverified,
+        'findings': [for (final item in findings) item.toJson()],
+        'conflicts': [for (final item in conflicts) item.toJson()],
+        'warnings': warnings,
       };
 }
 

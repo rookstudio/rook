@@ -1,6 +1,7 @@
 using Re.Abi;
 using Re.Contracts.Commands;
 using Re.Product;
+using Re.Module.Sdk;
 using Re.Vocab.Core;
 
 namespace Re.Cli.App;
@@ -202,10 +203,10 @@ internal sealed class ContentProductPlugin(
     {
         builder.Export<IContentOperations>(
             _ => new ContentOperationsAdapter(games, targets, checkpoints));
-        builder.AddCommand<ContentListCommand, ContentListInput, ProductCommandResult>();
-        builder.AddCommand<ContentSearchCommand, ContentSearchInput, ProductCommandResult>();
-        builder.AddCommand<ContentPlanCommand, ContentPlanInput, ProductCommandResult>();
-        builder.AddCommand<ContentInstallCommand, ContentInstallInput, ProductCommandResult>();
+        // The attribute is the route declaration: register every content command in this assembly
+        // instead of maintaining a second list that can silently omit a command.
+        builder.AddCommandsFromAssembly(
+            typeof(ContentProductPlugin).Assembly, typeof(IContentOperations));
     }
 
     public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
@@ -214,7 +215,7 @@ internal sealed class ContentProductPlugin(
     public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
 }
 
-internal sealed class ContentOperationsAdapter(
+internal sealed partial class ContentOperationsAdapter(
     IGameStatusRegistry games,
     IGameTargetRegistry? targets = null,
     IGameTargetCheckpoints? checkpoints = null) : IContentOperations
@@ -241,6 +242,11 @@ internal sealed class ContentOperationsAdapter(
                 ("content.search", ContentSearchInput value) => await SearchAsync(value, ct),
                 ("content.plan", ContentPlanInput value) => await PlanAsync(value, ct),
                 ("content.install", ContentInstallInput value) => await InstallAsync(value, ct),
+                ("content.status", ContentStatusInput value) => await StatusAsync(value, ct),
+                ("content.diff", ContentDiffInput value) => await DiffAsync(value, ct),
+                ("content.deploy", ContentDeployInput value) => await DeployAsync(value, ct),
+                ("content.verify", ContentVerifyInput value) => await VerifyAsync(value, ct),
+                ("content.purge", ContentPurgeInput value) => await PurgeAsync(value, ct),
                 _ => ProductCommandResult.Failure(
                     $"Content operation '{operation}' is not available in this build."),
             };

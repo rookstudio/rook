@@ -221,13 +221,15 @@ supported.
   loopback endpoint record, keeping no store of its own; `rl ops list` and the desktop see the same
   operations.
 
-- Game-neutral content is read/plan/install (`rl content list|search|plan|install`). Install is a
-  delegated `IContentApply`, not a platform resolver or deployment engine: the game owns the
-  closure, consent and deployment, and a game without the capability returns `content.no-apply`.
-  Search accepts a source token, a one-based page and the instance's game version; a game that
-  publishes no digest uses the observed-integrity cache and records the observed SHA-256, which is
-  corruption evidence, not provider verification. Hytale, Minecraft, RimWorld, Terraria and DRG
-  implement apply; SS14 and Sunrise expose no user-content mutation path because their content is
+- Game-neutral content is read/plan/install plus optional file deployment
+  (`rl content list|search|plan|install` and `status|diff|deploy|verify|purge`). Install is a
+  delegated `IContentApply`: the game owns the closure and package mutation, and a game without the
+  capability returns `content.no-apply`. A game that also exposes `IContentDeployment` gets the
+  platform's neutral ownership/plan/journal/backup engine; games without it are unchanged. Search
+  accepts a source token, a one-based page and the instance's game version; a game that publishes no
+  digest uses the observed-integrity cache and records the observed SHA-256, which is corruption
+  evidence, not provider verification. Hytale, Minecraft, RimWorld, Terraria and DRG implement
+  apply; SS14 and Sunrise expose no user-content mutation path because their content is
   server/runtime state, not a user-owned mod profile. DRG apply writes the active profile and
   content-addressed library, then rebuilds the integration pak; a failed deployment restores the
   profile document. Terraria verifies a pinned `ContentSelection.Version` against the current

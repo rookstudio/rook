@@ -527,6 +527,9 @@ public static class LauncherModuleLoader
                 var netplayBefore = netplay?.Games.ToArray() ?? [];
                 var serverBrowsers = staged.Find<ServerBrowserRegistry>();
                 var serverBrowsersBefore = serverBrowsers?.List().ToArray() ?? [];
+                var parties = staged.Find<PartyInviteRegistry>();
+                var partySourcesBefore = parties?.SourcesSnapshot ?? [];
+                var partyJoinersBefore = parties?.JoinersSnapshot ?? [];
                 var moduleAdmitted = false;
                 try
                 {
@@ -594,6 +597,31 @@ public static class LauncherModuleLoader
                             result.RemoveDynamicSources(addedSources);
                             result.Errors.Add(
                                 $"Module '{manifest.Id}' replaces or removes server browser "
+                                + $"{string.Join(", ", changed)} during registration; the loader "
+                                + "only admits additive contributions.");
+                            continue;
+                        }
+                    }
+                    if (parties is not null)
+                    {
+                        var sources = parties.SourcesSnapshot.ToDictionary(
+                            source => source.SourceId, StringComparer.Ordinal);
+                        var joiners = parties.JoinersSnapshot.ToDictionary(
+                            joiner => joiner.SourceId, StringComparer.Ordinal);
+                        var changed = partySourcesBefore
+                            .Where(source => !sources.TryGetValue(source.SourceId, out var current)
+                                || !ReferenceEquals(source, current))
+                            .Select(source => source.SourceId)
+                            .Concat(partyJoinersBefore
+                                .Where(joiner => !joiners.TryGetValue(joiner.SourceId, out var current)
+                                    || !ReferenceEquals(joiner, current))
+                                .Select(joiner => joiner.SourceId))
+                            .ToArray();
+                        if (changed.Length > 0)
+                        {
+                            result.RemoveDynamicSources(addedSources);
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' replaces or removes party provider "
                                 + $"{string.Join(", ", changed)} during registration; the loader "
                                 + "only admits additive contributions.");
                             continue;
@@ -790,6 +818,7 @@ public static class LauncherModuleLoader
                     {
                         RollbackNetplay(netplay, netplayBefore);
                         RollbackServerBrowsers(serverBrowsers, serverBrowsersBefore);
+                        RollbackParty(parties, partySourcesBefore, partyJoinersBefore);
                     }
                 }
             }
@@ -802,6 +831,54 @@ public static class LauncherModuleLoader
         }
 
         return result;
+    }
+
+    /// <summary>Withdraws a rejected module's party providers and restores any it replaced.</summary>
+    internal static void RollbackParty(
+        PartyInviteRegistry? registry,
+        IReadOnlyList<IPartyInviteSource> sources,
+        IReadOnlyList<IPartyJoinService> joiners)
+    {
+        if (registry is null)
+            return;
+
+        var previousSources = sources.ToDictionary(
+            source => source.SourceId, StringComparer.Ordinal);
+        foreach (var source in registry.SourcesSnapshot)
+        {
+            if (!previousSources.TryGetValue(source.SourceId, out var existing)
+                || !ReferenceEquals(existing, source))
+            {
+                registry.RemoveSource(source.SourceId);
+            }
+        }
+        foreach (var source in sources)
+        {
+            if (!registry.SourcesSnapshot.Any(current =>
+                    string.Equals(current.SourceId, source.SourceId, StringComparison.Ordinal)))
+            {
+                registry.AddSource(source);
+            }
+        }
+
+        var previousJoiners = joiners.ToDictionary(
+            joiner => joiner.SourceId, StringComparer.Ordinal);
+        foreach (var joiner in registry.JoinersSnapshot)
+        {
+            if (!previousJoiners.TryGetValue(joiner.SourceId, out var existing)
+                || !ReferenceEquals(existing, joiner))
+            {
+                registry.RemoveJoiner(joiner.SourceId);
+            }
+        }
+        foreach (var joiner in joiners)
+        {
+            if (!registry.JoinersSnapshot.Any(current =>
+                    string.Equals(current.SourceId, joiner.SourceId, StringComparison.Ordinal)))
+            {
+                registry.AddJoiner(joiner);
+            }
+        }
     }
 
     /// <summary>Withdraws a rejected module's server browsers and restores any it replaced.</summary>

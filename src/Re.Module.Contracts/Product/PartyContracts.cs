@@ -54,6 +54,10 @@ public sealed class PartyInviteRegistry
     public PartyInviteRegistry(TimeProvider? time = null) =>
         _time = time ?? TimeProvider.System;
 
+    internal IReadOnlyList<IPartyInviteSource> SourcesSnapshot => _sources.ToArray();
+
+    internal IReadOnlyList<IPartyJoinService> JoinersSnapshot => _joiners.ToArray();
+
     /// <summary>Registers one invite source; a duplicate provider id is a composition error.</summary>
     public void AddSource(IPartyInviteSource source)
     {

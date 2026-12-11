@@ -33,6 +33,10 @@ public sealed record ModuleTrustAuditEntry(
     /// commands in a worker process; registration still happens in the host.</summary>
     public string Execution { get; init; } = ModuleExecution.InProcess;
 
+    /// <summary>The verifier's refusal, if any. A catalog entry with an error is discovery
+    /// evidence only and must not be served as a loadable module.</summary>
+    public string? Error { get; init; }
+
     /// <summary>Games the manifest declares without loading the assembly. Empty when the
     /// manifest has no schema-3 catalog.</summary>
     public IReadOnlyList<ModuleGameContribution> Games { get; init; } = [];
@@ -232,6 +236,7 @@ public static class ModuleTrustAudit
                     : ModuleDistributions.Bundled,
                 Execution = ModuleExecution.Normalize(manifest.Execution),
                 Games = manifest.Contributes?.Games?.ToArray() ?? [],
+                Error = trust.Error,
             });
             if (trust.Error is not null)
                 errors.Add(trust.Error);

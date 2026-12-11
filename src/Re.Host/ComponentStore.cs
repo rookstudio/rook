@@ -6,7 +6,8 @@ namespace Re.Host;
 
 /// <summary>The store's interface to a component: a scheme id and the one current version. Values
 /// are stored as JSON beside their version so a mismatched row is quarantined rather than guessed.
-/// There is no migration chain: a row must already be at the version the plugin declares.</summary>
+/// A row at the declared version loads directly; an older row is repaired or migrated only when
+/// the component registration opts in.</summary>
 internal interface IComponentRegistration
 {
     string Id { get; }
@@ -71,6 +72,7 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
     private readonly SemaphoreSlim _atomicFallback = new(1, 1);
     private readonly Dictionary<string, IComponentRegistration> _definitions = new();
     private readonly Dictionary<EntityRef, ComponentQuarantine> _quarantined = new();
+    private readonly List<ComponentRepair> _repairs = [];
     private bool _quarantineLoaded;
 
     public ComponentStore(IStore inner) => _inner = inner;
@@ -78,6 +80,9 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
     public IReadOnlyCollection<EntityRef> Quarantined => _quarantined.Keys;
 
     public IReadOnlyCollection<ComponentQuarantine> QuarantineRecords => _quarantined.Values;
+
+    /// <summary>Rows repaired by a non-silent <c>Repair</c> switch in this process.</summary>
+    public IReadOnlyCollection<ComponentRepair> Repairs => _repairs;
 
     public void Register(IComponentRegistration definition)
     {
@@ -94,14 +99,26 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
             return await _inner.GetAsync<T>(entity, ct);
 
         await LoadQuarantineAsync(ct);
-        if (_quarantined.TryGetValue(entity, out var existing))
+        if (_quarantined.TryGetValue(entity, out var existing)
+            && !CanRecover(existing, definition))
             throw Failure(existing);
 
-        var raw = await _inner.GetAsync<StoredComponent>(entity, ct);
-        if (raw is null)
-            return null;
+        for (var attempt = 0; ; attempt++)
+        {
+            var raw = await _inner.GetAsync<StoredComponent>(entity, ct);
+            if (raw is null)
+                return null;
 
-        return await LoadAsync<T>(entity, raw, definition, ct);
+            try
+            {
+                return await LoadAsync<T>(entity, raw, definition, ct);
+            }
+            catch (ConcurrentComponentWriteException) when (attempt < 2)
+            {
+                // The daemon or another CLI process wrote the row between our read and the
+                // compare-and-swap. Re-read and retry from the current value.
+            }
+        }
     }
 
     public async Task SetAsync<T>(EntityRef entity, T value, CancellationToken ct = default) where T : class
@@ -198,8 +215,10 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
         foreach (var (entity, raw) in componentRows)
         {
             if (!_definitions.TryGetValue(entity.Kind, out var definition)
-                || definition.ComponentType != typeof(T)
-                || _quarantined.ContainsKey(entity))
+                || definition.ComponentType != typeof(T))
+                continue;
+            if (_quarantined.TryGetValue(entity, out var existing)
+                && !CanRecover(existing, definition))
                 continue;
 
             T? typed;
@@ -207,7 +226,8 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
             {
                 typed = await LoadAsync<T>(entity, raw, definition, ct);
             }
-            catch (ComponentStoreException)
+            catch (Exception exception) when (exception is ComponentStoreException
+                or ConcurrentComponentWriteException)
             {
                 continue;
             }
@@ -260,19 +280,34 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
                     "intent",
                     null),
                 ct);
+
+            T migratedValue;
+            StoredComponent migratedRow;
             try
             {
                 var migrated = definition.Migrate(
                         (JsonObject)raw.Data.DeepClone())
                     ?? throw new JsonException("The component migration returned null.");
-                var migratedValue = JsonSerializer.Deserialize<T>(migrated)
+                migratedValue = JsonSerializer.Deserialize<T>(migrated)
                     ?? throw new JsonException("The migrated payload deserialized to null.");
-                await _inner.SetAsync(
-                    entity,
-                    new StoredComponent(
-                        definition.CurrentVersion,
-                        JsonSerializer.SerializeToNode(migratedValue)!.AsObject()),
-                    ct);
+                migratedRow = new StoredComponent(
+                    definition.CurrentVersion,
+                    JsonSerializer.SerializeToNode(migratedValue)!.AsObject());
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                var quarantine = await FailMigrationAsync(
+                    entity, migrationEntity, operation, raw, definition, ex, ct);
+                throw Failure(quarantine, ex);
+            }
+
+            // The row write is a compare-and-swap against the exact bytes we migrated. A
+            // concurrent writer makes this return false; the intent record stays for the retry.
+            if (!await TryReplaceAsync(entity, raw, migratedRow, ct))
+                throw new ConcurrentComponentWriteException(entity);
+
+            try
+            {
                 await _inner.SetAsync(
                     migrationEntity,
                     new ComponentMigrationRecord(
@@ -284,51 +319,32 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
                         "done",
                         null),
                     ct);
-                await ClearQuarantineAsync(entity, ct);
-                return migratedValue;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                await _inner.SetAsync(
-                    migrationEntity,
-                    new ComponentMigrationRecord(
-                        operation,
-                        entity.Kind,
-                        entity.Id,
-                        raw.Version,
-                        definition.CurrentVersion,
-                        "failed",
-                        ex.Message),
-                    ct);
-                var quarantine = new ComponentQuarantine(
-                    entity.Kind,
-                    entity.Id,
-                    ComponentQuarantineReason.DeserializationFailed,
-                    raw.Version,
-                    definition.CurrentVersion,
-                    "Component migration failed: " + ex.Message);
-                await QuarantineAsync(quarantine, ct);
-                throw Failure(quarantine, ex);
+                // The row is already current. Leave the intent for the next read to close; do not
+                // quarantine a successfully migrated value because journal persistence failed.
             }
+
+            try
+            {
+                await ClearQuarantineAsync(entity, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // A recoverable quarantine record is retried on the next read.
+            }
+
+            return migratedValue;
         }
 
         if (raw.Version < definition.CurrentVersion
             && (definition.Repair || definition.SilentRepair))
         {
+            T? repaired;
             try
             {
-                var repaired = JsonSerializer.Deserialize<T>(raw.Data);
-                if (repaired is not null)
-                {
-                    await _inner.SetAsync(
-                        entity,
-                        new StoredComponent(
-                            definition.CurrentVersion,
-                            JsonSerializer.SerializeToNode(repaired)!.AsObject()),
-                        ct);
-                    await ClearQuarantineAsync(entity, ct);
-                    return repaired;
-                }
+                repaired = JsonSerializer.Deserialize<T>(raw.Data);
             }
             catch (Exception ex) when (ex is JsonException or NotSupportedException)
             {
@@ -341,6 +357,19 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
                     "The older payload does not deserialize as the current shape: " + ex.Message);
                 await QuarantineAsync(quarantine, ct);
                 throw Failure(quarantine, ex);
+            }
+
+            if (repaired is not null)
+            {
+                var repairedRow = new StoredComponent(
+                    definition.CurrentVersion,
+                    JsonSerializer.SerializeToNode(repaired)!.AsObject());
+                if (!await TryReplaceAsync(entity, raw, repairedRow, ct))
+                    throw new ConcurrentComponentWriteException(entity);
+                if (definition.Repair && !definition.SilentRepair)
+                    _repairs.Add(new ComponentRepair(entity, raw.Version, definition.CurrentVersion));
+                await ClearQuarantineAsync(entity, ct);
+                return repaired;
             }
         }
 
@@ -366,10 +395,17 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
             var record = await _inner.GetAsync<ComponentMigrationRecord>(migrationEntity, ct);
             if (record is { State: not "done" })
             {
-                await _inner.SetAsync(
-                    migrationEntity,
-                    record with { State = "done", Error = null },
-                    ct);
+                try
+                {
+                    await _inner.SetAsync(
+                        migrationEntity,
+                        record with { State = "done", Error = null },
+                        ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // The row is already current; a later read can close the intent.
+                }
             }
         }
 
@@ -393,8 +429,88 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
             throw Failure(quarantine, ex);
         }
 
+        await ClearQuarantineAsync(entity, ct);
         return typed;
     }
+
+    private async Task<ComponentQuarantine> FailMigrationAsync(
+        EntityRef entity,
+        EntityRef migrationEntity,
+        string operation,
+        StoredComponent raw,
+        IComponentRegistration definition,
+        Exception error,
+        CancellationToken ct)
+    {
+        await _inner.SetAsync(
+            migrationEntity,
+            new ComponentMigrationRecord(
+                operation,
+                entity.Kind,
+                entity.Id,
+                raw.Version,
+                definition.CurrentVersion,
+                "failed",
+                error.Message),
+            ct);
+        var quarantine = new ComponentQuarantine(
+            entity.Kind,
+            entity.Id,
+            ComponentQuarantineReason.DeserializationFailed,
+            raw.Version,
+            definition.CurrentVersion,
+            "Component migration failed: " + error.Message);
+        await QuarantineAsync(quarantine, ct);
+        return quarantine;
+    }
+
+    private async Task<bool> TryReplaceAsync(
+        EntityRef entity,
+        StoredComponent expected,
+        StoredComponent next,
+        CancellationToken ct)
+    {
+        if (_inner is IStoreAtomic atomic)
+        {
+            var stale = false;
+            var result = await atomic.UpdateAsync<StoredComponent>(
+                entity,
+                current =>
+                {
+                    if (current.Version != expected.Version
+                        || !JsonNode.DeepEquals(current.Data, expected.Data))
+                    {
+                        stale = true;
+                        return current;
+                    }
+                    return next;
+                },
+                ct);
+            return result.Written && !stale;
+        }
+
+        await _atomicFallback.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var current = await _inner.GetAsync<StoredComponent>(entity, ct);
+            if (current is null
+                || current.Version != expected.Version
+                || !JsonNode.DeepEquals(current.Data, expected.Data))
+                return false;
+            await _inner.SetAsync(entity, next, ct);
+            return true;
+        }
+        finally
+        {
+            _atomicFallback.Release();
+        }
+    }
+
+    private static bool CanRecover(
+        ComponentQuarantine quarantine,
+        IComponentRegistration definition) =>
+        quarantine.Reason != ComponentQuarantineReason.FutureVersion
+        && (definition.Migrate is not null || definition.Repair || definition.SilentRepair);
 
     private async Task LoadQuarantineAsync(CancellationToken ct)
     {
@@ -444,6 +560,11 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
             $"{quarantine.Reason}: {quarantine.Details}",
             inner);
 }
+
+internal sealed record ComponentRepair(EntityRef Entity, int FromVersion, int ToVersion);
+
+internal sealed class ConcurrentComponentWriteException(EntityRef entity)
+    : Exception($"Component '{entity}' changed while it was being migrated; retrying.");
 
 /// <summary>Thrown when a component load is refused. The component's at-rest payload is preserved.</summary>
 internal sealed class ComponentStoreException : InvalidOperationException

@@ -372,36 +372,40 @@ internal sealed partial class ModuleManagementOperations(
 
     private ProductCommandResult Show(ModuleShowInput input)
     {
-        var entries = InspectRoots()
-            .SelectMany(audit => audit.Audit.Modules.Select(module => new ModuleListEntry(
-                module.Id,
-                module.Version,
-                module.Entry,
-                module.Assembly,
-                module.Directory,
-                module.Permissions,
-                module.Settings,
-                module.Capabilities,
-                module.Verification == ModuleVerification.Signed,
-                VerificationText(module.Verification))
-            {
-                Kind = module.Kind,
-                Root = audit.Root,
-                Origin = audit.Origin,
-                Distribution = module.Distribution,
-                Execution = module.Execution,
-            }))
-            .Where(entry => string.Equals(entry.Id, input.Id, StringComparison.Ordinal))
+        var matches = InspectRoots()
+            .SelectMany(audit => audit.Audit.Modules.Select(module => (Audit: audit, Module: module)))
+            .Where(match => string.Equals(match.Module.Id, input.Id, StringComparison.Ordinal))
             .ToArray();
-        if (entries.Length == 0)
+        if (matches.Length == 0)
             return ProductCommandResult.Refusal(
                 "module.not-found", $"No installed module has id '{input.Id}'.");
-        if (entries.Length > 1)
+        if (matches.Length > 1)
             return ProductCommandResult.Refusal(
                 "module.duplicate-id",
                 $"Module '{input.Id}' is installed in more than one root; remove the duplicate first.");
+        if (matches[0].Module.Error is { } trustError)
+            return ProductCommandResult.Refusal("module.untrusted", trustError);
 
-        var entry = entries[0];
+        var match = matches[0];
+        var module = match.Module;
+        var entry = new ModuleListEntry(
+            module.Id,
+            module.Version,
+            module.Entry,
+            module.Assembly,
+            module.Directory,
+            module.Permissions,
+            module.Settings,
+            module.Capabilities,
+            module.Verification == ModuleVerification.Signed,
+            VerificationText(module.Verification))
+        {
+            Kind = module.Kind,
+            Root = match.Audit.Root,
+            Origin = match.Audit.Origin,
+            Distribution = module.Distribution,
+            Execution = module.Execution,
+        };
         var fields = new List<ResultField>
         {
             new("Id", entry.Id),
@@ -420,6 +424,7 @@ internal sealed partial class ModuleManagementOperations(
             .Where(module => string.Equals(module.Id, entry.Id, StringComparison.Ordinal))
             .SelectMany(module => module.Games)
             .ToArray();
+        var games = module.Games.ToArray();
         if (games.Length > 0)
         {
             foreach (var game in games)
@@ -498,12 +503,13 @@ internal sealed partial class ModuleManagementOperations(
         foreach (var diagnostic in diagnostics)
             fields.Add(new ResultField("Warning", diagnostic));
 
+        var healthFields = new List<ResultField>();
         if (health)
         {
             var observed = services.Find<ModuleHealthRegistry>();
             if (observed is null)
             {
-                fields.Add(new ResultField("Health", "unavailable in this composition"));
+                healthFields.Add(new ResultField("Health", "unavailable in this composition"));
             }
             else
             {
@@ -513,7 +519,7 @@ internal sealed partial class ModuleManagementOperations(
                     var plugins = module.Plugins.Count == 0
                         ? "no plugins"
                         : string.Join(", ", module.Plugins.Select(entry => $"{entry.Key}={entry.Value}"));
-                    fields.Add(new ResultField(
+                    healthFields.Add(new ResultField(
                         "Health " + (module.ModuleId.Length == 0 ? "(loader)" : module.ModuleId),
                         $"{module.State}; {plugins}"
                         + (module.Errors.Count == 0
@@ -521,8 +527,9 @@ internal sealed partial class ModuleManagementOperations(
                             : "; " + string.Join(" | ", module.Errors))));
                 }
                 if (snapshot.Count == 0)
-                    fields.Add(new ResultField("Health", "no module load state observed"));
+                    healthFields.Add(new ResultField("Health", "no module load state observed"));
             }
+            fields.AddRange(healthFields);
         }
 
         var sections = new List<PresentationSection>();
@@ -541,6 +548,18 @@ internal sealed partial class ModuleManagementOperations(
         if (diagnostics.Count > 0)
             sections.Add(new FieldsSection(diagnostics.Select(message =>
                 PresentedField.Of("Warning", message, Emphasis.Warning)).ToArray()) { Title = "Warnings" });
+        if (healthFields.Count > 0)
+            sections.Add(new FieldsSection(healthFields.Select(field =>
+            {
+                var value = field.Value ?? string.Empty;
+                var emphasis = value.StartsWith("failed", StringComparison.Ordinal)
+                    || value.StartsWith("quarantined", StringComparison.Ordinal)
+                        ? Emphasis.Negative
+                        : value.StartsWith("degraded", StringComparison.Ordinal)
+                            ? Emphasis.Warning
+                            : Emphasis.Neutral;
+                return PresentedField.Of(field.Label, value, emphasis);
+            }).ToArray()) { Title = "Module health" });
         if (details)
             sections.Add(settingsSection);
         else

@@ -258,6 +258,15 @@ public sealed class ModuleServices
         return clone;
     }
 
+    /// <summary>Merges the keys a module provided into the live bag after every admission check
+    /// passed. A rejected module's staged services never reach the host.</summary>
+    internal void AbsorbFrom(ModuleServices staged)
+    {
+        ArgumentNullException.ThrowIfNull(staged);
+        foreach (var (type, value) in staged._services)
+            _services[type] = value;
+    }
+
     /// <summary>Host-only replacement used by the loader to hand a module its scoped options.
     /// Modules cannot call this; it exists so the options projection is not a public override
     /// route.</summary>

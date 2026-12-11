@@ -156,6 +156,62 @@ public class ComponentStoreTests
     }
 
     [Fact]
+    public async Task ADurableVersionQuarantineIsRetriedWhenAMigrationAppears()
+    {
+        var inner = new InMemoryStore();
+        await inner.SetAsync(Entity, new StoredComponent(1, Json("alice")));
+        var old = new ComponentStore(inner);
+        old.Register(Definition(2));
+        var refuse = () => old.GetAsync<Profile>(Entity);
+        await refuse.Should().ThrowAsync<ComponentStoreException>();
+
+        var upgraded = new ComponentStore(inner);
+        upgraded.Register(new TestComponent
+        {
+            Id = "profile",
+            CurrentVersion = 2,
+            Migrate = payload => new JsonObject
+            {
+                ["FullName"] = payload["Name"]?.DeepClone(),
+            },
+        });
+
+        (await upgraded.GetAsync<RenamedProfile>(Entity))!.FullName.Should().Be("alice");
+        upgraded.QuarantineRecords.Should().BeEmpty();
+        (await inner.GetAsync<StoredComponent>(Entity))!.Version.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task AConcurrentWriteMakesTheMigrationRetryAgainstTheNewValue()
+    {
+        var inner = new InMemoryStore();
+        await inner.SetAsync(Entity, new StoredComponent(1, Json("old")));
+        var first = true;
+        var store = new ComponentStore(inner);
+        store.Register(new TestComponent
+        {
+            Id = "profile",
+            CurrentVersion = 2,
+            Migrate = payload =>
+            {
+                if (first)
+                {
+                    first = false;
+                    inner.SetAsync(Entity, new StoredComponent(1, Json("new")))
+                        .GetAwaiter().GetResult();
+                }
+                return new JsonObject
+                {
+                    ["FullName"] = payload["Name"]?.DeepClone(),
+                };
+            },
+        });
+
+        (await store.GetAsync<RenamedProfile>(Entity))!.FullName.Should().Be("new");
+        (await inner.GetAsync<StoredComponent>(Entity))!.Version.Should().Be(2);
+    }
+
+    [Fact]
     public async Task RepairRewritesAnOlderCompatibleRowAtTheCurrentVersion()
     {
         var inner = new InMemoryStore();
@@ -170,6 +226,25 @@ public class ComponentStoreTests
 
         (await store.GetAsync<Profile>(Entity))!.Name.Should().Be("alice");
         (await inner.GetAsync<StoredComponent>(Entity))!.Version.Should().Be(2);
+        store.Repairs.Should().ContainSingle()
+            .Which.Should().Be(new ComponentRepair(Entity, 1, 2));
+    }
+
+    [Fact]
+    public async Task ASilentRepairDoesNotRecordAWarning()
+    {
+        var inner = new InMemoryStore();
+        await inner.SetAsync(Entity, new StoredComponent(1, Json("alice")));
+        var store = new ComponentStore(inner);
+        store.Register(new TestComponent
+        {
+            Id = "profile",
+            CurrentVersion = 2,
+            SilentRepair = true,
+        });
+
+        (await store.GetAsync<Profile>(Entity))!.Name.Should().Be("alice");
+        store.Repairs.Should().BeEmpty();
     }
 
     [Fact]

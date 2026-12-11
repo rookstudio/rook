@@ -47,7 +47,11 @@ public sealed class ModuleHealthRegistry
                 var id = match.Success ? match.Groups[1].Value : string.Empty;
                 var entry = Get(id);
                 entry.Errors.Add(error);
-                if (id.Length > 0 && entry.State != "loaded")
+                if (id.Length == 0)
+                    continue;
+                if (entry.State == "loaded")
+                    entry.State = "degraded";
+                else if (entry.State != "degraded")
                     entry.State = "failed";
             }
         }

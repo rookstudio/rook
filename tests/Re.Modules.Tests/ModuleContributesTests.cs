@@ -82,3 +82,59 @@ public sealed class ModuleContributesTests
         error.Should().Contain("declares game 'eco:dupe' twice");
     }
 }
+
+public sealed class ModuleManifestHardeningTests
+{
+    private static string ReadError(string json)
+    {
+        using var tree = new TempTree();
+        var directory = tree.PathFor("m");
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, "module.json"), json);
+        ModuleManifestReader.TryRead(directory, out _, out var error).Should().BeFalse();
+        return error;
+    }
+
+    [Fact]
+    public void NullDependencyIsRefusedBeforeOrdering()
+    {
+        ReadError("""
+            {"schemaVersion":3,"id":"m","assembly":"M.dll","entry":"M","after":[null]}
+            """).Should().Contain("invalid after id");
+    }
+
+    [Fact]
+    public void SchemaThreeGameNeedsACatalog()
+    {
+        ReadError("""
+            {"schemaVersion":3,"kind":"game","id":"m","assembly":"M.dll","entry":"M"}
+            """).Should().Contain("without contributes.games");
+    }
+
+    [Fact]
+    public void SignedContributesRequiresSignatureVersionThree()
+    {
+        ReadError("""
+            {"schemaVersion":3,"id":"m","assembly":"M.dll","entry":"M",
+             "signature":"abc","signatureVersion":2,"files":[{"path":"M.dll","sha256":"0000000000000000000000000000000000000000000000000000000000000000"}],
+             "contributes":{"games":[{"id":"eco:m","name":"M"}]}}
+            """).Should().Contain("catalog requires signature version 3");
+    }
+
+    [Fact]
+    public void CanonicalDelimitersAreRefusedInCatalogValues()
+    {
+        ReadError("""
+            {"schemaVersion":3,"id":"m","assembly":"M.dll","entry":"M",
+             "contributes":{"games":[{"id":"eco:m","name":"M","storeIds":{"steam":"a,b"}}]}}
+            """).Should().Contain("invalid store id entry");
+    }
+
+    [Fact]
+    public void ControlCharactersAreRefusedInSettings()
+    {
+        ReadError("""
+            {"schemaVersion":3,"id":"m","assembly":"M.dll","entry":"M","settings":["bad\u001bkey"]}
+            """).Should().Contain("invalid settings entry");
+    }
+}

@@ -108,10 +108,14 @@ public sealed class LauncherModuleSet : IDisposable
             : ModuleVerification.Unsigned;
 
     /// <summary>Maps a contributed plugin to the trust tier the composition should claim:
-    /// <see cref="TrustLevel.Signed"/> only when the module's signature actually verified,
-    /// otherwise <see cref="TrustLevel.Unsigned"/>. Digest-only is not a publisher identity.</summary>
+    /// <see cref="TrustLevel.Signed"/> only when the module's signature covered every listed file.
+    /// A version-1 signature covers the entry assembly alone and is therefore reported as
+    /// <see cref="TrustLevel.Unsigned"/>: its evidence stays available through
+    /// <see cref="VerificationOf"/> as <see cref="ModuleVerification.SignedEntryOnly"/>, but it is
+    /// not a claim about the bytes the loader executes. Digest-only is not a publisher identity
+    /// either.</summary>
     public TrustLevel TrustLevelOf(PluginId pluginId) =>
-        VerificationOf(pluginId) is ModuleVerification.Signed or ModuleVerification.SignedEntryOnly
+        VerificationOf(pluginId) is ModuleVerification.Signed
             ? TrustLevel.Signed
             : TrustLevel.Unsigned;
 
@@ -444,11 +448,25 @@ public static class LauncherModuleLoader
                     continue;
                 }
 
-                var builder = new ModuleBuilder(services);
+                var staged = services.Fork();
+                var builder = new ModuleBuilder(staged);
+                var liveGames = staged.Find<IGameStatusRegistry>();
+                var beforeGames = liveGames is null
+                    ? []
+                    : liveGames.ListAsync().GetAwaiter().GetResult()
+                        .Select(game => game.Id)
+                        .ToHashSet(StringComparer.Ordinal);
+                if (liveGames is not null)
+                {
+                    var stagingGames = new GameStatusRegistry();
+                    foreach (var game in liveGames.ListAsync().GetAwaiter().GetResult())
+                        stagingGames.Add(game);
+                    staged.ReplaceForHost<IGameStatusRegistry>(stagingGames);
+                }
                 var sourcesBefore = dynamicSources?.Sources;
-                var sharedOptions = services.Find<ModuleOptions>();
+                var sharedOptions = staged.Find<ModuleOptions>();
                 if (sharedOptions is not null)
-                    services.ReplaceForHost(sharedOptions.WithSettings(manifest.Settings));
+                    staged.ReplaceForHost(sharedOptions.WithSettings(manifest.Settings));
                 try
                 {
                     module.Register(builder);
@@ -470,7 +488,7 @@ public static class LauncherModuleLoader
                 finally
                 {
                     if (sharedOptions is not null)
-                        services.ReplaceForHost(sharedOptions);
+                        staged.ReplaceForHost(sharedOptions);
                 }
                 var addedSources = dynamicSources is null
                     ? []
@@ -478,6 +496,23 @@ public static class LauncherModuleLoader
                         .Where(source => sourcesBefore is null
                             || !sourcesBefore.Contains(source))
                         .ToArray();
+                var stagedGames = staged.Find<IGameStatusRegistry>();
+                if (stagedGames is not null)
+                {
+                    var direct = stagedGames.ListAsync().GetAwaiter().GetResult()
+                        .Select(game => game.Id)
+                        .Where(id => !beforeGames.Contains(id))
+                        .ToArray();
+                    if (direct.Length > 0)
+                    {
+                        result.RemoveDynamicSources(addedSources);
+                        result.Errors.Add(
+                            $"Module '{manifest.Id}' registers game status "
+                            + $"{string.Join(", ", direct)} through the shared registry; use "
+                            + "AddGame(...) so the catalog check can see it.");
+                        continue;
+                    }
+                }
                 if (manifest.IsGame && builder.Games.Count == 0)
                 {
                     result.RemoveDynamicSources(addedSources);
@@ -522,8 +557,22 @@ public static class LauncherModuleLoader
                 }
 
                 result.RecordDynamicSources(addedSources);
+                var acceptedPlugins = new List<(PluginId Id, IPlugin Plugin)>();
+                foreach (var (pluginId, plugin) in builder.Plugins)
+                {
+                    if (!seenPluginIds.Add(pluginId))
+                    {
+                        result.Errors.Add(
+                            $"Module '{manifest.Id}' plugin '{pluginId.Value}' is declared twice; "
+                            + "the later declaration is ignored.");
+                        continue;
+                    }
+                    result.RecordPluginVerification(pluginId, trust.Verification);
+                    result.Plugins.Add((pluginId, plugin));
+                    acceptedPlugins.Add((pluginId, plugin));
+                }
                 result.Modules.Add(
-                    new LoadedModule(module, builder.Plugins)
+                    new LoadedModule(module, acceptedPlugins)
                     {
                         Permissions = manifest.Permissions?.ToArray() ?? [],
                         Capabilities = manifest.Capabilities?.ToArray() ?? [],
@@ -534,18 +583,7 @@ public static class LauncherModuleLoader
                             ?? ModuleAbi.HostAssemblyVersion,
                         DeclaredContractVersion = manifest.ContractVersion,
                     });
-                foreach (var (pluginId, plugin) in builder.Plugins)
-                {
-                    if (!seenPluginIds.Add(pluginId))
-                    {
-                        result.Errors.Add(
-                            $"Plugin '{pluginId.Value}' is declared twice; the later declaration "
-                            + "is ignored.");
-                        continue;
-                    }
-                    result.RecordPluginVerification(pluginId, trust.Verification);
-                    result.Plugins.Add((pluginId, plugin));
-                }
+                services.AbsorbFrom(staged);
                 var commandGroups = module.Groups;
                 result.Groups.AddRange(commandGroups);
                 if (manifest.IsGame)
@@ -555,8 +593,8 @@ public static class LauncherModuleLoader
                     if (!seenProbeIds.Add(probe.Id))
                     {
                         result.Errors.Add(
-                            $"Doctor probe '{probe.Id}' is declared twice; the later declaration "
-                            + "is ignored.");
+                            $"Module '{manifest.Id}' doctor probe '{probe.Id}' is declared twice; "
+                            + "the later declaration is ignored.");
                         continue;
                     }
                     result.DoctorProbes.Add(probe);
@@ -566,8 +604,8 @@ public static class LauncherModuleLoader
                     if (!seenGameIds.Add(game.Id))
                     {
                         result.Errors.Add(
-                            $"Game status '{game.Id}' is declared twice; the later declaration "
-                            + "is ignored.");
+                            $"Module '{manifest.Id}' game status '{game.Id}' is declared twice; "
+                            + "the later declaration is ignored.");
                         continue;
                     }
                     result.Games.Add(game);
@@ -583,8 +621,8 @@ public static class LauncherModuleLoader
                     if (!seenAccountProviderIds.Add(provider.Id))
                     {
                         result.Errors.Add(
-                            $"Account provider '{provider.Id}' is declared twice; the later "
-                            + "declaration is ignored.");
+                            $"Module '{manifest.Id}' account provider '{provider.Id}' is declared "
+                            + "twice; the later declaration is ignored.");
                         continue;
                     }
                     result.AccountProviders.Add(provider);
@@ -600,8 +638,8 @@ public static class LauncherModuleLoader
                     if (!seenShareGameIds.Add(game.GameId))
                     {
                         result.Errors.Add(
-                            $"Share adapter for game '{game.GameId}' is declared twice; the later "
-                            + "declaration is ignored.");
+                            $"Module '{manifest.Id}' share adapter for game '{game.GameId}' is "
+                            + "declared twice; the later declaration is ignored.");
                         continue;
                     }
                     result.ShareGames.Add(game);
@@ -705,6 +743,13 @@ public static class LauncherModuleLoader
             var loadable = true;
             foreach (var dependency in manifest.After ?? [])
             {
+                if (string.IsNullOrWhiteSpace(dependency))
+                {
+                    errors.Add($"Module '{manifest.Id}' has an empty required dependency.");
+                    loadable = false;
+                    break;
+                }
+
                 if (!byId.TryGetValue(dependency, out var before))
                 {
                     if (availableModuleIds?.Contains(dependency) == true)
@@ -728,6 +773,8 @@ public static class LauncherModuleLoader
             {
                 foreach (var dependency in manifest.AfterOptional ?? [])
                 {
+                    if (string.IsNullOrWhiteSpace(dependency))
+                        continue;
                     if (!byId.TryGetValue(dependency, out var before))
                         continue;
 

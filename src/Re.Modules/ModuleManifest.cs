@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Re.GameKit;
 using System.Text.Json.Serialization;
 using Re.Module.Sdk;
 
@@ -156,7 +157,7 @@ internal static class ModuleManifestReader
         try
         {
             var parsed = JsonSerializer.Deserialize<ModuleManifest>(
-                File.ReadAllText(path),
+                RegularFile.ReadAllText(path),
                 Json);
             if (parsed is null
                 || string.IsNullOrWhiteSpace(parsed.Id)
@@ -298,6 +299,23 @@ internal static class ModuleCompatibility
                 + $"are '{ModuleKinds.Game}' and '{ModuleKinds.Extension}'.";
         }
 
+        var identityError = ValidateIdentity(manifest);
+        if (identityError is not null)
+            return identityError;
+
+        var dependencyError = ValidateDependencies(manifest);
+        if (dependencyError is not null)
+            return dependencyError;
+
+        if (manifest.Contributes is not null
+            && !string.IsNullOrWhiteSpace(manifest.Signature)
+            && manifest.SignatureVersion < ModuleSignaturePayload.ManifestAndFilesVersion)
+        {
+            return $"Module '{manifest.Id}' declares contributes under signature version "
+                + $"{manifest.SignatureVersion}; the catalog requires signature version "
+                + $"{ModuleSignaturePayload.ManifestAndFilesVersion}.";
+        }
+
         if (manifest.Contributes is not null && manifest.SchemaVersion < 3)
         {
             return $"Module '{manifest.Id}' declares contributes but uses schema "
@@ -307,6 +325,13 @@ internal static class ModuleCompatibility
         var contributionError = ValidateContributions(manifest);
         if (contributionError is not null)
             return contributionError;
+
+        if (manifest.IsGame && manifest.SchemaVersion >= 3
+            && (manifest.Contributes?.Games is not { Count: > 0 }))
+        {
+            return $"Game module '{manifest.Id}' uses schema 3 without contributes.games; "
+                + "a schema-3 game must declare its catalog entry.";
+        }
 
         if (!string.IsNullOrWhiteSpace(manifest.Distribution)
             && !string.Equals(manifest.Distribution, ModuleDistributions.Bundled, StringComparison.OrdinalIgnoreCase)
@@ -324,6 +349,63 @@ internal static class ModuleCompatibility
 
         return ValidateCapabilities(manifest);
     }
+
+    private static string? ValidateIdentity(ModuleManifest manifest)
+    {
+        foreach (var (label, value, maximum) in new[]
+        {
+            ("id", manifest.Id, 64),
+            ("assembly", manifest.Assembly, 260),
+            ("entry", manifest.Entry, 260),
+        })
+        {
+            if (value.Length > maximum || HasControl(value))
+                return $"Module '{manifest.Id}' has an invalid {label}.";
+            if (label == "id" && !IsContributionToken(value))
+                return $"Module '{manifest.Id}' has an invalid id.";
+        }
+
+        foreach (var setting in manifest.Settings ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(setting) || setting.Length > 128
+                || HasControl(setting))
+            {
+                return $"Module '{manifest.Id}' has an invalid settings entry.";
+            }
+        }
+
+        return null;
+    }
+
+    private static string? ValidateDependencies(ModuleManifest manifest)
+    {
+        foreach (var (label, dependencies) in new[]
+        {
+            ("after", manifest.After),
+            ("afterOptional", manifest.AfterOptional),
+        })
+        {
+            if (dependencies is null)
+                continue;
+            if (dependencies.Count > 64)
+                return $"Module '{manifest.Id}' declares more than 64 {label} entries.";
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var dependency in dependencies)
+            {
+                if (!IsContributionToken(dependency))
+                    return $"Module '{manifest.Id}' has an invalid {label} id '{dependency}'.";
+                if (string.Equals(dependency, manifest.Id, StringComparison.Ordinal))
+                    return $"Module '{manifest.Id}' cannot depend on itself.";
+                if (!seen.Add(dependency))
+                    return $"Module '{manifest.Id}' declares '{dependency}' twice in {label}.";
+            }
+        }
+
+        return null;
+    }
+
+    private static bool HasCanonicalDelimiter(string? value) =>
+        value is not null && value.IndexOfAny([',', '=', '\t']) >= 0;
 
     private static string? ValidateContributions(ModuleManifest manifest)
     {
@@ -354,22 +436,31 @@ internal static class ModuleCompatibility
             foreach (var (store, value) in game.StoreIds ?? new Dictionary<string, string>())
             {
                 if (!IsStoreToken(store) || string.IsNullOrWhiteSpace(value)
-                    || value.Length > 128 || HasControl(value))
+                    || value.Length > 128 || HasControl(value)
+                    || HasCanonicalDelimiter(value))
                 {
                     return $"Module '{manifest.Id}' game '{game.Id}' has an invalid store id entry.";
                 }
             }
             if (game.Executable is { Length: > 512 } || HasControl(game.Executable))
                 return $"Module '{manifest.Id}' game '{game.Id}' has an invalid executable.";
+            if (game.Roots is { Count: > 32 } || game.Tools is { Count: > 32 })
+                return $"Module '{manifest.Id}' game '{game.Id}' declares too many roots or tools.";
             foreach (var root in game.Roots ?? [])
             {
-                if (string.IsNullOrWhiteSpace(root) || root.Length > 512 || HasControl(root))
+                if (string.IsNullOrWhiteSpace(root) || root.Length > 512 || HasControl(root)
+                    || HasCanonicalDelimiter(root))
+                {
                     return $"Module '{manifest.Id}' game '{game.Id}' has an invalid root.";
+                }
             }
             foreach (var tool in game.Tools ?? [])
             {
-                if (string.IsNullOrWhiteSpace(tool) || tool.Length > 512 || HasControl(tool))
+                if (string.IsNullOrWhiteSpace(tool) || tool.Length > 512 || HasControl(tool)
+                    || HasCanonicalDelimiter(tool))
+                {
                     return $"Module '{manifest.Id}' game '{game.Id}' has an invalid tool.";
+                }
             }
         }
 

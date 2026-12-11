@@ -318,7 +318,7 @@ public sealed class ContentUpdateWorkflow(
             if (!byId.TryGetValue(update.GameId, out var status))
                 continue;
             var inspected = await status.InspectAsync(ct).ConfigureAwait(false);
-            if (inspected is null)
+            if (inspected is null || inspected.Capabilities is null)
                 continue;
             // IContentUpdate mutates content, never the install. A store-owned game whose binary the
             // launcher must not touch can still schedule its own mod updates, so the mod surface is
@@ -385,6 +385,8 @@ public sealed class ContentUpdateWorkflow(
         var now = _time.GetUtcNow();
         if (!refresh
             && cache.TryGetValue(key, out var cached)
+            && cached is not null
+            && cached.Check is not null
             && now - cached.CheckedAtUtc < CheckCacheLifetime)
         {
             return (cached.Check, false);
@@ -416,9 +418,16 @@ public sealed class ContentUpdateWorkflow(
             return new Dictionary<string, ContentUpdateCacheEntry>(StringComparer.Ordinal);
         try
         {
-            return JsonSerializer.Deserialize<Dictionary<string, ContentUpdateCacheEntry>>(
-                       setting)
-                   ?? new Dictionary<string, ContentUpdateCacheEntry>(StringComparer.Ordinal);
+            var parsed = JsonSerializer.Deserialize<Dictionary<string, ContentUpdateCacheEntry>>(
+                setting);
+            return parsed is null
+                ? new Dictionary<string, ContentUpdateCacheEntry>(StringComparer.Ordinal)
+                : parsed
+                    .Where(entry => entry.Value is { Check: not null })
+                    .ToDictionary(
+                        entry => entry.Key,
+                        entry => entry.Value,
+                        StringComparer.Ordinal);
         }
         catch (JsonException)
         {

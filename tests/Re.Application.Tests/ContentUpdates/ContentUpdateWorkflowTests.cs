@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Re.Application.ContentUpdates;
 using Re.Product;
@@ -187,18 +188,22 @@ public sealed class UpdateWorkflowTests
         public bool Mods { get; init; }
         public bool Available { get; set; }
         public bool FailApply { get; set; }
+
+        public bool NullCapabilities { get; init; }
         public int Applied { get; private set; }
         public int Checks { get; private set; }
 
         public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
-            Task.FromResult(new GameStatus(Id, DisplayName, true, "ready", [])
-            {
-                Capabilities = new GameCapabilities
+            Task.FromResult(NullCapabilities
+                ? new GameStatus(Id, DisplayName, true, "ready", []) { Capabilities = null! }
+                : new GameStatus(Id, DisplayName, true, "ready", [])
                 {
-                    ManagesInstall = Managed,
-                    HasMods = Mods,
-                },
-            });
+                    Capabilities = new GameCapabilities
+                    {
+                        ManagesInstall = Managed,
+                        HasMods = Mods,
+                    },
+                });
 
         public Task<ContentUpdateCheck> CheckAsync(
             string? instanceId,
@@ -256,6 +261,28 @@ public sealed class UpdateWorkflowTests
             IProgress<ContentUpdateProgress>? progress = null,
             CancellationToken ct = default) =>
             throw new NotSupportedException();
+    }
+
+    [Fact]
+    public async Task NullCapabilitiesAndNullCacheEntriesAreSkipped()
+    {
+        var nullCapabilities = new FakeUpdate("eco:null-cap") { NullCapabilities = true };
+        var workflow = new ContentUpdateWorkflow(
+            Registry(nullCapabilities), new FakeSettings());
+        var skipped = await FluentActions.Awaiting(() => workflow.ListAsync(check: false))
+            .Should().ThrowAsync<ContentUpdateException>();
+        skipped.Which.Code.Should().Be(ContentUpdateErrorCodes.NotOwned);
+
+        var settings = new FakeSettings
+        {
+            [ContentUpdateSettingKeys.CheckCache] = JsonSerializer.Serialize(
+                new Dictionary<string, object?> { ["eco:test\0"] = null }),
+        };
+        var game = new FakeUpdate("eco:test");
+        var cached = await new ContentUpdateWorkflow(Registry(game), settings)
+            .ListAsync(check: true);
+        cached.Should().ContainSingle();
+        game.Checks.Should().Be(1);
     }
 
     private sealed class FakeSettings : IContentUpdatePolicySettings

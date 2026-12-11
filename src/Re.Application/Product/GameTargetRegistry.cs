@@ -26,8 +26,8 @@ public sealed class GameTargetRegistry(IGameStatusRegistry games) : IGameTargetR
             try
             {
                 var status = await game.InspectAsync(ct).ConfigureAwait(false);
-                var published = status.Targets
-                    .Where(target => string.Equals(
+                var published = (status.Targets ?? [])
+                    .Where(target => target is not null && string.Equals(
                         target.GameId, game.Id, StringComparison.Ordinal))
                     .ToArray();
                 result.AddRange(published.Length > 0

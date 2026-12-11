@@ -705,6 +705,26 @@ public static class LauncherModuleLoader
                             $"Module '{manifest.Id}' returned a null command group list.");
                         continue;
                     }
+                    var groupNames = new HashSet<string>(StringComparer.Ordinal);
+                    var invalidGroup = false;
+                    foreach (var group in commandGroups)
+                    {
+                        if (group is null
+                            || string.IsNullOrWhiteSpace(group.Name)
+                            || group.Name.Any(char.IsControl)
+                            || !groupNames.Add(group.Name))
+                        {
+                            invalidGroup = true;
+                            break;
+                        }
+                    }
+                    if (invalidGroup)
+                    {
+                        result.RemoveDynamicSources(addedSources);
+                        result.Errors.Add(
+                            $"Module '{manifest.Id}' has an invalid or duplicate command group.");
+                        continue;
+                    }
 
                     if (stagedGames is not null)
                     {

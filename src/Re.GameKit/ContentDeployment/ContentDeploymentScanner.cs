@@ -62,6 +62,7 @@ internal static class ContentDeploymentScanner
         ContentDeploymentLimits limits,
         IReadOnlySet<string>? requiredHashes,
         bool deep,
+        IReadOnlyDictionary<string, ContentLockedFile>? metadataProofs = null,
         CancellationToken ct = default)
     {
         var tree = new ScannedTree();
@@ -167,7 +168,23 @@ internal static class ContentDeploymentScanner
                                     && hashedBytes + size <= limits.MaxHashedBytes
                                 : size <= limits.MaxHashedFileBytes
                                     && hashedBytes + size <= limits.MaxHashedBytes);
-                    if (withinBudget)
+                    if (withinBudget
+                        && !deep
+                        && metadataProofs is not null
+                        && metadataProofs.TryGetValue(
+                            ScannedTree.Key(rootId, safe), out var proof)
+                        && proof.Size == size
+                        && proof.ModifiedUtc == lastWrite
+                        && proof.Sha256.Length == 64)
+                    {
+                        // The ownership record is a hash cache keyed by the file's size and
+                        // modification time. A shallow inspection may reuse that proof instead of
+                        // reading every byte; a deep verify deliberately bypasses it. A same-size,
+                        // same-timestamp edit is the accepted fast-path risk, and doctor/verify
+                        // provide the byte-proof path.
+                        sha256 = proof.Sha256;
+                    }
+                    else if (withinBudget)
                     {
                         hashedFiles++;
                         try

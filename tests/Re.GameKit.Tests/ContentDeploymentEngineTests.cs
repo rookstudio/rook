@@ -1134,6 +1134,30 @@ public sealed class ContentDeploymentEngineTests
     }
 
     [Fact]
+    public async Task ShallowInspectionReusesTheMetadataProofAndDeepInspectionHashes()
+    {
+        using var fixture = new DeploymentFixture();
+        var engine = fixture.Engine();
+        var source = fixture.WriteSource("a.bin", "alpha");
+        await engine.ApplyAsync(
+            "instance", [fixture.Desired("a.bin", source)], DeploymentFixture.Confirmed());
+        var target = fixture.Target("a.bin");
+        var modified = File.GetLastWriteTimeUtc(target);
+        File.WriteAllText(target, "bravo");
+        File.SetLastWriteTimeUtc(target, modified);
+
+        var shallow = await engine.InspectAsync("instance");
+        shallow.Files.Single(file => file.Target.RelativePath == "a.bin")
+            .State.Should().Be(ContentDeploymentStates.Deployed,
+                "size and mtime match the ownership record, so the fast path may reuse its digest");
+
+        var deep = await engine.InspectAsync("instance", deep: true);
+        deep.Files.Single(file => file.Target.RelativePath == "a.bin")
+            .State.Should().Be(ContentDeploymentStates.Modified,
+                "a deep inspection re-hashes the bytes and exposes the same-size edit");
+    }
+
+    [Fact]
     public async Task IngestAdoptsAnEditedTargetAndTheNextPlanPreservesIt()
     {
         using var fixture = new DeploymentFixture();

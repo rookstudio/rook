@@ -245,8 +245,10 @@ supported.
 - Content-update checks are cached per game/instance for five minutes in the durable update settings;
   `rl content update list --refresh` bypasses the cache and a successful apply invalidates it. The
   cache stores the adapter's answer, not a deployment hash, so it shortens repeated policy/launch
-  checks but does not make a first check incremental. A per-file size/mtime hash cache remains a
-  later optimization; `content verify` still deep-hashes every recorded target.
+  checks but does not make a first check incremental. A shallow deployment inspection reuses the
+  ownership record's digest when a target's size and mtime still match, so repeated status does not
+  re-hash every byte; `content verify` and a deep inspection deliberately re-hash and expose a
+  same-size, same-timestamp edit. The metadata shortcut is a fast path, not byte proof.
 - The durable download queue (`rl content download ...`) is single-writer per state directory. It
   deduplicates destination+digest, keeps alternate URLs as aliases, and reuses the fetcher's
   verified `.part`; a process cannot preempt another process's socket, so pause/cancel become final

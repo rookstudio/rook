@@ -106,8 +106,15 @@ public sealed class ContentDeploymentEngine
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(instanceId);
         var lockfile = ContentDeploymentStore.Read(_stateDirectory, instanceId);
+        var proofs = deep
+            ? null
+            : lockfile.Files.ToDictionary(
+                file => ScannedTree.Key(file.RootId, file.RelativePath),
+                file => file,
+                StringComparer.Ordinal);
         var scan = await ContentDeploymentScanner
-            .ScanAsync(_roots, _ignored, _limits, RequiredHashes(lockfile), deep, ct)
+            .ScanAsync(
+                _roots, _ignored, _limits, RequiredHashes(lockfile), deep, proofs, ct)
             .ConfigureAwait(false);
         return InspectState(instanceId, lockfile, scan);
     }
@@ -352,7 +359,7 @@ public sealed class ContentDeploymentEngine
                 _limits,
                 RequiredHashes(lockfile),
                 true,
-                ct)
+                ct: ct)
             .ConfigureAwait(false);
         var data = BuildPlanData(instanceId, desired, lockfile, scan, resolved);
         return BuildPlan(instanceId, resolved, data);
@@ -396,7 +403,7 @@ public sealed class ContentDeploymentEngine
                 _limits,
                 RequiredHashes(lockfile),
                 true,
-                ct)
+                ct: ct)
             .ConfigureAwait(false);
         var data = BuildPlanData(instanceId, desired, lockfile, scan, resolved);
         var planHash = ContentDeploymentPlanner.Hash(instanceId, resolved, data.Operations);
@@ -495,7 +502,7 @@ public sealed class ContentDeploymentEngine
 
         var method = ResolvePurgeMethod(lockfile.Method);
         var scan = await ContentDeploymentScanner
-            .ScanAsync(_roots, _ignored, _limits, RequiredHashes(lockfile), true, ct)
+            .ScanAsync(_roots, _ignored, _limits, RequiredHashes(lockfile), true, ct: ct)
             .ConfigureAwait(false);
         var empty = Array.Empty<ContentDeploymentFile>();
         var data = BuildPlanData(instanceId, empty, lockfile, scan, method);

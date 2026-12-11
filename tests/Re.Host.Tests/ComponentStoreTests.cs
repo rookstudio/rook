@@ -268,6 +268,59 @@ public class ComponentStoreTests
     }
 
     [Fact]
+    public async Task AJournalWriteFailureAfterTheRowWriteDoesNotQuarantineTheRow()
+    {
+        var inner = new FailingJournalStore();
+        await inner.SetAsync(Entity, new StoredComponent(1, Json("alice")));
+        var store = new ComponentStore(inner);
+        store.Register(new TestComponent
+        {
+            Id = "profile",
+            CurrentVersion = 2,
+            Migrate = payload => new JsonObject
+            {
+                ["FullName"] = payload["Name"]?.DeepClone(),
+            },
+        });
+
+        (await store.GetAsync<RenamedProfile>(Entity))!.FullName.Should().Be("alice");
+        (await inner.GetAsync<StoredComponent>(Entity))!.Version.Should().Be(2);
+        store.QuarantineRecords.Should().BeEmpty();
+
+        inner.FailDone = false;
+        (await store.GetAsync<RenamedProfile>(Entity))!.FullName.Should().Be("alice");
+        var journal = await inner.GetAsync<ComponentMigrationRecord>(
+            new EntityRef("re.host.component-migration", "profile/mine"));
+        journal!.State.Should().Be("done");
+    }
+
+    [Fact]
+    public async Task QueryRetriesARecoverableQuarantineInsteadOfHidingTheRow()
+    {
+        var inner = new InMemoryStore();
+        await inner.SetAsync(Entity, new StoredComponent(1, Json("alice")));
+        var old = new ComponentStore(inner);
+        old.Register(Definition(2));
+        var refuse = () => old.GetAsync<Profile>(Entity);
+        await refuse.Should().ThrowAsync<ComponentStoreException>();
+
+        var upgraded = new ComponentStore(inner);
+        upgraded.Register(new TestComponent
+        {
+            Id = "profile",
+            CurrentVersion = 2,
+            Repair = true,
+        });
+
+        var rows = new List<(EntityRef Entity, Profile Value)>();
+        await foreach (var row in upgraded.QueryAsync<Profile>())
+            rows.Add(row);
+
+        rows.Should().ContainSingle().Which.Value.Name.Should().Be("alice");
+        upgraded.QuarantineRecords.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task AtomicMutatorsFallBackWhenTheInnerStoreHasNoCapability()
     {
         var inner = new InMemoryStore();
@@ -419,6 +472,28 @@ public class ComponentStoreTests
             () => store.GetAsync<Profile>(entity));
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => store.DeleteAsync<Profile>(entity));
+    }
+
+    private sealed class FailingJournalStore : IStore
+    {
+        private readonly InMemoryStore _inner = new();
+        public bool FailDone { get; set; } = true;
+
+        public Task<T?> GetAsync<T>(EntityRef entity, CancellationToken ct = default) where T : class =>
+            _inner.GetAsync<T>(entity, ct);
+
+        public Task SetAsync<T>(EntityRef entity, T value, CancellationToken ct = default) where T : class
+        {
+            if (FailDone && value is ComponentMigrationRecord { State: "done" })
+                throw new IOException("journal unavailable");
+            return _inner.SetAsync(entity, value, ct);
+        }
+
+        public Task<bool> DeleteAsync<T>(EntityRef entity, CancellationToken ct = default) where T : class =>
+            _inner.DeleteAsync<T>(entity, ct);
+
+        public IAsyncEnumerable<(EntityRef Entity, T Value)> QueryAsync<T>(
+            CancellationToken ct = default) where T : class => _inner.QueryAsync<T>(ct);
     }
 
     private sealed class PlainStore(IStore inner) : IStore

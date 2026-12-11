@@ -11,6 +11,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Re.Modules\Re.Modules.csproj" />
     <ProjectReference Include="..\..\src\Re.Module.Contracts\Re.Module.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Testing\Re.Testing.csproj" />
     <ProjectReference Include="..\..\samples\Re.Sample.ExternalModule\Re.Sample.ExternalModule.csproj" />
   </ItemGroup>
   <ItemGroup>

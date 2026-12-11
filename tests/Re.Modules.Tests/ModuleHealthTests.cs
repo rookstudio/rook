@@ -1,6 +1,8 @@
 using FluentAssertions;
 using Re.Abi;
+using Re.Host;
 using Re.Module.Sdk;
+using Re.Testing;
 
 namespace Re.Modules.Tests;
 
@@ -39,6 +41,43 @@ public sealed class ModuleHealthTests
         health.Snapshot().Should().Contain(entry => entry.ModuleId == "loaded"
             && entry.State == "degraded"
             && entry.Errors.Count == 1);
+    }
+
+    [Fact]
+    public async Task APluginFailureMapsToTheFirstModuleThatDeclaredIt()
+    {
+        var pluginId = new PluginId("re.game");
+        var host = new PluginHost(
+            new InMemoryStore(),
+            new InMemoryEvents(),
+            new InMemoryJobs(),
+            new InMemorySecretVault());
+        host.AddPlugin(pluginId, new FailingPlugin(), TrustLevel.Trusted);
+        await host.BuildAsync();
+
+        var set = new LauncherModuleSet();
+        set.Modules.Add(new LoadedModule(new FakeModule("first"), [(pluginId, new FailingPlugin())]));
+        set.Modules.Add(new LoadedModule(new FakeModule("second"), [(pluginId, new FailingPlugin())]));
+        var health = new ModuleHealthRegistry();
+
+        health.Observe(set);
+        health.ObserveHost(host, set);
+
+        health.Snapshot().Should().Contain(entry => entry.ModuleId == "first"
+            && entry.State == "failed"
+            && entry.Plugins["re.game"] == "failed");
+        health.Snapshot().Should().Contain(entry => entry.ModuleId == "second"
+            && entry.State == "loaded");
+    }
+
+    private sealed class FailingPlugin : IPlugin
+    {
+        public void Configure(IPluginBuilder builder) { }
+
+        public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
+            throw new InvalidOperationException("activation failed");
+
+        public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
     }
 
     private sealed class FakeModule(string id) : ILauncherModule

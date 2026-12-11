@@ -66,7 +66,7 @@ public sealed class ModuleHealthRegistry
         var owners = new Dictionary<PluginId, string>();
         foreach (var module in set.Modules)
             foreach (var (pluginId, _) in module.Plugins)
-                owners[pluginId] = module.Module.Id;
+                owners.TryAdd(pluginId, module.Module.Id);
 
         lock (_gate)
         {

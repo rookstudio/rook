@@ -69,6 +69,421 @@
         }
       }
     },
+    "ContentArchiveInstallPlan": {
+      "schemaVersion": 2,
+      "properties": {
+        "gameId": {
+          "type": "string",
+          "nullable": false
+        },
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "archivePath": {
+          "type": "string",
+          "nullable": false
+        },
+        "archiveSha256": {
+          "type": "string",
+          "nullable": false
+        },
+        "planHash": {
+          "type": "string",
+          "nullable": false
+        },
+        "canApply": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "ref": "ContentArchiveFile",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "ref": "ContentFileConflict",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "choices": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "ContentCollectionPlan": {
+      "schemaVersion": 2,
+      "properties": {
+        "collectionId": {
+          "type": "string",
+          "nullable": false
+        },
+        "gameId": {
+          "type": "string",
+          "nullable": false
+        },
+        "canApply": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "phases": {
+          "type": "array",
+          "items": {
+            "ref": "ContentCollectionPhasePlan",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "ref": "ContentFileConflict",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "choices": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "ContentDeploymentIngestResult": {
+      "schemaVersion": 2,
+      "properties": {
+        "applied": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "operationId": {
+          "type": "string",
+          "nullable": false
+        },
+        "revision": {
+          "type": "string",
+          "nullable": true
+        },
+        "adopted": {
+          "type": "integer",
+          "nullable": false
+        },
+        "missing": {
+          "type": "integer",
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "ContentDeploymentPlan": {
+      "schemaVersion": 2,
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "operationId": {
+          "type": "string",
+          "nullable": false
+        },
+        "planHash": {
+          "type": "string",
+          "nullable": false
+        },
+        "method": {
+          "type": "string",
+          "nullable": false
+        },
+        "canApply": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "operations": {
+          "type": "array",
+          "items": {
+            "ref": "ContentOperation",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "ref": "ContentFileConflict",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "ContentDeploymentResult": {
+      "schemaVersion": 2,
+      "properties": {
+        "applied": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "operationId": {
+          "type": "string",
+          "nullable": false
+        },
+        "revision": {
+          "type": "string",
+          "nullable": true
+        },
+        "linked": {
+          "type": "integer",
+          "nullable": false
+        },
+        "backedUp": {
+          "type": "integer",
+          "nullable": false
+        },
+        "removed": {
+          "type": "integer",
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "ContentDeploymentState": {
+      "schemaVersion": 2,
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "revision": {
+          "type": "string",
+          "nullable": true
+        },
+        "method": {
+          "type": "string",
+          "nullable": true
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "ref": "ContentFileState",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "ref": "ContentFileConflict",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "ContentDownloadItem": {
+      "schemaVersion": 2,
+      "properties": {
+        "id": {
+          "type": "string",
+          "nullable": false
+        },
+        "url": {
+          "type": "string",
+          "nullable": false
+        },
+        "destination": {
+          "type": "string",
+          "nullable": false
+        },
+        "sha256": {
+          "type": "string",
+          "nullable": false
+        },
+        "expectedBytes": {
+          "type": "integer",
+          "nullable": true
+        },
+        "status": {
+          "type": "string",
+          "nullable": false
+        },
+        "downloaded": {
+          "type": "integer",
+          "nullable": false
+        },
+        "total": {
+          "type": "integer",
+          "nullable": true
+        },
+        "error": {
+          "type": "string",
+          "nullable": true
+        },
+        "createdUtc": {
+          "type": "string",
+          "nullable": false,
+          "format": null
+        },
+        "updatedUtc": {
+          "type": "string",
+          "nullable": false,
+          "format": null
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "ContentDownloadList": {
+      "schemaVersion": 2,
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "ref": "ContentDownloadItem",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "ContentFomodPlan": {
+      "schemaVersion": 2,
+      "properties": {
+        "moduleName": {
+          "type": "string",
+          "nullable": false
+        },
+        "archivePath": {
+          "type": "string",
+          "nullable": false
+        },
+        "archiveSha256": {
+          "type": "string",
+          "nullable": false
+        },
+        "planHash": {
+          "type": "string",
+          "nullable": false
+        },
+        "canApply": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "ref": "ContentFomodFile",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "selectedPlugins": {
+          "type": "array",
+          "items": {
+            "ref": "ContentFomodPlugin",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "flags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "ref": "ContentFileConflict",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "choices": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
     "ContentProfile": {
       "schemaVersion": 2,
       "properties": {
@@ -678,6 +1093,67 @@
           "type": "array",
           "items": {
             "ref": "LauncherCommandView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherContentDeploymentVerification": {
+      "schemaVersion": 2,
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "ok": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "revision": {
+          "type": "string",
+          "nullable": true
+        },
+        "tracked": {
+          "type": "integer",
+          "nullable": false
+        },
+        "deployed": {
+          "type": "integer",
+          "nullable": false
+        },
+        "modified": {
+          "type": "integer",
+          "nullable": false
+        },
+        "missing": {
+          "type": "integer",
+          "nullable": false
+        },
+        "unverified": {
+          "type": "integer",
+          "nullable": false
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "ref": "ContentFileState",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "ref": "ContentFileConflict",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
             "nullable": false
           },
           "nullable": false
@@ -1803,6 +2279,23 @@
           "type": "array",
           "items": {
             "ref": "ModuleRegistrySourceView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "ModuleShowView": {
+      "schemaVersion": 2,
+      "properties": {
+        "module": {
+          "ref": "ModuleListEntry",
+          "nullable": false
+        },
+        "games": {
+          "type": "array",
+          "items": {
+            "ref": "ModuleGameContribution",
             "nullable": false
           },
           "nullable": false

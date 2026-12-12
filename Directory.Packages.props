@@ -17,6 +17,8 @@
     <PackageVersion Include="Spectre.Console" Version="0.57.2" />
     <PackageVersion Include="SkiaSharp" Version="4.153.1" />
     <PackageVersion Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.153.1" />
+    <PackageVersion Include="SharpCompress" Version="0.50.12" />
+    <PackageVersion Include="System.IO.Hashing" Version="10.0.0" />
   </ItemGroup>
   <ItemGroup>
     <PackageVersion Include="xunit" Version="2.4.2" />

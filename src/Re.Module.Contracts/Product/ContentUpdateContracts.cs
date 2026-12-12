@@ -28,6 +28,10 @@ public static class ContentUpdateSettingKeys
 
     /// <summary>Maximum games one run may update at once, 1–4.</summary>
     public const string MaxConcurrency = "updates.max-concurrency";
+
+    /// <summary>Durable per-game/instance check results, bounded by the workflow's short lifetime.
+    /// A cached check is evidence from the last adapter call, not a fresh provider answer.</summary>
+    public const string CheckCache = "updates.check-cache";
 }
 
 /// <summary>The stable codes an update policy or adapter failure carries.</summary>

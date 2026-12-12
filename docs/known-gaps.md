@@ -60,6 +60,39 @@ supported.
 
 ## Modules and trust
 
+- The unified `library` core does not dispatch another module's command in-process. For a game
+  entry, `rl library play <game>` returns the game's typed `next` command (for example
+  `rl minecraft play ...`); a GUI must follow that command so accounts, instances and content stay
+  with the game. Only a local recipe is launched directly by the core through `LaunchWorkflow`.
+- A detached local launch is recorded in the platform play-time ledger, but its terminal state is
+  finalized by the daemon reconciler. Without a running daemon, `rl library running` can show the
+  last known `running` row until a later reconcile; the core deliberately does not write from a
+  read-only command.
+- The optional library providers are separate registry modules: `library.compat` owns managed
+  Wine/Proton runners, DXVK/VKD3D components and prefix tools; `library.import` owns read-only
+  launcher scanners; `library.install` owns typed installer recipes; `library.metadata` owns
+  artwork caching and online metadata. All four declare `after: ["library.local"]` and write
+  recipes only through `ILibraryRecipeAuthority`, which `library.local` owns and implements over
+  its internal `LibraryRecipeStore`. That keeps profile validation, duplicate handling and the
+  manual-metadata precedence in one module; the raw store is not a cross-module contract.
+  `library.compat` also exports the narrow `ICompatibilityRuntime`; `library.local` imports it
+  optionally and falls back to system Wine/Proton when it is absent. Store kinds are unchanged,
+  but before 1.0.0 the stored CLR type names moved (`Re.Module.Library.LocalGame` to
+  `Re.Product.LocalGame`, the overlay entry to
+  `Re.Module.Library.Runtime.LibraryOverlayEntry`, and the runner/component/install records into
+  their new modules). There is deliberately no migration shim in this pre-release line; a
+  pre-split development store is not upgraded, so re-add those recipes or start from a clean
+  product store. Runtime helpers shared by these modules live in the non-module assembly
+  `Re.Module.Library.Runtime` (`runner`, text/YAML parsing, status views, verified archives, the
+  overlay repository and its merge policy); `Re.Product` keeps only the models, the authority
+  contract and the compatibility seam, so the runtime never loads or mutates through a Product
+  type.
+- An overlay entry and its cross-process generation are two store writes. The entry is the durable
+  fact; the generation is cache hygiene and is advanced best-effort after a successful write. A
+  crash or unavailable state write between them can serve stale overlay data only until the
+  catalog's one-second TTL, not permanently. A store with multi-entity transactions would remove
+  that window, but the current `IStoreAtomic` contract is single-entity. Overlay `--clear` removes
+  the user opinion and reveals the contribution/recipe fallback; it is not a hard delete.
 - The local library importers are read-only snapshots of another launcher's files. They do not run
   the source client, do not keep watching it, and do not overwrite an existing Rook id. Steam
   shortcuts and installed Steam apps are deliberately separate sources (`steam` and
@@ -221,17 +254,55 @@ supported.
   loopback endpoint record, keeping no store of its own; `rl ops list` and the desktop see the same
   operations.
 
-- Game-neutral content is read/plan/install (`rl content list|search|plan|install`). Install is a
-  delegated `IContentApply`, not a platform resolver or deployment engine: the game owns the
-  closure, consent and deployment, and a game without the capability returns `content.no-apply`.
-  Search accepts a source token, a one-based page and the instance's game version; a game that
-  publishes no digest uses the observed-integrity cache and records the observed SHA-256, which is
-  corruption evidence, not provider verification. Hytale, Minecraft, RimWorld, Terraria and DRG
-  implement apply; SS14 and Sunrise expose no user-content mutation path because their content is
+- Game-neutral content is read/plan/install plus optional file deployment
+  (`rl content list|search|plan|install` and `status|conflicts|diff|deploy|verify|ingest|purge`).
+  `content ingest` adopts modified or untracked bytes as external records: it writes the ownership
+  record only, and the engine preserves those records when a later desired set does not name them.
+  A game's own desired entry at the same path still replaces the external file through a backup.
+- Content-update checks are cached per game/instance for five minutes in the durable update settings;
+  `rl content update list --refresh` bypasses the cache and a successful apply invalidates it. The
+  cache stores the adapter's answer, not a deployment hash, so it shortens repeated policy/launch
+  checks but does not make a first check incremental. A shallow deployment inspection reuses the
+  ownership record's digest when a target's size and mtime still match, so repeated status does not
+  re-hash every byte; `content verify` and a deep inspection deliberately re-hash and expose a
+  same-size, same-timestamp edit. The metadata shortcut is a fast path, not byte proof.
+- The durable download queue (`rl content download ...`) is single-writer per state directory. It
+  deduplicates destination+digest, keeps alternate URLs as aliases, and reuses the fetcher's
+  verified `.part`; a process cannot preempt another process's socket, so pause/cancel become final
+  when the active transfer ends and resume starts from the part. The queue is explicit, not a
+  daemon scheduler.
+- The mapped archive installer (`rl content archive plan|apply`) is neutral and mapping-driven: a
+  caller supplies the root, archive-prefix mappings and headless choices. It extracts zip/tar under
+  the normal archive limits and hands the selected files to the deployment engine. 7z and RAR are
+  refused at plan time (7z is read through SharpCompress under the same limits; RAR remains an
+  explicit refusal). `rl content archive fomod` parses `fomod/ModuleConfig.xml` with explicit
+  headless group choices and evaluates flag and game-version dependencies. `fomod-apply` verifies
+  the plan hash and writes the selected sources through the deployment engine. A file dependency
+  needs an installed-file inventory and is reported as unresolved rather than guessed; a FOMOD
+  condition that needs that inventory is not applied.
+- Install is a
+  delegated `IContentApply`: the game owns the closure and package mutation, and a game without the
+  capability returns `content.no-apply`. A game that also exposes `IContentDeployment` gets the
+  platform's neutral ownership/plan/journal/backup engine; games without it are unchanged. Search
+  accepts a source token, a one-based page and the instance's game version; a game that publishes no
+  digest uses the observed-integrity cache and records the observed SHA-256, which is corruption
+  evidence, not provider verification. Hytale, Minecraft, RimWorld, Terraria and DRG implement
+  apply; SS14 and Sunrise expose no user-content mutation path because their content is
   server/runtime state, not a user-owned mod profile. DRG apply writes the active profile and
   content-addressed library, then rebuilds the integration pak; a failed deployment restores the
   profile document. Terraria verifies a pinned `ContentSelection.Version` against the current
   Workshop catalog and refuses a mismatch instead of silently installing the current item.
+- P2 content planning is additive and read-only: schema-3 collections expose ordered phases,
+  optional choices, dependencies/conflicts and patch targets through
+  `rl content collection plan`; `ContentSortPlanner` is a deterministic masters/after/before
+  topological order for an `IContentSortProvider`; and `ContentKnownFileIndex` stores SHA-256 plus
+  provider MD5/xxHash3 identities. `content collection apply` resolves and writes each phase through
+  the game's own `IContentApply` with cumulative selections; collection patches are still plan
+  evidence only. There is no shipped Bethesda provider and no provider-known-file feed yet: those
+  need a game-specific provider and a signed source.
+- 7z is read through SharpCompress under the same entry/total/link limits as zip/tar; RAR remains
+  refused at the container header. The package and MIT notice are recorded in
+  [`THIRD-PARTY.md`](../THIRD-PARTY.md).
 - Save snapshots are local manifests only (`rl saves`), for a game that implements `ISaveGame`
   (Minecraft and RimWorld today); no hosted or cross-device save sync is implemented. Their blobs
   are exposed through `IContentReferences`, and a game collector unions that set with its own
@@ -293,9 +364,10 @@ supported.
   [`support-matrix.md`](support-matrix.md).
 - Steam and Library home cards are dynamic: each module registers an `IGameStatusProvider` on the
   shared `IGameStatusRegistry`, and every `rl status`/`rl overview` read re-queries it. Steam
-  re-discovers the local library on a 5-second TTL (local file I/O, no network); the Library
-  provider calls `repository.ListAsync` on every read. An app installed or a recipe imported or
-  removed while the daemon runs appears or disappears on the next read without a module reload.
+  re-discovers the local library on a 5-second TTL (local file I/O, no network); `library.local`
+  calls `repository.ListAsync` on every read, and the `library` core reads the registry plus its
+  `library.overlay` store. An app installed or a recipe imported or removed while the daemon runs
+  appears or disappears on the next read without a module reload.
   The desktop shell still needs a new read to see a change; there is no change-push notification
   over the wire.
 - Terraria is Steam-only: Steam owns its install, updates and process, and the launcher reports

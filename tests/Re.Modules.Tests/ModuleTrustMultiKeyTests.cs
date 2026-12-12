@@ -126,6 +126,34 @@ public sealed class ModuleTrustMultiKeyTests
     }
 
     [Fact]
+    public void Loader_KeepsUsableKeysWhenAnotherConfiguredKeyIsMissing()
+    {
+        using var tree = new TempTree();
+        var moduleDirectory = tree.PathFor("modules/external-sample");
+        CopySampleAssembly(moduleDirectory);
+
+        using var primary = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var primaryPath = WriteKey(tree, "primary", primary);
+        WriteSignedManifest(moduleDirectory, primary);
+
+        var policy = new ModuleTrustPolicy(ModuleTrustMode.Pinned)
+        {
+            Keys =
+            [
+                ModuleTrustKey.FromPath("primary", primaryPath),
+                ModuleTrustKey.FromPath("missing", tree.PathFor("keys/missing.pem")),
+            ],
+        };
+
+        var loaded = LauncherModuleLoader.Load(tree.PathFor("modules"), new ModuleServices(), policy);
+
+        loaded.Modules.Should().ContainSingle().Which.Verification
+            .Should().Be(ModuleVerification.Signed);
+        loaded.Errors.Should().Contain(error =>
+            error.Contains("missing", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void FromEnvironment_ParsesSemicolonSeparatedKeysInOrder()
     {
         var policy = ModuleTrustPolicy.FromEnvironment(name => name switch

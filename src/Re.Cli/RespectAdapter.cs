@@ -645,7 +645,16 @@ internal static class RespectAdapter
                 _commandId.Value,
                 _parameter.Name,
                 new AbiCompletionRequest(context.Word, Siblings(context), Config: null));
-            var results = await _source.CompleteAsync(request, cancellationToken);
+            IReadOnlyList<CompletionCandidate> results;
+            try
+            {
+                results = await ReCliApplication.QueryDynamicSourceAsync(
+                    ct => _source.CompleteAsync(request, ct), cancellationToken);
+            }
+            catch (TimeoutException)
+            {
+                return [];
+            }
             return
             [
                 .. results.Select(r => string.IsNullOrEmpty(r.Description)

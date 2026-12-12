@@ -45,12 +45,14 @@ public sealed record LaunchGateDecision(
 }
 
 /// <summary>The platform seam every game's play path calls. It runs the content-update policy (never
-/// blocking) and the mandatory install gate (blocking only on a mandatory stale client) and returns
-/// one verdict. A game that adds its own launch rule does it inside this decision, not around it.</summary>
+/// blocking), recovers an interrupted file deployment, and checks the mandatory install gate
+/// (blocking only on a mandatory stale client or an unrecoverable deployment journal), returning one
+/// verdict. A game that adds its own launch rule does it inside this decision, not around it.</summary>
 public interface IGameLaunchGate
 {
-    /// <summary>Composes both gates for one game/instance. An adapter failure is a warning, never a
-    /// blocked launch.</summary>
+    /// <summary>Composes the gates for one game/instance. An update-policy adapter failure is a
+    /// warning; an unrecoverable content deployment journal blocks because the instance is half
+    /// committed.</summary>
     Task<LaunchGateDecision> PrepareLaunchAsync(
         string gameId,
         string? instanceId,

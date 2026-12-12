@@ -86,7 +86,7 @@ public sealed class ShareBlobStore(string root)
                     $"The stored bytes for '{attachment.Path}' are missing. Re-import the profile "
                     + "before sharing it again.");
             }
-            var bytes = await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
+            var bytes = await RegularFile.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
             if (bytes.LongLength != attachment.Size)
             {
                 throw new ShareException(

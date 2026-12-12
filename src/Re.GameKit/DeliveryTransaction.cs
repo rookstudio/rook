@@ -15,8 +15,10 @@ namespace Re.GameKit;
 internal sealed class DeliveryTransaction : IDisposable
 {
     private const int SchemaVersion = 1;
+    private const int MaximumJournalEntries = 10_000;
     private const string Prepared = "prepared";
     private const string Committed = "committed";
+    private const string RolledBack = "rolled-back";
     private const string RollbackFailed = "rollback-failed";
     private static readonly TimeSpan DefaultLockTimeout = TimeSpan.FromSeconds(60);
 
@@ -39,6 +41,7 @@ internal sealed class DeliveryTransaction : IDisposable
         IReadOnlyList<JournalEntry> Entries);
 
     private readonly string _journalDirectory;
+    private readonly string _root;
     private readonly string _journalPath;
     private readonly FileStream _lock;
     private readonly List<Entry> _entries = [];
@@ -49,11 +52,19 @@ internal sealed class DeliveryTransaction : IDisposable
     private DeliveryTransaction(string journalDirectory, string operation, FileStream lockStream)
     {
         _journalDirectory = Path.GetFullPath(journalDirectory);
+        _root = RootFor(_journalDirectory);
         _journalPath = Path.Combine(
             _journalDirectory,
             $"{SafeName(operation)}-{Guid.NewGuid():N}.json");
         _lock = lockStream;
     }
+
+    /// <summary>The tree a journal may name. A journal always lives in the root's own
+    /// <c>.transactions</c> directory, so its parent is the only tree recovery may touch. Treating
+    /// the journal as data rather than as executable instructions keeps a hand-written or damaged
+    /// file from deleting or moving a path the transaction never owned.</summary>
+    private static string RootFor(string journalDirectory) =>
+        Directory.GetParent(journalDirectory)?.FullName ?? journalDirectory;
 
     /// <summary>Acquires the root's mutation lock, recovers an interrupted transaction, and starts
     /// a new journal. The lock is held until <see cref="Dispose"/>.</summary>
@@ -99,7 +110,9 @@ internal sealed class DeliveryTransaction : IDisposable
         EnsureReady();
         ArgumentException.ThrowIfNullOrWhiteSpace(target);
         ArgumentException.ThrowIfNullOrWhiteSpace(staged);
-        var fullTarget = Path.GetFullPath(target);
+        var fullTarget = Confine(target, nameof(target));
+        // A staged payload may live in a caller-owned temporary tree (module rollback stages in
+        // /tmp); it is the source of a move into the root, never a path recovery deletes.
         var fullStaged = Path.GetFullPath(staged);
         if (_entries.Any(entry => string.Equals(entry.Target, fullTarget, StringComparison.Ordinal)))
             throw new InvalidOperationException($"'{fullTarget}' is already planned.");
@@ -110,7 +123,7 @@ internal sealed class DeliveryTransaction : IDisposable
         string? fullBackup = null;
         if (backup is not null)
         {
-            fullBackup = Path.GetFullPath(backup);
+            fullBackup = Confine(backup, nameof(backup));
             if (PathExists(fullBackup))
                 throw new IOException($"The backup path '{fullBackup}' already exists.");
         }
@@ -122,6 +135,57 @@ internal sealed class DeliveryTransaction : IDisposable
             throw new InvalidOperationException("The staged path and target must differ.");
 
         _entries.Add(new Entry(fullTarget, fullStaged, fullBackup, existed));
+    }
+
+    /// <summary>Full path, inside <see cref="_root"/>, with no symbolic-link component. A lexical
+    /// containment check alone would follow a parent link at move time, so every existing component
+    /// is inspected for a reparse point before the path can enter a journal.</summary>
+    private string Confine(string path, string parameter)
+    {
+        var full = Path.GetFullPath(path);
+        if (!IsConfinedPath(_root, full))
+        {
+            throw new InvalidOperationException(
+                $"The {parameter} path '{full}' is outside transaction root '{_root}' or crosses a "
+                + "symbolic link.");
+        }
+        return full;
+    }
+
+    private static bool IsConfinedPath(string root, string fullPath)
+    {
+        if (string.Equals(root, fullPath, StringComparison.Ordinal)
+            || !PathSafety.IsWithin(root, fullPath))
+        {
+            return false;
+        }
+
+        var relative = Path.GetRelativePath(root, fullPath);
+        var current = root;
+        foreach (var segment in relative.Split(
+            Path.DirectorySeparatorChar,
+            StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, segment);
+            if (!PathExists(current))
+                break;
+            try
+            {
+                if (new FileInfo(current).LinkTarget is not null
+                    || new DirectoryInfo(current).LinkTarget is not null
+                    || (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                {
+                    return false;
+                }
+            }
+            catch (Exception exception) when (exception is IOException
+                or UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>Moves every planned target aside and every staged payload into place, or restores
@@ -172,7 +236,7 @@ internal sealed class DeliveryTransaction : IDisposable
                     new AggregateException([failure, .. rollback]));
             }
 
-            TryWriteJournal("rolled-back");
+            TryWriteJournal(RolledBack);
             TryDelete(_journalPath);
             throw;
         }
@@ -198,7 +262,7 @@ internal sealed class DeliveryTransaction : IDisposable
             try
             {
                 journal = JsonSerializer.Deserialize<Journal>(
-                    File.ReadAllText(path),
+                    RegularFile.ReadAllText(path),
                     AtomicFile.JsonOptions);
             }
             catch (Exception exception) when (exception is IOException
@@ -210,7 +274,11 @@ internal sealed class DeliveryTransaction : IDisposable
                     exception);
             }
 
-            if (journal is null || journal.SchemaVersion != SchemaVersion)
+            if (journal is null
+                || journal.SchemaVersion != SchemaVersion
+                || journal.State is not (Prepared or Committed or RolledBack or RollbackFailed)
+                || journal.Entries is null
+                || journal.Entries.Count > MaximumJournalEntries)
             {
                 throw new IOException(
                     $"Cannot recover '{path}': unsupported delivery journal.");
@@ -222,13 +290,37 @@ internal sealed class DeliveryTransaction : IDisposable
                 continue;
             }
 
-            var entries = journal.Entries
-                .Select(entry => new Entry(
-                    entry.Target,
-                    entry.Staged,
-                    entry.Backup,
-                    entry.TargetExisted))
-                .ToArray();
+            var root = RootFor(Path.GetFullPath(journalDirectory));
+            var entries = new Entry[journal.Entries.Count];
+            for (var index = 0; index < entries.Length; index++)
+            {
+                var entry = journal.Entries[index]
+                    ?? throw new IOException(
+                        $"Cannot recover '{path}': the delivery journal has a null entry.");
+                var target = Path.GetFullPath(entry.Target);
+                var staged = Path.GetFullPath(entry.Staged);
+                if (entry.Backup is { } declaredBackup)
+                {
+                    var backup = Path.GetFullPath(declaredBackup);
+                    if (!IsConfinedPath(root, backup))
+                    {
+                        throw new IOException(
+                            $"Cannot recover '{path}': backup '{backup}' is outside transaction "
+                            + $"root '{root}' or crosses a symbolic link.");
+                    }
+
+                    entry = entry with { Backup = backup };
+                }
+
+                if (!IsConfinedPath(root, target))
+                {
+                    throw new IOException(
+                        $"Cannot recover '{path}': target '{target}' is outside transaction root "
+                        + $"'{root}' or crosses a symbolic link.");
+                }
+
+                entries[index] = new Entry(target, staged, entry.Backup, entry.TargetExisted);
+            }
             var errors = RollbackEntries(entries);
             if (errors.Count > 0)
             {

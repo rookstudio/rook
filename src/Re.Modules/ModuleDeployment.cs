@@ -21,6 +21,12 @@ public sealed record ModuleDeployment(
     /// <summary>An embedded registry anchor distinct from the module anchor. Null keeps the
     /// legacy behavior of verifying registries with the module trust set.</summary>
     public string? RegistryTrustKeyPem { get; init; }
+
+    /// <summary>The data-only package directory. It sits beside the writable module root so a
+    /// launcher update never owns a user's theme or locale.</summary>
+    public string AssetRoot => Path.Combine(
+        Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(Root))) ?? Root,
+        "assets");
     /// <summary>Every root the startup loader scans, bundled first and the writable root last.</summary>
     public IReadOnlyList<string> LoadRoots
     {

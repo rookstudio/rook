@@ -1,4 +1,5 @@
 using System.Globalization;
+using Re.GameKit;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -156,7 +157,7 @@ public sealed class ModuleIndex
         try
         {
             document = JsonSerializer.Deserialize<ModuleIndexDocument>(
-                File.ReadAllText(path),
+                RegularFile.ReadAllText(path),
                 new JsonSerializerOptions
                 {
                     PropertyNameCaseInsensitive = true,

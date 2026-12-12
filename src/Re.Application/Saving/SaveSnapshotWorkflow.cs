@@ -248,7 +248,7 @@ public sealed class SaveSnapshotWorkflow
                 SaveErrorCodes.InvalidSaveSet, "A save set must declare a non-empty instance id.");
         }
 
-        if (set.Roots.Count == 0)
+        if (set.Roots is null || set.Roots.Count == 0)
         {
             throw new SaveException(
                 SaveErrorCodes.InvalidSaveSet, "A save set must declare at least one root.");
@@ -257,7 +257,7 @@ public sealed class SaveSnapshotWorkflow
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var root in set.Roots)
         {
-            if (string.IsNullOrWhiteSpace(root.Id))
+            if (root is null || string.IsNullOrWhiteSpace(root.Id))
             {
                 throw new SaveException(
                     SaveErrorCodes.InvalidSaveSet,
@@ -271,7 +271,7 @@ public sealed class SaveSnapshotWorkflow
                     $"Save root id '{root.Id}' is declared twice.");
             }
 
-            if (!Path.IsPathFullyQualified(root.Path))
+            if (root.Path is null || !Path.IsPathFullyQualified(root.Path))
             {
                 throw new SaveException(
                     SaveErrorCodes.InvalidSaveSet,

@@ -265,8 +265,46 @@ public sealed class ContentStore
         foreach (var root in _roots)
         {
             var path = BlobPath(root, id);
-            if (File.Exists(path))
+            if (IsAddressable(root, id))
                 return path;
+        }
+        return null;
+    }
+
+    /// <summary>Whether the address is a regular file reached through real algorithm and fan-out
+    /// directories. A symbolic link anywhere in that layout is not a blob: following one would let
+    /// a replaced fan-out make the store read or overwrite bytes outside its own root.</summary>
+    private static bool IsAddressable(string root, BlobId id)
+    {
+        try
+        {
+            var algorithm = new DirectoryInfo(Path.Combine(root, id.Algorithm));
+            if (!algorithm.Exists || algorithm.LinkTarget is not null
+                || (algorithm.Attributes & FileAttributes.ReparsePoint) != 0)
+                return false;
+            var fanout = new DirectoryInfo(Path.Combine(algorithm.FullName, id.Hex[..2]));
+            if (!fanout.Exists || fanout.LinkTarget is not null
+                || (fanout.Attributes & FileAttributes.ReparsePoint) != 0)
+                return false;
+            var file = new FileInfo(Path.Combine(fanout.FullName, id.Hex));
+            return file.Exists && file.LinkTarget is null
+                && (file.Attributes & FileAttributes.ReparsePoint) == 0;
+        }
+        catch (Exception exception)
+            when (exception is IOException or UnauthorizedAccessException)
+        {
+            // A concurrent collection removed the address between the existence check and the
+            // attribute read; that is an absent blob, not a store failure.
+            return false;
+        }
+    }
+
+    private (string Root, string Relative)? FindBlob(BlobId id)
+    {
+        foreach (var root in _roots)
+        {
+            if (IsAddressable(root, id))
+                return (root, Path.GetRelativePath(root, BlobPath(root, id)));
         }
         return null;
     }
@@ -289,6 +327,13 @@ public sealed class ContentStore
             if (string.IsNullOrWhiteSpace(root))
                 continue;
             var full = Path.GetFullPath(root);
+            // The configured root is trusted and may itself be reached through a symlink (a
+            // library or home directory); resolve that final spelling so descriptor-relative
+            // opens can still use O_NOFOLLOW.
+            var info = new DirectoryInfo(full);
+            if (info.LinkTarget is not null
+                && info.ResolveLinkTarget(returnFinalTarget: true) is { } resolved)
+                full = Path.GetFullPath(resolved.FullName);
             if (seen.Add(full))
                 normalized.Add(full);
         }
@@ -336,6 +381,38 @@ public sealed class ContentStore
         return new BlobId(algorithm, Convert.ToHexStringLower(hash.GetHashAndReset()));
     }
 
+    private static async Task<Dictionary<string, BlobId>> DigestAllAsync(
+        SafeFileHandle source, string primary, CancellationToken ct)
+    {
+        var algorithms = new List<string> { primary };
+        algorithms.AddRange(
+            BlobId.Algorithms.Where(a => !string.Equals(a, primary, StringComparison.Ordinal)));
+        var hashes = algorithms.ToDictionary(
+            a => a, a => IncrementalHash.CreateHash(BlobId.Name(a)), StringComparer.Ordinal);
+        try
+        {
+            var buffer = new byte[1 << 16];
+            long offset = 0;
+            int read;
+            while ((read = await RandomAccess.ReadAsync(source, buffer, offset, ct)) > 0)
+            {
+                foreach (var hash in hashes.Values)
+                    hash.AppendData(buffer, 0, read);
+                offset += read;
+            }
+
+            return hashes.ToDictionary(
+                pair => pair.Key,
+                pair => new BlobId(pair.Key, Convert.ToHexStringLower(pair.Value.GetHashAndReset())),
+                StringComparer.Ordinal);
+        }
+        finally
+        {
+            foreach (var hash in hashes.Values)
+                hash.Dispose();
+        }
+    }
+
     /// <summary>Names a file under every algorithm the store knows in one read pass, the asked-for
     /// currency leading. Admission uses this so equivalent bytes are recognised whichever digest a
     /// source published them in; a game jar is still read once, not once per algorithm.</summary>
@@ -374,6 +451,10 @@ public sealed class ContentStore
     /// either way, so a caller cannot keep using the path it passed.</summary>
     public async Task<BlobId> AdmitAsync(string path, string algorithm, CancellationToken ct)
     {
+        // A staged path is predictable. A link at it is not content the caller wrote, so admission
+        // refuses before hashing or linking through it; the create side already uses O_EXCL.
+        if (new FileInfo(path).LinkTarget is not null)
+            throw new IOException($"'{path}' is a symbolic link, not admitted content");
         var size = new FileInfo(path).Length;
         if (_maxBlobBytes is { } limit && size > limit)
             throw new IOException($"blob exceeds the store admission limit of {limit} bytes");
@@ -410,6 +491,39 @@ public sealed class ContentStore
         }
 
         var blob = BlobPath(root, id);
+        if (SafeTree.Available)
+        {
+            var relative = Path.GetRelativePath(root, blob);
+            var parent = SafeTree.OpenDirectory(
+                root, Path.GetDirectoryName(relative)!, create: true);
+            try
+            {
+                SafeTree.PublishPath(
+                    parent,
+                    Path.GetFileName(relative),
+                    path,
+                    new MaterializationPolicy(Reflink: true, Hardlink: true),
+                    replace: false);
+            }
+            catch (IOException) when (FindPath(id) is { } publishedElsewhere)
+            {
+                // Another admission published the same address. The bytes are already verified by
+                // the address they live under; consuming the caller's file is the admission.
+                await VerifyExistingAsync(publishedElsewhere, id, ct);
+                File.Delete(path);
+                return id;
+            }
+            finally
+            {
+                _ = SafeTree.Close(parent);
+            }
+
+            SafeTree.Seal(root, relative);
+            File.Delete(path);
+            RecordPlacement(rootIndex, size);
+            return id;
+        }
+
         Directory.CreateDirectory(Path.GetDirectoryName(blob)!);
         // A unique pending name keeps two admissions of one address from deleting each other's
         // staged file; the blob itself still appears only by the rename below.
@@ -449,6 +563,74 @@ public sealed class ContentStore
         }
 
         Seal(blob);
+        RecordPlacement(rootIndex, size);
+        return id;
+    }
+
+    /// <summary>Takes ownership of bytes already open for reading, without reopening the stage
+    /// path. The descriptor is the identity that was written and flushed, so replacing the name
+    /// after the write cannot substitute different bytes between staging and admission.</summary>
+    internal async Task<BlobId> AdmitAsync(
+        SafeFileHandle source, string path, string algorithm, CancellationToken ct)
+    {
+        if (!SafeTree.Available)
+            return await AdmitAsync(path, algorithm, ct);
+
+        var size = RandomAccess.GetLength(source);
+        if (_maxBlobBytes is { } limit && size > limit)
+            throw new IOException($"blob exceeds the store admission limit of {limit} bytes");
+        var digests = await DigestAllAsync(source, algorithm, ct);
+        var id = digests[algorithm];
+        if (FindPath(id) is { } existing)
+        {
+            await VerifyExistingAsync(existing, id, ct);
+            File.Delete(path);
+            return id;
+        }
+
+        var rootIndex = SelectAdmissionRoot(size);
+        var root = _roots[rootIndex];
+        foreach (var (siblingAlgorithm, siblingId) in digests)
+        {
+            if (string.Equals(siblingAlgorithm, algorithm, StringComparison.Ordinal))
+                continue;
+            if (FindPath(siblingId) is { } sibling
+                && await TryShareAsync(sibling, siblingId, root, id, ct))
+            {
+                RecordPlacement(rootIndex, size);
+                File.Delete(path);
+                return id;
+            }
+        }
+
+        var blob = BlobPath(root, id);
+        var relative = Path.GetRelativePath(root, blob);
+        var parent = SafeTree.OpenDirectory(
+            root, Path.GetDirectoryName(relative)!, create: true);
+        try
+        {
+            try
+            {
+                _ = SafeTree.Publish(
+                    parent, Path.GetFileName(relative),
+                    (int)source.DangerousGetHandle(),
+                    new MaterializationPolicy(Reflink: true, Hardlink: true),
+                    replace: false);
+            }
+            catch (IOException) when (FindPath(id) is { } publishedElsewhere)
+            {
+                await VerifyExistingAsync(publishedElsewhere, id, ct);
+                File.Delete(path);
+                return id;
+            }
+        }
+        finally
+        {
+            _ = SafeTree.Close(parent);
+        }
+
+        SafeTree.Seal(root, relative);
+        File.Delete(path);
         RecordPlacement(rootIndex, size);
         return id;
     }
@@ -637,32 +819,134 @@ public sealed class ContentStore
         }
 
         var to = BlobPath(root, alias);
-        Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-        var pending = $"{to}.re-pending-{Guid.NewGuid():N}";
+        var toRelative = Path.GetRelativePath(root, to);
+        if (!SafeTree.Available)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+            var pending = $"{to}.re-pending-{Guid.NewGuid():N}";
+            try
+            {
+                if (!FileLinks.TryHardLink(pending, from) && !FileLinks.TryClone(from, pending))
+                    return false;
+                File.Move(pending, to, overwrite: false);
+                Seal(to);
+                return true;
+            }
+            catch (IOException) when (File.Exists(to))
+            {
+                return true; // another admission won the race to publish this address
+            }
+            finally
+            {
+                // A refused or superseded share leaves no half-built alias beside the blob.
+                if (File.Exists(pending))
+                    File.Delete(pending);
+            }
+        }
+
+        var sourceBlob = FindBlob(source);
+        if (sourceBlob is null)
+            return false;
+        var parent = SafeTree.OpenDirectory(
+            root, Path.GetDirectoryName(toRelative)!, create: true);
         try
         {
-            if (!FileLinks.TryHardLink(pending, from) && !FileLinks.TryClone(from, pending))
-                return false;
-            File.Move(pending, to, overwrite: false);
-            Seal(to);
+            using var sourceParent = new SafeFileHandle(
+                (IntPtr)SafeTree.OpenDirectory(
+                    sourceBlob.Value.Root,
+                    Path.GetDirectoryName(sourceBlob.Value.Relative)!,
+                    create: false),
+                ownsHandle: true);
+            using var sourceHandle = SafeTree.OpenRead(
+                (int)sourceParent.DangerousGetHandle(),
+                Path.GetFileName(sourceBlob.Value.Relative));
+            _ = SafeTree.Publish(
+                parent, Path.GetFileName(toRelative),
+                (int)sourceHandle.DangerousGetHandle(),
+                new MaterializationPolicy(Reflink: true, Hardlink: true),
+                replace: false);
+            SafeTree.Seal(root, toRelative);
             return true;
         }
-        catch (IOException) when (File.Exists(to))
+        catch (IOException) when (IsAddressable(root, alias))
         {
             return true; // another admission won the race to publish this address
         }
         finally
         {
-            // A refused or superseded share leaves no half-built alias beside the blob.
-            if (File.Exists(pending))
-                File.Delete(pending);
+            _ = SafeTree.Close(parent);
         }
     }
 
     /// <summary>Puts a held blob at <paramref name="target"/> and says how, degrading down the
     /// ladder when a syscall refuses rather than reporting a share it did not get. The target
     /// appears by rename, so a reader sees the old file or the new one and never a partial clone.</summary>
-    public Materialization Materialize(BlobId id, string target, MaterializationPolicy policy)
+    public Materialization Materialize(BlobId id, string target, MaterializationPolicy policy) =>
+        Materialize(
+            id, target, policy,
+            Path.GetPathRoot(Path.GetFullPath(target))
+                ?? throw new IOException($"'{target}' has no filesystem root"));
+
+    /// <summary>Materializes into <paramref name="target"/> while anchoring every parent below
+    /// <paramref name="confinementRoot"/>. A caller that already resolved and authorized a path
+    /// passes the realm root here, so a symbolic link planted after the check cannot redirect the
+    /// final rename out of the granted tree.</summary>
+    internal Materialization Materialize(
+        BlobId id, string target, MaterializationPolicy policy, string confinementRoot)
+    {
+        if (!SafeTree.Available)
+            return MaterializePortable(id, target, policy);
+
+        var full = Path.GetFullPath(target);
+        var relative = Path.GetRelativePath(confinementRoot, full);
+        if (relative is "." || relative == ".."
+            || relative.StartsWith("../", StringComparison.Ordinal)
+            || Path.IsPathRooted(relative))
+            throw new IOException($"'{target}' is outside '{confinementRoot}'");
+        return MaterializeRelative(id, relative, policy, confinementRoot);
+    }
+
+    /// <summary>Materializes at a target written relative to <paramref name="confinementRoot"/>.
+    /// The relative spelling is opened component by component, so a symbolic link at any parent
+    /// fails instead of being resolved; callers that already authorized a target pass its raw
+    /// spelling here rather than the resolved path.</summary>
+    internal Materialization MaterializeRelative(
+        BlobId id, string relative, MaterializationPolicy policy, string confinementRoot)
+    {
+        if (!SafeTree.Available)
+            return MaterializePortable(
+                id, Path.Combine(confinementRoot, relative), policy);
+
+        if (relative is "." || relative == ".."
+            || relative.StartsWith("../", StringComparison.Ordinal)
+            || Path.IsPathRooted(relative))
+            throw new IOException($"'{relative}' is outside '{confinementRoot}'");
+
+        var blob = FindBlob(id)
+            ?? throw new FileNotFoundException($"blob {id} is not in the store", PathOf(id));
+        var parts = relative.Split(
+            Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var parentRelative = string.Join('/', parts[..^1]);
+        var parent = SafeTree.OpenDirectory(confinementRoot, parentRelative, create: true);
+        try
+        {
+            using var blobParent = new SafeFileHandle(
+                (IntPtr)SafeTree.OpenDirectory(blob.Root, Path.GetDirectoryName(blob.Relative)!, false),
+                ownsHandle: true);
+            using var source = SafeTree.OpenRead(
+                (int)blobParent.DangerousGetHandle(), Path.GetFileName(blob.Relative));
+            return SafeTree.Publish(
+                parent, Path.GetFileName(relative),
+                (int)source.DangerousGetHandle(), policy, replace: true);
+        }
+        finally
+        {
+            _ = SafeTree.Close(parent);
+        }
+    }
+
+    private Materialization MaterializePortable(
+        BlobId id, string target, MaterializationPolicy policy)
     {
         var blob = PathOf(id);
         if (!File.Exists(blob))
@@ -698,21 +982,28 @@ public sealed class ContentStore
         foreach (var algorithm in BlobId.Algorithms)
         {
             var algorithmRoot = Path.Combine(root, algorithm);
-            if (!Directory.Exists(algorithmRoot))
+            if (!Directory.Exists(algorithmRoot)
+                || new DirectoryInfo(algorithmRoot).LinkTarget is not null)
                 continue;
             foreach (var fanout in Directory.EnumerateDirectories(algorithmRoot))
-            foreach (var file in Directory.EnumerateFiles(fanout))
             {
-                var hex = Path.GetFileName(file);
-                // The fan-out directory is the first two hex digits of the name; a file misplaced
-                // under the wrong prefix is not addressable here and is left for a stray sweep, not
-                // reported as a collectable blob.
-                if (Path.GetFileName(fanout) != hex[..Math.Min(2, hex.Length)])
+                if (new DirectoryInfo(fanout).LinkTarget is not null)
                     continue;
-                if (BlobId.TryParse($"{algorithm}:{hex}", out var id)
-                    && File.Exists(BlobPath(root, id))
-                    && seen.Add(id))
-                    yield return id;
+                foreach (var file in Directory.EnumerateFiles(fanout))
+                {
+                    if (new FileInfo(file).LinkTarget is not null)
+                        continue;
+                    var hex = Path.GetFileName(file);
+                    // The fan-out directory is the first two hex digits of the name; a file
+                    // misplaced under the wrong prefix is not addressable here and is left for a
+                    // stray sweep, not reported as a collectable blob.
+                    if (Path.GetFileName(fanout) != hex[..Math.Min(2, hex.Length)])
+                        continue;
+                    if (BlobId.TryParse($"{algorithm}:{hex}", out var id)
+                        && IsAddressable(root, id)
+                        && seen.Add(id))
+                        yield return id;
+                }
             }
         }
     }
@@ -727,7 +1018,7 @@ public sealed class ContentStore
         foreach (var root in _roots)
         {
             var blob = BlobPath(root, id);
-            if (!File.Exists(blob))
+            if (!IsAddressable(root, id))
                 continue;
             try
             {
@@ -736,12 +1027,17 @@ public sealed class ContentStore
                 // clear the attribute first and let the delete speak for permission.
                 if (OperatingSystem.IsWindows())
                     File.SetAttributes(blob, FileAttributes.Normal);
+                if (SafeTree.Available)
+                    SafeTree.Delete(root, Path.GetRelativePath(root, blob));
+                else
+                    File.Delete(blob);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                // If the attribute cannot be cleared the delete below will report the real failure.
+                // A collected or swapped entry is no longer this address; the caller sees only the
+                // copies that were actually removed.
+                continue;
             }
-            File.Delete(blob);
             removed = true;
         }
         if (removed)
@@ -1004,6 +1300,10 @@ public sealed class ContentStore
         CancellationToken ct)
     {
         var from = BlobPath(source, id);
+        if (SafeTree.Available)
+            return await RelocateOneLinuxAsync(source, target, id, from, corrupt, ct)
+                .ConfigureAwait(false);
+
         long size;
         try
         {
@@ -1032,7 +1332,7 @@ public sealed class ContentStore
         {
             if (await TargetHoldsAsync(to, id, corrupt, ct).ConfigureAwait(false))
             {
-                if (RemoveSource(from, id, corrupt))
+                if (RemoveSource(source, Path.GetRelativePath(source, from), from, id, corrupt))
                     return RelocationOutcome.Skipped;
             }
             return RelocationOutcome.Failed;
@@ -1065,7 +1365,7 @@ public sealed class ContentStore
             File.Move(pending, to, overwrite: false);
             published = true;
             Seal(to);
-            if (RemoveSource(from, id, corrupt))
+            if (RemoveSource(source, Path.GetRelativePath(source, from), from, id, corrupt))
                 return RelocationOutcome.Moved(size);
             return RelocationOutcome.Failed;
         }
@@ -1079,7 +1379,7 @@ public sealed class ContentStore
             // source is only removed once that copy verifies, so a race never loses bytes.
             if (await TargetHoldsAsync(to, id, corrupt, ct).ConfigureAwait(false))
             {
-                if (RemoveSource(from, id, corrupt))
+                if (RemoveSource(source, Path.GetRelativePath(source, from), from, id, corrupt))
                     return RelocationOutcome.Skipped;
             }
             return RelocationOutcome.Failed;
@@ -1105,6 +1405,141 @@ public sealed class ContentStore
                 }
             }
         }
+    }
+
+    /// <summary>Relocates one blob with every path anchored: the source is opened without
+    /// following a final link, hashed from that descriptor, copied to a random temporary file
+    /// inside the target directory, and published by rename. A fan-out or parent swapped after the
+    /// address check therefore fails the open or lands in the already-open directory.</summary>
+    private async Task<RelocationOutcome> RelocateOneLinuxAsync(
+        string source,
+        string target,
+        BlobId id,
+        string from,
+        List<ContentStoreCorruption> corrupt,
+        CancellationToken ct)
+    {
+        var fromRelative = Path.GetRelativePath(source, from);
+        SafeFileHandle sourceParent;
+        try
+        {
+            sourceParent = new SafeFileHandle(
+                (IntPtr)SafeTree.OpenDirectory(
+                    source, Path.GetDirectoryName(fromRelative)!, create: false),
+                ownsHandle: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            corrupt.Add(new ContentStoreCorruption(
+                StoreRelative(from), id.ToString(), null, e.Message));
+            return RelocationOutcome.Failed;
+        }
+
+        using (sourceParent)
+        using (var sourceFile = SafeTree.OpenRead(
+            (int)sourceParent.DangerousGetHandle(), Path.GetFileName(fromRelative)))
+        {
+            var actual = await DigestHandleAsync(sourceFile, id.Algorithm, ct)
+                .ConfigureAwait(false);
+            if (actual != id)
+            {
+                corrupt.Add(new ContentStoreCorruption(
+                    StoreRelative(from), id.ToString(), actual.ToString(), null));
+                return RelocationOutcome.Failed;
+            }
+
+            long size;
+            try
+            {
+                size = RandomAccess.GetLength(sourceFile);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                corrupt.Add(new ContentStoreCorruption(
+                    StoreRelative(from), id.ToString(), null, e.Message));
+                return RelocationOutcome.Failed;
+            }
+
+            var to = BlobPath(target, id);
+            var toRelative = Path.GetRelativePath(target, to);
+            if (IsAddressable(target, id))
+            {
+                if (await TargetHoldsAsync(to, id, corrupt, ct).ConfigureAwait(false)
+                    && RemoveSource(source, fromRelative, from, id, corrupt))
+                    return RelocationOutcome.Skipped;
+                return RelocationOutcome.Failed;
+            }
+
+            if (File.Exists(to))
+            {
+                corrupt.Add(new ContentStoreCorruption(
+                    StoreRelative(to), id.ToString(), "the target address is a link", null));
+                return RelocationOutcome.Failed;
+            }
+
+            int parent;
+            try
+            {
+                parent = SafeTree.OpenDirectory(
+                    target, Path.GetDirectoryName(toRelative)!, create: true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                corrupt.Add(new ContentStoreCorruption(
+                    StoreRelative(to), id.ToString(), null, e.Message));
+                return RelocationOutcome.Failed;
+            }
+
+            try
+            {
+                try
+                {
+                    _ = SafeTree.Publish(
+                        parent, Path.GetFileName(toRelative),
+                        (int)sourceFile.DangerousGetHandle(),
+                        MaterializationPolicy.Independent,
+                        replace: false);
+                }
+                catch (IOException) when (IsAddressable(target, id))
+                {
+                    if (await TargetHoldsAsync(to, id, corrupt, ct).ConfigureAwait(false)
+                        && RemoveSource(source, fromRelative, from, id, corrupt))
+                        return RelocationOutcome.Skipped;
+                    return RelocationOutcome.Failed;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    corrupt.Add(new ContentStoreCorruption(
+                        StoreRelative(to), id.ToString(), null, e.Message));
+                    return RelocationOutcome.Failed;
+                }
+
+                SafeTree.Seal(target, toRelative);
+                if (RemoveSource(source, fromRelative, from, id, corrupt))
+                    return RelocationOutcome.Moved(size);
+                return RelocationOutcome.Failed;
+            }
+            finally
+            {
+                _ = SafeTree.Close(parent);
+            }
+        }
+    }
+
+    internal static async Task<BlobId> DigestHandleAsync(
+        SafeFileHandle handle, string algorithm, CancellationToken ct)
+    {
+        using var hash = IncrementalHash.CreateHash(BlobId.Name(algorithm));
+        var buffer = new byte[1 << 16];
+        long offset = 0;
+        int read;
+        while ((read = await RandomAccess.ReadAsync(handle, buffer, offset, ct)
+                   .ConfigureAwait(false)) > 0)
+        {
+            hash.AppendData(buffer, 0, read);
+            offset += read;
+        }
+        return new BlobId(algorithm, Convert.ToHexStringLower(hash.GetHashAndReset()));
     }
 
     private enum RelocationKind
@@ -1152,10 +1587,17 @@ public sealed class ContentStore
     /// <summary>Removes one verified source copy, lifting the read-only seal only where the
     /// platform needs it. Returns false and reports the failure rather than throwing, because a
     /// refused removal leaves a valid duplicate and must not abort the rest of the walk.</summary>
-    private bool RemoveSource(string from, BlobId id, List<ContentStoreCorruption> corrupt)
+    private bool RemoveSource(
+        string root, string relative, string from, BlobId id,
+        List<ContentStoreCorruption> corrupt)
     {
         try
         {
+            if (SafeTree.Available)
+            {
+                SafeTree.Delete(root, relative);
+                return true;
+            }
             if (OperatingSystem.IsWindows())
             {
                 try
@@ -1220,16 +1662,23 @@ public sealed class ContentStore
         foreach (var algorithm in BlobId.Algorithms)
         {
             var algorithmRoot = Path.Combine(root, algorithm);
-            if (!Directory.Exists(algorithmRoot))
+            if (!Directory.Exists(algorithmRoot)
+                || new DirectoryInfo(algorithmRoot).LinkTarget is not null)
                 continue;
             foreach (var fanout in Directory.EnumerateDirectories(algorithmRoot))
-            foreach (var file in Directory.EnumerateFiles(fanout))
             {
-                if (!IsBlobPath(root, file))
+                if (new DirectoryInfo(fanout).LinkTarget is not null)
                     continue;
-                var hex = Path.GetFileName(file);
-                if (BlobId.TryParse($"{algorithm}:{hex}", out var id))
-                    yield return id;
+                foreach (var file in Directory.EnumerateFiles(fanout))
+                {
+                    if (new FileInfo(file).LinkTarget is not null
+                        || !IsBlobPath(root, file))
+                        continue;
+                    var hex = Path.GetFileName(file);
+                    if (BlobId.TryParse($"{algorithm}:{hex}", out var id)
+                        && IsAddressable(root, id))
+                        yield return id;
+                }
             }
         }
     }

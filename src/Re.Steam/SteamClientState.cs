@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Re.GameKit;
 
 namespace Re.Steam;
 
@@ -31,7 +32,7 @@ public static class SteamClientProbe
             string text;
             try
             {
-                text = File.ReadAllText(pidFile).Trim();
+                text = RegularFile.ReadAllText(pidFile).Trim();
             }
             catch (Exception exception) when (exception is
                 IOException or UnauthorizedAccessException)

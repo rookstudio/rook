@@ -1,6 +1,8 @@
 using Re.Abi;
+using Re.Application;
 using Re.Contracts.Commands;
 using Re.Product;
+using Re.Module.Sdk;
 using Re.Vocab.Core;
 
 namespace Re.Cli.App;
@@ -194,18 +196,19 @@ internal sealed record ContentInstallInput(
 internal sealed class ContentProductPlugin(
     IGameStatusRegistry games,
     IGameTargetRegistry? targets = null,
-    IGameTargetCheckpoints? checkpoints = null) : IPlugin
+    IGameTargetCheckpoints? checkpoints = null,
+    IProgress<OperationProgress>? progress = null) : IPlugin
 {
     internal static readonly PluginId Id = new("re.platform.content");
 
     public void Configure(IPluginBuilder builder)
     {
         builder.Export<IContentOperations>(
-            _ => new ContentOperationsAdapter(games, targets, checkpoints));
-        builder.AddCommand<ContentListCommand, ContentListInput, ProductCommandResult>();
-        builder.AddCommand<ContentSearchCommand, ContentSearchInput, ProductCommandResult>();
-        builder.AddCommand<ContentPlanCommand, ContentPlanInput, ProductCommandResult>();
-        builder.AddCommand<ContentInstallCommand, ContentInstallInput, ProductCommandResult>();
+            _ => new ContentOperationsAdapter(games, targets, checkpoints, progress));
+        // The attribute is the route declaration: register every content command in this assembly
+        // instead of maintaining a second list that can silently omit a command.
+        builder.AddCommandsFromAssembly(
+            typeof(ContentProductPlugin).Assembly, typeof(IContentOperations));
     }
 
     public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
@@ -214,13 +217,16 @@ internal sealed class ContentProductPlugin(
     public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
 }
 
-internal sealed class ContentOperationsAdapter(
+internal sealed partial class ContentOperationsAdapter(
     IGameStatusRegistry games,
     IGameTargetRegistry? targets = null,
-    IGameTargetCheckpoints? checkpoints = null) : IContentOperations
+    IGameTargetCheckpoints? checkpoints = null,
+    IProgress<OperationProgress>? progress = null) : IContentOperations
 {
     private readonly IGameTargetRegistry? _targets = targets;
     private readonly IGameTargetCheckpoints? _checkpoints = checkpoints;
+    private readonly IProgress<ContentApplyProgress>? _applyProgress =
+        progress is null ? null : new ContentProgressAdapter(progress);
 
     public async Task<ProductCommandResult> ExecuteAsync(
         string operation,
@@ -241,6 +247,13 @@ internal sealed class ContentOperationsAdapter(
                 ("content.search", ContentSearchInput value) => await SearchAsync(value, ct),
                 ("content.plan", ContentPlanInput value) => await PlanAsync(value, ct),
                 ("content.install", ContentInstallInput value) => await InstallAsync(value, ct),
+                ("content.status", ContentStatusInput value) => await StatusAsync(value, ct),
+                ("content.diff", ContentDiffInput value) => await DiffAsync(value, ct),
+                ("content.conflicts", ContentConflictsInput value) => await ConflictsAsync(value, ct),
+                ("content.deploy", ContentDeployInput value) => await DeployAsync(value, ct),
+                ("content.verify", ContentVerifyInput value) => await VerifyAsync(value, ct),
+                ("content.ingest", ContentIngestInput value) => await IngestAsync(value, ct),
+                ("content.purge", ContentPurgeInput value) => await PurgeAsync(value, ct),
                 _ => ProductCommandResult.Failure(
                     $"Content operation '{operation}' is not available in this build."),
             };
@@ -263,8 +276,10 @@ internal sealed class ContentOperationsAdapter(
         var profiles = new List<ContentProfile>();
         foreach (var game in candidates)
         {
-            foreach (var profile in await game.ListProfilesAsync(ct).ConfigureAwait(false))
+            foreach (var profile in await game.ListProfilesAsync(ct).ConfigureAwait(false) ?? [])
             {
+                if (profile is null)
+                    continue;
                 if (input.Instance is { Length: > 0 }
                     && !string.Equals(
                         profile.InstanceId, input.Instance, StringComparison.OrdinalIgnoreCase))
@@ -306,7 +321,7 @@ internal sealed class ContentOperationsAdapter(
     {
         var (game, profile) = await ResolveAsync(
             input.Game, input.Instance, ct).ConfigureAwait(false);
-        var packages = await game.SearchAsync(
+        var packages = (await game.SearchAsync(
             new ContentQuery(
                 profile.InstanceId,
                 input.Query,
@@ -317,8 +332,10 @@ internal sealed class ContentOperationsAdapter(
                 Page = Math.Max(1, input.Page),
                 GameVersion = profile.GameVersion,
             },
-            ct).ConfigureAwait(false);
-        var fields = packages.Count == 0
+            ct).ConfigureAwait(false) ?? [])
+            .Where(package => package is not null)
+            .ToArray();
+        var fields = packages.Length == 0
             ? [new ResultField("Results", "none")]
             : packages.Select(package => new ResultField(
                 $"{package.Id}",
@@ -349,22 +366,40 @@ internal sealed class ContentOperationsAdapter(
 
         var resolution = await game.ResolveAsync(
             new ContentPlanRequest(profile.InstanceId, selections, input.Policy), ct)
-            .ConfigureAwait(false);
+            .ConfigureAwait(false)
+            ?? throw new ContentCapabilityException(
+                ContentErrorCodes.Unresolvable,
+                $"{profile.DisplayName} returned no content plan.");
+        var packages = (resolution.Packages ?? [])
+            .Where(package => package is not null)
+            .ToArray();
+        var conflicts = (resolution.Conflicts ?? [])
+            .Where(conflict => conflict is not null)
+            .ToArray();
+        var warnings = (resolution.Warnings ?? [])
+            .Where(warning => !string.IsNullOrWhiteSpace(warning))
+            .ToArray();
+        resolution = resolution with
+        {
+            Packages = packages,
+            Conflicts = conflicts,
+            Warnings = warnings,
+        };
         var fields = new List<ResultField>
         {
             new("Instance", profile.InstanceId),
-            new("Packages", resolution.Packages.Count.ToString()),
+            new("Packages", packages.Length.ToString()),
         };
-        fields.AddRange(resolution.Packages.Select(package => new ResultField(
+        fields.AddRange(packages.Select(package => new ResultField(
             package.Id,
             $"{package.Version ?? "—"} — {package.Source ?? "unknown"}")));
-        fields.AddRange(resolution.Conflicts.Select(conflict =>
+        fields.AddRange(conflicts.Select(conflict =>
             new ResultField("Conflict", $"{conflict.Kind}: {conflict.Message}")));
-        fields.AddRange(resolution.Warnings.Select(warning => new ResultField("Warning", warning)));
+        fields.AddRange(warnings.Select(warning => new ResultField("Warning", warning)));
         var view = ProductPresentation.Table(
             $"Content plan for {profile.DisplayName}",
             ["Package", "Version", "Source", "Dependencies"],
-            resolution.Packages.Select(package => new[]
+            packages.Select(package => new[]
             {
                 ProductPresentation.Cell(package.Id, Emphasis.Accent),
                 ProductPresentation.Cell(package.Version),
@@ -427,8 +462,11 @@ internal sealed class ContentOperationsAdapter(
                     input.Policy,
                     input.AllowDownload,
                     Confirmed: true),
-                progress: null,
-                ct).ConfigureAwait(false);
+                progress: _applyProgress,
+                ct).ConfigureAwait(false)
+                ?? throw new ContentCapabilityException(
+                    ContentErrorCodes.NoApply,
+                    $"{profile.DisplayName} returned no content apply result.");
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -449,16 +487,22 @@ internal sealed class ContentOperationsAdapter(
                         + restore)]));
         }
 
+        var appliedPackages = (result.Packages ?? [])
+            .Where(package => package is not null)
+            .ToArray();
+        var appliedWarnings = (result.Warnings ?? [])
+            .Where(warning => !string.IsNullOrWhiteSpace(warning))
+            .ToArray();
         var fields = new List<ResultField>
         {
             new("Instance", $"{profile.DisplayName} ({profile.InstanceId})"),
             new("Applied", result.Applied ? "yes" : "no"),
-            new("Packages", result.Packages.Count.ToString()),
+            new("Packages", appliedPackages.Length.ToString()),
         };
-        fields.AddRange(result.Packages.Select(package => new ResultField(
+        fields.AddRange(appliedPackages.Select(package => new ResultField(
             package.Id,
             $"{package.Version ?? "—"} — {package.Source ?? "unknown"}")));
-        fields.AddRange(result.Warnings.Select(warning => new ResultField("Warning", warning)));
+        fields.AddRange(appliedWarnings.Select(warning => new ResultField("Warning", warning)));
         if (result.NextCommand is { } nextCommand)
             fields.Add(new ResultField("Next", nextCommand.ToCommandLine()));
         else if (!string.IsNullOrWhiteSpace(result.Next))
@@ -467,7 +511,7 @@ internal sealed class ContentOperationsAdapter(
         var view = ProductPresentation.Table(
             $"Content applied to {profile.DisplayName}",
             ["Package", "Name", "Version", "Source"],
-            result.Packages.Select(package => new[]
+            appliedPackages.Select(package => new[]
             {
                 ProductPresentation.Cell(package.Id, Emphasis.Accent),
                 ProductPresentation.Cell(package.Name),
@@ -751,8 +795,8 @@ internal sealed class ContentOperationsAdapter(
         var matches = new List<(IContentGame Game, ContentProfile Profile)>();
         foreach (var game in await CandidatesAsync(gameId, ct).ConfigureAwait(false))
         {
-            var profile = (await game.ListProfilesAsync(ct).ConfigureAwait(false))
-                .FirstOrDefault(item => string.Equals(
+            var profile = (await game.ListProfilesAsync(ct).ConfigureAwait(false) ?? [])
+                .FirstOrDefault(item => item is not null && string.Equals(
                     item.InstanceId, instanceId, StringComparison.OrdinalIgnoreCase));
             if (profile is not null)
                 matches.Add((game, profile));
@@ -768,5 +812,30 @@ internal sealed class ContentOperationsAdapter(
                 ContentErrorCodes.Ambiguous,
                 $"Several games expose instance '{instanceId}'; pass --game to choose one."),
         };
+    }
+}
+
+
+/// <summary>Maps the engine's neutral apply stage onto the operation surface. The engine already
+/// emits stable stage tokens and file counts; no UI or wire change is needed.</summary>
+internal sealed class ContentProgressAdapter(IProgress<OperationProgress> sink)
+    : IProgress<ContentApplyProgress>
+{
+    public void Report(ContentApplyProgress value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        var total = value.Total;
+        var fraction = value.Fraction
+            ?? (total > 0 ? Math.Clamp(value.Done / (double)total, 0, 1) : 0);
+        sink.Report(new OperationProgress(
+            "content",
+            OperationStatus.Running,
+            $"content.{value.Stage}",
+            value.Stage,
+            fraction,
+            value.Done,
+            total,
+            0,
+            0));
     }
 }

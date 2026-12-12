@@ -148,6 +148,10 @@ public sealed class GameStatusRegistry : IGameStatusRegistry
                 var source = "provider:" + providers[index].GetType().Name;
                 foreach (var game in lists[index])
                 {
+                    // Providers are external data; a null entry or an id the registry itself
+                    // would refuse must not turn a status read into an exception.
+                    if (game is null || string.IsNullOrWhiteSpace(game.Id))
+                        continue;
                     if (seen.Add(game.Id))
                     {
                         snapshot.Add(game);

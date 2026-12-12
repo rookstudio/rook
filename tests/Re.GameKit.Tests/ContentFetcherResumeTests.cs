@@ -301,6 +301,28 @@ public sealed class ContentFetcherResumeTests
     }
 
     [Fact]
+    public async Task AUnverifiedReplacementKeepsTheExistingDestination()
+    {
+        using var tree = new TempTree();
+        var destination = tree.PathOf("target.bin");
+        await File.WriteAllTextAsync(destination, "last good copy");
+        var handler = new ScriptedHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.NotFound));
+        using var http = new HttpClient(handler);
+        var fetcher = new ContentFetcher(http);
+        var request = new ContentRequest(
+            new Uri("https://example.test/content.bin"),
+            tree.PathOf("cache"),
+            new string('0', 64),
+            ExpectedBytes: Payload.Length);
+
+        var act = () => fetcher.DownloadToAsync(request, destination);
+
+        await act.Should().ThrowAsync<ContentException>();
+        (await File.ReadAllTextAsync(destination)).Should().Be("last good copy");
+    }
+
+    [Fact]
     public async Task CallerCancellationStopsRetrying()
     {
         using var tree = new TempTree();

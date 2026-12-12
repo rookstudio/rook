@@ -41,6 +41,37 @@ public sealed class ServerBrowserCommandTests
         result.Fields.Should().Contain(field => field.Label == "Error");
     }
 
+    [Fact]
+    public async Task NullResultsAndNullEntriesAreWarningsNotCrashes()
+    {
+        var registry = new ServerBrowserRegistry();
+        registry.Add(new NullBrowser());
+        var command = new ServerBrowserCommand(new ServerBrowserSource(registry));
+
+        var result = await command.HandleAsync(
+            new ServerBrowserInput(Game: "eco:null", Limit: 10),
+            new NoContext(),
+            CancellationToken.None);
+
+        result.Succeeded.Should().BeTrue();
+        var payload = result.Payload.Should().BeOfType<LauncherServerBrowserList>().Subject;
+        payload.Servers.Should().ContainSingle().Which.Id.Should().Be("good");
+        result.Fields.Should().Contain(field => field.Label == "Warning");
+    }
+
+    private sealed class NullBrowser : IServerBrowser
+    {
+        public string GameId => "eco:null";
+
+        public Task<LauncherServerBrowserList> ListAsync(
+            ServerBrowserQuery query, CancellationToken ct = default) =>
+            Task.FromResult<LauncherServerBrowserList>(new(
+            [
+                null!,
+                new LauncherServerBrowserView("good", "Good", "tcp://good", "eco:null"),
+            ]));
+    }
+
     private sealed class FakeBrowser(string gameId, string name, string address) : IServerBrowser
     {
         public string GameId => gameId;

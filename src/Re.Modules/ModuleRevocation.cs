@@ -1,4 +1,5 @@
 using System.Globalization;
+using Re.GameKit;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -123,7 +124,7 @@ public sealed record ModuleRevocationList(
 
         try
         {
-            json = File.ReadAllText(path);
+            json = RegularFile.ReadAllText(path);
             error = null;
             return true;
         }
@@ -507,8 +508,13 @@ public static class ModuleRevocationFeed
         }
 
         var explicitUrl = policy.RevocationsUrl?.Trim();
-        var required = policy.Mode == ModuleTrustMode.Pinned
-            && !string.IsNullOrWhiteSpace(explicitUrl);
+        // RequireRevocation is a composition-level promise that a verified revocation list exists.
+        // It must not depend on the trust mode or on an explicit feed URL: once a cache has existed,
+        // an offline install otherwise proceeds without revocation evidence and the next startup
+        // refuses every module instead of the one that should have been refused.
+        var required = policy.RequireRevocation
+            || (policy.Mode == ModuleTrustMode.Pinned
+                && !string.IsNullOrWhiteSpace(explicitUrl));
         var hasSeparateRevocationAnchor = policy.HasSeparateRevocationAnchor;
         var moduleAnchorIsFile =
             !string.IsNullOrWhiteSpace(policy.PublicKeyPath)
@@ -521,13 +527,15 @@ public static class ModuleRevocationFeed
             // A deployment that replaced the module anchor with a file must opt in with an
             // explicit RL_MODULE_REVOCATIONS_URL; the official feed is signed by another key.
             // An embedded official revocation anchor is independent and may still be used.
+            var message =
+                "The official revocation feed is skipped because the module anchor is a file; "
+                + "set RL_MODULE_REVOCATIONS_URL for a deployment feed.";
             return new ModuleRevocationFeedResult(
                 null,
                 "not-configured",
                 false,
-                "The official revocation feed is skipped because the module anchor is a file; "
-                + "set RL_MODULE_REVOCATIONS_URL for a deployment feed.",
-                null);
+                required ? null : message,
+                required ? message : null);
         }
 
         if (!hasKeys && key is null)
@@ -741,7 +749,7 @@ public static class ModuleRevocationFeed
         {
             if (!File.Exists(path) || new FileInfo(path).Length > MaximumBytes)
                 return null;
-            return File.ReadAllText(path);
+            return RegularFile.ReadAllText(path);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

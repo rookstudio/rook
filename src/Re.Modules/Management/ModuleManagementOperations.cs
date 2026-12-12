@@ -6,6 +6,7 @@ using Re.GameKit;
 using Re.Application.Operations;
 using Re.Contracts.Commands;
 using Re.Modules;
+using Re.Modules.Assets;
 using Re.Module.Sdk;
 using Re.Platform.Local;
 using Re.Vocab.Core;
@@ -63,7 +64,8 @@ internal sealed partial class ModuleManagementOperations(
 
             var result = operation switch
             {
-                "module.list" when input is ModuleListInput inventory => List(inventory.Details),
+                "module.list" when input is ModuleListInput inventory => List(inventory.Details, inventory.Health),
+                "module.show" when input is ModuleShowInput show => Show(show),
                 "module.audit" => await AuditAsync(ct).ConfigureAwait(false),
                 "module.new" when input is ModuleNewInput create => New(create),
                 "module.install" when input is ModuleInstallInput install =>
@@ -371,7 +373,71 @@ internal sealed partial class ModuleManagementOperations(
         }
     }
 
-    private ProductCommandResult List(bool details)
+    private ProductCommandResult Show(ModuleShowInput input)
+    {
+        var matches = InspectRoots()
+            .SelectMany(audit => audit.Audit.Modules.Select(module => (Audit: audit, Module: module)))
+            .Where(match => string.Equals(match.Module.Id, input.Id, StringComparison.Ordinal))
+            .ToArray();
+        if (matches.Length == 0)
+            return ProductCommandResult.Refusal(
+                "module.not-found", $"No installed module has id '{input.Id}'.");
+        if (matches.Length > 1)
+            return ProductCommandResult.Refusal(
+                "module.duplicate-id",
+                $"Module '{input.Id}' is installed in more than one root; remove the duplicate first.");
+        if (matches[0].Module.Error is { } trustError)
+            return ProductCommandResult.Refusal("module.untrusted", trustError);
+
+        var match = matches[0];
+        var module = match.Module;
+        var entry = new ModuleListEntry(
+            module.Id,
+            module.Version,
+            module.Entry,
+            module.Assembly,
+            module.Directory,
+            module.Permissions,
+            module.Settings,
+            module.Capabilities,
+            module.Verification == ModuleVerification.Signed,
+            VerificationText(module.Verification))
+        {
+            Kind = module.Kind,
+            Root = match.Audit.Root,
+            Origin = match.Audit.Origin,
+            Distribution = module.Distribution,
+            Execution = module.Execution,
+        };
+        var fields = new List<ResultField>
+        {
+            new("Id", entry.Id),
+            new("Version", entry.Version),
+            new("Kind", entry.Kind),
+            new("Distribution", entry.Distribution),
+            new("Execution", entry.Execution),
+            new("Origin", entry.Origin),
+            new("Verification", entry.Verification),
+            new("Assembly", entry.Assembly),
+            new("Entry", entry.Entry),
+            new("Directory", entry.Directory),
+        };
+        var games = module.Games.ToArray();
+        if (games.Length > 0)
+        {
+            foreach (var game in games)
+                fields.Add(new ResultField("Game", $"{game.Name} ({game.Id})"));
+        }
+        if (entry.Capabilities.Count > 0)
+            fields.Add(new ResultField("Capabilities", string.Join(", ", entry.Capabilities)));
+        if (entry.Permissions.Count > 0)
+            fields.Add(new ResultField("Permissions", string.Join(", ", entry.Permissions)));
+        if (entry.Settings.Count > 0)
+            fields.Add(new ResultField("Settings", string.Join(", ", entry.Settings)));
+        return new ProductCommandResult(true, fields, new ModuleShowView(entry, games));
+    }
+
+    private ProductCommandResult List(bool details, bool health)
     {
         var root = RootPath();
         var audits = InspectRoots();
@@ -435,6 +501,35 @@ internal sealed partial class ModuleManagementOperations(
         foreach (var diagnostic in diagnostics)
             fields.Add(new ResultField("Warning", diagnostic));
 
+        var healthFields = new List<ResultField>();
+        if (health)
+        {
+            var observed = services.Find<ModuleHealthRegistry>();
+            if (observed is null)
+            {
+                healthFields.Add(new ResultField("Health", "unavailable in this composition"));
+            }
+            else
+            {
+                var snapshot = observed.Snapshot();
+                foreach (var module in snapshot)
+                {
+                    var plugins = module.Plugins.Count == 0
+                        ? "no plugins"
+                        : string.Join(", ", module.Plugins.Select(entry => $"{entry.Key}={entry.Value}"));
+                    healthFields.Add(new ResultField(
+                        "Health " + (module.ModuleId.Length == 0 ? "(loader)" : module.ModuleId),
+                        $"{module.State}; {plugins}"
+                        + (module.Errors.Count == 0
+                            ? string.Empty
+                            : "; " + string.Join(" | ", module.Errors))));
+                }
+                if (snapshot.Count == 0)
+                    healthFields.Add(new ResultField("Health", "no module load state observed"));
+            }
+            fields.AddRange(healthFields);
+        }
+
         var sections = new List<PresentationSection>();
         if (entries.Count == 0)
             sections.Add(new FieldsSection([
@@ -451,6 +546,18 @@ internal sealed partial class ModuleManagementOperations(
         if (diagnostics.Count > 0)
             sections.Add(new FieldsSection(diagnostics.Select(message =>
                 PresentedField.Of("Warning", message, Emphasis.Warning)).ToArray()) { Title = "Warnings" });
+        if (healthFields.Count > 0)
+            sections.Add(new FieldsSection(healthFields.Select(field =>
+            {
+                var value = field.Value ?? string.Empty;
+                var emphasis = value.StartsWith("failed", StringComparison.Ordinal)
+                    || value.StartsWith("quarantined", StringComparison.Ordinal)
+                        ? Emphasis.Negative
+                        : value.StartsWith("degraded", StringComparison.Ordinal)
+                            ? Emphasis.Warning
+                            : Emphasis.Neutral;
+                return PresentedField.Of(field.Label, value, emphasis);
+            }).ToArray()) { Title = "Module health" });
         if (details)
             sections.Add(settingsSection);
         else
@@ -799,8 +906,14 @@ internal sealed partial class ModuleManagementOperations(
             if (validationError is not null)
                 return ProductCommandResult.Failure(validationError);
 
-            var trustEntry = ModuleTrustAudit.Inspect(stagingRoot, deployment.TrustPolicy, revocations)
-                .Modules
+            var audit = ModuleTrustAudit.Inspect(stagingRoot, deployment.TrustPolicy, revocations);
+            if (!audit.Healthy)
+            {
+                return ProductCommandResult.Failure(
+                    "The staged package changed or failed its post-validation trust audit: "
+                    + string.Join("; ", audit.Errors));
+            }
+            var trustEntry = audit.Modules
                 .FirstOrDefault(entry => string.Equals(entry.Id, manifest.Id, StringComparison.Ordinal));
             var signer = ModuleTrustStore.ComputeSigner(deployment.TrustPolicy);
 
@@ -952,11 +1065,17 @@ internal sealed partial class ModuleManagementOperations(
             if (validationError is not null)
                 return ProductCommandResult.Failure(validationError);
 
-            var trustEntry = ModuleTrustAudit.Inspect(
-                    temporaryRoot,
-                    deployment.TrustPolicy,
-                    feed.List)
-                .Modules
+            var audit = ModuleTrustAudit.Inspect(
+                temporaryRoot,
+                deployment.TrustPolicy,
+                feed.List);
+            if (!audit.Healthy)
+            {
+                return ProductCommandResult.Failure(
+                    "The rollback package failed its post-validation trust audit: "
+                    + string.Join("; ", audit.Errors));
+            }
+            var trustEntry = audit.Modules
                 .FirstOrDefault(entry => string.Equals(entry.Id, input.Id, StringComparison.Ordinal));
             var signer = ModuleTrustStore.ComputeSigner(deployment.TrustPolicy);
 
@@ -1219,7 +1338,8 @@ internal sealed partial class ModuleManagementOperations(
         foreach (var (title, offers) in new[]
         {
             ("Games", entries.Where(entry => entry.Kind == ModuleKinds.Game)),
-            ("Extensions", entries.Where(entry => entry.Kind != ModuleKinds.Game)),
+            ("Extensions", entries.Where(entry => entry.Kind == ModuleKinds.Extension)),
+            ("Assets", entries.Where(entry => entry.Kind == "assets")),
         })
         {
             var cards = offers.Select(entry =>
@@ -1296,6 +1416,61 @@ internal sealed partial class ModuleManagementOperations(
             .ConfigureAwait(false);
     }
 
+    /// <summary>Installs a registry resolution made only of data-only packages. Each archive is
+    /// still downloaded through the digest-checking loader and then validated by the asset
+    /// installer; no module generation, receipt or trust audit is involved.</summary>
+    private async Task<ProductCommandResult> InstallAssetResolutionAsync(
+        ModuleRegistryLoader loader,
+        ModuleRegistry registry,
+        ModuleRegistryResolution resolution,
+        ModuleRegistryInstallInput input,
+        CancellationToken ct)
+    {
+        var installer = new AssetPackageInstaller(deployment.AssetRoot);
+        var installed = new List<AssetPackageInfo>();
+        foreach (var selection in resolution.Packages)
+        {
+            var download = await loader.DownloadAsync(registry, selection.Entry, ct)
+                .ConfigureAwait(false);
+            if (download.Path is null)
+                return ProductCommandResult.Failure(download.Error!);
+            try
+            {
+                installed.Add(await installer.InstallAsync(
+                    download.Path,
+                    selection.Entry.Package.Sha256,
+                    input.Replace,
+                    ct).ConfigureAwait(false));
+            }
+            catch (AssetPackageException exception)
+            {
+                return ProductCommandResult.Refusal(exception.Code, exception.Message);
+            }
+        }
+
+        return new ProductCommandResult(
+            true,
+            [
+                new ResultField(
+                    "Installed",
+                    string.Join(", ", installed.Select(package => $"{package.Id} {package.Version}"))),
+                new ResultField("Assets", installed.Count.ToString(CultureInfo.InvariantCulture)),
+            ],
+            new
+            {
+                assets = installed.Select(package => new
+                {
+                    id = package.Id,
+                    version = package.Version,
+                    kind = package.Kind,
+                    displayName = package.DisplayName,
+                    root = package.Root,
+                    entry = package.Entry,
+                    payloadJson = package.PayloadJson,
+                }).ToArray(),
+            });
+    }
+
     /// <summary>Stages, validates and commits an already resolved registry set. Callers that
     /// resolve one root and callers that resolve every installed root share this path, so the
     /// transaction and receipt rules cannot drift.</summary>
@@ -1309,6 +1484,15 @@ internal sealed partial class ModuleManagementOperations(
     {
         var registry = load.Registry
             ?? throw new InvalidOperationException("The registry was not loaded.");
+        if (resolution.Packages.Any(selection => selection.Entry.Kind == "assets"))
+        {
+            return resolution.Packages.All(selection => selection.Entry.Kind == "assets")
+                ? await InstallAssetResolutionAsync(loader, registry, resolution, input, ct)
+                    .ConfigureAwait(false)
+                : ProductCommandResult.Failure(
+                    "A registry resolution cannot mix data-only asset packages with executable modules.");
+        }
+
         var installed = InstalledVersions();
         var selections = new List<ModuleRegistrySelection>();
         var skipped = new List<string>();
@@ -1418,6 +1602,12 @@ internal sealed partial class ModuleManagementOperations(
                     return ProductCommandResult.Failure(validationError);
 
                 var audit = ModuleTrustAudit.Inspect(stagingRoot, deployment.TrustPolicy, feed.List);
+                if (!audit.Healthy)
+                {
+                    return ProductCommandResult.Failure(
+                        "The staged registry packages changed or failed their post-validation trust "
+                        + "audit: " + string.Join("; ", audit.Errors));
+                }
                 var signer = ModuleTrustStore.ComputeSigner(deployment.TrustPolicy);
                 var resolvedVersions = new Dictionary<string, string>(installed, StringComparer.Ordinal);
                 foreach (var selection in selections)
@@ -1740,6 +1930,12 @@ internal sealed partial class ModuleManagementOperations(
                 return ProductCommandResult.Failure(validationError);
 
             var audit = ModuleTrustAudit.Inspect(stagingRoot, deployment.TrustPolicy, feed.List);
+            if (!audit.Healthy)
+            {
+                return ProductCommandResult.Failure(
+                    "The staged index packages changed or failed their post-validation trust audit: "
+                    + string.Join("; ", audit.Errors));
+            }
             var signer = ModuleTrustStore.ComputeSigner(deployment.TrustPolicy);
             var installedBefore = InstalledVersions();
             var resolvedVersions = new Dictionary<string, string>(

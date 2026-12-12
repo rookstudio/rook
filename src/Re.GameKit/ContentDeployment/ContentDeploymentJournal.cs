@@ -150,19 +150,22 @@ internal sealed class ContentDeploymentJournal : IDisposable
         string text;
         try
         {
-            text = File.ReadAllText(path);
+            text = RegularFile.ReadAllText(path);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             throw Invalid(path, exception.Message, exception);
         }
 
+        if (string.IsNullOrWhiteSpace(text))
+            return EmptyInterruptedRun();
+
         var lines = text.Split('\n');
         var length = lines.Length;
         if (length > 0 && lines[^1].Length == 0)
             length--;
         if (length == 0)
-            throw Invalid(path, "The journal is empty.", null);
+            return EmptyInterruptedRun();
 
         var parsed = new List<ContentJournalLine?>(length);
         for (var index = 0; index < length; index++)
@@ -195,6 +198,12 @@ internal sealed class ContentDeploymentJournal : IDisposable
             }
         }
 
+        if (parsed.Count == 1 && parsed[0] is null)
+        {
+            // The first line was torn before the header completed. No effect can have run.
+            return EmptyInterruptedRun();
+        }
+
         var header = parsed.Count > 0 ? parsed[0] : null;
         if (header is null
             || header.Type != "header"
@@ -203,6 +212,15 @@ internal sealed class ContentDeploymentJournal : IDisposable
             || string.IsNullOrWhiteSpace(header.PlanHash))
         {
             throw Invalid(path, "The journal header is missing or unsupported.", null);
+        }
+
+        if (!PathSafety.TryFileStem(header.OperationId, 128, out var operationIdReason))
+        {
+            throw Invalid(
+                path,
+                $"The journal operation id is not a safe backup directory name: "
+                + operationIdReason,
+                null);
         }
 
         var entries = new Dictionary<int, ContentJournalOperation>();
@@ -262,6 +280,18 @@ internal sealed class ContentDeploymentJournal : IDisposable
         _stream.WriteByte((byte)'\n');
         _stream.Flush(flushToDisk: true);
     }
+
+    /// <summary>A journal that never reached a complete header cannot describe an effect. Recovery
+    /// must delete it and report a rolled-back run instead of blocking every later mutation.</summary>
+    private static ParsedJournal EmptyInterruptedRun() => new(
+        string.Empty,
+        string.Empty,
+        new Dictionary<int, ContentJournalOperation>(),
+        new HashSet<int>(),
+        PhaseApplying,
+        Closed: false,
+        Revision: null,
+        Folders: []);
 
     private static ContentCapabilityException Invalid(
         string path,

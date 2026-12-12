@@ -100,6 +100,39 @@ public sealed class DiagnoseCommandTests
         noInstance.Error!.Code.Should().Be(DiagnosticErrorCodes.NoInstance);
     }
 
+    [Fact]
+    public async Task NullSourceListBecomesAnEmptyListWithAWarning()
+    {
+        var registry = new GameStatusRegistry();
+        registry.Add(new FakeGame { NullSources = true });
+        var adapter = new DiagnosticOperationsAdapter(new DiagnosticsWorkflow(registry));
+
+        var result = await adapter.ExecuteAsync(
+            "diagnose", new DiagnoseInput(Game: "eco:test", Instance: "main"),
+            new NoContext(), CancellationToken.None);
+
+        result.Succeeded.Should().BeTrue();
+        var report = result.Payload.Should().BeOfType<DiagnosticReport>().Subject;
+        report.Sources.Should().BeEmpty();
+        report.Warnings.Should().Contain(warning =>
+            warning.Contains("no diagnostic sources", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ANullSourceEntryIsAnInvalidReport()
+    {
+        var registry = new GameStatusRegistry();
+        registry.Add(new FakeGame { NullSourceEntry = true });
+        var adapter = new DiagnosticOperationsAdapter(new DiagnosticsWorkflow(registry));
+
+        var result = await adapter.ExecuteAsync(
+            "diagnose", new DiagnoseInput(Game: "eco:test", Instance: "main"),
+            new NoContext(), CancellationToken.None);
+
+        result.Succeeded.Should().BeFalse();
+        result.Error!.Code.Should().Be(DiagnosticErrorCodes.InvalidReport);
+    }
+
     private sealed class FakeGame(string gameId = "eco:test") : IGameStatus, IDiagnostics
     {
         public string Id => gameId;
@@ -108,20 +141,28 @@ public sealed class DiagnoseCommandTests
 
         public string GameId => gameId;
 
+        public bool NullSources { get; init; }
+
+        public bool NullSourceEntry { get; init; }
+
         public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
             Task.FromResult(new GameStatus(Id, DisplayName, true, "ready", []));
 
         public Task<IReadOnlyList<DiagnosticSource>> ListSourcesAsync(
             string instanceId,
             CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<DiagnosticSource>>(
-            [
-                new(
-                    "log",
-                    DiagnosticSourceKinds.SessionLog,
-                    Path.Combine(Path.GetTempPath(), "diagnose-test.log"),
-                    "diagnose-test.log"),
-            ]);
+            NullSourceEntry
+                ? Task.FromResult<IReadOnlyList<DiagnosticSource>>([null!])
+                : NullSources
+                ? Task.FromResult<IReadOnlyList<DiagnosticSource>>(null!)
+                : Task.FromResult<IReadOnlyList<DiagnosticSource>>(
+                [
+                    new(
+                        "log",
+                        DiagnosticSourceKinds.SessionLog,
+                        Path.Combine(Path.GetTempPath(), "diagnose-test.log"),
+                        "diagnose-test.log"),
+                ]);
 
         public Task<DiagnosticReport> DiagnoseAsync(
             DiagnosticRequest request,

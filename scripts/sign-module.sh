@@ -4,9 +4,9 @@
 #
 # Default is signature version 3: the signature covers every file below the
 # package directory except module.json, plus the manifest declarations the loader
-# acts on (entry point, kind, distribution, execution, dependencies, settings and
-# capabilities). Version 2 covers files only; version 1 covers the entry assembly
-# digest only. Pass --v2 or --v1 to keep an older payload.
+# acts on (entry point, kind, distribution, execution, dependencies, settings,
+# capabilities and the schema-3 game catalog). Version 2 covers files only; version 1
+# covers the entry assembly digest only. Pass --v2 or --v1 to keep an older payload.
 set -euo pipefail
 
 usage() {
@@ -85,10 +85,12 @@ else
     "$id" "$version" "$sha" "$minimum" "$permissions" "$signature_version" >"$payload"
   if [ "$signature_version" -eq 3 ]; then
     schema=$(jq -r '.schemaVersion // 1' "$package/module.json")
-    kind=$(jq -r '(.kind // "") | ascii_downcase' "$package/module.json")
-    distribution=$(jq -r '(.distribution // "") | ascii_downcase' "$package/module.json")
+    # Match ModuleTrust.Normalize: surrounding whitespace is not part of the signed value,
+    # and the module reader treats a whitespace-only kind/distribution as absent.
+    kind=$(jq -r '(.kind // "") | gsub("^\\s+|\\s+$"; "") | ascii_downcase' "$package/module.json")
+    distribution=$(jq -r '(.distribution // "") | gsub("^\\s+|\\s+$"; "") | ascii_downcase' "$package/module.json")
     entry=$(jq -r '.entry' "$package/module.json")
-    execution=$(jq -r '(.execution // "in-process") | ascii_downcase' "$package/module.json")
+    execution=$(jq -r '(.execution // "in-process") | gsub("^\\s+|\\s+$"; "") | ascii_downcase' "$package/module.json")
     contract=$(jq -r '.contractVersion // ""' "$package/module.json")
     after=$(jq -r '(.after // []) | join(",")' "$package/module.json")
     after_optional=$(jq -r '(.afterOptional // []) | join(",")' "$package/module.json")
@@ -97,6 +99,23 @@ else
     printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' \
       "$schema" "$kind" "$distribution" "$assembly" "$entry" "$execution" \
       "$contract" "$after" "$after_optional" "$settings" "$capabilities" >>"$payload"
+    # One `game<TAB>id<TAB>name<TAB>store=id,...<TAB>executable<TAB>roots<TAB>tools` line per
+    # contributed game, sorted by id. This matches ModuleSignaturePayload.Canonical exactly.
+    jq -r '
+      (.contributes.games // [])
+      | sort_by(.id)[]
+      | [
+          "game",
+          .id,
+          .name,
+          ((.storeIds // {}) | to_entries | sort_by(.key)
+            | map("\(.key)=\(.value)") | join(",")),
+          (.executable // ""),
+          ((.roots // []) | join(",")),
+          ((.tools // []) | join(","))
+        ]
+      | join("\t")
+    ' "$package/module.json" >>"$payload"
   fi
   while IFS=$'\t' read -r relative digest; do
     printf '%s\t%s\n' "$relative" "$digest" >>"$payload"

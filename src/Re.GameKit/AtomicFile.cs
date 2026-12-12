@@ -84,7 +84,7 @@ public static class AtomicFile
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         return File.Exists(path)
-            ? JsonSerializer.Deserialize<T>(File.ReadAllText(path), options ?? JsonOptions)
+            ? JsonSerializer.Deserialize<T>(RegularFile.ReadAllText(path), options ?? JsonOptions)
             : default;
     }
 
@@ -97,7 +97,7 @@ public static class AtomicFile
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         if (!File.Exists(path))
             return default;
-        var text = await File.ReadAllTextAsync(path, ct).ConfigureAwait(false);
+        var text = await RegularFile.ReadAllTextAsync(path, ct).ConfigureAwait(false);
         return JsonSerializer.Deserialize<T>(text, options ?? JsonOptions);
     }
 
@@ -105,7 +105,7 @@ public static class AtomicFile
     public static async Task<string> Sha256Async(string path, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        await using var stream = File.OpenRead(path);
+        await using var stream = RegularFile.OpenRead(path);
         var hash = await SHA256.HashDataAsync(stream, ct).ConfigureAwait(false);
         return Convert.ToHexStringLower(hash);
     }
@@ -114,7 +114,7 @@ public static class AtomicFile
     public static string Sha256File(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        using var stream = File.OpenRead(path);
+        using var stream = RegularFile.OpenRead(path);
         return Convert.ToHexStringLower(SHA256.HashData(stream));
     }
 

@@ -19,6 +19,10 @@ public sealed class ContentUpdateWorkflow(
     /// <summary>The largest accepted global concurrency cap.</summary>
     public const int MaximumConcurrency = 4;
 
+    /// <summary>How long one adapter check is trusted by an automatic or repeated read. A refresh
+    /// or an apply bypasses it; failures are never cached.</summary>
+    public static readonly TimeSpan CheckCacheLifetime = TimeSpan.FromMinutes(5);
+
     private static readonly string[] Modes =
     [
         ContentUpdateModes.Manual,
@@ -39,10 +43,13 @@ public sealed class ContentUpdateWorkflow(
         string? gameId = null,
         string? instanceId = null,
         bool check = false,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool refresh = false)
     {
         var candidates = await CandidatesAsync(gameId, ct).ConfigureAwait(false);
         var policies = await ReadPoliciesAsync(ct).ConfigureAwait(false);
+        var checks = check ? await ReadCheckCacheAsync(ct).ConfigureAwait(false) : null;
+        var checksChanged = false;
         var rows = new List<ContentUpdateStatus>(candidates.Count);
         foreach (var candidate in candidates)
         {
@@ -54,8 +61,14 @@ public sealed class ContentUpdateWorkflow(
             {
                 try
                 {
-                    update = await candidate.Update.CheckAsync(instanceId, ct).ConfigureAwait(false);
-                    ValidateCheck(candidate.Update.GameId, update);
+                    (update, var stored) = await CheckAsync(
+                            candidate.Update,
+                            instanceId,
+                            checks!,
+                            refresh,
+                            ct)
+                        .ConfigureAwait(false);
+                    checksChanged |= stored;
                 }
                 catch (ContentUpdateException exception)
                 {
@@ -80,6 +93,9 @@ public sealed class ContentUpdateWorkflow(
                 update?.Summary ?? DescribePolicy(policy, due),
                 warning));
         }
+
+        if (checksChanged && checks is not null)
+            await WriteCheckCacheAsync(checks, ct).ConfigureAwait(false);
 
         return rows;
     }
@@ -224,8 +240,12 @@ public sealed class ContentUpdateWorkflow(
 
         try
         {
-            var check = await candidate.Update.CheckAsync(instanceId, ct).ConfigureAwait(false);
-            ValidateCheck(candidate.Update.GameId, check);
+            var checks = await ReadCheckCacheAsync(ct).ConfigureAwait(false);
+            var (check, stored) = await CheckAsync(
+                    candidate.Update, instanceId, checks, refresh: false, ct)
+                .ConfigureAwait(false);
+            if (stored)
+                await WriteCheckCacheAsync(checks, ct).ConfigureAwait(false);
             if (!check.Available)
                 return new ContentUpdateGate(true, false);
 
@@ -266,6 +286,8 @@ public sealed class ContentUpdateWorkflow(
                     $"Game '{candidate.Update.GameId}' returned a result for '{result.GameId}'.");
             }
 
+            await InvalidateCheckAsync(candidate.Update.GameId, instanceId, ct)
+                .ConfigureAwait(false);
             return result;
         }
         catch (ContentUpdateException)
@@ -296,6 +318,8 @@ public sealed class ContentUpdateWorkflow(
             if (!byId.TryGetValue(update.GameId, out var status))
                 continue;
             var inspected = await status.InspectAsync(ct).ConfigureAwait(false);
+            if (inspected is null || inspected.Capabilities is null)
+                continue;
             // IContentUpdate mutates content, never the install. A store-owned game whose binary the
             // launcher must not touch can still schedule its own mod updates, so the mod surface is
             // the second qualifying capability.
@@ -346,6 +370,80 @@ public sealed class ContentUpdateWorkflow(
                 $"Game '{gameId}' returned a check for a different game.");
         }
     }
+
+    private static string CheckKey(string gameId, string? instanceId) =>
+        gameId + "\0" + (instanceId ?? string.Empty);
+
+    private async Task<(ContentUpdateCheck Check, bool Stored)> CheckAsync(
+        IContentUpdate update,
+        string? instanceId,
+        Dictionary<string, ContentUpdateCacheEntry> cache,
+        bool refresh,
+        CancellationToken ct)
+    {
+        var key = CheckKey(update.GameId, instanceId);
+        var now = _time.GetUtcNow();
+        if (!refresh
+            && cache.TryGetValue(key, out var cached)
+            && cached is not null
+            && cached.Check is not null
+            && now - cached.CheckedAtUtc < CheckCacheLifetime)
+        {
+            return (cached.Check, false);
+        }
+
+        var check = await update.CheckAsync(instanceId, ct).ConfigureAwait(false);
+        ValidateCheck(update.GameId, check);
+        cache[key] = new ContentUpdateCacheEntry(now, check);
+        return (check, true);
+    }
+
+    private async Task InvalidateCheckAsync(
+        string gameId,
+        string? instanceId,
+        CancellationToken ct)
+    {
+        var cache = await ReadCheckCacheAsync(ct).ConfigureAwait(false);
+        if (!cache.Remove(CheckKey(gameId, instanceId)))
+            return;
+        await WriteCheckCacheAsync(cache, ct).ConfigureAwait(false);
+    }
+
+    private async Task<Dictionary<string, ContentUpdateCacheEntry>> ReadCheckCacheAsync(
+        CancellationToken ct)
+    {
+        var setting = await _settings.ReadAsync(ContentUpdateSettingKeys.CheckCache, ct)
+            .ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(setting))
+            return new Dictionary<string, ContentUpdateCacheEntry>(StringComparer.Ordinal);
+        try
+        {
+            var parsed = JsonSerializer.Deserialize<Dictionary<string, ContentUpdateCacheEntry>>(
+                setting);
+            return parsed is null
+                ? new Dictionary<string, ContentUpdateCacheEntry>(StringComparer.Ordinal)
+                : parsed
+                    .Where(entry => entry.Value is { Check: not null })
+                    .ToDictionary(
+                        entry => entry.Key,
+                        entry => entry.Value,
+                        StringComparer.Ordinal);
+        }
+        catch (JsonException)
+        {
+            // A cache is reconstructible evidence. A malformed cache is discarded, never a policy
+            // refusal, and the next adapter check repopulates it.
+            return new Dictionary<string, ContentUpdateCacheEntry>(StringComparer.Ordinal);
+        }
+    }
+
+    private Task WriteCheckCacheAsync(
+        Dictionary<string, ContentUpdateCacheEntry> cache,
+        CancellationToken ct) =>
+        _settings.WriteAsync(
+            ContentUpdateSettingKeys.CheckCache,
+            JsonSerializer.Serialize(cache),
+            ct);
 
     private async Task<Dictionary<string, ContentUpdatePolicy>> ReadPoliciesAsync(
         CancellationToken ct)
@@ -445,6 +543,10 @@ public sealed class ContentUpdateWorkflow(
         ContentUpdateModes.HighPriority => "high priority; checked before launch",
         _ => policy.Mode,
     };
+
+    private sealed record ContentUpdateCacheEntry(
+        DateTimeOffset CheckedAtUtc,
+        ContentUpdateCheck Check);
 
     private sealed record Candidate(IContentUpdate Update, IGameStatus? Status);
 }

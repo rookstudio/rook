@@ -44,17 +44,6 @@ export ROOK_RL_DAEMON_SOCKET="$profile/run/rook/daemon.sock"
 export ROOKD_TOKEN_FILE="$profile/run/rook/daemon.token"
 mkdir -p "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_RUNTIME_DIR"
 
-# Pick a free loopback port; retry if a process races us to it.
-port=""
-for _ in $(seq 1 20); do
-    candidate=$(shuf -i 20000-45000 -n 1)
-    if ! (exec 3<>"/dev/tcp/127.0.0.1/$candidate") 2>/dev/null; then
-        port="$candidate"
-        break
-    fi
-done
-[ -n "$port" ] || fail 'could not find a free loopback port'
-
 "$rl" daemon run >"$profile/core.log" 2>&1 &
 core_pid=$!
 for _ in $(seq 1 200); do
@@ -64,14 +53,22 @@ for _ in $(seq 1 200); do
 done
 [ -S "$ROOK_RL_DAEMON_SOCKET" ] || { tail -20 "$profile/core.log" >&2; fail 'the core socket never appeared'; }
 
-ROOK_RL="$rl" "$edge" --listen "127.0.0.1:$port" >"$profile/edge.log" 2>&1 &
+# Let the edge choose its own port and report the bound address. A pre-probed free port is a
+# time-of-check/time-of-use race: another process can take it before the listener binds.
+ROOK_RL="$rl" "$edge" --listen "127.0.0.1:0" >"$profile/edge.log" 2>&1 &
 edge_pid=$!
+port=""
 for _ in $(seq 1 200); do
-    [ -s "$ROOKD_TOKEN_FILE" ] && (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null && break
+    port=$(sed -n 's|^rookd listening on http://127\.0\.0\.1:\([0-9][0-9]*\)$|\1|p' \
+        "$profile/edge.log" | head -1)
+    if [ -n "$port" ] && [ -s "$ROOKD_TOKEN_FILE" ]; then
+        (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null && break
+    fi
     kill -0 "$edge_pid" 2>/dev/null || { tail -20 "$profile/edge.log" >&2; fail 'the edge exited'; }
     sleep 0.05
 done
 [ -s "$ROOKD_TOKEN_FILE" ] || { tail -20 "$profile/edge.log" >&2; fail 'the token file never appeared'; }
+[ -n "$port" ] || { tail -20 "$profile/edge.log" >&2; fail 'the edge never reported its port'; }
 (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null || fail 'the edge never listened'
 
 defines=(--dart-define=RL_DAEMON_INTEGRATION=true --dart-define=RL_TEST_PORT="$port")

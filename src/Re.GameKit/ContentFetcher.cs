@@ -80,6 +80,7 @@ public sealed class ContentFetcher(HttpClient http)
 
     private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan MaxRetryAfter = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan ReadIdleTimeout = TimeSpan.FromSeconds(60);
 
     private readonly HttpClient _http = http ?? throw new ArgumentNullException(nameof(http));
 
@@ -111,6 +112,7 @@ public sealed class ContentFetcher(HttpClient http)
                 : Path.GetExtension(request.Url.AbsolutePath))
             ?? ".bin";
         var cached = Path.Combine(cache, algorithm + "-" + checksum + extension);
+        using var transfer = AcquireTransferLock(cached);
 
         if (File.Exists(cached))
         {
@@ -154,9 +156,11 @@ public sealed class ContentFetcher(HttpClient http)
         }
     }
 
-    /// <summary>Downloads to an exact destination and verifies it before replacing the file.
-    /// This is for a caller that owns the layout (a Mojang library, an asset object or a JDK)
-    /// rather than a content-addressed cache.</summary>
+    /// <summary>Downloads to an exact destination and verifies it before replacing the file. The
+    /// existing destination stays in place until a verified part is ready to replace it, so a
+    /// failed transfer cannot destroy the last good copy. This is for a caller that owns the
+    /// layout (a Mojang library, an asset object or a JDK) rather than a content-addressed
+    /// cache.</summary>
     public async Task<VerifiedContent> DownloadToAsync(
         ContentRequest request,
         string destination,
@@ -182,13 +186,13 @@ public sealed class ContentFetcher(HttpClient http)
         var directory = Path.GetDirectoryName(destination)
             ?? throw new ArgumentException("The destination has no parent directory.", nameof(destination));
         Directory.CreateDirectory(directory);
+        using var transfer = AcquireTransferLock(destination);
         if (File.Exists(destination))
         {
             var existing = await HashAsync(destination, algorithm, ct).ConfigureAwait(false);
             if (string.Equals(existing, checksum, StringComparison.Ordinal))
                 return new VerifiedContent(
                     destination, new FileInfo(destination).Length, algorithm, existing);
-            File.Delete(destination);
         }
 
         var part = destination + ".part";
@@ -257,6 +261,7 @@ public sealed class ContentFetcher(HttpClient http)
         var key = AtomicFile.Sha256(System.Text.Encoding.UTF8.GetBytes(request.Url.AbsoluteUri));
         var cached = Path.Combine(cache, "observed-" + key + extension);
         var sidecar = cached + ".observed";
+        using var transfer = AcquireTransferLock(cached);
 
         var reused = await TryReadObservedCacheAsync(cached, sidecar, request, algorithm, ct)
             .ConfigureAwait(false);
@@ -353,7 +358,7 @@ public sealed class ContentFetcher(HttpClient http)
                 throw new ContentException(
                     "content.too-large",
                     $"Content is {info.Length} bytes, above the {request.MaxBytes} byte limit.");
-            await using var input = File.OpenRead(source);
+            await using var input = RegularFile.OpenRead(source);
             return await CopyObservedAsync(input, destination, algorithm, request, progress, ct)
                 .ConfigureAwait(false);
         }
@@ -389,13 +394,7 @@ public sealed class ContentFetcher(HttpClient http)
         IProgress<ContentProgress>? progress,
         CancellationToken ct)
     {
-        await using var output = new FileStream(
-            destination,
-            FileMode.Create,
-            FileAccess.Write,
-            FileShare.None,
-            BufferSize,
-            FileOptions.Asynchronous);
+        await using var output = CreatePart(destination, FileOptions.Asynchronous);
         using var hash = IncrementalHash.CreateHash(HashName(algorithm));
         var buffer = new byte[BufferSize];
         long total = 0;
@@ -427,7 +426,7 @@ public sealed class ContentFetcher(HttpClient http)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         var name = HashAlgorithm(algorithm);
-        await using var stream = File.OpenRead(path);
+        await using var stream = RegularFile.OpenRead(path);
         var hash = name switch
         {
             "sha1" => await SHA1.HashDataAsync(stream, ct).ConfigureAwait(false),
@@ -486,6 +485,34 @@ public sealed class ContentFetcher(HttpClient http)
         {
             ct.ThrowIfCancellationRequested();
             throw new ContentException("content.http-failed", failure.Message);
+        }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new ContentException(
+                "content.timeout",
+                $"The content server stopped sending bytes for "
+                + $"{ReadIdleTimeout.TotalSeconds:0} seconds.");
+        }
+    }
+
+    /// <summary>Reads one chunk with an idle deadline. A peer that sends headers and then stalls
+    /// must not hold the transfer lock forever; the resulting cancellation is classified as a
+    /// retryable timeout when the caller did not cancel.</summary>
+    private static async ValueTask<int> ReadWithIdleAsync(
+        Stream input,
+        Memory<byte> buffer,
+        CancellationToken ct)
+    {
+        using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        idle.CancelAfter(ReadIdleTimeout);
+        try
+        {
+            return await input.ReadAsync(buffer, idle.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new TaskCanceledException(
+                $"The content server sent no bytes for {ReadIdleTimeout.TotalSeconds:0} seconds.");
         }
     }
 
@@ -597,20 +624,8 @@ public sealed class ContentFetcher(HttpClient http)
         try
         {
             output = resume is null
-                ? new FileStream(
-                    part,
-                    FileMode.Create,
-                    FileAccess.Write,
-                    FileShare.None,
-                    BufferSize,
-                    FileOptions.Asynchronous)
-                : new FileStream(
-                    part,
-                    FileMode.Open,
-                    FileAccess.ReadWrite,
-                    FileShare.None,
-                    BufferSize,
-                    FileOptions.Asynchronous);
+                ? CreatePart(part, FileOptions.Asynchronous)
+                : OpenPart(part);
         }
         catch (IOException exception)
         {
@@ -721,7 +736,7 @@ public sealed class ContentFetcher(HttpClient http)
                 .ReadAsStreamAsync(ct).ConfigureAwait(false))
             {
                 int read;
-                while ((read = await input.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+                while ((read = await ReadWithIdleAsync(input, buffer, ct).ConfigureAwait(false)) > 0)
                 {
                     bytes += read;
                     if (request.ExpectedBytes is { } max && bytes > max)
@@ -764,13 +779,7 @@ public sealed class ContentFetcher(HttpClient http)
         FileStream output;
         try
         {
-            output = new FileStream(
-                part,
-                FileMode.Create,
-                FileAccess.Write,
-                FileShare.None,
-                BufferSize,
-                FileOptions.Asynchronous);
+            output = CreatePart(part, FileOptions.Asynchronous);
         }
         catch (IOException exception)
         {
@@ -782,7 +791,7 @@ public sealed class ContentFetcher(HttpClient http)
         await using (output)
         {
             using var hash = IncrementalHash.CreateHash(HashName(algorithm));
-            await using var input = File.OpenRead(url.LocalPath);
+            await using var input = RegularFile.OpenRead(url.LocalPath);
             var total = input.Length;
             long bytes = 0;
             progress?.Report(new ContentProgress(bytes, total));
@@ -830,7 +839,15 @@ public sealed class ContentFetcher(HttpClient http)
         long length;
         try
         {
-            length = new FileInfo(part).Length;
+            var info = new FileInfo(part);
+            if (info.LinkTarget is not null
+                || (info.Attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                TryDelete(part);
+                TryDelete(metadataPath);
+                return null;
+            }
+            length = info.Length;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -868,7 +885,7 @@ public sealed class ContentFetcher(HttpClient http)
         try
         {
             return File.Exists(path)
-                ? JsonSerializer.Deserialize<PartMetadata>(File.ReadAllText(path))
+                ? JsonSerializer.Deserialize<PartMetadata>(RegularFile.ReadAllText(path))
                 : null;
         }
         catch (Exception exception) when (exception is IOException
@@ -1003,6 +1020,98 @@ public sealed class ContentFetcher(HttpClient http)
             && extension[1..].All(character => char.IsAsciiLetterOrDigit(character))
                 ? extension.ToLowerInvariant()
                 : null;
+    }
+
+    /// <summary>A per-destination transfer lease. Two fetchers for the same file would otherwise
+    /// unlink each other's part and one could publish the other's incomplete bytes; the lock is a
+    /// separate file so a crash never leaves a half-owned content file behind.</summary>
+    internal static FileStream AcquireTransferLock(string destination)
+    {
+        var directory = Path.Combine(Path.GetDirectoryName(destination)!, ".transfer-locks");
+        Directory.CreateDirectory(directory);
+        var key = AtomicFile.Sha256(
+            System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(destination)));
+        try
+        {
+            return new FileStream(
+                Path.Combine(directory, key + ".lock"),
+                FileMode.OpenOrCreate,
+                FileAccess.ReadWrite,
+                FileShare.None,
+                bufferSize: 1,
+                FileOptions.None);
+        }
+        catch (IOException exception)
+        {
+            throw new ContentException(
+                "content.part-busy",
+                $"Another transfer owns '{destination}': {exception.Message}");
+        }
+    }
+
+    /// <summary>Creates a fresh part file without following a link planted at its path. Deleting a
+    /// pre-existing entry first is safe because a link is removed, never its target; a racing
+    /// replacement then fails <see cref="FileMode.CreateNew"/> instead of being written through.</summary>
+    private static FileStream CreatePart(string path, FileOptions options)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The create below reports the real conflict if the entry is still there.
+        }
+
+        try
+        {
+            return new FileStream(
+                path,
+                FileMode.CreateNew,
+                FileAccess.Write,
+                FileShare.None,
+                BufferSize,
+                options);
+        }
+        catch (IOException exception)
+        {
+            throw new ContentException(
+                "content.part-busy",
+                $"Download part '{path}' is not a fresh regular file: {exception.Message}");
+        }
+    }
+
+    /// <summary>Opens an existing part for resume after proving it is not a link. The check and the
+    /// open are separate syscalls, so a concurrent same-user replacement is still a race the caller
+    /// cannot win; a link that is already there when a transfer starts is refused instead of being
+    /// followed.</summary>
+    private static FileStream OpenPart(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            if (info.LinkTarget is not null
+                || (info.Attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                throw new ContentException(
+                    "content.part-busy",
+                    $"Download part '{path}' is a symbolic link or reparse point.");
+            }
+
+            return new FileStream(
+                path,
+                FileMode.Open,
+                FileAccess.ReadWrite,
+                FileShare.None,
+                BufferSize,
+                FileOptions.Asynchronous);
+        }
+        catch (IOException exception)
+        {
+            throw new ContentException(
+                "content.part-busy",
+                $"Download part '{path}' is in use by another transfer: {exception.Message}");
+        }
     }
 
     private static void TryDelete(string path)

@@ -43,7 +43,8 @@ public sealed class DiagnosticsWorkflow(IGameStatusRegistry games)
         }
 
         var game = await ResolveAsync(gameId, ct).ConfigureAwait(false);
-        var sources = await game.ListSourcesAsync(request.InstanceId, ct).ConfigureAwait(false);
+        var sources = await game.ListSourcesAsync(request.InstanceId, ct).ConfigureAwait(false)
+            ?? [];
         ValidateSources(sources);
         if (request.SourceId is { Length: > 0 } requested
             && !sources.Any(source =>
@@ -121,7 +122,8 @@ public sealed class DiagnosticsWorkflow(IGameStatusRegistry games)
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var source in sources)
         {
-            if (string.IsNullOrWhiteSpace(source.Id)
+            if (source is null
+                || string.IsNullOrWhiteSpace(source.Id)
                 || !ids.Add(source.Id)
                 || !Path.IsPathFullyQualified(source.Path))
             {

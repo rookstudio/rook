@@ -25,7 +25,9 @@ internal sealed record ContentUpdateListInput(
     [property: Option("--instance", help: "Check this instance instead of the game default.")]
     string? Instance = null,
     [property: Flag("--check", help: "Ask each game's update source.")]
-    bool Check = false);
+    bool Check = false,
+    [property: Flag("--refresh", help: "Ignore the short-lived check cache and ask now.")]
+    bool Refresh = false);
 
 [Command("re.platform/content.update.policy", Summary = "Show or set a game's content-update policy",
     PayloadType = "LauncherContentUpdateView",
@@ -111,7 +113,9 @@ internal sealed class UpdatePolicyProductPluginService(ContentUpdateWorkflow upd
     public async Task<IReadOnlyList<ContentUpdateStatus>> ListAsync(
         ContentUpdateListInput input,
         CancellationToken ct) =>
-        await updates.ListAsync(input.Game, input.Instance, input.Check, ct).ConfigureAwait(false);
+        await updates.ListAsync(
+                input.Game, input.Instance, input.Check, ct, input.Refresh)
+            .ConfigureAwait(false);
 
     public async Task<ContentUpdatePolicy> PolicyAsync(
         ContentUpdatePolicyInput input,

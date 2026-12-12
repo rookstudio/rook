@@ -279,6 +279,64 @@ public sealed class ContentCommandTests
         }
     }
 
+    [Fact]
+    public async Task NullSearchPlanAndApplyAreRefusalsNotCrashes()
+    {
+        var registry = new GameStatusRegistry();
+        registry.Add(new NullResultGame());
+        var adapter = new ContentOperationsAdapter(registry);
+
+        var search = await adapter.ExecuteAsync(
+            "content.search", new ContentSearchInput("sodium", Instance: "main"),
+            new NoContext(), CancellationToken.None);
+        search.Succeeded.Should().BeTrue();
+        search.Payload.Should().BeOfType<LauncherContentPackageList>()
+            .Which.Packages.Should().BeEmpty();
+
+        var plan = await adapter.ExecuteAsync(
+            "content.plan", new ContentPlanInput("modrinth:sodium", Instance: "main"),
+            new NoContext(), CancellationToken.None);
+        plan.Succeeded.Should().BeFalse();
+        plan.Error!.Code.Should().Be(ContentErrorCodes.Unresolvable);
+
+        var install = await adapter.ExecuteAsync(
+            "content.install", new ContentInstallInput("modrinth:sodium", Instance: "main", Yes: true),
+            new NoContext(), CancellationToken.None);
+        install.Succeeded.Should().BeFalse();
+        install.Error!.Code.Should().Be(ContentErrorCodes.NoApply);
+    }
+
+    private sealed class NullResultGame : IGameStatus, IContentGame, IContentApply
+    {
+        public string Id => "eco:null-results";
+        public string DisplayName => "Null results";
+        public string GameId => Id;
+
+        public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
+            Task.FromResult(new GameStatus(Id, DisplayName, true, "ready", []));
+
+        public Task<IReadOnlyList<ContentProfile>> ListProfilesAsync(
+            CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ContentProfile>>(
+            [
+                new ContentProfile(GameId, "main", "Main", "1.0", [], new ContentPolicy()),
+            ]);
+
+        public Task<IReadOnlyList<ContentPackage>> SearchAsync(
+            ContentQuery query, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ContentPackage>>(null!);
+
+        public Task<ContentResolution> ResolveAsync(
+            ContentPlanRequest request, CancellationToken ct = default) =>
+            Task.FromResult<ContentResolution>(null!);
+
+        public Task<ContentApplyResult> ApplyAsync(
+            ContentApplyRequest request,
+            IProgress<ContentApplyProgress>? progress = null,
+            CancellationToken ct = default) =>
+            Task.FromResult<ContentApplyResult>(null!);
+    }
+
     private sealed class FakeTargets(string gameId) : IGameTargetRegistry
     {
         private readonly GameTarget _target = new(
@@ -340,6 +398,43 @@ public sealed class ContentCommandTests
 
         public Task<bool> RemoveAsync(string checkpointId, CancellationToken ct = default) =>
             Task.FromResult(false);
+    }
+
+    [Fact]
+    public async Task ANullProfileListIsAnEmptyListNotACrash()
+    {
+        var registry = new GameStatusRegistry();
+        registry.Add(new NullProfileGame());
+        var adapter = new ContentOperationsAdapter(registry);
+
+        var listed = await adapter.ExecuteAsync(
+            "content.list", new ContentListInput(), new NoContext(), CancellationToken.None);
+
+        listed.Succeeded.Should().BeTrue();
+        listed.Payload.Should().BeOfType<LauncherContentProfileList>()
+            .Which.Profiles.Should().BeEmpty();
+    }
+
+    private sealed class NullProfileGame : IGameStatus, IContentGame
+    {
+        public string Id => "eco:null-profiles";
+        public string DisplayName => "Null profiles";
+        public string GameId => Id;
+
+        public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
+            Task.FromResult(new GameStatus(Id, DisplayName, true, "ready", []));
+
+        public Task<IReadOnlyList<ContentProfile>> ListProfilesAsync(
+            CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ContentProfile>>(null!);
+
+        public Task<IReadOnlyList<ContentPackage>> SearchAsync(
+            ContentQuery query, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ContentPackage>>([]);
+
+        public Task<ContentResolution> ResolveAsync(
+            ContentPlanRequest request, CancellationToken ct = default) =>
+            Task.FromResult(new ContentResolution(true, []));
     }
 
     private sealed class PlanOnlyGame : IGameStatus, IContentGame

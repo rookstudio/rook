@@ -94,6 +94,9 @@ internal sealed class ProductUpdateService(
     string? previousReleaseKeyPem = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private const int MaximumDocumentBytes = 1024 * 1024;
+    private const int MaximumSignatureBytes = 16 * 1024;
+    private const long MaximumArchiveBytes = 4L * 1024 * 1024 * 1024;
     private readonly string _currentVersion = Normalize(
         currentVersion ?? Assembly.GetEntryAssembly()?.GetName().Version?.ToString() ?? "0.1.0-pre");
     private readonly string _releaseKeyPem = releaseKeyPem ?? string.Empty;
@@ -1179,23 +1182,99 @@ internal sealed class ProductUpdateService(
         {
             await using var stream = await http.GetStreamAsync(uri, ct).ConfigureAwait(false);
             await using var output = File.Create(destination);
-            await stream.CopyToAsync(output, ct).ConfigureAwait(false);
+            var buffer = new byte[81920];
+            long total = 0;
+            int read;
+            while ((read = await stream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+            {
+                total += read;
+                if (total > MaximumArchiveBytes)
+                    throw ArchiveTooLarge(source, total);
+                await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+            }
             return;
         }
-        File.Copy(LocalPath(source), destination, overwrite: true);
+
+        var local = LocalPath(source);
+        var length = new FileInfo(local).Length;
+        if (length > MaximumArchiveBytes)
+            throw ArchiveTooLarge(source, length);
+        File.Copy(local, destination, overwrite: true);
     }
 
-    private async Task<byte[]> ReadResourceAsync(string source, CancellationToken ct)
+    private static ProductUpdateException ArchiveTooLarge(string source, long bytes) =>
+        new(
+            "UPDATE_ARCHIVE_TOO_LARGE",
+            $"The update archive '{source}' is at least {bytes} bytes; the limit is "
+            + $"{MaximumArchiveBytes}.");
+
+    private async Task<byte[]> ReadResourceAsync(
+        string source,
+        CancellationToken ct,
+        int maximumBytes = MaximumDocumentBytes)
     {
         if (Uri.TryCreate(source, UriKind.Absolute, out var uri))
         {
             if (uri.Scheme is "http" or "https")
-                return await http.GetByteArrayAsync(uri, ct).ConfigureAwait(false);
+            {
+                using var response = await http.GetAsync(
+                    uri, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+                response.EnsureSuccessStatusCode();
+                if (response.Content.Headers.ContentLength is { } declared
+                    && declared > maximumBytes)
+                {
+                    throw TooLarge(source, declared, maximumBytes);
+                }
+                await using var stream = await response.Content
+                    .ReadAsStreamAsync(ct).ConfigureAwait(false);
+                return await ReadCappedAsync(stream, source, maximumBytes, ct)
+                    .ConfigureAwait(false);
+            }
             if (uri.Scheme == "file")
-                return await File.ReadAllBytesAsync(uri.LocalPath, ct).ConfigureAwait(false);
+                return await ReadCappedFileAsync(uri.LocalPath, source, maximumBytes, ct)
+                    .ConfigureAwait(false);
         }
-        return await File.ReadAllBytesAsync(LocalPath(source), ct).ConfigureAwait(false);
+        return await ReadCappedFileAsync(LocalPath(source), source, maximumBytes, ct)
+            .ConfigureAwait(false);
     }
+
+    private static async Task<byte[]> ReadCappedFileAsync(
+        string path,
+        string source,
+        int maximumBytes,
+        CancellationToken ct)
+    {
+        var info = new FileInfo(path);
+        if (info.Exists && info.Length > maximumBytes)
+            throw TooLarge(source, info.Length, maximumBytes);
+        await using var stream = new FileStream(
+            path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
+        return await ReadCappedAsync(stream, source, maximumBytes, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<byte[]> ReadCappedAsync(
+        Stream stream,
+        string source,
+        int maximumBytes,
+        CancellationToken ct)
+    {
+        using var buffer = new MemoryStream();
+        var chunk = new byte[81920];
+        int read;
+        while ((read = await stream.ReadAsync(chunk, ct).ConfigureAwait(false)) > 0)
+        {
+            if (buffer.Length + read > maximumBytes)
+                throw TooLarge(source, buffer.Length + read, maximumBytes);
+            buffer.Write(chunk, 0, read);
+        }
+        return buffer.ToArray();
+    }
+
+    private static ProductUpdateException TooLarge(string source, long bytes, long maximum) =>
+        new(
+            "UPDATE_DOCUMENT_TOO_LARGE",
+            $"The update resource '{source}' is {bytes} bytes; the limit is {maximum}.");
 
     private static string LocalPath(string source)
     {
@@ -1391,7 +1470,8 @@ internal sealed class ProductUpdateService(
         string subject,
         CancellationToken ct)
     {
-        var primary = await ReadResourceAsync(source + ".sig", ct).ConfigureAwait(false);
+        var primary = await ReadResourceAsync(
+            source + ".sig", ct, MaximumSignatureBytes).ConfigureAwait(false);
         var error = VerifyWithKeys(keys, data, primary);
         if (error is null)
             return;
@@ -1408,7 +1488,8 @@ internal sealed class ProductUpdateService(
     {
         try
         {
-            return await ReadResourceAsync(source, ct).ConfigureAwait(false);
+            return await ReadResourceAsync(
+                source, ct, MaximumSignatureBytes).ConfigureAwait(false);
         }
         catch (HttpRequestException exception)
             when (exception.StatusCode == System.Net.HttpStatusCode.NotFound)

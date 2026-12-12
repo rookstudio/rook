@@ -179,6 +179,60 @@ public sealed class ModuleRevocationFeedTests
     }
 
     [Fact]
+    public async Task RequireRevocationFailsClosedForAPermissiveHostWithoutAFeed()
+    {
+        using var key = NewKey();
+        var root = TempDirectory();
+        try
+        {
+            var result = await LoadAsync(
+                new ModuleTrustPolicy(ModuleTrustMode.Permissive)
+                {
+                    RequireRevocation = true,
+                    PublicKeyPath = "/deployment/module.pem",
+                },
+                key,
+                root,
+                new FakeHandler(_ => throw new InvalidOperationException("must not fetch")));
+
+            result.List.Should().BeNull();
+            result.State.Should().Be("not-configured");
+            result.Error.Should().NotBeNull().And.Contain("revocation");
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task RequireRevocationRefusesAnOfflinePermissiveFeed()
+    {
+        using var key = NewKey();
+        var root = TempDirectory();
+        try
+        {
+            var result = await LoadAsync(
+                new ModuleTrustPolicy(ModuleTrustMode.Permissive)
+                {
+                    RevocationsUrl = FeedUrl,
+                    RequireRevocation = true,
+                },
+                key,
+                root,
+                new FakeHandler(_ => throw new HttpRequestException("offline")));
+
+            result.List.Should().BeNull();
+            result.State.Should().Be("unavailable");
+            result.Error.Should().NotBeNull().And.Contain("offline");
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
     public async Task PinnedAndStaleRefuses()
     {
         using var key = NewKey();

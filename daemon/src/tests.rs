@@ -7,7 +7,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixListener;
 
 use super::*;
-use crate::backend::{socket_path, Backend};
+use crate::backend::{read_line_bounded, socket_path, Backend, MAX_FRAME_BYTES};
 
 fn temp_dir(label: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
@@ -53,6 +53,35 @@ async fn fake_core(dir: &Path, frames: Vec<Value>) -> (PathBuf, tokio::task::Joi
         }
     });
     (socket, handle)
+}
+
+#[tokio::test]
+async fn an_endless_backend_line_is_refused_before_it_is_buffered() {
+    let (mut client, server) = tokio::io::duplex(64);
+    let writer = tokio::spawn(async move {
+        let block = vec![b'a'; 1024];
+        while client.write_all(&block).await.is_ok() {}
+    });
+    let mut reader = BufReader::new(server);
+    let result = read_line_bounded(&mut reader, MAX_FRAME_BYTES).await;
+    writer.abort();
+    assert!(result.is_err(), "a frame larger than the cap must fail closed");
+}
+
+#[tokio::test]
+async fn a_large_but_legitimate_result_frame_is_accepted() {
+    let (mut client, server) = tokio::io::duplex(64 * 1024);
+    let payload = 2 * 1024 * 1024;
+    let writer = tokio::spawn(async move {
+        client.write_all(&vec![b'a'; payload]).await.unwrap();
+        client.write_all(b"\n").await.unwrap();
+        client.flush().await.unwrap();
+    });
+    let mut reader = BufReader::new(server);
+    let result = read_line_bounded(&mut reader, MAX_FRAME_BYTES).await;
+    writer.await.unwrap();
+    let line = result.expect("a result under the bound must parse").expect("one line");
+    assert_eq!(line.trim_end().len(), payload);
 }
 
 fn backend_for(socket: PathBuf) -> Backend {
@@ -183,6 +212,36 @@ fn the_token_file_is_private_and_regenerated_on_every_start() {
     assert_ne!(first.token, second.token);
     assert_eq!(std::fs::read_to_string(&path).unwrap(), second.token);
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_token_file_does_not_follow_a_symlink() {
+    let dir = temp_dir("token-symlink");
+    let parent = dir.join("rook");
+    std::fs::create_dir_all(&parent).unwrap();
+    let victim = dir.join("victim");
+    std::fs::write(&victim, "keep").unwrap();
+    let path = parent.join("daemon.token");
+    std::os::unix::fs::symlink(&victim, &path).unwrap();
+
+    let auth = TokenAuth::create_at(&path).expect("token");
+
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep");
+    let metadata = std::fs::metadata(&path).unwrap();
+    assert!(metadata.file_type().is_file());
+    assert_eq!(metadata.permissions().mode() & 0o777, 0o600);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), auth.token);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_daemon_refuses_a_non_loopback_listen_address() {
+    assert!(loopback_address("127.0.0.1:0").is_ok());
+    assert!(loopback_address("[::1]:0").is_ok());
+    assert!(loopback_address("0.0.0.0:47654").is_err());
+    assert!(loopback_address("[::]:47654").is_err());
+    assert!(loopback_address("192.0.2.1:47654").is_err());
+    assert!(loopback_address("not-an-address").is_err());
 }
 
 #[test]

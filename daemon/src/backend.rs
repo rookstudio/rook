@@ -9,7 +9,9 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::io::{
+    AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader,
+};
 #[cfg(windows)]
 use tokio::net::TcpStream;
 #[cfg(unix)]
@@ -21,6 +23,10 @@ use crate::pb;
 
 /// How long the edge waits for `rl daemon run` to bind its socket after an autostart.
 const AUTOSTART_TIMEOUT: Duration = Duration::from_secs(10);
+/// A control reply (start/list/cancel/answer/watch greeting) is one small frame from a local
+/// backend. The long-running command stream keeps its own wall clock; a wedged control socket must
+/// not pin an RPC forever.
+const CONTROL_TIMEOUT: Duration = Duration::from_secs(10);
 /// The gRPC edge never lets a backend call hang forever: the daemon enforces its own command wall
 /// clock, and this is the small extra slack allowed for the round trip and shutdown.
 const BACKEND_SLACK: Duration = Duration::from_secs(5);
@@ -177,7 +183,7 @@ impl Backend {
             "timeoutSeconds": wall_clock.as_secs(),
         });
         let mut connection = self.connect(&request).await?;
-        match connection.next().await? {
+        match Self::next_control(&mut connection).await? {
             Some(frame) if frame.kind == "ack" => Ok(()),
             Some(frame) if frame.kind == "error" => Err(frame.into_status()),
             Some(_) => Err(Status::internal(
@@ -192,7 +198,7 @@ impl Backend {
     /// Lists every operation the core daemon hosts: kernel work and command sessions in one list.
     pub(crate) async fn list(&self) -> Result<Vec<OperationSummaryFrame>, Status> {
         let mut connection = self.connect(&json!({ "op": "list" })).await?;
-        match connection.next().await? {
+        match Self::next_control(&mut connection).await? {
             Some(frame) if frame.kind == "ops" => Ok(frame.ops.unwrap_or_default()),
             Some(frame) if frame.kind == "error" => Err(frame.into_status()),
             Some(_) => Err(Status::internal(
@@ -210,7 +216,7 @@ impl Backend {
         let mut connection = self
             .connect(&json!({ "op": "cancel", "id": operation_id }))
             .await?;
-        match connection.next().await? {
+        match Self::next_control(&mut connection).await? {
             Some(frame) if frame.kind == "ack" => Ok(true),
             Some(_) => Ok(false),
             None => Ok(false),
@@ -239,11 +245,19 @@ impl Backend {
                 "selectedIndex": selected_index,
             }))
             .await?;
-        match connection.next().await? {
+        match Self::next_control(&mut connection).await? {
             Some(frame) if frame.kind == "error" => Err(frame.into_status()),
             Some(frame) => Ok(frame.accepted.unwrap_or(false)),
             None => Ok(false),
         }
+    }
+
+    /// Reads one control frame with a bound; a backend that accepts the connection and then says
+    /// nothing is a deadline failure, not an RPC that never returns.
+    pub(crate) async fn next_control(connection: &mut Connection) -> Result<Option<Frame>, Status> {
+        tokio::time::timeout(CONTROL_TIMEOUT, connection.next())
+            .await
+            .map_err(|_| Status::deadline_exceeded("the launcher core did not answer in time"))?
     }
 
     /// Opens a subscription. The caller reads the greeting (`ack` or `error`) so an unknown
@@ -345,15 +359,12 @@ impl Connection {
 
     /// Reads one frame, or None at end of stream.
     pub(crate) async fn next(&mut self) -> Result<Option<Frame>, Status> {
-        let mut line = String::new();
-        let read = self
-            .reader
-            .read_line(&mut line)
+        let Some(line) = read_line_bounded(&mut self.reader, MAX_FRAME_BYTES)
             .await
-            .map_err(|error| io_status("read", error))?;
-        if read == 0 {
+            .map_err(|error| io_status("read", error))?
+        else {
             return Ok(None);
-        }
+        };
         let trimmed = line.trim_end_matches(['\r', '\n']);
         serde_json::from_str::<Frame>(trimmed)
             .map(Some)
@@ -363,6 +374,58 @@ impl Connection {
                 ))
             })
     }
+}
+
+/// One newline-terminated frame, capped before it can grow without bound. A backend that sends an
+/// endless line is a broken peer, not a reason for the edge to allocate until the process dies.
+// The core retains up to 4 MiB of command stdout and copies the same payload into both
+// `payloadJson` and `dataJson`; JSON escaping can roughly double it again. The edge bound must
+// cover a legitimate result, not only protect against an endless line.
+pub(crate) const MAX_FRAME_BYTES: usize = 16 << 20;
+
+pub(crate) async fn read_line_bounded<R>(
+    reader: &mut R,
+    limit: usize,
+) -> std::io::Result<Option<String>>
+where
+    R: AsyncBufRead + Unpin,
+{
+    let mut bytes = Vec::new();
+    loop {
+        let available = reader.fill_buf().await?;
+        if available.is_empty() {
+            break;
+        }
+        let take = available
+            .iter()
+            .position(|byte| *byte == b'\n')
+            .map_or(available.len(), |index| index + 1);
+        if bytes.len() + take > limit {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("frame exceeds {limit} bytes"),
+            ));
+        }
+        bytes.extend_from_slice(&available[..take]);
+        reader.consume(take);
+        if bytes.last() == Some(&b'\n') {
+            return decode(bytes).map(Some);
+        }
+    }
+    if bytes.is_empty() {
+        Ok(None)
+    } else {
+        decode(bytes).map(Some)
+    }
+}
+
+fn decode(bytes: Vec<u8>) -> std::io::Result<String> {
+    String::from_utf8(bytes).map_err(|error| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("frame is not UTF-8: {error}"),
+        )
+    })
 }
 
 fn io_status(verb: &str, error: std::io::Error) -> Status {

@@ -15,6 +15,9 @@ public static class Program
     /// <returns>0 on convergence.</returns>
     public static async Task<int> Main(string[] args)
     {
+        if (args.Length > 0 && string.Equals(args[0], "lease-hold", StringComparison.Ordinal))
+            return HoldLease(args);
+
         var root = args.Length > 0 ? args[0] : Path.Combine(Path.GetTempPath(), "re-crash");
         var count = args.Length > 1 ? int.Parse(args[1]) : 60;
         var barrier = args.Length > 2 ? int.Parse(args[2]) : 8;
@@ -66,6 +69,29 @@ public static class Program
                           $"skipped={outcome.Skipped.Count} failed={outcome.Failed.Count}");
         Console.WriteLine("DONE");
         return outcome.Kind is OutcomeKind.Complete ? 0 : 1;
+    }
+
+    /// <summary>Holds the workspace's apply lease in a real second process so a test can prove the
+    /// operating-system lock, not a same-process check. Usage:
+    /// <c>lease-hold &lt;root&gt; &lt;ready&gt; &lt;release&gt;</c>.</summary>
+    private static int HoldLease(string[] args)
+    {
+        if (args.Length < 4)
+        {
+            Console.Error.WriteLine("usage: lease-hold <root> <ready> <release>");
+            return 2;
+        }
+
+        var root = args[1];
+        var ready = args[2];
+        var release = args[3];
+        Directory.CreateDirectory(root);
+        using var lease = ApplyLease.Acquire(new KernelWorkspace(root));
+        File.WriteAllText(ready, "ready");
+        var deadline = DateTime.UtcNow.AddMinutes(2);
+        while (!File.Exists(release) && DateTime.UtcNow < deadline)
+            Thread.Sleep(10);
+        return 0;
     }
 }
 

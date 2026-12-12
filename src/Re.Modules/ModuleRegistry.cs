@@ -1,4 +1,5 @@
 using System.Globalization;
+using Re.GameKit;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -272,7 +273,7 @@ public sealed class ModuleRegistry
         try
         {
             return Load(
-                File.ReadAllText(path),
+                RegularFile.ReadAllText(path),
                 System.IO.Path.GetFullPath(path),
                 keys,
                 allowUnsigned,
@@ -700,7 +701,7 @@ public sealed class ModuleRegistry
             return $"entry id '{entry.Id}' is not a safe module id.";
         if (!ModuleVersion.TryParse(entry.Version, out _, out var versionError))
             return $"entry '{entry.Id}' has an invalid version: {versionError}";
-        if (entry.Kind is not (ModuleKinds.Game or ModuleKinds.Extension))
+        if (entry.Kind is not (ModuleKinds.Game or ModuleKinds.Extension or "assets"))
             return $"entry '{entry.Id}' has unknown kind '{entry.Kind}'.";
         if (!SafeText(entry.DisplayName, 120) || string.IsNullOrWhiteSpace(entry.DisplayName))
             return $"entry '{entry.Id}' needs a display name without control characters.";
@@ -729,6 +730,12 @@ public sealed class ModuleRegistry
         {
             if (!IsTag(tag))
                 return $"entry '{entry.Id}' has an invalid tag '{tag}'.";
+        }
+
+        if (string.Equals(entry.Kind, "assets", StringComparison.Ordinal)
+            && entry.Dependencies is { Count: > 0 })
+        {
+            return $"asset entry '{entry.Id}' cannot declare module dependencies.";
         }
 
         foreach (var dependency in entry.Dependencies ?? [])

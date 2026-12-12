@@ -51,6 +51,28 @@ public sealed class ModuleRegistryTests
     }
 
     [Fact]
+    public void SignedRegistry_AcceptsDataOnlyAssetOffers()
+    {
+        using var fixture = new RegistryFixture();
+        fixture.WritePackage("theme-night", "1.0.0");
+        var path = fixture.WriteRegistry(
+            signed: true,
+            fixture.Entry("theme-night", "1.0.0") with { Kind = "assets" });
+
+        var registry = ModuleRegistry.LoadFile(
+            path,
+            fixture.Key,
+            allowUnsigned: false,
+            offlineGraceDays: 30,
+            DateTimeOffset.UtcNow,
+            out var error);
+
+        error.Should().BeNull();
+        registry!.Document.Modules!.Should().ContainSingle()
+            .Which.Kind.Should().Be("assets");
+    }
+
+    [Fact]
     public void SignedRegistry_VerifiesAgainstASecondaryTrustKey()
     {
         using var fixture = new RegistryFixture();

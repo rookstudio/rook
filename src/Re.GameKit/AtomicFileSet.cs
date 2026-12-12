@@ -84,6 +84,7 @@ public sealed class AtomicFileSet : IDisposable
     public void CopyFrom(string path, string source, UnixFileMode? mode = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(source);
+        RegularFile.EnsureRegular(source);
         var entry = Add(path);
         var temporary = Temporary(entry.Path);
         try

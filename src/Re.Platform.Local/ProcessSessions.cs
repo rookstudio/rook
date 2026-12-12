@@ -70,7 +70,7 @@ public sealed class LocalProcessSessions : IProcessSessions, IAsyncDisposable
     public IProcessSession? Find(string id)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (string.IsNullOrWhiteSpace(id))
+        if (!IsSafeId(id))
             return null;
         if (!_sessions.ContainsKey(id))
             AdoptRecord(id);
@@ -79,6 +79,13 @@ public sealed class LocalProcessSessions : IProcessSessions, IAsyncDisposable
         session.Refresh();
         return session;
     }
+
+    /// <summary>A session id is a file stem, never a path. Rejecting separators and dot segments
+    /// before combining keeps Find/Prune/Persist inside the ledger root.</summary>
+    private static bool IsSafeId(string? id) =>
+        id is { Length: > 0 and <= 128 }
+        && id.All(character =>
+            char.IsAsciiLetterOrDigit(character) || character is '-' or '_');
 
     internal async Task<ManagedProcessStatus> StartManagedAsync(
         ManagedProcessSpec spec, CancellationToken ct)
@@ -177,11 +184,38 @@ public sealed class LocalProcessSessions : IProcessSessions, IAsyncDisposable
 
     private void AdoptFile(string path)
     {
-        if (!TryReadRecord(path, out var record) || _sessions.ContainsKey(record.Id))
+        if (new FileInfo(path).LinkTarget is not null)
+            return; // a linked record would let its JSON name a log outside this ledger
+        if (!TryReadRecord(path, out var record))
             return;
+        var stem = Path.GetFileNameWithoutExtension(path);
+        if (!string.Equals(stem, record.Id, StringComparison.Ordinal)
+            || !IsSafeId(record.Id)
+            || !IsConfinedLogPath(record.LogPath)
+            || _sessions.ContainsKey(record.Id))
+        {
+            return;
+        }
         var adopted = LocalProcessSession.Adopt(record, _logRoot, Persist);
         if (!_sessions.TryAdd(record.Id, adopted))
             adopted.DisposeResources();
+    }
+
+    private bool IsConfinedLogPath(string path)
+    {
+        try
+        {
+            var full = Path.GetFullPath(path);
+            var prefix = Path.TrimEndingDirectorySeparator(_logRoot)
+                + Path.DirectorySeparatorChar;
+            return full.StartsWith(prefix, StringComparison.Ordinal);
+        }
+        catch (Exception exception) when (exception is ArgumentException
+            or NotSupportedException
+            or PathTooLongException)
+        {
+            return false;
+        }
     }
 
     private void Prune()
@@ -191,7 +225,11 @@ public sealed class LocalProcessSessions : IProcessSessions, IAsyncDisposable
             return;
         foreach (var path in Directory.EnumerateFiles(_logRoot, "*.json"))
         {
+            var stem = Path.GetFileNameWithoutExtension(path);
             if (TryReadRecord(path, out var record)
+                && string.Equals(stem, record.Id, StringComparison.Ordinal)
+                && IsSafeId(record.Id)
+                && IsConfinedLogPath(record.LogPath)
                 && !string.Equals(record.State, RunningState, StringComparison.Ordinal))
                 records.Add(record);
         }
@@ -229,6 +267,9 @@ public sealed class LocalProcessSessions : IProcessSessions, IAsyncDisposable
 
     internal static void WriteRecord(string logRoot, ProcessSessionRecord record)
     {
+        if (!IsSafeId(record.Id))
+            throw new ArgumentException(
+                $"'{record.Id}' is not a valid process-session id.", nameof(record));
         var path = Path.Combine(logRoot, record.Id + ".json");
         var temp = path + ".tmp-" + Guid.NewGuid().ToString("N");
         var bytes = JsonSerializer.SerializeToUtf8Bytes(record, JsonOptions);
@@ -321,6 +362,7 @@ internal sealed class LocalProcessSession : IProcessSession
     private readonly Action<ProcessSessionRecord> _persist;
     private readonly StringBuilder _tail = new();
     private readonly object _gate = new();
+    private readonly SemaphoreSlim _logGate = new(1, 1);
     private readonly long _startedTick = Stopwatch.GetTimestamp();
     private ProcessSessionRecord _record;
     private Process? _process;
@@ -421,11 +463,18 @@ internal sealed class LocalProcessSession : IProcessSession
         var spec = _spec
             ?? throw new InvalidOperationException("an adopted session cannot be started");
         _log = new StreamWriter(
-            new FileStream(_logPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite),
+            new FileStream(_logPath, FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite),
             new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
         {
             AutoFlush = true,
         };
+        // The command output is user and sometimes secret-bearing data; the owning directory is
+        // private, but the file is narrowed too so a copied or re-permissioned ledger cannot leak it.
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(
+                _logPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
 
         var start = new ProcessStartInfo
         {
@@ -793,6 +842,9 @@ internal sealed class LocalProcessSession : IProcessSession
 
     private async Task PumpAsync(StreamReader reader)
     {
+        // One redactor per stream: stdout and stderr are separate pipes, so a literal can never
+        // span the two; the carried suffix only needs to bridge reads of this one stream.
+        var redactor = new Re.Kernel.OutputRedactor(_spec?.Censor);
         var buffer = new char[4096];
         while (true)
         {
@@ -800,28 +852,41 @@ internal sealed class LocalProcessSession : IProcessSession
                 .ConfigureAwait(false);
             if (read == 0)
                 break;
-            var text = Censor(new string(buffer, 0, read));
-            lock (_gate)
+            await WriteOutputAsync(redactor.Feed(new string(buffer, 0, read)))
+                .ConfigureAwait(false);
+        }
+        await WriteOutputAsync(redactor.Flush()).ConfigureAwait(false);
+    }
+
+    private async Task WriteOutputAsync(string text)
+    {
+        if (text.Length == 0)
+            return;
+        lock (_gate)
+        {
+            _tail.Append(text);
+            if (_tail.Length > OutputLimit)
+                _tail.Remove(0, _tail.Length - OutputLimit);
+        }
+        if (_log is not null)
+        {
+            // stdout and stderr are pumped concurrently through one writer; StreamWriter permits
+            // only one pending async write, so the two streams take turns.
+            await _logGate.WaitAsync().ConfigureAwait(false);
+            try
             {
-                _tail.Append(text);
-                if (_tail.Length > OutputLimit)
-                    _tail.Remove(0, _tail.Length - OutputLimit);
+                await _log.WriteAsync(text.AsMemory(), CancellationToken.None)
+                    .ConfigureAwait(false);
             }
-            if (_log is not null)
-                await _log.WriteAsync(text.AsMemory(), CancellationToken.None).ConfigureAwait(false);
+            finally
+            {
+                _logGate.Release();
+            }
         }
     }
 
-    private string Censor(string value)
-    {
-        var censor = _spec?.Censor;
-        if (censor is null)
-            return value;
-        foreach (var (literal, replacement) in censor)
-            if (literal.Length > 0)
-                value = value.Replace(literal, replacement, StringComparison.Ordinal);
-        return value;
-    }
+    private string Censor(string value) =>
+        Re.Kernel.OutputRedactor.Redact(value, _spec?.Censor);
 
     private void PersistRecord() => _persist(_record);
 
@@ -834,8 +899,6 @@ internal sealed class LocalProcessSession : IProcessSession
             using var process = Process.GetProcessById(value);
             if (process.HasExited)
                 return false;
-            if (startedAt is null)
-                return true;
             return StartTimeMatches(process, startedAt);
         }
         catch (ArgumentException)
@@ -854,10 +917,8 @@ internal sealed class LocalProcessSession : IProcessSession
 
     private static bool StartTimeMatches(Process process, DateTimeOffset? expected)
     {
-        if (expected is null)
-            return true;
-        if (TryStartTime(process) is not { } actual)
-            return true;
+        if (expected is null || TryStartTime(process) is not { } actual)
+            return false;
         return (actual - expected.Value).Duration() <= StartTimeTolerance;
     }
 

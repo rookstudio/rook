@@ -84,13 +84,16 @@ public sealed class ModuleUnloadTests
         var set = new LauncherModuleSet();
         set.AttachContext(new AssemblyLoadContext("unload-test", isCollectible: true));
         set.AttachDynamicSourceRegistry(registry);
-        set.RecordDynamicSources([source]);
+        registry.Add(source);
+        set.GrantDynamicSources("unload-test", [source]);
         registry.Sources.Should().ContainSingle();
+        set.AdmittedDynamicSources.Should().ContainSingle();
 
         set.Unload().Should().BeTrue();
 
         registry.Sources.Should().BeEmpty(
             "a module generation must not leave its commands reachable after unload");
+        set.AdmittedDynamicSources.Should().BeEmpty();
     }
 
     private sealed class EmptyDynamicSource(string id) : IDynamicCommandSource

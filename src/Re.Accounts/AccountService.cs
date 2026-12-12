@@ -24,8 +24,14 @@ public sealed class AccountService(
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(providerId);
-        ArgumentNullException.ThrowIfNull(result);
+        if (result?.Draft is null)
+        {
+            throw new AccountProviderException(
+                "login-incomplete",
+                $"Account provider '{providerId}' returned no account profile.");
+        }
         ArgumentException.ThrowIfNullOrWhiteSpace(result.Draft.DisplayName);
+        await DrainPendingCleanupAsync(ct).ConfigureAwait(false);
 
         var existing = await FindByNameAsync(providerId, result.Draft.DisplayName, ct);
         var providerAccountId = string.IsNullOrWhiteSpace(result.Draft.ProviderAccountId)
@@ -86,16 +92,12 @@ public sealed class AccountService(
             throw;
         }
 
-        if (replacedHandle is { } oldHandle)
+        if (replacedHandle is { } oldHandle
+            && !await TryDeleteAsync(new SecretRef(oldHandle), ct).ConfigureAwait(false))
         {
-            try
-            {
-                await vault().DeleteAsync(new SecretRef(oldHandle), ct);
-            }
-            catch
-            {
-                // The published credential is already active; old-secret cleanup is recoverable.
-            }
+            // The published credential is already active; retry the orphaned secret on the next
+            // login or refresh instead of losing its only reference.
+            _pendingCleanup.Enqueue(new SecretRef(oldHandle));
         }
 
         return account;
@@ -129,6 +131,12 @@ public sealed class AccountService(
         {
             var current = AccountCredentialCodec.Deserialize(serialized);
             var refreshed = await provider.RefreshAsync(account, current, ct);
+            if (refreshed?.Draft is null)
+            {
+                throw new AccountProviderException(
+                    "refresh-incomplete",
+                    $"{provider.DisplayName} returned no refreshed profile.");
+            }
             if (refreshed.Credential is not { } credential)
                 throw new AccountProviderException(
                     "refresh-unavailable",
@@ -202,7 +210,23 @@ public sealed class AccountService(
             return;
 
         if (account.CredentialHandle is { } handle)
-            await vault().DeleteAsync(new SecretRef(handle), ct);
+        {
+            var reference = new SecretRef(handle);
+            try
+            {
+                await vault().DeleteAsync(reference, ct).ConfigureAwait(false);
+            }
+            catch (KeyNotFoundException)
+            {
+                // A keyring reset or a previous partial logout already removed it.
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                // Metadata removal must not depend on credential cleanup: keep the reference for
+                // a later retry instead of making the account permanently undeletable.
+                _pendingCleanup.Enqueue(reference);
+            }
+        }
         await accounts.DeleteAsync(accountId, ct);
     }
 
@@ -215,8 +239,9 @@ public sealed class AccountService(
         ArgumentNullException.ThrowIfNull(account);
         ArgumentNullException.ThrowIfNull(capabilities);
         var provider = providers.Require(account.Provider);
+        var advertised = provider.Capabilities ?? [];
         var capability = capabilities.FirstOrDefault(requested =>
-            provider.Capabilities.Contains(requested, StringComparer.Ordinal));
+            advertised.Contains(requested, StringComparer.Ordinal));
         if (capability is null)
         {
             throw new AccountProviderException(
@@ -260,7 +285,7 @@ public sealed class AccountService(
     {
         ArgumentNullException.ThrowIfNull(account);
         ArgumentException.ThrowIfNullOrWhiteSpace(capability);
-        return providers.Find(account.Provider)?.Capabilities.Contains(
+        return providers.Find(account.Provider)?.Capabilities?.Contains(
             capability,
             StringComparer.Ordinal) == true;
     }

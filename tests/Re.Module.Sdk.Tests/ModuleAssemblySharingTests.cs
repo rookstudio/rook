@@ -23,8 +23,10 @@ public sealed class ModuleAssemblySharingTests
     [InlineData("Re.Sample.Game")]
     [InlineData("Re.Module.Minecraft")]
     [InlineData("Re.Module.Accounts")]
+    [InlineData("Re.Module.Library.Runtime")]
     [InlineData("Re.GameFamilies.Loaders")]
     [InlineData("Re.GameFamilies.Thunderstore")]
+    [InlineData("Re.GameKit")]
     [InlineData("Re.Sharing")]
     [InlineData("Re.Steam")]
     public void ModuleOwnedAssembliesStayPrivate(string name)

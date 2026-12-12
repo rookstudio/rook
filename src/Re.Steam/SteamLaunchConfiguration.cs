@@ -1,4 +1,5 @@
 using System.Globalization;
+using Re.GameKit;
 
 namespace Re.Steam;
 
@@ -81,7 +82,7 @@ public static class SteamLaunchConfigurationProbe
 
         try
         {
-            var document = ValveKeyValues.Parse(File.ReadAllText(file));
+            var document = ValveKeyValues.Parse(RegularFile.ReadAllText(file));
             var steam = Section(document, "InstallConfigStore")
                 ?? SteamFrom(document);
             var mapping = ValveKeyValues.Object(steam, "CompatToolMapping");
@@ -140,7 +141,7 @@ public static class SteamLaunchConfigurationProbe
         {
             try
             {
-                var document = ValveKeyValues.Parse(File.ReadAllText(candidate.File));
+                var document = ValveKeyValues.Parse(RegularFile.ReadAllText(candidate.File));
                 var steam = Section(document, "UserLocalConfigStore")
                     ?? Section(document, "InstallConfigStore")
                     ?? SteamFrom(document);
@@ -273,7 +274,7 @@ public static class SteamLaunchConfigurationProbe
             return null;
         try
         {
-            var tokens = File.ReadAllText(file)
+            var tokens = RegularFile.ReadAllText(file)
                 .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
             return tokens.Length > 0 ? tokens[^1] : null;
         }

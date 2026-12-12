@@ -56,12 +56,21 @@ class LocalLibraryBrowser extends StatefulWidget {
     required this.controller,
     required this.games,
     required this.onOpen,
+    this.onOpenWorkspace,
     required this.onCommand,
   });
 
   final LauncherController controller;
   final List<LocalLibraryGame> games;
+
+  /// Opens the local detail/recipe surface. Only local entries call this.
   final ValueChanged<LocalLibraryGame> onOpen;
+
+  /// Opens the game workspace behind a module contribution. Null when the
+  /// surface has no workspace to show; module entries then stay inert instead
+  /// of falling back to the local-only detail.
+  final ValueChanged<LocalLibraryGame>? onOpenWorkspace;
+
   final ValueChanged<CatalogCommand> onCommand;
 
   @override
@@ -90,7 +99,9 @@ class _LocalLibraryBrowserState extends State<LocalLibraryBrowser> {
     final games = widget.games.where((game) {
       if (_filter != _LibraryFilter.hidden && game.hidden) return false;
       if (_filter == _LibraryFilter.hidden && !game.hidden) return false;
-      if (_filter == _LibraryFilter.ready && !game.ready) return false;
+      if (_filter == _LibraryFilter.ready && (!game.ready || game.stale)) {
+        return false;
+      }
       if (_filter == _LibraryFilter.favorites && !game.favorite) return false;
       if (query.isEmpty) return true;
       return [
@@ -122,6 +133,16 @@ class _LocalLibraryBrowserState extends State<LocalLibraryBrowser> {
     return games;
   }
 
+  VoidCallback? _actionFor(LocalLibraryGame game) {
+    // A stale projection has no live module behind it: it must not reopen the
+    // local edit/status/play surface or a workspace that the overview cannot
+    // resolve.
+    if (game.stale) return null;
+    if (game.hasLocalActions) return () => widget.onOpen(game);
+    final openWorkspace = widget.onOpenWorkspace;
+    return openWorkspace == null ? null : () => openWorkspace(game);
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
@@ -138,15 +159,18 @@ class _LocalLibraryBrowserState extends State<LocalLibraryBrowser> {
     final visible = _visible;
     final shown = visible.take(_shown).toList();
     final remaining = visible.length - shown.length;
+    final localCount = widget.games.where((game) => game.isLocal).length;
+    final moduleCount = widget.games.length - localCount;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SectionHeader(
-          title: 'Local games',
-          caption:
-              '${widget.games.length} recipe${widget.games.length == 1 ? '' : 's'} · '
-              'imported from launchers or added by hand. The library module owns '
-              'the recipe, runner and prefix.',
+          title: 'Catalog',
+          caption: [
+            '${widget.games.length} entr${widget.games.length == 1 ? 'y' : 'ies'}',
+            if (moduleCount > 0) '$localCount local · $moduleCount module',
+            'one grid for every installed contribution',
+          ].join(' · '),
           trailing: Wrap(
             spacing: 6,
             runSpacing: 6,
@@ -172,10 +196,11 @@ class _LocalLibraryBrowserState extends State<LocalLibraryBrowser> {
         const SizedBox(height: 12),
         if (widget.games.isEmpty)
           EmptyState(
-            title: 'No local games yet',
+            title: 'The library is empty',
             body:
                 'Add a launch recipe or import installed games from Lutris, '
-                'Steam, Heroic, GOG, Bottles or RetroArch.',
+                'Steam, Heroic, GOG, Bottles or RetroArch. Module games appear '
+                'here as their modules publish them.',
             icon: LauncherGlyphs.library,
             action: add == null
                 ? null
@@ -194,7 +219,7 @@ class _LocalLibraryBrowserState extends State<LocalLibraryBrowser> {
                 width: 280,
                 child: SearchField(
                   controller: _search,
-                  hintText: 'Search local games',
+                  hintText: 'Search library',
                   onChanged: (_) => setState(_resetPage),
                 ),
               ),
@@ -275,7 +300,7 @@ class _LocalLibraryBrowserState extends State<LocalLibraryBrowser> {
                         width: width,
                         child: _LocalGameCard(
                           game: game,
-                          onOpen: () => widget.onOpen(game),
+                          onOpen: _actionFor(game),
                         ),
                       ),
                   ],
@@ -286,7 +311,7 @@ class _LocalLibraryBrowserState extends State<LocalLibraryBrowser> {
             Column(
               children: [
                 for (final game in shown) ...[
-                  _LocalGameRow(game: game, onOpen: () => widget.onOpen(game)),
+                  _LocalGameRow(game: game, onOpen: _actionFor(game)),
                   const SizedBox(height: 8),
                 ],
               ],
@@ -318,93 +343,83 @@ class _LocalGameCard extends StatelessWidget {
   const _LocalGameCard({required this.game, required this.onOpen});
 
   final LocalLibraryGame game;
-  final VoidCallback onOpen;
+  final VoidCallback? onOpen;
 
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: onOpen,
-        child: Card(
-          fill: scheme.surfaceContainer,
-          radius: 20,
-          padding: EdgeInsets.zero,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(
-                  height: 150,
-                  child: LocalArtwork(
-                    gameId: game.id,
-                    path: game.artworkPath,
-                    size: 150,
-                  ),
+    return _EntryTap(
+      onTap: onOpen,
+      child: Card(
+        fill: scheme.surfaceContainer,
+        radius: 20,
+        padding: EdgeInsets.zero,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                height: 150,
+                child: LocalArtwork(
+                  gameId: game.id.isEmpty ? game.platformId : game.id,
+                  path: game.artworkPath,
+                  size: 150,
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(13, 11, 13, 13),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              game.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTextStyle.subheadline.of(
-                                context,
-                                emphasized: true,
-                              ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(13, 11, 13, 13),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            game.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyle.subheadline.of(
+                              context,
+                              emphasized: true,
                             ),
                           ),
-                          if (game.favorite)
-                            GlyphIcon(
-                              LauncherGlyphs.checkCircle,
-                              size: 14,
-                              color: scheme.tertiary,
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        _subtitle(game),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTextStyle.caption1
-                            .of(context)
-                            .copyWith(color: scheme.onSurfaceVariant),
-                      ),
-                      const SizedBox(height: 9),
-                      Row(
-                        children: [
-                          StatusPill(
-                            label: game.ready ? 'READY' : 'SETUP',
-                            color: game.ready
-                                ? scheme.primary
-                                : scheme.tertiary,
+                        ),
+                        if (game.favorite)
+                          GlyphIcon(
+                            LauncherGlyphs.checkCircle,
+                            size: 14,
+                            color: scheme.tertiary,
                           ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              formatLocalPlaytime(game.playtimeSeconds),
-                              textAlign: TextAlign.end,
-                              style: AppTextStyle.caption2
-                                  .of(context)
-                                  .copyWith(color: scheme.onSurfaceVariant),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      _subtitle(game),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyle.caption1
+                          .of(context)
+                          .copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                    const SizedBox(height: 9),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(child: _EntryBadges(game: game)),
+                        const SizedBox(width: 6),
+                        Text(
+                          formatLocalPlaytime(game.playtimeSeconds),
+                          style: AppTextStyle.caption2
+                              .of(context)
+                              .copyWith(color: scheme.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -425,71 +440,67 @@ class _LocalGameRow extends StatelessWidget {
   const _LocalGameRow({required this.game, required this.onOpen});
 
   final LocalLibraryGame game;
-  final VoidCallback onOpen;
+  final VoidCallback? onOpen;
 
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: onOpen,
-        child: Card(
-          fill: scheme.surfaceContainer,
-          radius: 18,
-          padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 58,
-                height: 58,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(14),
-                  child: LocalArtwork(
-                    gameId: game.id,
-                    path: game.artworkPath,
-                    size: 58,
+    return _EntryTap(
+      onTap: onOpen,
+      child: Card(
+        fill: scheme.surfaceContainer,
+        radius: 18,
+        padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 58,
+              height: 58,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: LocalArtwork(
+                  gameId: game.id.isEmpty ? game.platformId : game.id,
+                  path: game.artworkPath,
+                  size: 58,
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    game.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyle.subheadline.of(
+                      context,
+                      emphasized: true,
+                    ),
                   ),
-                ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${_LocalGameCard._subtitle(game)} · ${game.summary}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyle.caption1
+                        .of(context)
+                        .copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                ],
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      game.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextStyle.subheadline.of(
-                        context,
-                        emphasized: true,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${_LocalGameCard._subtitle(game)} · ${game.summary}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextStyle.caption1
-                          .of(context)
-                          .copyWith(color: scheme.onSurfaceVariant),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                formatLocalPlaytime(game.playtimeSeconds),
-                style: AppTextStyle.caption1
-                    .of(context)
-                    .copyWith(color: scheme.onSurfaceVariant),
-              ),
-              const SizedBox(width: 12),
-              StatusPill(
-                label: game.ready ? 'READY' : 'SETUP',
-                color: game.ready ? scheme.primary : scheme.tertiary,
-              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              formatLocalPlaytime(game.playtimeSeconds),
+              style: AppTextStyle.caption1
+                  .of(context)
+                  .copyWith(color: scheme.onSurfaceVariant),
+            ),
+            const SizedBox(width: 10),
+            Flexible(child: _EntryBadges(game: game)),
+            if (onOpen != null) ...[
               const SizedBox(width: 5),
               GlyphIcon(
                 Glyphs.chevronForward,
@@ -497,9 +508,61 @@ class _LocalGameRow extends StatelessWidget {
                 color: scheme.onSurfaceVariant,
               ),
             ],
-          ),
+          ],
         ),
       ),
+    );
+  }
+}
+
+/// A tappable surface that stays non-interactive for entries without an
+/// action, so a module row never pretends to open a local detail page.
+class _EntryTap extends StatelessWidget {
+  const _EntryTap({required this.onTap, required this.child});
+
+  final VoidCallback? onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: onTap == null
+          ? SystemMouseCursors.basic
+          : SystemMouseCursors.click,
+      child: GestureDetector(onTap: onTap, child: child),
+    );
+  }
+}
+
+/// The source, kind and state chips every catalog row shows. Local rows keep
+/// the recipe readiness chip; module rows show the install state they publish.
+class _EntryBadges extends StatelessWidget {
+  const _EntryBadges({required this.game});
+
+  final LocalLibraryGame game;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    return Wrap(
+      spacing: 5,
+      runSpacing: 5,
+      children: [
+        StatusPill(
+          label: game.sourceLabel,
+          color: game.isLocal ? scheme.primary : scheme.tertiary,
+        ),
+        if (game.kindLabel.isNotEmpty && game.kindLabel != game.sourceLabel)
+          StatusPill(label: game.kindLabel, color: scheme.onSurfaceVariant),
+        StatusPill(
+          label: game.stateLabel,
+          color: game.stale
+              ? scheme.error
+              : game.ready
+              ? scheme.primary
+              : scheme.tertiary,
+        ),
+      ],
     );
   }
 }
@@ -734,7 +797,7 @@ class _LocalGameDetailState extends State<LocalGameDetail> {
               ),
               if (widget.onOpenWorkspace != null)
                 OutlinedButton(
-                  onPressed: () => widget.onOpenWorkspace!(item.id),
+                  onPressed: () => widget.onOpenWorkspace!(item.platformId),
                   child: const Text('Command workspace'),
                 ),
               TextButton(

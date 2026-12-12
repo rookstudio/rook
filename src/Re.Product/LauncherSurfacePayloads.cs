@@ -90,6 +90,22 @@ public sealed record LauncherContentProfileList(IReadOnlyList<ContentProfile> Pr
 /// <summary>One bounded content catalog result.</summary>
 public sealed record LauncherContentPackageList(IReadOnlyList<ContentPackage> Packages);
 
+/// <summary>The verdict of deep-verifying one content deployment. Counts cover the tracked files;
+/// <see cref="Findings"/> carries only the rows that need attention, so a surface can render a
+/// clean pass without filtering the whole state.</summary>
+public sealed record LauncherContentDeploymentVerification(
+    string InstanceId,
+    bool Ok,
+    string? Revision,
+    int Tracked,
+    int Deployed,
+    int Modified,
+    int Missing,
+    int Unverified,
+    IReadOnlyList<ContentFileState> Findings,
+    IReadOnlyList<ContentFileConflict> Conflicts,
+    IReadOnlyList<string> Warnings);
+
 /// <summary>One game instance's save surface as the platform save list reads it.</summary>
 public sealed record LauncherSaveSetView(
     string GameId,

@@ -4,6 +4,11 @@
     <PackageDescription>Local Linux platform services for Rook product state and paths.</PackageDescription>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Shared internal streaming redactor, one source compiled into both the supervised and
+         managed capture paths so they mask overlapping literals with the same rules. -->
+    <Compile Include="..\Re.Kernel\OutputRedactor.cs" Link="OutputRedactor.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="Re.Platform.Local.Tests" />
     <InternalsVisibleTo Include="Re.Cli.Tests" />
     <InternalsVisibleTo Include="Re.Modules" />

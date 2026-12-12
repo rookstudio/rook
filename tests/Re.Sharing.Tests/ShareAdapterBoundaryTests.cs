@@ -1,0 +1,101 @@
+using FluentAssertions;
+using Re.Product.Sharing;
+using Re.Testing;
+
+namespace Re.Sharing.Tests;
+
+public sealed class ShareAdapterBoundaryTests
+{
+    [Fact]
+    public async Task NullTargetListsDoNotHideAnotherAdapter()
+    {
+        var registry = new ShareGameRegistry();
+        var targetGame = new TargetGame();
+        registry.Add(new NullListGame());
+        registry.Add(targetGame);
+
+        var found = await registry.FindByTargetAsync("demo");
+
+        found.Should().BeSameAs(targetGame);
+    }
+
+    [Fact]
+    public async Task NullCaptureIsARefusalNotANullReference()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(), "re-sharing-boundary", Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var registry = new ShareGameRegistry();
+            registry.Add(new NullCaptureGame());
+            var manager = new ShareManager(
+                registry, new InMemoryStore(), root, new HttpClient());
+
+            var create = () => manager.CreateAsync(
+                "eco:null-capture", "demo", "Name", null, null, false);
+
+            var error = await create.Should().ThrowAsync<ShareException>();
+            error.Which.Code.Should().Be(ShareCodes.InvalidProfile);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private class BaseGame : IShareGame
+    {
+        public virtual string GameId => "eco:base";
+        public virtual string DisplayName => "Base";
+
+        public virtual Task<IReadOnlyList<ShareLocalTarget>> ListTargetsAsync(
+            CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ShareLocalTarget>>(
+            [
+                new ShareLocalTarget(GameId, DisplayName, "demo", "Demo", "1.0", "demo", 0),
+            ]);
+
+        public virtual Task<ShareCapture> CaptureAsync(
+            ShareCaptureRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public virtual Task<SharePreview> PreviewAsync(
+            SharePreviewRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public virtual Task<ShareApplyResult> ApplyAsync(
+            ShareApplyRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public virtual Task<string?> FingerprintAsync(
+            string localTargetId, CancellationToken ct = default) =>
+            Task.FromResult<string?>(null);
+    }
+
+    private sealed class NullListGame : BaseGame
+    {
+        public override string GameId => "eco:null-list";
+        public override string DisplayName => "Null list";
+
+        public override Task<IReadOnlyList<ShareLocalTarget>> ListTargetsAsync(
+            CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ShareLocalTarget>>(null!);
+    }
+
+    private sealed class TargetGame : BaseGame
+    {
+        public override string GameId => "eco:target";
+        public override string DisplayName => "Target";
+    }
+
+    private sealed class NullCaptureGame : BaseGame
+    {
+        public override string GameId => "eco:null-capture";
+        public override string DisplayName => "Null capture";
+
+        public override Task<ShareCapture> CaptureAsync(
+            ShareCaptureRequest request, CancellationToken ct = default) =>
+            Task.FromResult<ShareCapture>(null!);
+    }
+}

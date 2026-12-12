@@ -1,0 +1,36 @@
+namespace Re.Product;
+
+/// <summary>The compatibility facts another library module needs from the optional
+/// <c>library.compat</c> module. The full managed-runner record, archives and prefix effects stay
+/// in that module; this contract only answers which installed runner a recipe should name.</summary>
+public sealed record CompatibilityRunner(
+    string Id,
+    string Kind,
+    string Version,
+    string Executable);
+
+/// <summary>The narrow seam between the local recipe module and the optional compatibility
+/// module. It is a product-internal contract, not a public module ABI.</summary>
+public interface ICompatibilityRuntime
+{
+    /// <summary>Finds one installed managed runner, or null when the id is unknown.</summary>
+    Task<CompatibilityRunner?> FindRunnerAsync(string id, CancellationToken ct = default);
+}
+
+/// <summary>The stable managed-runner error codes shared by the compatibility commands and the
+/// local recipe commands that select a managed runner.</summary>
+public static class ManagedRunnerErrors
+{
+    public const string Invalid = "runner.invalid";
+    public const string NotFound = "runner.not-found";
+    public const string Duplicate = "runner.duplicate";
+    public const string DownloadFailed = "runner.download-failed";
+    public const string ChecksumMismatch = "runner.checksum-mismatch";
+    public const string ArchiveInvalid = "runner.archive-invalid";
+    public const string ExecutableMissing = "runner.executable-missing";
+    public const string InstallFailed = "runner.install-failed";
+    public const string CatalogEntryNotFound = "runner.catalog-missing";
+    public const string RemoveConfirmation = "runner.remove-confirmation";
+    public const string InUse = "runner.in-use";
+    public const string RemoveFailed = "runner.remove-failed";
+}

@@ -11,10 +11,10 @@ supported.
 ## Distribution
 
 - The contract-3 SDK packages (`Re.Module.Contracts` / `Re.Module.Sdk` `0.1.0-pre`) are not
-  published on nuget.org yet. A source CLI now detects its checkout and uses local project
-  references, so `rl module new` works inside the workspace; an installed release or an external
-  source author still needs the local `rook/artifacts/sdk-feed` with `--contracts-version`. The SDK
-  release workflow is the supported publication path.
+  published on nuget.org yet. A source CLI detects its checkout and uses local project references;
+  an installed release carries `sdk-feed/` beside `rl` and writes a generated `nuget.config`, so a
+  module author can scaffold and restore without a source checkout. Normal package-tooling setups
+  still need the SDK release workflow to publish the packages to nuget.org.
 - Launcher publication is tag-triggered through `.github/workflows/release.yml`, and SDK publication
   through `.github/workflows/sdk-release.yml`. Launcher releases need `UPDATE_SIGNING_KEY` and
   `MODULE_SIGNING_KEY`; the SDK uses NuGet Trusted Publishing with the `NUGET_USER` profile-name
@@ -82,7 +82,7 @@ supported.
   manual-metadata precedence in one module; the raw store is not a cross-module contract.
   `library.compat` also exports the narrow `ICompatibilityRuntime`; `library.local` imports it
   optionally and falls back to system Wine/Proton when it is absent. Store kinds are unchanged,
-  but before 1.0.0 the stored CLR type names moved (`Re.Module.Library.LocalGame` to
+  but in the pre-split line the stored CLR type names moved (`Re.Module.Library.LocalGame` to
   `Re.Product.LocalGame`, the overlay entry to
   `Re.Module.Library.Runtime.LibraryOverlayEntry`, and the runner/component/install records into
   their new modules). There is deliberately no migration shim in this pre-release line; a

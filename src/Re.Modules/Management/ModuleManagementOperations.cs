@@ -762,6 +762,16 @@ internal sealed partial class ModuleManagementOperations(
 
     private ProductCommandResult New(ModuleNewInput input)
     {
+        var template = (input.Template ?? "game").Trim().ToLowerInvariant() switch
+        {
+            "game" => ModuleTemplateKind.Game,
+            "extension" => ModuleTemplateKind.Extension,
+            _ => (ModuleTemplateKind?)null,
+        };
+        if (template is null)
+            return ProductCommandResult.Failure(
+                $"--template must be 'game' or 'extension', got '{input.Template}'.");
+
         // A source CLI sits inside a checkout; using its project references keeps the no-argument
         // scaffold working before the SDK package is published. An explicit project is also a
         // project-reference request; an explicit version or a packaged release keeps the package
@@ -785,6 +795,32 @@ internal sealed partial class ModuleManagementOperations(
             localProjects = contractsProject is not null;
         }
 
+        var sdkFeed = input.SdkFeed;
+        if (localProjects)
+        {
+            sdkFeed = null;
+        }
+        else if (string.IsNullOrWhiteSpace(sdkFeed))
+        {
+            var roots = new List<string>
+            {
+                Directory.GetCurrentDirectory(),
+                AppContext.BaseDirectory,
+            };
+            foreach (var variable in new[] { "ROOK_CORE_ROOT", "ROOK_ROOT" })
+            {
+                if (Environment.GetEnvironmentVariable(variable) is { Length: > 0 } root)
+                    roots.Add(root);
+            }
+            sdkFeed = ModuleTemplate.FindSdkFeed(
+                input.ContractsVersion ?? ModuleTemplate.DefaultContractsVersion,
+                [.. roots]);
+        }
+        else if (!Directory.Exists(sdkFeed))
+        {
+            return ProductCommandResult.Failure($"SDK feed '{sdkFeed}' does not exist.");
+        }
+
         var result = ModuleTemplate.Create(new ModuleTemplateRequest(
             input.Name,
             input.Id,
@@ -793,19 +829,25 @@ internal sealed partial class ModuleManagementOperations(
             contractsProject,
             input.ContractsVersion,
             input.TestingProject,
-            input.TestingVersion));
+            input.TestingVersion,
+            template.Value,
+            sdkFeed));
         return new ProductCommandResult(
             true,
             [
                 new ResultField("Module", result.ModuleId),
                 new ResultField("Project", result.Project),
                 new ResultField("Entry", result.EntryType),
+                new ResultField("Template", template.Value.ToString().ToLowerInvariant()),
                 new ResultField("Group", result.Group),
                 new ResultField(
                     "Contract",
                     $"{ModuleAbi.HostAssemblyVersion} (minHostApi {ModuleTemplate.MinimumHostApi})"),
                 new ResultField("Files", result.Files.Count.ToString(CultureInfo.InvariantCulture)),
                 new ResultField("References", localProjects ? "local projects" : "packages"),
+                .. string.IsNullOrWhiteSpace(sdkFeed)
+                    ? Array.Empty<ResultField>()
+                    : [new ResultField("SdkFeed", sdkFeed)],
                 new ResultField("Next", $"dotnet test \"{result.TestProject}\""),
                 new ResultField("Warning", TrustWarning),
             ],

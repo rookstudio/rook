@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Proves the public SDK path, not the project-reference path: a scaffold created with a package
-# version restores Re.Module.Contracts from a local NuGet feed, compiles outside the launcher tree,
-# and runs its generated conformance test.
+# version restores Re.Module.Contracts from the feed beside the launcher, compiles outside the
+# launcher tree, and runs its generated conformance test.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -24,7 +24,7 @@ mkdir -p "$root/home" "$root/dotnet" "$root/state" "$root/data" "$root/config" \
     "$root/output" "$root/packages"
 module=TemplatePackageProbe
 
-env \
+env -u RL_MODULES \
     HOME="$root/home" \
     DOTNET_CLI_HOME="$root/dotnet" \
     XDG_STATE_HOME="$root/state" \
@@ -32,7 +32,8 @@ env \
     XDG_CONFIG_HOME="$root/config" \
     "$rl" --no-color module new "$module" \
         --output "$root/output" \
-        --contracts-version "$version" >/dev/null
+        --contracts-version "$version" \
+        --sdk-feed "$feed" >/dev/null
 
 root_project="$root/output/$module/$module.csproj"
 tests="$root/output/$module/tests/$module.Tests/$module.Tests.csproj"
@@ -50,25 +51,24 @@ grep -q 'ProjectReference' "$root_project" && {
     exit 1
 }
 
-cat >"$root/NuGet.config" <<EOF
-<?xml version="1.0" encoding="utf-8"?>
-<configuration>
-  <packageSources>
-    <clear />
-    <add key="local-sdk" value="$feed" />
-    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
-  </packageSources>
-</configuration>
-EOF
+config="$root/output/$module/nuget.config"
+[ -f "$config" ] || {
+    printf 'package scaffold did not write a nuget.config for the SDK feed\n' >&2
+    exit 1
+}
+grep -q "value=\"$feed\"" "$config" || {
+    printf 'package scaffold did not point at the launcher SDK feed\n' >&2
+    cat "$config" >&2
+    exit 1
+}
 
-env NUGET_PACKAGES="$root/packages" \
+env -u RL_MODULES NUGET_PACKAGES="$root/packages" \
     dotnet restore "$tests" \
-    --configfile "$root/NuGet.config" \
     --nologo >"$root/restore.log" 2>&1 || {
     cat "$root/restore.log" >&2
     exit 1
 }
-env NUGET_PACKAGES="$root/packages" \
+env -u RL_MODULES NUGET_PACKAGES="$root/packages" \
     dotnet test "$tests" \
     --configuration Release \
     --no-restore \
@@ -85,7 +85,7 @@ grep -q 'Passed:' "$root/test.log" || {
 
 publish="$root/output/$module/publish"
 rid=${RID:-linux-x64}
-env NUGET_PACKAGES="$root/packages" \
+env -u RL_MODULES NUGET_PACKAGES="$root/packages" \
     dotnet publish "$root_project" \
     --configuration Release \
     --runtime "$rid" \
@@ -106,7 +106,7 @@ jq -e '.schemaVersion == 3
     cat "$publish/module.json" >&2
     exit 1
 }
-env \
+env -u RL_MODULES \
     HOME="$root/home" \
     DOTNET_CLI_HOME="$root/dotnet" \
     XDG_STATE_HOME="$root/state" \

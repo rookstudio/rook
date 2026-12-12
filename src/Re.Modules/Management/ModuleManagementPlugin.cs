@@ -122,7 +122,8 @@ internal sealed record ModuleAuditInput();
     Examples = new[]
     {
         "rl module new Acme.Game --output ~/src",
-        "rl module new Acme.Game --output ~/src --contracts-project ./src/Re.Module.Contracts",
+        "rl module new Acme.Plugin --output ~/src --template extension",
+        "rl module new Acme.Game --output ~/src --contracts-project ./src/Re.Module.Contracts --template game",
     })]
 internal sealed class ModuleNewCommand(IModuleManagement service)
     : ProductCommand<IModuleManagement, ModuleNewInput>(service, "module.new");
@@ -137,6 +138,8 @@ internal sealed class ModuleNewCommand(IModuleManagement service)
 /// <param name="ContractsVersion">Contracts package version when no project reference is supplied.</param>
 /// <param name="TestingProject">A local <c>Re.Module.Testing</c> project reference; inferred beside a supplied contracts project when present.</param>
 /// <param name="TestingVersion">Testing package version when no project reference is supplied.</param>
+/// <param name="Template">The generated shape: <c>game</c> or <c>extension</c>.</param>
+/// <param name="SdkFeed">A local NuGet feed carrying the Rook SDK packages.</param>
 internal sealed record ModuleNewInput(
     [property: Argument("name", help: "Project and namespace name, for example Acme.Game.")]
     string Name,
@@ -154,7 +157,11 @@ internal sealed record ModuleNewInput(
     [property: Option("--testing-project", help: "Local Re.Module.Testing project reference; inferred beside --contracts-project when present.")]
     string? TestingProject = null,
     [property: Option("--testing-version", help: "Re.Module.Testing package version.")]
-    string? TestingVersion = null);
+    string? TestingVersion = null,
+    [property: Option("--template", help: "game (default) or extension.")]
+    string? Template = null,
+    [property: Option("--sdk-feed", help: "Local NuGet feed containing the Rook SDK packages.")]
+    string? SdkFeed = null);
 
 /// <summary>Installs a module package from a directory and validates it with the startup loader.</summary>
 [Command("re.modules/module.install", Summary = "Install a module package",

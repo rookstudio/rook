@@ -13,10 +13,9 @@ capabilities arrive as startup modules, so the base artifact stays game-free and
 keeps its own behavior. The platform is the reusable machinery; `rl` is the launcher application
 you install on top of it.
 
-> **Project status: active development; no supported public release.** The early `1.0.0` artifact
-> was withdrawn because it was a premature development snapshot. The platform architecture and
-> extension contracts are still being stabilized; public APIs, module contracts, storage formats
-> and integration boundaries may change. Approval tests and contract locks make changes deliberate;
+> **Project status: active development; no supported public release yet.** The platform
+> architecture and extension contracts are still being stabilized; public APIs, module contracts,
+> storage formats and integration boundaries may change. Approval tests and contract locks make changes deliberate;
 > they are not a long-term compatibility guarantee. Read [`STATUS.md`](STATUS.md) for maturity.
 
 **[Build from source](docs/install.md)** · [Supported games](docs/support-matrix.md) ·
@@ -96,10 +95,9 @@ A build or a green CI run is not the same claim as a supported end-user platform
 
 ## Install
 
-There is no supported public release. The `1.0.0` archive was withdrawn as an early development
-snapshot; do not install it or target its contract. Build the launcher from source using
+There is no supported public release yet. Build the launcher from source using
 [`docs/install.md`](docs/install.md) and the layout in [`CONTRIBUTING.md`](CONTRIBUTING.md). The
-source host is contract 3; a module built for contract 2 is refused before load.
+source host is contract 3; a module built for another contract generation is refused before load.
 
 Once a source launcher is built, game modules are installed into its module root. A game adds its
 own command group:

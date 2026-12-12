@@ -6,7 +6,7 @@
 #   scripts/install.sh --uninstall
 #
 # ARCHIVE defaults to artifacts/rl-linux-x64.tar.gz next to this repository and must contain
-# ./rl and ./modules/. When SHA256SUMS and its SHA256SUMS.sig (or rotation-release
+# ./rl, ./modules/ and ./sdk-feed/. When SHA256SUMS and its SHA256SUMS.sig (or rotation-release
 # SHA256SUMS.sig.next) sit beside the archive, a signature is verified against the official
 # release key or RL_UPDATE_TRUST_KEY/RL_UPDATE_PREVIOUS_TRUST_KEY before the digest is checked; a
 # lone <ARCHIVE>.sha256 is verified as before. --sha256 HEX pins the digest explicitly, and

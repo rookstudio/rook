@@ -169,6 +169,71 @@ public sealed class ModuleTemplateTests
         }
     }
 
+
+    [Fact]
+    public void CreatesAnExtensionWithoutAGameCard()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(), "re-module-template-tests", Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var result = ModuleTemplate.Create(new ModuleTemplateRequest(
+                "Acme.Plugin",
+                OutputDirectory: root,
+                Template: ModuleTemplateKind.Extension));
+
+            var manifest = System.Text.Json.JsonDocument.Parse(
+                File.ReadAllText(Path.Combine(result.Root, "module.json"))).RootElement;
+            manifest.GetProperty("kind").GetString().Should().Be("extension");
+            manifest.TryGetProperty("contributes", out _).Should().BeFalse();
+
+            var source = File.ReadAllText(Path.Combine(result.Root, "PluginModule.cs"));
+            source.Should().NotContain("IGameStatus");
+            source.Should().NotContain("AddGame");
+            source.Should().Contain("AddPlugin");
+
+            File.ReadAllText(Path.Combine(result.Root, "tests", "Acme.Plugin.Tests", "ModuleTests.cs"))
+                .Should().Contain("ModuleKind.Extension");
+            File.ReadAllText(result.Root + "/README.md")
+                .Should().Contain("kind: \"extension\"");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                TestDirectory.Delete(root);
+        }
+    }
+
+    [Fact]
+    public void WritesALocalSdkFeedWhenOneIsSupplied()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(), "re-module-template-tests", Guid.NewGuid().ToString("n"));
+        var feed = Path.Combine(root, "sdk-feed");
+        Directory.CreateDirectory(feed);
+        File.WriteAllText(
+            Path.Combine(feed, "Re.Module.Contracts.9.9.9.nupkg"),
+            "placeholder");
+        try
+        {
+            var result = ModuleTemplate.Create(new ModuleTemplateRequest(
+                "Acme.Plugin",
+                OutputDirectory: root,
+                ContractsVersion: "9.9.9",
+                SdkFeed: feed));
+
+            var config = File.ReadAllText(Path.Combine(result.Root, "nuget.config"));
+            config.Should().Contain("rook-sdk");
+            config.Should().Contain(feed.Replace("&", "&amp;", StringComparison.Ordinal));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                TestDirectory.Delete(root);
+        }
+    }
+
     [Fact]
     public void FindsTheContractsProjectFromANestedSourceCheckout()
     {

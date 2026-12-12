@@ -14,7 +14,17 @@ public sealed record ModuleTemplateRequest(
     string? ContractsProject = null,
     string? ContractsVersion = null,
     string? TestingProject = null,
-    string? TestingVersion = null);
+    string? TestingVersion = null,
+    ModuleTemplateKind Template = ModuleTemplateKind.Game,
+    string? SdkFeed = null);
+
+/// <summary>The module shapes the scaffold understands. A game owns one catalog card; an extension
+/// contributes commands, providers or another shared capability without inventing a game.</summary>
+public enum ModuleTemplateKind
+{
+    Game,
+    Extension,
+}
 
 /// <summary>The created tree and the identifiers its tests should assert.</summary>
 public sealed record ModuleTemplateResult(
@@ -80,6 +90,53 @@ public static partial class ModuleTemplate
         return null;
     }
 
+    /// <summary>Finds a local SDK feed beside a launcher or checkout. A packaged release carries
+    /// <c>sdk-feed</c> next to <c>rl</c>; a source checkout keeps it under <c>artifacts/sdk-feed</c>.
+    /// Returns null when no directory contains a contracts package.</summary>
+    public static string? FindSdkFeed(string? version, params string[] roots)
+    {
+        var pattern = string.IsNullOrWhiteSpace(version)
+            ? "Re.Module.Contracts.*.nupkg"
+            : $"Re.Module.Contracts.{version}.nupkg";
+        foreach (var root in roots)
+        {
+            if (string.IsNullOrWhiteSpace(root))
+                continue;
+
+            string start;
+            try
+            {
+                start = Path.GetFullPath(root);
+            }
+            catch (Exception exception) when (exception is ArgumentException
+                or NotSupportedException
+                or PathTooLongException)
+            {
+                continue;
+            }
+
+            for (var directory = new DirectoryInfo(start); directory is not null;
+                 directory = directory.Parent)
+            {
+                foreach (var candidate in new[]
+                {
+                    Path.Combine(directory.FullName, "sdk-feed"),
+                    Path.Combine(directory.FullName, "artifacts", "sdk-feed"),
+                })
+                {
+                    if (!Directory.Exists(candidate))
+                        continue;
+                    if (Directory.EnumerateFiles(candidate, pattern).Any())
+                    {
+                        return candidate;
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>Creates the scaffold. A non-empty target directory is an error rather than a
     /// merge, so a typo cannot overwrite a module.</summary>
     public static ModuleTemplateResult Create(ModuleTemplateRequest request)
@@ -136,25 +193,38 @@ public static partial class ModuleTemplate
                 Path.Combine(root, "tests", $"{name}.Tests"))
             : string.Empty;
 
+        var game = request.Template == ModuleTemplateKind.Game;
         var files = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             [Path.Combine(root, $"{name}.csproj")] =
                 ProjectFile(name, contractsReference, contractReferences),
-            [Path.Combine(root, "module.json")] = Manifest(name, id, entryType),
-            [Path.Combine(root, $"{className}.cs")] = ModuleSource(name, className, id, group),
-            [Path.Combine(root, "README.md")] = Readme(name, id, group, className),
+            [Path.Combine(root, "module.json")] = game
+                ? GameManifest(name, id, entryType)
+                : ExtensionManifest(name, id, entryType),
+            [Path.Combine(root, $"{className}.cs")] = game
+                ? GameModuleSource(name, className, id, group)
+                : ExtensionModuleSource(name, className, id, group),
+            [Path.Combine(root, "README.md")] = game
+                ? GameReadme(name, id, group)
+                : ExtensionReadme(name, id, group),
             [Path.Combine(root, "tests", $"{name}.Tests", $"{name}.Tests.csproj")] =
                 TestProjectFile(
                     name,
                     Path.Combine("..", "..", $"{name}.csproj"),
                     testingReference),
-            [Path.Combine(root, "tests", $"{name}.Tests", "ModuleTests.cs")] =
-                TestSource(name, className, id, group),
+            [Path.Combine(root, "tests", $"{name}.Tests", "ModuleTests.cs")] = game
+                ? GameTestSource(name, className, id, group)
+                : ExtensionTestSource(name, className, id, group),
         };
         if (includeHostTests)
         {
-            files[Path.Combine(root, "tests", $"{name}.Tests", "ModuleHostTests.cs")] =
-                HostTestSource(name, className, id, group);
+            files[Path.Combine(root, "tests", $"{name}.Tests", "ModuleHostTests.cs")] = game
+                ? GameHostTestSource(name, className, id, group)
+                : ExtensionHostTestSource(name, className, id, group);
+        }
+        if (!string.IsNullOrWhiteSpace(request.SdkFeed))
+        {
+            files[Path.Combine(root, "nuget.config")] = NuGetConfig(request.SdkFeed!);
         }
 
         Directory.CreateDirectory(root);
@@ -323,7 +393,7 @@ public static partial class ModuleTemplate
         </Project>
         """;
 
-    private static string Manifest(string name, string id, string entryType) =>
+    private static string GameManifest(string name, string id, string entryType) =>
         $$"""
         {
           "schemaVersion": {{ModuleManifest.CurrentSchemaVersion}},
@@ -345,7 +415,25 @@ public static partial class ModuleTemplate
         }
         """;
 
-    private static string ModuleSource(string name, string className, string id, string group)
+
+    private static string ExtensionManifest(string name, string id, string entryType) =>
+        $$"""
+        {
+          "schemaVersion": {{ModuleManifest.CurrentSchemaVersion}},
+          "kind": "extension",
+          "execution": "in-process",
+          "id": "{{id}}",
+          "version": "1.0.0",
+          "assembly": "{{name}}.dll",
+          "entry": "{{entryType}}",
+          "minHostApi": {{MinimumHostApi}},
+          "permissions": [],
+          "settings": [],
+          "capabilities": ["example:hello"]
+        }
+        """;
+
+    private static string GameModuleSource(string name, string className, string id, string group)
     {
         var stem = className[..^"Module".Length];
         var operations = $"I{stem}Operations";
@@ -437,7 +525,84 @@ public static partial class ModuleTemplate
         """;
     }
 
-    private static string Readme(string name, string id, string group, string className) =>
+
+    private static string ExtensionModuleSource(string name, string className, string id, string group)
+    {
+        var stem = className[..^"Module".Length];
+        var operations = $"I{stem}Operations";
+        var pluginId = "re." + id;
+        return $$"""
+        using Re.Abi;
+        using Re.Contracts.Commands;
+        using Re.Module.Sdk;
+        using Re.Product;
+
+        [assembly: LauncherModuleContract(ModuleContract.Version)]
+
+        namespace {{name}};
+
+        /// <summary>A generated external extension. It contributes one command and no game card;
+        /// add providers, daemon handlers or other shared capabilities in Register.</summary>
+        public sealed class {{className}} : ILauncherModule
+        {
+            /// <inheritdoc />
+            public string Id => "{{id}}";
+
+            /// <inheritdoc />
+            public IReadOnlyList<ModuleCommandGroup> Groups =>
+            [
+                new("{{group}}", "{{name}} commands", 500),
+            ];
+
+            /// <inheritdoc />
+            public void Register(IModuleBuilder builder)
+            {
+                builder.AddPlugin(new PluginId("{{pluginId}}"), new {{stem}}Plugin());
+            }
+        }
+
+        internal sealed class {{stem}}Plugin : IPlugin
+        {
+            public void Configure(IPluginBuilder builder)
+            {
+                builder.Export<{{operations}}>(_ => new {{stem}}Operations());
+                builder.AddCommand<HelloCommand, HelloInput, ProductCommandResult>();
+            }
+
+            public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
+                Task.CompletedTask;
+
+            public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+        }
+
+        /// <summary>The module's use cases. Replace this example with the shared capability.</summary>
+        internal interface {{operations}} : IProductOperations;
+
+        internal sealed class {{stem}}Operations : {{operations}}
+        {
+            public Task<ProductCommandResult> ExecuteAsync(
+                string operation, object input, IExecutionContext context, CancellationToken ct)
+            {
+                var request = (HelloInput)input;
+                return Task.FromResult(ProductCommandResult.Success(
+                    "Greeting",
+                    $"Hello, {request.Name} from {{id}}."));
+            }
+        }
+
+        /// <summary>An example command; remove it when the extension has real use cases.</summary>
+        [Command("re.product/{{group}}.hello", Summary = "Say hello from {{name}}",
+            Examples = new[] { "rl {{group}} hello world" })]
+        internal sealed class HelloCommand({{operations}} service)
+            : ProductCommand<{{operations}}, HelloInput>(service, "{{group}}.hello");
+
+        /// <summary>Input for the generated hello command.</summary>
+        internal sealed record HelloInput(
+            [property: Argument("name", help: "Name to greet.")] string Name);
+        """;
+    }
+
+    private static string GameReadme(string name, string id, string group) =>
         $$"""
         # {{name}}
 
@@ -480,7 +645,47 @@ public static partial class ModuleTemplate
         - Remove the example game status contribution only after contributing real game status.
         """;
 
-    private static string TestSource(string name, string className, string id, string group) =>
+
+    private static string ExtensionReadme(string name, string id, string group) =>
+        $$"""
+        # {{name}}
+
+        Generated external extension for Rook. The module id is `{{id}}` and the command root is
+        `{{group}}`. It implements `ILauncherModule`, contributes one example product command and
+        no game card, and has no reference to the launcher app or GUI. The manifest uses schema 3,
+        `kind: "extension"` and no `contributes.games` block.
+
+        ## Build and test
+
+        ```bash
+        dotnet build {{name}}.csproj
+        dotnet test tests/{{name}}.Tests/{{name}}.Tests.csproj
+        ```
+
+        The test project starts with `ModuleConformance.Inspect`. When `Re.Module.Testing` is
+        supplied, or inferred beside a local `Re.Module.Contracts` project, it also adds a host test
+        that loads the module, lists commands and runs the example end to end.
+
+        ## Publish and install
+
+        ```bash
+        rl module check . --tests --load
+        rl module pack . --key publisher.pem
+        rl module install ./artifacts/modules/{{id}}-1.0.0.tar.gz
+        ```
+
+        The next `rl` invocation loads the module; a running daemon reloads after the current
+        command session. Use this shape for account providers, store providers, library providers
+        and other shared capabilities. Do not add a game card unless the module is a compiled game.
+
+        ## Next steps
+
+        - Replace the example command and service with the shared capability.
+        - Keep the module id and `[assembly: LauncherModuleContract(ModuleContract.Version)]`.
+        - Add real acceptance tests for the capability and its refusal paths.
+        """;
+
+    private static string GameTestSource(string name, string className, string id, string group) =>
         $$"""
         using FluentAssertions;
         using Re.Module.Sdk;
@@ -504,7 +709,33 @@ public static partial class ModuleTemplate
         }
         """;
 
-    private static string HostTestSource(string name, string className, string id, string group) =>
+
+    private static string ExtensionTestSource(string name, string className, string id, string group) =>
+        $$"""
+        using FluentAssertions;
+        using Re.Module.Sdk;
+        using Xunit;
+        using {{name}};
+
+        namespace {{name}}.Tests;
+
+        public sealed class ModuleTests
+        {
+            [Fact]
+            public void ModulePassesConformance()
+            {
+                var report = ModuleConformance.Inspect(
+                    new {{className}}(), kind: ModuleKind.Extension);
+
+                report.IsValid.Should().BeTrue(
+                    string.Join("; ", report.Issues.Select(issue => issue.Message)));
+                report.ModuleId.Should().Be("{{id}}");
+                report.Commands.Should().ContainSingle();
+            }
+        }
+        """;
+
+    private static string GameHostTestSource(string name, string className, string id, string group) =>
         $$"""
         using FluentAssertions;
         using Re.Module.Testing;
@@ -538,6 +769,47 @@ public static partial class ModuleTemplate
 
     /// <summary>Project references that the contracts project carries for a package consumer but
     /// not for a project reference. Only emitted for a workspace scaffold.</summary>
+
+    private static string ExtensionHostTestSource(string name, string className, string id, string group) =>
+        $$"""
+        using FluentAssertions;
+        using Re.Module.Testing;
+        using Xunit;
+        using {{name}};
+
+        namespace {{name}}.Tests;
+
+        public sealed class ModuleHostTests
+        {
+            [Fact]
+            public async Task ModuleLoadsRunsAndStaysGameFree()
+            {
+                await using var host = await ModuleTestHost.StartAsync(new {{className}}());
+
+                host.Commands.Should().ContainSingle()
+                    .Which.Route.Should().Be("re.product/{{group}}.hello");
+                host.Games.Should().BeEmpty();
+                host.Host.State(new Re.Abi.PluginId("re.{{id}}")).Should().Be(Re.Abi.PluginState.Active);
+
+                var run = await host.RunAsync("{{group}}", "hello", "world");
+                run.Succeeded.Should().BeTrue(run.StandardError);
+                run.StandardOutput.Should().Contain("Hello, world");
+            }
+        }
+        """;
+
+
+    private static string NuGetConfig(string feed) =>
+        $$"""
+        <?xml version="1.0" encoding="utf-8"?>
+        <configuration>
+          <packageSources>
+            <add key="rook-sdk" value="{{Xml(Path.GetFullPath(feed))}}" />
+          </packageSources>
+        </configuration>
+        """;
+
+
     private static string ContractProjectReferences(string? contractsProject, string relativeTo)
     {
         if (string.IsNullOrWhiteSpace(contractsProject))

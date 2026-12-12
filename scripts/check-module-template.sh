@@ -17,7 +17,7 @@ trap 'rm -rf "$root"' EXIT
 mkdir -p "$root/home" "$root/dotnet" "$root/state" "$root/data" "$root/config" "$root/output"
 module=TemplateProbe
 
-env \
+env -u RL_MODULES \
     HOME="$root/home" \
     DOTNET_CLI_HOME="$root/dotnet" \
     XDG_STATE_HOME="$root/state" \
@@ -72,7 +72,7 @@ dotnet publish "$project" --configuration Release --runtime "$rid" \
     exit 1
 }
 
-env \
+env -u RL_MODULES \
     HOME="$root/home" \
     DOTNET_CLI_HOME="$root/dotnet" \
     XDG_STATE_HOME="$root/state" \
@@ -89,7 +89,7 @@ grep -q 'Validation:' "$root/verify.log" || {
 
 # Verification is a trust-only check. Install and invoke the generated module so the published
 # host must actually provide the shared SDK assembly and load a module built against it.
-env \
+env -u RL_MODULES \
     HOME="$root/home" \
     DOTNET_CLI_HOME="$root/dotnet" \
     XDG_STATE_HOME="$root/state" \
@@ -99,7 +99,7 @@ env \
     cat "$root/install.log" >&2
     exit 1
 }
-env \
+env -u RL_MODULES \
     HOME="$root/home" \
     DOTNET_CLI_HOME="$root/dotnet" \
     XDG_STATE_HOME="$root/state" \

@@ -1,8 +1,8 @@
 # Project status
 
 **Rook is an early-stage, actively developed gaming platform.** There is no supported public
-release; the early `1.0.0` artifact was withdrawn. The platform architecture, extension contracts,
-storage formats and integration boundaries are still being stabilized. Breaking changes should be
+release yet. The platform architecture, extension contracts, storage formats and integration
+boundaries are still being stabilized. Breaking changes should be
 expected before a supported release exists.
 
 Approval tests and contract locks exist to make every public-surface change deliberate. They are
@@ -31,11 +31,9 @@ platform ABI is frozen or that every integration is production-proven.
 
 ## No supported release
 
-The public `v1.0.0` release and its `v1.0.0`/`sdk-v1.0.0` tags were withdrawn as an early
-development mistake. There is currently no downloadable or supported release artifact. `main` is
-the only supported source line; a local `rl 1.0.0` is a legacy contract-2 artifact and must not be
-targeted by new modules. A future release requires the full workspace gate and an explicit release
-decision.
+There is currently no downloadable or supported release artifact. `main` is the only supported
+source line; a module built for another contract generation is refused before load. A future
+release requires the full workspace gate and an explicit release decision.
 
 ## Evidence levels
 

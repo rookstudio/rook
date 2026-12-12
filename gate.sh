@@ -339,15 +339,28 @@ done
 
 step 'module provenance'
 ./scripts/check-module-provenance.sh "$publish_dir" || fail 'base module provenance'
+
+step 'public SDK package build'
+./scripts/pack-sdk.sh || fail 'public SDK packages did not build'
+sdk_version=$(sed -n 's:.*<Version>\([^<]*\)</Version>.*:\1:p' \
+  src/Re.Module.Sdk/Re.Module.Sdk.csproj | head -1)
+[ -n "$sdk_version" ] || fail 'Re.Module.Sdk has no version'
+mkdir -p "$publish_dir/sdk-feed"
+for package in Re.Module.Contracts Re.Module.Sdk; do
+  cp "artifacts/sdk-feed/$package.$sdk_version.nupkg" "$publish_dir/sdk-feed/" || \
+    fail "release sdk-feed is missing $package.$sdk_version"
+done
+[ "$(find "$publish_dir" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 4 ] || \
+  fail 'publish output must contain rl, rl-complete, modules/ and sdk-feed/'
 # A module publish can leave MSBuild copy/hardlink work settling for a moment after
 # the command returns. Archive the completed tree, and retry once if a stable tree was
 # not yet observable; a second failure is real and remains fatal.
 tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
-  -C "$publish_dir" -czf "$archive" rl rl-complete modules && archived=true || archived=false
+  -C "$publish_dir" -czf "$archive" rl rl-complete modules sdk-feed && archived=true || archived=false
 if [ "$archived" != true ]; then
   sleep 1
   tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
-    -C "$publish_dir" -czf "$archive" rl rl-complete modules || fail 'archive rl, rl-complete and modules'
+    -C "$publish_dir" -czf "$archive" rl rl-complete modules sdk-feed || fail 'archive rl, rl-complete, modules and sdk-feed'
 fi
 sha256sum "$archive" >"$archive.sha256" || fail 'checksum the archive'
 [ -s "$archive.sha256" ] || fail 'archive checksum is empty'
@@ -363,8 +376,10 @@ trap 'rm -f "$log" "${actual_totals:-}"; rm -rf "$smoke_root"' EXIT
 tar -C "$smoke_root/artifact" -xzf "$archive" || fail 'extract rl artifact'
 [ -x "$smoke_root/artifact/rl" ] || fail 'archived rl lost its executable mode'
 [ -x "$smoke_root/artifact/rl-complete" ] || fail 'archived rl-complete lost its executable mode'
-[ "$(find "$smoke_root/artifact" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 3 ] || \
-  fail 'the archive must contain rl, rl-complete and modules/'
+[ "$(find "$smoke_root/artifact" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 4 ] || \
+  fail 'the archive must contain rl, rl-complete, modules/ and sdk-feed/'
+[ -s "$smoke_root/artifact/sdk-feed/Re.Module.Contracts.$sdk_version.nupkg" ] || \
+  fail 'the archive is missing its bundled SDK feed'
 [ -f "$smoke_root/artifact/modules/accounts/module.json" ] || \
   fail 'the archive is missing the accounts module manifest'
 [ ! -e "$smoke_root/artifact/modules/accounts.microsoft" ] || \
@@ -432,9 +447,6 @@ step 'daemon module hot reload'
 
 step 'fresh module template'
 ./scripts/check-module-template.sh || fail 'module template is not loadable'
-
-step 'public SDK package build'
-./scripts/pack-sdk.sh || fail 'public SDK packages did not build'
 
 step 'package-only SDK template'
 ./scripts/check-sdk-template.sh || fail 'SDK package scaffold is not loadable'

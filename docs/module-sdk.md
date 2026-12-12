@@ -439,10 +439,18 @@ A digest mismatch, a missing archive and an apply request naming another archive
 rl module new Acme.Game --output ~/src
 ```
 
-The command writes `<Name>.csproj`, `module.json`, the module class, a README and a test project
-under `tests/<Name>.Tests`. The generated manifest is schema 3, claims `kind: "game"`, derives the
-command root from the module id (so two `Vendor.Game` scaffolds do not both claim `game`), and
-declares `contributes.games` with `eco:<id>` matching `GameStatus.Id`. The generated tests start
+The default `--template game` writes `<Name>.csproj`, `module.json`, the module class, a README and
+a test project under `tests/<Name>.Tests`. The manifest is schema 3, claims `kind: "game"`, derives
+the command root from the module id (so two `Vendor.Game` scaffolds do not both claim `game`), and
+declares `contributes.games` with `eco:<id>` matching `GameStatus.Id`.
+
+Use `--template extension` for an account provider, store/library provider or another shared
+capability. The extension manifest has `kind: "extension"`, no `contributes.games`, no game status,
+and the same conformance and host-test shape:
+
+```bash
+rl module new Acme.Plugin --output ~/src --template extension
+``` The generated tests start
 with `ModuleConformance.Inspect`; when `Re.Module.Testing` is supplied or inferred, they also load
 the module through the real test host and run one command. The command refuses an existing target
 instead of merging into it.
@@ -460,10 +468,11 @@ Both project paths may name the project file or its directory. An explicit `--te
 
 A source CLI detects the checkout it runs from and uses local project references automatically, so
 `rl module new Acme.Game` works inside the workspace without flags. An installed release has no
-checkout and keeps the package path. `Re.Module.Contracts 0.1.0-pre` is the source-line package and
-is **not published on nuget.org** yet, so an external author testing the source line still needs the
-local feed (`scripts/pack-sdk.sh`, then `artifacts/sdk-feed`) or an explicit
-`--contracts-version`. `scripts/check-sdk-template.sh` proves the feed path;
+checkout: it finds `sdk-feed/` beside the launcher, writes a generated `nuget.config` pointing at
+that feed, and keeps the package path. `Re.Module.Contracts 0.1.0-pre` is not published on
+nuget.org yet, so the bundled feed is the package source for an installed pre-release; the SDK
+release workflow remains the supported publication path. `scripts/check-sdk-template.sh` proves the
+bundled feed path;
 `scripts/check-module-template.sh` proves the detected project path, publishes the module, and runs
 `rl module verify` before installing and executing it.
 `gate.sh` runs both on every full gate. The generated tree deliberately keeps the module and its

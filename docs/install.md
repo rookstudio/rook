@@ -1,14 +1,12 @@
 # Install and first launch on Linux
 
-> **No supported public release exists.** The early `1.0.0` archive was withdrawn. The tarball
-> instructions below describe that withdrawn workflow; do not treat them as a current download.
-> Build the source launcher using the layout in [`../CONTRIBUTING.md`](../CONTRIBUTING.md) and the
-> `Build from source` section of [`../README.md`](../README.md#build-from-source). Only the source
-> contract-3 line is supported.
+> **No supported public release exists yet.** Build the source launcher using the layout in
+> [`../CONTRIBUTING.md`](../CONTRIBUTING.md) and the `Build from source` section of
+> [`../README.md`](../README.md#build-from-source). Only the source contract-3 line is supported.
 
-The previous release candidate was a self-contained Linux x86-64 tarball containing `rl` and its
-platform `modules/` directory. Games are separate module packages and are not in the launcher
-archive. No system .NET runtime is required.
+A release tarball is a self-contained Linux x86-64 archive containing `rl`, its bundled
+`modules/` and `sdk-feed/`. Games are separate module packages and are not in the launcher archive.
+No system .NET runtime is required.
 
 The CLI is the primary and supported interface. The desktop shell is an early test surface over the
 same daemon and product state, not a finished GUI.
@@ -106,7 +104,7 @@ On Unix, the CLI and the desktop app use separate install roots under the same X
 
 | Install | Root |
 |---|---|
-| CLI (`rl` plus its bundled `modules/`) | `${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli` |
+| CLI (`rl` plus bundled `modules/` and `sdk-feed/`) | `${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli` |
 | Desktop bundle | `${XDG_DATA_HOME:-$HOME/.local/share}/rook/app` |
 
 They share product state, never each other's files.
@@ -186,10 +184,10 @@ With no checksum file and no flag, the installer warns that the archive is unver
 `--sha256` and `--no-verify` are mutually exclusive, and `--sha256` replaces the checksum source
 without consulting `SHA256SUMS` or its signature.
 
-## Install (previous release workflow, withdrawn)
+## Install from a release
 
 Download the archive, checksum list and signature from the latest release, then use the installer
-from the matching release tag. The release archive contains `rl`, `rl-complete` and `modules/`, not the installer:
+from the matching release tag. The release archive contains `rl`, `rl-complete`, `modules/` and `sdk-feed/`, not the installer:
 
 ```bash
 base=https://github.com/rookstudio/rook/releases/latest/download
@@ -251,8 +249,7 @@ ln -sfn "$cli_root/rl-complete" "$HOME/.local/bin/rl-complete"
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-The manual path does not check `SHA256SUMS.sig`; the installer does. Keep the bundled `modules/`
-beside the executable. `rl` discovers those modules relative to the
+The manual path does not check `SHA256SUMS.sig`; the installer does. Keep the bundled `modules/` and `sdk-feed/` beside the executable. `rl` discovers those modules relative to the
 executable's real path, so a symlink is safe but a copied lone binary is not a complete install.
 Game modules are installed separately into `$XDG_DATA_HOME/rook/user-modules`; that directory
 lives outside both install roots and survives reinstall and upgrade.

@@ -73,8 +73,9 @@ public sealed class SteamEnvironment
     /// <summary>The client process state, read without starting Steam.</summary>
     public SteamClientState ClientState => SteamClientProbe.Inspect(Root, home: Home);
 
-    /// <summary>The last remembered local login; it does not prove the current session.</summary>
-    public SteamSessionState Session => SteamSessionProbe.Inspect(Root);
+    /// <summary>Whether a remembered local login exists. Identity is deliberately not read:
+    /// SteamID and account names are personal data and are not needed for launch or install.</summary>
+    public SteamSessionState Session => SteamSessionProbe.InspectWithoutIdentity(Root);
 
     /// <summary>Ownership cannot be proven from local Steam files; expose the honest unknown.</summary>
     public SteamOwnershipState Ownership => SteamOwnershipState.Unknown;
@@ -197,6 +198,124 @@ public sealed class SteamEnvironment
                 return path;
         }
         return null;
+    }
+
+    /// <summary>Measures every locally recorded Workshop item for one app. The walk is explicit:
+    /// status commands do not call it, because a large Workshop library is many files.</summary>
+    public IReadOnlyList<SteamWorkshopIntegrity> WorkshopIntegrity(
+        uint appId,
+        CancellationToken ct = default)
+    {
+        var state = WorkshopState(appId);
+        var results = new List<SteamWorkshopIntegrity>(state.Items.Count);
+        foreach (var item in state.Items)
+        {
+            ct.ThrowIfCancellationRequested();
+            results.Add(WorkshopIntegrity(appId, item.ItemId, item, ct));
+        }
+        return results;
+    }
+
+    /// <summary>Compares one Workshop item's recorded size with the bytes in its content directory.
+    /// A missing record, missing directory or absent size is an explicit state, not an exception.</summary>
+    public SteamWorkshopIntegrity WorkshopIntegrity(
+        uint appId,
+        ulong itemId,
+        CancellationToken ct = default) =>
+        WorkshopIntegrity(appId, itemId, WorkshopState(appId).Find(itemId), ct);
+
+    private SteamWorkshopIntegrity WorkshopIntegrity(
+        uint appId,
+        ulong itemId,
+        SteamWorkshopItem? recorded,
+        CancellationToken ct)
+    {
+        if (recorded is null)
+        {
+            return new SteamWorkshopIntegrity(
+                itemId,
+                SteamWorkshopIntegrityState.Unknown,
+                null,
+                null,
+                null,
+                "Steam has no manifest record for this item.");
+        }
+
+        var path = WorkshopItem(appId, recorded.ItemId);
+        if (path is null)
+        {
+            return new SteamWorkshopIntegrity(
+                recorded.ItemId,
+                SteamWorkshopIntegrityState.Missing,
+                recorded.Size,
+                null,
+                null,
+                "Steam recorded the item but its content directory is missing.");
+        }
+        if (recorded.Size <= 0)
+        {
+            return new SteamWorkshopIntegrity(
+                recorded.ItemId,
+                SteamWorkshopIntegrityState.Unknown,
+                recorded.Size,
+                null,
+                path,
+                "Steam recorded no size for this item.");
+        }
+
+        try
+        {
+            var actual = MeasureWorkshopItem(path, ct);
+            if (actual == recorded.Size)
+            {
+                return new SteamWorkshopIntegrity(
+                    recorded.ItemId,
+                    SteamWorkshopIntegrityState.Complete,
+                    recorded.Size,
+                    actual,
+                    path,
+                    "Measured bytes match Steam's recorded size.");
+            }
+            return new SteamWorkshopIntegrity(
+                recorded.ItemId,
+                actual < recorded.Size
+                    ? SteamWorkshopIntegrityState.Incomplete
+                    : SteamWorkshopIntegrityState.Extra,
+                recorded.Size,
+                actual,
+                path,
+                actual < recorded.Size
+                    ? "Fewer bytes are on disk than Steam recorded."
+                    : "More bytes are on disk than Steam recorded.");
+        }
+        catch (Exception exception) when (exception is
+            IOException or UnauthorizedAccessException)
+        {
+            return new SteamWorkshopIntegrity(
+                recorded.ItemId,
+                SteamWorkshopIntegrityState.Unknown,
+                recorded.Size,
+                null,
+                path,
+                "The item directory could not be measured: " + exception.Message);
+        }
+    }
+
+    private static long MeasureWorkshopItem(string root, CancellationToken ct)
+    {
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = false,
+            AttributesToSkip = FileAttributes.ReparsePoint,
+        };
+        long total = 0;
+        foreach (var file in Directory.EnumerateFiles(root, "*", options))
+        {
+            ct.ThrowIfCancellationRequested();
+            total += new FileInfo(file).Length;
+        }
+        return total;
     }
 
     /// <summary>Discovers Steam from explicit options, the environment, or the usual Linux roots.
@@ -527,6 +646,7 @@ public sealed class SteamEnvironment
             var flags = ParseFlags(ValveKeyValues.String(state, "StateFlags"));
             var updated = ParseUnixTime(
                 ValveKeyValues.String(state, "LastUpdated"));
+            var targetBuild = ValveKeyValues.String(state, "TargetBuildID");
             apps[appId] = new SteamApp(
                 appId,
                 name,
@@ -536,7 +656,16 @@ public sealed class SteamEnvironment
                 updated,
                 (flags & 4) != 0 && install is not null
                     && Directory.Exists(install),
-                flags);
+                flags)
+            {
+                Transfer = ParseTransfer(state),
+                SizeOnDisk = ParseLong(ValveKeyValues.String(state, "SizeOnDisk")),
+                TargetBuildId = long.TryParse(
+                    targetBuild, NumberStyles.Integer, CultureInfo.InvariantCulture, out var target)
+                    && target > 0
+                        ? targetBuild
+                        : null,
+            };
         }
         catch (Exception exception) when (exception is
             IOException or UnauthorizedAccessException or FormatException
@@ -604,6 +733,23 @@ public sealed class SteamEnvironment
         int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
             ? parsed
             : 0;
+
+    private static long? ParseLong(string? value) =>
+        long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
+            ? parsed
+            : null;
+
+    private static SteamTransferProgress? ParseTransfer(
+        IReadOnlyDictionary<string, object> state)
+    {
+        var downloaded = ParseLong(ValveKeyValues.String(state, "BytesDownloaded")) ?? 0;
+        var toDownload = ParseLong(ValveKeyValues.String(state, "BytesToDownload")) ?? 0;
+        var staged = ParseLong(ValveKeyValues.String(state, "BytesStaged")) ?? 0;
+        var toStage = ParseLong(ValveKeyValues.String(state, "BytesToStage")) ?? 0;
+        return downloaded == 0 && toDownload == 0 && staged == 0 && toStage == 0
+            ? null
+            : new SteamTransferProgress(downloaded, toDownload, staged, toStage);
+    }
 
     private static DateTimeOffset? ParseUnixTime(string? value)
     {

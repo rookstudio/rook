@@ -25,6 +25,47 @@ public sealed record SteamWorkshopState(uint AppId, IReadOnlyList<SteamWorkshopI
         Items.FirstOrDefault(item => item.ItemId == itemId);
 }
 
+/// <summary>Stable integrity states for one locally recorded Workshop item. The names are the
+/// contract; a caller must not infer corruption from a missing size, because Steam omits it for
+/// some records.</summary>
+public static class SteamWorkshopIntegrityState
+{
+    /// <summary>The item directory exists and its measured bytes equal Steam's recorded size.</summary>
+    public const string Complete = "complete";
+
+    /// <summary>The item directory exists but contains fewer bytes than Steam recorded.</summary>
+    public const string Incomplete = "incomplete";
+
+    /// <summary>The item directory exists but contains more bytes than Steam recorded, usually
+    /// because a local tool wrote into it.</summary>
+    public const string Extra = "extra";
+
+    /// <summary>Steam recorded the item but its content directory is gone.</summary>
+    public const string Missing = "missing";
+
+    /// <summary>Steam has no size, or the directory could not be measured.</summary>
+    public const string Unknown = "unknown";
+}
+
+/// <summary>One Workshop item's manifest record compared with the bytes actually on disk. This is
+/// a local, read-only integrity check, not a hash or a signature: a same-size tamper is invisible,
+/// and the check deliberately does not walk a missing item or a manifest without a size.</summary>
+public sealed record SteamWorkshopIntegrity(
+    ulong ItemId,
+    string State,
+    long? ExpectedBytes,
+    long? ActualBytes,
+    string? Path,
+    string? Detail)
+{
+    /// <summary>Whether the measured bytes exactly match Steam's recorded size.</summary>
+    public bool IsComplete => State == SteamWorkshopIntegrityState.Complete;
+
+    /// <summary>Whether the item is absent or shorter than Steam recorded it.</summary>
+    public bool NeedsRefresh => State is SteamWorkshopIntegrityState.Incomplete
+        or SteamWorkshopIntegrityState.Missing;
+}
+
 /// <summary>Reads the per-app Workshop manifest Steam writes beside its app manifests. The
 /// document is <c>WorkshopItemsInstalled { &lt;id&gt; { size manifest timeupdated } }</c>, with
 /// <c>WorkshopItemDetails</c> carrying the same items when the client also tracks them as

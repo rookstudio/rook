@@ -10,14 +10,17 @@ type Re.Steam.SteamApp
   method System.Int32 GetHashCode()
   method System.String ToString()
   method System.Void Deconstruct(ref System.UInt32, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Nullable<System.DateTimeOffset>, ref System.Boolean, ref System.Int32)
+  property Re.Steam.SteamTransferProgress Transfer
   property System.Boolean FullyInstalled
   property System.Int32 StateFlags
   property System.Nullable<System.DateTimeOffset> LastUpdated
+  property System.Nullable<System.Int64> SizeOnDisk
   property System.String BuildId
   property System.String InstallDirectory
   property System.String InstallState
   property System.String LibraryRoot
   property System.String Name
+  property System.String TargetBuildId
   property System.UInt32 AppId
 type Re.Steam.SteamArtwork
   ctor(System.String, System.String)
@@ -130,8 +133,10 @@ type Re.Steam.SteamEnvironment
   method Re.Steam.SteamEnvironment Discover(System.Collections.Generic.IReadOnlyCollection<System.UInt32>, Re.Steam.SteamDiscoveryOptions)
   method Re.Steam.SteamEnvironment DiscoverAll(Re.Steam.SteamDiscoveryOptions)
   method Re.Steam.SteamLaunchConfiguration LaunchConfiguration(System.UInt32)
+  method Re.Steam.SteamWorkshopIntegrity WorkshopIntegrity(System.UInt32, System.UInt64, System.Threading.CancellationToken)
   method Re.Steam.SteamWorkshopState WorkshopState(System.UInt32)
   method System.Collections.Generic.IReadOnlyList<Re.Steam.SteamArtwork> Artworks(System.UInt32)
+  method System.Collections.Generic.IReadOnlyList<Re.Steam.SteamWorkshopIntegrity> WorkshopIntegrity(System.UInt32, System.Threading.CancellationToken)
   method System.Collections.Generic.IReadOnlyList<System.String> CandidateRoots(Re.Steam.SteamDiscoveryOptions)
   method System.Collections.Generic.IReadOnlyList<System.String> WorkshopContents(System.UInt32)
   method System.String FindRoot(Re.Steam.SteamDiscoveryOptions)
@@ -171,6 +176,7 @@ type Re.Steam.SteamLaunchConfiguration
   method System.Int32 GetHashCode()
   method System.String ToString()
   method System.Void Deconstruct(ref System.UInt32, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Nullable<System.Int32>, ref System.Nullable<System.Boolean>, ref System.String)
+  property System.Boolean CompatToolIsGlobal
   property System.Boolean HasCompatTool
   property System.Boolean HasLaunchOptions
   property System.Nullable<System.Boolean> CompatToolInstalled
@@ -242,6 +248,49 @@ type Re.Steam.SteamSessionState
   property System.String AccountName
   property System.String Detail
   property System.String PersonaName
+type Re.Steam.SteamTransferProgress
+  ctor(System.Int64, System.Int64, System.Int64, System.Int64)
+  method Re.Steam.SteamTransferProgress <Clone>$()
+  method System.Boolean Equals(Re.Steam.SteamTransferProgress)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Steam.SteamTransferProgress, Re.Steam.SteamTransferProgress)
+  method System.Boolean op_Inequality(Re.Steam.SteamTransferProgress, Re.Steam.SteamTransferProgress)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Int64, ref System.Int64, ref System.Int64, ref System.Int64)
+  property System.Boolean IsActive
+  property System.Int64 BytesDownloaded
+  property System.Int64 BytesStaged
+  property System.Int64 BytesToDownload
+  property System.Int64 BytesToStage
+  property System.Int64 CompletedBytes
+  property System.Int64 RemainingBytes
+  property System.Int64 TotalBytes
+  property System.Nullable<System.Int32> Percent
+type Re.Steam.SteamWorkshopIntegrity
+  ctor(System.UInt64, System.String, System.Nullable<System.Int64>, System.Nullable<System.Int64>, System.String, System.String)
+  method Re.Steam.SteamWorkshopIntegrity <Clone>$()
+  method System.Boolean Equals(Re.Steam.SteamWorkshopIntegrity)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Steam.SteamWorkshopIntegrity, Re.Steam.SteamWorkshopIntegrity)
+  method System.Boolean op_Inequality(Re.Steam.SteamWorkshopIntegrity, Re.Steam.SteamWorkshopIntegrity)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.UInt64, ref System.String, ref System.Nullable<System.Int64>, ref System.Nullable<System.Int64>, ref System.String, ref System.String)
+  property System.Boolean IsComplete
+  property System.Boolean NeedsRefresh
+  property System.Nullable<System.Int64> ActualBytes
+  property System.Nullable<System.Int64> ExpectedBytes
+  property System.String Detail
+  property System.String Path
+  property System.String State
+  property System.UInt64 ItemId
+type Re.Steam.SteamWorkshopIntegrityState
+  field System.String Complete = complete
+  field System.String Extra = extra
+  field System.String Incomplete = incomplete
+  field System.String Missing = missing
+  field System.String Unknown = unknown
 type Re.Steam.SteamWorkshopItem
   ctor(System.UInt64, System.Int64, System.Int64, System.Int64)
   method Re.Steam.SteamWorkshopItem <Clone>$()

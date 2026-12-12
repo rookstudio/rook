@@ -111,6 +111,75 @@ public sealed class SteamWorkshopStateTests : IDisposable
     }
 
     [Fact]
+    public void MeasuresRecordedWorkshopItemsAndNamesEachMismatch()
+    {
+        var primary = Path.Combine(_root, "steam");
+        Library(primary);
+        WorkshopManifest(primary, """
+            "AppWorkshop"
+            {
+                "WorkshopItemsInstalled"
+                {
+                    "2557224146" { "size" "5" "timeupdated" "100" "manifest" "1" }
+                    "1234567890" { "size" "10" "timeupdated" "200" "manifest" "2" }
+                    "888" { "size" "1" "timeupdated" "250" "manifest" "4" }
+                    "999" { "size" "1" "timeupdated" "300" "manifest" "3" }
+                }
+            }
+            """);
+        var content = Path.Combine(
+            primary, "steamapps", "workshop", "content", "294100");
+        WriteBytes(content, "2557224146", "a.txt", 2);
+        WriteBytes(content, "2557224146", "nested/b.txt", 3);
+        WriteBytes(content, "1234567890", "a.txt", 5);
+        WriteBytes(content, "888", "a.txt", 2);
+
+        var environment = Environment(primary);
+
+        var items = environment.WorkshopIntegrity(RimWorld);
+
+        items.Should().HaveCount(4);
+        items.Single(item => item.ItemId == 2557224146).State
+            .Should().Be(SteamWorkshopIntegrityState.Complete);
+        items.Single(item => item.ItemId == 2557224146).ActualBytes.Should().Be(5);
+        var incomplete = items.Single(item => item.ItemId == 1234567890);
+        incomplete.State.Should().Be(SteamWorkshopIntegrityState.Incomplete);
+        incomplete.ExpectedBytes.Should().Be(10);
+        incomplete.ActualBytes.Should().Be(5);
+        incomplete.NeedsRefresh.Should().BeTrue();
+        items.Single(item => item.ItemId == 888).State
+            .Should().Be(SteamWorkshopIntegrityState.Extra);
+        items.Single(item => item.ItemId == 999).State
+            .Should().Be(SteamWorkshopIntegrityState.Missing);
+    }
+
+    [Fact]
+    public void UncheckedOrUnsizedWorkshopItemsAreUnknownInsteadOfCorrupt()
+    {
+        var primary = Path.Combine(_root, "steam");
+        Library(primary);
+        WorkshopManifest(primary, """
+            "AppWorkshop"
+            {
+                "WorkshopItemsInstalled"
+                {
+                    "2557224146" { "size" "0" "timeupdated" "100" "manifest" "1" }
+                }
+            }
+            """);
+        Directory.CreateDirectory(Path.Combine(
+            primary, "steamapps", "workshop", "content", "294100", "2557224146"));
+
+        var environment = Environment(primary);
+
+        environment.WorkshopIntegrity(RimWorld, 2557224146).State
+            .Should().Be(SteamWorkshopIntegrityState.Unknown);
+        environment.WorkshopIntegrity(RimWorld, 42).State
+            .Should().Be(SteamWorkshopIntegrityState.Unknown);
+        environment.WorkshopIntegrity(RimWorld, 42).ItemId.Should().Be(42);
+    }
+
+    [Fact]
     public void AnAppWithoutAManifestIsAnEmptyState()
     {
         var primary = Path.Combine(_root, "steam");
@@ -167,5 +236,16 @@ public sealed class SteamWorkshopStateTests : IDisposable
         var directory = Path.Combine(primary, "steamapps", "workshop");
         Directory.CreateDirectory(directory);
         File.WriteAllText(Path.Combine(directory, "appworkshop_294100.acf"), content);
+    }
+
+    private static void WriteBytes(
+        string content,
+        string item,
+        string relative,
+        int count)
+    {
+        var path = Path.Combine(content, item, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, new byte[count]);
     }
 }

@@ -272,6 +272,68 @@ public sealed class SteamDiscoveryTests : IDisposable
             Path.GetFullPath(Path.Combine(root, "steamapps", "common")));
     }
 
+    [Fact]
+    public void ParsesTransferCountersAndTargetBuildFromTheManifest()
+    {
+        var root = Path.Combine(_root, "steam");
+        Write(@"steamapps/appmanifest_105600.acf", """
+            "AppState"
+            {
+                "appid" "105600"
+                "name" "Terraria"
+                "StateFlags" "256"
+                "installdir" "Terraria"
+                "buildid" "100"
+                "TargetBuildID" "200"
+                "SizeOnDisk" "4096"
+                "BytesToDownload" "1024"
+                "BytesDownloaded" "256"
+                "BytesToStage" "2048"
+                "BytesStaged" "512"
+            }
+            """, root);
+        Directory.CreateDirectory(Path.Combine(root, "steamapps", "common", "Terraria"));
+
+        var app = SteamEnvironment.Discover(
+            [105600], new SteamDiscoveryOptions(Root: root, Home: _root))!.FindApp(105600)!;
+
+        app.TargetBuildId.Should().Be("200");
+        app.SizeOnDisk.Should().Be(4096);
+        app.Transfer.Should().NotBeNull();
+        app.Transfer!.CompletedBytes.Should().Be(768);
+        app.Transfer.TotalBytes.Should().Be(3072);
+        app.Transfer.Percent.Should().Be(25);
+        app.Transfer.IsActive.Should().BeTrue();
+    }
+
+    [Fact]
+    public void IgnoresAZeroTargetBuildAndAnEmptyTransfer()
+    {
+        var root = Path.Combine(_root, "steam");
+        Write(@"steamapps/appmanifest_105600.acf", """
+            "AppState"
+            {
+                "appid" "105600"
+                "name" "Terraria"
+                "StateFlags" "4"
+                "installdir" "Terraria"
+                "buildid" "100"
+                "TargetBuildID" "0"
+                "BytesToDownload" "0"
+                "BytesDownloaded" "0"
+                "BytesToStage" "0"
+                "BytesStaged" "0"
+            }
+            """, root);
+        Directory.CreateDirectory(Path.Combine(root, "steamapps", "common", "Terraria"));
+
+        var app = SteamEnvironment.Discover(
+            [105600], new SteamDiscoveryOptions(Root: root, Home: _root))!.FindApp(105600)!;
+
+        app.TargetBuildId.Should().BeNull();
+        app.Transfer.Should().BeNull();
+    }
+
     private void WriteApp(string root, uint id, string name, string installDir)
     {
         Write($@"steamapps/appmanifest_{id}.acf", $$"""

@@ -13,7 +13,9 @@ public interface ISteamCommandRunner
 }
 
 /// <summary>The Steam client boundary. It never asks for credentials and never waits for a game:
-/// Steam owns the process tree once a launch or install is accepted.</summary>
+/// Steam owns the process tree once a launch or install is accepted. An argument-free launch uses
+/// Valve's documented <c>steam://run/&lt;appid&gt;</c> URL; install and verify are user-initiated
+/// browser-protocol deep links. The caller must require explicit consent.</summary>
 public sealed class SteamClient(
     SteamEnvironment environment,
     ISteamCommandRunner? runner = null)
@@ -27,18 +29,29 @@ public sealed class SteamClient(
     /// <summary>Whether a client executable was found or can be resolved from PATH.</summary>
     public bool Available => !string.IsNullOrWhiteSpace(Environment.Executable);
 
-    /// <summary>Builds the launch request. Arguments after the app id are passed through.</summary>
+    /// <summary>Builds the launch request. Without arguments it uses Valve's documented
+    /// <c>steam://run/&lt;appid&gt;</c> URL. Explicit arguments stay on the client's
+    /// <c>-applaunch</c> front end: Steam's URL command-line form is not reliable across current
+    /// clients, while the argument-free URL is the path Valve documents for restarting a game
+    /// through Steam.</summary>
     public SteamCommandSpec LaunchSpec(uint appId, IReadOnlyList<string>? arguments = null)
     {
         var args = Prefix();
-        args.Add("-applaunch");
-        args.Add(appId.ToString(CultureInfo.InvariantCulture));
-        if (arguments is not null)
+        if (arguments is null or { Count: 0 })
+        {
+            args.Add($"steam://run/{appId.ToString(CultureInfo.InvariantCulture)}");
+        }
+        else
+        {
+            args.Add("-applaunch");
+            args.Add(appId.ToString(CultureInfo.InvariantCulture));
             args.AddRange(arguments);
+        }
         return new SteamCommandSpec(Environment.Executable, args) { WaitForExit = false };
     }
 
-    /// <summary>Builds the install request. Steam shows its own confirmation and download UI.</summary>
+    /// <summary>Builds Steam's direct-install deep link. Valve uses this form in its Steamworks
+    /// documentation for the SteamOS Devkit Client; the user must ask for it explicitly.</summary>
     public SteamCommandSpec InstallSpec(uint appId)
     {
         var args = Prefix();
@@ -46,7 +59,9 @@ public sealed class SteamClient(
         return new SteamCommandSpec(Environment.Executable, args) { WaitForExit = false };
     }
 
-    /// <summary>Builds the repair/validate request for an installed app whose files are corrupt.</summary>
+    /// <summary>Builds the Steam browser-protocol verify link. It is not a Steamworks SDK
+    /// contract and needs explicit user consent, but it is a deep link rather than process or UI
+    /// automation.</summary>
     public SteamCommandSpec ValidateSpec(uint appId)
     {
         var args = Prefix();
@@ -54,8 +69,9 @@ public sealed class SteamClient(
         return new SteamCommandSpec(Environment.Executable, args) { WaitForExit = false };
     }
 
-    /// <summary>Builds one Workshop download invocation for every id. This is the Steam client's
-    /// own content pipeline: it needs no web login and queues the items in the background.</summary>
+    /// <summary>Builds one Workshop download invocation for every id. Valve does not document this
+    /// client command, it is not a subscription, and Steam will not auto-update the result. Callers
+    /// must require explicit user consent and must not present it as a supported API.</summary>
     public SteamCommandSpec WorkshopDownloadSpec(uint appId, IReadOnlyList<ulong> itemIds)
     {
         ArgumentNullException.ThrowIfNull(itemIds);
@@ -76,11 +92,11 @@ public sealed class SteamClient(
         CancellationToken ct) =>
         _runner.RunAsync(LaunchSpec(appId, arguments), ct);
 
-    /// <summary>Asks Steam to present its install flow for an app.</summary>
+    /// <summary>Asks Steam to install the app through its direct-install deep link.</summary>
     public Task<SteamCommandResult> InstallAsync(uint appId, CancellationToken ct) =>
         _runner.RunAsync(InstallSpec(appId), ct);
 
-    /// <summary>Asks Steam to verify an installed app's files.</summary>
+    /// <summary>Asks Steam to verify an installed app through its browser-protocol deep link.</summary>
     public Task<SteamCommandResult> ValidateAsync(uint appId, CancellationToken ct) =>
         _runner.RunAsync(ValidateSpec(appId), ct);
 

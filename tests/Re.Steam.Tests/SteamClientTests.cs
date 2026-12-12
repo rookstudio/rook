@@ -20,7 +20,7 @@ public sealed class SteamClientTests : IDisposable
     }
 
     [Fact]
-    public async Task BuildsExactLaunchInstallAndWorkshopArguments()
+    public async Task BuildsExactLaunchDeepLinkAndWorkshopArguments()
     {
         var root = Path.Combine(_root, "steam");
         Directory.CreateDirectory(Path.Combine(root, "steamapps"));
@@ -30,18 +30,29 @@ public sealed class SteamClientTests : IDisposable
         var client = new SteamClient(environment, runner);
 
         await client.LaunchAsync(1281930, ["-world", "My World"], default);
+        await client.LaunchAsync(105600, null, default);
         await client.InstallAsync(105600, default);
         await client.ValidateAsync(105600, default);
         await client.DownloadWorkshopAsync(1281930, [2562953970, 2563309347], default);
 
-        runner.Requests.Should().HaveCount(4);
+        runner.Requests.Should().HaveCount(5);
         runner.Requests[0].Arguments.Should().ContainInOrder(
             "-applaunch", "1281930", "-world", "My World");
         runner.Requests[0].WaitForExit.Should().BeFalse();
-        runner.Requests[1].Arguments.Should().Contain("steam://install/105600");
+
+        // Valve documents steam://run/<appid> for restarting through Steam. Explicit arguments
+        // stay on the client front end because the URL command-line form is unreliable.
+        runner.Requests[1].Arguments.Should().Contain("steam://run/105600");
         runner.Requests[1].WaitForExit.Should().BeFalse();
-        runner.Requests[2].Arguments.Should().Contain("steam://validate/105600");
-        runner.Requests[3].Arguments.Should().ContainInOrder(
+
+        // Install is a Valve-documented browser-protocol deep link; verify is its browser-protocol
+        // sibling. Both are explicit user handoffs, not process or UI automation.
+        runner.Requests[2].Arguments.Should().Contain("steam://install/105600");
+        runner.Requests[3].Arguments.Should().Contain("steam://validate/105600");
+        runner.Requests[2].WaitForExit.Should().BeFalse();
+        runner.Requests[3].WaitForExit.Should().BeFalse();
+
+        runner.Requests[4].Arguments.Should().ContainInOrder(
             "+workshop_download_item", "1281930", "2562953970",
             "+workshop_download_item", "1281930", "2563309347");
     }

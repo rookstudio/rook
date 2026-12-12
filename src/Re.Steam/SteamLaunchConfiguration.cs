@@ -9,8 +9,9 @@ namespace Re.Steam;
 /// <param name="AppId">The app the configuration belongs to.</param>
 /// <param name="UserId">The userdata account whose local config was read, or null when none.</param>
 /// <param name="LaunchOptions">The user's launch-option string, or null when unset.</param>
-/// <param name="CompatTool">The per-app compatibility tool Steam maps the app to, or null.</param>
-/// <param name="CompatConfig">The optional per-app compatibility tool config token.</param>
+/// <param name="CompatTool">The compatibility tool Steam maps the app to, including the global
+/// default when the app has no per-app entry, or null.</param>
+/// <param name="CompatConfig">The optional compatibility tool config token.</param>
 /// <param name="CompatPriority">Steam's mapping priority, when it wrote one.</param>
 /// <param name="CompatToolInstalled">Whether the mapped tool is present, null when unknown.</param>
 /// <param name="CompatToolVersion">The custom tool's version token, when it publishes one.</param>
@@ -27,8 +28,12 @@ public sealed record SteamLaunchConfiguration(
     /// <summary>The user set a non-blank launch-option string.</summary>
     public bool HasLaunchOptions => !string.IsNullOrWhiteSpace(LaunchOptions);
 
-    /// <summary>Steam has a per-app compatibility tool mapping.</summary>
+    /// <summary>Steam has a compatibility tool mapping, per-app or global.</summary>
     public bool HasCompatTool => !string.IsNullOrWhiteSpace(CompatTool);
+
+    /// <summary>The tool came from Steam's global default (<c>CompatToolMapping."0"</c>) instead of
+    /// a per-app entry.</summary>
+    public bool CompatToolIsGlobal { get; init; }
 
     /// <summary>A one-line explanation of what was read and what is missing.</summary>
     public string Detail { get; init; } = string.Empty;
@@ -68,17 +73,20 @@ public static class SteamLaunchConfigurationProbe
             installed,
             version)
         {
-            Detail = Describe(compat.Tool, version, installed, launch.Options, compat.Issue),
+            CompatToolIsGlobal = compat.IsGlobal,
+            Detail = Describe(
+                compat.Tool, version, installed, launch.Options, compat.Issue, compat.IsGlobal),
         };
     }
 
-    private static (string? Tool, string? Config, int? Priority, string? Issue) ReadCompatTool(
-        string root,
-        uint appId)
+    private static (string? Tool, string? Config, int? Priority, string? Issue, bool IsGlobal)
+        ReadCompatTool(
+            string root,
+            uint appId)
     {
         var file = Path.Combine(root, "config", "config.vdf");
         if (!File.Exists(file))
-            return (null, null, null, "Steam has no config.vdf.");
+            return (null, null, null, "Steam has no config.vdf.", false);
 
         try
         {
@@ -88,8 +96,15 @@ public static class SteamLaunchConfigurationProbe
             var mapping = ValveKeyValues.Object(steam, "CompatToolMapping");
             var entry = ValveKeyValues.Object(
                 mapping, appId.ToString(CultureInfo.InvariantCulture));
+            var isGlobal = false;
             if (entry is null)
-                return (null, null, null, null);
+            {
+                // Steam writes the global default under the reserved key "0"; a per-app entry wins.
+                entry = ValveKeyValues.Object(mapping, "0");
+                isGlobal = entry is not null;
+            }
+            if (entry is null)
+                return (null, null, null, null, false);
 
             int? priority = int.TryParse(
                 ValveKeyValues.String(entry, "priority"),
@@ -102,12 +117,13 @@ public static class SteamLaunchConfigurationProbe
                 ValveKeyValues.String(entry, "name"),
                 ValveKeyValues.String(entry, "config"),
                 priority,
-                null);
+                null,
+                isGlobal);
         }
         catch (Exception exception) when (exception is
             IOException or UnauthorizedAccessException or FormatException)
         {
-            return (null, null, null, "Steam's config.vdf is unreadable.");
+            return (null, null, null, "Steam's config.vdf is unreadable.", false);
         }
     }
 
@@ -290,24 +306,28 @@ public static class SteamLaunchConfigurationProbe
         string? version,
         bool? installed,
         string? options,
-        string? issue)
+        string? issue,
+        bool isGlobal)
     {
         var parts = new List<string>();
         if (issue is not null)
             parts.Add(issue);
         if (string.IsNullOrWhiteSpace(tool))
         {
-            parts.Add("No per-app compatibility tool is mapped; Steam uses its global default.");
+            parts.Add("No compatibility tool is mapped; Steam uses its built-in default.");
         }
         else if (installed == false)
         {
-            parts.Add($"{tool} is mapped but not installed.");
+            parts.Add(isGlobal
+                ? $"Steam's global compatibility tool {tool} is mapped but not installed."
+                : $"{tool} is mapped but not installed.");
         }
         else
         {
+            var scope = isGlobal ? " (global default)" : string.Empty;
             parts.Add(string.IsNullOrWhiteSpace(version)
-                ? $"{tool} is mapped."
-                : $"{tool} ({version}) is mapped.");
+                ? $"{tool}{scope} is mapped."
+                : $"{tool}{scope} ({version}) is mapped.");
         }
 
         parts.Add(string.IsNullOrWhiteSpace(options)

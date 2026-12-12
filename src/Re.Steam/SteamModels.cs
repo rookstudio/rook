@@ -29,6 +29,34 @@ public static class SteamArtworkKind
     public const string Icon = "icon";
 }
 
+/// <summary>The byte counters Steam writes into an app manifest while it downloads or stages an
+/// install. The values are evidence, not a live progress feed: Steam updates the manifest at its
+/// own cadence, and a completed or idle install can still carry the previous transfer's totals.
+/// Callers must combine this with <see cref="SteamApp.InstallState"/> before calling it progress.</summary>
+public sealed record SteamTransferProgress(
+    long BytesDownloaded,
+    long BytesToDownload,
+    long BytesStaged,
+    long BytesToStage)
+{
+    /// <summary>Bytes already downloaded and staged.</summary>
+    public long CompletedBytes => BytesDownloaded + BytesStaged;
+
+    /// <summary>Bytes Steam counted for this transfer.</summary>
+    public long TotalBytes => BytesToDownload + BytesToStage;
+
+    /// <summary>Bytes still to download or stage, never negative.</summary>
+    public long RemainingBytes => Math.Max(0, TotalBytes - CompletedBytes);
+
+    /// <summary>Whether Steam still has bytes to move for the recorded transfer.</summary>
+    public bool IsActive => TotalBytes > 0 && RemainingBytes > 0;
+
+    /// <summary>Whole-percent completion, or null when Steam recorded no bytes.</summary>
+    public int? Percent => TotalBytes <= 0
+        ? null
+        : (int)Math.Round(CompletedBytes * 100.0 / TotalBytes, MidpointRounding.AwayFromZero);
+}
+
 /// <summary>One app manifest under a library. <see cref="InstallDirectory"/> is the absolute
 /// <c>steamapps/common/...</c> path the manifest names. <see cref="StateFlags"/> is Steam's raw
 /// <c>AppState.StateFlags</c> value, so callers can report the manifest state without guessing.</summary>
@@ -44,6 +72,16 @@ public sealed record SteamApp(
 {
     /// <summary>The stable install-state token for <see cref="StateFlags"/>.</summary>
     public string InstallState => SteamInstallState.FromStateFlags(StateFlags, FullyInstalled);
+
+    /// <summary>The transfer counters Steam last wrote for this app, or null when it wrote none.</summary>
+    public SteamTransferProgress? Transfer { get; init; }
+
+    /// <summary>Steam's own on-disk size for the installed app, or null when the manifest omits it.</summary>
+    public long? SizeOnDisk { get; init; }
+
+    /// <summary>The build Steam is moving toward, when it differs from the installed
+    /// <see cref="BuildId"/>. Steam writes <c>0</c> when no target is pending.</summary>
+    public string? TargetBuildId { get; init; }
 }
 
 /// <summary>Stable install-state tokens shared with the product commands and the GUI. The names are
@@ -118,8 +156,9 @@ public static class SteamInstallState
     }
 }
 
-/// <summary>The result of asking the Steam client to do something. Steam hands launches and
-/// installs to its own UI, so an exit code describes the request, not the game process.</summary>
+/// <summary>The result of asking the Steam client to do something. Steam hands a launch to its own
+/// process tree and an install to its own UI, so an exit code describes the request, not the game
+/// process.</summary>
 public sealed record SteamCommandResult(
     bool Started,
     int? ExitCode,

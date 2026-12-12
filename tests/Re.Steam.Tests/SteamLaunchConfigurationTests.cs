@@ -112,6 +112,75 @@ public sealed class SteamLaunchConfigurationTests : IDisposable
     }
 
     [Fact]
+    public void UsesTheGlobalCompatibilityDefaultWhenTheAppHasNoMapping()
+    {
+        WriteConfig(
+            """
+            "InstallConfigStore" { "Software" { "Valve" { "Steam" { "CompatToolMapping" {
+                "0" { "name" "proton_experimental" "priority" "250" } } } } } }
+            """);
+        Directory.CreateDirectory(Path.Combine(
+            _root, "steamapps", "common", "Proton - Experimental"));
+
+        var configuration = SteamLaunchConfigurationProbe.Inspect(_root, 4508340);
+
+        configuration.CompatTool.Should().Be("proton_experimental");
+        configuration.CompatToolIsGlobal.Should().BeTrue();
+        configuration.CompatPriority.Should().Be(250);
+        configuration.CompatToolInstalled.Should().BeTrue();
+        configuration.Detail.Should().Contain("global default");
+    }
+
+    [Fact]
+    public void APerAppMappingWinsOverTheGlobalDefault()
+    {
+        WriteConfig(
+            """
+            "InstallConfigStore"
+            {
+                "Software"
+                {
+                    "Valve"
+                    {
+                        "Steam"
+                        {
+                            "CompatToolMapping"
+                            {
+                                "0" { "name" "proton_experimental" }
+                                "4508340" { "name" "DW-Proton Latest" "priority" "250" }
+                            }
+                        }
+                    }
+                }
+            }
+            """);
+
+        var configuration = SteamLaunchConfigurationProbe.Inspect(_root, 4508340);
+
+        configuration.CompatTool.Should().Be("DW-Proton Latest");
+        configuration.CompatToolIsGlobal.Should().BeFalse();
+        configuration.CompatPriority.Should().Be(250);
+    }
+
+    [Fact]
+    public void AMissingGlobalCompatibilityToolIsReportedAsNotInstalled()
+    {
+        WriteConfig(
+            """
+            "InstallConfigStore" { "Software" { "Valve" { "Steam" { "CompatToolMapping" {
+                "0" { "name" "GE-Proton" } } } } } }
+            """);
+
+        var configuration = SteamLaunchConfigurationProbe.Inspect(_root, 4508340);
+
+        configuration.CompatTool.Should().Be("GE-Proton");
+        configuration.CompatToolIsGlobal.Should().BeTrue();
+        configuration.CompatToolInstalled.Should().BeFalse();
+        configuration.Detail.Should().Contain("global compatibility tool")
+            .And.Contain("not installed");
+    }
+
+    [Fact]
     public void AMappedToolThatIsAbsentIsReportedAsNotInstalled()
     {
         WriteConfig(
@@ -163,7 +232,7 @@ public sealed class SteamLaunchConfigurationTests : IDisposable
         var absent = SteamLaunchConfigurationProbe.Inspect(_root, 4508340);
         absent.HasCompatTool.Should().BeFalse();
         absent.HasLaunchOptions.Should().BeFalse();
-        absent.Detail.Should().Contain("No per-app compatibility tool");
+        absent.Detail.Should().Contain("No compatibility tool");
 
         Directory.CreateDirectory(Path.Combine(_root, "config"));
         File.WriteAllText(Path.Combine(_root, "config", "config.vdf"), "\"InstallConfigStore\" {");

@@ -18,11 +18,13 @@ public sealed record SteamSessionState(
 }
 
 /// <summary>Reads <c>config/loginusers.vdf</c> without credentials, network access or writing to
-/// Steam. The most recent remembered login is evidence only; ownership remains unknown.</summary>
+/// Steam. <see cref="Inspect"/> is an explicit identity read for callers that need the remembered
+/// name; the product path uses <see cref="SteamEnvironment.Session"/>, which does not read it.
+/// The most recent remembered login is evidence only; ownership remains unknown.</summary>
 public static class SteamSessionProbe
 {
-    /// <summary>Inspects the Steam client root. A missing or unreadable file is an unknown state,
-    /// not an error that breaks the game status.</summary>
+    /// <summary>Inspects the Steam client root and reads the remembered account identity. A missing
+    /// or unreadable file is an unknown state, not an error that breaks the game status.</summary>
     public static SteamSessionState Inspect(string root)
     {
         if (string.IsNullOrWhiteSpace(root))
@@ -80,6 +82,21 @@ public static class SteamSessionProbe
             return SteamSessionState.Unknown(
                 "Steam's remembered-login file is unreadable; current session remains unknown.");
         }
+    }
+
+    /// <summary>Checks for remembered-login evidence without reading account names, SteamID or
+    /// timestamps. The product surface only needs to know that a login is remembered; identity is
+    /// personal data and is not required to launch or install.</summary>
+    internal static SteamSessionState InspectWithoutIdentity(string root)
+    {
+        if (string.IsNullOrWhiteSpace(root))
+            return SteamSessionState.Unknown("Steam root is unknown.");
+        var file = Path.Combine(root, "config", "loginusers.vdf");
+        return File.Exists(file)
+            ? new SteamSessionState(
+                true, null, null, null, null,
+                "A remembered Steam login exists; identity is not read.")
+            : SteamSessionState.Unknown("Steam has no remembered-login file.");
     }
 
     private static DateTimeOffset? ParseTimestamp(string? value)

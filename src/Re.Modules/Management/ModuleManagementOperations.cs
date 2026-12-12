@@ -758,10 +758,11 @@ internal sealed partial class ModuleManagementOperations(
     private ProductCommandResult New(ModuleNewInput input)
     {
         // A source CLI sits inside a checkout; using its project references keeps the no-argument
-        // scaffold working before the SDK package is published. An explicit project, version or a
-        // packaged release keeps the package path.
+        // scaffold working before the SDK package is published. An explicit project is also a
+        // project-reference request; an explicit version or a packaged release keeps the package
+        // path.
         var contractsProject = input.ContractsProject;
-        var localProjects = false;
+        var localProjects = !string.IsNullOrWhiteSpace(contractsProject);
         if (string.IsNullOrWhiteSpace(contractsProject)
             && string.IsNullOrWhiteSpace(input.ContractsVersion))
         {

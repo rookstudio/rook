@@ -123,8 +123,9 @@ public static class SteamLaunchOptions
         try
         {
             var root = ValveKeyValues.Parse(text);
-            var user = ValveKeyValues.Object(root, "UserLocalConfigStore");
-            var steam = SteamFrom(user);
+            var section = ValveKeyValues.Object(root, "UserLocalConfigStore")
+                ?? ValveKeyValues.Object(root, "InstallConfigStore");
+            var steam = SteamFrom(section) ?? SteamFrom(root);
             var entry = ValveKeyValues.Object(
                 ValveKeyValues.Object(steam, "apps"),
                 appId.ToString(CultureInfo.InvariantCulture));

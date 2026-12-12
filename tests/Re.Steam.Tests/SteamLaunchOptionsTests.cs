@@ -103,6 +103,31 @@ public sealed class SteamLaunchOptionsTests : IDisposable
     }
 
     [Fact]
+    public void ExplicitUserSelectsThatUsersConfig()
+    {
+        var second = Path.Combine(_root, "userdata", "99999", "config");
+        Directory.CreateDirectory(second);
+        File.WriteAllText(
+            Path.Combine(second, "localconfig.vdf"),
+            """
+            "UserLocalConfigStore"
+            {
+                "Software" { "Valve" { "Steam" { "apps" { "105600" { "LaunchOptions" "-other" } } } } }
+            }
+            """);
+        File.SetLastWriteTimeUtc(Path.Combine(second, "localconfig.vdf"), DateTime.UtcNow.AddDays(1));
+
+        var read = SteamLaunchOptions.Read(_root, 105600, userId: "12345");
+        read.UserId.Should().Be("12345");
+        read.Before.Should().Be("-old");
+
+        var applied = SteamLaunchOptions.Apply(_root, 105600, "-selected", userId: "12345");
+        applied.UserId.Should().Be("12345");
+        SteamLaunchOptions.Read(_root, 105600, userId: "12345").Before.Should().Be("-selected");
+        SteamLaunchOptions.Read(_root, 105600).Before.Should().Be("-other");
+    }
+
+    [Fact]
     public void MissingUserConfigIsRefused()
     {
         Action act = () => SteamLaunchOptions.Apply(_root, 105600, "-new", userId: "99999");

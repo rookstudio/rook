@@ -313,6 +313,19 @@ internal static class ModuleRegistryChecker
                     $"manifest minHostApi is {manifest.MinHostApi}, entry minHostApi is "
                     + $"{entry.MinHostApi}.");
             }
+
+            var manifestPlatforms = (manifest.Platforms ?? [])
+                .Order(StringComparer.Ordinal)
+                .ToArray();
+            var entryPlatforms = (entry.Platforms ?? [])
+                .Order(StringComparer.Ordinal)
+                .ToArray();
+            if (!manifestPlatforms.SequenceEqual(entryPlatforms, StringComparer.Ordinal))
+            {
+                errors.Add(
+                    $"manifest platforms [{string.Join(", ", manifestPlatforms)}] differ from "
+                    + $"registry platforms [{string.Join(", ", entryPlatforms)}].");
+            }
             if (!manifest.IsRegistryOnly)
             {
                 errors.Add(

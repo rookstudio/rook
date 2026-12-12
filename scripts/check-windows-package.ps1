@@ -328,8 +328,10 @@ try {
                 $sleeper = Start-Process -FilePath (Get-Command powershell.exe).Source -PassThru -WindowStyle Hidden -ArgumentList @(
                     '-NoProfile', '-Command', 'Start-Sleep -Seconds 5'
                 )
+                $updateLog = Join-Path $sandbox 'update-install.log'
                 $update = Start-Process -FilePath $Installer -PassThru -ArgumentList @(
                     '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOICONS', '/NOPATH',
+                    "/LOG=`"$updateLog`"",
                     "/WAITPID=$($sleeper.Id)", '/RELAUNCH', "/DIR=`"$installDir`""
                 )
                 if (-not $update.WaitForExit(120000)) {
@@ -342,7 +344,7 @@ try {
                 # The installer may hand the relaunch to the original-user context after its own
                 # process exits; a loaded CI runner can take longer than the old 20-second window.
                 $relaunched = $null
-                $deadline = (Get-Date).AddSeconds(180)
+                $deadline = (Get-Date).AddSeconds(300)
                 $prefix = [IO.Path]::GetFullPath($installDir).TrimEnd('\') + '\'
                 while ((Get-Date) -lt $deadline) {
                     $relaunched = Get-Process -Name 'rook-launcher' -ErrorAction SilentlyContinue |
@@ -365,7 +367,11 @@ try {
                         ForEach-Object {
                             try { "$($_.Id):$($_.Path)" } catch { "$($_.Id):<path unavailable>" }
                         })
-                    throw "the update installer did not relaunch the installed launcher. Seen: $($seen -join ', ')"
+                    $logTail = if (Test-Path $updateLog) {
+                        (Get-Content $updateLog -Tail 12) -join ' | '
+                    }
+                    else { 'no installer log' }
+                    throw "the update installer did not relaunch the installed launcher. Seen: $($seen -join ', '). Log: $logTail"
                 }
                 Write-Host "update stopped the old edge and relaunched pid $($relaunched.Id)"
                 Stop-InstalledProcesses $installDir

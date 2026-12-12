@@ -834,6 +834,7 @@ type Re.Application.Play.PlayStatsService
   method System.Threading.Tasks.Task<Re.Product.PlaySession> CurrentAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.PlaySession> FinishAsync(System.String, Re.Product.PlaySessionFinish, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.PlaySession> GetSessionAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.PlaySession> RunningForAsync(System.String, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.PlaySessionList> SessionsAsync(Re.Product.PlaySessionQuery, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.PlayStatsSummary> SummaryAsync(System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.GameStats>> ListGamesAsync(System.Threading.CancellationToken)

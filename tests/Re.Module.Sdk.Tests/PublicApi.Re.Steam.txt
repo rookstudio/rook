@@ -101,6 +101,25 @@ type Re.Steam.SteamCommandSpec
   property System.Boolean WaitForExit
   property System.Collections.Generic.IReadOnlyList<System.String> Arguments
   property System.String Program
+type Re.Steam.SteamCompatibilityChange
+  ctor(System.String, System.UInt32, System.Boolean, System.String, System.Boolean, System.String)
+  method Re.Steam.SteamCompatibilityChange <Clone>$()
+  method System.Boolean Equals(Re.Steam.SteamCompatibilityChange)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Steam.SteamCompatibilityChange, Re.Steam.SteamCompatibilityChange)
+  method System.Boolean op_Inequality(Re.Steam.SteamCompatibilityChange, Re.Steam.SteamCompatibilityChange)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.UInt32, ref System.Boolean, ref System.String, ref System.Boolean, ref System.String)
+  property System.Boolean Changed
+  property System.Boolean Global
+  property System.String BackupPath
+  property System.String Path
+  property System.String Tool
+  property System.UInt32 AppId
+type Re.Steam.SteamCompatibilityMapping
+  method Re.Steam.SteamCompatibilityChange Apply(System.String, System.UInt32, System.String, System.Boolean)
+  method Re.Steam.SteamCompatibilityChange Preview(System.String, System.UInt32, System.String, System.Boolean)
 type Re.Steam.SteamDepot
   ctor(System.UInt32, System.String, System.Nullable<System.Int64>, System.Nullable<System.UInt32>)
   method Re.Steam.SteamDepot <Clone>$()

@@ -795,6 +795,7 @@ pub(crate) fn socket_path_from_environment() -> PathBuf {
         std::env::var("XDG_RUNTIME_DIR").ok(),
         std::env::var("XDG_DATA_HOME").ok(),
         std::env::var("HOME").ok(),
+        std::env::var("RL_PROFILE").ok(),
     )
 }
 
@@ -802,6 +803,9 @@ pub(crate) fn socket_path_from_environment() -> PathBuf {
 /// installer keeps binaries and runtime state there; only small configuration roams.
 #[cfg(windows)]
 pub(crate) fn socket_path_from_environment() -> PathBuf {
+    if let Some(value) = non_empty(std::env::var("RL_PROFILE").ok()) {
+        return PathBuf::from(value).join("run/rook/daemon.endpoint");
+    }
     if let Some(value) = non_empty(std::env::var("ROOK_RL_DAEMON_SOCKET").ok()) {
         return PathBuf::from(value);
     }
@@ -824,7 +828,11 @@ pub(crate) fn socket_path(
     runtime: Option<String>,
     data: Option<String>,
     home: Option<String>,
+    profile: Option<String>,
 ) -> PathBuf {
+    if let Some(value) = non_empty(profile) {
+        return PathBuf::from(value).join("run/rook/daemon.sock");
+    }
     if let Some(value) = non_empty(configured) {
         return PathBuf::from(value);
     }

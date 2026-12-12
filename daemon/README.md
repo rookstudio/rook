@@ -23,12 +23,16 @@ From the repository root:
 cargo run --manifest-path daemon/Cargo.toml
 ```
 
-It listens on `127.0.0.1:47654` by default. Override with `--listen` or
-`ROOKD_LISTEN`:
+It listens on `127.0.0.1:47654` by default. Override with `--port PORT` (including `0` for an
+ephemeral port), `--listen HOST:PORT`, or `ROOKD_LISTEN`:
 
 ```bash
+cargo run --manifest-path daemon/Cargo.toml -- --port 0
 cargo run --manifest-path daemon/Cargo.toml -- --listen 127.0.0.1:50051
 ```
+
+`--port` and `--listen` are mutually exclusive. The bound port is printed on the
+`rookd listening on` line.
 
 Windows x64 builds inherit `.cargo/config.toml` and statically link the MSVC CRT, so a clean host
 does not need `VCRUNTIME140.dll` or the UCRT redistributable.
@@ -42,12 +46,14 @@ The edge finds the core executable in this order:
 
 It then talks to the core daemon on the first of:
 
-1. `ROOK_RL_DAEMON_SOCKET`;
-2. `$XDG_RUNTIME_DIR/rook/daemon.sock`;
-3. `$XDG_DATA_HOME/rook/run/daemon.sock` (`$HOME/.local/share` when unset).
+1. `RL_PROFILE` (profile runtime root, when set);
+2. `ROOK_RL_DAEMON_SOCKET`;
+3. `$XDG_RUNTIME_DIR/rook/daemon.sock`;
+4. `$XDG_DATA_HOME/rook/run/daemon.sock` (`$HOME/.local/share` when unset).
 
 On Windows the same override names the endpoint record, and the default is
-`%APPDATA%\rook\run\daemon.endpoint`. The record contains a loopback port and a per-run bearer
+`%APPDATA%\rook\run\daemon.endpoint`. A developer profile (`RL_PROFILE`) puts the record at
+`$RL_PROFILE/run/rook/daemon.endpoint`. The record contains a loopback port and a per-run bearer
 token; every core connection must present that token before its request. The same resolution is used
 by `rl` itself (`ProductPaths.DaemonSocket`). When the endpoint is absent, the edge runs
 `rl daemon run` once and waits up to ten seconds for it to bind. A daemon that is already listening
@@ -68,11 +74,13 @@ constant-time. The daemon does not use TLS, so the token is the only credential.
 
 On every start the daemon writes 32 random bytes as 64 lowercase hex characters to the first of:
 
-1. `ROOKD_TOKEN_FILE`;
-2. `$XDG_RUNTIME_DIR/rook/daemon.token` (when `XDG_RUNTIME_DIR` is set);
-3. `$XDG_STATE_HOME/rook/daemon.token`;
-4. `$HOME/.local/state/rook/daemon.token`.
-5. Windows: `%LOCALAPPDATA%\rook\daemon.token` (or the `USERPROFILE` equivalent).
+1. `--token-file PATH`;
+2. `RL_PROFILE` (`$RL_PROFILE/run/rook/daemon.token`);
+3. `ROOKD_TOKEN_FILE`;
+4. `$XDG_RUNTIME_DIR/rook/daemon.token` (when `XDG_RUNTIME_DIR` is set);
+5. `$XDG_STATE_HOME/rook/daemon.token`;
+6. `$HOME/.local/state/rook/daemon.token`;
+7. Windows: `%LOCALAPPDATA%\rook\daemon.token` (or the `USERPROFILE` equivalent).
 
 Startup prints `token: <path>`; the token value itself is never printed or
 logged. It is regenerated on every start, so a restarted daemon invalidates

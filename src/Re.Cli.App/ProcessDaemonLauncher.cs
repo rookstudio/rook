@@ -18,7 +18,8 @@ namespace Re.Cli.App;
 internal sealed class ProcessDaemonLauncher(
     string executablePath,
     string? logPath = null,
-    string? portableRoot = null)
+    string? portableRoot = null,
+    string? profileRoot = null)
     : IDaemonLauncher
 {
     /// <summary>Starts the detached daemon and returns the spawned wrapper's pid. The pid that
@@ -57,9 +58,7 @@ internal sealed class ProcessDaemonLauncher(
             };
             // Keep this as one raw command line: ArgumentList would escape the inner quotes that
             // cmd's /s /c needs for the executable and redirection targets.
-            var rootArgument = string.IsNullOrWhiteSpace(portableRoot)
-                ? string.Empty
-                : $" --root \"{portableRoot}\"";
+            var rootArgument = RootArgument();
             windows.Arguments =
                 $"/d /s /c \"\"{executablePath}\"{rootArgument} daemon run >>\"{windowsLog}\" 2>&1\"";
             return windows;
@@ -93,12 +92,28 @@ internal sealed class ProcessDaemonLauncher(
         if (detacher is not null)
             command.Append(Quote(detacher)).Append(' ');
         command.Append(Quote(executablePath));
-        if (!string.IsNullOrWhiteSpace(portableRoot))
-            command.Append(" --root ").Append(Quote(portableRoot));
+        AppendRootArgument(command);
         command.Append(" daemon run </dev/null >>")
             .Append(Quote(log))
             .Append(" 2>&1");
         return command.ToString();
+    }
+
+    private string RootArgument()
+    {
+        if (!string.IsNullOrWhiteSpace(profileRoot))
+            return $" --profile \"{profileRoot}\"";
+        return string.IsNullOrWhiteSpace(portableRoot)
+            ? string.Empty
+            : $" --root \"{portableRoot}\"";
+    }
+
+    private void AppendRootArgument(StringBuilder command)
+    {
+        if (!string.IsNullOrWhiteSpace(profileRoot))
+            command.Append(" --profile ").Append(Quote(profileRoot));
+        else if (!string.IsNullOrWhiteSpace(portableRoot))
+            command.Append(" --root ").Append(Quote(portableRoot));
     }
 
     private static string? FindOnPath(string tool)

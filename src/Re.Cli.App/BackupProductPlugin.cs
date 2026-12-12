@@ -62,9 +62,11 @@ internal sealed class ProductBackupService(ProductPaths paths, IGameStatusRegist
     private readonly BackupPlanBuilder _planner = new(paths, games);
     private readonly BackupRestoreService _restore = new(paths, games);
 
-    internal string DefaultDirectory => paths.PortableRoot is { } portable
-        ? Path.Combine(portable, "backups")
-        : Path.Combine(Path.GetDirectoryName(paths.Data) ?? paths.Data, "rook-backups");
+    internal string DefaultDirectory => paths.ProfileRoot is { } profile
+        ? Path.Combine(profile, "backups")
+        : paths.PortableRoot is { } portable
+            ? Path.Combine(portable, "backups")
+            : Path.Combine(Path.GetDirectoryName(paths.Data) ?? paths.Data, "rook-backups");
 
     internal string ResolveDirectory(string? output) =>
         Path.GetFullPath(string.IsNullOrWhiteSpace(output)

@@ -24,6 +24,70 @@ public sealed class ProductPathsTests
     }
 
     [Fact]
+    public void ProfileRootKeepsStateUnderTheProfileWithoutClaimingPortable()
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+
+        var paths = ProductPaths.FromProfileRoot(root);
+
+        paths.ProfileRoot.Should().Be(Path.GetFullPath(root));
+        paths.PortableRoot.Should().BeNull();
+        paths.Data.Should().Be(Path.Combine(root, "data", "rook"));
+        paths.Config.Should().Be(Path.Combine(root, "config", "rook"));
+        paths.Cache.Should().Be(Path.Combine(root, "cache", "rook"));
+        paths.RuntimeRoot.Should().Be(Path.Combine(root, "run", "rook"));
+        paths.DaemonSocket.Should().Be(Path.Combine(
+            root, "run", "rook", OperatingSystem.IsWindows() ? "daemon.endpoint" : "daemon.sock"));
+    }
+
+    [Fact]
+    public void ProfileEnvironmentVariableWinsOverPortable()
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var profile = Path.Combine(root, "profile");
+        var portable = Path.Combine(root, "portable");
+        using var environment = new EnvironmentScope(
+            (ProductPaths.ProfileRootVariable, profile),
+            (ProductPaths.PortableRootVariable, portable),
+            ("HOME", Path.Combine(root, "home")));
+
+        var paths = ProductPaths.FromEnvironment();
+
+        paths.ProfileRoot.Should().Be(Path.GetFullPath(profile));
+        paths.PortableRoot.Should().BeNull();
+        paths.Data.Should().Be(Path.Combine(profile, "data", "rook"));
+    }
+
+    [Fact]
+    public void ProfilePlatformPathsUseRawSiblingRoots()
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var paths = ProductPaths.FromProfileRoot(root);
+
+        var platform = SystemPlatformPaths.FromProfileRoot(paths);
+
+        platform.DataHome.Should().Be(Path.Combine(root, "data"));
+        platform.ConfigHome.Should().Be(Path.Combine(root, "config"));
+        platform.CacheHome.Should().Be(Path.Combine(root, "cache"));
+    }
+
+    [Fact]
+    public void ExplicitPortableRootWinsOverAnAmbientProfile()
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var profile = Path.Combine(root, "profile");
+        var portable = Path.Combine(root, "portable");
+        using var environment = new EnvironmentScope(
+            (ProductPaths.ProfileRootVariable, profile));
+
+        var paths = ProductPaths.FromEnvironment(portable);
+
+        paths.PortableRoot.Should().Be(Path.GetFullPath(portable));
+        paths.ProfileRoot.Should().BeNull();
+        paths.Data.Should().Be(Path.Combine(portable, "data", "rook"));
+    }
+
+    [Fact]
     public void PortableRootKeepsEveryProfileDirectoryUnderOneDirectory()
     {
         var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));

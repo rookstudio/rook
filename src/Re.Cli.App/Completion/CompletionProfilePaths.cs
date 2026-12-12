@@ -3,9 +3,10 @@ namespace Re.Cli.App;
 /// <summary>Resolves the completion snapshot for the profile the current process belongs to.</summary>
 /// <remarks>
 /// The installed shell script deliberately does not bake an absolute cache path: the same script is
-/// sourced by every profile, and <c>--root</c>/<c>RL_PORTABLE_ROOT</c>/XDG switches must carry the
-/// snapshot with them. This type is linked into <c>rl-complete</c> so the AOT frontend and the live
-/// CLI agree without pulling the SQLite-backed product path assembly into the frontend.
+/// sourced by every profile, and <c>--root</c>/<c>--profile</c>/<c>RL_PORTABLE_ROOT</c>/<c>RL_PROFILE</c>/XDG
+/// switches must carry the snapshot with them. This type is linked into <c>rl-complete</c> so the AOT
+/// frontend and the live CLI agree without pulling the SQLite-backed product path assembly into the
+/// frontend.
 /// </remarks>
 internal static partial class CompletionProfilePaths
 {
@@ -16,6 +17,7 @@ internal static partial class CompletionProfilePaths
     internal const string ExplicitVariable = "RL_COMPLETION_SNAPSHOT";
 
     private const string PortableRootVariable = "RL_PORTABLE_ROOT";
+    private const string ProfileRootVariable = "RL_PROFILE";
     private const string PortableMarker = "rook.portable";
     private const string ProductDirectory = "rook";
 
@@ -31,6 +33,13 @@ internal static partial class CompletionProfilePaths
         if (!string.IsNullOrWhiteSpace(explicitPath))
         {
             return Path.GetFullPath(explicitPath);
+        }
+
+        var profileRoot = read(ProfileRootVariable);
+        if (!string.IsNullOrWhiteSpace(profileRoot))
+        {
+            return Path.Combine(
+                Path.GetFullPath(profileRoot), "cache", ProductDirectory, SnapshotFileName);
         }
 
         var portableRoot = read(PortableRootVariable);

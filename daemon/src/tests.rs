@@ -182,6 +182,7 @@ fn socket_resolution_matches_product_paths() {
             Some("/run/user/1".into()),
             Some("/data".into()),
             Some("/home/u".into()),
+            None,
         ),
         PathBuf::from("/custom/core.sock")
     );
@@ -191,16 +192,34 @@ fn socket_resolution_matches_product_paths() {
             Some("/run/user/1".into()),
             Some("/data".into()),
             Some("/home/u".into()),
+            None,
         ),
         PathBuf::from("/run/user/1/rook/daemon.sock")
     );
     assert_eq!(
-        socket_path(None, None, Some("/data".into()), Some("/home/u".into())),
+        socket_path(
+            None,
+            None,
+            Some("/data".into()),
+            Some("/home/u".into()),
+            None,
+        ),
         PathBuf::from("/data/rook/run/daemon.sock")
     );
     assert_eq!(
-        socket_path(None, None, None, Some("/home/u".into())),
+        socket_path(None, None, None, Some("/home/u".into()), None,),
         PathBuf::from("/home/u/.local/share/rook/run/daemon.sock")
+    );
+    // A profile owns its runtime root even when ambient XDG/socket overrides exist.
+    assert_eq!(
+        socket_path(
+            Some("/custom/core.sock".into()),
+            Some("/run/user/1".into()),
+            Some("/data".into()),
+            Some("/home/u".into()),
+            Some("/profiles/dev".into()),
+        ),
+        PathBuf::from("/profiles/dev/run/rook/daemon.sock")
     );
     // A relative XDG value is ignored, exactly as ProductPaths ignores it.
     assert_eq!(
@@ -208,7 +227,8 @@ fn socket_resolution_matches_product_paths() {
             None,
             Some("relative".into()),
             Some("relative".into()),
-            Some("/home/u".into())
+            Some("/home/u".into()),
+            None,
         ),
         PathBuf::from("/home/u/.local/share/rook/run/daemon.sock")
     );
@@ -294,6 +314,32 @@ fn the_token_file_does_not_follow_a_symlink() {
     assert_eq!(metadata.permissions().mode() & 0o777, 0o600);
     assert_eq!(std::fs::read_to_string(&path).unwrap(), auth.token);
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn listen_accepts_port_listen_and_rejects_conflicts() {
+    assert_eq!(
+        listen_address(&["--port".into(), "0".into()]).unwrap(),
+        "127.0.0.1:0"
+    );
+    assert_eq!(
+        listen_address(&["--port=5001".into()]).unwrap(),
+        "127.0.0.1:5001"
+    );
+    assert_eq!(
+        listen_address(&["--listen".into(), "127.0.0.1:5002".into()]).unwrap(),
+        "127.0.0.1:5002"
+    );
+    assert!(listen_address(&[
+        "--listen".into(),
+        "127.0.0.1:5003".into(),
+        "--port".into(),
+        "5004".into(),
+    ])
+    .is_err());
+    assert!(listen_address(&["--port".into()]).is_err());
+    assert!(listen_address(&["--port".into(), "70000".into()]).is_err());
+    assert!(listen_address(&["--port=not-a-port".into()]).is_err());
 }
 
 #[test]

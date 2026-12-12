@@ -258,9 +258,15 @@ fn non_empty_env(key: &str) -> Option<String> {
         .filter(|value| !value.trim().is_empty())
 }
 
-/// The token path is fixed for the Dart client: an explicit override first, then
-/// the per-user runtime directory, then the state directory, then `$HOME`.
-fn token_path_from_environment() -> PathBuf {
+/// The token path is fixed for the Dart client: an explicit CLI path, then a developer profile,
+/// then `ROOKD_TOKEN_FILE`, the per-user runtime directory, the state directory, and `$HOME`.
+fn token_path_from_environment(configured: Option<&str>) -> PathBuf {
+    if let Some(value) = configured.filter(|value| !value.trim().is_empty()) {
+        return PathBuf::from(value);
+    }
+    if let Some(value) = non_empty_env("RL_PROFILE") {
+        return PathBuf::from(value).join("run/rook/daemon.token");
+    }
     if let Some(value) = non_empty_env("ROOKD_TOKEN_FILE") {
         return PathBuf::from(value);
     }
@@ -506,6 +512,64 @@ fn loopback_address(text: &str) -> std::io::Result<SocketAddr> {
     Ok(address)
 }
 
+fn option_argument(args: &[String], name: &str) -> std::io::Result<Option<String>> {
+    let prefix = format!("{name}=");
+    let mut value: Option<String> = None;
+    let mut index = 0;
+    while index < args.len() {
+        let argument = &args[index];
+        let candidate = if argument == name {
+            let next = args
+                .get(index + 1)
+                .filter(|next| !next.trim().is_empty() && !next.starts_with("--"))
+                .ok_or_else(|| cli_error(format!("{name} needs a value")))?;
+            index += 2;
+            Some(next.clone())
+        } else if let Some(inline) = argument.strip_prefix(&prefix) {
+            index += 1;
+            if inline.trim().is_empty() {
+                return Err(cli_error(format!("{name} needs a value")));
+            }
+            Some(inline.to_string())
+        } else {
+            index += 1;
+            None
+        };
+        if let Some(candidate) = candidate {
+            if value.is_some() {
+                return Err(cli_error(format!("{name} was given more than once")));
+            }
+            value = Some(candidate);
+        }
+    }
+    Ok(value)
+}
+
+fn cli_error(message: String) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::InvalidInput, message)
+}
+
+/// Resolves the edge listen address. `--port PORT` is the developer-friendly shorthand for a
+/// loopback port (including port 0); `--listen HOST:PORT` remains the general form.
+fn listen_address(args: &[String]) -> std::io::Result<String> {
+    let listen = option_argument(args, "--listen")?;
+    let port = option_argument(args, "--port")?;
+    if listen.is_some() && port.is_some() {
+        return Err(cli_error(
+            "--listen and --port are mutually exclusive".into(),
+        ));
+    }
+    if let Some(port) = port {
+        let port: u16 = port
+            .parse()
+            .map_err(|_| cli_error(format!("--port '{port}' is not a TCP port")))?;
+        return Ok(format!("127.0.0.1:{port}"));
+    }
+    Ok(listen
+        .or_else(|| std::env::var("ROOKD_LISTEN").ok())
+        .unwrap_or_else(|| "127.0.0.1:47654".into()))
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -515,24 +579,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
         println!("rookd {}", env!("CARGO_PKG_VERSION"));
-        println!("Usage: rookd [--listen HOST:PORT]");
+        println!("Usage: rookd [--listen HOST:PORT | --port PORT] [--token-file PATH]");
         println!(
             "Environment: ROOKD_LISTEN, ROOKD_TOKEN_FILE, ROOK_RL, \
-             ROOK_RL_DAEMON_SOCKET, ROOKD_COMMAND_TIMEOUT_SECONDS"
+             ROOK_RL_DAEMON_SOCKET, RL_PROFILE, ROOKD_COMMAND_TIMEOUT_SECONDS"
         );
         return Ok(());
     }
 
-    let listen = args
-        .iter()
-        .map(String::as_str)
-        .collect::<Vec<_>>()
-        .windows(2)
-        .find_map(|pair| (pair[0] == "--listen").then(|| pair[1].to_string()))
-        .or_else(|| std::env::var("ROOKD_LISTEN").ok())
-        .unwrap_or_else(|| "127.0.0.1:47654".into());
+    let listen = listen_address(&args)?;
     let address = loopback_address(&listen)?;
     let backend = Backend::from_environment(rl_binary());
+    let token_override = option_argument(&args, "--token-file")?;
 
     // Bind before publishing the token or pid. A second rookd therefore fails at the
     // socket with AddrInUse and can never overwrite the live daemon's credential or
@@ -542,7 +600,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // The token is the only credential. It is regenerated on every start, stays
     // in a 0600 file and is never printed.
-    let token_path = token_path_from_environment();
+    let token_path = token_path_from_environment(token_override.as_deref());
     let auth = TokenAuth::create_at(&token_path).map_err(|error| {
         std::io::Error::new(
             error.kind(),

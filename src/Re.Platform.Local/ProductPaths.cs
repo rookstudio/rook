@@ -9,6 +9,10 @@ public sealed record ProductPaths
     /// <summary>Environment variable naming an explicit portable root.</summary>
     public const string PortableRootVariable = "RL_PORTABLE_ROOT";
 
+    /// <summary>Environment variable naming an isolated developer profile. It has the same
+    /// directory shape as a portable root, but never installs or identifies itself as portable.</summary>
+    public const string ProfileRootVariable = "RL_PROFILE";
+
     /// <summary>Marker file that turns the directory beside the executable into a portable root.</summary>
     public const string PortableMarker = "rook.portable";
 
@@ -44,7 +48,8 @@ public sealed record ProductPaths
         string cache,
         string? runtimeRoot,
         string? portableRoot,
-        string? installRoot)
+        string? installRoot,
+        string? profileRoot = null)
     {
         Data = data;
         Config = config;
@@ -54,10 +59,18 @@ public sealed record ProductPaths
         PortableRoot = string.IsNullOrWhiteSpace(portableRoot)
             ? null
             : Path.GetFullPath(portableRoot);
+        ProfileRoot = string.IsNullOrWhiteSpace(profileRoot)
+            ? null
+            : Path.GetFullPath(profileRoot);
     }
 
-    /// <summary>The portable root this profile was opened from, or null for a per-user profile.</summary>
+    /// <summary>The portable root this profile was opened from, or null for a per-user or
+    /// developer profile.</summary>
     public string? PortableRoot { get; }
+
+    /// <summary>The isolated developer profile root, or null for a per-user or portable profile.
+    /// A profile is selected by <c>--profile</c> or <see cref="ProfileRootVariable"/>.</summary>
+    public string? ProfileRoot { get; }
 
     /// <summary>Durable product data root.</summary>
     public string Data { get; }
@@ -105,6 +118,14 @@ public sealed record ProductPaths
     {
         get
         {
+            // A developer profile owns its runtime root. An ambient socket override must not
+            // silently attach a profile run to the normal user's daemon.
+            if (ProfileRoot is not null)
+            {
+                return Path.Combine(
+                    RuntimeRoot,
+                    OperatingSystem.IsWindows() ? "daemon.endpoint" : "daemon.sock");
+            }
             var configured = Environment.GetEnvironmentVariable("ROOK_RL_DAEMON_SOCKET");
             if (!string.IsNullOrWhiteSpace(configured))
                 return Path.GetFullPath(configured);
@@ -132,6 +153,23 @@ public sealed record ProductPaths
             full);
     }
 
+    /// <summary>Creates an isolated developer profile under one root. The layout is the same as a
+    /// portable root, but <see cref="PortableRoot"/> stays null so updates, backups and completion
+    /// do not treat the profile as a shipped portable installation.</summary>
+    public static ProductPaths FromProfileRoot(string root)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(root);
+        var full = Path.GetFullPath(root);
+        return new ProductPaths(
+            Path.Combine(full, "data", ProductDirectory),
+            Path.Combine(full, "config", ProductDirectory),
+            Path.Combine(full, "cache", ProductDirectory),
+            Path.Combine(full, "run", ProductDirectory),
+            portableRoot: null,
+            installRoot: null,
+            profileRoot: full);
+    }
+
     /// <summary>Creates the per-user Windows layout. Binaries live under
     /// <c>%LOCALAPPDATA%\Programs\Rook</c>, durable and rebuildable state under
     /// <c>%LOCALAPPDATA%\rook</c>, and only small configuration roams under
@@ -155,15 +193,35 @@ public sealed record ProductPaths
     }
 
     /// <summary>Creates paths from XDG environment variables and the current user's home. An
-    /// explicit <paramref name="portableRoot"/>, <see cref="PortableRootVariable"/>, or a
-    /// <see cref="PortableMarker"/> beside the executable selects the portable profile instead.</summary>
+    /// explicit <paramref name="portableRoot"/>, a <see cref="ProfileRootVariable"/>,
+    /// <see cref="PortableRootVariable"/>, or a <see cref="PortableMarker"/> beside the executable
+    /// selects an isolated root instead.</summary>
     public static ProductPaths FromEnvironment(
         string? portableRoot = null,
         string? markerDirectory = null)
+        => FromEnvironment(portableRoot, markerDirectory, profileRoot: null);
+
+    /// <summary>Creates paths with an explicit developer profile. An explicit portable root still
+    /// wins over an ambient <see cref="ProfileRootVariable"/>; the two explicit roots are the
+    /// caller's conflict to reject.</summary>
+    public static ProductPaths FromEnvironment(
+        string? portableRoot,
+        string? markerDirectory,
+        string? profileRoot)
     {
-        portableRoot = string.IsNullOrWhiteSpace(portableRoot)
-            ? Environment.GetEnvironmentVariable(PortableRootVariable)
-            : portableRoot;
+        var explicitProfile = !string.IsNullOrWhiteSpace(profileRoot);
+        var explicitPortable = !string.IsNullOrWhiteSpace(portableRoot);
+        if (!explicitProfile && !explicitPortable)
+        {
+            profileRoot = Environment.GetEnvironmentVariable(ProfileRootVariable);
+        }
+        if (!string.IsNullOrWhiteSpace(profileRoot))
+            return FromProfileRoot(profileRoot);
+
+        if (!explicitPortable)
+        {
+            portableRoot = Environment.GetEnvironmentVariable(PortableRootVariable);
+        }
         var markerRoot = string.IsNullOrWhiteSpace(portableRoot)
             ? markerDirectory ?? AppContext.BaseDirectory
             : null;

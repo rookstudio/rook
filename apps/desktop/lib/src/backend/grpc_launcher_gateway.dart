@@ -16,8 +16,28 @@ const String daemonTokenHeader = 'x-rook-token';
 
 final RegExp _daemonTokenPattern = RegExp(r'^[0-9a-fA-F]{64}$');
 
+/// The packaged desktop tries this port when neither `ROOKD_PORT` nor an explicit
+/// constructor argument selects another one.
+const int defaultDaemonPort = 47654;
+
+/// Resolves the edge port from the environment. A malformed override fails loudly
+/// instead of silently connecting to the normal daemon.
+int daemonPortFromEnvironment({Map<String, String>? environment}) {
+  final raw = (environment ?? Platform.environment)['ROOKD_PORT']?.trim();
+  if (raw == null || raw.isEmpty) return defaultDaemonPort;
+  final value = int.tryParse(raw);
+  if (value == null || value < 1 || value > 65535) {
+    throw LauncherException(
+      'DAEMON_PORT_INVALID',
+      'ROOKD_PORT must be a TCP port (1-65535), got "$raw".',
+    );
+  }
+  return value;
+}
+
 /// Reads the token rookd wrote at startup. The search order mirrors the
-/// daemon: explicit override, runtime dir, then the persistent state dirs.
+/// daemon: developer profile, explicit override, runtime dir, then the
+/// persistent state dirs.
 String readDaemonToken({Map<String, String>? environment}) {
   final env = environment ?? Platform.environment;
   String? nonEmpty(String name) {
@@ -26,6 +46,8 @@ String readDaemonToken({Map<String, String>? environment}) {
   }
 
   final candidates = <String>[
+    if (nonEmpty('RL_PROFILE') case final dir?)
+      '$dir/run/rook/daemon.token',
     ?nonEmpty('ROOKD_TOKEN_FILE'),
     if (Platform.isWindows) ...[
       if (nonEmpty('LOCALAPPDATA') case final dir?)
@@ -88,13 +110,13 @@ class _DaemonTokenInterceptor implements ClientInterceptor {
 class GrpcLauncherGateway implements LauncherGateway {
   GrpcLauncherGateway({
     String host = '127.0.0.1',
-    int port = 47654,
+    int? port,
     ClientChannel? channel,
   }) : _channel =
            channel ??
            ClientChannel(
              host,
-             port: port,
+             port: port ?? daemonPortFromEnvironment(),
              options: const ChannelOptions(
                credentials: ChannelCredentials.insecure(),
                idleTimeout: Duration(minutes: 5),

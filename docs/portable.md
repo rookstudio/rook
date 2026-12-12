@@ -35,6 +35,22 @@ therefore meet on the same socket.
 `data/rook` is the durable state. Deleting `cache/rook` is safe; deleting `data/rook` removes the
 profile's accounts, instances and kernel journal.
 
+## Developer profile
+
+`--profile DIR` and `RL_PROFILE=DIR` select an isolated developer profile with the same on-disk
+layout. A profile is not a portable installation: it does not set the portable marker.
+`--profile` cannot be combined with `--root`; an explicit flag wins over the environment, and when
+both environment variables are set `RL_PROFILE` wins over `RL_PORTABLE_ROOT`.
+
+```bash
+rl --profile /tmp/rook-dev status
+RL_PROFILE=/tmp/rook-dev rl daemon start
+```
+
+The daemon and isolated command workers receive the same `--profile`, and `rookd` resolves its
+token, pid and core socket under that profile. Use a fresh profile for tests; it never touches the
+per-user store or modules.
+
 ## Boundaries
 
 - The portable root is selected before the store is opened, so a bad `--root` cannot write to the

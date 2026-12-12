@@ -174,6 +174,7 @@ internal sealed class CompletionCache
             EnvironmentVariables =
             [
                 ProductPaths.PortableRootVariable,
+                ProductPaths.ProfileRootVariable,
                 CompletionProfilePaths.ExplicitVariable,
                 "RL_MODULES",
                 "RL_MODULE_TRUST_MODE",

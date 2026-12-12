@@ -44,6 +44,17 @@ public sealed class CompletionCacheTests : IDisposable
                 _root)
             .Should().Be(Path.Combine(portable, "cache", "rook", "completion.json"));
 
+        var profile = Path.Combine(_root, "profile");
+        CompletionProfilePaths.FromEnvironment(
+                name => name switch
+                {
+                    ProductPaths.ProfileRootVariable => profile,
+                    ProductPaths.PortableRootVariable => portable,
+                    _ => null,
+                },
+                _root)
+            .Should().Be(Path.Combine(profile, "cache", "rook", "completion.json"));
+
         var cacheHome = Path.Combine(_root, "cache-home");
         CompletionProfilePaths.FromEnvironment(
                 name => name switch

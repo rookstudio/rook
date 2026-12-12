@@ -34,6 +34,22 @@ public sealed class SystemPlatformPaths : IPlatformPaths
         ArgumentNullException.ThrowIfNull(paths);
         if (paths.PortableRoot is not { } root)
             throw new ArgumentException("The paths are not a portable profile.", nameof(paths));
+        return FromRoot(root);
+    }
+
+    /// <summary>Reads the raw roots for a developer profile: <c>data</c>, <c>config</c> and
+    /// <c>cache</c> are siblings under the profile root, while <see cref="Home"/> remains the user's
+    /// home for game discovery.</summary>
+    public static SystemPlatformPaths FromProfileRoot(ProductPaths paths)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        if (paths.ProfileRoot is not { } root)
+            throw new ArgumentException("The paths are not a developer profile.", nameof(paths));
+        return FromRoot(root);
+    }
+
+    private static SystemPlatformPaths FromRoot(string root)
+    {
         var home = Environment.GetEnvironmentVariable("HOME");
         if (string.IsNullOrWhiteSpace(home))
             home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);

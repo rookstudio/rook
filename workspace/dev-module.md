@@ -1,7 +1,12 @@
 # Dev module architecture
 
-Status: **proposal, not implemented**. This is the post-compaction task record for the developer
-toolchain. Do not treat the temporary `rook-devkit` shell wrappers as the target design.
+Status: **proposal; profile/port foundation implemented 2026-12-13**. This is the post-compaction
+task record for the developer toolchain. Do not treat the temporary `rook-devkit` shell wrappers as
+the target design.
+
+Implemented in the foundation slice: `rl --profile`/`RL_PROFILE`, propagation to detached daemons
+and isolated command workers, `rookd --port`/`--token-file`, profile-owned daemon socket/token/pid,
+and desktop `ROOKD_PORT` plus profile token discovery. The `dev` module itself is still next.
 
 ## Decision
 

@@ -6,7 +6,7 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-port="47654"
+port="${ROOKD_PORT:-47654}"
 rl="${ROOK_RL:-$root/artifacts/rl-publish/rl}"
 daemon="$root/daemon/target/release/rookd"
 app="$root/apps/desktop/build/linux/x64/release/bundle/rook_desktop"
@@ -20,6 +20,7 @@ port_open() {
 
 # The token and pid live beside each other; resolve the same precedence the daemon uses.
 token_path() {
+  if [ -n "${RL_PROFILE:-}" ]; then printf '%s' "$RL_PROFILE/run/rook/daemon.token"; return; fi
   if [ -n "${ROOKD_TOKEN_FILE:-}" ]; then printf '%s' "$ROOKD_TOKEN_FILE"; return; fi
   if [ -n "${XDG_RUNTIME_DIR:-}" ]; then
     printf '%s' "$XDG_RUNTIME_DIR/rook/daemon.token"
@@ -31,6 +32,7 @@ pid_path() { printf '%s/rookd.pid' "$(dirname "$(token_path)")"; }
 
 # The operation daemon's socket, resolved exactly like ProductPaths and rookd.
 core_socket() {
+  if [ -n "${RL_PROFILE:-}" ]; then printf '%s' "$RL_PROFILE/run/rook/daemon.sock"; return; fi
   if [ -n "${ROOK_RL_DAEMON_SOCKET:-}" ]; then
     printf '%s' "$ROOK_RL_DAEMON_SOCKET"
     return
@@ -109,7 +111,7 @@ else
   fi
   printf 'Starting rookd on 127.0.0.1:%s\n' "$port"
   # The edge autostarts and re-enters this exact core, so both processes share one binary.
-  ROOK_RL="$rl" "$daemon" --listen "127.0.0.1:$port" >"$log" 2>&1 &
+  ROOK_RL="$rl" "$daemon" --port "$port" >"$log" 2>&1 &
   daemon_pid=$!
   started_daemon=true
   for _ in $(seq 1 100); do
@@ -160,4 +162,5 @@ if [ ! -x "$app" ]; then
 fi
 
 printf 'Opening Rook\n'
+export ROOKD_PORT="$port"
 "$app"

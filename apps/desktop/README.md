@@ -35,16 +35,17 @@ flutter pub get
 flutter run -d linux
 ```
 
-The app tries loopback gRPC at `127.0.0.1:47654` first. Start the daemon from
-the repository root with:
+The app tries loopback gRPC at `127.0.0.1:47654` first. Set `ROOKD_PORT` to
+use an isolated edge, or start the daemon from the repository root with:
 
 ```bash
 cargo run --manifest-path daemon/Cargo.toml
 ```
 
 On every start the daemon writes a per-run token to the first of
-`ROOKD_TOKEN_FILE`, `$XDG_RUNTIME_DIR/rook/daemon.token`,
-`$XDG_STATE_HOME/rook/daemon.token`, `$HOME/.local/state/rook/daemon.token`, or on Windows
+`$RL_PROFILE/run/rook/daemon.token`, `ROOKD_TOKEN_FILE`,
+`$XDG_RUNTIME_DIR/rook/daemon.token`, `$XDG_STATE_HOME/rook/daemon.token`,
+`$HOME/.local/state/rook/daemon.token`, or on Windows
 `%LOCALAPPDATA%\rook\daemon.token`, with `rookd.pid` beside it. Every client RPC must send it in the `x-rook-token`
 metadata header; this client reads the same search order and reports
 `DAEMON_TOKEN_MISSING` when it finds no readable file. Start the daemon before

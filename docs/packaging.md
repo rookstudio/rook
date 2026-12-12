@@ -5,8 +5,9 @@
 `./gate.sh` produces the game-free base:
 
 - `artifacts/rl-linux-x64.tar.gz`: self-contained `rl`, `modules/accounts`, `modules/sharing`,
-  the bundled base modules and `sdk-feed/` with the matching `Re.Module.Contracts` and
-  `Re.Module.Sdk` packages. Optional providers and games are separate packages.
+  the bundled base modules and `sdk-feed/` with the matching `Re.Module.Contracts`,
+  `Re.Module.Sdk` and `Re.Module.Testing` packages. Optional providers and games are separate
+  packages.
 - `artifacts/rl-linux-x64.tar.gz.sha256`: the digest written beside the archive; installers verify
   it automatically and fail closed on a mismatch. This is an integrity checksum, not a publisher
   signature.

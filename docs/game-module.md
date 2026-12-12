@@ -153,9 +153,9 @@ rl module new Acme.Game --output ~/src
 The generated tree has the project, `module.json`, a game-status contribution, one example product
 command and `tests/Acme.Game.Tests`. The manifest is schema 3 with `contributes.games`, and the
 command root defaults to the module id so two game scaffolds do not collide. The default test
-project runs `ModuleConformance.Inspect`; passing `--contracts-project` also infers the sibling
-`Re.Module.Testing` project and adds a `ModuleTestHost` suite through load, command listing, game
-status and a command run. In this checkout:
+project runs `ModuleConformance.Inspect`; `--testing-version` adds the packaged
+`Re.Module.Testing` suite through load, command listing, game status and a command run, while
+`--contracts-project` infers the sibling project. In this checkout:
 
 ```bash
 rl module new Acme.Game --output /tmp \

@@ -131,8 +131,8 @@ uses the same daemon and product state.
 The base launcher is the app half: the extension-point broker, the kernel, durable product
 services, the CLI and the desktop transport. The contract and ABI core is
 [`rook-core`](https://github.com/rookstudio/rook-core): the ABI, contract packages and conformance
-bench. The module SDK packages (`Re.Module.Contracts`, `Re.Module.Sdk`) are built in this
-repository. A game becomes available by installing a module through a registry or a local package.
+bench. The module SDK packages (`Re.Module.Contracts`, `Re.Module.Sdk`, `Re.Module.Testing`) are
+built in this repository. A game becomes available by installing a module through a registry or a local package.
 
 The component table, layering and startup/trust flow are in
 [`docs/architecture.md`](docs/architecture.md); the module contract and host API generation are in

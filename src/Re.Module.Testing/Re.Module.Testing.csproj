@@ -3,24 +3,36 @@
     <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>Re.Module.Testing</AssemblyName>
     <RootNamespace>Re.Module.Testing</RootNamespace>
-    <IsPackable>false</IsPackable>
+    <IsPackable>true</IsPackable>
     <PackageId>Re.Module.Testing</PackageId>
-    <PackageDescription>Test host for Rook game modules: a real host and command runner over in-memory store, jobs, events, secrets, prompt and progress, plus module declaration capture. Project-reference only; not a standalone package.</PackageDescription>
+    <Version>0.1.0-pre</Version>
+    <PackageLicenseExpression>MPL-2.0 AND Apache-2.0</PackageLicenseExpression>
+    <PackageDescription>Test host for Rook game modules: a real host and command runner over in-memory store, jobs, events, secrets, prompt and progress, plus module declaration capture. The package carries the CLI and test-host assemblies needed to run a module's real command surface without a source checkout.</PackageDescription>
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\..\rook-core\src\Re.Testing\Re.Testing.csproj" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Testing\Re.Testing.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\Re.Module.Sdk\Re.Module.Sdk.csproj" />
-    <ProjectReference Include="..\Re.Accounts\Re.Accounts.csproj" />
-    <ProjectReference Include="..\Re.Host\Re.Host.csproj" />
-    <ProjectReference Include="..\Re.Application\Re.Application.csproj" />
-    <ProjectReference Include="..\Re.Kernel\Re.Kernel.csproj" />
-    <ProjectReference Include="..\Re.Platform.Local\Re.Platform.Local.csproj" />
-    <ProjectReference Include="..\Re.Cli\Re.Cli.csproj" />
-    <ProjectReference Include="..\Re.Cli.UiKit\Re.Cli.UiKit.csproj" />
-    <ProjectReference Include="..\Re.Product\Re.Product.csproj" />
-    <ProjectReference Include="..\Re.GameKit\Re.GameKit.csproj" />
+    <ProjectReference Include="..\Re.Accounts\Re.Accounts.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\Re.Host\Re.Host.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\Re.Application\Re.Application.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\Re.Kernel\Re.Kernel.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\Re.Platform.Local\Re.Platform.Local.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\Re.Cli\Re.Cli.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\Re.Cli.UiKit\Re.Cli.UiKit.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\Re.Product\Re.Product.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\Re.GameKit\Re.GameKit.csproj" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Spectre.Console" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Re.Cli and Re.Testing are not standalone packages. Include the exact assemblies the test
+         host compiled against; the SDK package supplies the shared host/product assemblies. -->
+    <None Include="$(OutputPath)Re.Cli.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Re.Testing.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Respect.CommandLine.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Respect.CommandLine.Abstractions.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Respect.CommandLine.Completion.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
   </ItemGroup>
 </Project>

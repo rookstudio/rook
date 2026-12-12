@@ -80,7 +80,8 @@ line; use an explicit version in the project file.
 `Re.GameKit` and `Re.Steam` are compile surfaces shipped in `Re.Module.Sdk`; at runtime the loader
 treats them as module-owned, so a package carries the copy it was built against.
 
-The release line publishes `Re.Module.Contracts` and `Re.Module.Sdk` at the same version through
+The release line publishes `Re.Module.Contracts`, `Re.Module.Sdk` and `Re.Module.Testing` at the
+same version through
 `.github/workflows/sdk-release.yml` (tagged `sdk-vX.Y.Z`). The workflow uses NuGet
 Trusted Publishing: configure the repository policy on nuget.org and set the NuGet profile name in
 the `NUGET_USER` secret; no long-lived API key is stored in GitHub. Inside this checkout, build the
@@ -104,9 +105,12 @@ package: exactly `Re.Module.Contracts`, `Re.Abi`, `Re.Contracts.Commands`, `Re.C
 kernel implementation, local path, UI kit, Skia, Spectre or SQLite assembly. `dotnet pack
 src/Re.Module.Sdk/Re.Module.Sdk.csproj -c Release` produces the full package: the same contract
 assemblies, the compatibility shim and the host, kernel, local path, UI kit and product
-implementation assemblies with their public NuGet dependencies.
+implementation assemblies with their public NuGet dependencies. `dotnet pack
+src/Re.Module.Testing/Re.Module.Testing.csproj -c Release` produces the test-host package; it
+depends on `Re.Module.Sdk` and carries `Re.Cli`, `Re.Testing` and the Respect.CommandLine
+assemblies that the SDK does not bundle.
 
-`scripts/check-sdk-consumer.sh` publishes both packages at the exact `<Version>` into
+`scripts/check-sdk-consumer.sh` publishes the Contracts and SDK packages at the exact `<Version>` into
 `artifacts/sdk-feed`, restores each from a fresh package cache with source mapping, and compiles a
 consumer against it. The full consumer touches account, share, application, host, UI, kernel and
 platform types; the contracts consumer declares commands, an account provider and a share adapter
@@ -129,9 +133,10 @@ renders terminal UI references `Re.Module.Sdk`. Both remain trusted in-process c
 caveats.
 
 See `samples/Re.Sample.ExternalModule/` for a complete one-file module and `module.json`.
-`scripts/check-sdk-consumer.sh` packs both packages and builds a throwaway consumer against each;
-`gate.sh` runs it on every full gate, so neither package can silently lose a bundled contract or
-regrow an implementation dependency.
+`scripts/check-sdk-consumer.sh` packs both and builds a throwaway consumer against each;
+`scripts/check-testing-package.sh` does the same for `Re.Module.Testing`; `gate.sh` runs both on
+every full gate, so the packages cannot silently lose a bundled contract or regrow an
+implementation dependency.
 
 ## Conformance
 
@@ -377,8 +382,13 @@ is never a tunnel implementation; the provider owns the sidecar, invite and proc
 
 `Re.Module.Testing` is the canonical test host for a module. It builds the real `PluginHost`, the
 real `ReCliApplication` parser/dispatcher, and an in-memory platform boundary. It is not a second
-launcher and it is not a sandbox. It is **project-reference only** today: the project is not
-packable because its host closure is not a standalone NuGet contract.
+launcher and it is not a sandbox. It ships as a package beside the SDK; the package carries the
+small set of CLI and test-host assemblies the SDK does not bundle, and depends on `Re.Module.Sdk`.
+A package-only test project adds one `PackageReference`:
+
+```xml
+<PackageReference Include="Re.Module.Testing" Version="0.1.0-pre" />
+```
 
 ```csharp
 using Re.Module.Testing;
@@ -616,9 +626,9 @@ not a malicious module.
 
 ## Release and support
 
-- `Re.Module.Contracts` and `Re.Module.Sdk` are released together at the SDK package version;
-  `ModuleContract.Version` is `3`.
-- `.github/workflows/sdk-release.yml` runs the gate, packs both packages and publishes them from an
+- `Re.Module.Contracts`, `Re.Module.Sdk` and `Re.Module.Testing` are released together at the SDK
+  package version; `ModuleContract.Version` is `3`.
+- `.github/workflows/sdk-release.yml` runs the gate, packs all three packages and publishes them from an
   `sdk-vX.Y.Z` tag. It uses NuGet Trusted Publishing with the `NUGET_USER` secret and a policy for
   `rookstudio/rook` + `sdk-release.yml`; `NUGET_SOURCE` can point at a mirror or a staging feed.
 - A module built against contract 3 may run on any host that still speaks contract 3 and satisfies
@@ -627,9 +637,9 @@ not a malicious module.
   assembly stamp and the manifest, not the NuGet version string.
 - A change to the module entry surface increments `ModuleContract.Version` and requires a module
   rebuild. A release that only adds host implementation behavior does not change that stamp.
-- External authors should build against the published packages and use
-  `ModuleConformance.Inspect`; the in-tree test host remains a project reference. Test against the
-  oldest host line you promise to support, not only the newest checkout.
+- External authors should build against the published packages and use `ModuleConformance.Inspect`
+  and `Re.Module.Testing`; both are package-only paths. Test against the oldest host line you
+  promise to support, not only the newest checkout.
 
 ## Signing
 

@@ -33,6 +33,7 @@ env -u RL_MODULES \
     "$rl" --no-color module new "$module" \
         --output "$root/output" \
         --contracts-version "$version" \
+        --testing-version "$version" \
         --sdk-feed "$feed" >/dev/null
 
 root_project="$root/output/$module/$module.csproj"
@@ -44,6 +45,11 @@ tests="$root/output/$module/tests/$module.Tests/$module.Tests.csproj"
 grep -q "<PackageReference Include=\"Re.Module.Contracts\" Version=\"$version\"" "$root_project" || {
     printf 'scaffold did not use the public contracts package\n' >&2
     cat "$root_project" >&2
+    exit 1
+}
+grep -q "<PackageReference Include=\"Re.Module.Testing\" Version=\"$version\"" "$tests" || {
+    printf 'scaffold did not use the packaged test host\n' >&2
+    cat "$tests" >&2
     exit 1
 }
 grep -q 'ProjectReference' "$root_project" && {

@@ -10,8 +10,8 @@ supported.
 
 ## Distribution
 
-- The contract-3 SDK packages (`Re.Module.Contracts` / `Re.Module.Sdk` `0.1.0-pre`) are not
-  published on nuget.org yet. A source CLI detects its checkout and uses local project references;
+- The contract-3 SDK packages (`Re.Module.Contracts` / `Re.Module.Sdk` / `Re.Module.Testing`
+  `0.1.0-pre`) are not published on nuget.org yet. A source CLI detects its checkout and uses local project references;
   an installed release carries `sdk-feed/` beside `rl` and writes a generated `nuget.config`, so a
   module author can scaffold and restore without a source checkout. Normal package-tooling setups
   still need the SDK release workflow to publish the packages to nuget.org.
@@ -148,9 +148,8 @@ supported.
   carries only the progress contract and an injected `IProgress` seam. GameKit and Steam are
   compile surfaces, not host-shared assemblies: the loader treats them as module-owned, so each
   package carries the copy it was built against.
-- `Re.Module.Testing` is a source/project-reference test host, not a standalone NuGet package.
-  A scaffold gets conformance only by default; a local `--contracts-project` infers the sibling
-  test host when it is present.
+- A scaffold still gets conformance only by default; `--testing-version` selects the packaged test
+  host, while a local `--contracts-project` infers the sibling project.
 - A `signatureVersion: 2` signature covers every regular file in the module directory except
   `module.json`, and the loader refuses any unlisted regular file. `signatureVersion: 3` also binds
   the manifest declarations the loader acts on (entry point, kind, distribution, execution,

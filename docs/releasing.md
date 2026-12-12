@@ -36,7 +36,7 @@ Two independent release lines exist:
 | Line | Tag | Workflow | Artifacts |
 |---|---|---|---|
 | Launcher | `vX.Y.Z` | `.github/workflows/release.yml` | `rl-linux-x64.tar.gz`, Linux desktop archive, `SHA256SUMS`, `update.json` |
-| Module SDK | `sdk-vX.Y.Z` | `.github/workflows/sdk-release.yml` | `Re.Module.Contracts` and `Re.Module.Sdk` NuGet packages |
+| Module SDK | `sdk-vX.Y.Z` | `.github/workflows/sdk-release.yml` | `Re.Module.Contracts`, `Re.Module.Sdk` and `Re.Module.Testing` NuGet packages |
 
 The launcher release is a tag-triggered release; do not upload a hand-built archive and call it a
 release. The workflow checks out `rook-core` and the pinned `Respect.CommandLine` revision, runs
@@ -142,10 +142,10 @@ one-hour key immediately before the push. `NUGET_SOURCE` defaults to NuGet.org. 
 `scripts/publish-sdk.sh` invocation still accepts `NUGET_API_KEY`; that key is not used by the
 GitHub workflow.
 
-`.github/workflows/sdk-release.yml` runs the gate, packs both packages and publishes them.
-`Re.Module.Contracts` and `Re.Module.Sdk` must carry the same released version. `Re.Module.Testing`
-remains a source/project-reference test host, not a NuGet package; external authors use
-`ModuleConformance` unless they add that project reference.
+`.github/workflows/sdk-release.yml` runs the gate, packs all three packages and publishes them.
+`Re.Module.Contracts`, `Re.Module.Sdk` and `Re.Module.Testing` must carry the same released version.
+The testing package carries the CLI/test-host closure the SDK does not bundle, so external authors
+can use `ModuleConformance` and the real `ModuleTestHost` without a source checkout.
 
 ## Verification before publication
 

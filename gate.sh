@@ -342,11 +342,12 @@ step 'module provenance'
 
 step 'public SDK package build'
 ./scripts/pack-sdk.sh || fail 'public SDK packages did not build'
+./scripts/check-testing-package.sh || fail 'the module test-host package did not work outside the checkout'
 sdk_version=$(sed -n 's:.*<Version>\([^<]*\)</Version>.*:\1:p' \
   src/Re.Module.Sdk/Re.Module.Sdk.csproj | head -1)
 [ -n "$sdk_version" ] || fail 'Re.Module.Sdk has no version'
 mkdir -p "$publish_dir/sdk-feed"
-for package in Re.Module.Contracts Re.Module.Sdk; do
+for package in Re.Module.Contracts Re.Module.Sdk Re.Module.Testing; do
   cp "artifacts/sdk-feed/$package.$sdk_version.nupkg" "$publish_dir/sdk-feed/" || \
     fail "release sdk-feed is missing $package.$sdk_version"
 done

@@ -353,6 +353,9 @@ sha256sum "$archive" >"$archive.sha256" || fail 'checksum the archive'
 [ -s "$archive.sha256" ] || fail 'archive checksum is empty'
 
 step 'smoke published rl'
+# A self-contained startup can extract and JIT for several seconds on a loaded machine.
+# The cap catches a hang; it is not a performance budget for the artifact.
+smoke_timeout=${RL_SMOKE_TIMEOUT:-60}
 smoke_root=$(mktemp -d)
 mkdir -p "$smoke_root/home" "$smoke_root/data" "$smoke_root/config" \
   "$smoke_root/cache" "$smoke_root/runtime" "$smoke_root/bundle" "$smoke_root/artifact"
@@ -390,7 +393,7 @@ smoke_env=(
     'DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent'
     'RELIB_MICROSOFT_CLIENT_ID='
 )
-version=$(timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --root "$smoke_root/unused-profile" --version) || \
+version=$(timeout "$smoke_timeout" env "${smoke_env[@]}" "$smoke_root/artifact/rl" --root "$smoke_root/unused-profile" --version) || \
   fail 'archived rl did not report its version without an installed .NET runtime'
 [[ "$version" == "rl "* && ! -e "$smoke_root/unused-profile" ]] || \
   fail 'archived rl version returned unexpected output or opened a profile'
@@ -398,7 +401,7 @@ version_json=$(env "${smoke_env[@]}" "$smoke_root/artifact/rl" --version --json)
   fail 'archived rl did not return version in JSON'
 jq -e --arg version "${version#rl }" '.exitCode == 0 and .data.version == $version' \
   <<<"$version_json" >/dev/null || fail 'archived rl version changed its JSON envelope'
-help=$(timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color --help) || \
+help=$(timeout "$smoke_timeout" env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color --help) || \
   fail 'archived rl help required a runtime service, network, or system .NET'
 [[ "$help" == *'Usage'* && "$help" == *'Launcher commands'* && "$help" == *'rl module --help'* ]] || \
   fail 'archived rl returned unexpected help output'
@@ -409,7 +412,7 @@ module_listing=$(env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color modu
 [[ "$module_listing" == *'accounts'* && "$module_listing" == *'sharing'* && \
    "$module_listing" == *'library'* && "$module_listing" == *'library.local'* ]] || \
   fail 'base module list is missing accounts, sharing, library or library.local'
-home=$(timeout 15 env "${smoke_env[@]}" COLUMNS=80 "$smoke_root/artifact/rl" --no-color) || \
+home=$(timeout "$smoke_timeout" env "${smoke_env[@]}" COLUMNS=80 "$smoke_root/artifact/rl" --no-color) || \
   fail 'archived rl could not open the launcher home'
 [[ "$home" == *"Rook Launcher  ${version#rl }"* && "$home" == *'No game shortcuts'* && \
    "$home" == *'4 loaded'* && "$home" == *'rl module registry list'* ]] || \

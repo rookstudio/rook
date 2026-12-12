@@ -2990,6 +2990,62 @@ class LauncherIdentityView {
       };
 }
 
+class LauncherInstanceActivity {
+  const LauncherInstanceActivity({
+    this.running = false,
+    this.sessionId = null,
+    this.startedAt = null,
+    this.playedSeconds = 0,
+    this.lastPlayedAt = null,
+  });
+  final bool running;
+  final String? sessionId;
+  final String? startedAt;
+  final int playedSeconds;
+  final String? lastPlayedAt;
+
+  factory LauncherInstanceActivity.fromJson(Map<String, dynamic> json) =>
+      LauncherInstanceActivity(
+        running: _bool(json['running']),
+        sessionId: _stringOrNull(json['sessionId']),
+        startedAt: _stringOrNull(json['startedAt']),
+        playedSeconds: _int(json['playedSeconds']),
+        lastPlayedAt: _stringOrNull(json['lastPlayedAt']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'running': running,
+        'sessionId': sessionId,
+        'startedAt': startedAt,
+        'playedSeconds': playedSeconds,
+        'lastPlayedAt': lastPlayedAt,
+      };
+}
+
+class LauncherInstanceMetadata {
+  const LauncherInstanceMetadata({
+    this.description = null,
+    this.order = 0,
+    this.environment = const {},
+  });
+  final String? description;
+  final int order;
+  final Map<String, String> environment;
+
+  factory LauncherInstanceMetadata.fromJson(Map<String, dynamic> json) =>
+      LauncherInstanceMetadata(
+        description: _stringOrNull(json['description']),
+        order: _int(json['order']),
+        environment: _map(json['environment'], (item) => _string(item)),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'description': description,
+        'order': order,
+        'environment': environment,
+      };
+}
+
 class LauncherInstanceView {
   const LauncherInstanceView({
     this.id = '',
@@ -3002,6 +3058,8 @@ class LauncherInstanceView {
     this.accountId = null,
     this.facts = const {},
     this.image = null,
+    this.activity = null,
+    this.metadata = null,
   });
   final String id;
   final String name;
@@ -3013,6 +3071,8 @@ class LauncherInstanceView {
   final String? accountId;
   final Map<String, String> facts;
   final ImageRef? image;
+  final LauncherInstanceActivity? activity;
+  final LauncherInstanceMetadata? metadata;
 
   factory LauncherInstanceView.fromJson(Map<String, dynamic> json) =>
       LauncherInstanceView(
@@ -3026,6 +3086,8 @@ class LauncherInstanceView {
         accountId: _stringOrNull(json['accountId']),
         facts: _map(json['facts'], (item) => _string(item)),
         image: json['image'] == null ? null : ImageRef.fromJson(_object(json['image'])),
+        activity: json['activity'] == null ? null : LauncherInstanceActivity.fromJson(_object(json['activity'])),
+        metadata: json['metadata'] == null ? null : LauncherInstanceMetadata.fromJson(_object(json['metadata'])),
       );
 
   Map<String, dynamic> toJson() => {
@@ -3039,6 +3101,8 @@ class LauncherInstanceView {
         'accountId': accountId,
         'facts': facts,
         'image': image?.toJson(),
+        'activity': activity?.toJson(),
+        'metadata': metadata?.toJson(),
       };
 }
 

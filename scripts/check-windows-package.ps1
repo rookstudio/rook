@@ -315,6 +315,16 @@ try {
                 if ($result.ExitCode -ne 0) { throw "update preflight launcher failed: $($result.Error)" }
                 Wait-Port $updatePort $true 20
 
+                # The preflight launcher owns a non-default port, so the installer's own --stop
+                # leaves it alive. Stop it explicitly before the update; stopping it afterwards
+                # would stop the freshly relaunched edge instead.
+                $result = Invoke-Isolated (Join-Path $installDir 'rook-launcher.exe') @(
+                    '--stop', '--port', $updatePort) $installedEnv 60 -NoRedirect
+                if ($result.ExitCode -ne 0) {
+                    throw "update preflight launcher stop failed: $($result.Error)"
+                }
+                Wait-Port $updatePort $false 20
+
                 $sleeper = Start-Process -FilePath (Get-Command powershell.exe).Source -PassThru -WindowStyle Hidden -ArgumentList @(
                     '-NoProfile', '-Command', 'Start-Sleep -Seconds 5'
                 )
@@ -328,15 +338,6 @@ try {
                 }
                 if ($update.ExitCode -ne 0) { throw "update installer exited with $($update.ExitCode)" }
                 $sleeper.WaitForExit()
-
-                # The preflight launcher owns a non-default port, so the installer's own --stop
-                # leaves it alive. Stop it explicitly before looking for the relaunched process.
-                $result = Invoke-Isolated (Join-Path $installDir 'rook-launcher.exe') @(
-                    '--stop', '--port', $updatePort) $installedEnv 60 -NoRedirect
-                if ($result.ExitCode -ne 0) {
-                    throw "update preflight launcher stop failed: $($result.Error)"
-                }
-                Wait-Port $updatePort $false 20
 
                 # The installer may hand the relaunch to the original-user context after its own
                 # process exits; a loaded CI runner can take longer than the old 20-second window.

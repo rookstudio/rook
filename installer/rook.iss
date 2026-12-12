@@ -234,12 +234,13 @@ begin
     if FileExists(Launcher) then
     begin
       Log('Relaunching ' + Launcher);
-      // A per-user install normally runs unelevated, where this returns immediately. When the
-      // original-user context is unavailable (a service or a hardened CI session), fall back to
-      // this process so the update still leaves Rook running.
-      if not ExecAsOriginalUser(Launcher, '', ExpandConstant('{app}'), SW_SHOWNORMAL,
-        ewNoWait, ResultCode) then
-        Exec(Launcher, '', ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, ResultCode);
+      // Start in this process first: ExecAsOriginalUser can defer the child until after setup
+      // exits on a hardened runner, which leaves the update looking like it never relaunched.
+      // The per-user installer normally runs unelevated; fall back to the original-user context
+      // when a direct start is refused.
+      if not Exec(Launcher, '', ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, ResultCode) then
+        ExecAsOriginalUser(Launcher, '', ExpandConstant('{app}'), SW_SHOWNORMAL,
+          ewNoWait, ResultCode);
     end;
   end;
 end;

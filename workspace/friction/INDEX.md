@@ -6,21 +6,21 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-88 entries: 84 fixed, 0 open, 4 accepted.
+89 entries: 85 fixed, 0 open, 4 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 88 |
-| Fixed | 84 |
+| Entries | 89 |
+| Fixed | 85 |
 | Open | 0 |
 | Accepted | 4 |
 | Open P0 | 0 |
 | Open P1 | 0 |
-| Guard references | 130 |
-| Distinct guards | 93 |
+| Guard references | 131 |
+| Distinct guards | 94 |
 
 ## Open
 
@@ -42,6 +42,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
+| [FR-0089](ledger/FR-0089-parallel-drg-tests-truncated-the-native-repak-extraction.md) | 2026-12-12 | p2 | game/drg | Parallel DRG tests truncated the native repak extraction | [73be3a0](https://github.com/rookstudio/rook-games/commit/73be3a0) | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/drg/tests/Re.Eco.Drg.Tests/DrgTestAssembly.cs) |
 | [FR-0088](ledger/FR-0088-two-processes-could-create-instances-with-the-same-name.md) | 2026-12-12 | p1 | game/hytale | Two processes could create instances with the same name |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/HytaleStateTests.cs) |
 | [FR-0087](ledger/FR-0087-a-command-declared-a-payload-type-that-no-game-assembly-cont.md) | 2026-12-12 | p1 | sdk/commands | A command declared a payload type that no game assembly contained |  | [`check`](https://github.com/rookstudio/rook-games/blob/main/gate.sh)<br>[`test`](../../tests/Re.Cli.Tests/CommandPayloadTypeTests.cs)<br>[`test`](../../tests/Re.Module.Sdk.Tests/ModuleConformanceTests.cs) |
 | [FR-0086](ledger/FR-0086-a-hytale-mirror-request-dropped-its-configured-headers.md) | 2026-12-12 | p1 | game/hytale | A Hytale mirror request dropped its configured headers | [6187e04](https://github.com/rookstudio/rook-games/commit/6187e04) | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/HytaleMirrorTests.cs) |
@@ -132,7 +133,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | Root | Entries | Fixed | Open | Accepted |
 |---|---:|---:|---:|---:|
 | sdk | 20 | 19 | 0 | 1 |
-| game | 17 | 16 | 0 | 1 |
+| game | 18 | 17 | 0 | 1 |
 | launcher | 17 | 16 | 0 | 1 |
 | tooling | 15 | 15 | 0 | 0 |
 | module | 14 | 13 | 0 | 1 |
@@ -170,7 +171,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs`](../../tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs) | test | [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-67 guards protect a single entry and are linked from that entry.
+68 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

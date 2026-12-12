@@ -682,6 +682,13 @@ type Re.Module.Sdk.NetplayJoinResult
   property System.Boolean Started
   property System.String Error
   property System.String Next
+type Re.Platform.IHostInfo
+  property System.Boolean IsDaemon
+  property System.String ActiveRoot
+  property System.String BaseDirectory
+  property System.String DaemonSocket
+  property System.String Executable
+  property System.String ProductData
 type Re.Platform.IJavaRuntimeProbe
   method System.Threading.Tasks.Task<Re.Platform.JavaRuntimeInfo> InspectAsync(System.String, System.Int32, System.Threading.CancellationToken)
 type Re.Platform.IPlatformEnvironment

@@ -334,6 +334,29 @@ public sealed class TestPlatformEnvironment : IPlatformEnvironment
     }
 }
 
+/// <summary>A deterministic host identity for module tests. A test can replace the executable,
+/// base directory or daemon flag when the module inspects them.</summary>
+public sealed class TestHostInfo(ProductPaths paths) : IHostInfo
+{
+    /// <summary>The launcher path a test can point at a fixture.</summary>
+    public string Executable { get; set; } = "rl";
+
+    /// <summary>The bundled application root; defaults to the test process directory.</summary>
+    public string BaseDirectory { get; set; } = AppContext.BaseDirectory;
+
+    /// <inheritdoc />
+    public string ProductData => paths.Data;
+
+    /// <inheritdoc />
+    public string? ActiveRoot => paths.ProfileRoot ?? paths.PortableRoot;
+
+    /// <inheritdoc />
+    public string DaemonSocket => paths.DaemonSocket;
+
+    /// <summary>Whether the test presents itself as the operation daemon.</summary>
+    public bool IsDaemon { get; set; }
+}
+
 /// <summary>A process table the test fills explicitly; an unregistered name is not running.</summary>
 public sealed class TestProcessQuery : IProcessQuery
 {
@@ -607,6 +630,8 @@ public sealed class ModuleTestHost : IAsyncDisposable
                 services.Require<IGameTargetRegistry>(),
                 gameStatuses,
                 Path.Combine(paths.Data, "target-checkpoints")));
+        if (services.Find<IHostInfo>() is null)
+            services.Provide<IHostInfo>(new TestHostInfo(paths));
 
         var workspace = services.Find<KernelWorkspace>() ?? new KernelWorkspace(paths.KernelWorkspace);
         if (services.Find<KernelWorkspace>() is null)

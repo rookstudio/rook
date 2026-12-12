@@ -309,6 +309,8 @@ ModuleServices CreateModuleServices(
         : paths.PortableRoot is null
             ? SystemPlatformPaths.FromEnvironment()
             : SystemPlatformPaths.FromPortableRoot(paths));
+    services.Provide<IHostInfo>(
+        new HostInfo(ResolveCommandExecutable(), paths, daemonMode));
     services.Provide<IProcessQuery>(new SystemProcessQuery());
     services.Provide<IProcessSessions>(processSessions);
     services.Provide<Re.Kernel.Contracts.IManagedProcessHost>(managedProcesses);

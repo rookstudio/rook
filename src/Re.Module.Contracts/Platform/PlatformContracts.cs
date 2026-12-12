@@ -41,6 +41,34 @@ public interface IPlatformPaths
     string CacheHome { get; }
 }
 
+/// <summary>The host's own identity and active profile. A module that needs to launch the same
+/// launcher, report where state lives, or point a surface at the active daemon reads this seam
+/// instead of guessing from the process environment.</summary>
+public interface IHostInfo
+{
+    /// <summary>The running launcher executable, absolute when the runtime exposes one. It is the
+    /// same executable a development command should re-enter with a new profile; a host launched
+    /// through the dotnet driver may expose the command name instead.</summary>
+    string Executable { get; }
+
+    /// <summary>The application directory containing bundled modules, <c>sdk-feed</c> and sibling
+    /// binaries such as <c>rookd</c>.</summary>
+    string BaseDirectory { get; }
+
+    /// <summary>The durable product-data root for the active profile, including the product
+    /// directory; for example <c>.../data/rook</c> on a portable or developer profile.</summary>
+    string ProductData { get; }
+
+    /// <summary>The explicit portable or developer root, or null for the per-user profile.</summary>
+    string? ActiveRoot { get; }
+
+    /// <summary>The daemon endpoint the active profile and module set use.</summary>
+    string DaemonSocket { get; }
+
+    /// <summary>True when this process is the operation daemon rather than a one-shot CLI.</summary>
+    bool IsDaemon { get; }
+}
+
 /// <summary>One bounded answer about a host process, without leaking an OS-specific process API
 /// into a game module.</summary>
 public sealed record ProcessQueryResult(

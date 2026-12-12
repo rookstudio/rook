@@ -105,6 +105,10 @@ public sealed class ModuleTestHostTests
         host.Services.Require<TimeProvider>().Should().BeSameAs(host.Time);
         host.Time.Should().BeOfType<TestTimeProvider>();
         host.Services.Require<IPlatformEnvironment>().Should().BeOfType<TestPlatformEnvironment>();
+        var hostInfo = host.Services.Require<IHostInfo>();
+        hostInfo.Should().BeOfType<TestHostInfo>();
+        hostInfo.ProductData.Should().Be(host.Paths.Data);
+        hostInfo.ActiveRoot.Should().BeNull("the default test profile is per-user shaped");
         host.Services.Require<IProcessQuery>().Should().BeOfType<TestProcessQuery>();
         host.Services.Require<IJavaRuntimeProbe>().Should().BeOfType<TestJavaRuntimeProbe>();
     }

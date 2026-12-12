@@ -121,7 +121,8 @@ public sealed class TerrariaModule : ILauncherModule
 `Register` runs before the plugin host is built. Required shared services are seeded by
 `Re.Cli.App` (`IStore`, `IJobs`, `KernelWorkspace`, `ReconciliationWorkflow`, `LaunchWorkflow`,
 `DaemonGateway`, `HttpClient`, account contracts, `ModuleOptions`, and the platform seams
-`TimeProvider`, `IPlatformEnvironment`, `IProcessQuery` and `IJavaRuntimeProbe`). Read those seams
+`TimeProvider`, `IPlatformEnvironment`, `IHostInfo`, `IProcessQuery` and `IJavaRuntimeProbe`).
+Read those seams
 instead of calling `System.Environment`, `Process` or `DateTime` directly: the test host replaces
 them deterministically. A module may publish its own service with `services.Provide<T>` for another
 module to consume; loading order is declared by `after`. The raw `ISecretVault` is deliberately not

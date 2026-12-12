@@ -244,7 +244,7 @@ public sealed class DaemonCommandTests
     [Fact]
     public async Task An_unfinished_command_session_is_recovered_as_recovery_required()
     {
-        var (directory, executable) = await WriteExecutableAsync("#!/bin/sh\nsleep 30\n");
+        var (directory, executable) = await WriteExecutableAsync("sleep 30000");
         var ledger = new StoreOperationLedger(new InMemoryStore());
         var crashed = CommandSessionHost.WithLedger(
             executable, new OperationEventHub(), ledger: ledger);
@@ -303,8 +303,7 @@ public sealed class DaemonCommandTests
     public async Task A_completed_command_stays_terminal_and_is_not_recovered_as_unfinished()
     {
         var (directory, executable) = await WriteExecutableAsync(
-            "#!/bin/sh\nprintf '%s' "
-            + "'{\"status\":\"Success\",\"exitCode\":0,\"data\":{\"succeeded\":true}}'\n");
+            "out {\"status\":\"Success\",\"exitCode\":0,\"data\":{\"succeeded\":true}}");
         var ledger = new StoreOperationLedger(new InMemoryStore());
         var history = new RecordingHistoryStore();
         await using (var host = CommandSessionHost.WithLedger(
@@ -626,21 +625,14 @@ public sealed class DaemonCommandTests
         json.Should().Contain("\"sequence\":4");
     }
 
-    private static async Task<(string Directory, string Executable)> WriteExecutableAsync(
-        string script)
+    private static Task<(string Directory, string Executable)> WriteExecutableAsync(
+        params string[] directives)
     {
         var directory = Path.Combine(
             Path.GetTempPath(), $"re-command-ledger-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
-        var executable = Path.Combine(directory, "rl");
-        await File.WriteAllTextAsync(executable, script);
-        if (!OperatingSystem.IsWindows())
-        {
-            File.SetUnixFileMode(
-                executable,
-                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
-        return (directory, executable);
+        var executable = TestProcess.Executable(directory, directives);
+        return Task.FromResult((directory, executable));
     }
 
     private static async Task WaitUntilAsync(Func<Task<bool>> condition, string message)

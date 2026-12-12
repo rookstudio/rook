@@ -79,6 +79,18 @@ public sealed class SteamLaunchOptionsTests : IDisposable
     }
 
     [Fact]
+    public void SettingTheSameOptionDoesNotRewriteTheFile()
+    {
+        var before = File.ReadAllText(Config);
+
+        var applied = SteamLaunchOptions.Apply(_root, 105600, "-old");
+
+        applied.Changed.Should().BeFalse();
+        applied.BackupPath.Should().BeNull();
+        File.ReadAllText(Config).Should().Be(before);
+    }
+
+    [Fact]
     public void ApplyWritesTheOptionWithBackupAndKeepsUnrelatedKeys()
     {
         var applied = SteamLaunchOptions.Apply(_root, 105600, "-force-vulkan");

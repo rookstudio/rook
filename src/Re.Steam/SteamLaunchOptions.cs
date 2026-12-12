@@ -42,14 +42,14 @@ public static class SteamLaunchOptions
     {
         var (user, path) = FindConfig(steamRoot, userId);
         var before = Read(path);
-        var (previous, after, text) = Mutate(before, appId, options);
+        var (previous, after, _) = Mutate(before, appId, options);
         return new SteamLaunchOptionsChange(
             path,
             user,
             appId,
             previous,
             after,
-            !string.Equals(before, text, StringComparison.Ordinal),
+            !string.Equals(previous, after, StringComparison.Ordinal),
             null);
     }
 

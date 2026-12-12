@@ -63,9 +63,71 @@ async fn an_endless_backend_line_is_refused_before_it_is_buffered() {
         while client.write_all(&block).await.is_ok() {}
     });
     let mut reader = BufReader::new(server);
-    let result = read_line_bounded(&mut reader, MAX_FRAME_BYTES).await;
+    let error = read_line_bounded(&mut reader, MAX_FRAME_BYTES)
+        .await
+        .expect_err("a frame larger than the cap must fail closed");
     writer.abort();
-    assert!(result.is_err(), "a frame larger than the cap must fail closed");
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+    assert!(
+        error.to_string().contains("frame exceeds"),
+        "unexpected error: {error}"
+    );
+}
+
+#[tokio::test]
+async fn a_frame_exactly_at_the_bound_is_accepted_and_one_byte_over_is_refused() {
+    const LIMIT: usize = 4096;
+    let (mut client, server) = tokio::io::duplex(64);
+    let writer = tokio::spawn(async move {
+        client.write_all(&vec![b'a'; LIMIT - 1]).await.unwrap();
+        client.write_all(b"\n").await.unwrap();
+        client.flush().await.unwrap();
+    });
+    let mut reader = BufReader::new(server);
+    let line = read_line_bounded(&mut reader, LIMIT)
+        .await
+        .expect("exactly the bound must fit")
+        .expect("one line");
+    writer.await.unwrap();
+    assert_eq!(line.trim_end_matches('\n').len(), LIMIT - 1);
+
+    let (mut client, server) = tokio::io::duplex(64);
+    let writer = tokio::spawn(async move {
+        client.write_all(&vec![b'a'; LIMIT]).await.unwrap();
+        let _ = client.write_all(b"\n").await;
+    });
+    let mut reader = BufReader::new(server);
+    let error = read_line_bounded(&mut reader, LIMIT)
+        .await
+        .expect_err("one byte over the bound must fail closed");
+    writer.abort();
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+}
+
+#[tokio::test]
+async fn a_frame_at_the_producer_cap_with_worst_case_escaping_is_accepted() {
+    // The core retains 4 MiB of command stdout and its default JSON encoder writes `<` as the
+    // six-byte escape `\u003C`, so one legitimate capture can reach 24 MiB on the wire. The old
+    // 16 MiB cap refused that successful result as UNAVAILABLE; MAX_FRAME_BYTES must accept it.
+    let escaped = "\\u003C".repeat(4 * 1024 * 1024);
+    let payload_len = escaped.len();
+    assert!(
+        payload_len > 16 << 20,
+        "the old 16 MiB bound must be too small for this payload"
+    );
+    let (mut client, server) = tokio::io::duplex(256 * 1024);
+    let writer = tokio::spawn(async move {
+        client.write_all(escaped.as_bytes()).await.unwrap();
+        client.write_all(b"\n").await.unwrap();
+        client.flush().await.unwrap();
+    });
+    let mut reader = BufReader::new(server);
+    let line = read_line_bounded(&mut reader, MAX_FRAME_BYTES)
+        .await
+        .expect("a legitimate worst-case capture must not be refused")
+        .expect("one line");
+    writer.await.unwrap();
+    assert_eq!(line.trim_end_matches('\n').len(), payload_len);
 }
 
 #[tokio::test]

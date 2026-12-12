@@ -44,6 +44,10 @@ public static class DaemonProtocol
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
     };
 
+    /// <summary>The largest frame a client accepts from a trusted core daemon. It mirrors the
+    /// edge's result bound; the request reader uses a smaller limit.</summary>
+    internal const int MaximumFrameChars = 64 * 1024 * 1024;
+
     /// <summary>Writes one JSON value as a single newline-terminated frame and flushes it.</summary>
     public static async Task WriteAsync<T>(Stream stream, T value, CancellationToken ct)
     {

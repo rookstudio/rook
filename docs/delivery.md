@@ -24,7 +24,7 @@ a desktop reinstall leaves the CLI, user modules and product state alone. User m
 ```text
 update anchor (ECDSA P-256)       ├─ update.json signature, SHA256SUMS signature
 registry anchor (ECDSA P-256)     ├─ registry index + child registry signatures
-module anchor (ECDSA P-256)       ├─ module manifest signatures (v1 entry-only, v2 every file)
+module anchor (ECDSA P-256)       ├─ module manifest signatures (v1 entry-only, v2 every file, v3 files + declarations)
 revocation anchor (ECDSA P-256)   └─ revocations.json signature
 ```
 
@@ -207,7 +207,7 @@ not turn a completed on-disk install into a failed one.
 | Launcher version | `Directory.Build.props` / release tag | `update.json` version; `rl --version` |
 | Module contract | `Re.Module.Contracts` assembly | A module built against another contract is refused before load |
 | Manifest schema | `module.json` `schemaVersion` | Unknown version refused by every surface |
-| Signature version | `module.json` `signatureVersion` | 1 = entry only (permissive only), 2 = every regular file (required by pinned) |
+| Signature version | `module.json` `signatureVersion` | 1 = entry only (permissive only), 2 = every regular file (permissive only), 3 = every regular file + declarations (required by pinned) |
 | Registry schema | signed registry `schemaVersion` | Unknown version refuses the whole document |
 | Daemon protocol | `DaemonProtocol.CurrentVersion` | Reported in the status handshake |
 | Desktop bundle | `VERSION` + `rookd --version` | `run.sh` refuses a mismatched pair |

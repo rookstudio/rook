@@ -1214,13 +1214,26 @@ public sealed class ModuleTrustTests
                 path,
                 ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, path))))
             .ToArray();
+        var declarations = new ModuleSignatureDeclarations(
+            SchemaVersion: 1,
+            Kind: null,
+            Distribution: null,
+            Assembly: assemblyName,
+            Entry: "Re.Sample.ExternalModule.ExternalModule",
+            Execution: null,
+            ContractVersion: null,
+            After: [],
+            AfterOptional: [],
+            Settings: [],
+            Capabilities: ["example:hello"]);
         var payload = new ModuleSignaturePayload(
             "external-sample", "1.0.0", digest, ModuleContract.Version, permissions)
         {
             SignatureVersion = signed
-                ? ModuleSignaturePayload.AllFilesVersion
+                ? ModuleSignaturePayload.ManifestAndFilesVersion
                 : ModuleSignaturePayload.EntryOnlyVersion,
             Files = signed ? files : [],
+            Declarations = signed ? declarations : null,
         };
         var signature = signed
             ? Convert.ToBase64String(
@@ -1244,7 +1257,9 @@ public sealed class ModuleTrustTests
                 sha256 = signed ? digest : null,
                 signature,
                 signatureAlgorithm = signed ? ModuleTrustVerifier.SignatureAlgorithm : null,
-                signatureVersion = signed ? ModuleSignaturePayload.AllFilesVersion : 1,
+                signatureVersion = signed
+                    ? ModuleSignaturePayload.ManifestAndFilesVersion
+                    : ModuleSignaturePayload.EntryOnlyVersion,
                 files = signed ? files : null,
             }));
     }

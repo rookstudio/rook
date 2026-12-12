@@ -296,8 +296,20 @@ public sealed class ModuleRevocationDualAnchorTests
             ModuleContract.Version,
             [])
         {
-            SignatureVersion = ModuleSignaturePayload.AllFilesVersion,
+            SignatureVersion = ModuleSignaturePayload.ManifestAndFilesVersion,
             Files = files,
+            Declarations = new ModuleSignatureDeclarations(
+                1,
+                Kind: null,
+                Distribution: null,
+                assembly,
+                "Re.Sample.ExternalModule.ExternalModule",
+                Execution: null,
+                ContractVersion: null,
+                After: [],
+                AfterOptional: [],
+                Settings: [],
+                Capabilities: []),
         };
         var signature = Convert.ToBase64String(
             key.SignData(
@@ -318,7 +330,7 @@ public sealed class ModuleRevocationDualAnchorTests
                 sha256 = digest,
                 signature,
                 signatureAlgorithm = ModuleTrustVerifier.SignatureAlgorithm,
-                signatureVersion = ModuleSignaturePayload.AllFilesVersion,
+                signatureVersion = ModuleSignaturePayload.ManifestAndFilesVersion,
                 files,
             }));
     }

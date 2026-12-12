@@ -109,7 +109,7 @@ rl module audit
 
 `rl module registry verify` downloads no package archives and loads no assembly; with a remote
 `--registry` URL it fetches the index and referenced child registries over HTTP. `rl module verify`
-is the trust-only package check; pinned mode needs a digest and matching v2/v3 signature.
+is the trust-only package check; pinned mode needs a digest and a matching version-3 signature (version 2 remains file integrity under permissive trust).
 
 ## Rotation and revocation
 

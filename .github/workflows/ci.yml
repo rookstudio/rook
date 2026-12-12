@@ -38,6 +38,14 @@ jobs:
           path: respect
           ref: 71d9a8a2fadac46a515d3bd84285619eceda1e1f
 
+      # The base artifact now ships the bundled library provider from the sibling module
+      # repository; the gate refuses a package that silently omits it.
+      - uses: actions/checkout@v4
+        with:
+          repository: rookstudio/rook-modules
+          path: rook-modules
+          ref: main
+
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: rook/global.json

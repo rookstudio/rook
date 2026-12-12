@@ -13,24 +13,21 @@ capabilities arrive as startup modules, so the base artifact stays game-free and
 keeps its own behavior. The platform is the reusable machinery; `rl` is the launcher application
 you install on top of it.
 
-> **Project status: active development.** Public releases exist and the tested first-party paths
-> work, but the platform architecture and extension contracts are still being stabilized. Public
-> APIs, module contracts, storage formats and integration boundaries may change between releases.
-> Approval tests and contract locks make changes deliberate; they are not a long-term compatibility
-> guarantee. Read [`STATUS.md`](STATUS.md) for the current maturity, platform and compatibility
-> position.
+> **Project status: active development; no supported public release.** The early `1.0.0` artifact
+> was withdrawn because it was a premature development snapshot. The platform architecture and
+> extension contracts are still being stabilized; public APIs, module contracts, storage formats
+> and integration boundaries may change. Approval tests and contract locks make changes deliberate;
+> they are not a long-term compatibility guarantee. Read [`STATUS.md`](STATUS.md) for maturity.
 
-**[Download the latest release](https://github.com/rookstudio/rook/releases/latest)** ·
-[Install](docs/install.md) · [Supported games](docs/support-matrix.md) ·
-[Why Rook](#why-rook) · [Build from source](#build-from-source) ·
-[Extend](docs/module-sdk.md)
+**[Build from source](docs/install.md)** · [Supported games](docs/support-matrix.md) ·
+[Why Rook](#why-rook) · [Extend](docs/module-sdk.md)
 
 ## Start here
 
 | I want to... | Go to |
 |---|---|
-| Play | [Download the latest release](https://github.com/rookstudio/rook/releases/latest), then [`docs/install.md`](docs/install.md). |
-| Build or hack on Rook | [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`docs/architecture.md`](docs/architecture.md). |
+| Build and run | [`docs/install.md`](docs/install.md); there is no supported downloadable release yet. |
+| Hack on Rook | [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`docs/architecture.md`](docs/architecture.md). |
 | Extend Rook with a module | [`docs/module-sdk.md`](docs/module-sdk.md); read the experimental-status caveat in [`STATUS.md`](STATUS.md) first. |
 
 ## What Rook does
@@ -99,63 +96,22 @@ A build or a green CI run is not the same claim as a supported end-user platform
 
 ## Install
 
-The primary distribution is a self-contained Linux x86-64 archive. It needs no system .NET runtime
-and contains no game; games are separate startup modules, and official packages are signed.
+There is no supported public release. The `1.0.0` archive was withdrawn as an early development
+snapshot; do not install it or target its contract. Build the launcher from source using
+[`docs/install.md`](docs/install.md) and the layout in [`CONTRIBUTING.md`](CONTRIBUTING.md). The
+source host is contract 3; a module built for contract 2 is refused before load.
+
+Once a source launcher is built, game modules are installed into its module root. A game adds its
+own command group:
 
 ```bash
-# Fresh install. Download the archive, checksum list and signature from the latest release, then:
-base=https://github.com/rookstudio/rook/releases/latest/download
-curl -fLO "$base/rl-linux-x64.tar.gz"
-curl -fLO "$base/SHA256SUMS"
-curl -fLO "$base/SHA256SUMS.sig"
-sha256sum --ignore-missing -c SHA256SUMS
-
-# Manual install into the same root the installer and updater manage:
-cli_root="${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli"
-mkdir -p "$cli_root" "$HOME/.local/bin"
-tar -xzf rl-linux-x64.tar.gz -C "$cli_root"
-ln -sfn "$cli_root/rl" "$HOME/.local/bin/rl"
-export PATH="$HOME/.local/bin:$PATH"
-rl --version
-rl status
+<rook>/artifacts/rl-publish/rl --version
+<rook>/artifacts/rl-publish/rl status
+<rook>/artifacts/rl-publish/rl module --help
 ```
 
-The manual path verifies the archive digest. For a signature-verified install, use the installer
-from the matching release tag; it verifies `SHA256SUMS.sig` against the embedded release key and
-stages the tree atomically:
-
-```bash
-# Replace <release-tag> with the tag of the release you downloaded.
-git clone --branch <release-tag> --depth 1 https://github.com/rookstudio/rook.git
-./rook/scripts/install.sh rl-linux-x64.tar.gz
-```
-
-The release archive does not contain the installer. Use `rl update apply` for upgrades, not this
-block. Keep the bundled `modules/` directory beside the executable; a copied lone binary is not a
-complete install. The full installer, checksum and signature path, desktop bundle and update
-commands are in [`docs/install.md`](docs/install.md).
-
-Windows builds a per-user package and Inno Setup installer from source:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1 -CompileInstaller
-```
-
-The installer writes to `%LOCALAPPDATA%\Programs\Rook`, keeps product state under
-`%LOCALAPPDATA%\rook`, and supports the in-app `/WAITPID` + `/RELAUNCH` update contract. A signed
-public Windows release is still pending; see [`docs/install.md`](docs/install.md#windows-package).
-
-Install a game module, then ask what is missing:
-
-```bash
-rl module registry install minecraft
-rl status
-rl minecraft play
-```
-
-`rl --help` lists the platform command directory; a game adds its own group when its module is
-installed. `--json` returns the structured result and `--no-color` removes styling. The full
-surface is in [`docs/cli.md`](docs/cli.md).
+`rl --help` lists the platform command directory; `--json` returns structured results and
+`--no-color` removes styling. The full surface is in [`docs/cli.md`](docs/cli.md).
 
 ## Why Rook
 

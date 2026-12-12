@@ -1,9 +1,9 @@
 # Project status
 
-**Rook is an early-stage, actively developed gaming platform.** Public releases exist and the
-tested first-party paths work, but the platform architecture, extension contracts, storage formats
-and integration boundaries are still being stabilized. Breaking changes should be expected between
-releases.
+**Rook is an early-stage, actively developed gaming platform.** There is no supported public
+release; the early `1.0.0` artifact was withdrawn. The platform architecture, extension contracts,
+storage formats and integration boundaries are still being stabilized. Breaking changes should be
+expected before a supported release exists.
 
 Approval tests and contract locks exist to make every public-surface change deliberate. They are
 change control, not a long-term compatibility guarantee.
@@ -13,8 +13,8 @@ position and may repeat only the headline status.
 
 ## What version `0.1.0-pre` means
 
-`0.1.0-pre` is the current pre-stabilization launcher and package release line. It is not a
-claim that the platform ABI is frozen or that every integration is production-proven.
+`0.1.0-pre` is the current pre-stabilization source/package line. It is not a claim that the
+platform ABI is frozen or that every integration is production-proven.
 
 - The workspace contract mode is `stabilizing` (`workspace/workspace.json`). Public surfaces may
   change; each change updates the approval baseline and `contracts.lock.json` with a recorded
@@ -29,11 +29,13 @@ claim that the platform ABI is frozen or that every integration is production-pr
 - `Re.Module.Contracts` and `Re.Module.Sdk` packages are version `0.1.0-pre` with assembly version
   `3.0.0.0`. The package version and the host API generation are different numbers on purpose.
 
-## Release versus `main`
+## No supported release
 
-The latest release is built from a tag. `main` may contain newer, unreleased work, and a feature
-documented in this repository may not be present in the last downloadable release. A release is
-verified by the same gates as `main`, but only the tag defines the released content.
+The public `v1.0.0` release and its `v1.0.0`/`sdk-v1.0.0` tags were withdrawn as an early
+development mistake. There is currently no downloadable or supported release artifact. `main` is
+the only supported source line; a local `rl 1.0.0` is a legacy contract-2 artifact and must not be
+targeted by new modules. A future release requires the full workspace gate and an explicit release
+decision.
 
 ## Evidence levels
 
@@ -53,7 +55,7 @@ manual or unverified. See [`docs/known-gaps.md`](docs/known-gaps.md) and
 
 | Platform | Status |
 |---|---|
-| Linux x86-64 CLI | Primary release target and the supported interface. Built, gated and released as a self-contained archive. |
+| Linux x86-64 CLI | Primary source build target and supported interface. Built and gated; no supported public release artifact yet. |
 | Linux x86-64 desktop | Early test surface. Built and packaged when Flutter is available; the gate skips the desktop package without it. Not a finished GUI. |
 | Windows x86-64 | Experimental. Native `rl`, daemon and desktop builds; the full native suite, desktop analyze/unit tests, real daemon↔edge↔Flutter contract, and a per-user installer package with silent install/uninstall run in Windows CI. No signed public installer or update manifest, no Windows credential vault and no full live game journey. |
 | macOS | Experimental. Native CLI/daemon build, endpoint tests and detached-daemon smoke run on Apple-silicon CI; the desktop bundle, live game journey, Keychain and notarization remain unverified. |

@@ -1,8 +1,14 @@
 # Install and first launch on Linux
 
-The supported product is a self-contained Linux x86-64 tarball containing `rl` and its platform
-`modules/` directory. Games are separate module packages and are not in the launcher archive. No
-system .NET runtime is required.
+> **No supported public release exists.** The early `1.0.0` archive was withdrawn. The tarball
+> instructions below describe that withdrawn workflow; do not treat them as a current download.
+> Build the source launcher using the layout in [`../CONTRIBUTING.md`](../CONTRIBUTING.md) and the
+> `Build from source` section of [`../README.md`](../README.md#build-from-source). Only the source
+> contract-3 line is supported.
+
+The previous release candidate was a self-contained Linux x86-64 tarball containing `rl` and its
+platform `modules/` directory. Games are separate module packages and are not in the launcher
+archive. No system .NET runtime is required.
 
 The CLI is the primary and supported interface. The desktop shell is an early test surface over the
 same daemon and product state, not a finished GUI.
@@ -180,7 +186,7 @@ With no checksum file and no flag, the installer warns that the archive is unver
 `--sha256` and `--no-verify` are mutually exclusive, and `--sha256` replaces the checksum source
 without consulting `SHA256SUMS` or its signature.
 
-## Install
+## Install (previous release workflow, withdrawn)
 
 Download the archive, checksum list and signature from the latest release, then use the installer
 from the matching release tag. The release archive contains `rl`, `rl-complete` and `modules/`, not the installer:

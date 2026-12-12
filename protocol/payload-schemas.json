@@ -2147,6 +2147,35 @@
         }
       }
     },
+    "ModuleCheckView": {
+      "schemaVersion": 2,
+      "properties": {
+        "project": {
+          "type": "string",
+          "nullable": false
+        },
+        "module": {
+          "type": "string",
+          "nullable": false
+        },
+        "assembly": {
+          "type": "string",
+          "nullable": false
+        },
+        "abi": {
+          "type": "string",
+          "nullable": false
+        },
+        "tests": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "loaded": {
+          "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
     "ModuleListView": {
       "schemaVersion": 2,
       "properties": {
@@ -2184,6 +2213,39 @@
             "type": "string",
             "nullable": false
           },
+          "nullable": false
+        }
+      }
+    },
+    "ModulePackView": {
+      "schemaVersion": 2,
+      "properties": {
+        "project": {
+          "type": "string",
+          "nullable": false
+        },
+        "module": {
+          "type": "string",
+          "nullable": false
+        },
+        "version": {
+          "type": "string",
+          "nullable": false
+        },
+        "package": {
+          "type": "string",
+          "nullable": false
+        },
+        "sha256": {
+          "type": "string",
+          "nullable": false
+        },
+        "bytes": {
+          "type": "integer",
+          "nullable": false
+        },
+        "signed": {
+          "type": "boolean",
           "nullable": false
         }
       }

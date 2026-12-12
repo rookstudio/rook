@@ -133,8 +133,12 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
       return LauncherUpdateView.fromJson(json);
     case 'ModuleAuditView':
       return ModuleAuditView.fromJson(json);
+    case 'ModuleCheckView':
+      return ModuleCheckView.fromJson(json);
     case 'ModuleListView':
       return ModuleListView.fromJson(json);
+    case 'ModulePackView':
+      return ModulePackView.fromJson(json);
     case 'ModuleRegistryInstallView':
       return ModuleRegistryInstallView.fromJson(json);
     case 'ModuleRegistryUpdateView':
@@ -228,7 +232,9 @@ const Map<String, int> payloadSchemaVersions = {
   'LauncherUpdateRollbackView': 2,
   'LauncherUpdateView': 2,
   'ModuleAuditView': 2,
+  'ModuleCheckView': 2,
   'ModuleListView': 2,
+  'ModulePackView': 2,
   'ModuleRegistryInstallView': 2,
   'ModuleRegistryUpdateView': 2,
   'ModuleRegistryView': 2,
@@ -4230,6 +4236,42 @@ class ModuleAuditView {
       };
 }
 
+class ModuleCheckView {
+  const ModuleCheckView({
+    this.project = '',
+    this.module = '',
+    this.assembly = '',
+    this.abi = '',
+    this.tests = false,
+    this.loaded = false,
+  });
+  final String project;
+  final String module;
+  final String assembly;
+  final String abi;
+  final bool tests;
+  final bool loaded;
+
+  factory ModuleCheckView.fromJson(Map<String, dynamic> json) =>
+      ModuleCheckView(
+        project: _string(json['project']),
+        module: _string(json['module']),
+        assembly: _string(json['assembly']),
+        abi: _string(json['abi']),
+        tests: _bool(json['tests']),
+        loaded: _bool(json['loaded']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'project': project,
+        'module': module,
+        'assembly': assembly,
+        'abi': abi,
+        'tests': tests,
+        'loaded': loaded,
+      };
+}
+
 class ModuleGameContribution {
   const ModuleGameContribution({
     this.id = '',
@@ -4371,6 +4413,46 @@ class ModuleListView {
         'diagnostics': diagnostics,
         'warning': warning,
         'bundledRoots': bundledRoots,
+      };
+}
+
+class ModulePackView {
+  const ModulePackView({
+    this.project = '',
+    this.module = '',
+    this.version = '',
+    this.package = '',
+    this.sha256 = '',
+    this.bytes = 0,
+    this.signed = false,
+  });
+  final String project;
+  final String module;
+  final String version;
+  final String package;
+  final String sha256;
+  final int bytes;
+  final bool signed;
+
+  factory ModulePackView.fromJson(Map<String, dynamic> json) =>
+      ModulePackView(
+        project: _string(json['project']),
+        module: _string(json['module']),
+        version: _string(json['version']),
+        package: _string(json['package']),
+        sha256: _string(json['sha256']),
+        bytes: _int(json['bytes']),
+        signed: _bool(json['signed']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'project': project,
+        'module': module,
+        'version': version,
+        'package': package,
+        'sha256': sha256,
+        'bytes': bytes,
+        'signed': signed,
       };
 }
 

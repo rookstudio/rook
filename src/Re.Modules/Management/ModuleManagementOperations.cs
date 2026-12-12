@@ -44,7 +44,8 @@ internal sealed partial class ModuleManagementOperations(
         try
         {
             ct.ThrowIfCancellationRequested();
-            if (operation is not "module.new" and not "module.cache.prune")
+            if (operation is not "module.new" and not "module.cache.prune"
+                and not "module.pack" and not "module.check")
             {
                 try
                 {
@@ -76,6 +77,10 @@ internal sealed partial class ModuleManagementOperations(
                     await RollbackAsync(rollback, ct).ConfigureAwait(false),
                 "module.verify" when input is ModuleVerifyInput verify =>
                     await VerifyAsync(verify, ct).ConfigureAwait(false),
+                "module.pack" when input is ModulePackInput pack =>
+                    await PackAsync(pack, ct).ConfigureAwait(false),
+                "module.check" when input is ModuleCheckInput check =>
+                    await CheckAsync(check, ct).ConfigureAwait(false),
                 "module.index.verify" when input is ModuleIndexVerifyInput verifyIndex =>
                     VerifyIndex(verifyIndex),
                 "module.index.install" when input is ModuleIndexInstallInput installIndex =>
@@ -1173,7 +1178,33 @@ internal sealed partial class ModuleManagementOperations(
         ModuleVerifyInput input,
         CancellationToken ct)
     {
-        var feed = await RevocationFeedAsync(deployment.TrustPolicy, ct).ConfigureAwait(false);
+        var policy = deployment.TrustPolicy;
+        if (!string.IsNullOrWhiteSpace(input.TrustMode))
+        {
+            policy = input.TrustMode.Trim().ToLowerInvariant() switch
+            {
+                "permissive" => policy with { Mode = ModuleTrustMode.Permissive },
+                "pinned" => policy with { Mode = ModuleTrustMode.Pinned },
+                _ => null!,
+            };
+            if (policy is null)
+                return ProductCommandResult.Failure(
+                    $"--trust-mode must be 'permissive' or 'pinned', got '{input.TrustMode}'.");
+        }
+        if (!string.IsNullOrWhiteSpace(input.TrustKey))
+        {
+            var key = Path.GetFullPath(input.TrustKey);
+            if (!File.Exists(key))
+                return ProductCommandResult.Failure($"Trust key '{input.TrustKey}' does not exist.");
+            policy = policy with
+            {
+                PublicKeyPath = key,
+                PublicKeyPem = null,
+                Keys = [],
+            };
+        }
+
+        var feed = await RevocationFeedAsync(policy, ct).ConfigureAwait(false);
         if (feed.Error is not null)
             return ProductCommandResult.Failure(feed.Error);
 
@@ -1206,6 +1237,34 @@ internal sealed partial class ModuleManagementOperations(
                     $"Module manifest declares id '{manifest.Id}', which is not a safe module id.");
             }
 
+            if (input.Tests)
+            {
+                var testProject = FindTestProject(packageDirectory);
+                if (testProject is null)
+                {
+                    return ProductCommandResult.Failure(
+                        "No test project found under tests/; omit --tests or pass a source tree.");
+                }
+                var tests = await RunProcessAsync(
+                    "dotnet",
+                    ["test", testProject, "--configuration", "Release", "--nologo"],
+                    packageDirectory,
+                    ct).ConfigureAwait(false);
+                if (tests.ExitCode != 0)
+                {
+                    return ProductCommandResult.Failure(
+                        $"dotnet test failed with exit {tests.ExitCode}.\n{Tail(tests.Output)}");
+                }
+            }
+
+            // verify accepts a source tree as well as a package. After a build or test,
+            // the assembly lives under bin/Release; stage that output with the manifest so
+            // the same trust/load path sees a real package shape.
+            packageDirectory = PackageBuiltAssembly(
+                packageDirectory,
+                manifest.Assembly,
+                extractionRoot) ?? packageDirectory;
+
             var known = InstalledModuleIds().Append(manifest.Id)
                 .ToHashSet(StringComparer.Ordinal);
 
@@ -1215,7 +1274,7 @@ internal sealed partial class ModuleManagementOperations(
             // the same production loader as install.
             var verification = ModuleTrustAudit.VerifyPackage(
                 packageDirectory,
-                deployment.TrustPolicy,
+                policy,
                 known,
                 now: null,
                 revocations: feed.List);
@@ -1282,6 +1341,39 @@ internal sealed partial class ModuleManagementOperations(
         {
             TryDeleteDirectory(extractionRoot);
         }
+    }
+
+    private static string? PackageBuiltAssembly(
+        string sourceDirectory,
+        string assembly,
+        string extractionRoot)
+    {
+        if (File.Exists(Path.Combine(sourceDirectory, assembly)))
+            return sourceDirectory;
+        var release = Path.Combine(sourceDirectory, "bin", "Release");
+        if (!Directory.Exists(release))
+            return null;
+        var built = Directory.EnumerateFiles(release, assembly, SearchOption.AllDirectories)
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .FirstOrDefault();
+        if (built is null)
+            return null;
+        var source = Path.GetDirectoryName(built)!;
+        var target = Path.Combine(extractionRoot, "built");
+        if (Directory.Exists(target))
+            TryDeleteDirectory(target);
+        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(source, file);
+            var destination = Path.Combine(target, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.Copy(file, destination, overwrite: true);
+        }
+        File.Copy(
+            Path.Combine(sourceDirectory, "module.json"),
+            Path.Combine(target, "module.json"),
+            overwrite: true);
+        return target;
     }
 
     private ProductCommandResult VerifyIndex(ModuleIndexVerifyInput input)

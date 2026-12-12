@@ -38,6 +38,8 @@ public sealed class ModuleManagementPlugin(ModuleDeployment deployment, ModuleSe
         builder.AddCommand<ModuleUpdateCommand, ModuleUpdateInput, ProductCommandResult>();
         builder.AddCommand<ModuleRollbackCommand, ModuleRollbackInput, ProductCommandResult>();
         builder.AddCommand<ModuleVerifyCommand, ModuleVerifyInput, ProductCommandResult>();
+        builder.AddCommand<ModulePackCommand, ModulePackInput, ProductCommandResult>();
+        builder.AddCommand<ModuleCheckCommand, ModuleCheckInput, ProductCommandResult>();
         builder.AddCommand<ModuleIndexVerifyCommand, ModuleIndexVerifyInput, ProductCommandResult>();
         builder.AddCommand<ModuleIndexInstallCommand, ModuleIndexInstallInput, ProductCommandResult>();
         builder.AddCommand<ModuleRegistryListCommand, ModuleRegistryListInput, ProductCommandResult>();
@@ -246,12 +248,92 @@ internal sealed class ModuleVerifyCommand(IModuleManagement service)
 /// <summary>Input for <see cref="ModuleVerifyCommand"/>.</summary>
 /// <param name="Source">The package directory containing module.json and its assembly.</param>
 /// <param name="Load">Stage and load the package in a temporary root. This executes module code.</param>
+/// <param name="Tests">Run the module test project before the trust/load checks.</param>
+/// <param name="TrustKey">Publisher public key for this verification, overriding the deployment key.</param>
+/// <param name="TrustMode">Trust mode for this verification, overriding the deployment mode.</param>
 internal sealed record ModuleVerifyInput(
     [property: Argument("source", help: "Module directory or package archive.",
         Control = ParamControl.File)]
     string Source,
     [property: Flag("--load", help: "Load the package in a temporary module root and prove entry/registration. This executes module code.")]
+    bool Load = false,
+    [property: Flag("--tests", help: "Run the module test project before the trust/load checks.")]
+    bool Tests = false,
+    [property: Option("--trust-key", help: "Publisher public key (PEM) for this package.")]
+    string? TrustKey = null,
+    [property: Option("--trust-mode", help: "permissive (default) or pinned for this package.")]
+    string? TrustMode = null);
+
+/// <summary>Checks a module source tree before packaging.</summary>
+[Payload(typeof(ModuleCheckView))]
+[Command("re.modules/module.check", Summary = "Build and check a module source tree",
+    Execution = CommandExecution.LongRunning,
+    Description =
+        "Read the manifest with the host reader, run dotnet build or dotnet test, and inspect the "
+        + "built assembly's contract reference without loading it. This is the source-tree gate; "
+        + "use module verify for an already-built package.",
+    Examples = new[]
+    {
+        "rl module check ./Acme.Game",
+        "rl module check ./Acme.Game --tests",
+    })]
+internal sealed class ModuleCheckCommand(IModuleManagement service)
+    : ProductCommand<IModuleManagement, ModuleCheckInput>(service, "module.check");
+
+/// <summary>Input for <see cref="ModuleCheckCommand"/>.</summary>
+/// <param name="Project">Module directory or .csproj.</param>
+/// <param name="Tests">Run the test project instead of a plain build.</param>
+/// <param name="Load">Load the built package in a temporary root after the ABI check.</param>
+internal sealed record ModuleCheckInput(
+    [property: Argument("project", help: "Module directory or .csproj.")]
+    string Project,
+    [property: Flag("--tests", help: "Run the generated test project instead of a plain build.",
+        Effect = ParamEffect.Process)]
+    bool Tests = false,
+    [property: Flag("--load", help: "Load the built package in a temporary root and prove entry/registration.",
+        Effect = ParamEffect.Process)]
     bool Load = false);
+
+/// <summary>Builds, strips, signs and archives one module package.</summary>
+[Payload(typeof(ModulePackView))]
+[Command("re.modules/module.pack", Summary = "Build and package a module",
+    Execution = CommandExecution.LongRunning,
+    Description =
+        "Publish a module project for a runtime identifier, strip host-owned assemblies, write "
+        + "provenance.json, optionally sign the manifest with a version-3 ECDSA signature, and "
+        + "write a deterministic module archive. This is the authoring path: it invokes dotnet "
+        + "publish, but never loads the module or installs the package.",
+    Examples = new[]
+    {
+        "rl module pack ./Acme.Game",
+        "rl module pack ./Acme.Game --rid win-x64 --key publisher.pem",
+    })]
+internal sealed class ModulePackCommand(IModuleManagement service)
+    : ProductCommand<IModuleManagement, ModulePackInput>(service, "module.pack");
+
+/// <summary>Input for <see cref="ModulePackCommand"/>.</summary>
+/// <param name="Project">Module directory or .csproj.</param>
+/// <param name="FromPublish">Existing published package directory; skips dotnet publish.</param>
+/// <param name="Output">Archive directory; defaults to the module's artifacts/modules.</param>
+/// <param name="Rid">Runtime identifier; defaults to the host runtime.</param>
+/// <param name="Portable">Publish without a runtime identifier.</param>
+/// <param name="Key">ECDSA P-256 private key PEM; defaults to RL_MODULE_SIGNING_KEY.</param>
+internal sealed record ModulePackInput(
+    [property: Argument("project", required: false, help: "Module directory or .csproj.")]
+    string? Project = null,
+    [property: Option("--from-publish", help: "Package an already-published directory; skips dotnet publish.",
+        Control = ParamControl.Directory)]
+    string? FromPublish = null,
+    [property: Option("--output", help: "Archive directory; defaults to <module>/artifacts/modules.",
+        Effect = ParamEffect.Write)]
+    string? Output = null,
+    [property: Option("--rid", help: "Runtime identifier; defaults to the host runtime.")]
+    string? Rid = null,
+    [property: Flag("--portable", help: "Publish without a runtime identifier.")]
+    bool Portable = false,
+    [property: Option("--key", help: "ECDSA P-256 private key PEM; defaults to RL_MODULE_SIGNING_KEY.",
+        Control = ParamControl.File)]
+    string? Key = null);
 
 /// <summary>Verifies a signed module index without installing anything.</summary>
 [Command("re.modules/module.index.verify", Summary = "Verify a signed module index",

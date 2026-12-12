@@ -5,6 +5,7 @@
 - **Area:** tooling/daemon
 - **Found:** 2026-12-12
 - **Fixed:** 2026-12-12
+- **Commit:** rook@eb62b73
 - **Guard:** test: rook/tests/Re.Application.Tests/DaemonSocketTests.cs
 - **Source:** `src/Re.Application/Operations/DaemonServer.cs`; `src/Re.Application/Operations/DaemonProtocol.cs`
 

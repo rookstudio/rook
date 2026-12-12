@@ -41,7 +41,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
-| [FR-0069](ledger/FR-0069-daemon-handshake-and-request-lines-were-unbounded.md) | 2026-12-12 | p2 | tooling/daemon | Daemon handshake and request lines were unbounded |  | [`test`](../../tests/Re.Application.Tests/DaemonSocketTests.cs) |
+| [FR-0069](ledger/FR-0069-daemon-handshake-and-request-lines-were-unbounded.md) | 2026-12-12 | p2 | tooling/daemon | Daemon handshake and request lines were unbounded | [eb62b73](https://github.com/rookstudio/rook/commit/eb62b73) | [`test`](../../tests/Re.Application.Tests/DaemonSocketTests.cs) |
 | [FR-0068](ledger/FR-0068-concurrent-daemon-starts-recovered-before-either-owned-the-endpoint.md) | 2026-12-12 | p1 | tooling/daemon | Concurrent daemon starts recovered before either owned the endpoint | [718e988](https://github.com/rookstudio/rook/commit/718e988) | [`test`](../../tests/Re.Application.Tests/DaemonSocketTests.cs) |
 | [FR-0067](ledger/FR-0067-a-copy-deployment-dropped-the-source-file-mode.md) | 2026-12-12 | p2 | game/content | A copy deployment dropped the source file mode | [718e988](https://github.com/rookstudio/rook/commit/718e988) | [`test`](../../tests/Re.GameKit.Tests/ContentDeploymentEngineTests.cs) |
 | [FR-0066](ledger/FR-0066-logout-could-not-delete-an-account-whose-secret-was-gone.md) | 2026-12-12 | p2 | sdk/accounts | Logout could not delete an account whose secret was gone | [718e988](https://github.com/rookstudio/rook/commit/718e988) | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Accounts.Tests/AccountCleanupTests.cs) |

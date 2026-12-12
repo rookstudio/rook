@@ -139,6 +139,8 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
       return ModuleListView.fromJson(json);
     case 'ModulePackView':
       return ModulePackView.fromJson(json);
+    case 'ModuleRegistryCheckView':
+      return ModuleRegistryCheckView.fromJson(json);
     case 'ModuleRegistryInstallView':
       return ModuleRegistryInstallView.fromJson(json);
     case 'ModuleRegistryUpdateView':
@@ -235,6 +237,7 @@ const Map<String, int> payloadSchemaVersions = {
   'ModuleCheckView': 2,
   'ModuleListView': 2,
   'ModulePackView': 2,
+  'ModuleRegistryCheckView': 2,
   'ModuleRegistryInstallView': 2,
   'ModuleRegistryUpdateView': 2,
   'ModuleRegistryView': 2,
@@ -4425,6 +4428,7 @@ class ModulePackView {
     this.sha256 = '',
     this.bytes = 0,
     this.signed = false,
+    this.abi = '',
   });
   final String project;
   final String module;
@@ -4433,6 +4437,7 @@ class ModulePackView {
   final String sha256;
   final int bytes;
   final bool signed;
+  final String abi;
 
   factory ModulePackView.fromJson(Map<String, dynamic> json) =>
       ModulePackView(
@@ -4443,6 +4448,7 @@ class ModulePackView {
         sha256: _string(json['sha256']),
         bytes: _int(json['bytes']),
         signed: _bool(json['signed']),
+        abi: _string(json['abi']),
       );
 
   Map<String, dynamic> toJson() => {
@@ -4453,6 +4459,95 @@ class ModulePackView {
         'sha256': sha256,
         'bytes': bytes,
         'signed': signed,
+        'abi': abi,
+      };
+}
+
+class ModuleRegistryCheckEntryView {
+  const ModuleRegistryCheckEntryView({
+    this.id = '',
+    this.version = '',
+    this.kind = '',
+    this.package = '',
+    this.sha256 = '',
+    this.abi = '',
+    this.signature = '',
+    this.valid = false,
+    this.error = null,
+  });
+  final String id;
+  final String version;
+  final String kind;
+  final String package;
+  final String sha256;
+  final String abi;
+  final String signature;
+  final bool valid;
+  final String? error;
+
+  factory ModuleRegistryCheckEntryView.fromJson(Map<String, dynamic> json) =>
+      ModuleRegistryCheckEntryView(
+        id: _string(json['id']),
+        version: _string(json['version']),
+        kind: _string(json['kind']),
+        package: _string(json['package']),
+        sha256: _string(json['sha256']),
+        abi: _string(json['abi']),
+        signature: _string(json['signature']),
+        valid: _bool(json['valid']),
+        error: _stringOrNull(json['error']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'version': version,
+        'kind': kind,
+        'package': package,
+        'sha256': sha256,
+        'abi': abi,
+        'signature': signature,
+        'valid': valid,
+        'error': error,
+      };
+}
+
+class ModuleRegistryCheckView {
+  const ModuleRegistryCheckView({
+    this.directory = '',
+    this.entries = 0,
+    this.packages = 0,
+    this.verified = 0,
+    this.valid = false,
+    this.modules = const [],
+    this.error = null,
+  });
+  final String directory;
+  final int entries;
+  final int packages;
+  final int verified;
+  final bool valid;
+  final List<ModuleRegistryCheckEntryView> modules;
+  final String? error;
+
+  factory ModuleRegistryCheckView.fromJson(Map<String, dynamic> json) =>
+      ModuleRegistryCheckView(
+        directory: _string(json['directory']),
+        entries: _int(json['entries']),
+        packages: _int(json['packages']),
+        verified: _int(json['verified']),
+        valid: _bool(json['valid']),
+        modules: _list(json['modules'], (item) => ModuleRegistryCheckEntryView.fromJson(_object(item))),
+        error: _stringOrNull(json['error']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'directory': directory,
+        'entries': entries,
+        'packages': packages,
+        'verified': verified,
+        'valid': valid,
+        'modules': [for (final item in modules) item.toJson()],
+        'error': error,
       };
 }
 

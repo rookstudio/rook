@@ -85,6 +85,21 @@ verifies the staged package and writes `<id>-<version>.tar.gz` with sorted entri
 timestamps. `--portable`, `--rid`, `--output` and `--from-publish` cover the cases the official
 scripts handled separately. `verify` is trust-only by default; `--load` runs the production loader.
 
+Before a package enters a registry, the publisher runs the same native gate over the whole child
+registry:
+
+```bash
+rl module registry check registries/acme --trust-key keys/acme-public.pem
+```
+
+The command reads every `modules/*.json` entry, hashes the exact `package.url` archive, extracts it
+with the launcher archive limits, matches the manifest id/version/kind/host API and `after` edges,
+inspects every managed DLL for the contract major, rejects host-owned assemblies, PDB/XML files and
+unreferenced archives, verifies `provenance.json`, and requires the package signature to satisfy
+the supplied key. It never executes package code. The official `rook-registry` release script runs
+this gate with `keys/official-module-public.pem` and `--require-all` before it creates a tag,
+release or registry branch, so an unsigned or tampered archive cannot be published.
+
 ## Release checksums and signature
 
 `scripts/release-checksums.sh artifacts` writes `SHA256SUMS` in `sha256sum` format, sorted by

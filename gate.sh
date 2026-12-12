@@ -448,6 +448,9 @@ step 'daemon module hot reload'
 step 'fresh module template'
 ./scripts/check-module-template.sh || fail 'module template is not loadable'
 
+step 'registry source gate'
+./scripts/check-registry-source.sh || fail 'registry package publication gate is not enforced'
+
 step 'package-only SDK template'
 ./scripts/check-sdk-template.sh || fail 'SDK package scaffold is not loadable'
 

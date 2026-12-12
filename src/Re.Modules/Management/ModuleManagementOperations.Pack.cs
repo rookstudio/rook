@@ -122,6 +122,18 @@ internal sealed partial class ModuleManagementOperations
                 return ProductCommandResult.Failure(
                     $"Published output is missing entry assembly '{manifest.Assembly}'.");
 
+            var abi = ModuleAbi.Inspect(entry);
+            if (!abi.Admitted)
+                return ProductCommandResult.Failure(
+                    abi.Describe(manifest.Id) ?? "Published module failed the ABI check.");
+            var dependencyAbi = ModuleAbi.InspectDependencies(moduleStage, entry);
+            if (dependencyAbi.Count > 0)
+            {
+                return ProductCommandResult.Failure(
+                    "Dependency ABI check failed:\n"
+                    + string.Join("\n", dependencyAbi.Select(error => error.Error)));
+            }
+
             var entryDigest = Sha256(entry);
             if (!string.IsNullOrWhiteSpace(keyPath))
             {
@@ -166,6 +178,7 @@ internal sealed partial class ModuleManagementOperations
                 new("Version", manifest.Version),
                 new("Package", archive),
                 new("Sha256", archiveDigest),
+                new("ABI", $"{ModuleAbi.ContractAssembly} {abi.ActualText}"),
                 new("Bytes", new FileInfo(archive).Length.ToString(CultureInfo.InvariantCulture)),
                 new("Signature", signed ? "version 3" : "unsigned"),
                 new("Next", $"rl module verify \"{archive}\""),
@@ -181,7 +194,8 @@ internal sealed partial class ModuleManagementOperations
                     archive,
                     archiveDigest,
                     new FileInfo(archive).Length,
-                    signed));
+                    signed,
+                    abi.ActualText));
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -459,4 +473,5 @@ internal sealed record ModulePackView(
     string Package,
     string Sha256,
     long Bytes,
-    bool Signed);
+    bool Signed,
+    string Abi);

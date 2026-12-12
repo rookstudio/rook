@@ -72,6 +72,29 @@ rl module registry install minecraft
 rl status
 ```
 
+The same CLI is the authoring surface; no source checkout is required:
+
+```bash
+rl module new Acme.Game --template game
+rl module new Acme.Plugin --template extension
+rl module check Acme.Game --tests --load
+rl module pack Acme.Game --key publisher.pem
+rl module verify Acme.Game/artifacts/modules/acme-game-1.0.0.tar.gz \
+  --trust-key publisher-public.pem --trust-mode pinned
+```
+
+A registry maintainer runs the publication gate over one child registry before signing or
+uploading it:
+
+```bash
+rl module registry check registries/acme --trust-key keys/acme-public.pem
+```
+
+It hashes each archive, extracts it with the confined archive policy, and checks the manifest,
+host API, entry and dependency ABI, provenance, host-owned assemblies and version-3 signature. It
+never loads package code. `--allow-unsigned` is only for a local draft and is refused by the
+official release path.
+
 The default index is a static file from
 `https://raw.githubusercontent.com/rookstudio/rook-registry/registry/index.json`, with a jsDelivr
 mirror and no GitHub REST API use; pass `--registry <index.json|URL>` or set `RL_REGISTRY` for a

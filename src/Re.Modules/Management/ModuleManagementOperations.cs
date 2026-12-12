@@ -89,6 +89,8 @@ internal sealed partial class ModuleManagementOperations(
                     await RegistryListAsync(list, ct).ConfigureAwait(false),
                 "module.registry.verify" when input is ModuleRegistryVerifyInput verifyRegistry =>
                     await RegistryVerifyAsync(verifyRegistry, ct).ConfigureAwait(false),
+                "module.registry.check" when input is ModuleRegistryCheckInput checkRegistry =>
+                    RegistryCheck(checkRegistry),
                 "module.registry.install" when input is ModuleRegistryInstallInput installRegistry =>
                     await RegistryInstallAsync(installRegistry, ct).ConfigureAwait(false),
                 "module.registry.update" when input is ModuleRegistryUpdateInput updateRegistry =>
@@ -1307,6 +1309,24 @@ internal sealed partial class ModuleManagementOperations(
                 manifest.Assembly,
                 extractionRoot) ?? packageDirectory;
 
+            var assemblyPath = Path.Combine(packageDirectory, manifest.Assembly);
+            if (!IsUnder(packageDirectory, assemblyPath) || !File.Exists(assemblyPath))
+            {
+                return ProductCommandResult.Failure(
+                    $"Module package '{manifest.Id}' is missing entry assembly '{manifest.Assembly}'.");
+            }
+
+            var abi = ModuleAbi.Inspect(assemblyPath);
+            if (!abi.Admitted)
+                return ProductCommandResult.Failure(abi.Describe(manifest.Id) ?? "ABI check failed.");
+            var dependencyAbi = ModuleAbi.InspectDependencies(packageDirectory, assemblyPath);
+            if (dependencyAbi.Count > 0)
+            {
+                return ProductCommandResult.Failure(
+                    "Dependency ABI check failed:\n"
+                    + string.Join("\n", dependencyAbi.Select(error => error.Error)));
+            }
+
             var known = InstalledModuleIds().Append(manifest.Id)
                 .ToHashSet(StringComparer.Ordinal);
 
@@ -1352,6 +1372,7 @@ internal sealed partial class ModuleManagementOperations(
                 new("Module", verification.Id),
                 new("Version", verification.Version),
                 new("Package", source),
+                new("ABI", abi.ActualText),
                 new("Verification", VerificationText(verification.Verification)),
                 new("Trust", verification.TrustMode),
                 new("Sha256", verification.Sha256),
@@ -1361,8 +1382,8 @@ internal sealed partial class ModuleManagementOperations(
                 new(
                     "Validation",
                     input.Load
-                        ? "passed (trust checks plus temporary load; entry constructed and Register ran)"
-                        : "trust-only passed (manifest, digest, signature, dependencies; no assembly loaded)"),
+                        ? "passed (manifest, ABI, trust plus temporary load; entry constructed and Register ran)"
+                        : "trust-only passed (manifest, ABI, digest, signature, dependencies; no assembly loaded)"),
                 new(
                     "Next",
                     $"rl module install \"{source}\" to prove entry, registration and commands"),
@@ -2716,6 +2737,29 @@ internal sealed record ModuleRegistryUpdateView(
     bool All,
     string Source,
     IReadOnlyList<ModuleRegistryUpdateRow> Modules);
+
+/// <summary>One package the registry publication gate accepted or rejected.</summary>
+internal sealed record ModuleRegistryCheckEntryView(
+    string Id,
+    string Version,
+    string Kind,
+    string Package,
+    string Sha256,
+    string Abi,
+    string Signature,
+    bool Valid,
+    string? Error);
+
+/// <summary>The typed payload of <c>module registry check</c>. The command verifies the source
+/// entry, the exact archive bytes, the manifest and the assembly ABI without loading module code.</summary>
+internal sealed record ModuleRegistryCheckView(
+    string Directory,
+    int Entries,
+    int Packages,
+    int Verified,
+    bool Valid,
+    IReadOnlyList<ModuleRegistryCheckEntryView> Modules,
+    string? Error);
 
 /// <summary>The typed payload of a successful <c>module new</c>.</summary>
 internal sealed record ModuleNewView(

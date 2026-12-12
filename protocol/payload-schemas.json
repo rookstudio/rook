@@ -2247,6 +2247,47 @@
         "signed": {
           "type": "boolean",
           "nullable": false
+        },
+        "abi": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
+    "ModuleRegistryCheckView": {
+      "schemaVersion": 2,
+      "properties": {
+        "directory": {
+          "type": "string",
+          "nullable": false
+        },
+        "entries": {
+          "type": "integer",
+          "nullable": false
+        },
+        "packages": {
+          "type": "integer",
+          "nullable": false
+        },
+        "verified": {
+          "type": "integer",
+          "nullable": false
+        },
+        "valid": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "modules": {
+          "type": "array",
+          "items": {
+            "ref": "ModuleRegistryCheckEntryView",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "error": {
+          "type": "string",
+          "nullable": true
         }
       }
     },

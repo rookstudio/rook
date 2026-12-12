@@ -932,7 +932,12 @@ rl module registry list
 rl module registry install <game>
 rl module registry install <game> --with <provider>
 rl module registry verify --registry ./index.json
+rl module registry check registries/acme --trust-key keys/acme-public.pem
 ```
+
+`check` is the publisher gate, not an install: it validates every source entry against the exact
+archive bytes, manifest, ABI, provenance and signature without loading module code. The official
+registry release uses it with the official module key and refuses unsigned packages.
 
 The default source is
 `https://raw.githubusercontent.com/rookstudio/rook-registry/registry/index.json`; when that host

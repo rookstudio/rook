@@ -44,6 +44,7 @@ public sealed class ModuleManagementPlugin(ModuleDeployment deployment, ModuleSe
         builder.AddCommand<ModuleIndexInstallCommand, ModuleIndexInstallInput, ProductCommandResult>();
         builder.AddCommand<ModuleRegistryListCommand, ModuleRegistryListInput, ProductCommandResult>();
         builder.AddCommand<ModuleRegistryVerifyCommand, ModuleRegistryVerifyInput, ProductCommandResult>();
+        builder.AddCommand<ModuleRegistryCheckCommand, ModuleRegistryCheckInput, ProductCommandResult>();
         builder.AddCommand<ModuleRegistryInstallCommand, ModuleRegistryInstallInput, ProductCommandResult>();
         builder.AddCommand<ModuleRegistryUpdateCommand, ModuleRegistryUpdateInput, ProductCommandResult>();
         builder.AddCommand<ModuleRemoveCommand, ModuleRemoveInput, ProductCommandResult>();
@@ -425,6 +426,33 @@ internal sealed record ModuleRegistryVerifyInput(
     string? Registry = null,
     [property: Flag("--refresh", help: "Ignore the cached registry.")]
     bool Refresh = false);
+
+/// <summary>Checks every package in one registry source before publication.</summary>
+[Payload(typeof(ModuleRegistryCheckView))]
+[Command("re.modules/module.registry.check", Summary = "Check registry source packages",
+    Execution = CommandExecution.ReadOnly,
+    Description =
+        "Validate one child registry source before signing or publishing it: every modules/*.json "
+        + "entry must have a local package archive whose sha256, manifest id/version/kind, host API, "
+        + "dependencies, ABI, provenance and version-3 signature agree. Host-owned assemblies, PDBs, "
+        + "XML files and unlisted archives are refused. No package code is loaded.",
+    Examples = new[]
+    {
+        "rl module registry check registries/acme --trust-key keys/publisher-public.pem",
+        "rl module registry check ./draft-registry --allow-unsigned",
+    })]
+internal sealed class ModuleRegistryCheckCommand(IModuleManagement service)
+    : ProductCommand<IModuleManagement, ModuleRegistryCheckInput>(service, "module.registry.check");
+
+/// <summary>Input for <see cref="ModuleRegistryCheckCommand"/>.</summary>
+internal sealed record ModuleRegistryCheckInput(
+    [property: Argument("directory", help: "Child registry directory with modules/ and packages/.")]
+    string Directory,
+    [property: Option("--trust-key", help: "Publisher public key (PEM) for package signatures.")]
+    string? TrustKey = null,
+    [property: Flag("--allow-unsigned", help:
+        "Allow unsigned packages for a local draft that will never be published.")]
+    bool AllowUnsigned = false);
 
 /// <summary>Installs one registry offer plus required dependencies.</summary>
 [Payload(typeof(ModuleRegistryInstallView))]

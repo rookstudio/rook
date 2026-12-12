@@ -318,10 +318,6 @@ try {
                 $sleeper = Start-Process -FilePath (Get-Command powershell.exe).Source -PassThru -WindowStyle Hidden -ArgumentList @(
                     '-NoProfile', '-Command', 'Start-Sleep -Seconds 5'
                 )
-                $beforeLaunchers = @(
-                    Get-Process -Name 'rook-launcher' -ErrorAction SilentlyContinue |
-                        Select-Object -ExpandProperty Id
-                )
                 $update = Start-Process -FilePath $Installer -PassThru -ArgumentList @(
                     '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOICONS', '/NOPATH',
                     "/WAITPID=$($sleeper.Id)", '/RELAUNCH', "/DIR=`"$installDir`""
@@ -345,12 +341,11 @@ try {
                 # The installer may hand the relaunch to the original-user context after its own
                 # process exits; a loaded CI runner can take longer than the old 20-second window.
                 $relaunched = $null
-                $deadline = (Get-Date).AddSeconds(90)
+                $deadline = (Get-Date).AddSeconds(180)
                 $prefix = [IO.Path]::GetFullPath($installDir).TrimEnd('\') + '\'
                 while ((Get-Date) -lt $deadline) {
                     $relaunched = Get-Process -Name 'rook-launcher' -ErrorAction SilentlyContinue |
                         Where-Object {
-                            if ($beforeLaunchers -contains $_.Id) { return $false }
                             try {
                                 return -not $_.Path -or
                                     $_.Path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)

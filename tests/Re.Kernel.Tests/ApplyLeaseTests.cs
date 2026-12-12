@@ -133,7 +133,25 @@ public sealed class ApplyLeaseTests : IDisposable
                 process.Kill(entireProcessTree: true);
         }
 
-        using var reacquired = ApplyLease.Acquire(_workspace);
+        using var reacquired = await AcquireEventuallyAsync(_workspace);
+    }
+
+    private static async Task<ApplyLease> AcquireEventuallyAsync(KernelWorkspace workspace)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (true)
+        {
+            try
+            {
+                return ApplyLease.Acquire(workspace);
+            }
+            catch (ApplyLeaseBusyException) when (DateTime.UtcNow < deadline)
+            {
+                // Windows closes the killed process's handles asynchronously; the lease is free
+                // as soon as the kernel releases the file, not necessarily when WaitForExit returns.
+                await Task.Delay(20);
+            }
+        }
     }
 
     private static async Task WaitForFileAsync(Process process, string path)
@@ -163,7 +181,7 @@ public sealed class ApplyLeaseTests : IDisposable
         var here = new DirectoryInfo(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar));
         var path = Path.Combine(
             dir!.FullName, "Re.Kernel.CrashHarness", "bin", here.Parent!.Name, here.Name,
-            "Re.Kernel.CrashHarness");
+            "Re.Kernel.CrashHarness" + (OperatingSystem.IsWindows() ? ".exe" : ""));
         File.Exists(path).Should().BeTrue($"crash harness must be built at {path}");
         return path;
     }

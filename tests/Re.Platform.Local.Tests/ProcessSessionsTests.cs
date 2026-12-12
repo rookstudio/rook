@@ -108,14 +108,10 @@ public sealed class ProcessSessionsTests
         {
             await using var sessions = new LocalProcessSessions(root);
             var filler = new string('a', 4090);
+            var shell = TestProcess.Executable(root, $"out {filler}SECRET-TOKEN");
             var session = await sessions.StartAsync(new ProcessSessionSpec(
-                "/bin/sh",
-                [
-                    "-c",
-                    "printf '%s' \"$1\"; printf 'SECRET'; sleep 0.2; printf '%s' '-TOKEN'",
-                    "sh",
-                    filler,
-                ],
+                shell,
+                [],
                 root,
                 new Dictionary<string, string>(StringComparer.Ordinal))
             {
@@ -145,9 +141,10 @@ public sealed class ProcessSessionsTests
         try
         {
             await using var sessions = new LocalProcessSessions(root);
+            var shell = TestProcess.Executable(root, "out SECRETALPHABETA");
             var session = await sessions.StartAsync(new ProcessSessionSpec(
-                "/bin/sh",
-                ["-c", "printf 'SECRETALPHABETA'"],
+                shell,
+                [],
                 root,
                 new Dictionary<string, string>(StringComparer.Ordinal))
             {
@@ -161,8 +158,16 @@ public sealed class ProcessSessionsTests
             await session.WaitAsync();
             var output = await session.ReadOutputAsync();
 
-            output.Should().Be("[one]");
-            (await File.ReadAllTextAsync(session.OutputPath!)).Should().Be("[one]");
+            output.TrimEnd().Should().Be("[one]");
+            await using (var log = new FileStream(
+                session.OutputPath!,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete))
+            using (var reader = new StreamReader(log))
+            {
+                (await reader.ReadToEndAsync()).TrimEnd().Should().Be("[one]");
+            }
             output.Should().NotContain("SECRETALPHA").And.NotContain("ALPHABETA");
         }
         finally
@@ -178,9 +183,10 @@ public sealed class ProcessSessionsTests
         try
         {
             await using var sessions = new LocalProcessSessions(root);
+            var shell = TestProcess.Executable(root, "out ALPHA");
             var session = await sessions.StartAsync(new ProcessSessionSpec(
-                "/bin/sh",
-                ["-c", "printf 'ALPHA'"],
+                shell,
+                [],
                 root,
                 new Dictionary<string, string>(StringComparer.Ordinal))
             {
@@ -194,7 +200,7 @@ public sealed class ProcessSessionsTests
             await session.WaitAsync();
             var output = await session.ReadOutputAsync();
 
-            output.Should().Be("REPLACED");
+            output.TrimEnd().Should().Be("REPLACED");
         }
         finally
         {

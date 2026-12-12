@@ -919,6 +919,22 @@ public sealed class ContentDeploymentEngineTests
     }
 
     [Fact]
+    public async Task PurgeOfAnExactPathIsNotACaseCollision()
+    {
+        using var fixture = new DeploymentFixture();
+        var engine = fixture.Engine(caseInsensitive: true);
+        var source = fixture.WriteSource("a.bin", "alpha");
+        await engine.ApplyAsync(
+            "instance", [fixture.Desired("a.bin", source)],
+            DeploymentFixture.Confirmed());
+
+        await engine.PurgeAsync(
+            "instance", new ContentDeploymentPurgeRequest("instance", Confirmed: true));
+
+        File.Exists(fixture.Target("a.bin")).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task ASymbolicLinkSourceIsRefused()
     {
         using var fixture = new DeploymentFixture();

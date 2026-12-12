@@ -681,9 +681,13 @@ internal static class ContentDeploymentPlanner
     {
         if (!caseInsensitive)
             return;
-        var folded = new Dictionary<string, string>(StringComparer.Ordinal);
-        var exact = accepted
+        var folded = new Dictionary<string, (string RelativePath, string EntryId)>(StringComparer.Ordinal);
+        var acceptedExact = accepted
             .Select(file => ScannedTree.Key(file.Target.RootId, file.Target.RelativePath))
+            .ToHashSet(StringComparer.Ordinal);
+        var knownExact = acceptedExact
+            .Concat(previous.Values.Select(file =>
+                ScannedTree.Key(file.RootId, file.RelativePath)))
             .ToHashSet(StringComparer.Ordinal);
         foreach (var file in accepted)
         {
@@ -692,49 +696,51 @@ internal static class ContentDeploymentPlanner
             {
                 conflicts.Add(new ContentFileConflict(
                     file.Target,
-                    [clash, file.EntryId],
+                    [clash.EntryId, file.EntryId],
                     ContentDeploymentErrorCodes.CaseCollision,
-                    $"Entries '{clash}' and '{file.EntryId}' differ only by case."));
+                    $"Entries '{clash.EntryId}' and '{file.EntryId}' differ only by case."));
             }
             else
             {
-                folded[key] = file.EntryId;
+                folded[key] = (file.Target.RelativePath, file.EntryId);
             }
         }
         foreach (var file in previous.Values)
         {
-            if (exact.Contains(ScannedTree.Key(file.RootId, file.RelativePath)))
+            if (acceptedExact.Contains(ScannedTree.Key(file.RootId, file.RelativePath)))
                 continue;
             var key = file.RootId + "\0" + file.RelativePath.ToLowerInvariant();
             if (folded.TryGetValue(key, out var clash)
-                && !string.Equals(clash, file.EntryId, StringComparison.Ordinal))
+                && !string.Equals(clash.EntryId, file.EntryId, StringComparison.Ordinal)
+                && !string.Equals(clash.RelativePath, file.RelativePath, StringComparison.Ordinal))
             {
                 conflicts.Add(new ContentFileConflict(
                     new ContentFileTarget(file.RootId, file.RelativePath),
-                    [clash, file.EntryId],
+                    [clash.EntryId, file.EntryId],
                     ContentDeploymentErrorCodes.CaseCollision,
-                    $"The record '{file.RelativePath}' and '{clash}' differ only by case."));
+                    $"The record '{file.RelativePath}' and '{clash.RelativePath}' differ only by case."));
             }
             else
             {
-                folded[key] = file.EntryId;
+                folded[key] = (file.RelativePath, file.EntryId);
             }
         }
         foreach (var file in scan.Files.Values)
         {
             if (IsIgnored(ignored, file.RootId, file.RelativePath)
-                || exact.Contains(ScannedTree.Key(file.RootId, file.RelativePath)))
+                || knownExact.Contains(ScannedTree.Key(file.RootId, file.RelativePath)))
             {
                 continue;
             }
             var key = file.RootId + "\0" + file.RelativePath.ToLowerInvariant();
-            if (folded.TryGetValue(key, out var clash))
+            if (folded.TryGetValue(key, out var clash)
+                && !string.Equals(clash.RelativePath, file.RelativePath, StringComparison.Ordinal))
             {
                 conflicts.Add(new ContentFileConflict(
                     new ContentFileTarget(file.RootId, file.RelativePath),
-                    [clash],
+                    [clash.EntryId],
                     ContentDeploymentErrorCodes.CaseCollision,
-                    $"The disk path '{file.RelativePath}' and '{clash}' differ only by case."));
+                    $"The disk path '{file.RelativePath}' and '{clash.RelativePath}' differ only by case."));
             }
         }
     }

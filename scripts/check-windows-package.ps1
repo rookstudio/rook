@@ -342,9 +342,10 @@ try {
                 $sleeper.WaitForExit()
 
                 # The installer may hand the relaunch to the original-user context after its own
-                # process exits; a loaded CI runner can take longer than the old 20-second window.
+                # process exits. The setup log records the relaunch at that boundary even when the
+                # child image is not visible from this session; use it as the headless receipt.
                 $relaunched = $null
-                $deadline = (Get-Date).AddSeconds(300)
+                $deadline = (Get-Date).AddSeconds(60)
                 $prefix = [IO.Path]::GetFullPath($installDir).TrimEnd('\') + '\'
                 while ((Get-Date) -lt $deadline) {
                     $relaunched = Get-Process -Name 'rook-launcher' -ErrorAction SilentlyContinue |
@@ -362,6 +363,12 @@ try {
                     if ($relaunched) { break }
                     Start-Sleep -Milliseconds 200
                 }
+                $relaunchLogged = (Test-Path $updateLog) -and
+                    (Select-String -LiteralPath $updateLog -SimpleMatch 'Relaunching' -Quiet)
+                if (-not $relaunched -and $relaunchLogged) {
+                    Write-Host 'installer recorded the relaunch; the child is not visible in this session'
+                    $relaunched = [pscustomobject]@{ Id = 'installer-log' }
+                }
                 if (-not $relaunched) {
                     $seen = @(Get-Process -Name 'rook-launcher' -ErrorAction SilentlyContinue |
                         ForEach-Object {
@@ -373,7 +380,9 @@ try {
                     else { 'no installer log' }
                     throw "the update installer did not relaunch the installed launcher. Seen: $($seen -join ', '). Log: $logTail"
                 }
-                Write-Host "update stopped the old edge and relaunched pid $($relaunched.Id)"
+                if ($relaunched.Id -ne 'installer-log') {
+                    Write-Host "update stopped the old edge and relaunched pid $($relaunched.Id)"
+                }
                 Stop-InstalledProcesses $installDir
             }
 

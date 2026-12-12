@@ -6,21 +6,21 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-81 entries: 77 fixed, 0 open, 4 accepted.
+82 entries: 78 fixed, 0 open, 4 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 81 |
-| Fixed | 77 |
+| Entries | 82 |
+| Fixed | 78 |
 | Open | 0 |
 | Accepted | 4 |
 | Open P0 | 0 |
 | Open P1 | 0 |
-| Guard references | 121 |
-| Distinct guards | 86 |
+| Guard references | 122 |
+| Distinct guards | 87 |
 
 ## Open
 
@@ -42,6 +42,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
+| [FR-0082](ledger/FR-0082-the-build-lock-was-inherited-by-a-compiler-server.md) | 2026-12-12 | p1 | tooling/build | The workspace build lock was inherited by a compiler server | [416396b](https://github.com/rookstudio/rook/commit/416396b) | [`check`](../../workspace/build-lock-test.sh) |
 | [FR-0081](ledger/FR-0081-a-steam-launch-handoff-was-reported-as-refused.md) | 2026-12-12 | p1 | game/rimworld | A Steam launch handoff was reported as refused |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/rimworld/tests/Re.Eco.RimWorld.Tests/RimWorldWorkspaceTests.cs) |
 | [FR-0080](ledger/FR-0080-a-steam-install-action-used-an-undocumented-client-uri.md) | 2026-12-12 | p2 | launcher/steam | A Valve-documented Steam install deep link was treated as undocumented |  | [`test`](../../tests/Re.Steam.Tests/SteamClientTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/drg/tests/Re.Module.Drg.Tests/DrgModuleHostTests.cs) |
 | [FR-0079](ledger/FR-0079-a-contract-mismatch-was-refused-after-copying-the-module.md) | 2026-12-12 | p1 | module/loader | A contract mismatch was refused only after copying the module |  | [`test`](../../tests/Re.Modules.Tests/ModuleAbiTests.cs) |
@@ -127,8 +128,8 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | sdk | 17 | 16 | 0 | 1 |
 | launcher | 16 | 15 | 0 | 1 |
 | game | 15 | 14 | 0 | 1 |
+| tooling | 15 | 15 | 0 | 0 |
 | module | 14 | 13 | 0 | 1 |
-| tooling | 14 | 14 | 0 | 0 |
 | contracts | 4 | 4 | 0 | 0 |
 | conductor | 1 | 1 | 0 | 0 |
 
@@ -162,7 +163,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs`](../../tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs) | test | [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-61 guards protect a single entry and are linked from that entry.
+62 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

@@ -55,7 +55,11 @@ rook/workspace/with-build-lock.sh dotnet test path/to/tests.csproj
 ```
 
 The lock is keyed by the workspace root and lives in `${TMPDIR:-/tmp}`; it does not serialize two
-separate workspaces. Without `flock` the wrapper prints one warning and runs the command unsynchronized.
+separate workspaces. The wrapper keeps the lock in its own shell and closes the descriptor for the
+child, so a long-lived compiler server cannot inherit the lock and keep it after the command exits.
+Without `flock` the wrapper prints one warning and runs the command unsynchronized.
+`workspace/build-lock-test.sh`, run by `verify.sh`, locks a command that leaves a background child
+and then requires the same lock to be immediately acquirable.
 
 ## Cross-repository pins
 

@@ -101,4 +101,5 @@ else
   "$dir/check-state.sh" "${common[@]}" "${state_args[@]}"
 fi
 "$dir/check-contracts.sh" "${common[@]}"
+"$dir/build-lock-test.sh"
 "$dir/friction/friction.py" check "${common[@]}"

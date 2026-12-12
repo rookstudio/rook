@@ -1,4 +1,6 @@
+using System.IO.Compression;
 using FluentAssertions;
+using Re.GameKit;
 
 namespace Re.GameKit.Tests;
 
@@ -126,6 +128,94 @@ public sealed class LogTailTests
     public void DetectsOnlyPrefixLevels(string line, LogLevel expected)
     {
         LogLevelParser.Detect(line).Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task CursorReadsOnlyCompleteNewLinesAndAdvances()
+    {
+        using var tree = new TempTree();
+        var path = tree.PathOf("game.log");
+        await File.WriteAllTextAsync(path, "one\npart");
+
+        var first = await LogTailReader.ReadSinceAsync(path, new LogCursor(0));
+
+        first.Records.Select(record => record.Text).Should().Equal("one");
+        first.NextOffset.Should().Be(4);
+        first.AtEnd.Should().BeFalse();
+        first.Reset.Should().BeFalse();
+
+        await File.AppendAllTextAsync(path, "ial\ntwo\n");
+        var second = await LogTailReader.ReadSinceAsync(path, new LogCursor(first.NextOffset));
+
+        second.Records.Select(record => record.Text).Should().Equal("partial", "two");
+        second.NextOffset.Should().Be(new FileInfo(path).Length);
+        second.AtEnd.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task CursorResetsWhenTheFileShrinks()
+    {
+        using var tree = new TempTree();
+        var path = tree.PathOf("game.log");
+        await File.WriteAllTextAsync(path, "old one\nold two\n");
+        var oldLength = new FileInfo(path).Length;
+
+        await File.WriteAllTextAsync(path, "new\n");
+        var tail = await LogTailReader.ReadSinceAsync(path, new LogCursor(oldLength));
+
+        tail.Reset.Should().BeTrue();
+        tail.Records.Select(record => record.Text).Should().Equal("new");
+        tail.NextOffset.Should().Be(new FileInfo(path).Length);
+    }
+
+    [Fact]
+    public async Task GzipReadKeepsTheRequestedTailAndCountsLines()
+    {
+        using var tree = new TempTree();
+        var path = tree.PathOf("old.log.gz");
+        await using (var output = File.Create(path))
+        await using (var gzip = new GZipStream(output, CompressionLevel.Fastest))
+        await using (var writer = new StreamWriter(gzip))
+            await writer.WriteAsync("[INFO] one\n[WARN] two\n[ERROR] three\n");
+
+        var tail = await LogTailReader.ReadAsync(path, new LogTailOptions { Lines = 2 });
+
+        tail.Records.Select(record => record.Text).Should().Equal(
+            "[WARN] two", "[ERROR] three");
+        tail.Records.Select(record => record.Level).Should().Equal(LogLevel.Warn, LogLevel.Error);
+        tail.TotalLines.Should().Be(3);
+        tail.StartLine.Should().Be(1);
+        tail.NextOffset.Should().Be(new FileInfo(path).Length);
+    }
+
+    [Fact]
+    public async Task FollowYieldsNewBatchesAndStopsOnCancellation()
+    {
+        using var tree = new TempTree();
+        var path = tree.PathOf("game.log");
+        await File.WriteAllTextAsync(path, "start\n");
+        using var cancel = new CancellationTokenSource();
+        await using var batches = LogTailReader.FollowAsync(
+                path,
+                new LogCursor(0),
+                new LogTailOptions { Lines = 10 },
+                TimeSpan.FromMilliseconds(10),
+                cancel.Token)
+            .GetAsyncEnumerator();
+
+        (await batches.MoveNextAsync()).Should().BeTrue();
+        batches.Current.Records.Select(record => record.Text).Should().Equal("start");
+
+        await File.AppendAllTextAsync(path, "next\n");
+        (await batches.MoveNextAsync()).Should().BeTrue();
+        batches.Current.Records.Select(record => record.Text).Should().Equal("next");
+
+        cancel.Cancel();
+        var stopped = async () =>
+        {
+            await batches.MoveNextAsync();
+        };
+        await stopped.Should().ThrowAsync<OperationCanceledException>();
     }
 
     [Fact]

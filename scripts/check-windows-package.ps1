@@ -133,6 +133,20 @@ function Stop-InstalledProcesses([string]$InstallDir) {
         }
         catch { }
     }
+    # A relaunch handed to another session can be absent from Get-Process in this one. WMI still
+    # reports its image path, so the uninstaller does not inherit a locked file.
+    $filter = "Name='rook-launcher.exe' OR Name='rook_desktop.exe' OR " +
+        "Name='rookd.exe' OR Name='rl.exe'"
+    foreach ($process in @(Get-CimInstance Win32_Process -Filter $filter `
+            -ErrorAction SilentlyContinue)) {
+        try {
+            if ($process.ExecutablePath -and
+                $process.ExecutablePath.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+                Stop-Process -Id ([int]$process.ProcessId) -Force -ErrorAction SilentlyContinue
+            }
+        }
+        catch { }
+    }
 }
 
 function Get-PathEntries([string]$Value) {

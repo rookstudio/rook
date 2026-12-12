@@ -226,6 +226,27 @@ type Re.Steam.SteamLaunchConfiguration
   property System.UInt32 AppId
 type Re.Steam.SteamLaunchConfigurationProbe
   method Re.Steam.SteamLaunchConfiguration Inspect(System.String, System.UInt32, System.Collections.Generic.IReadOnlyList<Re.Steam.SteamLibrary>)
+type Re.Steam.SteamLaunchOptions
+  method Re.Steam.SteamLaunchOptionsChange Apply(System.String, System.UInt32, System.String, System.String)
+  method Re.Steam.SteamLaunchOptionsChange Preview(System.String, System.UInt32, System.String, System.String)
+  method Re.Steam.SteamLaunchOptionsChange Read(System.String, System.UInt32, System.String)
+type Re.Steam.SteamLaunchOptionsChange
+  ctor(System.String, System.String, System.UInt32, System.String, System.String, System.Boolean, System.String)
+  method Re.Steam.SteamLaunchOptionsChange <Clone>$()
+  method System.Boolean Equals(Re.Steam.SteamLaunchOptionsChange)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Steam.SteamLaunchOptionsChange, Re.Steam.SteamLaunchOptionsChange)
+  method System.Boolean op_Inequality(Re.Steam.SteamLaunchOptionsChange, Re.Steam.SteamLaunchOptionsChange)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.UInt32, ref System.String, ref System.String, ref System.Boolean, ref System.String)
+  property System.Boolean Changed
+  property System.String After
+  property System.String BackupPath
+  property System.String Before
+  property System.String Path
+  property System.String UserId
+  property System.UInt32 AppId
 type Re.Steam.SteamLibrary
   ctor(System.String, System.String)
   method Re.Steam.SteamLibrary <Clone>$()

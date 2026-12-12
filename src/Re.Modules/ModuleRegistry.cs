@@ -35,7 +35,8 @@ public sealed record ModuleRegistryEntry(
     string? License = null,
     string? Homepage = null,
     string? Source = null,
-    int MinHostApi = 1)
+    int MinHostApi = 1,
+    IReadOnlyList<string>? Platforms = null)
 {
     /// <summary>The registry document the entry came from; relative package URLs resolve against
     /// it. This is transport metadata, not signed registry content.</summary>
@@ -99,7 +100,15 @@ public sealed record ModuleRegistryDocument(
                 .Append(tags).Append('\t')
                 .Append(entry.Homepage ?? string.Empty).Append('\t')
                 .Append(entry.Source ?? string.Empty).Append('\t')
-                .Append(entry.License ?? string.Empty).Append('\n');
+                .Append(entry.License ?? string.Empty);
+            if (SchemaVersion >= 2)
+            {
+                builder.Append('\t')
+                    .Append(string.Join(
+                        ",",
+                        (entry.Platforms ?? []).Order(StringComparer.Ordinal)));
+            }
+            builder.Append('\n');
         }
 
         return builder.ToString();
@@ -133,8 +142,12 @@ public sealed class ModuleRegistry
     /// <summary>The document kind marker.</summary>
     public const string Kind = "re.module-registry";
 
-    /// <summary>The newest registry schema this host understands.</summary>
-    public const int CurrentSchemaVersion = 1;
+    /// <summary>The newest registry schema this host understands. Schema 2 signs the module
+    /// <c>platforms</c> field; schema 1 remains readable for existing child registries.</summary>
+    public const int CurrentSchemaVersion = 2;
+
+    /// <summary>The oldest registry schema this host still understands.</summary>
+    public const int MinimumSchemaVersion = 1;
 
     /// <summary>The verified document.</summary>
     public ModuleRegistryDocument Document { get; }
@@ -190,6 +203,7 @@ public sealed class ModuleRegistry
             })
             .ToArray();
         var locked = new ModuleRegistryDocument(
+            SchemaVersion: CurrentSchemaVersion,
             Name: "Lockfile",
             IssuedAt: DateTimeOffset.UnixEpoch,
             ExpiresAt: DateTimeOffset.MaxValue,
@@ -254,6 +268,7 @@ public sealed class ModuleRegistry
             ? registries[0].Document.Name
             : "Federated module registry";
         var document = new ModuleRegistryDocument(
+            SchemaVersion: CurrentSchemaVersion,
             Name: name,
             IssuedAt: issued,
             ExpiresAt: expires,
@@ -344,11 +359,11 @@ public sealed class ModuleRegistry
         }
 
         if (!string.Equals(document.Kind, Kind, StringComparison.Ordinal)
-            || document.SchemaVersion != CurrentSchemaVersion)
+            || document.SchemaVersion is < MinimumSchemaVersion or > CurrentSchemaVersion)
         {
             error = $"Module registry '{source}' declares kind '{document.Kind}' schema "
                 + $"{document.SchemaVersion}; this host speaks '{Kind}' schema "
-                + $"{CurrentSchemaVersion}.";
+                + $"{MinimumSchemaVersion} through {CurrentSchemaVersion}.";
             return null;
         }
 
@@ -409,7 +424,7 @@ public sealed class ModuleRegistry
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in entries)
         {
-            var entryError = ValidateEntry(entry);
+            var entryError = ValidateEntry(entry, document.SchemaVersion);
             if (entryError is not null)
             {
                 error = $"Module registry '{source}': {entryError}";
@@ -606,7 +621,7 @@ public sealed class ModuleRegistry
                     return true;
             }
 
-            var candidates = (Document.Modules ?? [])
+            var matching = (Document.Modules ?? [])
                 .Where(entry => string.Equals(entry.Id, moduleId, StringComparison.Ordinal))
                 .Select(entry => new
                 {
@@ -615,10 +630,24 @@ public sealed class ModuleRegistry
                 })
                 .Where(candidate => candidate.Version is not null
                     && range.Contains(candidate.Version.Value))
+                .ToArray();
+            var candidates = matching
+                .Where(candidate => ModulePlatforms.Supports(candidate.Entry.Platforms))
                 .OrderByDescending(candidate => candidate.Version)
                 .ToArray();
             if (candidates.Length == 0)
             {
+                if (matching.Length > 0)
+                {
+                    failure = $"{requiredBy} requires module '{moduleId}' matching '{range}', "
+                        + $"but its signed offers target {string.Join(
+                            "; ",
+                            matching.Select(candidate => ModulePlatforms.Display(
+                                candidate.Entry.Platforms)).Distinct(StringComparer.Ordinal))}; "
+                        + $"this host is {ModulePlatforms.Current}.";
+                    return false;
+                }
+
                 failure = $"{requiredBy} requires module '{moduleId}' matching '{range}', "
                     + "but the signed registry has no such version"
                     + (provided.TryGetValue(moduleId, out var present)
@@ -695,7 +724,7 @@ public sealed class ModuleRegistry
             System.IO.Path.Combine(directory, url.Replace('/', System.IO.Path.DirectorySeparatorChar)));
     }
 
-    private static string? ValidateEntry(ModuleRegistryEntry entry)
+    private static string? ValidateEntry(ModuleRegistryEntry entry, int schemaVersion)
     {
         if (!IsSafeModuleId(entry.Id))
             return $"entry id '{entry.Id}' is not a safe module id.";
@@ -716,6 +745,11 @@ public sealed class ModuleRegistry
         if (entry.MinHostApi < 1 || entry.MinHostApi > ModuleContract.Version)
             return $"entry '{entry.Id}' requires host API {entry.MinHostApi}; this host provides "
                 + $"{ModuleContract.Version}.";
+        if (entry.Platforms is { Count: > 0 } && schemaVersion < 2)
+            return $"entry '{entry.Id}' declares platforms under registry schema {schemaVersion}; "
+                + "platforms require schema 2.";
+        if (ModulePlatforms.Validate(entry.Platforms) is { } platformError)
+            return $"entry '{entry.Id}' {platformError}";
         if (entry.Group is { Length: > 64 } || !SafeText(entry.Group))
             return $"entry '{entry.Id}' has an invalid group.";
         if (entry.License is { Length: > 64 } || !SafeText(entry.License))

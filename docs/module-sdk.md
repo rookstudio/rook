@@ -54,6 +54,9 @@ The manifest schema is separate from the assembly contract. `module.json` schema
 identity, kind, distribution, permissions, settings and capabilities; schema **2** adds
 `afterOptional`, a list of ordering hints that never skips the module when an id is absent. Unknown
 fields are rejected. A missing `schemaVersion` means 1, so existing manifests keep their meaning.
+The optional `platforms` list (`linux`, `windows`, `macos`, `freebsd`, `android`, `ios`) is also
+validated; absent or empty means every platform. The signed registry carries the same field for
+discovery, and the loaded manifest is checked again before an assembly is loaded.
 Rebuilt modules declare `"minHostApi": 3`; a module that names `minHostApi` 3 on a host that speaks
 contract 3 loads, and one that still names 1 is accepted by the manifest check but then refused by
 the assembly check if it was built against the old contract.
@@ -503,7 +506,7 @@ The minimal manifest still loads in the default permissive mode:
 }
 ```
 
-The extended schema is optional:
+The extended schema is optional; `platforms` restricts the host where the module may load:
 
 ```json
 {
@@ -519,6 +522,7 @@ The extended schema is optional:
   "minHostApi": 3,
   "permissions": ["network", "process"],
   "settings": ["RELIB_MY_CLIENT_ID"],
+  "platforms": ["linux"],
   "capabilities": ["example:hello"],
   "sha256": "<64 lowercase hex chars>",
   "signature": "<base64 ECDSA signature>",

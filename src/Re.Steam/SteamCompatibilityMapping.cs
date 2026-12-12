@@ -88,7 +88,7 @@ public static class SteamCompatibilityMapping
         Dictionary<string, object> root;
         try
         {
-            root = Mutable(ValveKeyValues.Parse(text));
+            root = ValveKeyValuesTree.Mutable(ValveKeyValues.Parse(text));
         }
         catch (FormatException exception)
         {
@@ -96,11 +96,11 @@ public static class SteamCompatibilityMapping
                 "Steam's config.vdf could not be parsed: " + exception.Message, exception);
         }
 
-        var install = Ensure(root, "InstallConfigStore");
-        var software = Ensure(install, "Software");
-        var valve = Ensure(software, "Valve");
-        var steam = Ensure(valve, "Steam");
-        var mapping = Ensure(steam, MappingKey);
+        var install = ValveKeyValuesTree.Ensure(root, "InstallConfigStore");
+        var software = ValveKeyValuesTree.Ensure(install, "Software");
+        var valve = ValveKeyValuesTree.Ensure(software, "Valve");
+        var steam = ValveKeyValuesTree.Ensure(valve, "Steam");
+        var mapping = ValveKeyValuesTree.Ensure(steam, MappingKey);
         var key = (global ? 0 : appId).ToString(CultureInfo.InvariantCulture);
 
         if (string.IsNullOrWhiteSpace(tool))
@@ -109,67 +109,15 @@ public static class SteamCompatibilityMapping
         }
         else
         {
-            var entry = Ensure(mapping, key);
+            var entry = ValveKeyValuesTree.Ensure(mapping, key);
             entry["name"] = tool;
             if (!entry.ContainsKey("config"))
                 entry["config"] = string.Empty;
             entry["priority"] = "250";
         }
 
-        var output = new StringBuilder(text.Length + 256);
-        WriteObject(output, root, 0);
-        return output.ToString();
+        var output = ValveKeyValuesWriter.Write(root, text.Length + 256);
+        return output;
     }
 
-    private static Dictionary<string, object> Ensure(
-        Dictionary<string, object> parent,
-        string key)
-    {
-        if (parent.TryGetValue(key, out var value)
-            && value is IReadOnlyDictionary<string, object> existing)
-        {
-            var mutable = Mutable(existing);
-            parent[key] = mutable;
-            return mutable;
-        }
-
-        var created = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
-        parent[key] = created;
-        return created;
-    }
-
-    private static Dictionary<string, object> Mutable(
-        IReadOnlyDictionary<string, object> value)
-    {
-        if (value is Dictionary<string, object> dictionary)
-            return dictionary;
-        return new Dictionary<string, object>(value, StringComparer.OrdinalIgnoreCase);
-    }
-
-    private static void WriteObject(
-        StringBuilder output,
-        IReadOnlyDictionary<string, object> value,
-        int depth)
-    {
-        foreach (var (key, raw) in value)
-        {
-            var indent = new string('\t', depth);
-            output.Append(indent).Append('"').Append(Escape(key)).Append('"');
-            if (raw is IReadOnlyDictionary<string, object> child)
-            {
-                output.Append('\n').Append(indent).Append("{\n");
-                WriteObject(output, child, depth + 1);
-                output.Append(indent).Append("}\n");
-            }
-            else
-            {
-                output.Append(' ').Append('"').Append(Escape(raw as string ?? string.Empty))
-                    .Append('"').Append('\n');
-            }
-        }
-    }
-
-    private static string Escape(string value) =>
-        value.Replace("\\", "\\\\", StringComparison.Ordinal)
-            .Replace("\"", "\\\"", StringComparison.Ordinal);
 }

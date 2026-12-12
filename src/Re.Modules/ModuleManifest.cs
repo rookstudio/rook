@@ -86,6 +86,12 @@ internal sealed record ModuleManifest
     /// host exposes only keys listed here; absent or empty means none.</summary>
     public IReadOnlyList<string>? Settings { get; init; }
 
+    /// <summary>Operating systems this module supports: <c>linux</c>, <c>windows</c>,
+    /// <c>macos</c>, <c>freebsd</c>, <c>android</c> or <c>ios</c>. Absent or empty means every
+    /// platform. The signed registry carries the same field for discovery; this local copy is
+    /// checked again before an assembly is loaded.</summary>
+    public IReadOnlyList<string>? Platforms { get; init; }
+
     /// <summary>Module-owned capability names this manifest declares for non-executing surfaces
     /// such as <c>module list</c>. Names are lowercase <c>domain:name</c> tokens; they are
     /// descriptive, not permission grants, and the host does not enforce them.</summary>
@@ -222,6 +228,61 @@ public static class ModuleExecution
         Normalize(value) is InProcess or Isolated;
 }
 
+/// <summary>The operating-system vocabulary shared by manifests and signed registry offers.</summary>
+internal static class ModulePlatforms
+{
+    internal const string Linux = "linux";
+    internal const string Windows = "windows";
+    internal const string MacOs = "macos";
+    internal const string FreeBsd = "freebsd";
+    internal const string Android = "android";
+    internal const string Ios = "ios";
+
+    private static readonly HashSet<string> Known = new(StringComparer.Ordinal)
+    {
+        Linux, Windows, MacOs, FreeBsd, Android, Ios,
+    };
+
+    /// <summary>The platform token for this process.</summary>
+    internal static string Current =>
+        OperatingSystem.IsLinux() ? Linux
+        : OperatingSystem.IsWindows() ? Windows
+        : OperatingSystem.IsMacOS() ? MacOs
+        : OperatingSystem.IsFreeBSD() ? FreeBsd
+        : OperatingSystem.IsAndroid() ? Android
+        : OperatingSystem.IsIOS() ? Ios
+        : "unknown";
+
+    /// <summary>An empty declaration is intentionally universal; an unknown current platform
+    /// matches only an empty declaration.</summary>
+    internal static bool Supports(IReadOnlyList<string>? platforms) =>
+        platforms is not { Count: > 0 }
+        || platforms.Contains(Current, StringComparer.Ordinal);
+
+    /// <summary>Validates a platform list without consulting the current process.</summary>
+    internal static string? Validate(IReadOnlyList<string>? platforms)
+    {
+        if (platforms is null)
+            return null;
+        if (platforms.Count > Known.Count)
+            return "declares duplicate or too many platforms.";
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var platform in platforms)
+        {
+            if (!Known.Contains(platform))
+                return $"declares unknown platform '{platform}'.";
+            if (!seen.Add(platform))
+                return $"declares platform '{platform}' twice.";
+        }
+        return null;
+    }
+
+    internal static string Display(IReadOnlyList<string>? platforms) =>
+        platforms is { Count: > 0 }
+            ? string.Join(", ", platforms)
+            : "all";
+}
+
 /// <summary>The one compatibility check for a parsed manifest. The loader, audit, install, verify
 /// and list paths all reach this before any assembly is loaded.</summary>
 internal static class ModuleCompatibility
@@ -292,6 +353,15 @@ internal static class ModuleCompatibility
         {
             return $"Module '{manifest.Id}' requires host API {manifest.MinHostApi}; "
                 + $"this host provides API {ModuleContract.Version}.";
+        }
+
+        if (ModulePlatforms.Validate(manifest.Platforms) is { } platformError)
+            return $"Module '{manifest.Id}' {platformError}";
+
+        if (!ModulePlatforms.Supports(manifest.Platforms))
+        {
+            return $"Module '{manifest.Id}' supports {ModulePlatforms.Display(manifest.Platforms)}; "
+                + $"this host is {ModulePlatforms.Current}.";
         }
 
         if (!string.IsNullOrWhiteSpace(manifest.Kind)

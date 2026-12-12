@@ -471,6 +471,7 @@ internal static class ModuleRegistryChecker
         out string? error)
     {
         var document = new ModuleRegistryDocument(
+            SchemaVersion: ModuleRegistry.CurrentSchemaVersion,
             Name: "registry source check",
             IssuedAt: now.AddDays(-1),
             ExpiresAt: now.AddDays(1),

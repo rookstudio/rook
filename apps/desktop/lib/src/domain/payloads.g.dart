@@ -4562,6 +4562,8 @@ class ModuleRegistryEntryView {
     this.defaultValue = false,
     this.group = null,
     this.tags = const [],
+    this.platforms = const [],
+    this.supported = false,
     this.dependencies = const [],
     this.packageUrl = '',
     this.sha256 = '',
@@ -4581,6 +4583,8 @@ class ModuleRegistryEntryView {
   final bool defaultValue;
   final String? group;
   final List<String> tags;
+  final List<String> platforms;
+  final bool supported;
   final List<String> dependencies;
   final String packageUrl;
   final String sha256;
@@ -4602,6 +4606,8 @@ class ModuleRegistryEntryView {
         defaultValue: _bool(json['default']),
         group: _stringOrNull(json['group']),
         tags: _list(json['tags'], (item) => _string(item)),
+        platforms: _list(json['platforms'], (item) => _string(item)),
+        supported: _bool(json['supported']),
         dependencies: _list(json['dependencies'], (item) => _string(item)),
         packageUrl: _string(json['packageUrl']),
         sha256: _string(json['sha256']),
@@ -4623,6 +4629,8 @@ class ModuleRegistryEntryView {
         'default': defaultValue,
         'group': group,
         'tags': tags,
+        'platforms': platforms,
+        'supported': supported,
         'dependencies': dependencies,
         'packageUrl': packageUrl,
         'sha256': sha256,

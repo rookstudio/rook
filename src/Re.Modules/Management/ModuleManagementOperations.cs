@@ -1494,7 +1494,11 @@ internal sealed partial class ModuleManagementOperations(
 
         var registry = load.Registry;
         var installed = includeInstalled ? InstalledVersions() : new Dictionary<string, string>();
-        var entries = (registry.Document.Modules ?? [])
+        var allOffers = registry.Document.Modules ?? [];
+        var compatibleOffers = allOffers
+            .Where(entry => ModulePlatforms.Supports(entry.Platforms))
+            .ToArray();
+        var entries = compatibleOffers
             .Select(entry => RegistryEntryView(registry, entry, installed))
             .OrderBy(entry => entry.Kind == ModuleKinds.Game ? 0 : 1)
             .ThenBy(entry => entry.DisplayName, StringComparer.OrdinalIgnoreCase)
@@ -1509,6 +1513,12 @@ internal sealed partial class ModuleManagementOperations(
             new("Expires", registry.Document.ExpiresAt.ToString("u", CultureInfo.InvariantCulture)),
             new("Freshness", registry.Stale ? "stale-within-grace" : "fresh"),
         };
+        if (allOffers.Count > compatibleOffers.Length)
+        {
+            fields.Add(new ResultField(
+                "Hidden for this platform",
+                (allOffers.Count - compatibleOffers.Length).ToString(CultureInfo.InvariantCulture)));
+        }
         foreach (var source in registry.Sources)
         {
             fields.Add(new ResultField(
@@ -2077,6 +2087,8 @@ internal sealed partial class ModuleManagementOperations(
             entry.Default,
             entry.Group,
             entry.Tags?.ToArray() ?? [],
+            entry.Platforms?.ToArray() ?? [],
+            ModulePlatforms.Supports(entry.Platforms),
             (entry.Dependencies ?? [])
                 .Select(dependency => $"{dependency.Id} {dependency.Range}")
                 .ToArray(),
@@ -2675,6 +2687,8 @@ internal sealed record ModuleRegistryEntryView(
     bool Default,
     string? Group,
     IReadOnlyList<string> Tags,
+    IReadOnlyList<string> Platforms,
+    bool Supported,
     IReadOnlyList<string> Dependencies,
     string PackageUrl,
     string Sha256,

@@ -1,4 +1,5 @@
-Re.Modules.Tests=103+0
+Re.Steam.Tests=85+0
+Re.Modules.Tests=109+0
 Re.Cli.Tests=554+0
 Re.Module.Sdk.Tests=110+0
 Re.Acceptance.Tests=5+0
@@ -10,4 +11,3 @@ Re.Module.Testing.Tests=16+0
 Re.Platform.Local.Tests=85+0
 Re.Sample.Game.Tests=2+0
 Re.Sharing.Tests=36+0
-Re.Steam.Tests=65+0

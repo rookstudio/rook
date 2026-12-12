@@ -1,7 +1,7 @@
 namespace Re.Product;
 
 /// <summary>The compatibility facts another library module needs from the optional
-/// <c>library.compat</c> module. The full managed-runner record, archives and prefix effects stay
+/// <c>proton</c> compatibility module. The full managed-runner record, archives and prefix effects stay
 /// in that module; this contract only answers which installed runner a recipe should name.</summary>
 public sealed record CompatibilityRunner(
     string Id,

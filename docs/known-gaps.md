@@ -73,14 +73,14 @@ supported.
   finalized by the daemon reconciler. Without a running daemon, `rl library running` can show the
   last known `running` row until a later reconcile; the core deliberately does not write from a
   read-only command.
-- The optional library providers are separate registry modules: `library.compat` owns managed
+- The optional library providers are separate registry modules: `proton` owns managed
   Wine/Proton runners, DXVK/VKD3D components and prefix tools; `library.import` owns read-only
   launcher scanners; `library.install` owns typed installer recipes; `library.metadata` owns
   artwork caching and online metadata. All four declare `after: ["library.local"]` and write
   recipes only through `ILibraryRecipeAuthority`, which `library.local` owns and implements over
   its internal `LibraryRecipeStore`. That keeps profile validation, duplicate handling and the
   manual-metadata precedence in one module; the raw store is not a cross-module contract.
-  `library.compat` also exports the narrow `ICompatibilityRuntime`; `library.local` imports it
+  `proton` also exports the narrow `ICompatibilityRuntime`; `library.local` imports it
   optionally and falls back to system Wine/Proton when it is absent. Store kinds are unchanged,
   but in the pre-split line the stored CLR type names moved (`Re.Module.Library.LocalGame` to
   `Re.Product.LocalGame`, the overlay entry to

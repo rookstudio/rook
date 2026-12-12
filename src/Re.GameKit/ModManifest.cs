@@ -69,8 +69,9 @@ public sealed record ModManifest(
         string.IsNullOrWhiteSpace(value) ? null : value;
 }
 
-/// <summary>Reads the Hytale-shaped JSON <c>manifest.json</c>. It is a concrete reader, not a
-/// universal manifest format: another game maps its own XML or JSON into <see cref="ModManifest"/>.</summary>
+/// <summary>Reads a JSON <c>manifest.json</c> with the common group/name/version/dependency shape.
+/// It is a concrete reader, not a universal manifest format: a game with XML or another JSON shape
+/// maps its own fields into <see cref="ModManifest"/>.</summary>
 public static class ModManifestReader
 {
     /// <summary>The largest manifest accepted from an archive or folder.</summary>
@@ -143,35 +144,61 @@ public static class ModManifestReader
     public static ModManifest? TryParse(string json)
     {
         ArgumentNullException.ThrowIfNull(json);
-        using var document = JsonDocument.Parse(json);
-        var root = document.RootElement;
-        if (root.ValueKind != JsonValueKind.Object)
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(json);
+        }
+        catch (JsonException)
+        {
             return null;
+        }
 
-        var group = Text(root, "Group");
-        var name = Text(root, "Name");
-        var version = Text(root, "Version");
-        var author = Text(root, "Author") ?? Authors(root);
-        var releaseType = Text(root, "ReleaseType") ?? Text(root, "Release");
-        var dependencies = new List<ModDependency>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        AddDependencies(root, "Dependencies", ModDependencyKind.Required, dependencies, seen);
-        AddDependencies(root, "OptionalDependencies", ModDependencyKind.Optional, dependencies, seen);
-        AddDependencies(
-            root, "IncompatibleDependencies", ModDependencyKind.Incompatible, dependencies, seen);
-        AddDependencies(root, "EmbeddedDependencies", ModDependencyKind.Embedded, dependencies, seen);
-        var loadBefore = Strings(root, "LoadBefore");
-        var extra = Extra(root);
+        using (document)
+        {
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                return null;
 
-        return new ModManifest(
-            Group: group,
-            Name: name,
-            Version: version,
-            Author: author,
-            ReleaseType: releaseType,
-            Dependencies: dependencies,
-            LoadBefore: loadBefore,
-            Extra: extra);
+            var group = Text(root, "Group");
+            var name = Text(root, "Name");
+            var version = Text(root, "Version");
+            var author = Text(root, "Author") ?? Authors(root);
+            var releaseType = Text(root, "ReleaseType") ?? Text(root, "Release");
+            var dependencies = new List<ModDependency>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            AddDependencies(root, "Dependencies", ModDependencyKind.Required, dependencies, seen);
+            AddDependencies(
+                root,
+                "OptionalDependencies",
+                ModDependencyKind.Optional,
+                dependencies,
+                seen);
+            AddDependencies(
+                root,
+                "IncompatibleDependencies",
+                ModDependencyKind.Incompatible,
+                dependencies,
+                seen);
+            AddDependencies(
+                root,
+                "EmbeddedDependencies",
+                ModDependencyKind.Embedded,
+                dependencies,
+                seen);
+            var loadBefore = Strings(root, "LoadBefore");
+            var extra = Extra(root);
+
+            return new ModManifest(
+                Group: group,
+                Name: name,
+                Version: version,
+                Author: author,
+                ReleaseType: releaseType,
+                Dependencies: dependencies,
+                LoadBefore: loadBefore,
+                Extra: extra);
+        }
     }
 
     private static readonly HashSet<string> Modelled = new(StringComparer.OrdinalIgnoreCase)

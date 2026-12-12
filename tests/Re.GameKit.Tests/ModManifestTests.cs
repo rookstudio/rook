@@ -128,6 +128,7 @@ public sealed class ModManifestTests
         Directory.CreateDirectory(directory);
         await File.WriteAllTextAsync(Path.Combine(directory, "manifest.json"), "{not json");
 
+        ModManifestReader.TryParse("{not json").Should().BeNull();
         ModManifestReader.TryReadDirectory(directory).Should().BeNull();
         ModManifestReader.HasManifest(directory).Should().BeTrue();
     }

@@ -67,6 +67,23 @@ points its `package.url` at another filename. `build-registry.py` then hashes th
 into `registry.json`. Generated `artifacts/`, `registry.json` and `packages/` outputs remain
 ignored by Git.
 
+## Authoring a module package
+
+An external author uses the launcher, not the official repository scripts:
+
+```bash
+rl module check <module-dir> --tests --load
+rl module pack <module-dir> --key publisher.pem
+rl module verify <package.tar.gz> --trust-key publisher-public.pem --trust-mode pinned
+```
+
+`check` reads the manifest with the host reader, builds or tests the tree and checks the entry and
+dependency ABI. `pack` publishes for the host RID, strips the same host-owned set as
+`check-module-provenance.sh`, writes `provenance.json`, signs version 3 when a key is supplied,
+verifies the staged package and writes `<id>-<version>.tar.gz` with sorted entries and epoch
+timestamps. `--portable`, `--rid`, `--output` and `--from-publish` cover the cases the official
+scripts handled separately. `verify` is trust-only by default; `--load` runs the production loader.
+
 ## Release checksums and signature
 
 `scripts/release-checksums.sh artifacts` writes `SHA256SUMS` in `sha256sum` format, sorted by

@@ -470,6 +470,18 @@ local feed (`scripts/pack-sdk.sh`, then `artifacts/sdk-feed`) or an explicit
 tests separate; the module project excludes `tests/**/*.cs` so test code cannot be compiled into the
 published module.
 
+Check and package the tree through the launcher:
+
+```bash
+rl module check Acme.Game --tests --load
+rl module pack Acme.Game --key publisher.pem
+rl module verify Acme.Game/artifacts/modules/acme-game-1.0.0.tar.gz \
+  --trust-key publisher-public.pem --trust-mode pinned
+```
+
+`check` is the source gate; `pack` strips host-owned assemblies, writes `provenance.json`, signs
+version 3 and writes the archive; `verify` is the consumer gate.
+
 ## Manifest
 
 The minimal manifest still loads in the default permissive mode:

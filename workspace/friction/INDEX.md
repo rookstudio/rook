@@ -6,20 +6,20 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-68 entries: 65 fixed, 0 open, 3 accepted.
+69 entries: 66 fixed, 0 open, 3 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 68 |
-| Fixed | 65 |
+| Entries | 69 |
+| Fixed | 66 |
 | Open | 0 |
 | Accepted | 3 |
 | Open P0 | 0 |
 | Open P1 | 0 |
-| Guard references | 105 |
+| Guard references | 106 |
 | Distinct guards | 77 |
 
 ## Open
@@ -41,6 +41,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
+| [FR-0069](ledger/FR-0069-daemon-handshake-and-request-lines-were-unbounded.md) | 2026-12-12 | p2 | tooling/daemon | Daemon handshake and request lines were unbounded |  | [`test`](../../tests/Re.Application.Tests/DaemonSocketTests.cs) |
 | [FR-0068](ledger/FR-0068-concurrent-daemon-starts-recovered-before-either-owned-the-endpoint.md) | 2026-12-12 | p1 | tooling/daemon | Concurrent daemon starts recovered before either owned the endpoint | [718e988](https://github.com/rookstudio/rook/commit/718e988) | [`test`](../../tests/Re.Application.Tests/DaemonSocketTests.cs) |
 | [FR-0067](ledger/FR-0067-a-copy-deployment-dropped-the-source-file-mode.md) | 2026-12-12 | p2 | game/content | A copy deployment dropped the source file mode | [718e988](https://github.com/rookstudio/rook/commit/718e988) | [`test`](../../tests/Re.GameKit.Tests/ContentDeploymentEngineTests.cs) |
 | [FR-0066](ledger/FR-0066-logout-could-not-delete-an-account-whose-secret-was-gone.md) | 2026-12-12 | p2 | sdk/accounts | Logout could not delete an account whose secret was gone | [718e988](https://github.com/rookstudio/rook/commit/718e988) | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Accounts.Tests/AccountCleanupTests.cs) |
@@ -114,8 +115,8 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | sdk | 17 | 16 | 0 | 1 |
 | launcher | 15 | 14 | 0 | 1 |
 | game | 11 | 10 | 0 | 1 |
+| tooling | 11 | 11 | 0 | 0 |
 | module | 10 | 10 | 0 | 0 |
-| tooling | 10 | 10 | 0 | 0 |
 | contracts | 4 | 4 | 0 | 0 |
 | conductor | 1 | 1 | 0 | 0 |
 
@@ -134,6 +135,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook-games/games/hytale/tests/Re.Eco.Hytale.Tests/Accounts/HytaleAccountSessionProviderTests.cs`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/Accounts/HytaleAccountSessionProviderTests.cs) | test | [FR-0025](ledger/FR-0025-an-online-game-session-needed-two-secrets-through-a-one-secr.md), [FR-0027](ledger/FR-0027-account-login-and-session-contracts-assume-one-auth-shape.md) |
 | [`rook-games/games/terraria/tests/Re.Module.Terraria.Tests/TerrariaContentTests.cs`](https://github.com/rookstudio/rook-games/blob/main/games/terraria/tests/Re.Module.Terraria.Tests/TerrariaContentTests.cs) | test | [FR-0030](ledger/FR-0030-single-install-games-had-no-stable-content-instance-id.md), [FR-0033](ledger/FR-0033-workshop-version-pins-were-advisory.md) |
 | [`rook-modules/tests/Re.Module.Accounts.Tests/AccountMaterialTests.cs`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Accounts.Tests/AccountMaterialTests.cs) | test | [FR-0025](ledger/FR-0025-an-online-game-session-needed-two-secrets-through-a-one-secr.md), [FR-0027](ledger/FR-0027-account-login-and-session-contracts-assume-one-auth-shape.md) |
+| [`rook/tests/Re.Application.Tests/DaemonSocketTests.cs`](../../tests/Re.Application.Tests/DaemonSocketTests.cs) | test | [FR-0068](ledger/FR-0068-concurrent-daemon-starts-recovered-before-either-owned-the-endpoint.md), [FR-0069](ledger/FR-0069-daemon-handshake-and-request-lines-were-unbounded.md) |
 | [`rook/tests/Re.Application.Tests/Launching/LaunchWorkflowTests.cs`](../../tests/Re.Application.Tests/Launching/LaunchWorkflowTests.cs) | test | [FR-0003](ledger/FR-0003-launch-was-planned-twice.md), [FR-0048](ledger/FR-0048-process-approval-did-not-bind-the-full-launch.md) |
 | [`rook/tests/Re.Application.Tests/Product/GameStatusRegistryTests.cs`](../../tests/Re.Application.Tests/Product/GameStatusRegistryTests.cs) | test | [FR-0006](ledger/FR-0006-status-model-was-one-games-model.md), [FR-0011](ledger/FR-0011-game-cards-were-a-startup-snapshot.md) |
 | [`rook/tests/Re.GameKit.Tests/DeploymentCrashHarnessTests.cs`](../../tests/Re.GameKit.Tests/DeploymentCrashHarnessTests.cs) | test | [FR-0042](ledger/FR-0042-deployment-recovery-trusted-the-wrong-proof.md), [FR-0059](ledger/FR-0059-a-purge-restored-backups-before-its-commit-point.md) |
@@ -143,7 +145,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs`](../../tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs) | test | [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-58 guards protect a single entry and are linked from that entry.
+57 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

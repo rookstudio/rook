@@ -35,6 +35,8 @@ public sealed class SteamWorkshopSettleTests
         var size = 0L;
         var polls = 0;
 
+        // The deadline must be generous enough that a loaded runner still polls twice before it
+        // expires; the assertion is about the growing sample never settling, not about 5 ms.
         var act = () => SteamWorkshopSettle.WaitForStableAsync<(int, long)>(
             () =>
             {
@@ -42,7 +44,7 @@ public sealed class SteamWorkshopSettleTests
                 size += 10;
                 return (1, size);
             },
-            TimeSpan.FromMilliseconds(5),
+            TimeSpan.FromMilliseconds(500),
             "item never stopped growing",
             delay: (_, _) => Task.Delay(TimeSpan.FromMilliseconds(1)));
 

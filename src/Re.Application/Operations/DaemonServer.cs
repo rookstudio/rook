@@ -34,6 +34,8 @@ public sealed class DaemonAlreadyRunningException : Exception
 public sealed class DaemonServer
 {
     private static readonly TimeSpan ReloadIdleGrace = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(10);
+    private const int MaximumRequestChars = 4 * 1024 * 1024;
 
     private readonly OperationSessionHost _host;
     private readonly DaemonSubmitResolver _resolve;
@@ -214,13 +216,17 @@ public sealed class DaemonServer
         try
         {
             using var reader = new StreamReader(stream, Encoding.UTF8, leaveOpen: true);
+            var bounded = new DaemonProtocol.BoundedLineReader(reader, MaximumRequestChars);
+            using var handshake = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            handshake.CancelAfter(HandshakeTimeout);
             if (token is not null)
             {
-                var supplied = await reader.ReadLineAsync(ct).ConfigureAwait(false);
+                var supplied = await bounded.ReadLineAsync(handshake.Token).ConfigureAwait(false);
                 if (!TokenMatches(token, supplied))
                     return;
             }
-            var request = await DaemonProtocol.ReadAsync<DaemonRequest>(reader, ct).ConfigureAwait(false);
+            var request = await DaemonProtocol.ReadAsync<DaemonRequest>(bounded, handshake.Token)
+                .ConfigureAwait(false);
             if (request is null)
                 return;
             await DispatchAsync(stream, request, ct).ConfigureAwait(false);

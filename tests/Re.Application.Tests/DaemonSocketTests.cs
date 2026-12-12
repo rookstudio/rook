@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using FluentAssertions;
 using Re.Application;
 using Re.Application.Operations;
@@ -82,6 +83,31 @@ public sealed class DaemonSocketTests
         frames.Should().ContainSingle().Which.Type.Should().Be(DaemonFrame.Ack);
         await rig.ServeLoop.WaitAsync(TimeSpan.FromSeconds(5));
         await rig.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Bounded_reader_refuses_an_oversized_line()
+    {
+        using var stream = new MemoryStream(
+            Encoding.UTF8.GetBytes(new string('a', 100) + "\nnext\n"));
+        using var inner = new StreamReader(stream);
+        var reader = new DaemonProtocol.BoundedLineReader(inner, 64);
+
+        var act = async () => await reader.ReadLineAsync(CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidDataException>();
+    }
+
+    [Fact]
+    public async Task Bounded_reader_preserves_lines_after_the_first()
+    {
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes("first\r\nsecond\n"));
+        using var inner = new StreamReader(stream);
+        var reader = new DaemonProtocol.BoundedLineReader(inner, 64);
+
+        (await reader.ReadLineAsync(CancellationToken.None)).Should().Be("first");
+        (await reader.ReadLineAsync(CancellationToken.None)).Should().Be("second");
+        (await reader.ReadLineAsync(CancellationToken.None)).Should().BeNull();
     }
 
     [Fact]

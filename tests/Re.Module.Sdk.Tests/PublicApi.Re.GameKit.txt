@@ -749,6 +749,41 @@ type Re.GameKit.JavaRuntimeResult
   property System.String JavaExecutable
   property System.String Os
   property System.String Version
+type Re.GameKit.LogTail
+  ctor(System.Collections.Generic.IReadOnlyList<System.String>, System.Int64, System.Int32, System.Int32, System.Boolean, System.Int32)
+  method Re.GameKit.LogTail <Clone>$()
+  method System.Boolean Equals(Re.GameKit.LogTail)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.LogTail, Re.GameKit.LogTail)
+  method System.Boolean op_Inequality(Re.GameKit.LogTail, Re.GameKit.LogTail)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Int64, ref System.Int32, ref System.Int32, ref System.Boolean, ref System.Int32)
+  property System.Boolean Truncated
+  property System.Boolean Windowed
+  property System.Collections.Generic.IReadOnlyList<System.String> Lines
+  property System.Int32 ShortenedLines
+  property System.Int32 StartLine
+  property System.Int32 TotalLines
+  property System.Int64 FileBytes
+type Re.GameKit.LogTailException
+  ctor(System.String)
+type Re.GameKit.LogTailOptions
+  ctor()
+  method Re.GameKit.LogTailOptions <Clone>$()
+  method System.Boolean Equals(Re.GameKit.LogTailOptions)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.LogTailOptions, Re.GameKit.LogTailOptions)
+  method System.Boolean op_Inequality(Re.GameKit.LogTailOptions, Re.GameKit.LogTailOptions)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  property System.Int32 Lines
+  property System.Int32 MaxLineCharacters
+  property System.Int32 Skip
+  property System.Int64 MaxBytes
+  property System.String Filter
+type Re.GameKit.LogTailReader
+  method System.Threading.Tasks.Task<Re.GameKit.LogTail> ReadAsync(System.String, Re.GameKit.LogTailOptions, System.Threading.CancellationToken)
 type Re.GameKit.ObservedContentRequest
   ctor(System.Uri, System.String, System.Int64, System.Nullable<System.Int64>, System.String, System.String, System.Boolean)
   method Re.GameKit.ObservedContentRequest <Clone>$()

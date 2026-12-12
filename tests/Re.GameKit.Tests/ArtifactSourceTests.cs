@@ -138,9 +138,11 @@ public sealed class ArtifactSourceTests
     {
         var metadata = new ArtifactBuild("1.0.0", null, null, null);
 
-        ArtifactPolicy.Invoking(policy => policy.Validate(metadata)).Should().NotThrow();
-        ArtifactPolicy.Invoking(policy => policy.Validate(metadata, requireDownload: true))
-            .Should().Throw<ArtifactSourceException>();
+        Action allowed = () => ArtifactPolicy.Validate(metadata);
+        Action needsBytes = () => ArtifactPolicy.Validate(metadata, requireDownload: true);
+
+        allowed.Should().NotThrow();
+        needsBytes.Should().Throw<ArtifactSourceException>();
     }
 
     [Theory]
@@ -155,23 +157,25 @@ public sealed class ArtifactSourceTests
             : new Uri(address, UriKind.Relative);
         var build = new ArtifactBuild("1", 1, null, uri);
 
-        ArtifactPolicy.Invoking(policy => policy.Validate(build))
-            .Should().Throw<ArtifactSourceException>();
+        Action validate = () => ArtifactPolicy.Validate(build);
+
+        validate.Should().Throw<ArtifactSourceException>();
     }
 
     [Fact]
     public void AllowsLoopbackHttpAndRejectsInvalidHeadersAndDigests()
     {
-        ArtifactPolicy.Invoking(policy => policy.Validate(
-                new ArtifactBuild("1", 1, null, new Uri("http://127.0.0.1:8080/game.zip"))))
-            .Should().NotThrow();
-        ArtifactPolicy.Invoking(policy => policy.Validate(
-                new ArtifactBuild("1", 1, null, null, "not-a-digest")))
-            .Should().Throw<ArtifactSourceException>();
-        ArtifactPolicy.Invoking(policy => policy.Validate(
-                new ArtifactBuild("1", 1, null, null, null,
-                    new Dictionary<string, string> { ["X-Bad"] = "a\nb" })))
-            .Should().Throw<ArtifactSourceException>();
+        Action loopback = () => ArtifactPolicy.Validate(
+            new ArtifactBuild("1", 1, null, new Uri("http://127.0.0.1:8080/game.zip")));
+        Action badDigest = () => ArtifactPolicy.Validate(
+            new ArtifactBuild("1", 1, null, null, "not-a-digest"));
+        Action badHeader = () => ArtifactPolicy.Validate(
+            new ArtifactBuild("1", 1, null, null, null,
+                new Dictionary<string, string> { ["X-Bad"] = "a\nb" }));
+
+        loopback.Should().NotThrow();
+        badDigest.Should().Throw<ArtifactSourceException>();
+        badHeader.Should().Throw<ArtifactSourceException>();
     }
 
     private static ArtifactBuild Build(

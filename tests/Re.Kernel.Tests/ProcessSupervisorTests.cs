@@ -384,16 +384,18 @@ public sealed class ProcessSupervisorTests
         {
             var realm = Realm(root);
             await using var journal = new RecordingJournal();
+            var shell = "/bin/sh";
             var supervisor = new ProcessSupervisor(
                 journal,
-                Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
+                Broker(proc: new[] { shell }, fs: new[] { "subject" }),
                 new Secrets(), realm);
             var spec = Spec() with
             {
+                Executable = shell,
                 Arguments = ["-c", "printf 'parent\\n'; (sleep 3) & exit 0"],
             };
 
-            var task = supervisor.Bind(new OperationId("run:drain"), Step())
+            var task = supervisor.Bind(new OperationId("run:drain"), Step(shell))
                 .StartAsync(spec, CancellationToken.None);
             var finished = await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(5)));
 

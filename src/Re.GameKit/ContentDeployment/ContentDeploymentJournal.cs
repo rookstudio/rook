@@ -148,13 +148,25 @@ internal sealed class ContentDeploymentJournal : IDisposable
             return null;
 
         string text;
-        try
+        var deadline = DateTime.UtcNow.AddSeconds(2);
+        while (true)
         {
-            text = RegularFile.ReadAllText(path);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            throw Invalid(path, exception.Message, exception);
+            try
+            {
+                text = RegularFile.ReadAllText(path);
+                break;
+            }
+            catch (IOException) when (DateTime.UtcNow < deadline)
+            {
+                // Windows closes a killed process's file handles asynchronously; recovery starts
+                // as soon as the process is gone, so give the kernel a moment to publish the file.
+                Thread.Sleep(50);
+            }
+            catch (Exception exception) when (
+                exception is IOException or UnauthorizedAccessException)
+            {
+                throw Invalid(path, exception.Message, exception);
+            }
         }
 
         if (string.IsNullOrWhiteSpace(text))

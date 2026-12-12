@@ -7,8 +7,8 @@ namespace Re.Module.Sharing;
 public interface IShareOperations : IProductOperations;
 
 /// <summary>Lists every owned and followed shared profile.</summary>
+[Payload(typeof(LauncherShareProfileList))]
 [Command("re.product/share.list", Summary = "List shared game profiles",
-    PayloadType = "LauncherShareProfileList",
     Execution = CommandExecution.ReadOnly,
     Examples = new[] { "rl share list", "rl --json share list" })]
 public sealed class ShareListCommand(IShareOperations service)
@@ -18,8 +18,8 @@ public sealed class ShareListCommand(IShareOperations service)
 public sealed record ShareListInput();
 
 /// <summary>Lists local instances and profiles the installed games can export.</summary>
+[Payload(typeof(LauncherShareTargetList))]
 [Command("re.product/share.targets", Summary = "List local targets a shared profile can capture",
-    PayloadType = "LauncherShareTargetList",
     Execution = CommandExecution.ReadOnly,
     Examples = new[] { "rl share targets" })]
 public sealed class ShareTargetsCommand(IShareOperations service)
@@ -29,8 +29,8 @@ public sealed class ShareTargetsCommand(IShareOperations service)
 public sealed record ShareTargetsInput();
 
 /// <summary>Shows one shared profile's revision, local target and feed state.</summary>
+[Payload(typeof(LauncherShareProfileView))]
 [Command("re.product/share.show", Summary = "Show one shared profile",
-    PayloadType = "LauncherShareProfileView",
     Execution = CommandExecution.ReadOnly,
     Examples = new[] { "rl share show Coop" })]
 public sealed class ShareShowCommand(IShareOperations service)
@@ -41,8 +41,8 @@ public sealed record ShareShowInput(
     [property: Argument("profile", help: "Profile name or id.")] string Profile);
 
 /// <summary>Captures a local game target into a shared profile.</summary>
+[Payload(typeof(LauncherShareProfileView))]
 [Command("re.product/share.create", Summary = "Create a shared game profile from a local target",
-    PayloadType = "LauncherShareProfileView",
     Description =
         "Reads one local instance, mod profile or load order and records a portable profile. "
         + "Nothing is uploaded; the code is produced by 'rl share code' or written by "
@@ -75,8 +75,8 @@ public sealed record ShareCreateInput(
     bool IncludeUserFiles = false);
 
 /// <summary>Prints or writes the one-line code for an owned profile.</summary>
+[Payload(typeof(LauncherShareCodeView))]
 [Command("re.product/share.code", Summary = "Print a shared profile's transfer code",
-    PayloadType = "LauncherShareCodeView",
     Execution = CommandExecution.ReadOnly,
     Description =
         "The code is self-contained and immutable. Send it through any chat or write it to a "
@@ -102,8 +102,8 @@ public sealed record ShareCodeInput(
     string? Out = null);
 
 /// <summary>Previews a code, file, folder or URL without writing anything.</summary>
+[Payload(typeof(LauncherSharePreviewView))]
 [Command("re.product/share.preview", Summary = "Preview importing a shared profile",
-    PayloadType = "LauncherSharePreviewView",
     Execution = CommandExecution.ReadOnly,
     Description =
         "Decodes and verifies the profile, inspects what its game adapter would do, and lists "
@@ -134,8 +134,8 @@ public sealed record SharePreviewInput(
     string? Skip = null);
 
 /// <summary>Imports a shared profile and materializes its exact build.</summary>
+[Payload(typeof(LauncherShareImportView))]
 [Command("re.product/share.import", Summary = "Import a shared game profile",
-    PayloadType = "LauncherShareImportView",
     Execution = CommandExecution.LongRunning,
     Description =
         "Materializes the profile through the game module's own installer. Requires --yes for "
@@ -199,8 +199,8 @@ public sealed record ShareImportInput(
     string? Skip = null);
 
 /// <summary>Checks or applies the newest revision of one followed profile.</summary>
+[Payload(typeof(LauncherShareCheckView))]
 [Command("re.product/share.update", Summary = "Check or apply a followed profile's next revision",
-    PayloadType = "LauncherShareCheckView",
     Execution = CommandExecution.LongRunning,
     Description =
         "Without --check this reads the feed and applies a newer revision using the consent "
@@ -227,8 +227,8 @@ public sealed record ShareUpdateInput(
     bool Force = false);
 
 /// <summary>Checks and applies every tracked profile in one run.</summary>
+[Payload(typeof(LauncherShareSyncView))]
 [Command("re.product/share.sync", Summary = "Keep every tracked shared profile current",
-    PayloadType = "LauncherShareSyncView",
     Execution = CommandExecution.LongRunning,
     Description =
         "Reads each tracked feed, applies newer revisions under the consent recorded at follow "
@@ -260,8 +260,8 @@ public sealed record ShareSyncInput(
     bool Force = false);
 
 /// <summary>Turns background auto-apply on or off for one followed profile.</summary>
+[Payload(typeof(LauncherShareProfileView))]
 [Command("re.product/share.policy", Summary = "Set a followed profile's auto-apply policy",
-    PayloadType = "LauncherShareProfileView",
     Execution = CommandExecution.Standard,
     Description =
         "Following a feed checks it but never writes a newer revision unless auto-apply is on "
@@ -287,8 +287,8 @@ public sealed record SharePolicyInput(
     bool NoAutoApply = false);
 
 /// <summary>Restores a generation that was already applied on this machine.</summary>
+[Payload(typeof(LauncherShareRollbackView))]
 [Command("re.product/share.rollback", Summary = "Restore an earlier applied shared-profile revision",
-    PayloadType = "LauncherShareRollbackView",
     Execution = CommandExecution.LongRunning,
     Description =
         "Restores a locally stored generation without reading the feed. The default is the "
@@ -317,8 +317,8 @@ public sealed record ShareRollbackInput(
     bool Force = false);
 
 /// <summary>Publishes an owned profile's newest code to a file or folder.</summary>
+[Payload(typeof(LauncherSharePublishView))]
 [Command("re.product/share.publish", Summary = "Publish a shared profile's code to a feed",
-    PayloadType = "LauncherSharePublishView",
     Description =
         "Captures the current local target first when its fingerprint changed, then writes the "
         + "code atomically into a folder (as <name>.rlshare) or to one file. A cloud-synced "
@@ -338,8 +338,8 @@ public sealed record SharePublishInput(
     [property: Option("--to", required: true, help: "A destination file or folder.")] string To);
 
 /// <summary>Re-captures an owned profile's local target and increments its revision.</summary>
+[Payload(typeof(LauncherShareProfileView))]
 [Command("re.product/share.refresh", Summary = "Refresh an owned profile from its local target",
-    PayloadType = "LauncherShareProfileView",
     Description =
         "Reads the local instance/profile again, increments the revision and stores the new "
         + "generation. Publish it afterwards so followers see it.",

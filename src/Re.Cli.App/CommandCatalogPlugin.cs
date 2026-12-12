@@ -11,9 +11,9 @@ namespace Re.Cli.App;
 /// <summary>Discovers the installed command surface at run time: every plugin's declarations are
 /// read from the live host, never a hardcoded game list. This is what lets a graphical launcher
 /// build its menus from whatever modules happen to be installed.</summary>
+[Payload(typeof(LauncherCommandCatalog))]
 [Command("re.platform/commands", Summary = "List every command the installed plugins declare",
     Execution = CommandExecution.ReadOnly,
-    PayloadType = "LauncherCommandCatalog",
     Description =
         "Enumerates the command declarations of every installed plugin, derived from the same "
         + "declarations the terminal routes from. Each command carries its argv path, summary, "

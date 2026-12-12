@@ -81,11 +81,20 @@ public sealed class ModuleConformanceTests
     }
 
     [Fact]
-    public void EmptyPayloadTypeNameIsReported()
+    public void TypedPayloadIsAccepted()
     {
-        var report = ModuleConformance.Inspect(new EmptyPayloadModule());
+        var report = ModuleConformance.Inspect(new TypedPayloadModule());
 
-        report.Issues.Select(issue => issue.Code).Should().Contain("command.payload-type-empty");
+        report.IsValid.Should().BeTrue(string.Join("; ", report.Issues.Select(i => i.Message)));
+    }
+
+    [Fact]
+    public void InvalidPayloadDeclarationIsReported()
+    {
+        var report = ModuleConformance.Inspect(new BadPayloadModule());
+
+        report.Issues.Select(issue => issue.Code).Should().Contain(
+            "command.payload-type-invalid");
     }
 
     [Fact]
@@ -197,20 +206,20 @@ public sealed class ModuleConformanceTests
             Task.FromResult<string?>(null);
     }
 
-    private sealed class EmptyPayloadModule : ILauncherModule
+    private sealed class TypedPayloadModule : ILauncherModule
     {
-        public string Id => "empty-payload";
+        public string Id => "typed-payload";
 
         public IReadOnlyList<ModuleCommandGroup> Groups => [new("payload", "Payload root")];
 
         public void Register(IModuleBuilder builder) =>
-            builder.AddPlugin(new PluginId("re.sample.payload"), new EmptyPayloadPlugin());
+            builder.AddPlugin(new PluginId("re.sample.payload"), new TypedPayloadPlugin());
     }
 
-    private sealed class EmptyPayloadPlugin : IPlugin
+    private sealed class TypedPayloadPlugin : IPlugin
     {
         public void Configure(IPluginBuilder builder) =>
-            builder.AddCommand<EmptyPayloadCommand, EmptyPayloadInput, ProductCommandResult>();
+            builder.AddCommand<TypedPayloadCommand, EmptyPayloadInput, ProductCommandResult>();
 
         public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
             Task.CompletedTask;
@@ -218,13 +227,48 @@ public sealed class ModuleConformanceTests
         public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
     }
 
-    [Command("re.product/payload.hello", PayloadType = " ")]
-    private sealed class EmptyPayloadCommand : ICommand<EmptyPayloadInput, ProductCommandResult>
+    [Payload(typeof(TypedPayloadView))]
+    [Command("re.product/payload.typed")]
+    private sealed class TypedPayloadCommand : ICommand<EmptyPayloadInput, ProductCommandResult>
     {
         public Task<ProductCommandResult> HandleAsync(
             EmptyPayloadInput input, IExecutionContext context, CancellationToken ct) =>
             Task.FromResult(ProductCommandResult.Success("ok", "yes"));
     }
+
+    private sealed record TypedPayloadView(string Value);
+
+    private sealed class BadPayloadModule : ILauncherModule
+    {
+        public string Id => "bad-payload";
+
+        public IReadOnlyList<ModuleCommandGroup> Groups => [new("payload", "Payload root")];
+
+        public void Register(IModuleBuilder builder) =>
+            builder.AddPlugin(new PluginId("re.sample.bad-payload"), new BadPayloadPlugin());
+    }
+
+    private sealed class BadPayloadPlugin : IPlugin
+    {
+        public void Configure(IPluginBuilder builder) =>
+            builder.AddCommand<GenericPayloadCommand, EmptyPayloadInput, ProductCommandResult>();
+
+        public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
+            Task.CompletedTask;
+
+        public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    [Payload(typeof(GenericPayload<>))]
+    [Command("re.product/payload.generic")]
+    private sealed class GenericPayloadCommand : ICommand<EmptyPayloadInput, ProductCommandResult>
+    {
+        public Task<ProductCommandResult> HandleAsync(
+            EmptyPayloadInput input, IExecutionContext context, CancellationToken ct) =>
+            Task.FromResult(ProductCommandResult.Success("ok", "yes"));
+    }
+
+    private sealed record GenericPayload<T>(T Value);
 
     private sealed record EmptyPayloadInput;
 

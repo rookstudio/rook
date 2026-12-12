@@ -603,14 +603,15 @@ Declare the typed payload a command returns, so a surface can pick its own rende
 core knowing any game:
 
 ```csharp
-[Command("re.product/mygame.instance.list", Summary = "List MyGame instances",
-    PayloadType = "MyGameInstanceListView")]
+[Payload(typeof(MyGameInstanceListView))]
+[Command("re.product/mygame.instance.list", Summary = "List MyGame instances")]
 ```
 
-The catalog carries the name as `payloadType`, empty when the command returns only flat fields.
-The core never maps command ids to payload shapes: the module owns the name, and a surface may
-switch on it in its own code or ignore it. `--json` keeps the typed payload in `payload`; the name
-is a rendering hint, not a new wire contract.
+The catalog carries `typeof(MyGameInstanceListView).Name` as `payloadType`, empty when the command
+returns only flat fields. The typed attribute keeps the catalog name and the payload record from
+drifting; the core still never maps command ids to payload shapes, so a surface may switch on the
+name in its own code or ignore it. `--json` keeps the typed payload in `payload`; the name is a
+rendering hint, not a new wire contract.
 
 ## 6. Game status
 

@@ -42,9 +42,9 @@ public sealed record UpdateApplyInput(
 public sealed record UpdateRollbackInput();
 
 /// <summary>Reads the signed update manifest and reports whether a newer release exists.</summary>
+[Payload(typeof(LauncherUpdateView))]
 [Command("re.update/update.check", Summary = "Check for a launcher update",
     Execution = CommandExecution.ReadOnly,
-    PayloadType = "LauncherUpdateView",
     Description =
         "Verifies the signed update manifest against the release key, then compares its version "
         + "and channel with this launcher. A missing source is a successful 'not configured' read.",
@@ -81,9 +81,9 @@ internal sealed class UpdateCheckCommand(ProductUpdateService updates)
 }
 
 /// <summary>Applies a verified update and swaps the installed CLI tree.</summary>
+[Payload(typeof(LauncherUpdateApplyView))]
 [Command("re.update/update.apply", Summary = "Apply a launcher update",
     Execution = CommandExecution.LongRunning,
-    PayloadType = "LauncherUpdateApplyView",
     Description =
         "Downloads the archive named by the signed manifest, verifies its digest and the signed "
         + "SHA256SUMS, extracts into a staging tree, runs the staged launcher once and requires its "
@@ -123,9 +123,9 @@ internal sealed class UpdateApplyCommand(ProductUpdateService updates)
 }
 
 /// <summary>Restores the tree replaced by the last successful launcher update.</summary>
+[Payload(typeof(LauncherUpdateRollbackView))]
 [Command("re.update/update.rollback", Summary = "Roll back a launcher update",
     Execution = CommandExecution.LongRunning,
-    PayloadType = "LauncherUpdateRollbackView",
     Description =
         "Restores the CLI tree retained by the last successful `rl update apply`, keeping the "
         + "replaced tree beside it for diagnosis. Restart the launcher afterwards.",
@@ -180,9 +180,9 @@ public sealed record DesktopUpdateRollbackInput(
     bool AllowRunning = false);
 
 /// <summary>Reads the signed manifest and reports whether a newer desktop bundle exists.</summary>
+[Payload(typeof(LauncherUpdateView))]
 [Command("re.update/update.desktop.check", Summary = "Check for a desktop bundle update",
     Execution = CommandExecution.ReadOnly,
-    PayloadType = "LauncherUpdateView",
     Description =
         "Verifies the signed update manifest, then compares the installed desktop bundle's VERSION "
         + "with the optional desktop artifact in the manifest. The CLI tree is not changed.",
@@ -228,9 +228,9 @@ internal sealed class DesktopUpdateCheckCommand(ProductUpdateService updates)
 }
 
 /// <summary>Applies the desktop artifact from the verified signed manifest.</summary>
+[Payload(typeof(LauncherUpdateApplyView))]
 [Command("re.update/update.desktop.apply", Summary = "Apply a desktop bundle update",
     Execution = CommandExecution.LongRunning,
-    PayloadType = "LauncherUpdateApplyView",
     Description =
         "Downloads the desktop archive named by the signed manifest, verifies its digest against "
         + "the signed SHA256SUMS and the manifest, checks VERSION/run.sh/rook_desktop, and swaps "
@@ -269,9 +269,9 @@ internal sealed class DesktopUpdateApplyCommand(ProductUpdateService updates)
 }
 
 /// <summary>Restores the desktop bundle retained by the last successful update.</summary>
+[Payload(typeof(LauncherUpdateRollbackView))]
 [Command("re.update/update.desktop.rollback", Summary = "Roll back a desktop bundle update",
     Execution = CommandExecution.LongRunning,
-    PayloadType = "LauncherUpdateRollbackView",
     Description =
         "Restores the desktop tree retained by the last successful `rl update desktop apply`, "
         + "keeping the replaced tree beside it for diagnosis. Restart the desktop afterwards.",

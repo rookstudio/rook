@@ -158,7 +158,7 @@ reports:
 - an empty account-provider or share-game id;
 - a game module that contributes no `IGameStatus` (`game.no-presence`);
 - a command type without `[Command]`, an empty id, or a duplicate id;
-- an empty `PayloadType` name when a declaration sets one;
+- an invalid typed payload (generic, abstract, interface, by-ref-like or `void`);
 - a command whose `re.product/<root>.<path>` id routes through a root no module group declares.
 
 It does **not** prove behavior, consent correctness or isolation. Add a module-owned acceptance

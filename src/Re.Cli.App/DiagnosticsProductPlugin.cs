@@ -9,8 +9,8 @@ namespace Re.Cli.App;
 /// <summary>Runs a game's diagnostic capability. The game owns the files and rules; this adapter
 /// resolves the one game, validates the bounded request through <see cref="DiagnosticsWorkflow"/>,
 /// and projects stable findings into a table and typed payload.</summary>
+[Payload(typeof(DiagnosticReport))]
 [Command("re.platform/diagnose", Summary = "Diagnose a game instance",
-    PayloadType = "DiagnosticReport",
     Description =
         "Reads only the diagnostic sources the game declares for one instance and returns stable "
         + "cause ids with bounded evidence. It never launches the game, writes a file or reaches "

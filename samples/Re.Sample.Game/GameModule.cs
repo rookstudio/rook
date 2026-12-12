@@ -139,8 +139,8 @@ internal sealed class GameOperations : IGameOperations
 /// <summary>The status page's typed payload; its name matches the declared <c>PayloadType</c>.</summary>
 internal sealed record SampleStatus(string Engine, bool Installed, string Next);
 
+[Payload(typeof(SampleStatus))]
 [Command("re.product/sample.status", Summary = "Show Re.Sample.Game status",
-    PayloadType = "SampleStatus",
     Examples = new[] { "rl sample status" })]
 internal sealed class StatusCommand(IGameOperations service)
     : ProductCommand<IGameOperations, StatusInput>(service, "sample.status");

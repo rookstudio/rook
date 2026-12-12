@@ -32,8 +32,8 @@ internal sealed class ContentArchiveProductPlugin(ProductPaths paths) : IPlugin
 
 internal interface IContentArchiveOperations : IProductOperations;
 
+[Payload(typeof(ContentArchiveInstallPlan))]
 [Command("re.platform/content.archive.plan", Summary = "Plan a mapped archive install",
-    PayloadType = "ContentArchiveInstallPlan",
     Execution = CommandExecution.ReadOnly,
     Description =
         "Lists the archive entries selected by --map, applies headless --choice checks and returns "
@@ -59,8 +59,8 @@ internal sealed record ContentArchivePlanInput(
     [property: Option("--choice", help: "Comma-separated key=value headless choices.")]
     string? Choice = null);
 
+[Payload(typeof(ContentDeploymentResult))]
 [Command("re.platform/content.archive.apply", Summary = "Apply a mapped archive install",
-    PayloadType = "ContentDeploymentResult",
     Execution = CommandExecution.LongRunning,
     Description =
         "Extracts the reviewed archive plan, verifies each file and applies it through the "
@@ -90,8 +90,8 @@ internal sealed record ContentArchiveApplyInput(
         Effect = ParamEffect.Write)]
     bool Yes = false);
 
+[Payload(typeof(ContentFomodPlan))]
 [Command("re.platform/content.archive.fomod", Summary = "Plan a FOMOD archive headlessly",
-    PayloadType = "ContentFomodPlan",
     Execution = CommandExecution.ReadOnly,
     Description =
         "Reads fomod/ModuleConfig.xml, applies explicit --choice group=plugin selections and "
@@ -113,8 +113,8 @@ internal sealed record ContentFomodPlanInput(
     [property: Option("--choice", help: "Comma-separated group=plugin headless choices.")]
     string? Choice = null);
 
+[Payload(typeof(ContentDeploymentResult))]
 [Command("re.platform/content.archive.fomod-apply", Summary = "Apply a reviewed FOMOD selection",
-    PayloadType = "ContentDeploymentResult",
     Execution = CommandExecution.LongRunning,
     Description =
         "Re-reads the FOMOD config, verifies the approved plan hash, extracts only the selected "

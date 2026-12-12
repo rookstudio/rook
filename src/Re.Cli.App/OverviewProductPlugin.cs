@@ -10,8 +10,8 @@ namespace Re.Cli.App;
 /// account, gathered from the same module contributions the terminal surfaces use. The core owns
 /// the aggregation; a game supplies its <see cref="IGameStatus"/> snapshot and never names a
 /// terminal.</summary>
+[Payload(typeof(LauncherOverview))]
 [Command("re.platform/overview", Summary = "Show accounts and every game in one snapshot",
-    PayloadType = "LauncherOverview",
     Description =
         "Read every installed game's readiness, selected account and instances, plus the account "
         + "list, in one command. It reads local durable state only. This is the single read a "

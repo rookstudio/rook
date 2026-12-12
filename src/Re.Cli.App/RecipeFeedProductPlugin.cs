@@ -40,8 +40,8 @@ internal sealed record RecipeFeedCommandSource(
 
 /// <summary>Installs a signed pack feed from an https directory or a local directory after showing
 /// the verified pack list. The feed is read by the game-pack runtime on the next start.</summary>
-[Command("re.product/feed.install", Summary = "Install a signed game-pack feed",
-    PayloadType = "PackFeedInstall", Execution = CommandExecution.LongRunning,
+[Payload(typeof(PackFeedInstall))]
+[Command("re.product/feed.install", Summary = "Install a signed game-pack feed", Execution = CommandExecution.LongRunning,
     Description =
         "Verifies the detached index signature with this launcher's pack admission, checks every "
         + "pack digest and revocation, then replaces <data>/recipe-packs atomically. The source is "

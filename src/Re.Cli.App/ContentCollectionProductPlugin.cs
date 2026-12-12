@@ -31,8 +31,8 @@ internal sealed class ContentCollectionProductPlugin(IGameStatusRegistry games) 
 
 internal interface IContentCollectionOperations : IProductOperations;
 
+[Payload(typeof(ContentCollectionPlan))]
 [Command("re.platform/content.collection.plan", Summary = "Validate and order a schema-3 collection",
-    PayloadType = "ContentCollectionPlan",
     Execution = CommandExecution.ReadOnly,
     Description =
         "Reads a portable collection document, applies explicit optional --choice values and "
@@ -53,8 +53,8 @@ internal sealed record ContentCollectionPlanInput(
     [property: Option("--choice", help: "Comma-separated optionalEntryId=value selections.")]
     string? Choice = null);
 
+[Payload(typeof(ContentApplyResult))]
 [Command("re.platform/content.collection.apply", Summary = "Apply a schema-3 collection through a game",
-    PayloadType = "ContentApplyResult",
     Execution = CommandExecution.LongRunning,
     Description =
         "Plans the collection, then asks the named game to resolve and apply each phase in order. "

@@ -9,8 +9,8 @@ namespace Re.Cli.App;
 /// <summary>A platform-wide server browser over every installed game's <see cref="IServerBrowser"/>.
 /// It never names a game and never starts a process; a game contributes the source, the platform
 /// contributes the command and the neutral payload.</summary>
+[Payload(typeof(LauncherServerBrowserList))]
 [Command("re.platform/servers", Summary = "Browse servers from installed games",
-    PayloadType = "LauncherServerBrowserList",
     Description =
         "Reads the server browsers installed game modules contribute. Use --game to narrow the "
         + "list and --search/--favorites to filter it. This reads the module's own cache; it does "

@@ -14,7 +14,7 @@ internal static class CommandDeclarationBuilder
     /// <summary>Reflects <typeparamref name="TIn"/> into a declaration, validating every
     /// property: exactly one binding attribute, a supported wire type, no wire-name or position
     /// collisions; identity, summary and stability come from <paramref name="command"/>.</summary>
-    public static CommandDeclaration Build<TIn>(CommandAttribute command)
+    public static CommandDeclaration Build<TIn>(CommandAttribute command, Type? commandType = null)
     {
         // The id is the command's address, so a malformed one is a registration fault for this
         // module, raised before the command can ever be routed — the surface still lets the
@@ -43,7 +43,30 @@ internal static class CommandDeclarationBuilder
         return new CommandDeclaration(
             new CommandId(command.Id), command.Summary, command.Stability, declarations,
             command.Description, command.Examples, command.Execution, command.Preflight,
-            command.PayloadType, command.Visibility);
+            PayloadName(commandType ?? typeof(TIn)), command.Visibility);
+    }
+
+    private static string? PayloadName(Type commandType)
+    {
+        var payload = commandType.GetCustomAttribute<PayloadAttribute>();
+        if (payload is null)
+            return null;
+
+        var type = payload.PayloadType;
+        if (type == typeof(void)
+            || type.IsGenericType
+            || type.IsGenericTypeDefinition
+            || type.ContainsGenericParameters
+            || type.IsAbstract
+            || type.IsInterface
+            || type.IsByRefLike)
+        {
+            throw new InvalidOperationException(
+                $"{commandType.FullName} declares payload type {type.FullName}, which cannot be a "
+                + "concrete machine payload record.");
+        }
+
+        return type.Name;
     }
 
     /// <summary>The per-command completion config from the first <see cref="CompleterAttribute"/>

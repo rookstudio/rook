@@ -10,8 +10,8 @@ namespace Re.Cli.App;
 /// <summary>The platform update-policy surface. It discovers <see cref="IContentUpdate"/> from the
 /// same game contributions as every other capability, reads the durable policy and never invents
 /// an updater for an external store.</summary>
+[Payload(typeof(LauncherContentUpdateList))]
 [Command("re.platform/content.update.list", Summary = "List Rook-managed content-update policies",
-    PayloadType = "LauncherContentUpdateList",
     Description =
         "Lists the games whose managed content Rook can update. --check asks each game's own "
         + "without it only the durable policy is read.",
@@ -29,8 +29,8 @@ internal sealed record ContentUpdateListInput(
     [property: Flag("--refresh", help: "Ignore the short-lived check cache and ask now.")]
     bool Refresh = false);
 
+[Payload(typeof(LauncherContentUpdateView))]
 [Command("re.platform/content.update.policy", Summary = "Show or set a game's content-update policy",
-    PayloadType = "LauncherContentUpdateView",
     Description =
         "Shows one game's mode and window, or sets them. Modes: manual, on-launch, always, "
         + "high-priority. A window is HH:mm-HH:mm in local time; 'none' clears it.",
@@ -51,8 +51,8 @@ internal sealed record ContentUpdatePolicyInput(
     [property: Option("--window", help: "Allowed local time as HH:mm-HH:mm, or 'none'.")]
     string? Window = null);
 
+[Payload(typeof(LauncherContentUpdateApplyView))]
 [Command("re.platform/content.update.apply", Summary = "Apply one game's managed content update",
-    PayloadType = "LauncherContentUpdateApplyView",
     Description =
         "Checks and applies one Rook-owned game's update through its own adapter. Refuses without "
         + "--yes and never touches an external store.",
@@ -69,8 +69,8 @@ internal sealed record ContentUpdateApplyInput(
     [property: Flag("--yes", help: "Confirm the write.", Effect = ParamEffect.Write)]
     bool Confirmed = false);
 
+[Payload(typeof(LauncherContentUpdateList))]
 [Command("re.platform/content.update.run", Summary = "Run due automatic content updates",
-    PayloadType = "LauncherContentUpdateList",
     Description =
         "Applies every game whose policy is always or high-priority and whose window is open. "
         + "Refuses without --yes.",

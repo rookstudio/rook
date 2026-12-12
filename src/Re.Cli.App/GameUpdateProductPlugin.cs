@@ -11,8 +11,8 @@ namespace Re.Cli.App;
 /// <see cref="IGameVerify"/> on the game contributions the host already registered, so a game needs
 /// no second registration. Checks are read-only; apply and repair require explicit consent and the
 /// network grant the adapter asks for.</summary>
+[Payload(typeof(LauncherGameUpdateList))]
 [Command("re.platform/game.update.list", Summary = "List games whose install can be updated",
-    PayloadType = "LauncherGameUpdateList",
     Description =
         "Lists the installed games that expose a game-install update. --check asks each game's own "
         + "update source; without it the list is the capability, not an answer about versions.",
@@ -33,8 +33,8 @@ internal sealed record GameUpdateListInput(
     [property: Flag("--check", help: "Ask each game's update source.")]
     bool Check = false);
 
+[Payload(typeof(GameUpdateCheck))]
 [Command("re.platform/game.update.check", Summary = "Check one game install for an update",
-    PayloadType = "GameUpdateCheck",
     Execution = CommandExecution.ReadOnly,
     Description =
         "Compares the installed client with the game's own update source. It writes nothing and "
@@ -49,8 +49,8 @@ internal sealed record GameUpdateCheckInput(
     [property: Option("--instance", help: "Instance to check instead of the game default.")]
     string? Instance = null);
 
+[Payload(typeof(LauncherGameVersionList))]
 [Command("re.platform/game.versions.list", Summary = "List versions one game can install",
-    PayloadType = "LauncherGameVersionList",
     Execution = CommandExecution.ReadOnly,
     Description =
         "Lists the versions the game's own source offers, newest first when it has an order. A game "
@@ -59,8 +59,8 @@ internal sealed record GameUpdateCheckInput(
 internal sealed class GameVersionsListCommand(IGameUpdateOperations service)
     : ProductCommand<IGameUpdateOperations, GameVerifyInput>(service, "game.versions.list");
 
+[Payload(typeof(GameUpdateResult))]
 [Command("re.platform/game.update.apply", Summary = "Update one game install",
-    PayloadType = "GameUpdateResult",
     Execution = CommandExecution.LongRunning,
     Description =
         "Applies the update the game's own check described. The game must expose IGameUpdate; the "
@@ -88,8 +88,8 @@ internal sealed record GameUpdateApplyInput(
         Effect = ParamEffect.Write)]
     bool Yes = false);
 
+[Payload(typeof(GameVerifyResult))]
 [Command("re.platform/game.verify", Summary = "Verify one game install",
-    PayloadType = "GameVerifyResult",
     Execution = CommandExecution.ReadOnly,
     Description =
         "Checks the files the game itself declares and reports the missing, corrupt or extra ones. "
@@ -104,8 +104,8 @@ internal sealed record GameVerifyInput(
     [property: Option("--instance", help: "Instance to verify instead of the game default.")]
     string? Instance = null);
 
+[Payload(typeof(GameVerifyResult))]
 [Command("re.platform/game.repair", Summary = "Repair one game install",
-    PayloadType = "GameVerifyResult",
     Execution = CommandExecution.LongRunning,
     Description =
         "Restores what the game's own verification found missing or corrupt, without moving the "
@@ -127,8 +127,8 @@ internal sealed record GameRepairInput(
         Effect = ParamEffect.Write)]
     bool Yes = false);
 
+[Payload(typeof(LauncherGameUpdatePolicyView))]
 [Command("re.platform/game.update.policy", Summary = "Show or set the install-update policy",
-    PayloadType = "LauncherGameUpdatePolicyView",
     Description =
         "The strict flag decides what a failed mandatory check means. By default a game that "
         + "requires its current client still launches on an unreachable update source, with a "

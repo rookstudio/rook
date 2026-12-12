@@ -7,8 +7,8 @@ using Re.Vocab.Core;
 namespace Re.Cli.Commands.Product;
 
 /// <summary>Checks durable product state and managed resources without changing them.</summary>
-[Command("re.product/doctor", Summary = "Check launcher health",
-    PayloadType = "LauncherDoctorView")]
+[Payload(typeof(LauncherDoctorView))]
+[Command("re.product/doctor", Summary = "Check launcher health")]
 public sealed class DoctorCommand(IProductDoctor service)
     : ICommand<DoctorInput, DoctorResult>
 {

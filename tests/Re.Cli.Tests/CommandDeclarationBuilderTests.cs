@@ -85,15 +85,24 @@ public class CommandDeclarationBuilderTests
     }
 
     [Fact]
-    public void PayloadType_ComesFromTheCommandAttribute()
+    public void PayloadName_ComesFromTheTypedAttribute()
     {
         var declared = CommandDeclarationBuilder.Build<SampleInput>(
-            new CommandAttribute("test.sample") { PayloadType = "SampleView" });
+            new CommandAttribute("test.sample"), typeof(TypedSampleCommand));
         var absent = CommandDeclarationBuilder.Build<SampleInput>(
             new CommandAttribute("test.sample"));
 
-        declared.PayloadType.Should().Be("SampleView");
+        declared.PayloadType.Should().Be(nameof(SampleView));
         absent.PayloadType.Should().BeNull();
+    }
+
+    [Fact]
+    public void OpenGenericPayload_CannotBeDeclared()
+    {
+        var act = () => CommandDeclarationBuilder.Build<SampleInput>(
+            new CommandAttribute("test.sample"), typeof(GenericPayloadCommand));
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*cannot be a concrete*");
     }
 
     [Fact]
@@ -125,6 +134,20 @@ public class CommandDeclarationBuilderTests
 
         CommandDeclarationBuilder.CompleterConfig<CompletingInput>().Should().Be(SurfaceFixture.EnabledFilter.Disabled);
     }
+
+    [Payload(typeof(SampleView))]
+    private sealed class TypedSampleCommand
+    {
+    }
+
+    private sealed record SampleView(string Name);
+
+    [Payload(typeof(GenericPayload<>))]
+    private sealed class GenericPayloadCommand
+    {
+    }
+
+    private sealed record GenericPayload<T>(T Value);
 
     [Command("test.bad", Summary = "bad")]
     public sealed record MissingAttributeInput(string Name);

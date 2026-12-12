@@ -30,8 +30,8 @@ public sealed class DaemonStopCommand(IDaemonOperations service)
 public sealed record DaemonStopInput();
 
 /// <summary>Reports whether the daemon is running.</summary>
+[Payload(typeof(LauncherDaemonStatusView))]
 [Command("re.daemon/daemon.status", Summary = "Show the background daemon's status",
-    PayloadType = "LauncherDaemonStatusView",
     Examples = new[] { "rl daemon status" })]
 public sealed class DaemonStatusCommand(IDaemonOperations service)
     : ProductCommand<IDaemonOperations, DaemonStatusInput>(service, "daemon.status");
@@ -40,8 +40,8 @@ public sealed class DaemonStatusCommand(IDaemonOperations service)
 public sealed record DaemonStatusInput();
 
 /// <summary>Lists the operations a running daemon is hosting.</summary>
+[Payload(typeof(LauncherOperationListView))]
 [Command("re.daemon/ops.list", Summary = "List operations the daemon is hosting",
-    PayloadType = "LauncherOperationListView",
     Examples = new[] { "rl ops list" })]
 public sealed class OpsListCommand(IDaemonOperations service)
     : ProductCommand<IDaemonOperations, OpsListInput>(service, "ops.list");

@@ -8,10 +8,10 @@ namespace Re.Cli.Commands;
 /// <summary>Shows what to do next across every installed game. The core owns the aggregation and
 /// the words; each game contributes one <see cref="IGameStatus"/> through its startup module, so
 /// this command never names a game.</summary>
+[Payload(typeof(LauncherGameList))]
 [Command(
     "re.platform/status",
     Summary = "Show what to do next across installed games",
-    PayloadType = "LauncherGameList",
     Description =
         "Inspect every installed game's first-run setup and name the next command for each, so a "
         + "newcomer can start without knowing which game is installed. Use --json for "

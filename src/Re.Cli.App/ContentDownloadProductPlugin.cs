@@ -36,8 +36,8 @@ internal sealed class ContentDownloadProductPlugin(ContentDownloadQueue queue) :
 
 internal interface IContentDownloadOperations : IProductOperations;
 
+[Payload(typeof(ContentDownloadList))]
 [Command("re.platform/content.download.list", Summary = "List durable content downloads",
-    PayloadType = "ContentDownloadList",
     Execution = CommandExecution.ReadOnly,
     Description =
         "Lists queued, running, paused, completed, failed and cancelled transfers with their "
@@ -49,8 +49,8 @@ internal sealed class ContentDownloadListCommand(IContentDownloadOperations serv
 
 internal sealed record ContentDownloadListInput;
 
+[Payload(typeof(ContentDownloadItem))]
 [Command("re.platform/content.download.enqueue", Summary = "Queue a verified content download",
-    PayloadType = "ContentDownloadItem",
     Description =
         "Records an absolute destination and its required SHA-256. The same destination and "
         + "digest dedupe; another URL for the same bytes is kept as an alias. It writes no file.",
@@ -72,8 +72,8 @@ internal sealed record ContentDownloadEnqueueInput(
     [property: Option("--size", help: "Expected byte size; 0 means unknown.")]
     int Size = 0);
 
+[Payload(typeof(ContentDownloadItem))]
 [Command("re.platform/content.download.pause", Summary = "Pause a queued content download",
-    PayloadType = "ContentDownloadItem",
     Description = "Marks a queued or running item paused. It does not kill another process; the "
         + "verified part is resumed by the next run.",
     Examples = new[] { "rl content download pause dl-0123456789abcdef" })]
@@ -81,16 +81,16 @@ internal sealed class ContentDownloadPauseCommand(IContentDownloadOperations ser
     : ProductCommand<IContentDownloadOperations, ContentDownloadIdInput>(
         service, "content.download.pause");
 
+[Payload(typeof(ContentDownloadItem))]
 [Command("re.platform/content.download.resume", Summary = "Resume a paused or failed download",
-    PayloadType = "ContentDownloadItem",
     Description = "Makes a paused, failed or cancelled item eligible for the next run.",
     Examples = new[] { "rl content download resume dl-0123456789abcdef" })]
 internal sealed class ContentDownloadResumeCommand(IContentDownloadOperations service)
     : ProductCommand<IContentDownloadOperations, ContentDownloadIdInput>(
         service, "content.download.resume");
 
+[Payload(typeof(ContentDownloadItem))]
 [Command("re.platform/content.download.cancel", Summary = "Cancel a content download",
-    PayloadType = "ContentDownloadItem",
     Description = "Marks a non-completed item cancelled; its verified part is left for an explicit resume.",
     Examples = new[] { "rl content download cancel dl-0123456789abcdef" })]
 internal sealed class ContentDownloadCancelCommand(IContentDownloadOperations service)
@@ -101,8 +101,8 @@ internal sealed record ContentDownloadIdInput(
     [property: Argument("id", help: "Queue item id.")]
     string Id);
 
+[Payload(typeof(ContentDownloadList))]
 [Command("re.platform/content.download.run", Summary = "Run one queued content download",
-    PayloadType = "ContentDownloadList",
     Execution = CommandExecution.LongRunning,
     Description =
         "Downloads and verifies one item, preserving its verified .part on cancellation. "
@@ -118,8 +118,8 @@ internal sealed record ContentDownloadRunInput(
     [property: Flag("--yes", help: "Confirm the write.", Effect = ParamEffect.Write)]
     bool Yes = false);
 
+[Payload(typeof(ContentDownloadList))]
 [Command("re.platform/content.download.run-all", Summary = "Run every queued content download",
-    PayloadType = "ContentDownloadList",
     Execution = CommandExecution.LongRunning,
     Description = "Runs queued items in creation order; a failure does not stop later items. Refuses without --yes.",
     Examples = new[] { "rl content download run-all --yes" })]

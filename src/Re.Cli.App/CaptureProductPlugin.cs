@@ -13,8 +13,8 @@ namespace Re.Cli.App;
 /// contributions the host already registered, so a game needs no second registration and the
 /// platform never names one. The game declares roots; the shared workflow owns the bounded index,
 /// and this plugin only opens or copies a resolved local file.</summary>
+[Payload(typeof(LauncherCaptureList))]
 [Command("re.platform/captures.list", Summary = "List game captures",
-    PayloadType = "LauncherCaptureList",
     Description =
         "Lists indexed screenshots and clips newest first. The game declares its capture roots and "
         + "extensions; the platform reads file metadata only and never decodes the media.",
@@ -35,8 +35,8 @@ internal sealed record CaptureListInput(
     [property: Option("--limit", help: "Maximum captures to return (default 100, max 1000).")]
     int Limit = CaptureWorkflow.DefaultLimit);
 
+[Payload(typeof(LauncherCaptureView))]
 [Command("re.platform/captures.open", Summary = "Open a capture or print its path",
-    PayloadType = "LauncherCaptureView",
     Description =
         "Resolves one capture id and hands the local file to the operating system. With --path it "
         + "prints the resolved path instead, which is useful from a headless session.",
@@ -59,8 +59,8 @@ internal sealed record CaptureOpenInput(
     [property: Flag("--path", help: "Print the resolved local path instead of opening it.")]
     bool PathOnly = false);
 
+[Payload(typeof(LauncherCaptureShareView))]
 [Command("re.platform/captures.share", Summary = "Copy a capture to a directory",
-    PayloadType = "LauncherCaptureShareView",
     Description =
         "Copies one capture into a person-chosen directory for dragging into a chat or a cloud "
         + "folder. The original stays in place and an existing file is never overwritten.",

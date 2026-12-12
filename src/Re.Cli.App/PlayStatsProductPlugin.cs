@@ -98,8 +98,8 @@ internal sealed class PlayStatsProductPlugin(
 public sealed record PlayStatsCommandSource(IPlayStats Stats);
 
 /// <summary>Global play-time summary: totals, today/week/month, games and live sessions.</summary>
-[Command("re.platform/stats.summary", Summary = "Show play time and activity",
-    PayloadType = "PlayStatsSummary", Execution = CommandExecution.ReadOnly,
+[Payload(typeof(PlayStatsSummary))]
+[Command("re.platform/stats.summary", Summary = "Show play time and activity", Execution = CommandExecution.ReadOnly,
     Description =
         "Reads the local play-time ledger: total time, today/week/month, every game aggregate and "
         + "the sessions still running. Nothing is uploaded and no game module is queried.",
@@ -174,8 +174,8 @@ internal sealed class StatsSummaryCommand(PlayStatsCommandSource source)
 }
 
 /// <summary>One game's play-time aggregate and instance breakdown.</summary>
-[Command("re.platform/stats.game", Summary = "Show one game's play time",
-    PayloadType = "GameStats", Execution = CommandExecution.ReadOnly,
+[Payload(typeof(GameStats))]
+[Command("re.platform/stats.game", Summary = "Show one game's play time", Execution = CommandExecution.ReadOnly,
     Examples = new[] { "rl stats game eco:example", "rl --json stats game library:example" })]
 internal sealed class StatsGameCommand(PlayStatsCommandSource source)
     : ICommand<StatsGameInput, ProductCommandResult>
@@ -230,8 +230,8 @@ internal sealed class StatsGameCommand(PlayStatsCommandSource source)
 }
 
 /// <summary>Retained session history, newest first.</summary>
-[Command("re.platform/stats.sessions", Summary = "List play sessions",
-    PayloadType = "PlaySessionList", Execution = CommandExecution.ReadOnly,
+[Payload(typeof(PlaySessionList))]
+[Command("re.platform/stats.sessions", Summary = "List play sessions", Execution = CommandExecution.ReadOnly,
     Examples = new[]
     {
         "rl stats sessions --limit 20",
@@ -292,8 +292,8 @@ internal sealed class StatsSessionsCommand(PlayStatsCommandSource source)
 }
 
 /// <summary>Live play sessions.</summary>
-[Command("re.platform/stats.current", Summary = "Show what is running now",
-    PayloadType = "PlaySessionList", Execution = CommandExecution.ReadOnly,
+[Payload(typeof(PlaySessionList))]
+[Command("re.platform/stats.current", Summary = "Show what is running now", Execution = CommandExecution.ReadOnly,
     Examples = new[] { "rl stats current", "rl --json stats current" })]
 internal sealed class StatsCurrentCommand(PlayStatsCommandSource source)
     : ICommand<StatsCurrentInput, ProductCommandResult>
@@ -332,8 +332,8 @@ internal sealed class StatsCurrentCommand(PlayStatsCommandSource source)
 }
 
 /// <summary>Exports the local ledger as JSON.</summary>
-[Command("re.platform/stats.export", Summary = "Export play time as JSON",
-    PayloadType = "PlayStatsExportView", Execution = CommandExecution.Standard,
+[Payload(typeof(PlayStatsExportView))]
+[Command("re.platform/stats.export", Summary = "Export play time as JSON", Execution = CommandExecution.Standard,
     Description =
         "Writes the summary and retained sessions to one JSON file. The export is local and "
         + "contains no credentials or machine paths.",
@@ -391,8 +391,8 @@ internal sealed class StatsExportCommand(PlayStatsCommandSource source)
 }
 
 /// <summary>Clears the local ledger after an explicit confirmation.</summary>
-[Command("re.platform/stats.clear", Summary = "Delete local play-time history",
-    PayloadType = "PlayStatsClearView", Execution = CommandExecution.Standard,
+[Payload(typeof(PlayStatsClearView))]
+[Command("re.platform/stats.clear", Summary = "Delete local play-time history", Execution = CommandExecution.Standard,
     Examples = new[] { "rl stats clear --yes" })]
 internal sealed class StatsClearCommand(PlayStatsCommandSource source)
     : ICommand<StatsClearInput, ProductCommandResult>

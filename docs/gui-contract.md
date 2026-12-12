@@ -126,7 +126,8 @@ emits one `fromJson`/`toJson` class per reachable type plus the payload dispatch
 module payload is not in that registry; `typedCommandPayload` returns its raw map for the module's
 own adapter, while a built-in type with a newer `schemaVersion` is refused rather than coerced.
 
-A game module contributes this metadata through its normal command declarations.
+A game module contributes this metadata through its normal command declarations. A typed payload
+is declared with `[Payload(typeof(...))]`; the catalog carries the resulting type name.
 `payloadType`, when present, names a loaded type that the suite resolves
 (`CommandPayloadTypeTests`); it is optional, so a command without a typed payload omits the field
 and a surface must not infer that `data.payload` exists from its absence. `execution` is routing metadata: `standard`, `read-only`, `long-running` or

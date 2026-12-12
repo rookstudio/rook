@@ -30,9 +30,9 @@ internal sealed record CompletionRefreshInput(
     [property: Flag("--force", help: "Rewrite the snapshot even when the current one is fresh.")]
     bool Force = false);
 
+[Payload(typeof(CompletionCacheStatus))]
 [Command("re.completion.cache/cache.status", Summary = "Show the shell completion cache state",
     Execution = CommandExecution.ReadOnly,
-    PayloadType = "CompletionCacheStatus",
     Description =
         "Report the installed frontend, snapshot path, age, revision and whether a Tab can be "
         + "answered without composing the CLI. This command never builds a catalog.",
@@ -58,9 +58,9 @@ internal sealed class CompletionStatusCommand(CompletionCache cache)
     }
 }
 
+[Payload(typeof(CompletionCacheStatus))]
 [Command("re.completion.cache/cache.refresh", Summary = "Rebuild the shell completion cache",
     Execution = CommandExecution.Standard,
-    PayloadType = "CompletionCacheStatus",
     Description =
         "Write the completion snapshot from the currently loaded catalog. By default a fresh "
         + "snapshot is left alone; pass --force after a manual repair or when diagnosing a miss.",

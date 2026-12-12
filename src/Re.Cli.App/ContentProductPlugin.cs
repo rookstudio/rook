@@ -11,8 +11,8 @@ namespace Re.Cli.App;
 /// <see cref="IContentApply"/> capabilities on the game contributions the host already registered,
 /// so a game needs no second registration. Listing and planning are read-only; install delegates
 /// the consented apply to the game that owns the instance format.</summary>
+[Payload(typeof(LauncherContentProfileList))]
 [Command("re.platform/content.list", Summary = "List installed content profiles",
-    PayloadType = "LauncherContentProfileList",
     Description =
         "Reads every installed game's content profile: mods, packs and other entries, with the "
         + "version the game's own desired state resolved. It never fetches metadata or writes an "
@@ -27,8 +27,8 @@ internal sealed record ContentListInput(
     [property: Option("--instance", help: "Only list this instance's profile.")]
     string? Instance = null);
 
+[Payload(typeof(LauncherContentPackageList))]
 [Command("re.platform/content.search", Summary = "Search an instance's content catalog",
-    PayloadType = "LauncherContentPackageList",
     Description =
         "Searches the providers the game exposes for one instance's game version and loader. A "
         + "game without a catalog, or a vanilla instance with no loader, returns no results rather "
@@ -53,8 +53,8 @@ internal sealed record ContentSearchInput(
     [property: Option("--limit", help: "Maximum results (1-100).")]
     int Limit = 50);
 
+[Payload(typeof(ContentResolution))]
 [Command("re.platform/content.plan", Summary = "Resolve desired content without installing",
-    PayloadType = "ContentResolution",
     Description =
         "Resolves comma-separated provider:project[@version] selectors through the game's own "
         + "planner and returns the exact packages and conflicts it would install. It writes no "
@@ -73,8 +73,8 @@ internal sealed record ContentPlanInput(
     [property: Option("--policy", help: "exact, latest or latest-compatible.")]
     string Policy = ContentVersionPolicies.LatestCompatible);
 
+[Payload(typeof(ContentProfile))]
 [Command("re.platform/content.show", Summary = "Show one instance's content profile",
-    PayloadType = "ContentProfile",
     Execution = CommandExecution.ReadOnly,
     Description =
         "Reads one instance's installed content with its load order, enabled state, conflicts and "
@@ -89,8 +89,8 @@ internal sealed record ContentShowInput(
     [property: Option("--instance", help: "Instance whose content to read.")]
     string? Instance = null);
 
+[Payload(typeof(ContentProfile))]
 [Command("re.platform/content.enable", Summary = "Enable content in an instance",
-    PayloadType = "ContentProfile",
     Description =
         "Enables comma-separated entry ids through the game's own edit capability and returns the "
         + "profile as it stands after the write. The game must expose IContentEdit with the "
@@ -99,8 +99,8 @@ internal sealed record ContentShowInput(
 internal sealed class ContentEnableCommand(IContentOperations service)
     : ProductCommand<IContentOperations, ContentEditToggleInput>(service, "content.enable");
 
+[Payload(typeof(ContentProfile))]
 [Command("re.platform/content.disable", Summary = "Disable content in an instance",
-    PayloadType = "ContentProfile",
     Description =
         "Disables comma-separated entry ids through the game's own edit capability. The game is "
         + "closed by the game's own rule, not by the platform.",
@@ -119,8 +119,8 @@ internal sealed record ContentEditToggleInput(
         Effect = ParamEffect.Write)]
     bool Yes = false);
 
+[Payload(typeof(ContentProfile))]
 [Command("re.platform/content.order", Summary = "Write an instance's content order",
-    PayloadType = "ContentProfile",
     Description =
         "Replaces the active order with exactly these entry ids, first to last, through the game's "
         + "own edit capability. A game whose content has no order refuses. The command refuses "
@@ -140,8 +140,8 @@ internal sealed record ContentOrderInput(
         Effect = ParamEffect.Write)]
     bool Yes = false);
 
+[Payload(typeof(ContentProfile))]
 [Command("re.platform/content.sort", Summary = "Sort an instance's content with the game's rule",
-    PayloadType = "ContentProfile",
     Description =
         "Asks the game to compute its own load order and write it. The game's algorithm, its "
         + "refusals and its cycles stay the game's; the platform only carries the request.",
@@ -161,8 +161,8 @@ internal sealed record ContentSortInput(
         Effect = ParamEffect.Write)]
     bool Yes = false);
 
+[Payload(typeof(ContentApplyResult))]
 [Command("re.platform/content.install", Summary = "Install content into an instance",
-    PayloadType = "ContentApplyResult",
     Execution = CommandExecution.LongRunning,
     Description =
         "Applies comma-separated provider:project[@version] selectors through the game's own "

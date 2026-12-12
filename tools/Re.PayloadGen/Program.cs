@@ -21,13 +21,11 @@ var types = assemblies
 var declared = new SortedDictionary<string, Type>(StringComparer.Ordinal);
 foreach (var type in types)
 {
-    var command = type.GetCustomAttribute<CommandAttribute>();
-    if (command?.PayloadType is not { Length: > 0 } payloadType)
+    var payload = type.GetCustomAttribute<PayloadAttribute>()?.PayloadType;
+    if (payload is null)
         continue;
-    var payload = types.FirstOrDefault(candidate => candidate.Name == payloadType)
-        ?? throw new InvalidOperationException(
-            $"{type.FullName} declares payload type '{payloadType}', but no loaded type has that name.");
-    declared[payloadType] = payload;
+
+    declared[payload.Name] = payload;
 }
 
 if (declared.Count == 0)

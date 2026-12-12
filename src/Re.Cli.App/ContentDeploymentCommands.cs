@@ -4,8 +4,8 @@ using Re.Product;
 
 namespace Re.Cli.App;
 
+[Payload(typeof(ContentDeploymentState))]
 [Command("re.platform/content.status", Summary = "Show an instance's deployed file state",
-    PayloadType = "ContentDeploymentState",
     Execution = CommandExecution.ReadOnly,
     Description =
         "Reads the instance's ownership record and roots: deployed, modified, missing, untracked "
@@ -20,8 +20,8 @@ internal sealed record ContentStatusInput(
     [property: Option("--instance", help: "Instance whose deployed files to read.")]
     string? Instance = null);
 
+[Payload(typeof(ContentDeploymentPlan))]
 [Command("re.platform/content.diff", Summary = "Show the file operations a deploy would perform",
-    PayloadType = "ContentDeploymentPlan",
     Execution = CommandExecution.ReadOnly,
     Description =
         "Plans backups, links, writes, unlinks and conflicts without writing, and returns the "
@@ -38,8 +38,8 @@ internal sealed record ContentDiffInput(
     [property: Option("--method", help: "auto, hardlink, symlink or copy.")]
     string Method = ContentDeploymentMethods.Auto);
 
+[Payload(typeof(ContentDeploymentPlan))]
 [Command("re.platform/content.conflicts", Summary = "List every file-level deployment conflict",
-    PayloadType = "ContentDeploymentPlan",
     Execution = CommandExecution.ReadOnly,
     Description =
         "Plans the instance and adds the conflicts the ownership record already reports, so a "
@@ -57,8 +57,8 @@ internal sealed record ContentConflictsInput(
     [property: Option("--method", help: "auto, hardlink, symlink or copy.")]
     string Method = ContentDeploymentMethods.Auto);
 
+[Payload(typeof(ContentDeploymentResult))]
 [Command("re.platform/content.deploy", Summary = "Apply an instance's desired deployed files",
-    PayloadType = "ContentDeploymentResult",
     Execution = CommandExecution.LongRunning,
     Preflight = "re.platform/content.diff",
     Description =
@@ -85,8 +85,8 @@ internal sealed record ContentDeployInput(
         Effect = ParamEffect.Write)]
     bool Yes = false);
 
+[Payload(typeof(ContentDeploymentIngestResult))]
 [Command("re.platform/content.ingest", Summary = "Adopt external changes into the deployment record",
-    PayloadType = "ContentDeploymentIngestResult",
     Execution = CommandExecution.LongRunning,
     Description =
         "Records modified or untracked files already under the instance as external bytes. It "
@@ -115,8 +115,8 @@ internal sealed record ContentIngestInput(
         Effect = ParamEffect.Write)]
     bool Yes = false);
 
+[Payload(typeof(LauncherContentDeploymentVerification))]
 [Command("re.platform/content.verify", Summary = "Verify an instance's deployed files",
-    PayloadType = "LauncherContentDeploymentVerification",
     Execution = CommandExecution.ReadOnly,
     Description =
         "Re-hashes every recorded target and reports missing, modified, conflict or unhashable "
@@ -131,8 +131,8 @@ internal sealed record ContentVerifyInput(
     [property: Option("--instance", help: "Instance to verify.")]
     string? Instance = null);
 
+[Payload(typeof(ContentDeploymentResult))]
 [Command("re.platform/content.purge", Summary = "Remove an instance's deployed files",
-    PayloadType = "ContentDeploymentResult",
     Execution = CommandExecution.LongRunning,
     Description =
         "Removes only files the ownership record names and restores displaced backups; a "

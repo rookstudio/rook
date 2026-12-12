@@ -60,9 +60,9 @@ public sealed class ModuleManagementPlugin(ModuleDeployment deployment, ModuleSe
 }
 
 /// <summary>Lists every installed module manifest without loading module code.</summary>
+[Payload(typeof(ModuleListView))]
 [Command("re.modules/module.list", Summary = "List installed launcher modules",
     Execution = CommandExecution.ReadOnly,
-    PayloadType = "ModuleListView",
     Description =
         "Show installed modules and their trust evidence. Use --details for manifest data, "
         + "execution modes and file locations, or --json for the complete typed payload.",
@@ -79,9 +79,9 @@ internal sealed record ModuleListInput(
     bool Health = false);
 
 /// <summary>Shows one installed module's manifest catalog without loading its assembly.</summary>
+[Payload(typeof(ModuleShowView))]
 [Command("re.modules/module.show", Summary = "Show one installed module",
     Execution = CommandExecution.ReadOnly,
-    PayloadType = "ModuleShowView",
     Description =
         "Read one installed module's manifest, trust evidence and declared games. The audit path "
         + "does not load the module assembly or call Register.",
@@ -94,9 +94,9 @@ internal sealed record ModuleShowInput(
     [property: Argument("id", help: "Installed module id to show.")] string Id);
 
 /// <summary>Verifies every installed module against the deployment trust policy.</summary>
+[Payload(typeof(ModuleAuditView))]
 [Command("re.modules/module.audit", Summary = "Verify installed modules against the trust policy",
     Execution = CommandExecution.ReadOnly,
-    PayloadType = "ModuleAuditView",
     Description =
         "Verify every installed module's manifest digest and signature against the deployment "
         + "trust policy without loading module code or calling Register. Report the evidence "
@@ -294,9 +294,9 @@ internal sealed record ModuleIndexInstallInput(
     string? Range = null);
 
 /// <summary>Lists official and community modules offered by a signed registry.</summary>
+[Payload(typeof(ModuleRegistryView))]
 [Command("re.modules/module.registry.list", Summary = "List modules offered by a registry",
     Execution = CommandExecution.ReadOnly,
-    PayloadType = "ModuleRegistryView",
     Description =
         "Fetch and verify a signed module registry, then list every offered module with its "
         + "display metadata, optional/default flags, dependencies and installed state. The source "
@@ -317,9 +317,9 @@ internal sealed record ModuleRegistryListInput(
     bool Refresh = false);
 
 /// <summary>Verifies a registry signature and every offer without installing anything.</summary>
+[Payload(typeof(ModuleRegistryView))]
 [Command("re.modules/module.registry.verify", Summary = "Verify a signed module registry",
     Execution = CommandExecution.ReadOnly,
-    PayloadType = "ModuleRegistryView",
     Description =
         "Verify the registry signature, freshness, package URLs and dependency ranges. No package "
         + "is downloaded and no assembly is loaded.",
@@ -338,9 +338,9 @@ internal sealed record ModuleRegistryVerifyInput(
     bool Refresh = false);
 
 /// <summary>Installs one registry offer plus required dependencies.</summary>
+[Payload(typeof(ModuleRegistryInstallView))]
 [Command("re.modules/module.registry.install", Summary = "Install a module from a signed registry",
     Execution = CommandExecution.LongRunning,
-    PayloadType = "ModuleRegistryInstallView",
     Description =
         "Resolve the requested module and its required dependencies from a signed registry, "
         + "download each package, verify the whole-archive sha256, and run it through the same "
@@ -372,9 +372,9 @@ internal sealed record ModuleRegistryInstallInput(
     bool Refresh = false);
 
 /// <summary>Updates installed registry-distributed modules to the newest signed offer.</summary>
+[Payload(typeof(ModuleRegistryUpdateView))]
 [Command("re.modules/module.registry.update", Summary = "Update registry modules to the newest offer",
     Execution = CommandExecution.LongRunning,
-    PayloadType = "ModuleRegistryUpdateView",
     Description =
         "Resolve the newest signed offer for one installed registry-distributed module, or for "
         + "every such module with --all, and run it through the same download, validation, "

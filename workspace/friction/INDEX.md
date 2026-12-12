@@ -6,21 +6,21 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-86 entries: 82 fixed, 0 open, 4 accepted.
+87 entries: 83 fixed, 0 open, 4 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 86 |
-| Fixed | 82 |
+| Entries | 87 |
+| Fixed | 83 |
 | Open | 0 |
 | Accepted | 4 |
 | Open P0 | 0 |
 | Open P1 | 0 |
-| Guard references | 126 |
-| Distinct guards | 90 |
+| Guard references | 129 |
+| Distinct guards | 93 |
 
 ## Open
 
@@ -42,6 +42,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
+| [FR-0087](ledger/FR-0087-a-command-declared-a-payload-type-that-no-game-assembly-cont.md) | 2026-12-12 | p1 | sdk/commands | A command declared a payload type that no game assembly contained |  | [`check`](https://github.com/rookstudio/rook-games/blob/main/gate.sh)<br>[`test`](../../tests/Re.Cli.Tests/CommandPayloadTypeTests.cs)<br>[`test`](../../tests/Re.Module.Sdk.Tests/ModuleConformanceTests.cs) |
 | [FR-0086](ledger/FR-0086-a-hytale-mirror-request-dropped-its-configured-headers.md) | 2026-12-12 | p1 | game/hytale | A Hytale mirror request dropped its configured headers | [6187e04](https://github.com/rookstudio/rook-games/commit/6187e04) | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/HytaleMirrorTests.cs) |
 | [FR-0085](ledger/FR-0085-the-public-api-baseline-missed-an-application-method.md) | 2026-12-12 | p1 | sdk/contracts | The public API baseline missed an application method | [2da8caf](https://github.com/rookstudio/rook/commit/2da8caf) | [`test`](../../tests/Re.Module.Sdk.Tests/BundledContractApiTests.cs) |
 | [FR-0084](ledger/FR-0084-the-generated-dart-payloads-lagged-the-instance-contract.md) | 2026-12-12 | p2 | sdk/presentation | The generated Dart payloads lagged the instance contract | [434f05a](https://github.com/rookstudio/rook/commit/434f05a) | [`check`](../../scripts/check-gui-payloads.sh) |
@@ -129,7 +130,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | Root | Entries | Fixed | Open | Accepted |
 |---|---:|---:|---:|---:|
-| sdk | 19 | 18 | 0 | 1 |
+| sdk | 20 | 19 | 0 | 1 |
 | launcher | 17 | 16 | 0 | 1 |
 | game | 16 | 15 | 0 | 1 |
 | tooling | 15 | 15 | 0 | 0 |
@@ -167,7 +168,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs`](../../tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs) | test | [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-65 guards protect a single entry and are linked from that entry.
+68 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

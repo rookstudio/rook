@@ -61,8 +61,8 @@ internal sealed record StorageCommandSource(
     IReadOnlyList<ContentStoreRootCapacity> Capacities);
 
 /// <summary>Blob count, total bytes and the per-algorithm split, without creating an absent store.</summary>
-[Command("re.product/storage.usage", Summary = "Show content-store usage",
-    PayloadType = "ContentStoreUsage", Execution = CommandExecution.ReadOnly,
+[Payload(typeof(ContentStoreUsage))]
+[Command("re.product/storage.usage", Summary = "Show content-store usage", Execution = CommandExecution.ReadOnly,
     Description =
         "Counts the blobs the kernel content store holds, their total size and the split by hash "
         + "algorithm. The layout on disk is the only source, and an absent store reads as zero "
@@ -106,8 +106,8 @@ internal sealed class StorageUsageCommand(StorageCommandSource source)
 }
 
 /// <summary>Re-hashes every held blob and reports corruption and, on request, strays.</summary>
-[Command("re.product/storage.verify", Summary = "Verify content-store blobs",
-    PayloadType = "ContentStoreVerification", Execution = CommandExecution.ReadOnly,
+[Payload(typeof(ContentStoreVerification))]
+[Command("re.product/storage.verify", Summary = "Verify content-store blobs", Execution = CommandExecution.ReadOnly,
     Description =
         "Re-hashes every blob against the digest naming it. Corruption is a failed result listing "
         + "the affected paths; --strays also reports files that do not spell a valid blob layout. "
@@ -165,8 +165,8 @@ internal sealed record StorageVerifyInput(
     [property: Flag("--strays", help: "Also report files that are not blobs.")] bool Strays = false);
 
 /// <summary>Moves one configured root's blobs into another after a preview.</summary>
-[Command("re.product/storage.relocate", Summary = "Move blobs between content-store roots",
-    PayloadType = "ContentStoreRelocation", Execution = CommandExecution.Standard,
+[Payload(typeof(ContentStoreRelocation))]
+[Command("re.product/storage.relocate", Summary = "Move blobs between content-store roots", Execution = CommandExecution.Standard,
     Description =
         "Moves every blob from one configured content-store root into another. The source defaults "
         + "to the primary root. Each blob is re-hashed, copied to a pending file in the target, "
@@ -293,8 +293,8 @@ internal sealed class StorageRelocateCommand(StorageCommandSource source)
 }
 
 /// <summary>Drains every root above its soft target into roots with room, without naming a pair.</summary>
-[Command("re.product/storage.rebalance", Summary = "Move content back under root targets",
-    PayloadType = "ContentStoreRebalance", Execution = CommandExecution.Standard,
+[Payload(typeof(ContentStoreRebalance))]
+[Command("re.product/storage.rebalance", Summary = "Move content back under root targets", Execution = CommandExecution.Standard,
     Description =
         "Plans a rebalance from the configured per-root capacity targets and moves blobs out of "
         + "every root that exceeds its target into roots with room. Each candidate is re-hashed, "

@@ -46,9 +46,9 @@ public sealed record SettingsSetInput(
     string Value);
 
 /// <summary>Lists every setting with its effective value and source.</summary>
+[Payload(typeof(LauncherSettingsList))]
 [Command("re.settings/settings.list", Summary = "List product settings",
     Execution = CommandExecution.ReadOnly,
-    PayloadType = "LauncherSettingsList",
     Description =
         "Every durable setting with its effective value, source (environment, store or default), "
         + "default and allowed values. Environment overrides are visible instead of flattened.",
@@ -69,9 +69,9 @@ internal sealed class SettingsListCommand(ISettingsService settings)
 }
 
 /// <summary>Reads one setting by key.</summary>
+[Payload(typeof(LauncherSettingView))]
 [Command("re.settings/settings.get", Summary = "Read one product setting",
     Execution = CommandExecution.ReadOnly,
-    PayloadType = "LauncherSettingView",
     Description = "Resolves one setting with the same environment-over-store-over-default precedence.",
     Examples = new[] { "rl settings get modules.trust-mode", "rl --json settings get registry.url" })]
 internal sealed class SettingsGetCommand(ISettingsService settings)
@@ -96,9 +96,9 @@ internal sealed class SettingsGetCommand(ISettingsService settings)
 }
 
 /// <summary>Stores one validated setting value.</summary>
+[Payload(typeof(LauncherSettingView))]
 [Command("re.settings/settings.set", Summary = "Store one product setting",
     Execution = CommandExecution.Standard,
-    PayloadType = "LauncherSettingView",
     Description =
         "Validates a setting's closed set and stores it in product.db. An environment variable "
         + "still takes precedence, so the returned source says which value is effective.",

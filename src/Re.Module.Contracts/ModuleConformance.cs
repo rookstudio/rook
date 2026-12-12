@@ -136,13 +136,21 @@ public static class ModuleConformance
                         $"Command id '{attribute.Id}' is declared twice."));
                 }
 
-                if (attribute.PayloadType is { } payloadType
-                    && string.IsNullOrWhiteSpace(payloadType))
+                var payload = commandType.GetCustomAttribute<PayloadAttribute>();
+                if (payload is not null
+                    && (payload.PayloadType == typeof(void)
+                        || payload.PayloadType.IsGenericType
+                        || payload.PayloadType.IsGenericTypeDefinition
+                        || payload.PayloadType.ContainsGenericParameters
+                        || payload.PayloadType.IsAbstract
+                        || payload.PayloadType.IsInterface
+                        || payload.PayloadType.IsByRefLike))
                 {
                     issues.Add(new ModuleConformanceIssue(
-                        "command.payload-type-empty",
-                        $"Command '{attribute.Id}' declares an empty payload type name; "
-                        + "omit PayloadType or give the machine payload its stable name."));
+                        "command.payload-type-invalid",
+                        $"Command '{attribute.Id}' declares payload type "
+                        + $"'{payload.PayloadType.FullName}', which cannot be a concrete machine "
+                        + "payload record."));
                 }
 
                 var root = RouteRoot(attribute.Id);

@@ -11,8 +11,8 @@ namespace Re.Cli.App;
 /// the game contributions the host already registered, so a game needs no second registration and
 /// the platform never names one. Capture, restore, confirmation, retention and confinement are the
 /// engine's; this plugin only resolves the game/instance and projects the result.</summary>
+[Payload(typeof(LauncherSaveSetList))]
 [Command("re.platform/saves.list", Summary = "List save sets and snapshots",
-    PayloadType = "LauncherSaveSetList",
     Description =
         "Lists every installed game's save sets, or one game/instance with the filters. A save set "
         + "is read from local durable state; this command never captures or writes a file.",
@@ -26,8 +26,8 @@ internal sealed record SaveListInput(
     [property: Option("--instance", help: "Only list this instance's save set.")]
     string? Instance = null);
 
+[Payload(typeof(SaveSnapshot))]
 [Command("re.platform/saves.create", Summary = "Snapshot an instance's save data",
-    PayloadType = "SaveSnapshot",
     Description =
         "Captures the game's declared save roots into the content-addressed store and records a "
         + "restore point. The game declares the roots; the platform never guesses a save path.",
@@ -43,8 +43,8 @@ internal sealed record SaveCreateInput(
     [property: Option("--label", help: "A short label to remember the snapshot by.")]
     string? Label = null);
 
+[Payload(typeof(SaveRestore))]
 [Command("re.platform/saves.restore", Summary = "Restore an instance from a save snapshot",
-    PayloadType = "SaveRestore",
     Description =
         "Restores one snapshot into the roots the game declares now. A confirmed restore takes an "
         + "automatic safety snapshot first; it refuses without --yes and refuses a manifest whose "
@@ -64,8 +64,8 @@ internal sealed record SaveRestoreInput(
         Effect = ParamEffect.Write)]
     bool Confirmed = false);
 
+[Payload(typeof(SaveSnapshot))]
 [Command("re.platform/saves.delete", Summary = "Delete a save snapshot manifest",
-    PayloadType = "SaveSnapshot",
     Description =
         "Forgets one restore point. The captured bytes stay in the content store until a "
         + "collection reclaims those no manifest names. Refuses without --yes.",

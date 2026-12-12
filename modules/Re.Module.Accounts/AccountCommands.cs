@@ -32,8 +32,8 @@ public sealed record AccountLoginInput(
     string? Username = null);
 
 /// <summary>Lists accounts without exposing credential handles or tokens.</summary>
+[Payload(typeof(LauncherAccountList))]
 [Command("re.accounts/account.list", Summary = "List accounts",
-    PayloadType = "LauncherAccountList",
     Examples = new[] { "rl account list" })]
 public sealed class AccountListCommand(IAccountOperations service)
     : ProductCommand<IAccountOperations, AccountListInput>(service, "account.list");
@@ -89,8 +89,8 @@ public sealed record AccountLogoutInput(
     string Account);
 
 /// <summary>Lists explicit per-consumer account bindings.</summary>
+[Payload(typeof(LauncherAccountBindingsView))]
 [Command("re.accounts/account.bindings", Summary = "Show account bindings per game",
-    PayloadType = "LauncherAccountBindingsView",
     Examples = new[] { "rl account bindings" })]
 public sealed class AccountBindingsCommand(IAccountOperations service)
     : ProductCommand<IAccountOperations, AccountBindingsInput>(service, "account.bindings");

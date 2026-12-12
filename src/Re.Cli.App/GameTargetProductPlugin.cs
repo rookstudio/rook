@@ -53,8 +53,8 @@ internal sealed record GameTargetUseInput(
     bool Yes = false);
 
 /// <summary>Every canonical target, including profiles and global targets with no instance row.</summary>
-[Command("re.platform/targets.list", Summary = "List local game targets and profiles",
-    PayloadType = "LauncherGameTargetList", Execution = CommandExecution.ReadOnly,
+[Payload(typeof(LauncherGameTargetList))]
+[Command("re.platform/targets.list", Summary = "List local game targets and profiles", Execution = CommandExecution.ReadOnly,
     Description =
         "Reads the game-owned target catalog: instances, named profiles and single global states. "
         + "The same ids are used by sharing, content and launch.",
@@ -100,8 +100,8 @@ internal sealed class GameTargetListCommand(GameTargetSource source)
 }
 
 /// <summary>Switches one game's active target through the rule the game declares.</summary>
-[Command("re.platform/targets.use", Summary = "Switch a game's active target or profile",
-    PayloadType = "LauncherGameTargetView", Execution = CommandExecution.Standard,
+[Payload(typeof(LauncherGameTargetView))]
+[Command("re.platform/targets.use", Summary = "Switch a game's active target or profile", Execution = CommandExecution.Standard,
     Description =
         "Asks the game contribution to activate one published target. A global target that has no "
         + "selection rule refuses; the game's own command remains the only path for that target.",
@@ -212,8 +212,8 @@ internal sealed record GameTargetRestoreInput(
         Effect = ParamEffect.Write)]
     bool Yes = false);
 
-[Command("re.platform/targets.create", Summary = "Create a game target or profile",
-    PayloadType = "LauncherGameTargetView", Execution = CommandExecution.Standard,
+[Payload(typeof(LauncherGameTargetView))]
+[Command("re.platform/targets.create", Summary = "Create a game target or profile", Execution = CommandExecution.Standard,
     Description =
         "Routes creation to the game module's target lifecycle. The platform owns confirmation, "
         + "naming and the neutral descriptor; the game owns what --options mean.",
@@ -282,8 +282,8 @@ internal sealed class GameTargetCreateCommand(GameTargetSource source)
     }
 }
 
-[Command("re.platform/targets.delete", Summary = "Delete a game target or profile",
-    PayloadType = "LauncherGameTargetView", Execution = CommandExecution.Standard,
+[Payload(typeof(LauncherGameTargetView))]
+[Command("re.platform/targets.delete", Summary = "Delete a game target or profile", Execution = CommandExecution.Standard,
     Description =
         "Routes deletion to the game module's target lifecycle after explicit confirmation. The "
         + "platform never removes a game's files itself.",
@@ -336,8 +336,8 @@ internal sealed class GameTargetDeleteCommand(GameTargetSource source)
     }
 }
 
-[Command("re.platform/targets.checkpoint", Summary = "Checkpoint one game target",
-    PayloadType = "LauncherGameTargetCheckpointView", Execution = CommandExecution.Standard,
+[Payload(typeof(LauncherGameTargetCheckpointView))]
+[Command("re.platform/targets.checkpoint", Summary = "Checkpoint one game target", Execution = CommandExecution.Standard,
     Description =
         "Copies the game's declared backup sets, verifies every byte and records a local restore "
         + "point before a mutation. The game supplies the sets; the platform owns the checkpoint.",
@@ -385,8 +385,8 @@ internal sealed class GameTargetCheckpointCommand(GameTargetSource source)
     ];
 }
 
-[Command("re.platform/targets.checkpoints", Summary = "List game target checkpoints",
-    PayloadType = "LauncherGameTargetCheckpointList", Execution = CommandExecution.ReadOnly,
+[Payload(typeof(LauncherGameTargetCheckpointList))]
+[Command("re.platform/targets.checkpoints", Summary = "List game target checkpoints", Execution = CommandExecution.ReadOnly,
     Description = "Lists the local checkpoints the platform owns, newest first.",
     Examples = new[] { "rl targets checkpoints", "rl targets checkpoints --game eco:example" })]
 internal sealed class GameTargetCheckpointListCommand(GameTargetSource source)
@@ -424,8 +424,8 @@ internal sealed class GameTargetCheckpointListCommand(GameTargetSource source)
     }
 }
 
-[Command("re.platform/targets.restore", Summary = "Restore a game target checkpoint",
-    PayloadType = "LauncherGameTargetCheckpointView", Execution = CommandExecution.Standard,
+[Payload(typeof(LauncherGameTargetCheckpointView))]
+[Command("re.platform/targets.restore", Summary = "Restore a game target checkpoint", Execution = CommandExecution.Standard,
     Description =
         "Verifies a checkpoint, restores its files through the confined writer and asks the game "
         + "module to repair its metadata. Restore is local and never fetches remote content.",

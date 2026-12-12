@@ -128,9 +128,9 @@ supported.
   ABI.
 - A module is one hand-written `ILauncherModule.Register`: commands are registered with
   `builder.AddCommand<TCommand, TInput, TResult>()` or
-  `builder.AddCommandsFromAssembly(assembly, serviceType)` and their typed payload is named by the
-  declaration's `PayloadType` string. The assembly helper removes the hand-maintained generic list
-  but does not generate input records or payload shapes; there is no schema generator for those.
+  `builder.AddCommandsFromAssembly(assembly, serviceType)` and their typed payload is declared
+  with `[Payload(typeof(...))]`. The assembly helper removes the hand-maintained generic list but does
+  not generate input records or payload shapes; there is no schema generator for those.
   The built-in Dart/JSON payload registry covers the platform payloads, and a module payload is
   handed to a GUI as a raw map for the module's own adapter.
 - A command's `Requires` metadata is enforced centrally: the adapter maps it to a Respect

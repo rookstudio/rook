@@ -55,7 +55,7 @@ manual or unverified. See [`docs/known-gaps.md`](docs/known-gaps.md) and
 |---|---|
 | Linux x86-64 CLI | Primary release target and the supported interface. Built, gated and released as a self-contained archive. |
 | Linux x86-64 desktop | Early test surface. Built and packaged when Flutter is available; the gate skips the desktop package without it. Not a finished GUI. |
-| Windows x86-64 | Experimental. Native `rl`, daemon and desktop builds; the full native suite, desktop analyze/unit tests and the real daemon↔edge↔Flutter contract run in Windows CI. No signed installer and no full live game journey. |
+| Windows x86-64 | Experimental. Native `rl`, daemon and desktop builds; the full native suite, desktop analyze/unit tests, real daemon↔edge↔Flutter contract, and a per-user installer package with silent install/uninstall run in Windows CI. No signed public installer or update manifest, no Windows credential vault and no full live game journey. |
 | macOS | Experimental. Native CLI/daemon build, endpoint tests and detached-daemon smoke run on Apple-silicon CI; the desktop bundle, live game journey, Keychain and notarization remain unverified. |
 
 A build or a green CI run is not the same claim as a supported end-user platform. The current

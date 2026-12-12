@@ -14,11 +14,10 @@ else {
     Join-Path $root 'src/Re.Cli.App/bin/Release/net10.0/win-x64/rl.exe'
 }
 $rookd = Join-Path $root 'daemon/target/release/rookd.exe'
-$state = if ($env:APPDATA) { Join-Path $env:APPDATA 'rook' } else { Join-Path $env:USERPROFILE 'AppData/Roaming/rook' }
 $local = if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'rook' } else { Join-Path $env:USERPROFILE 'AppData/Local/rook' }
-$endpoint = if ($env:ROOK_RL_DAEMON_SOCKET) { $env:ROOK_RL_DAEMON_SOCKET } else { Join-Path $state 'run/daemon.endpoint' }
+$endpoint = if ($env:ROOK_RL_DAEMON_SOCKET) { $env:ROOK_RL_DAEMON_SOCKET } else { Join-Path $local 'run/daemon.endpoint' }
 $token = if ($env:ROOKD_TOKEN_FILE) { $env:ROOKD_TOKEN_FILE } else { Join-Path $local 'daemon.token' }
-$log = Join-Path $state 'desktop-daemon.log'
+$log = Join-Path $local 'logs/desktop-daemon.log'
 $coreOut = "$log.core.out"
 $coreErr = "$log.core.err"
 $startedCore = $null

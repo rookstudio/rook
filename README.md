@@ -91,7 +91,7 @@ Unverified per game. A catalog entry is not a promise that the game can be insta
 |---|---|
 | Linux x86-64 CLI | Primary release target, built and gated. |
 | Linux x86-64 desktop | Early test surface, not a finished GUI; packaged when Flutter is available. |
-| Windows x86-64 | Experimental: builds and CI, no signed installer, no full live game journey. |
+| Windows x86-64 | Experimental: native builds, full CI suite, daemon contract and a per-user installer package; no signed public release or full live game journey. |
 | macOS | Unverified; no native build or start claim. |
 
 A build or a green CI run is not the same claim as a supported end-user platform. See
@@ -134,6 +134,16 @@ The release archive does not contain the installer. Use `rl update apply` for up
 block. Keep the bundled `modules/` directory beside the executable; a copied lone binary is not a
 complete install. The full installer, checksum and signature path, desktop bundle and update
 commands are in [`docs/install.md`](docs/install.md).
+
+Windows builds a per-user package and Inno Setup installer from source:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1 -CompileInstaller
+```
+
+The installer writes to `%LOCALAPPDATA%\Programs\Rook`, keeps product state under
+`%LOCALAPPDATA%\rook`, and supports the in-app `/WAITPID` + `/RELAUNCH` update contract. A signed
+public Windows release is still pending; see [`docs/install.md`](docs/install.md#windows-package).
 
 Install a game module, then ask what is missing:
 

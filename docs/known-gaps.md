@@ -327,17 +327,23 @@ supported.
   the CLI and daemon and runs their endpoint/smoke checks, but the macOS desktop bundle is not built
   or started on a native runner here.
 - The desktop client requires the daemon token file (first of `ROOKD_TOKEN_FILE`,
-  `$XDG_RUNTIME_DIR/rook/daemon.token`, `$XDG_STATE_HOME/rook/daemon.token` or
-  `$HOME/.local/state/rook/daemon.token`) and reports `DAEMON_TOKEN_MISSING` when none is
-  readable; it cannot drive another user's daemon or a different runtime directory.
+  `%LOCALAPPDATA%\rook\daemon.token` on Windows, `$XDG_RUNTIME_DIR/rook/daemon.token`,
+  `$XDG_STATE_HOME/rook/daemon.token` or `$HOME/.local/state/rook/daemon.token`) and reports
+  `DAEMON_TOKEN_MISSING` when none is readable; it cannot drive another user's daemon or a
+  different runtime directory.
 - Windows has a loopback daemon endpoint with a per-run token, a native `rl daemon start` path,
   a full native test suite and a desktop bundle whose analyze/unit tests and real
-  daemon↔edge↔Flutter transport contract run in CI. A module whose files a running process still
-  holds is renamed out of discovery on removal and deleted by the next process, instead of failing
-  the remove. The desktop is still not a native acceptance run, and no signed installer or live
-  game journey exists. macOS CLI/daemon sockets now have a native CI build and detached-daemon
-  smoke; credential storage, packaging, desktop startup and native Steam/game client checks remain
-  unverified.
+  daemon↔edge↔Flutter transport contract run in CI. `scripts/package-windows.ps1` assembles a
+  per-user package with a native `rook-launcher.exe`, `rl`, `rookd`, base modules and the desktop;
+  `installer/rook.iss` installs it under `%LOCALAPPDATA%\Programs\Rook` and supports the
+  `/WAITPID=<launcher-pid> /RELAUNCH` in-place update contract. Product state lives under
+  `%LOCALAPPDATA%\rook`, and only small configuration roams. A module whose files a running process
+  still holds is renamed out of discovery on removal and deleted by the next process, instead of
+  failing the remove. The package is unsigned until the release environment supplies an Authenticode
+  certificate; there is no Windows update manifest, DPAPI/Credential Manager vault or full live game
+  journey yet. The desktop is still not a native acceptance run. macOS CLI/daemon sockets now have
+  a native CI build and detached-daemon smoke; credential storage, packaging, desktop startup and
+  native Steam/game client checks remain unverified.
 - The signed update source is
   `https://github.com/rookstudio/rook/releases/latest/download/update.json`; the release workflow
   publishes `update.json` and `.sig` beside the signed checksums. The manifest names the archive

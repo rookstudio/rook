@@ -165,5 +165,7 @@ RL_RELEASE_SIGNING=1 ./scripts/build-update-manifest.sh "$VERSION" stable "Rook 
 For a real release, install the published archive into a fresh XDG root, run `rl update check`, then
 verify the next release with `rl update apply` and a daemon restart. Install the desktop bundle once
 with `scripts/install-desktop.sh`, then verify `rl update desktop check/apply/rollback`; the Flutter
-window and packaged `run.sh` still need a clean VM. Windows and macOS are unverified until their
-native workflow runs.
+window and packaged `run.sh` still need a clean VM. The Windows package job builds the unsigned
+per-user installer and runs a silent install/update-stop/uninstall lifecycle; publishing a signed
+Windows release, a Windows update manifest and a live game journey remain open. macOS is unverified
+until its native workflow runs.

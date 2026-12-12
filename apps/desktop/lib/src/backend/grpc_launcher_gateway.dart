@@ -52,8 +52,7 @@ String readDaemonToken({Map<String, String>? environment}) {
   }
   throw const LauncherException(
     'DAEMON_TOKEN_MISSING',
-    'launcher daemon token not found; '
-        'start it with scripts/desktop.sh',
+    'launcher daemon token not found; start Rook and try again',
   );
 }
 

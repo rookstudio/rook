@@ -67,6 +67,15 @@ public sealed class CompletionCacheTests : IDisposable
                 _root,
                 windows: false)
             .Should().Be(Path.Combine(_root, "home", ".cache", "rook", "completion.json"));
+
+        // The live CLI writes under ProductPaths.Cache, which is LocalApplicationData\rook\cache
+        // on Windows. The AOT frontend must resolve that same file, not LocalApplicationData\rook.
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (!string.IsNullOrWhiteSpace(local))
+        {
+            CompletionProfilePaths.FromEnvironment(_ => null, _root, windows: true)
+                .Should().Be(Path.Combine(local, "rook", "cache", "completion.json"));
+        }
     }
 
     [Fact]

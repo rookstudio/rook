@@ -8,14 +8,79 @@ The CLI is the primary and supported interface. The desktop shell is an early te
 same daemon and product state, not a finished GUI.
 
 Platform policy: Linux x86-64 is the supported and gated distribution target. Windows now has a
-native loopback daemon endpoint, detached `rl daemon start`, native `rl`/`rookd` builds and a
-Windows desktop build workflow; there is no signed Windows installer yet, so a Windows source build
-is a development path, not a distribution claim. macOS has a native Apple-silicon CLI/daemon build
-and smoke workflow, but no signed bundle, desktop startup or live game check; treat it as
-experimental. The Unix-only installer, tar layout and `0600`/`0700` rules below do not describe a
-Windows install.
+native loopback daemon endpoint, detached `rl daemon start`, native `rl`/`rookd` builds, a full
+native test suite, a desktop bundle whose analyze/unit tests and real daemon↔edge↔Flutter transport
+contract run in CI, and a per-user installer built from source. A signed public Windows release and
+a full live game journey are still open; treat a local Windows package as a development build until
+the release pipeline signs it. macOS has a native Apple-silicon CLI/daemon build and smoke workflow,
+but no signed bundle, desktop startup or live game check. The Unix-only installer, tar layout and
+`0600`/`0700` rules below do not describe a Windows install.
 
-A Windows development build uses the same project graph without the Unix installer:
+## Windows package
+
+Build the per-user package and installer from a Windows checkout:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1 -CompileInstaller
+powershell -ExecutionPolicy Bypass -File scripts\check-windows-package.ps1 -InstallSmoke
+```
+
+The package is staged under `artifacts\rook-win-x64` and archived as
+`artifacts\rook-win-x64.zip`; Inno Setup writes `artifacts\Rook-Setup-<version>.exe`. The installer
+is per-user (`PrivilegesRequired=lowest`), so neither install nor update needs UAC:
+
+| Path | Contents |
+|---|---|
+| `%LOCALAPPDATA%\Programs\Rook\bin` | `rl.exe`, `rl-complete.exe`, `rookd.exe`, base `modules\` |
+| `%LOCALAPPDATA%\Programs\Rook\app` | Flutter desktop bundle |
+| `%LOCALAPPDATA%\Programs\Rook\rook-launcher.exe` | stable GUI entry point |
+| `%LOCALAPPDATA%\rook` | durable state, kernel workspace, cache and runtime |
+| `%LOCALAPPDATA%\rook\run` | loopback endpoint record and daemon pid |
+| `%LOCALAPPDATA%\rook\daemon.token` | `rookd` bearer token |
+| `%APPDATA%\rook` | small configuration only; binaries and runtime never roam |
+
+This Windows layout is new for the per-user package. A pre-release profile created under the old
+roaming data root (`%APPDATA%\rook`) is not migrated automatically; use a fresh profile or move the
+state deliberately before testing an upgrade.
+
+`rook-launcher.exe` starts `rookd` beside itself, waits for the token and loopback port, starts the
+desktop shell, and stays alive as its parent. The edge autostarts the operation daemon on the first
+RPC. The Start Menu shortcut points at the launcher; the installer can also create a `--background`
+startup shortcut. `rl.exe` is added to the per-user `PATH`, so the CLI is available after a new
+terminal.
+
+The installer is also the update package. An in-app updater launches it with:
+
+```text
+Rook-Setup-<version>.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /WAITPID=<launcher-pid> /RELAUNCH
+```
+
+The launcher exports its own pid as `ROOK_LAUNCHER_PID` to the desktop; because the launcher stays
+alive until the desktop exits, `/WAITPID` covers both processes. The updater can also run
+`rook-launcher.exe --update <setup.exe>`: the launcher forwards `ROOK_LAUNCHER_PID` (or its own pid
+when launched outside a desktop session), starts the installer and exits, and the installer
+performs the same wait/stop/relaunch sequence. `PrepareToInstall` waits for that pid, runs
+`rook-launcher.exe --stop` to drain the edge and operation daemon, then replaces the installed tree
+in place. `/RELAUNCH` starts the new launcher after the installer commits. Product state lives
+outside the install root, so an update never rewrites it. The launcher and desktop also expose the
+install root as `ROOK_INSTALL_ROOT` for the updater.
+
+`scripts/check-windows-package.ps1 -InstallSmoke -UpdateSmoke` verifies the silent install, the
+`/WAITPID` wait, backend stop, `/RELAUNCH` and uninstall on a temporary per-user tree.
+
+Signing is explicit and release-only:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1 `
+  -CompileInstaller -RequireInstaller `
+  -SigningCertificateThumbprint <sha1> -RequireSignature
+```
+
+The signing script uses `signtool` from the Windows SDK, timestamps every PE, and verifies the
+Authenticode status before the package is published. The certificate private key must stay in the
+protected release environment, never in the repository or an artifacts directory.
+
+A Windows development build without the installer uses the same project graph:
 
 ```powershell
 dotnet build src/Re.Cli.App/Re.Cli.App.csproj -c Release -r win-x64 --self-contained false
@@ -27,11 +92,11 @@ The native test suite, AOT completion frontend, `cargo test`, desktop analyze/un
 real daemon↔edge↔Flutter contract are run by `.github/workflows/windows.yml`. Run the desktop
 contract locally with `powershell -ExecutionPolicy Bypass -File scripts\check-desktop-daemon.ps1`.
 
-The Windows daemon publishes `%APPDATA%\rook\run\daemon.endpoint` (loopback port plus a per-run
+The Windows daemon publishes `%LOCALAPPDATA%\rook\run\daemon.endpoint` (loopback port plus a per-run
 token) instead of a Unix socket; `rookd` consumes that record. `ROOK_RL_DAEMON_SOCKET` overrides the
 record path.
 
-The CLI and the desktop app use separate install roots under the same XDG data directory:
+On Unix, the CLI and the desktop app use separate install roots under the same XDG data directory:
 
 | Install | Root |
 |---|---|

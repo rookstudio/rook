@@ -12,7 +12,8 @@ public sealed record ProductPaths
     /// <summary>Marker file that turns the directory beside the executable into a portable root.</summary>
     public const string PortableMarker = "rook.portable";
 
-    private readonly string? _runtimeHome;
+    private readonly string? _runtimeRoot;
+    private readonly string? _installRoot;
 
     /// <summary>Creates product paths from explicit XDG roots. The runtime home holds the ephemeral
     /// daemon socket and pid; when omitted it falls back under <see cref="Data"/>.</summary>
@@ -22,15 +23,34 @@ public sealed record ProductPaths
         string cacheHome,
         string? runtimeHome = null,
         string? portableRoot = null)
+        : this(
+            ProductPath(dataHome),
+            ProductPath(configHome),
+            ProductPath(cacheHome),
+            runtimeHome is null
+                ? null
+                : Path.GetFullPath(Path.Combine(runtimeHome, ProductDirectory)),
+            portableRoot,
+            installRoot: null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataHome);
         ArgumentException.ThrowIfNullOrWhiteSpace(configHome);
         ArgumentException.ThrowIfNullOrWhiteSpace(cacheHome);
+    }
 
-        Data = ProductPath(dataHome);
-        Config = ProductPath(configHome);
-        Cache = ProductPath(cacheHome);
-        _runtimeHome = string.IsNullOrWhiteSpace(runtimeHome) ? null : runtimeHome;
+    private ProductPaths(
+        string data,
+        string config,
+        string cache,
+        string? runtimeRoot,
+        string? portableRoot,
+        string? installRoot)
+    {
+        Data = data;
+        Config = config;
+        Cache = cache;
+        _runtimeRoot = runtimeRoot;
+        _installRoot = installRoot;
         PortableRoot = string.IsNullOrWhiteSpace(portableRoot)
             ? null
             : Path.GetFullPath(portableRoot);
@@ -54,13 +74,19 @@ public sealed record ProductPaths
     /// <summary>Durable kernel workspace containing the journal and converged content.</summary>
     public string KernelWorkspace => Path.Combine(Data, "kernel");
 
-    /// <summary>The installed CLI tree (<c>rl</c> plus <c>modules/</c>). An update swaps this
-    /// directory atomically; product data and user modules live outside it.</summary>
-    public string CliRoot => Path.Combine(Data, "cli");
+    /// <summary>The installed CLI tree (<c>rl</c> plus its bundled <c>modules/</c>). An update swaps
+    /// this directory atomically; product data and user modules live outside it. On Windows the
+    /// per-user installer owns <c>%LOCALAPPDATA%\Programs\Rook\bin</c>, so binaries never roam with
+    /// the profile data.</summary>
+    public string CliRoot => _installRoot is null
+        ? Path.Combine(Data, "cli")
+        : Path.Combine(_installRoot, "bin");
 
     /// <summary>The installed desktop bundle. It is a separate tree from <see cref="CliRoot"/> so a
     /// CLI update never replaces the shell and a desktop update never replaces the CLI.</summary>
-    public string DesktopRoot => Path.Combine(Data, "app");
+    public string DesktopRoot => _installRoot is null
+        ? Path.Combine(Data, "app")
+        : Path.Combine(_installRoot, "app");
 
     /// <summary>User-installed startup modules. This deliberately lives outside the launcher
     /// bundle so replacing the application tree never deletes a separately shipped game.</summary>
@@ -69,9 +95,7 @@ public sealed record ProductPaths
     /// <summary>Ephemeral per-user runtime root holding the daemon socket and pid. Lives under
     /// <c>XDG_RUNTIME_DIR</c> when one exists (tmpfs, cleared on logout); otherwise falls back under
     /// durable data so a headless box without a runtime dir still has a stable location.</summary>
-    public string RuntimeRoot => _runtimeHome is null
-        ? Path.Combine(Data, "run")
-        : Path.GetFullPath(Path.Combine(_runtimeHome, ProductDirectory));
+    public string RuntimeRoot => _runtimeRoot ?? Path.Combine(Data, "run");
 
     /// <summary>The daemon endpoint clients connect to. Unix writes a Unix-domain socket; Windows
     /// writes a private endpoint record because its loopback transport needs a port and a per-run
@@ -108,6 +132,28 @@ public sealed record ProductPaths
             full);
     }
 
+    /// <summary>Creates the per-user Windows layout. Binaries live under
+    /// <c>%LOCALAPPDATA%\Programs\Rook</c>, durable and rebuildable state under
+    /// <c>%LOCALAPPDATA%\rook</c>, and only small configuration roams under
+    /// <c>%APPDATA%\rook</c>. The runtime root holds the loopback endpoint record and pid; it never
+    /// roams.</summary>
+    internal static ProductPaths ForWindows(
+        string localApplicationData,
+        string roamingApplicationData)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(localApplicationData);
+        ArgumentException.ThrowIfNullOrWhiteSpace(roamingApplicationData);
+        var local = Path.GetFullPath(localApplicationData);
+        var roaming = Path.GetFullPath(roamingApplicationData);
+        return new ProductPaths(
+            Path.Combine(local, ProductDirectory),
+            Path.Combine(roaming, ProductDirectory),
+            Path.Combine(local, ProductDirectory, "cache"),
+            Path.Combine(local, ProductDirectory, "run"),
+            portableRoot: null,
+            installRoot: Path.Combine(local, "Programs", "Rook"));
+    }
+
     /// <summary>Creates paths from XDG environment variables and the current user's home. An
     /// explicit <paramref name="portableRoot"/>, <see cref="PortableRootVariable"/>, or a
     /// <see cref="PortableMarker"/> beside the executable selects the portable profile instead.</summary>
@@ -142,7 +188,7 @@ public sealed record ProductPaths
                 roaming = Path.Combine(home, "AppData", "Roaming");
             if (string.IsNullOrWhiteSpace(local))
                 local = Path.Combine(home, "AppData", "Local");
-            return new ProductPaths(roaming, roaming, local);
+            return ForWindows(local, roaming);
         }
 
         return new ProductPaths(

@@ -128,15 +128,14 @@ running. Neither uninstall touches the other root or `user-modules`.
 
 ## Desktop packaging
 
-The Linux x64 package is built and layout-checked by `gate.sh` when Flutter is available; the
-Windows and macOS runners remain unexercised. The Flutter
-project contains `linux/`, `windows/` and `macos/` runners, but Windows and macOS have not been
-built or launched on their native runners here.
+The Linux x64 package is built and layout-checked by `gate.sh` when Flutter is available. The
+Windows package is built and installed in CI by `scripts/package-windows.ps1` and
+`scripts/check-windows-package.ps1`; macOS remains unexercised. The Flutter project contains
+`linux/`, `windows/` and `macos/` runners.
 
-`.github/workflows/desktop-packaging.yml` is a manual workflow that checks out submodules, builds
-the Windows and macOS bundles on their native GitHub runners and uploads them. It is not part of
-the Linux gate and has not been run from this workstation; a push to the configured remote is
-required to execute it.
+`.github/workflows/desktop-packaging.yml` is a manual workflow that builds the raw Windows and
+macOS bundles on their native GitHub runners and uploads them. The Windows native workflow also
+runs this through the installer package job; the raw workflow is not a release path.
 
 ## Linux x64 (verified)
 
@@ -148,20 +147,59 @@ flutter build linux --release
 The bundle is `build/linux/x64/release/bundle/`; `scripts/desktop.sh` starts it with the local
 daemon and the published `rl` modules.
 
-## Windows (not exercised here)
+## Windows (verified package path)
 
-Run on a Windows host with the Visual Studio C++ workload:
+Run on a Windows host with the Visual Studio C++ workload, Inno Setup 6 and Flutter:
 
 ```powershell
-cd rook\apps\desktop
-flutter config --enable-windows-desktop
-flutter build windows --release
+powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1 -CompileInstaller
+powershell -ExecutionPolicy Bypass -File scripts\check-windows-package.ps1 -InstallSmoke
 ```
 
-The expected bundle is `build\windows\x64\runner\Release\`; the daemon and `rl` modules are
-separate artifacts and must be placed beside the app according to the deployment layout. Do not
-treat a successful Linux build as evidence for Windows path, credential-store or process-boundary
-behavior.
+The package layout is:
+
+```text
+artifacts\rook-win-x64\
+  rook-launcher.exe
+  bin\rl.exe
+  bin\rl-complete.exe
+  bin\rookd.exe
+  bin\modules\accounts\
+  bin\modules\sharing\
+  app\rook_desktop.exe
+  app\data\...
+  VERSION
+  LICENSE
+  LICENSES\
+```
+
+`rook-launcher.exe` is the stable per-user entry point. It starts the edge, waits for the token and
+loopback port, starts the desktop, and stays alive until the desktop exits. The installer writes
+the same tree to `%LOCALAPPDATA%\Programs\Rook`, keeps product state under `%LOCALAPPDATA%\rook`,
+and keeps only small configuration under `%APPDATA%\rook`.
+
+The installer is also the update package. It accepts `/WAITPID=<launcher-pid>` and `/RELAUNCH`:
+`PrepareToInstall` waits for the launcher, runs `rook-launcher.exe --stop` to drain the edge and
+operation daemon, replaces the installed tree, and `DeinitializeSetup` starts the new launcher when
+`/RELAUNCH` is present. The launcher exports `ROOK_LAUNCHER_PID` and `ROOK_INSTALL_ROOT` to the
+desktop so the in-app updater can construct the same command RainClash uses:
+
+```text
+Rook-Setup-<version>.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /WAITPID=<launcher-pid> /RELAUNCH
+```
+
+The updater may instead call `rook-launcher.exe --update <setup.exe>`; the launcher forwards the
+parent pid, starts the installer and exits, leaving the installer to wait for the launcher/desktop
+and relaunch. `check-windows-package.ps1 -InstallSmoke -UpdateSmoke` exercises the wait, backend
+stop, relaunch and uninstall path.
+
+Product state lives outside the install root, so an update does not rewrite the database, kernel
+workspace or user modules. The installer does not run while a previous setup is active
+(`SetupMutex`), and an uninstall runs `--stop` before removing files.
+
+Signing is a separate release step: `-SigningCertificateThumbprint` signs and verifies every PE and
+the installer with `signtool`; `-RequireSignature` refuses an unsigned package. A local package
+built without a certificate is a development build, not a release.
 
 ## macOS (not exercised here)
 
@@ -180,10 +218,12 @@ notarization and Keychain behavior are untested.
 
 - The Steam path fixtures cover Windows/macOS/macOS Application Support/Flatpak shapes, but not a
   real client on those platforms.
-- Windows/macOS daemon sockets, secret storage, process supervision and single-file `rl` packaging
-  have not been exercised.
+- Windows token/endpoint files rely on the per-user LocalAppData ACL; an explicit DACL and a
+  second-local-user test are still open. Secret storage has no Windows DPAPI/Credential Manager
+  backend yet.
 - The desktop package step is skipped when `flutter` is absent, so a gate run on a Flutter-less host
   proves the CLI and not the desktop bundle.
 - Release signatures authenticate the checksums, not the installer: the embedded public key is the
-  anchor, so a replaced installer replaces the anchor.
-- The desktop package currently targets Linux x64 only in the repository's automated gate.
+  anchor, so a replaced installer replaces the anchor. Authenticode is a separate release step.
+- The Linux gate targets Linux x64; Windows has a separate package job and macOS has no automated
+  package.

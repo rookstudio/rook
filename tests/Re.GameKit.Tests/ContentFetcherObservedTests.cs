@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using FluentAssertions;
@@ -31,6 +32,44 @@ public sealed class ContentFetcherObservedTests
             Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("payload"))));
         (await File.ReadAllTextAsync(second.Path)).Should().Be("payload");
         File.Exists(second.Path + ".observed").Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task SendsConfiguredHeadersOnAnObservedDownload()
+    {
+        using var tree = new TempTree();
+        var payload = "observed-header"u8.ToArray();
+        string? seen = null;
+        using var handler = new HeaderHandler(request =>
+        {
+            seen = request.Headers.TryGetValues("X-Mirror-Token", out var values)
+                ? values.Single()
+                : null;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(payload),
+            };
+        });
+        using var http = new HttpClient(handler);
+        var fetcher = new ContentFetcher(http);
+        var request = new ObservedContentRequest(
+            new Uri("https://mirror.test/content.jar"),
+            tree.PathOf("cache"),
+            MaxBytes: 1024)
+        {
+            Options = new ContentFetchOptions
+            {
+                Headers = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["X-Mirror-Token"] = "mirror-token",
+                },
+            },
+        };
+
+        var result = await fetcher.FetchObservedAsync(request);
+
+        seen.Should().Be("mirror-token");
+        (await File.ReadAllBytesAsync(result.Path)).Should().Equal(payload);
     }
 
     [Fact]
@@ -114,6 +153,15 @@ public sealed class ContentFetcherObservedTests
 
         await fetch.Should().ThrowAsync<ContentException>()
             .Where(exception => exception.Code == "content.integrity-policy");
+    }
+
+    private sealed class HeaderHandler(
+        Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(respond(request));
     }
 
     private static Uri FileUri(string path) => new("file://" + Path.GetFullPath(path));

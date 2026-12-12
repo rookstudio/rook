@@ -2700,6 +2700,7 @@ type Re.Product.IPlayStats
   method System.Threading.Tasks.Task<Re.Product.GameStats> GetGameAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.PlaySession> CurrentAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.PlaySession> GetSessionAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.PlaySession> RunningForAsync(System.String, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.PlaySessionList> SessionsAsync(Re.Product.PlaySessionQuery, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.PlayStatsSummary> SummaryAsync(System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.GameStats>> ListGamesAsync(System.Threading.CancellationToken)
@@ -3047,6 +3048,21 @@ type Re.Product.LauncherInstallResult
   property System.String OperationId
   property System.String Outcome
   property System.String Status
+type Re.Product.LauncherInstanceActivity
+  ctor(System.Boolean, System.String, System.Nullable<System.DateTimeOffset>, System.Int64, System.Nullable<System.DateTimeOffset>)
+  method Re.Product.LauncherInstanceActivity <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherInstanceActivity)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherInstanceActivity, Re.Product.LauncherInstanceActivity)
+  method System.Boolean op_Inequality(Re.Product.LauncherInstanceActivity, Re.Product.LauncherInstanceActivity)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Boolean, ref System.String, ref System.Nullable<System.DateTimeOffset>, ref System.Int64, ref System.Nullable<System.DateTimeOffset>)
+  property System.Boolean Running
+  property System.Int64 PlayedSeconds
+  property System.Nullable<System.DateTimeOffset> LastPlayedAt
+  property System.Nullable<System.DateTimeOffset> StartedAt
+  property System.String SessionId
 type Re.Product.LauncherInstanceList
   ctor(System.Collections.Generic.IReadOnlyList<Re.Product.LauncherInstanceView>, System.String)
   method Re.Product.LauncherInstanceList <Clone>$()
@@ -3059,6 +3075,19 @@ type Re.Product.LauncherInstanceList
   method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherInstanceView>, ref System.String)
   property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherInstanceView> Instances
   property System.String SelectedInstanceId
+type Re.Product.LauncherInstanceMetadata
+  ctor(System.String, System.Int32, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  method Re.Product.LauncherInstanceMetadata <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherInstanceMetadata)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherInstanceMetadata, Re.Product.LauncherInstanceMetadata)
+  method System.Boolean op_Inequality(Re.Product.LauncherInstanceMetadata, Re.Product.LauncherInstanceMetadata)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Int32, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Environment
+  property System.Int32 Order
+  property System.String Description
 type Re.Product.LauncherInstanceView
   ctor(System.String, System.String, System.String, System.String, System.Boolean, System.Boolean, System.Boolean, System.String)
   method Re.Product.LauncherInstanceView <Clone>$()
@@ -3069,6 +3098,8 @@ type Re.Product.LauncherInstanceView
   method System.Int32 GetHashCode()
   method System.String ToString()
   method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.String)
+  property Re.Product.LauncherInstanceActivity Activity
+  property Re.Product.LauncherInstanceMetadata Metadata
   property Re.Vocab.Core.ImageRef Image
   property System.Boolean Installed
   property System.Boolean PendingInstall

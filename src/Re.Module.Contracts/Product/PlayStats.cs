@@ -188,6 +188,13 @@ public interface IPlayStats
     /// <summary>Every live session, newest first.</summary>
     Task<IReadOnlyList<PlaySession>> RunningAsync(CancellationToken ct = default);
 
+    /// <summary>The newest session that reached <see cref="PlaySessionStates.Running"/> for one
+    /// game and optional instance. A session still in <see cref="PlaySessionStates.Starting"/> is
+    /// the launch boundary's own in-flight operation and must not be reported as another client;
+    /// a launch guard uses this method, not <see cref="RunningAsync"/>.</summary>
+    Task<PlaySession?> RunningForAsync(
+        string gameId, string? instanceId = null, CancellationToken ct = default);
+
     /// <summary>One session by id, running or retained.</summary>
     Task<PlaySession?> GetSessionAsync(string sessionId, CancellationToken ct = default);
 

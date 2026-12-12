@@ -156,6 +156,55 @@ public sealed class ContentFetcherTests
         (await File.ReadAllBytesAsync(result.Path)).Should().Equal(payload);
     }
 
+    [Fact]
+    public async Task SendsConfiguredHeadersOnTheDownloadRequest()
+    {
+        using var tree = new TempTree();
+        var payload = "header-payload"u8.ToArray();
+        var checksum = Convert.ToHexStringLower(SHA256.HashData(payload));
+        string? seen = null;
+        using var handler = new HeaderHandler(request =>
+        {
+            seen = request.Headers.TryGetValues("X-Mirror-Token", out var values)
+                ? values.Single()
+                : null;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(payload),
+            };
+        });
+        using var http = new HttpClient(handler);
+        var fetcher = new ContentFetcher(http);
+
+        var result = await fetcher.FetchAsync(new ContentRequest(
+            new Uri("https://mirror.test/content.bin"),
+            tree.PathOf("cache"),
+            checksum,
+            ExpectedBytes: payload.Length,
+            CacheExtension: "bin")
+        {
+            Options = new ContentFetchOptions
+            {
+                Headers = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["X-Mirror-Token"] = "mirror-token",
+                },
+            },
+        });
+
+        seen.Should().Be("mirror-token");
+        (await File.ReadAllBytesAsync(result.Path)).Should().Equal(payload);
+    }
+
+    private sealed class HeaderHandler(
+        Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(respond(request));
+    }
+
     private static async Task ReadRequestAsync(NetworkStream stream)
     {
         var buffer = new byte[1024];

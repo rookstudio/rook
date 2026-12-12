@@ -5,10 +5,10 @@
       "state": "unstable",
       "version": 17,
       "file": "tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Contracts.txt",
-      "sha256": "26d7d4565a85cd9860c34e3ce1777e1bbca9b67579efdb865527b34152ad44c3",
+      "sha256": "dec683b56d9fd311003034a04fb5d455240760f111336bc3030fc4923de3c0fe",
       "lastDecision": {
-        "date": "2026-12-11",
-        "reason": "Add schema-3 contributes.games catalog types and module show payload",
+        "date": "2026-12-12",
+        "reason": "Add typed instance activity/metadata and RunningForAsync; add content fetch request headers",
         "adr": "",
         "version": 17
       }

@@ -244,9 +244,26 @@ public sealed record LauncherLaunchView(
     string? PreLaunchCommand,
     string? PostExitCommand);
 
+/// <summary>The live play state of one instance. <see cref="Running"/> is true only after the
+/// platform attached a real process; a launch that is still starting is not another client.</summary>
+public sealed record LauncherInstanceActivity(
+    bool Running,
+    string? SessionId,
+    DateTimeOffset? StartedAt,
+    long PlayedSeconds,
+    DateTimeOffset? LastPlayedAt);
+
+/// <summary>The neutral instance metadata a detail form edits, without game-specific facts.</summary>
+public sealed record LauncherInstanceMetadata(
+    string? Description,
+    int Order,
+    IReadOnlyDictionary<string, string> Environment);
+
 /// <summary>One instance as a GUI list row or detail panel reads it. The record is deliberately
 /// game-neutral: loader, Java, memory and window are facts a particular game publishes through
-/// <see cref="Facts"/>, not fields every game must pretend to have.</summary>
+/// <see cref="Facts"/>, not fields every game must pretend to have. <see cref="Activity"/> and
+/// <see cref="Metadata"/> carry the fields every game shares, so a surface does not parse a fact
+/// string to decide whether a client is running.</summary>
 public sealed record LauncherInstanceView(
     string Id,
     string Name,
@@ -265,6 +282,12 @@ public sealed record LauncherInstanceView(
 
     /// <summary>The instance's own local image, when the game has one.</summary>
     public ImageRef? Image { get; init; }
+
+    /// <summary>The live play state, when the game publishes it. Null means unknown, not stopped.</summary>
+    public LauncherInstanceActivity? Activity { get; init; }
+
+    /// <summary>The shared editable metadata, when the game owns it.</summary>
+    public LauncherInstanceMetadata? Metadata { get; init; }
 }
 
 /// <summary>All instances plus the selected id, or an empty list when none exist.</summary>

@@ -271,6 +271,16 @@ type Re.GameKit.ContentDownloadStatuses
 type Re.GameKit.ContentException
   ctor(System.String, System.String)
   property System.String Code
+type Re.GameKit.ContentFetchOptions
+  ctor()
+  method Re.GameKit.ContentFetchOptions <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ContentFetchOptions)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ContentFetchOptions, Re.GameKit.ContentFetchOptions)
+  method System.Boolean op_Inequality(Re.GameKit.ContentFetchOptions, Re.GameKit.ContentFetchOptions)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Headers
 type Re.GameKit.ContentFetcher
   ctor(System.Net.Http.HttpClient)
   method System.Threading.Tasks.Task<Re.GameKit.VerifiedContent> DownloadToAsync(Re.GameKit.ContentRequest, System.String, System.IProgress<Re.GameKit.ContentProgress>, System.Threading.CancellationToken)
@@ -390,6 +400,7 @@ type Re.GameKit.ContentRequest
   method System.Int32 GetHashCode()
   method System.String ToString()
   method System.Void Deconstruct(ref System.Uri, ref System.String, ref System.String, ref System.String, ref System.Nullable<System.Int64>, ref System.String, ref System.Boolean, ref System.Boolean)
+  property Re.GameKit.ContentFetchOptions Options
   property System.Boolean AllowFileUri
   property System.Boolean Resume
   property System.Nullable<System.Int64> ExpectedBytes
@@ -748,6 +759,7 @@ type Re.GameKit.ObservedContentRequest
   method System.Int32 GetHashCode()
   method System.String ToString()
   method System.Void Deconstruct(ref System.Uri, ref System.String, ref System.Int64, ref System.Nullable<System.Int64>, ref System.String, ref System.String, ref System.Boolean)
+  property Re.GameKit.ContentFetchOptions Options
   property Re.GameKit.IntegrityPolicy Policy
   property System.Boolean AllowFileUri
   property System.Int64 MaxBytes

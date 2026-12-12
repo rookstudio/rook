@@ -48,6 +48,45 @@ public sealed class ContentFetcherResumeTests
     }
 
     [Fact]
+    public async Task SendsTheSameHeadersOnTheResumedRequest()
+    {
+        using var tree = new TempTree();
+        var tokens = new List<string?>();
+        var checksum = Sha256(Payload);
+        var handler = new ScriptedHandler(request =>
+        {
+            tokens.Add(request.Headers.TryGetValues("X-Mirror-Token", out var values)
+                ? values.Single()
+                : null);
+            return tokens.Count == 1
+                ? Dropped(Payload, 400, "\"v1\"")
+                : Partial(Payload[400..], 400, Payload.Length, "\"v1\"");
+        });
+        using var http = new HttpClient(handler);
+        var fetcher = new ContentFetcher(http);
+        var destination = tree.PathOf("target.bin");
+        var request = new ContentRequest(
+            new Uri("https://example.test/content.bin"),
+            tree.PathOf("cache"),
+            checksum,
+            ExpectedBytes: Payload.Length)
+        {
+            Options = new ContentFetchOptions
+            {
+                Headers = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["X-Mirror-Token"] = "mirror-token",
+                },
+            },
+        };
+
+        var downloaded = await fetcher.DownloadToAsync(request, destination);
+
+        downloaded.Checksum.Should().Be(checksum);
+        tokens.Should().Equal("mirror-token", "mirror-token");
+    }
+
+    [Fact]
     public async Task AChangedValidatorDiscardsThePartAndStartsFromZero()
     {
         using var tree = new TempTree();

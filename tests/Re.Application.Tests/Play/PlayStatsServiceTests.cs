@@ -80,6 +80,33 @@ public sealed class PlayStatsServiceTests
     }
 
     [Fact]
+    public async Task RunningForIgnoresStartingAndMatchesGameAndInstance()
+    {
+        var stats = new PlayStatsService(new InMemoryStore());
+        var started = DateTimeOffset.UtcNow.AddMinutes(-2);
+        await stats.BeginAsync(new PlaySessionStart(
+            "eco:example", "Example", SessionId: "first", InstanceId: "one",
+            StartedAt: started));
+        await stats.BeginAsync(new PlaySessionStart(
+            "eco:example", "Example", SessionId: "second", InstanceId: "two",
+            StartedAt: started.AddSeconds(1)));
+        await stats.BeginAsync(new PlaySessionStart(
+            "eco:other", "Other", SessionId: "other", InstanceId: "one",
+            StartedAt: started.AddSeconds(2)));
+
+        (await stats.RunningForAsync("eco:example", "one")).Should().BeNull();
+        await stats.AttachProcessAsync("first", 1234, null);
+        await stats.AttachProcessAsync("second", 1235, null);
+        await stats.AttachProcessAsync("other", 1236, null);
+
+        (await stats.RunningForAsync("eco:example", "one"))!.SessionId.Should().Be("first");
+        (await stats.RunningForAsync("eco:example", "two"))!.SessionId.Should().Be("second");
+        (await stats.RunningForAsync("eco:other"))!.SessionId.Should().Be("other");
+        (await stats.RunningForAsync("eco:example"))!.SessionId.Should().Be("second");
+        (await stats.RunningForAsync("eco:missing")).Should().BeNull();
+    }
+
+    [Fact]
     public async Task ReconcileClosesASessionWhoseProcessIsGone()
     {
         var stats = new PlayStatsService(new InMemoryStore());

@@ -292,6 +292,36 @@ public sealed class PlayStatsService : IPlayStats, IPlayTracker
     }
 
     /// <inheritdoc />
+    public async Task<PlaySession?> RunningForAsync(
+        string gameId,
+        string? instanceId = null,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(gameId);
+        PlaySessionRecord? newest = null;
+        await foreach (var (_, record) in _store.QueryAsync<PlaySessionRecord>(ct)
+            .ConfigureAwait(false))
+        {
+            if (!string.Equals(record.State, PlaySessionStates.Running, StringComparison.Ordinal)
+                || !string.Equals(record.GameId, gameId, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (!string.IsNullOrWhiteSpace(instanceId)
+                && !string.Equals(record.InstanceId, instanceId, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (newest is null || record.StartedAt > newest.StartedAt)
+                newest = record;
+        }
+
+        return newest is null ? null : Map(newest);
+    }
+
+    /// <inheritdoc />
     public async Task<PlaySession?> GetSessionAsync(
         string sessionId, CancellationToken ct = default)
     {

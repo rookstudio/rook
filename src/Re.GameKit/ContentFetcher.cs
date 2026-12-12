@@ -30,7 +30,21 @@ public sealed record ContentRequest(
     long? ExpectedBytes = null,
     string? CacheExtension = null,
     bool AllowFileUri = true,
-    bool Resume = true);
+    bool Resume = true)
+{
+    /// <summary>Per-request transport policy. The defaults keep every existing caller's behavior.</summary>
+    public ContentFetchOptions Options { get; init; } = new();
+}
+
+/// <summary>Transport options for one content transfer. Headers are attached to both a fresh
+/// request and a resume; their values are never logged. Redirect behavior still belongs to the
+/// injected <see cref="HttpClient"/> (its handler may follow a redirect automatically), so a caller
+/// that must not send a header to another origin has to supply a client with redirects disabled.</summary>
+public sealed record ContentFetchOptions
+{
+    /// <summary>Headers to send with the request; names are matched case-insensitively.</summary>
+    public IReadOnlyDictionary<string, string>? Headers { get; init; }
+}
 
 /// <summary>How a caller can prove downloaded bytes. <see cref="Required"/> means the provider
 /// published a digest and the bytes must match it. <see cref="Observed"/> means no provider digest
@@ -59,6 +73,9 @@ public sealed record ObservedContentRequest(
 {
     /// <summary>Only <see cref="IntegrityPolicy.Observed"/> is accepted by this request.</summary>
     public IntegrityPolicy Policy { get; init; } = IntegrityPolicy.Observed;
+
+    /// <summary>Per-request transport policy. The defaults keep every existing caller's behavior.</summary>
+    public ContentFetchOptions Options { get; init; } = new();
 }
 
 /// <summary>Downloads and caches one content-addressed file. HTTP and file URLs are supported;
@@ -363,8 +380,10 @@ public sealed class ContentFetcher(HttpClient http)
                 .ConfigureAwait(false);
         }
 
-        using var response = await _http.GetAsync(
-            request.Url,
+        using var message = new HttpRequestMessage(HttpMethod.Get, request.Url);
+        ApplyHeaders(message, request.Options.Headers);
+        using var response = await _http.SendAsync(
+            message,
             HttpCompletionOption.ResponseHeadersRead,
             ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
@@ -384,6 +403,26 @@ public sealed class ContentFetcher(HttpClient http)
         await using var body = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         return await CopyObservedAsync(body, destination, algorithm, request, progress, ct)
             .ConfigureAwait(false);
+    }
+
+    private static void ApplyHeaders(
+        HttpRequestMessage message,
+        IReadOnlyDictionary<string, string>? headers)
+    {
+        if (headers is null)
+            return;
+        foreach (var (name, value) in headers)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+                throw new ContentException(
+                    "content.invalid-header", "A content request header has an empty name.");
+            if (!message.Headers.TryAddWithoutValidation(name, value))
+            {
+                throw new ContentException(
+                    "content.invalid-header",
+                    $"Content request header '{name}' cannot be set on a request.");
+            }
+        }
     }
 
     private static async Task<(long Bytes, string Hash)> CopyObservedAsync(
@@ -661,6 +700,7 @@ public sealed class ContentFetcher(HttpClient http)
             }
 
             using var message = new HttpRequestMessage(HttpMethod.Get, request.Url);
+            ApplyHeaders(message, request.Options.Headers);
             if (resume is { Length: > 0 } rangeState)
             {
                 message.Headers.Range = new RangeHeaderValue(rangeState.Length, null);

@@ -26,6 +26,8 @@ using System.Runtime.CompilerServices;
 [assembly: TypeForwardedTo(typeof(global::Re.Product.LauncherWindowView))]
 [assembly: TypeForwardedTo(typeof(global::Re.Product.LauncherServerView))]
 [assembly: TypeForwardedTo(typeof(global::Re.Product.LauncherLaunchView))]
+[assembly: TypeForwardedTo(typeof(global::Re.Product.LauncherInstanceActivity))]
+[assembly: TypeForwardedTo(typeof(global::Re.Product.LauncherInstanceMetadata))]
 [assembly: TypeForwardedTo(typeof(global::Re.Product.LauncherInstanceView))]
 [assembly: TypeForwardedTo(typeof(global::Re.Product.LauncherInstanceList))]
 [assembly: TypeForwardedTo(typeof(global::Re.Product.LauncherVersionView))]

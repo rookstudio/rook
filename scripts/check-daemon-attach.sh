@@ -24,7 +24,7 @@ cleanup() {
 trap cleanup EXIT
 
 "$BIN" daemon start >/dev/null
-SUBMITTED="$("$BIN" --json daemon probe --seconds 4)"
+SUBMITTED="$("$BIN" --json daemon probe --seconds 10)"
 ID="$(jq -r '.. | objects | .operationId? // empty' <<<"$SUBMITTED" | head -1)"
 [[ -n "$ID" ]] || { echo "daemon attach check: no operation id: $SUBMITTED" >&2; exit 1; }
 

@@ -781,7 +781,8 @@ internal sealed partial class ModuleManagementOperations(
         var contractsProject = input.ContractsProject;
         var localProjects = !string.IsNullOrWhiteSpace(contractsProject);
         if (string.IsNullOrWhiteSpace(contractsProject)
-            && string.IsNullOrWhiteSpace(input.ContractsVersion))
+            && string.IsNullOrWhiteSpace(input.ContractsVersion)
+            && string.IsNullOrWhiteSpace(input.SdkFeed))
         {
             var roots = new List<string>
             {

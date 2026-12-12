@@ -207,6 +207,7 @@ public static partial class ModuleTemplate
             [Path.Combine(root, "README.md")] = game
                 ? GameReadme(name, id, group)
                 : ExtensionReadme(name, id, group),
+            [Path.Combine(root, "AGENTS.md")] = AgentsContract(name, id, group, game),
             [Path.Combine(root, "tests", $"{name}.Tests", $"{name}.Tests.csproj")] =
                 TestProjectFile(
                     name,
@@ -250,6 +251,57 @@ public static partial class ModuleTemplate
             entryType,
             group,
             files.Keys.Order(StringComparer.Ordinal).ToArray());
+    }
+
+    private static string AgentsContract(string name, string id, string group, bool game)
+    {
+        var kind = game ? "game" : "extension";
+        return $$"""
+        # Agent contract: {{name}}
+
+        This tree is a Rook {{kind}} module (`{{id}}`, command root
+        `{{group}}`). It is not a launcher, installer, account store, content database or UI.
+
+        ## Non-negotiables
+
+        - Reuse the host seams in `Re.Module.Contracts`; do not reimplement install, launch,
+          account persistence, content deployment or game UI inside this module.
+        - Do not add a game name to shared platform code, `rook/`, `rook-core/` or
+          `Re.Module.Sdk`. A base change is a separate reviewed change.
+        - Keep `distribution: "registry"`, schema 3 and `minHostApi: {{MinimumHostApi}}`.
+        - Register commands only under `{{group}}`; do not claim another module's root.
+        - A test must prove the conformance surface and at least one host journey. A refusal path
+          is part of the behavior, not an afterthought.
+        - Never commit a secret or a machine path. A generated `nuget.config` points at the
+          local SDK feed for development; replace or exclude it before publishing the source.
+        - If a seam is missing, record it in `ROOK-FRICTION.md`; do not copy platform code here.
+
+        ## Workflow
+
+        ```bash
+        rl module check . --tests --load
+        rl module pack . --key publisher.pem
+        rl module verify artifacts/modules/{{id}}-1.0.0.tar.gz \
+          --trust-key publisher-public.pem --trust-mode pinned
+        ```
+
+        With the devkit:
+
+        ```bash
+        tools/rook check . --tests --load
+        tools/rook dev . -- --json commands
+        tools/rook audit . --publish --sign publisher.pem --trust-key publisher-public.pem
+        ```
+
+        ## Done means
+
+        - `rl module check --tests --load` passes.
+        - `tools/rook audit` reports zero hard failures.
+        - The package is signed and `rl module verify` passes pinned.
+        - The README names the trust anchor and the install command.
+        - No host-owned DLL, PDB, XML, secret or absolute path is in the package.
+
+        """;
     }
 
     private static string[] ValidateName(string name)
@@ -398,6 +450,7 @@ public static partial class ModuleTemplate
         {
           "schemaVersion": {{ModuleManifest.CurrentSchemaVersion}},
           "kind": "game",
+          "distribution": "registry",
           "execution": "in-process",
           "id": "{{id}}",
           "version": "1.0.0",
@@ -421,6 +474,7 @@ public static partial class ModuleTemplate
         {
           "schemaVersion": {{ModuleManifest.CurrentSchemaVersion}},
           "kind": "extension",
+          "distribution": "registry",
           "execution": "in-process",
           "id": "{{id}}",
           "version": "1.0.0",

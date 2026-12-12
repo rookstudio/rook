@@ -28,10 +28,13 @@ public sealed class ModuleTemplateTests
             result.ModuleId.Should().Be("acme-game");
             result.Group.Should().Be("acme-game");
             result.EntryType.Should().Be("Acme.Game.GameModule");
-            result.Files.Should().HaveCount(7);
+            result.Files.Should().HaveCount(8);
             result.Files.Should().Contain(path => path.EndsWith("ModuleHostTests.cs", StringComparison.Ordinal));
             File.Exists(result.Project).Should().BeTrue();
             File.Exists(result.TestProject).Should().BeTrue();
+            File.Exists(Path.Combine(result.Root, "AGENTS.md")).Should().BeTrue();
+            File.ReadAllText(Path.Combine(result.Root, "AGENTS.md"))
+                .Should().Contain("Non-negotiables");
 
             var manifest = System.Text.Json.JsonDocument.Parse(
                 File.ReadAllText(Path.Combine(result.Root, "module.json"))).RootElement;
@@ -41,6 +44,7 @@ public sealed class ModuleTemplateTests
             manifest.GetProperty("minHostApi").GetInt32()
                 .Should().Be(ModuleTemplate.MinimumHostApi);
             manifest.GetProperty("schemaVersion").GetInt32().Should().Be(3);
+            manifest.GetProperty("distribution").GetString().Should().Be("registry");
             manifest.GetProperty("capabilities").EnumerateArray()
                 .Select(item => item.GetString())
                 .Should().Contain("example:hello");
@@ -186,6 +190,7 @@ public sealed class ModuleTemplateTests
             var manifest = System.Text.Json.JsonDocument.Parse(
                 File.ReadAllText(Path.Combine(result.Root, "module.json"))).RootElement;
             manifest.GetProperty("kind").GetString().Should().Be("extension");
+            manifest.GetProperty("distribution").GetString().Should().Be("registry");
             manifest.TryGetProperty("contributes", out _).Should().BeFalse();
 
             var source = File.ReadAllText(Path.Combine(result.Root, "PluginModule.cs"));

@@ -815,6 +815,8 @@ type Re.GameKit.LogRecord
   method System.Void Deconstruct(ref System.String, ref Re.GameKit.LogLevel)
   property Re.GameKit.LogLevel Level
   property System.String Text
+type Re.GameKit.LogRedactor
+  method System.String Redact(System.String)
 type Re.GameKit.LogTail
   ctor(System.Collections.Generic.IReadOnlyList<Re.GameKit.LogRecord>, System.Int64, System.Int32, System.Int32, System.Boolean, System.Int32, System.Collections.Generic.IReadOnlyDictionary<Re.GameKit.LogLevel, System.Int32>, System.Int64, System.Boolean, System.Boolean)
   method Re.GameKit.LogTail <Clone>$()

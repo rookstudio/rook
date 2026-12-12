@@ -218,6 +218,16 @@ public sealed class LogTailTests
         await stopped.Should().ThrowAsync<OperationCanceledException>();
     }
 
+    [Theory]
+    [InlineData("identity-token=SECRET123", "identity-token=[redacted]")]
+    [InlineData("--session-token CLI456", "--session-token [redacted]")]
+    [InlineData("Authorization: Bearer abcdefghij", "Authorization=[redacted]")]
+    [InlineData("plain line", "plain line")]
+    public void RedactsCredentialShapes(string line, string expected)
+    {
+        LogRedactor.Redact(line).Should().Be(expected);
+    }
+
     [Fact]
     public async Task EmptyFileReturnsAnEmptyTail()
     {

@@ -232,7 +232,14 @@ begin
   begin
     Launcher := ExpandConstant('{app}\rook-launcher.exe');
     if FileExists(Launcher) then
-      ExecAsOriginalUser(Launcher, '', ExpandConstant('{app}'), SW_SHOWNORMAL,
-        ewNoWait, ResultCode);
+    begin
+      Log('Relaunching ' + Launcher);
+      // A per-user install normally runs unelevated, where this returns immediately. When the
+      // original-user context is unavailable (a service or a hardened CI session), fall back to
+      // this process so the update still leaves Rook running.
+      if not ExecAsOriginalUser(Launcher, '', ExpandConstant('{app}'), SW_SHOWNORMAL,
+        ewNoWait, ResultCode) then
+        Exec(Launcher, '', ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, ResultCode);
+    end;
   end;
 end;

@@ -332,6 +332,14 @@ try {
                 }
                 if ($update.ExitCode -ne 0) { throw "update installer exited with $($update.ExitCode)" }
                 $sleeper.WaitForExit()
+
+                # The preflight launcher owns a non-default port, so the installer's own --stop
+                # leaves it alive. Stop it explicitly before looking for the relaunched process.
+                $result = Invoke-Isolated (Join-Path $installDir 'rook-launcher.exe') @(
+                    '--stop', '--port', $updatePort) $installedEnv 60 -NoRedirect
+                if ($result.ExitCode -ne 0) {
+                    throw "update preflight launcher stop failed: $($result.Error)"
+                }
                 Wait-Port $updatePort $false 20
 
                 # The installer may hand the relaunch to the original-user context after its own
@@ -357,7 +365,11 @@ try {
                     Start-Sleep -Milliseconds 200
                 }
                 if (-not $relaunched) {
-                    throw 'the update installer did not relaunch the installed launcher'
+                    $seen = @(Get-Process -Name 'rook-launcher' -ErrorAction SilentlyContinue |
+                        ForEach-Object {
+                            try { "$($_.Id):$($_.Path)" } catch { "$($_.Id):<path unavailable>" }
+                        })
+                    throw "the update installer did not relaunch the installed launcher. Seen: $($seen -join ', ')"
                 }
                 Write-Host "update stopped the old edge and relaunched pid $($relaunched.Id)"
                 Stop-InstalledProcesses $installDir

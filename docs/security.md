@@ -43,15 +43,15 @@ Private-key custody and CI-only release signing are covered in [key-custody.md](
   That is an intentional part of installation, not a verification-only step; `module verify` is the
   trust-only path that never loads the assembly. Accepted digests are recorded in a local trust
   history, which is audit evidence, not an execution grant.
-- A pinned host accepts `signatureVersion: 2` or `3` and refuses version 1. Versions 2 and 3 cover
+- A pinned host requires `signatureVersion: 3` and refuses versions 1 and 2. Versions 2 and 3 cover
   the manifest identity, the entry digest and every regular file in the module directory; the loader
   refuses a file that is not listed and refuses a listed file whose digest changed. Version 3 also
   binds the manifest declarations the loader acts on (entry point, kind, distribution, execution,
-  `after` ordering, settings and capabilities), so changing one requires re-signing. `signatureVersion:
-  1` (or absent) covers only the entry assembly, so it is accepted only outside pinned trust and is
-  reported as `signed-entry-only`; a pinned host refuses it. Registry installs also verify a
-  whole-archive SHA-256; a local directory install has no archive digest, so versions 2 and 3 bind
-  sibling files.
+  `after` ordering, settings and capabilities), so changing one requires re-signing. Version 2 is
+  accepted outside pinned trust as whole-file integrity; version 1 (or absent) covers only the entry
+  assembly, is accepted only outside pinned trust and is reported as `signed-entry-only`. Registry
+  installs also verify a whole-archive SHA-256; a local directory install has no archive digest, so
+  versions 2 and 3 bind sibling files.
 - To migrate a v1 package to pinned trust, re-sign it with `scripts/sign-module.sh` (its default is
   v3, which lists every file and binds the declarations) and reinstall it; a re-signed package keeps
   its id and version.

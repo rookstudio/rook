@@ -2,6 +2,7 @@ using System.Text;
 using FluentAssertions;
 using Re.Application;
 using Re.Application.Operations;
+using Re.Testing;
 
 namespace Re.Application.Tests;
 
@@ -238,6 +239,111 @@ public sealed class DaemonCommandTests
         replayed[^1].Type.Should().Be(DaemonFrame.FinishedKind);
         replayed[^1].Status.Should().Be("succeeded");
         TestDirectory.Delete(directory);
+    }
+
+    [Fact]
+    public async Task An_unfinished_command_session_is_recovered_as_recovery_required()
+    {
+        var (directory, executable) = await WriteExecutableAsync("#!/bin/sh\nsleep 30\n");
+        var ledger = new StoreOperationLedger(new InMemoryStore());
+        var crashed = CommandSessionHost.WithLedger(
+            executable, new OperationEventHub(), ledger: ledger);
+        try
+        {
+            crashed.Start("command-interrupted", ["sleep"], TimeSpan.FromSeconds(30));
+            await WaitUntilAsync(
+                async () => (await ledger.LoadInflightAsync(CancellationToken.None))
+                    .Any(entry => entry.OperationId == "command-interrupted"
+                        && entry.Kind == OperationKind.Command),
+                "the started command never reached the ledger");
+
+            // The daemon process dies without reaching a terminal: disposing the host stops the
+            // child but deliberately publishes no terminal, leaving only the ledger row.
+            await crashed.DisposeAsync();
+
+            var events = new OperationEventHub();
+            await using var restarted = CommandSessionHost.WithLedger(
+                executable, events, ledger: ledger);
+            var kernel = new OperationSessionHost();
+            await DaemonRecovery.RunAsync(
+                ledger,
+                kernel,
+                _ => Task.FromResult<string?>(null),
+                CancellationToken.None,
+                restarted);
+
+            var recovered = restarted.List().Should()
+                .ContainSingle(snapshot => snapshot.OperationId == "command-interrupted").Which;
+            recovered.Status.Should().Be(OperationStatus.RecoveryRequired);
+            recovered.Stage.Should().Contain("interrupted by a daemon restart");
+            restarted.Contains("command-interrupted").Should().BeTrue();
+            restarted.IsFinished("command-interrupted").Should().BeTrue();
+            kernel.List().Should().BeEmpty();
+            (await ledger.LoadInflightAsync(CancellationToken.None)).Should().BeEmpty();
+
+            // A watcher and an attacher both find the recovered row rather than not-found.
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var frames = new List<DaemonFrame>();
+            await foreach (var frame in events.Subscribe(
+                "command-interrupted", 0, timeout.Token))
+                frames.Add(frame);
+            frames.Should().ContainSingle().Which.Type.Should()
+                .Be(DaemonFrame.FinishedKind);
+            frames[0].Status.Should().Be("recovery-required");
+            frames[0].ErrorText.Should().Contain("interrupted by a daemon restart");
+        }
+        finally
+        {
+            await crashed.DisposeAsync();
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task A_completed_command_stays_terminal_and_is_not_recovered_as_unfinished()
+    {
+        var (directory, executable) = await WriteExecutableAsync(
+            "#!/bin/sh\nprintf '%s' "
+            + "'{\"status\":\"Success\",\"exitCode\":0,\"data\":{\"succeeded\":true}}'\n");
+        var ledger = new StoreOperationLedger(new InMemoryStore());
+        var history = new RecordingHistoryStore();
+        await using (var host = CommandSessionHost.WithLedger(
+            executable, new OperationEventHub(), history: history, ledger: ledger))
+        {
+            host.Start("command-done", ["fake"], TimeSpan.FromSeconds(10));
+            var saved = await history.WaitAsync(TimeSpan.FromSeconds(5));
+            saved.Status.Should().Be(OperationStatus.Succeeded);
+            await WaitUntilAsync(
+                async () => (await ledger.LoadInflightAsync(CancellationToken.None)).Count == 0,
+                "the completed command left an in-flight row");
+            host.IsFinished("command-done").Should().BeTrue();
+        }
+
+        // Simulate a crash landing between the terminal history write and the row delete: the
+        // stale row must not resurrect the completed command as recovery-required.
+        await ledger.RecordCommandStartedAsync(
+            "command-done", "rl fake", DateTimeOffset.UtcNow, CancellationToken.None);
+
+        var events = new OperationEventHub();
+        await using var restarted = CommandSessionHost.WithLedger(
+            executable, events, history: history, ledger: ledger);
+        await restarted.RestoreHistoryAsync(CancellationToken.None);
+        var kernel = new OperationSessionHost();
+        await DaemonRecovery.RunAsync(
+            ledger,
+            kernel,
+            _ => Task.FromResult<string?>(null),
+            CancellationToken.None,
+            restarted);
+
+        var snapshot = restarted.List().Should()
+            .ContainSingle(candidate => candidate.OperationId == "command-done").Which;
+        snapshot.Status.Should().Be(OperationStatus.Succeeded);
+        snapshot.Stage.Should().BeNull();
+        kernel.List().Should().BeEmpty();
+        (await ledger.LoadInflightAsync(CancellationToken.None)).Should().BeEmpty();
+
+        Directory.Delete(directory, recursive: true);
     }
 
     [Fact]
@@ -518,6 +624,34 @@ public sealed class DaemonCommandTests
         json.Should().Contain("\"error\":\"boom\"");
         json.Should().NotContain("errorText");
         json.Should().Contain("\"sequence\":4");
+    }
+
+    private static async Task<(string Directory, string Executable)> WriteExecutableAsync(
+        string script)
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(), $"re-command-ledger-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        var executable = Path.Combine(directory, "rl");
+        await File.WriteAllTextAsync(executable, script);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(
+                executable,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+        return (directory, executable);
+    }
+
+    private static async Task WaitUntilAsync(Func<Task<bool>> condition, string message)
+    {
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(5);
+        while (!await condition())
+        {
+            if (DateTimeOffset.UtcNow > deadline)
+                throw new TimeoutException(message);
+            await Task.Delay(25);
+        }
     }
 
     private sealed class Rig : IAsyncDisposable

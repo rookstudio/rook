@@ -775,9 +775,18 @@ async Task<int> RunDaemonAsync()
     var operations = new OperationEventHub();
     var sessionHost = new OperationSessionHost(ledger: ledger, events: operations);
     // Command execution lives here, in the one daemon that owns long work. The gRPC edge above only
-    // forwards; it keeps no ledger and no child of its own.
-    await using var commandHost = new CommandSessionHost(
-        ResolveCommandExecutable(), operations, history: new StoreCommandHistory(host.Store));
+    // forwards; it keeps no ledger and no child of its own. It shares the daemon's in-flight ledger so
+    // an acknowledged session survives a crash as a row recovery can surface.
+    await using var commandHost = CommandSessionHost.WithLedger(
+        ResolveCommandExecutable(),
+        operations,
+        history: new StoreCommandHistory(host.Store),
+        ledger: ledger);
+
+    // Restore durable terminal command history before recovery seeds the ledger's interrupted rows:
+    // a command that actually completed keeps its real outcome and is never resurrected as
+    // recovery-required just because the crash landed between its history write and row delete.
+    await commandHost.RestoreHistoryAsync(daemonCts.Token).ConfigureAwait(false);
 
     await DaemonRecovery.RunAsync(
         ledger,
@@ -793,9 +802,8 @@ async Task<int> RunDaemonAsync()
                 ? $"{summary}, {report.Quarantined.Count} need attention"
                 : summary;
         },
-        daemonCts.Token);
-
-    await commandHost.RestoreHistoryAsync(daemonCts.Token).ConfigureAwait(false);
+        daemonCts.Token,
+        commandHost);
 
     // Only daemon handlers matter here, but their plugins still need a host for components,
     // exports and workflow services. That host is generation-scoped: dropping it after

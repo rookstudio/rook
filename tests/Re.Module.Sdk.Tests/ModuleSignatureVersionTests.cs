@@ -43,7 +43,7 @@ public sealed class ModuleSignatureVersionTests
     }
 
     [Fact]
-    public void V2SignedModulePassesVerificationAndLoads()
+    public void V2SignedModulePassesPermissiveVerificationAndLoads()
     {
         var root = TempRoot();
         try
@@ -57,14 +57,14 @@ public sealed class ModuleSignatureVersionTests
 
             var verification = ModuleTrustAudit.VerifyPackage(
                 directory,
-                new ModuleTrustPolicy(ModuleTrustMode.Pinned, keyPath));
+                new ModuleTrustPolicy(ModuleTrustMode.Permissive, keyPath));
             verification.Valid.Should().BeTrue(verification.Error);
             verification.Verification.Should().Be(ModuleVerification.Signed);
 
             var loaded = LauncherModuleLoader.Load(
                 root,
                 new ModuleServices(),
-                new ModuleTrustPolicy(ModuleTrustMode.Pinned, keyPath));
+                new ModuleTrustPolicy(ModuleTrustMode.Permissive, keyPath));
             loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
             loaded.Modules.Should().ContainSingle()
                 .Which.Verification.Should().Be(ModuleVerification.Signed);
@@ -231,7 +231,7 @@ public sealed class ModuleSignatureVersionTests
     }
 
     [Fact]
-    public void PinnedRefusesAV1PackageAndNamesSignatureVersionTwo()
+    public void PinnedRefusesAV1PackageAndNamesSignatureVersionThree()
     {
         using var package = new FakePackage(TempRoot(), "v1-pinned");
         try
@@ -239,12 +239,12 @@ public sealed class ModuleSignatureVersionTests
             package.WriteEntry();
             package.WriteManifest(signatureVersion: 1, signed: true);
 
-            var verification = package.Verify();
+            var verification = package.Verify(ModuleTrustMode.Pinned);
 
             verification.Valid.Should().BeFalse();
             verification.Verification.Should().Be(ModuleVerification.Unsigned);
             verification.Error.Should().Contain("signature version 1")
-                .And.Contain("requires signature version 2")
+                .And.Contain("requires signature version 3")
                 .And.Contain("only the entry assembly");
         }
         finally
@@ -326,14 +326,14 @@ public sealed class ModuleSignatureVersionTests
             package.WriteManifest(signatureVersion: 2);
 
             package.RemoveManifestFields("files");
-            var withoutFiles = package.Verify();
+            var withoutFiles = package.Verify(ModuleTrustMode.Pinned);
             withoutFiles.Valid.Should().BeFalse();
             withoutFiles.Error.Should().Contain("no files list");
 
             package.RemoveManifestFields("signatureVersion");
-            var withoutVersionAndFiles = package.Verify();
+            var withoutVersionAndFiles = package.Verify(ModuleTrustMode.Pinned);
             withoutVersionAndFiles.Valid.Should().BeFalse();
-            withoutVersionAndFiles.Error.Should().Contain("requires signature version 2");
+            withoutVersionAndFiles.Error.Should().Contain("requires signature version 3");
         }
         finally
         {
@@ -370,9 +370,9 @@ public sealed class ModuleSignatureVersionTests
     }
 
     [Fact]
-    public void AuditLabelsDistinguishV2PinnedV1PermissiveV1AndUnsigned()
+    public void AuditLabelsDistinguishV2PermissiveV1PermissiveV1PinnedAndUnsigned()
     {
-        AssertAuditLabel(2, signed: true, ModuleTrustMode.Pinned, ModuleVerification.Signed);
+        AssertAuditLabel(2, signed: true, ModuleTrustMode.Permissive, ModuleVerification.Signed);
         AssertAuditLabel(
             1, signed: true, ModuleTrustMode.Permissive, ModuleVerification.SignedEntryOnly);
         AssertAuditLabel(1, signed: true, ModuleTrustMode.Pinned, ModuleVerification.Unsigned);
@@ -597,7 +597,7 @@ public sealed class ModuleSignatureVersionTests
         }
 
         public ModulePackageVerification Verify(
-            ModuleTrustMode mode = ModuleTrustMode.Pinned) =>
+            ModuleTrustMode mode = ModuleTrustMode.Permissive) =>
             ModuleTrustAudit.VerifyPackage(
                 DirectoryPath,
                 new ModuleTrustPolicy(mode, KeyPath));

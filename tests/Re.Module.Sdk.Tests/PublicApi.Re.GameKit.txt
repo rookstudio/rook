@@ -780,8 +780,32 @@ type Re.GameKit.JavaRuntimeResult
   property System.String JavaExecutable
   property System.String Os
   property System.String Version
+type Re.GameKit.LogLevel
+  field Re.GameKit.LogLevel Debug = 2
+  field Re.GameKit.LogLevel Error = 5
+  field Re.GameKit.LogLevel Fatal = 6
+  field Re.GameKit.LogLevel Info = 3
+  field Re.GameKit.LogLevel Trace = 1
+  field Re.GameKit.LogLevel Unknown = 0
+  field Re.GameKit.LogLevel Warn = 4
+  field System.Int32 value__
+type Re.GameKit.LogLevelParser
+  method Re.GameKit.LogLevel Detect(System.String)
+  method System.Boolean TryParse(System.String, ref Re.GameKit.LogLevel)
+type Re.GameKit.LogRecord
+  ctor(System.String, Re.GameKit.LogLevel)
+  method Re.GameKit.LogRecord <Clone>$()
+  method System.Boolean Equals(Re.GameKit.LogRecord)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.LogRecord, Re.GameKit.LogRecord)
+  method System.Boolean op_Inequality(Re.GameKit.LogRecord, Re.GameKit.LogRecord)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref Re.GameKit.LogLevel)
+  property Re.GameKit.LogLevel Level
+  property System.String Text
 type Re.GameKit.LogTail
-  ctor(System.Collections.Generic.IReadOnlyList<System.String>, System.Int64, System.Int32, System.Int32, System.Boolean, System.Int32)
+  ctor(System.Collections.Generic.IReadOnlyList<Re.GameKit.LogRecord>, System.Int64, System.Int32, System.Int32, System.Boolean, System.Int32, System.Collections.Generic.IReadOnlyDictionary<Re.GameKit.LogLevel, System.Int32>)
   method Re.GameKit.LogTail <Clone>$()
   method System.Boolean Equals(Re.GameKit.LogTail)
   method System.Boolean Equals(System.Object)
@@ -789,10 +813,11 @@ type Re.GameKit.LogTail
   method System.Boolean op_Inequality(Re.GameKit.LogTail, Re.GameKit.LogTail)
   method System.Int32 GetHashCode()
   method System.String ToString()
-  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Int64, ref System.Int32, ref System.Int32, ref System.Boolean, ref System.Int32)
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.GameKit.LogRecord>, ref System.Int64, ref System.Int32, ref System.Int32, ref System.Boolean, ref System.Int32, ref System.Collections.Generic.IReadOnlyDictionary<Re.GameKit.LogLevel, System.Int32>)
   property System.Boolean Truncated
   property System.Boolean Windowed
-  property System.Collections.Generic.IReadOnlyList<System.String> Lines
+  property System.Collections.Generic.IReadOnlyDictionary<Re.GameKit.LogLevel, System.Int32> LevelCounts
+  property System.Collections.Generic.IReadOnlyList<Re.GameKit.LogRecord> Records
   property System.Int32 ShortenedLines
   property System.Int32 StartLine
   property System.Int32 TotalLines
@@ -812,6 +837,7 @@ type Re.GameKit.LogTailOptions
   property System.Int32 MaxLineCharacters
   property System.Int32 Skip
   property System.Int64 MaxBytes
+  property System.Nullable<Re.GameKit.LogLevel> MinimumLevel
   property System.String Filter
 type Re.GameKit.LogTailReader
   method System.Threading.Tasks.Task<Re.GameKit.LogTail> ReadAsync(System.String, Re.GameKit.LogTailOptions, System.Threading.CancellationToken)

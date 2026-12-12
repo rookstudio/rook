@@ -17,7 +17,7 @@ public sealed class LogTailTests
             MaxBytes = 6,
         });
 
-        tail.Lines.Should().Equal("four");
+        tail.Records.Select(record => record.Text).Should().Equal("four");
         tail.TotalLines.Should().Be(1);
         tail.StartLine.Should().Be(0);
         tail.Windowed.Should().BeTrue();
@@ -40,7 +40,7 @@ public sealed class LogTailTests
             Skip = 1,
         });
 
-        tail.Lines.Should().Equal("match two", "match three");
+        tail.Records.Select(record => record.Text).Should().Equal("match two", "match three");
         tail.TotalLines.Should().Be(4);
         tail.StartLine.Should().Be(1);
         tail.Windowed.Should().BeFalse();
@@ -59,7 +59,8 @@ public sealed class LogTailTests
             MaxLineCharacters = 20,
         });
 
-        tail.Lines.Should().Equal(new string('x', 17) + "...", "short");
+        tail.Records.Select(record => record.Text).Should().Equal(
+            new string('x', 17) + "...", "short");
         tail.ShortenedLines.Should().Be(1);
         tail.Truncated.Should().BeTrue();
     }
@@ -82,6 +83,52 @@ public sealed class LogTailTests
     }
 
     [Fact]
+    public async Task ParsesLevelsAndFiltersByMinimumSeverity()
+    {
+        using var tree = new TempTree();
+        var path = tree.PathOf("game.log");
+        await File.WriteAllLinesAsync(
+            path,
+            [
+                "[12:00:00] [main/INFO] started",
+                "[12:00:01] [main/WARN] slow",
+                "[12:00:02] [main/ERROR] failed",
+                "ERROR bare",
+                "message mentions INFO but has no prefix",
+            ]);
+
+        var tail = await LogTailReader.ReadAsync(path, new LogTailOptions
+        {
+            Lines = 10,
+            MinimumLevel = LogLevel.Warn,
+        });
+
+        tail.Records.Select(record => record.Text).Should().Equal(
+            "[12:00:01] [main/WARN] slow",
+            "[12:00:02] [main/ERROR] failed",
+            "ERROR bare");
+        tail.Records.Select(record => record.Level).Should().Equal(
+            LogLevel.Warn, LogLevel.Error, LogLevel.Error);
+        tail.TotalLines.Should().Be(3);
+        tail.LevelCounts[LogLevel.Warn].Should().Be(1);
+        tail.LevelCounts[LogLevel.Error].Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData("[INFO] bracketed", LogLevel.Info)]
+    [InlineData("[12:00:00] [main/WARNING] slash", LogLevel.Warn)]
+    [InlineData("SEVERE failure", LogLevel.Error)]
+    [InlineData("FINE detail", LogLevel.Debug)]
+    [InlineData("no level here", LogLevel.Unknown)]
+    [InlineData("message mentions INFO but has no prefix", LogLevel.Unknown)]
+    [InlineData("path [dir/ERROR] in the message", LogLevel.Unknown)]
+    [InlineData("[INFO] [dir/ERROR] in the message", LogLevel.Info)]
+    public void DetectsOnlyPrefixLevels(string line, LogLevel expected)
+    {
+        LogLevelParser.Detect(line).Should().Be(expected);
+    }
+
+    [Fact]
     public async Task EmptyFileReturnsAnEmptyTail()
     {
         using var tree = new TempTree();
@@ -90,7 +137,7 @@ public sealed class LogTailTests
 
         var tail = await LogTailReader.ReadAsync(path);
 
-        tail.Lines.Should().BeEmpty();
+        tail.Records.Should().BeEmpty();
         tail.TotalLines.Should().Be(0);
         tail.Truncated.Should().BeFalse();
     }

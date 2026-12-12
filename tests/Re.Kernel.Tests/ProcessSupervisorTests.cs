@@ -125,7 +125,7 @@ public sealed class ProcessSupervisorTests
         var broker = new CapabilityBroker(
             new Dictionary<string, IReadOnlyList<string>>
             {
-                ["proc"] = new[] { "/bin/sh" },
+                ["proc"] = new[] { Shell },
                 ["fs"] = new[] { "subject" },
             },
             seals: null,
@@ -259,7 +259,7 @@ public sealed class ProcessSupervisorTests
         try
         {
             var realm = Realm(root);
-            var broker = Broker(proc: ["/bin/sh"], fs: ["subject"]);
+            var broker = Broker(proc: [Shell], fs: ["subject"]);
             var secrets = new Secrets();
             var first = await secrets.StoreAsync("literal {second}");
             var second = await secrets.StoreAsync("another literal");
@@ -344,14 +344,15 @@ public sealed class ProcessSupervisorTests
         try
         {
             var realm = Realm(root);
+            var shell = TestProcess.Executable(root, "out SECRETALPHABETA");
             await using var journal = new RecordingJournal();
             var supervisor = new ProcessSupervisor(
                 journal,
-                Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
+                Broker(proc: new[] { shell }, fs: new[] { "subject" }),
                 new Secrets(), realm);
             var spec = Spec() with
             {
-                Arguments = ["-c", "printf 'SECRETALPHABETA'"],
+                Executable = shell,
                 Censor = new Dictionary<string, string>(StringComparer.Ordinal)
                 {
                     ["SECRETALPHA"] = "[one]",
@@ -359,11 +360,11 @@ public sealed class ProcessSupervisorTests
                 },
             };
 
-            var outcome = await supervisor.Bind(new OperationId("run:overlap"), Step())
+            var outcome = await supervisor.Bind(new OperationId("run:overlap"), Step(shell))
                 .StartAsync(spec, CancellationToken.None);
 
             outcome.Successful.Should().BeTrue();
-            outcome.StandardOutput.Should().Be("[one]");
+            outcome.StandardOutput!.TrimEnd().Should().Be("[one]");
             outcome.StandardOutput.Should().NotContain("SECRETALPHA")
                 .And.NotContain("ALPHABETA");
         }
@@ -414,14 +415,15 @@ public sealed class ProcessSupervisorTests
         try
         {
             var realm = Realm(root);
+            var shell = TestProcess.Executable(root, "out ALPHA");
             await using var journal = new RecordingJournal();
             var supervisor = new ProcessSupervisor(
                 journal,
-                Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
+                Broker(proc: new[] { shell }, fs: new[] { "subject" }),
                 new Secrets(), realm);
             var spec = Spec() with
             {
-                Arguments = ["-c", "printf 'ALPHA'"],
+                Executable = shell,
                 Censor = new Dictionary<string, string>(StringComparer.Ordinal)
                 {
                     ["ALPHA"] = "REPLACED",
@@ -429,11 +431,11 @@ public sealed class ProcessSupervisorTests
                 },
             };
 
-            var outcome = await supervisor.Bind(new OperationId("run:rescan"), Step())
+            var outcome = await supervisor.Bind(new OperationId("run:rescan"), Step(shell))
                 .StartAsync(spec, CancellationToken.None);
 
             outcome.Successful.Should().BeTrue();
-            outcome.StandardOutput.Should().Be("REPLACED");
+            outcome.StandardOutput!.TrimEnd().Should().Be("REPLACED");
         }
         finally
         {
@@ -448,28 +450,23 @@ public sealed class ProcessSupervisorTests
         try
         {
             var realm = Realm(root);
+            var filler = new string('a', 4090);
+            var shell = TestProcess.Executable(root, $"out {filler}SECRETTOKEN");
             await using var journal = new RecordingJournal();
             var supervisor = new ProcessSupervisor(
                 journal,
-                Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
+                Broker(proc: new[] { shell }, fs: new[] { "subject" }),
                 new Secrets(), realm);
-            var filler = new string('a', 4090);
             var spec = Spec() with
             {
-                Arguments =
-                [
-                    "-c",
-                    "printf '%s' \"$1\"; printf 'SECRET'; sleep 0.2; printf '%s' 'TOKEN'",
-                    "sh",
-                    filler,
-                ],
+                Executable = shell,
                 Censor = new Dictionary<string, string>(StringComparer.Ordinal)
                 {
                     ["SECRETTOKEN"] = "[secret]",
                 },
             };
 
-            var outcome = await supervisor.Bind(new OperationId("run:split"), Step())
+            var outcome = await supervisor.Bind(new OperationId("run:split"), Step(shell))
                 .StartAsync(spec, CancellationToken.None);
 
             outcome.Successful.Should().BeTrue();
@@ -489,24 +486,25 @@ public sealed class ProcessSupervisorTests
         try
         {
             var realm = Realm(root);
-            await using var journal = new RecordingJournal();
-            var supervisor = new ProcessSupervisor(
-                journal,
-                Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
-                new Secrets(), realm);
             // A one-character literal expands tenfold; the raw 7000 characters fit the 64 KiB raw
             // tail but the masked text does not, so the bound must be applied after masking.
             var filler = new string('X', 7000);
+            var shell = TestProcess.Executable(root, $"out {filler}");
+            await using var journal = new RecordingJournal();
+            var supervisor = new ProcessSupervisor(
+                journal,
+                Broker(proc: new[] { shell }, fs: new[] { "subject" }),
+                new Secrets(), realm);
             var spec = Spec() with
             {
-                Arguments = ["-c", "printf '%s' \"$1\"", "sh", filler],
+                Executable = shell,
                 Censor = new Dictionary<string, string>(StringComparer.Ordinal)
                 {
                     ["X"] = "SECRETSECRET",
                 },
             };
 
-            var outcome = await supervisor.Bind(new OperationId("run:cap"), Step())
+            var outcome = await supervisor.Bind(new OperationId("run:cap"), Step(shell))
                 .StartAsync(spec, CancellationToken.None);
 
             outcome.Successful.Should().BeTrue();

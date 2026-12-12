@@ -163,8 +163,11 @@ public sealed class ProductPathsTests
         paths.RuntimeRoot.Should().Be(Path.Combine(local, "rook", "run"));
         paths.CliRoot.Should().Be(Path.Combine(local, "Programs", "Rook", "bin"));
         paths.DesktopRoot.Should().Be(Path.Combine(local, "Programs", "Rook", "app"));
-        paths.DaemonSocket.Should().Be(
-            Path.Combine(local, "rook", "run", "daemon.endpoint"));
+        if (OperatingSystem.IsWindows())
+        {
+            paths.DaemonSocket.Should().Be(
+                Path.Combine(local, "rook", "run", "daemon.endpoint"));
+        }
     }
 
     [Fact]

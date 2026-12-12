@@ -321,6 +321,7 @@ internal sealed class LocalProcessSession : IProcessSession
     private readonly Action<ProcessSessionRecord> _persist;
     private readonly StringBuilder _tail = new();
     private readonly object _gate = new();
+    private readonly SemaphoreSlim _logGate = new(1, 1);
     private readonly long _startedTick = Stopwatch.GetTimestamp();
     private ProcessSessionRecord _record;
     private Process? _process;
@@ -571,7 +572,7 @@ internal sealed class LocalProcessSession : IProcessSession
             }
 
             if (_log is not null)
-                await _log.FlushAsync(ct).ConfigureAwait(false);
+                await FlushLogAsync(ct).ConfigureAwait(false);
         }
 
         // The process may have written nothing yet; the captured file is still the durable copy.
@@ -654,14 +655,22 @@ internal sealed class LocalProcessSession : IProcessSession
     {
         if (Interlocked.Exchange(ref _closed, 1) != 0)
             return;
+        _logGate.Wait();
         try
         {
-            _log?.Dispose();
+            try
+            {
+                _log?.Dispose();
+            }
+            catch (IOException)
+            {
+            }
+            _log = null;
         }
-        catch (IOException)
+        finally
         {
+            _logGate.Release();
         }
-        _log = null;
         _process?.Dispose();
         _process = null;
     }
@@ -692,7 +701,7 @@ internal sealed class LocalProcessSession : IProcessSession
             await _stdout.ConfigureAwait(false);
             await _stderr.ConfigureAwait(false);
             if (_log is not null)
-                await _log.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+                await FlushLogAsync(CancellationToken.None).ConfigureAwait(false);
 
             var exitCode = _process.ExitCode;
             var stopped = _stopRequested
@@ -808,7 +817,39 @@ internal sealed class LocalProcessSession : IProcessSession
                     _tail.Remove(0, _tail.Length - OutputLimit);
             }
             if (_log is not null)
+                await WriteLogAsync(text).ConfigureAwait(false);
+        }
+    }
+
+    private async Task WriteLogAsync(string text)
+    {
+        if (_log is null)
+            return;
+        await _logGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            if (_log is not null)
                 await _log.WriteAsync(text.AsMemory(), CancellationToken.None).ConfigureAwait(false);
+        }
+        finally
+        {
+            _logGate.Release();
+        }
+    }
+
+    private async Task FlushLogAsync(CancellationToken ct)
+    {
+        if (_log is null)
+            return;
+        await _logGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_log is not null)
+                await _log.FlushAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _logGate.Release();
         }
     }
 

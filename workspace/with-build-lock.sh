@@ -40,5 +40,8 @@ if ! command -v flock >/dev/null 2>&1; then
   exec "$@"
 fi
 
-# The environment marker must be visible to the locked command, not just to flock.
-exec env ROOK_BUILD_LOCK_HELD=1 flock "$lock" "$@"
+# Take the lock in this shell and close its descriptor for the child. A long-lived compiler
+# server (VBCSCompiler) must not inherit the lock and keep it after the command exits.
+exec 9>"$lock"
+flock -x 9
+ROOK_BUILD_LOCK_HELD=1 "$@" 9>&-

@@ -130,10 +130,10 @@ internal sealed class ModuleNewCommand(IModuleManagement service)
 /// <param name="Output">Parent directory for the generated project. Defaults to the current
 /// directory.</param>
 /// <param name="Id">Module id; defaults to a lowercase hyphenated name.</param>
-/// <param name="Group">Command root; defaults from the last name segment.</param>
+/// <param name="Group">Command root; defaults to the module id so sibling games cannot collide.</param>
 /// <param name="ContractsProject">A local <c>Re.Module.Contracts</c> project reference instead of a package.</param>
 /// <param name="ContractsVersion">Contracts package version when no project reference is supplied.</param>
-/// <param name="TestingProject">A local <c>Re.Module.Testing</c> project reference.</param>
+/// <param name="TestingProject">A local <c>Re.Module.Testing</c> project reference; inferred beside a supplied contracts project when present.</param>
 /// <param name="TestingVersion">Testing package version when no project reference is supplied.</param>
 internal sealed record ModuleNewInput(
     [property: Argument("name", help: "Project and namespace name, for example Acme.Game.")]
@@ -143,13 +143,13 @@ internal sealed record ModuleNewInput(
     string? Output = null,
     [property: Option("--id", help: "Module id; defaults to a lowercase hyphenated name.")]
     string? Id = null,
-    [property: Option("--group", help: "Command root; defaults from the last name segment.")]
+    [property: Option("--group", help: "Command root; defaults to the module id.")]
     string? Group = null,
     [property: Option("--contracts-project", help: "Local Re.Module.Contracts project reference.")]
     string? ContractsProject = null,
     [property: Option("--contracts-version", help: "Re.Module.Contracts package version.")]
     string? ContractsVersion = null,
-    [property: Option("--testing-project", help: "Local Re.Module.Testing project reference.")]
+    [property: Option("--testing-project", help: "Local Re.Module.Testing project reference; inferred beside --contracts-project when present.")]
     string? TestingProject = null,
     [property: Option("--testing-version", help: "Re.Module.Testing package version.")]
     string? TestingVersion = null);

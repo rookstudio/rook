@@ -483,6 +483,30 @@ public static class LauncherModuleLoader
                 continue;
             }
 
+            // The install directory can be hundreds of megabytes (a portable module carries
+            // runtime assets for every platform). Read the entry PE reference before copying it,
+            // so a module built against another contract is refused in milliseconds instead of
+            // after a full snapshot copy. The snapshot is still inspected again below: this check
+            // is a fast rejection, not the security boundary.
+            var sourceAbi = ModuleAbi.Inspect(path);
+            if (sourceAbi.Describe(manifest.Id) is { } sourceAbiError)
+            {
+                result.Errors.Add(sourceAbiError);
+                continue;
+            }
+
+            var sourceDependencyErrors = ModuleAbi.InspectDependencies(manifest.Directory, path);
+            if (sourceDependencyErrors.Count > 0)
+            {
+                foreach (var (dependency, error) in sourceDependencyErrors)
+                {
+                    result.Errors.Add(
+                        $"Module '{manifest.Id}' dependency '{Path.GetFileName(dependency)}' "
+                        + $"{error}.");
+                }
+                continue;
+            }
+
             var snapshot = SnapshotModule(manifest, result.Errors);
             if (snapshot is null)
                 continue;

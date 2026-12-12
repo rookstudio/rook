@@ -150,14 +150,21 @@ rl module new Acme.Game --output ~/src
 ```
 
 The generated tree has the project, `module.json`, a game-status contribution, one example product
-command and `tests/Acme.Game.Tests`. The default test project runs `ModuleConformance.Inspect`;
-pass `--testing-project` to also add a `ModuleTestHost` suite through load, command listing, game
-status and a command run. In this checkout, pass
-`--contracts-project ./src/Re.Module.Contracts --testing-project ./src/Re.Module.Testing` to build
-against the source projects; add the full `Re.Module.Sdk` reference when the game opens kernel
-sessions or renders terminal UI. The command never overwrites an existing target. Replace the
-example command, keep the module identity and contract stamp, and add acceptance tests for real
-install/launch behavior.
+command and `tests/Acme.Game.Tests`. The manifest is schema 3 with `contributes.games`, and the
+command root defaults to the module id so two game scaffolds do not collide. The default test
+project runs `ModuleConformance.Inspect`; passing `--contracts-project` also infers the sibling
+`Re.Module.Testing` project and adds a `ModuleTestHost` suite through load, command listing, game
+status and a command run. In this checkout:
+
+```bash
+rl module new Acme.Game --output /tmp \
+  --contracts-project ./src/Re.Module.Contracts
+```
+
+An explicit `--testing-project` or `--testing-version` overrides inference. Add the full
+`Re.Module.Sdk` reference when the game opens kernel sessions or renders terminal UI. The command
+never overwrites an existing target. Replace the example command, keep the module identity and
+contract stamp, and add acceptance tests for real install/launch behavior.
 
 The repository keeps one complete game-shaped sample at `samples/Re.Sample.Game/`: manifest
 `kind: "game"`, game status, a command that declares its typed payload, a fetch status page and its

@@ -773,6 +773,9 @@ internal sealed partial class ModuleManagementOperations(
                 new ResultField("Project", result.Project),
                 new ResultField("Entry", result.EntryType),
                 new ResultField("Group", result.Group),
+                new ResultField(
+                    "Contract",
+                    $"{ModuleAbi.HostAssemblyVersion} (minHostApi {ModuleTemplate.MinimumHostApi})"),
                 new ResultField("Files", result.Files.Count.ToString(CultureInfo.InvariantCulture)),
                 new ResultField("Next", $"dotnet test \"{result.TestProject}\""),
                 new ResultField("Warning", TrustWarning),
@@ -1205,7 +1208,12 @@ internal sealed partial class ModuleManagementOperations(
                     new ResultField("Dependencies", verification.Dependencies.Count == 0
                         ? "none"
                         : string.Join(", ", verification.Dependencies)),
-                    new ResultField("Validation", "passed"),
+                    new ResultField(
+                        "Validation",
+                        "trust-only passed (manifest, digest, signature, dependencies; no assembly loaded)"),
+                    new ResultField(
+                        "Next",
+                        $"rl module install \"{source}\" to prove entry, registration and commands"),
                     new ResultField(
                         "Revocation",
                         feed.List is null

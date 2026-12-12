@@ -134,6 +134,47 @@ public sealed class ModuleAbiTests
     }
 
     [Fact]
+    public void Loader_RefusesAnOldAbiBeforeSnapshottingTheModule()
+    {
+        if (OperatingSystem.IsWindows())
+            return; // Creating a directory symlink needs a privilege the test runner may not have.
+
+        using var tree = new TempTree();
+        var moduleDirectory = tree.PathFor("modules/old-module");
+        Directory.CreateDirectory(moduleDirectory);
+        TinyAssembly.Write(Path.Combine(moduleDirectory, "Old.dll"), new Version(1, 0, 0, 0));
+        File.WriteAllText(
+            Path.Combine(moduleDirectory, "module.json"),
+            JsonSerializer.Serialize(new
+            {
+                schemaVersion = 1,
+                id = "old-module",
+                version = "1.0.0",
+                assembly = "Old.dll",
+                entry = "Missing.Entry",
+                minHostApi = 1,
+            }));
+
+        // Snapshotting this tree would fail. Reaching the ABI error instead proves the entry was
+        // rejected before the copy, which is what keeps a 500 MB portable module from stalling
+        // every command behind a pointless snapshot.
+        Directory.CreateDirectory(tree.PathFor("outside"));
+        Directory.CreateSymbolicLink(
+            Path.Combine(moduleDirectory, "payload"),
+            tree.PathFor("outside"));
+
+        var loaded = LauncherModuleLoader.Load(
+            tree.PathFor("modules"),
+            new ModuleServices());
+
+        loaded.Errors.Should().Contain(error =>
+            error.Contains("MODULE_ABI_MISMATCH", StringComparison.Ordinal)
+            && error.Contains("old-module", StringComparison.Ordinal));
+        loaded.Errors.Should().NotContain(error =>
+            error.Contains("snapshotted", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Loader_RefusesAnOldAbiBeforeLoadAndNamesTheDiagnostic()
     {
         using var tree = new TempTree();

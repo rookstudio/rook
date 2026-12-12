@@ -10,6 +10,11 @@ supported.
 
 ## Distribution
 
+- The contract-3 SDK packages (`Re.Module.Contracts` / `Re.Module.Sdk` `0.1.0-pre`) are not
+  published on nuget.org yet. A no-argument `rl module new` therefore cannot restore from the public
+  feed; use `--contracts-project` from the checkout, or configure the local
+  `rook/artifacts/sdk-feed` and pass `--contracts-version`. The SDK release workflow is the
+  supported publication path.
 - Launcher publication is tag-triggered through `.github/workflows/release.yml`, and SDK publication
   through `.github/workflows/sdk-release.yml`. Launcher releases need `UPDATE_SIGNING_KEY` and
   `MODULE_SIGNING_KEY`; the SDK uses NuGet Trusted Publishing with the `NUGET_USER` profile-name
@@ -143,8 +148,9 @@ supported.
   carries only the progress contract and an injected `IProgress` seam. GameKit and Steam are
   compile surfaces, not host-shared assemblies: the loader treats them as module-owned, so each
   package carries the copy it was built against.
-- `Re.Module.Testing` is a source/project-reference test host, not a standalone NuGet package;
-  external scaffolds use conformance unless they add that project reference.
+- `Re.Module.Testing` is a source/project-reference test host, not a standalone NuGet package.
+  A scaffold gets conformance only by default; a local `--contracts-project` infers the sibling
+  test host when it is present.
 - A `signatureVersion: 2` signature covers every regular file in the module directory except
   `module.json`, and the loader refuses any unlisted regular file. `signatureVersion: 3` also binds
   the manifest declarations the loader acts on (entry point, kind, distribution, execution,

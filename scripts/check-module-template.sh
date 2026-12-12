@@ -25,14 +25,23 @@ env \
     XDG_CONFIG_HOME="$root/config" \
     "$rl" --no-color module new "$module" \
         --output "$root/output" \
-        --contracts-project "$PWD/src/Re.Module.Contracts" \
-        --testing-project "$PWD/src/Re.Module.Testing" >/dev/null
+        --contracts-project "$PWD/src/Re.Module.Contracts" >/dev/null
 
 project="$root/output/$module/$module.csproj"
 tests="$root/output/$module/tests/$module.Tests/$module.Tests.csproj"
 publish="$root/output/$module/publish"
-[ -f "$project" ] && [ -f "$tests" ] || {
+manifest="$root/output/$module/module.json"
+[ -f "$project" ] && [ -f "$tests" ] && [ -f "$manifest" ] || {
     printf 'module new did not create the expected project or tests\n' >&2
+    exit 1
+}
+id=$(jq -r '.id' "$manifest")
+jq -e '.schemaVersion == 3
+    and .minHostApi == 3
+    and (.contributes.games | length) == 1
+    and .contributes.games[0].id == ("eco:" + .id)' "$manifest" >/dev/null || {
+    printf 'module new did not produce a schema-3 game catalog\n' >&2
+    cat "$manifest" >&2
     exit 1
 }
 
@@ -41,8 +50,9 @@ dotnet test "$tests" --configuration Release --nologo -v:minimal \
     cat "$root/tests.log" >&2
     exit 1
 }
-grep -q 'Passed:' "$root/tests.log" || {
-    printf 'generated tests produced no pass summary\n' >&2
+grep -Eq 'Passed:[[:space:]]+2' "$root/tests.log" || {
+    printf 'generated tests did not run both conformance and the inferred host test\n' >&2
+    cat "$root/tests.log" >&2
     exit 1
 }
 
@@ -95,7 +105,7 @@ env \
     XDG_STATE_HOME="$root/state" \
     XDG_DATA_HOME="$root/data" \
     XDG_CONFIG_HOME="$root/config" \
-    "$rl" --no-color templateprobe hello world >"$root/hello.log" 2>&1 || {
+    "$rl" --no-color "$id" hello world >"$root/hello.log" 2>&1 || {
     cat "$root/hello.log" >&2
     exit 1
 }

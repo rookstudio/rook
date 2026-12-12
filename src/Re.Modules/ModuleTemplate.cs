@@ -44,18 +44,18 @@ public static partial class ModuleTemplate
         ArgumentNullException.ThrowIfNull(request);
 
         var name = request.Name?.Trim() ?? string.Empty;
-        var segments = ValidateName(name);
+        ValidateName(name);
         var id = string.IsNullOrWhiteSpace(request.Id)
             ? DefaultId(name)
             : request.Id.Trim();
         ValidateId(id);
 
         var group = string.IsNullOrWhiteSpace(request.Group)
-            ? DefaultGroup(segments[^1])
+            ? DefaultGroup(id)
             : request.Group.Trim();
         ValidateGroup(group);
 
-        var className = ClassName(segments[^1]);
+        var className = ClassName(name[(name.LastIndexOf('.') + 1)..]);
         var entryType = $"{name}.{className}";
         var output = Path.GetFullPath(
             string.IsNullOrWhiteSpace(request.OutputDirectory)
@@ -74,12 +74,21 @@ public static partial class ModuleTemplate
             request.ContractsVersion ?? DefaultContractsVersion,
             root);
         var contractReferences = ContractProjectReferences(request.ContractsProject, root);
-        var includeHostTests = !string.IsNullOrWhiteSpace(request.TestingProject)
+        // A contracts project in the SDK checkout almost always has its test host beside it. Infer
+        // that sibling so the documented --contracts-project path also produces the host test;
+        // an explicit package version or testing project still wins.
+        var testingProject = request.TestingProject;
+        if (string.IsNullOrWhiteSpace(testingProject)
+            && string.IsNullOrWhiteSpace(request.TestingVersion))
+        {
+            testingProject = SiblingProject(request.ContractsProject, "Re.Module.Testing");
+        }
+        var includeHostTests = !string.IsNullOrWhiteSpace(testingProject)
             || !string.IsNullOrWhiteSpace(request.TestingVersion);
         var testingReference = includeHostTests
             ? Reference(
                 "Re.Module.Testing",
-                request.TestingProject,
+                testingProject,
                 request.TestingVersion!,
                 Path.Combine(root, "tests", $"{name}.Tests"))
             : string.Empty;
@@ -174,15 +183,38 @@ public static partial class ModuleTemplate
     private static string DefaultId(string name) =>
         name.Replace('.', '-').Replace('_', '-').ToLowerInvariant();
 
-    private static string DefaultGroup(string lastSegment)
+    /// <summary>A command root owned by this module, not the last namespace segment: every
+    /// <c>Vendor.Game</c> scaffold would otherwise claim <c>game</c> and collide with the next
+    /// module. The module id is already unique on the host.</summary>
+    private static string DefaultGroup(string id)
     {
-        var chars = lastSegment
+        var chars = id
             .Select(ch => char.IsAsciiLetterOrDigit(ch) ? char.ToLowerInvariant(ch) : '-')
             .ToArray();
         var value = new string(chars).Trim('-');
         if (value.Length == 0 || !char.IsAsciiLetter(value[0]))
             value = "module-" + value;
         return value;
+    }
+
+    /// <summary>Finds <c>Re.Module.Testing</c> beside a supplied contracts project, if present.
+    /// The path is only inferred from a local project; a package version stays package-only.</summary>
+    private static string? SiblingProject(string? project, string packageId)
+    {
+        if (string.IsNullOrWhiteSpace(project))
+            return null;
+
+        var path = Path.GetFullPath(project);
+        var directory = Directory.Exists(path) ? path : Path.GetDirectoryName(path);
+        if (string.IsNullOrEmpty(directory))
+            return null;
+        var parent = Path.GetDirectoryName(directory);
+        if (string.IsNullOrEmpty(parent))
+            return null;
+        var candidate = Path.Combine(parent, packageId);
+        return File.Exists(Path.Combine(candidate, packageId + ".csproj"))
+            ? candidate
+            : null;
     }
 
     private static string ClassName(string lastSegment) =>
@@ -251,7 +283,7 @@ public static partial class ModuleTemplate
     private static string Manifest(string name, string id, string entryType) =>
         $$"""
         {
-          "schemaVersion": 1,
+          "schemaVersion": {{ModuleManifest.CurrentSchemaVersion}},
           "kind": "game",
           "execution": "in-process",
           "id": "{{id}}",
@@ -261,7 +293,12 @@ public static partial class ModuleTemplate
           "minHostApi": {{MinimumHostApi}},
           "permissions": [],
           "settings": [],
-          "capabilities": ["example:hello"]
+          "capabilities": ["example:hello"],
+          "contributes": {
+            "games": [
+              { "id": "eco:{{id}}", "name": "{{name}}" }
+            ]
+          }
         }
         """;
 
@@ -363,7 +400,8 @@ public static partial class ModuleTemplate
 
         Generated external module for Rook. The module id is `{{id}}` and the command root is
         `{{group}}`. It implements `ILauncherModule`, contributes game status and one example product
-        command, and has no reference to the launcher app or GUI.
+        command, and has no reference to the launcher app or GUI. The manifest uses schema 3 and
+        declares the game catalog entry `eco:{{id}}`; keep those aligned with `GameStatus.Id`.
 
         ## Build and test
 
@@ -372,9 +410,9 @@ public static partial class ModuleTemplate
         dotnet test tests/{{name}}.Tests/{{name}}.Tests.csproj
         ```
 
-        The test project starts with `ModuleConformance.Inspect`. When the scaffold is created with
-        a `Re.Module.Testing` project reference, it also adds a host test that loads the module,
-        lists commands and runs the example end to end.
+        The test project starts with `ModuleConformance.Inspect`. When `Re.Module.Testing` is
+        supplied, or inferred beside a local `Re.Module.Contracts` project, it also adds a host test
+        that loads the module, lists commands and runs the example end to end.
 
         ## Publish and install
 

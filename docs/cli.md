@@ -40,9 +40,10 @@ alternate screen, pager or icon font is required.
 
 ## Version and snapshots
 
-`rl --version` prints the launcher version, the module contract version (`2`) and the bundled
-contracts assembly version. `rl kernel snapshot SUBJECT --kind KIND` reports what a snapshot would
-cover for any ecosystem that claims the snapshotable verb.
+`rl --version` prints the launcher version, the module contract version (`3` on the source line;
+a released `1.0.0` binary reports `2`) and the bundled contracts assembly version.
+`rl kernel snapshot SUBJECT --kind KIND` reports what a snapshot would cover for any ecosystem that
+claims the snapshotable verb.
 
 ## Completion cache
 

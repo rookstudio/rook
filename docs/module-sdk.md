@@ -440,27 +440,33 @@ rl module new Acme.Game --output ~/src
 ```
 
 The command writes `<Name>.csproj`, `module.json`, the module class, a README and a test project
-under `tests/<Name>.Tests`. The generated tests start with `ModuleConformance.Inspect`; when a
-`Re.Module.Testing` project reference is supplied, they also load the module through the real test
-host and run one command. The command refuses an existing target instead of merging into it.
+under `tests/<Name>.Tests`. The generated manifest is schema 3, claims `kind: "game"`, derives the
+command root from the module id (so two `Vendor.Game` scaffolds do not both claim `game`), and
+declares `contributes.games` with `eco:<id>` matching `GameStatus.Id`. The generated tests start
+with `ModuleConformance.Inspect`; when `Re.Module.Testing` is supplied or inferred, they also load
+the module through the real test host and run one command. The command refuses an existing target
+instead of merging into it.
 
-By default the generated project references the `Re.Module.Contracts` package and the generated
-tests use conformance only. `Re.Module.Testing` remains project-reference only; it is a test host,
-not a published package. A package-only scaffold is checked by
-`scripts/check-sdk-template.sh` (part of the gate). For development inside this checkout, point at
-both source projects instead:
+A local contracts project has its test host beside it in the SDK checkout, so
+`--contracts-project` infers `Re.Module.Testing` automatically:
 
 ```bash
 rl module new Acme.Game --output /tmp \
-  --contracts-project ./src/Re.Module.Contracts \
-  --testing-project ./src/Re.Module.Testing
+  --contracts-project ./src/Re.Module.Contracts
 ```
 
-Both project paths may name the project file or its directory. The generated tree deliberately
-keeps the module and its tests separate; the module project excludes `tests/**/*.cs` so test code
-cannot be compiled into the published module. `scripts/check-module-template.sh` creates the
-scaffold through the published CLI, runs its tests, publishes it, and verifies the published folder
-with `rl module verify`; `gate.sh` runs it on every full gate.
+Both project paths may name the project file or its directory. An explicit `--testing-project` or
+`--testing-version` wins over inference; a package version keeps the scaffold package-only.
+
+`Re.Module.Contracts 0.1.0-pre` is the source-line package and is **not published on nuget.org**
+yet. A no-argument scaffold therefore needs a local feed (`scripts/pack-sdk.sh`, then
+`artifacts/sdk-feed`) or a published package version. Until the contract-3 SDK is released, use
+`--contracts-project` from a checkout, or `--contracts-version` with the local feed configured.
+`scripts/check-sdk-template.sh` proves the feed path; `scripts/check-module-template.sh` proves the
+project path, publishes the module, and runs `rl module verify` before installing and executing it.
+`gate.sh` runs both on every full gate. The generated tree deliberately keeps the module and its
+tests separate; the module project excludes `tests/**/*.cs` so test code cannot be compiled into the
+published module.
 
 ## Manifest
 
@@ -573,7 +579,9 @@ not a malicious module.
   version rather than silently reusing this one.
 - Host API: `minHostApi` is the minimum assembly API a module needs. Values below 1 or above
   `ModuleContract.Version` (3) are refused with a named diagnostic. Rebuilt in-tree modules declare
-  3; the scaffold writes `minHostApi: 3` and package version `0.1.0-pre` by default.
+  3; the scaffold writes `minHostApi: 3`, schema 3 with `contributes.games`, and package version
+  `0.1.0-pre` by default. That package version is repo-local until the contract-3 SDK release; see
+  [Scaffold](#scaffold).
 - Fields: unknown manifest fields are rejected instead of ignored. Renaming or removing a field is
   a schema change, not a compatibility shim.
 - Public API baselines cover `Re.Module.Contracts` and every bundled host assembly; this page does
@@ -734,8 +742,8 @@ cannot brick an otherwise valid installation.
 ## Publishing checklist
 
 - Build the module against `Re.Module.Sdk` contract version 3; publish the SDK package version
-  and declare `minHostApi: 3` in the manifest (the scaffold does both by default). Manifest
-  schema stays 1 if you use `capabilities`.
+  and declare `minHostApi: 3` in the manifest (the scaffold does both by default). Use schema 3
+  with `contributes.games` for a game catalog; schema 1 remains valid for a module with no catalog.
 - Run `ModuleConformance.Inspect` in CI and keep the report empty.
 - Add an acceptance journey with fake external services; do not claim an untested real platform.
 - Publish the module folder with `module.json`, its assembly and its private dependencies.

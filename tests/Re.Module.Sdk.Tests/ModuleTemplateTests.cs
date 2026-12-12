@@ -26,7 +26,7 @@ public sealed class ModuleTemplateTests
                 TestingProject: testing));
 
             result.ModuleId.Should().Be("acme-game");
-            result.Group.Should().Be("game");
+            result.Group.Should().Be("acme-game");
             result.EntryType.Should().Be("Acme.Game.GameModule");
             result.Files.Should().HaveCount(7);
             result.Files.Should().Contain(path => path.EndsWith("ModuleHostTests.cs", StringComparison.Ordinal));
@@ -40,10 +40,14 @@ public sealed class ModuleTemplateTests
             manifest.GetProperty("entry").GetString().Should().Be("Acme.Game.GameModule");
             manifest.GetProperty("minHostApi").GetInt32()
                 .Should().Be(ModuleTemplate.MinimumHostApi);
-            manifest.GetProperty("schemaVersion").GetInt32().Should().Be(1);
+            manifest.GetProperty("schemaVersion").GetInt32().Should().Be(3);
             manifest.GetProperty("capabilities").EnumerateArray()
                 .Select(item => item.GetString())
                 .Should().Contain("example:hello");
+            var game = manifest.GetProperty("contributes").GetProperty("games")
+                .EnumerateArray().Should().ContainSingle().Subject;
+            game.GetProperty("id").GetString().Should().Be("eco:acme-game");
+            game.GetProperty("name").GetString().Should().Be("Acme.Game");
 
             var project = File.ReadAllText(result.Project);
             project.Should().Contain("Re.Module.Contracts.csproj");
@@ -75,8 +79,7 @@ public sealed class ModuleTemplateTests
             Path.GetTempPath(), "re-module-template-tests", Guid.NewGuid().ToString("n"));
         try
         {
-            var contracts = Path.GetFullPath(
-                Path.Combine(AppContext.BaseDirectory, "../../../../../src/Re.Module.Contracts"));
+            var contracts = CreateSdkWorkspace(root, includeTesting: false);
             var result = ModuleTemplate.Create(new ModuleTemplateRequest(
                 "Acme.Game",
                 OutputDirectory: root,
@@ -95,6 +98,51 @@ public sealed class ModuleTemplateTests
     }
 
     [Fact]
+    public void InfersTheTestingProjectBesideALocalContractsProject()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(), "re-module-template-tests", Guid.NewGuid().ToString("n"));
+        try
+        {
+            var contracts = CreateSdkWorkspace(root, includeTesting: true);
+            var result = ModuleTemplate.Create(new ModuleTemplateRequest(
+                "Acme.Game",
+                OutputDirectory: root,
+                ContractsProject: contracts));
+
+            result.Files.Should().Contain(
+                path => path.EndsWith("ModuleHostTests.cs", StringComparison.Ordinal));
+            File.ReadAllText(result.TestProject)
+                .Should().Contain("Re.Module.Testing.csproj");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static string CreateSdkWorkspace(string root, bool includeTesting)
+    {
+        var contracts = Path.Combine(root, "sdk", "src", "Re.Module.Contracts");
+        Directory.CreateDirectory(contracts);
+        File.WriteAllText(Path.Combine(contracts, "Re.Module.Contracts.csproj"), "<Project />");
+        foreach (var id in new[] { "Re.Abi", "Re.Contracts.Commands" })
+        {
+            var directory = Path.Combine(root, "rook-core", "src", id);
+            Directory.CreateDirectory(directory);
+            File.WriteAllText(Path.Combine(directory, id + ".csproj"), "<Project />");
+        }
+        if (includeTesting)
+        {
+            var testing = Path.Combine(root, "sdk", "src", "Re.Module.Testing");
+            Directory.CreateDirectory(testing);
+            File.WriteAllText(Path.Combine(testing, "Re.Module.Testing.csproj"), "<Project />");
+        }
+        return contracts;
+    }
+
+    [Fact]
     public void DefaultScaffoldReferencesThePublicContractsPackage()
     {
         var root = Path.Combine(
@@ -108,6 +156,11 @@ public sealed class ModuleTemplateTests
 
             File.ReadAllText(result.Project).Should().Contain(
                 $"<PackageReference Include=\"Re.Module.Contracts\" Version=\"{ModuleTemplate.DefaultContractsVersion}\" />");
+            var manifest = System.Text.Json.JsonDocument.Parse(
+                File.ReadAllText(Path.Combine(result.Root, "module.json"))).RootElement;
+            manifest.GetProperty("schemaVersion").GetInt32().Should().Be(3);
+            manifest.GetProperty("contributes").GetProperty("games")
+                .EnumerateArray().Should().ContainSingle();
         }
         finally
         {

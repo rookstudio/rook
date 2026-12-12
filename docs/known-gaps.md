@@ -11,10 +11,10 @@ supported.
 ## Distribution
 
 - The contract-3 SDK packages (`Re.Module.Contracts` / `Re.Module.Sdk` `0.1.0-pre`) are not
-  published on nuget.org yet. A no-argument `rl module new` therefore cannot restore from the public
-  feed; use `--contracts-project` from the checkout, or configure the local
-  `rook/artifacts/sdk-feed` and pass `--contracts-version`. The SDK release workflow is the
-  supported publication path.
+  published on nuget.org yet. A source CLI now detects its checkout and uses local project
+  references, so `rl module new` works inside the workspace; an installed release or an external
+  source author still needs the local `rook/artifacts/sdk-feed` with `--contracts-version`. The SDK
+  release workflow is the supported publication path.
 - Launcher publication is tag-triggered through `.github/workflows/release.yml`, and SDK publication
   through `.github/workflows/sdk-release.yml`. Launcher releases need `UPDATE_SIGNING_KEY` and
   `MODULE_SIGNING_KEY`; the SDK uses NuGet Trusted Publishing with the `NUGET_USER` profile-name
@@ -158,8 +158,10 @@ supported.
   `signed-entry-only` and is accepted only outside pinned trust; permissive trust accepts version
   2 as file integrity, while a pinned host requires version 3 and refuses versions 1 and 2. Registry installs verify a whole-archive SHA-256 before extraction; a
   local directory install has no archive digest, so versions 2 and 3 bind sibling files.
-- `rl module verify` is trust-only: it checks manifest, compatibility, digest, signature,
-  revocation and declared dependencies without loading the assembly. `install`, `update`, `rollback`,
+- `rl module verify` is trust-only by default: it checks manifest, compatibility, digest, signature,
+  revocation and declared dependencies without loading the assembly. `--load` is the explicit
+  opt-in that stages the package in a temporary root and runs the production loader; it executes
+  module code and does not install. `install`, `update`, `rollback`,
   `registry install` and `registry update` do run the package's module code during staging
   validation, so installing executes trusted code even when deployment policy later refuses it.
   Every mutating path resolves the signed revocation feed first; a revoked version is refused before

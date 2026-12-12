@@ -458,12 +458,14 @@ rl module new Acme.Game --output /tmp \
 Both project paths may name the project file or its directory. An explicit `--testing-project` or
 `--testing-version` wins over inference; a package version keeps the scaffold package-only.
 
-`Re.Module.Contracts 0.1.0-pre` is the source-line package and is **not published on nuget.org**
-yet. A no-argument scaffold therefore needs a local feed (`scripts/pack-sdk.sh`, then
-`artifacts/sdk-feed`) or a published package version. Until the contract-3 SDK is released, use
-`--contracts-project` from a checkout, or `--contracts-version` with the local feed configured.
-`scripts/check-sdk-template.sh` proves the feed path; `scripts/check-module-template.sh` proves the
-project path, publishes the module, and runs `rl module verify` before installing and executing it.
+A source CLI detects the checkout it runs from and uses local project references automatically, so
+`rl module new Acme.Game` works inside the workspace without flags. An installed release has no
+checkout and keeps the package path. `Re.Module.Contracts 0.1.0-pre` is the source-line package and
+is **not published on nuget.org** yet, so an external author testing the source line still needs the
+local feed (`scripts/pack-sdk.sh`, then `artifacts/sdk-feed`) or an explicit
+`--contracts-version`. `scripts/check-sdk-template.sh` proves the feed path;
+`scripts/check-module-template.sh` proves the detected project path, publishes the module, and runs
+`rl module verify` before installing and executing it.
 `gate.sh` runs both on every full gate. The generated tree deliberately keeps the module and its
 tests separate; the module project excludes `tests/**/*.cs` so test code cannot be compiled into the
 published module.
@@ -782,9 +784,11 @@ rl module restore
 rl module restore --lock ./modules.lock.json
 ```
 
-`rl module verify` is trust-only: it unpacks a package, reads `module.json`, checks schema and host
-API compatibility, the assembly digest, signature, revocation policy and declared `after`
-dependencies, and never loads the assembly or calls `Register`. `install`, `update`, `rollback`,
+`rl module verify` is trust-only by default: it unpacks a package, reads `module.json`, checks
+schema and host API compatibility, the assembly digest, signature, revocation policy and declared
+`after` dependencies, and never loads the assembly or calls `Register`. Pass `--load` to stage the
+package in a temporary root and run the production loader, which proves the entry type and
+`Register`; that opt-in executes module code and does not install the package. `install`, `update`, `rollback`,
 `registry install` and `registry update` are different: they stage the package and run the production
 `LauncherModuleLoader`, which constructs the module and calls `Register`/`Configure`, because that
 is how the host proves the package is loadable. Installing a package therefore executes trusted

@@ -363,6 +363,23 @@ public sealed class ModuleManagementTests
     }
 
     [Fact]
+    public async Task Verify_WithLoad_ProvesTheEntryWithoutInstallingIt()
+    {
+        using var layout = new Layout();
+        var package = layout.CreatePackage();
+        var rl = await HarnessAsync(layout.Root);
+
+        var verified = await rl.RunAsync("module", "verify", package, "--load");
+
+        verified.Exit.Should().Be(0, Because(verified));
+        verified.Written.Should().Contain("temporary load")
+            .And.Contain("Loaded")
+            .And.Contain("external-sample");
+        Directory.Exists(Path.Combine(layout.Root, SampleId))
+            .Should().BeFalse("a load probe uses a temporary root and never installs");
+    }
+
+    [Fact]
     public async Task Install_FromATarGzArchive_ExtractsAndValidatesThePackage()
     {
         using var layout = new Layout();

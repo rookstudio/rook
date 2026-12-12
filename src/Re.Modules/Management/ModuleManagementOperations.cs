@@ -757,12 +757,34 @@ internal sealed partial class ModuleManagementOperations(
 
     private ProductCommandResult New(ModuleNewInput input)
     {
+        // A source CLI sits inside a checkout; using its project references keeps the no-argument
+        // scaffold working before the SDK package is published. An explicit project, version or a
+        // packaged release keeps the package path.
+        var contractsProject = input.ContractsProject;
+        var localProjects = false;
+        if (string.IsNullOrWhiteSpace(contractsProject)
+            && string.IsNullOrWhiteSpace(input.ContractsVersion))
+        {
+            var roots = new List<string>
+            {
+                Directory.GetCurrentDirectory(),
+                AppContext.BaseDirectory,
+            };
+            foreach (var variable in new[] { "ROOK_CORE_ROOT", "ROOK_ROOT" })
+            {
+                if (Environment.GetEnvironmentVariable(variable) is { Length: > 0 } root)
+                    roots.Add(root);
+            }
+            contractsProject = ModuleTemplate.FindContractsProject([.. roots]);
+            localProjects = contractsProject is not null;
+        }
+
         var result = ModuleTemplate.Create(new ModuleTemplateRequest(
             input.Name,
             input.Id,
             input.Group,
             input.Output,
-            input.ContractsProject,
+            contractsProject,
             input.ContractsVersion,
             input.TestingProject,
             input.TestingVersion));
@@ -777,6 +799,7 @@ internal sealed partial class ModuleManagementOperations(
                     "Contract",
                     $"{ModuleAbi.HostAssemblyVersion} (minHostApi {ModuleTemplate.MinimumHostApi})"),
                 new ResultField("Files", result.Files.Count.ToString(CultureInfo.InvariantCulture)),
+                new ResultField("References", localProjects ? "local projects" : "packages"),
                 new ResultField("Next", $"dotnet test \"{result.TestProject}\""),
                 new ResultField("Warning", TrustWarning),
             ],
@@ -1182,12 +1205,17 @@ internal sealed partial class ModuleManagementOperations(
                     $"Module manifest declares id '{manifest.Id}', which is not a safe module id.");
             }
 
-            // Trust-only: read the manifest, check compatibility, digest, signature, policy and
-            // declared dependencies. No assembly is loaded and Register never runs.
+            var known = InstalledModuleIds().Append(manifest.Id)
+                .ToHashSet(StringComparer.Ordinal);
+
+            // Trust-only by default: read the manifest, check compatibility, digest, signature,
+            // policy and declared dependencies. No assembly is loaded and Register never runs.
+            // --load is the explicit opt-in that executes the package in a temporary root, using
+            // the same production loader as install.
             var verification = ModuleTrustAudit.VerifyPackage(
                 packageDirectory,
                 deployment.TrustPolicy,
-                InstalledModuleIds().Append(manifest.Id).ToHashSet(StringComparer.Ordinal),
+                known,
                 now: null,
                 revocations: feed.List);
             if (!verification.Valid)
@@ -1196,34 +1224,58 @@ internal sealed partial class ModuleManagementOperations(
                     verification.Error ?? $"Module package '{manifest.Id}' failed verification.");
             }
 
-            return new ProductCommandResult(
-                true,
-                [
-                    new ResultField("Module", verification.Id),
-                    new ResultField("Version", verification.Version),
-                    new ResultField("Package", source),
-                    new ResultField("Verification", VerificationText(verification.Verification)),
-                    new ResultField("Trust", verification.TrustMode),
-                    new ResultField("Sha256", verification.Sha256),
-                    new ResultField("Dependencies", verification.Dependencies.Count == 0
-                        ? "none"
-                        : string.Join(", ", verification.Dependencies)),
-                    new ResultField(
-                        "Validation",
-                        "trust-only passed (manifest, digest, signature, dependencies; no assembly loaded)"),
-                    new ResultField(
-                        "Next",
-                        $"rl module install \"{source}\" to prove entry, registration and commands"),
-                    new ResultField(
-                        "Revocation",
-                        feed.List is null
-                            ? feed.State
-                            : feed.List.Stale ? "stale" : "fresh"),
-                    .. feed.Warning is null
-                        ? Array.Empty<ResultField>()
-                        : [new ResultField("Warning", feed.Warning)],
-                    new ResultField("Warning", TrustWarning),
-                ]);
+            if (input.Load)
+            {
+                var probeRoot = Path.Combine(
+                    Path.GetTempPath(),
+                    "rl-module-verify-load-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    CopyPackage(packageDirectory, Path.Combine(probeRoot, manifest.Id));
+                    var loadError = ValidatePackage(probeRoot, manifest.Id, known, feed.List);
+                    if (loadError is not null)
+                    {
+                        return ProductCommandResult.Failure(
+                            $"Module package '{manifest.Id}' did not load: {loadError}");
+                    }
+                }
+                finally
+                {
+                    TryDeleteDirectory(probeRoot);
+                }
+            }
+
+            var fields = new List<ResultField>
+            {
+                new("Module", verification.Id),
+                new("Version", verification.Version),
+                new("Package", source),
+                new("Verification", VerificationText(verification.Verification)),
+                new("Trust", verification.TrustMode),
+                new("Sha256", verification.Sha256),
+                new("Dependencies", verification.Dependencies.Count == 0
+                    ? "none"
+                    : string.Join(", ", verification.Dependencies)),
+                new(
+                    "Validation",
+                    input.Load
+                        ? "passed (trust checks plus temporary load; entry constructed and Register ran)"
+                        : "trust-only passed (manifest, digest, signature, dependencies; no assembly loaded)"),
+                new(
+                    "Next",
+                    $"rl module install \"{source}\" to prove entry, registration and commands"),
+                new(
+                    "Revocation",
+                    feed.List is null
+                        ? feed.State
+                        : feed.List.Stale ? "stale" : "fresh"),
+            };
+            if (input.Load)
+                fields.Add(new ResultField("Loaded", "yes (temporary root, then unloaded)"));
+            if (feed.Warning is not null)
+                fields.Add(new ResultField("Warning", feed.Warning));
+            fields.Add(new ResultField("Warning", TrustWarning));
+            return new ProductCommandResult(true, fields);
         }
         finally
         {

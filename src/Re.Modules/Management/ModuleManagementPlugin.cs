@@ -233,22 +233,25 @@ internal sealed record ModuleRollbackInput(
         + "check its schema and host API, verify the assembly digest and manifest signature "
         + "against the deployment trust policy, and check declared 'after' dependencies against "
         + "the installation it would join. Report the evidence actually established (unsigned, "
-        + "digest-only or signed). Entry-type loadability is not exercised; install runs the "
-        + "startup loader for that.",
+        + "digest-only or signed). Pass --load to stage the package in a temporary root and run "
+        + "the production loader, proving the entry type and Register; that executes module code.",
     Examples = new[]
     {
         "rl module verify ./Re.Sample.ExternalModule",
-        "rl module verify example-game-1.0.0.tar.gz",
+        "rl module verify example-game-1.0.0.tar.gz --load",
     })]
 internal sealed class ModuleVerifyCommand(IModuleManagement service)
     : ProductCommand<IModuleManagement, ModuleVerifyInput>(service, "module.verify");
 
 /// <summary>Input for <see cref="ModuleVerifyCommand"/>.</summary>
 /// <param name="Source">The package directory containing module.json and its assembly.</param>
+/// <param name="Load">Stage and load the package in a temporary root. This executes module code.</param>
 internal sealed record ModuleVerifyInput(
     [property: Argument("source", help: "Module directory or package archive.",
         Control = ParamControl.File)]
-    string Source);
+    string Source,
+    [property: Flag("--load", help: "Load the package in a temporary module root and prove entry/registration. This executes module code.")]
+    bool Load = false);
 
 /// <summary>Verifies a signed module index without installing anything.</summary>
 [Command("re.modules/module.index.verify", Summary = "Verify a signed module index",

@@ -169,6 +169,32 @@ public sealed class ModuleTemplateTests
         }
     }
 
+    [Fact]
+    public void FindsTheContractsProjectFromANestedSourceCheckout()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(), "re-module-template-tests", Guid.NewGuid().ToString("n"));
+        try
+        {
+            var contracts = Path.Combine(root, "rook-core", "src", "Re.Module.Contracts");
+            Directory.CreateDirectory(contracts);
+            File.WriteAllText(
+                Path.Combine(contracts, "Re.Module.Contracts.csproj"),
+                "<Project />");
+            var launch = Path.Combine(root, "rook", "artifacts", "rl-publish");
+            Directory.CreateDirectory(launch);
+
+            ModuleTemplate.FindContractsProject(launch).Should().Be(contracts);
+            ModuleTemplate.FindContractsProject(Path.Combine(root, "rook-core"))
+                .Should().Be(contracts);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("2Acme")]

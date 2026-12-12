@@ -112,11 +112,11 @@ env \
     XDG_STATE_HOME="$root/state" \
     XDG_DATA_HOME="$root/data" \
     XDG_CONFIG_HOME="$root/config" \
-    "$rl" --no-color module verify "$publish" >"$root/verify.log" 2>&1 || {
+    "$rl" --no-color module verify "$publish" --load >"$root/verify.log" 2>&1 || {
     cat "$root/verify.log" >&2
     exit 1
 }
-grep -q 'Validation:' "$root/verify.log" || {
+grep -q 'Loaded:' "$root/verify.log" || {
     printf 'package scaffold verify did not report validation evidence\n' >&2
     exit 1
 }

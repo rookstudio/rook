@@ -37,6 +37,49 @@ public static partial class ModuleTemplate
     /// <summary>The default contracts package version written when no project reference is supplied.</summary>
     public const string DefaultContractsVersion = "0.1.0-pre";
 
+    /// <summary>Finds a source checkout of <c>Re.Module.Contracts</c> from a launch directory.
+    /// A source CLI can use project references even before the SDK package is published; a
+    /// packaged release has no checkout and keeps the package path. Roots are searched in order,
+    /// then their ancestors, for <c>src/Re.Module.Contracts</c> or
+    /// <c>rook-core/src/Re.Module.Contracts</c>.</summary>
+    public static string? FindContractsProject(params string[] roots)
+    {
+        foreach (var root in roots)
+        {
+            if (string.IsNullOrWhiteSpace(root))
+                continue;
+
+            string start;
+            try
+            {
+                start = Path.GetFullPath(root);
+            }
+            catch (Exception exception) when (exception is ArgumentException
+                or NotSupportedException
+                or PathTooLongException)
+            {
+                continue;
+            }
+
+            for (var directory = new DirectoryInfo(start); directory is not null;
+                 directory = directory.Parent)
+            {
+                foreach (var candidate in new[]
+                {
+                    Path.Combine(directory.FullName, "src", "Re.Module.Contracts"),
+                    Path.Combine(directory.FullName, "rook-core", "src", "Re.Module.Contracts"),
+                })
+                {
+                    var project = Path.Combine(candidate, "Re.Module.Contracts.csproj");
+                    if (File.Exists(project))
+                        return candidate;
+                }
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>Creates the scaffold. A non-empty target directory is an error rather than a
     /// merge, so a typo cannot overwrite a module.</summary>
     public static ModuleTemplateResult Create(ModuleTemplateRequest request)

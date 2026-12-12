@@ -147,6 +147,13 @@ function Stop-InstalledProcesses([string]$InstallDir) {
         }
         catch { }
     }
+    # The relaunch can run in a session where neither Get-Process nor WMI exposes its image path.
+    # This script owns the temporary install tree, so terminate the known product images by name
+    # before the uninstaller needs their files to be free.
+    foreach ($name in @('rook-launcher.exe', 'rook_desktop.exe', 'rookd.exe', 'rl.exe')) {
+        Start-Process -FilePath 'taskkill.exe' -ArgumentList @('/F', '/IM', $name) `
+            -Wait -WindowStyle Hidden -ErrorAction SilentlyContinue | Out-Null
+    }
 }
 
 function Get-PathEntries([string]$Value) {

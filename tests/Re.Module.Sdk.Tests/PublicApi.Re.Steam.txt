@@ -12,6 +12,9 @@ type Re.Steam.SteamApp
   method System.Void Deconstruct(ref System.UInt32, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Nullable<System.DateTimeOffset>, ref System.Boolean, ref System.Int32)
   property Re.Steam.SteamTransferProgress Transfer
   property System.Boolean FullyInstalled
+  property System.Collections.Generic.IReadOnlyList<Re.Steam.SteamDepot> InstalledDepots
+  property System.Collections.Generic.IReadOnlyList<Re.Steam.SteamSharedDepot> SharedDepots
+  property System.Collections.Generic.IReadOnlyList<System.UInt32> DlcAppIds
   property System.Int32 StateFlags
   property System.Nullable<System.DateTimeOffset> LastUpdated
   property System.Nullable<System.Int64> SizeOnDisk
@@ -98,6 +101,20 @@ type Re.Steam.SteamCommandSpec
   property System.Boolean WaitForExit
   property System.Collections.Generic.IReadOnlyList<System.String> Arguments
   property System.String Program
+type Re.Steam.SteamDepot
+  ctor(System.UInt32, System.String, System.Nullable<System.Int64>, System.Nullable<System.UInt32>)
+  method Re.Steam.SteamDepot <Clone>$()
+  method System.Boolean Equals(Re.Steam.SteamDepot)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Steam.SteamDepot, Re.Steam.SteamDepot)
+  method System.Boolean op_Inequality(Re.Steam.SteamDepot, Re.Steam.SteamDepot)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.UInt32, ref System.String, ref System.Nullable<System.Int64>, ref System.Nullable<System.UInt32>)
+  property System.Nullable<System.Int64> SizeOnDisk
+  property System.Nullable<System.UInt32> DlcAppId
+  property System.String ManifestId
+  property System.UInt32 DepotId
 type Re.Steam.SteamDiscoveryOptions
   ctor(System.String, System.String, System.String, System.String)
   method Re.Steam.SteamDiscoveryOptions <Clone>$()
@@ -248,6 +265,18 @@ type Re.Steam.SteamSessionState
   property System.String AccountName
   property System.String Detail
   property System.String PersonaName
+type Re.Steam.SteamSharedDepot
+  ctor(System.UInt32, System.UInt32)
+  method Re.Steam.SteamSharedDepot <Clone>$()
+  method System.Boolean Equals(Re.Steam.SteamSharedDepot)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Steam.SteamSharedDepot, Re.Steam.SteamSharedDepot)
+  method System.Boolean op_Inequality(Re.Steam.SteamSharedDepot, Re.Steam.SteamSharedDepot)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.UInt32, ref System.UInt32)
+  property System.UInt32 AppId
+  property System.UInt32 DepotId
 type Re.Steam.SteamTransferProgress
   ctor(System.Int64, System.Int64, System.Int64, System.Int64)
   method Re.Steam.SteamTransferProgress <Clone>$()

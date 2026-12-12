@@ -334,6 +334,55 @@ public sealed class SteamDiscoveryTests : IDisposable
         app.Transfer.Should().BeNull();
     }
 
+    [Fact]
+    public void ParsesInstalledDepotsSharedDepotsAndDlcIds()
+    {
+        var root = Path.Combine(_root, "steam");
+        Write(@"steamapps/appmanifest_203770.acf", """
+            "AppState"
+            {
+                "appid" "203770"
+                "name" "Stellaris"
+                "StateFlags" "4"
+                "installdir" "Stellaris"
+                "buildid" "100"
+                "InstalledDepots"
+                {
+                    "203771" { "manifest" "7320328967989843853" "size" "2367427154" }
+                    "210897" { "manifest" "5398874466109349620" "size" "725987329" "dlcappid" "210897" }
+                    "592800" { "manifest" "7911971495937246008" "size" "1700659" "dlcappid" "592800" }
+                    "592801" { "manifest" "4" "dlcappid" "210897" }
+                    "not-a-depot" { "manifest" "5" }
+                }
+                "SharedDepots"
+                {
+                    "228986" "228980"
+                    "228988" "228980"
+                    "228989" "not-an-app"
+                    "not-a-depot" "228980"
+                }
+            }
+            """, root);
+        Directory.CreateDirectory(Path.Combine(root, "steamapps", "common", "Stellaris"));
+
+        var app = SteamEnvironment.Discover(
+            [203770], new SteamDiscoveryOptions(Root: root, Home: _root))!.FindApp(203770)!;
+
+        app.InstalledDepots.Should().BeEquivalentTo(
+        [
+            new SteamDepot(203771, "7320328967989843853", 2367427154, null),
+            new SteamDepot(210897, "5398874466109349620", 725987329, 210897),
+            new SteamDepot(592800, "7911971495937246008", 1700659, 592800),
+            new SteamDepot(592801, "4", null, 210897),
+        ]);
+        app.SharedDepots.Should().BeEquivalentTo(
+        [
+            new SteamSharedDepot(228986, 228980),
+            new SteamSharedDepot(228988, 228980),
+        ]);
+        app.DlcAppIds.Should().Equal(210897u, 592800u);
+    }
+
     private void WriteApp(string root, uint id, string name, string installDir)
     {
         Write($@"steamapps/appmanifest_{id}.acf", $$"""

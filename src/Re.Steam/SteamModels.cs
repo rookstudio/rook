@@ -57,6 +57,19 @@ public sealed record SteamTransferProgress(
         : (int)Math.Round(CompletedBytes * 100.0 / TotalBytes, MidpointRounding.AwayFromZero);
 }
 
+/// <summary>One depot Steam records as installed for an app. Steam writes <c>dlcappid</c> only for
+/// a depot that belongs to a downloadable content app; its absence is not proof that a depot is
+/// base content.</summary>
+public sealed record SteamDepot(
+    uint DepotId,
+    string? ManifestId,
+    long? SizeOnDisk,
+    uint? DlcAppId);
+
+/// <summary>One depot an app consumes from another app, usually a redistributable runtime. Steam
+/// records the owning app id as the value.</summary>
+public sealed record SteamSharedDepot(uint DepotId, uint AppId);
+
 /// <summary>One app manifest under a library. <see cref="InstallDirectory"/> is the absolute
 /// <c>steamapps/common/...</c> path the manifest names. <see cref="StateFlags"/> is Steam's raw
 /// <c>AppState.StateFlags</c> value, so callers can report the manifest state without guessing.</summary>
@@ -82,6 +95,21 @@ public sealed record SteamApp(
     /// <summary>The build Steam is moving toward, when it differs from the installed
     /// <see cref="BuildId"/>. Steam writes <c>0</c> when no target is pending.</summary>
     public string? TargetBuildId { get; init; }
+
+    /// <summary>The depots this manifest records as installed, sorted by depot id.</summary>
+    public IReadOnlyList<SteamDepot> InstalledDepots { get; init; } = [];
+
+    /// <summary>The depots this app consumes from another app, sorted by depot id.</summary>
+    public IReadOnlyList<SteamSharedDepot> SharedDepots { get; init; } = [];
+
+    /// <summary>The distinct DLC app ids recorded by <see cref="InstalledDepots"/>, sorted. An
+    /// empty list means Steam recorded no <c>dlcappid</c>; it does not prove the app has no DLC.</summary>
+    public IReadOnlyList<uint> DlcAppIds => InstalledDepots
+        .Where(depot => depot.DlcAppId is not null)
+        .Select(depot => depot.DlcAppId!.Value)
+        .Distinct()
+        .Order()
+        .ToArray();
 }
 
 /// <summary>Stable install-state tokens shared with the product commands and the GUI. The names are

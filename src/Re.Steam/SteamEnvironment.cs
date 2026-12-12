@@ -665,6 +665,8 @@ public sealed class SteamEnvironment
                     && target > 0
                         ? targetBuild
                         : null,
+                InstalledDepots = ParseInstalledDepots(state),
+                SharedDepots = ParseSharedDepots(state),
             };
         }
         catch (Exception exception) when (exception is
@@ -738,6 +740,53 @@ public sealed class SteamEnvironment
         long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
             ? parsed
             : null;
+
+    private static IReadOnlyList<SteamDepot> ParseInstalledDepots(
+        IReadOnlyDictionary<string, object> state)
+    {
+        var section = ValveKeyValues.Object(state, "InstalledDepots");
+        if (section is null)
+            return [];
+        var depots = new List<SteamDepot>();
+        foreach (var (key, value) in section)
+        {
+            if (!uint.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var depotId)
+                || value is not IReadOnlyDictionary<string, object> entry)
+            {
+                continue;
+            }
+            var dlc = ValveKeyValues.String(entry, "dlcappid");
+            depots.Add(new SteamDepot(
+                depotId,
+                ValveKeyValues.String(entry, "manifest"),
+                ParseLong(ValveKeyValues.String(entry, "size")),
+                uint.TryParse(dlc, NumberStyles.None, CultureInfo.InvariantCulture, out var dlcAppId)
+                    ? dlcAppId
+                    : null));
+        }
+        return depots.OrderBy(depot => depot.DepotId).ToArray();
+    }
+
+    private static IReadOnlyList<SteamSharedDepot> ParseSharedDepots(
+        IReadOnlyDictionary<string, object> state)
+    {
+        var section = ValveKeyValues.Object(state, "SharedDepots");
+        if (section is null)
+            return [];
+        var depots = new List<SteamSharedDepot>();
+        foreach (var (key, value) in section)
+        {
+            if (!uint.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var depotId)
+                || value is not string appText
+                || !uint.TryParse(
+                    appText, NumberStyles.None, CultureInfo.InvariantCulture, out var appId))
+            {
+                continue;
+            }
+            depots.Add(new SteamSharedDepot(depotId, appId));
+        }
+        return depots.OrderBy(depot => depot.DepotId).ToArray();
+    }
 
     private static SteamTransferProgress? ParseTransfer(
         IReadOnlyDictionary<string, object> state)

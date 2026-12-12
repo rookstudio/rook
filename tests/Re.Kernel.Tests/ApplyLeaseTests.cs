@@ -43,6 +43,18 @@ public sealed class ApplyLeaseTests : IDisposable
     }
 
     [Fact]
+    public async Task RecoveryRefusesWhileAnApplyLeaseIsHeld()
+    {
+        using var held = ApplyLease.Acquire(_workspace);
+        await using var session = new KernelSession(_workspace, []);
+
+        var recovery = () => session.RecoverAsync(CancellationToken.None);
+
+        await recovery.Should().ThrowAsync<ApplyLeaseBusyException>()
+            .WithMessage(ApplyLeaseBusyException.Refusal);
+    }
+
+    [Fact]
     public void ReleasingReleasesTheLeaseAndLeavesTheRecordFile()
     {
         var first = ApplyLease.Acquire(_workspace);
@@ -81,6 +93,79 @@ public sealed class ApplyLeaseTests : IDisposable
         using var acquired = ApplyLease.Acquire(_workspace);
 
         acquired.Path.Should().Be(_workspace.ApplyLock);
+    }
+
+    [Fact]
+    public async Task ALeaseHeldByAnotherProcessRefusesThisOneAndDiesWithIt()
+    {
+        var ready = Path.Combine(_root, "lease-ready");
+        var release = Path.Combine(_root, "lease-release");
+        using var process = Process.Start(new ProcessStartInfo(HarnessPath())
+        {
+            ArgumentList =
+            {
+                "lease-hold",
+                _root,
+                ready,
+                release,
+            },
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        }) ?? throw new InvalidOperationException("the lease harness did not start");
+
+        try
+        {
+            await WaitForFileAsync(process, ready);
+            process.HasExited.Should().BeFalse();
+
+            var refusal = ((Action)(() => ApplyLease.Acquire(_workspace)))
+                .Should().Throw<ApplyLeaseBusyException>().Which;
+            refusal.Message.Should().Be(ApplyLeaseBusyException.Refusal);
+
+            process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync();
+            process.HasExited.Should().BeTrue();
+        }
+        finally
+        {
+            if (!process.HasExited)
+                process.Kill(entireProcessTree: true);
+        }
+
+        using var reacquired = ApplyLease.Acquire(_workspace);
+    }
+
+    private static async Task WaitForFileAsync(Process process, string path)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (File.Exists(path))
+                return;
+            if (process.HasExited)
+            {
+                throw new InvalidOperationException(
+                    $"the lease harness exited before '{Path.GetFileName(path)}' was written: "
+                    + await process.StandardError.ReadToEndAsync());
+            }
+            await Task.Delay(20);
+        }
+        throw new TimeoutException($"the lease harness did not write '{Path.GetFileName(path)}'");
+    }
+
+    private static string HarnessPath()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && dir.Name != "tests")
+            dir = dir.Parent;
+        dir.Should().NotBeNull("the test runs from inside the repository's tests tree");
+        var here = new DirectoryInfo(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar));
+        var path = Path.Combine(
+            dir!.FullName, "Re.Kernel.CrashHarness", "bin", here.Parent!.Name, here.Name,
+            "Re.Kernel.CrashHarness");
+        File.Exists(path).Should().BeTrue($"crash harness must be built at {path}");
+        return path;
     }
 
     [Fact]

@@ -46,7 +46,20 @@ internal sealed class ServerBrowserCommand(ServerBrowserSource source)
             try
             {
                 var result = await browser.ListAsync(query, ct).ConfigureAwait(false);
-                servers.AddRange(result.Servers);
+                if (result is null)
+                {
+                    warnings.Add($"{browser.GameId}: browser returned no result");
+                    continue;
+                }
+                foreach (var server in result.Servers ?? [])
+                {
+                    if (server is null)
+                    {
+                        warnings.Add($"{browser.GameId}: browser returned a null server entry");
+                        continue;
+                    }
+                    servers.Add(server);
+                }
                 if (result.Next is { Length: > 0 })
                     warnings.Add(result.Next);
             }

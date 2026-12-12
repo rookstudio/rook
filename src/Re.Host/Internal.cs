@@ -14,7 +14,7 @@ internal sealed class RegisteredPlugin
 
     public required TrustLevel Trust { get; init; }
 
-    public required PluginBuilder Builder { get; init; }
+    public required PluginBuilder Builder { get; set; }
 
     public required PluginEvents Events { get; init; }
 

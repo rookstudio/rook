@@ -457,6 +457,78 @@ public class BrokerTests
         subscriber.Calls.Should().Be(1);
     }
 
+    private sealed class RetainsContext : TestPlugin
+    {
+        public static readonly PluginId Id = new("test.retains-context");
+        public IActivationContext? Context;
+        public int EventCalls;
+
+        public override void Configure(IPluginBuilder builder)
+        {
+        }
+
+        public override Task ActivateAsync(IActivationContext context, CancellationToken ct)
+        {
+            Context = context;
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public async Task AContextRetainedAfterDeactivationCannotContributeOrSubscribe()
+    {
+        var plugin = new RetainsContext();
+        var host = await HostWith(
+            (DeclaresFoo.Id, new DeclaresFoo(), TrustLevel.Trusted),
+            (RetainsContext.Id, plugin, TrustLevel.Trusted));
+
+        await host.DeactivateAsync();
+        var context = plugin.Context!;
+        context.Contribute<IFoo>(Points.Foo, new Foo());
+        context.Events.Subscribe<EvtMsg>((_, _) =>
+        {
+            plugin.EventCalls++;
+            return Task.CompletedTask;
+        });
+
+        host.ExtensionPoint<IFoo>(Points.Foo).Contributions.Should().BeEmpty();
+        await host.SharedEvents.PublishAsync(new EvtMsg());
+        plugin.EventCalls.Should().Be(0);
+    }
+
+    [Component("test.shared-component", 1)]
+    private sealed class SharedComponent
+    {
+        public string? Value { get; set; }
+    }
+
+    private sealed class ComponentContributor(string id) : TestPlugin
+    {
+        public static readonly PluginId First = new("test.component-first");
+        public static readonly PluginId Second = new("test.component-second");
+        public PluginId Id { get; } = new(id);
+
+        public override void Configure(IPluginBuilder builder) =>
+            builder.Component<SharedComponent>();
+    }
+
+    [Fact]
+    public async Task DuplicateComponentRegistrationFailsTheLaterPluginWithoutAbortingTheHost()
+    {
+        var host = new Re.Host.PluginHost(
+            new InMemoryStore(), new InMemoryEvents(), new InMemoryJobs(), new InMemorySecretVault());
+        host.AddPlugin(ComponentContributor.First, new ComponentContributor(ComponentContributor.First.Value), TrustLevel.Trusted);
+        host.AddPlugin(ComponentContributor.Second, new ComponentContributor(ComponentContributor.Second.Value), TrustLevel.Trusted);
+
+        await host.BuildAsync();
+
+        host.State(ComponentContributor.First).Should().Be(PluginState.Active);
+        host.State(ComponentContributor.Second).Should().Be(PluginState.Failed);
+        host.Diagnostics(ComponentContributor.Second)
+            .Should().Contain(status => status.Verdict == ContributionVerdict.Misconfigured
+                && status.Reason!.Contains("test.shared-component", StringComparison.Ordinal));
+    }
+
     private static async Task<Re.Host.PluginHost> HostWith(params (PluginId Id, IPlugin Plugin, TrustLevel Trust)[] plugins)
     {
         var h = new Re.Host.PluginHost(

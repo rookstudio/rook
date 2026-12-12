@@ -150,6 +150,49 @@ public sealed class DynamicCommandTests
     }
 
     [Fact]
+    public void DuplicateSourceCannotReplaceOrRemoveTheRegisteredInstance()
+    {
+        var registry = new DynamicCommandSourceRegistry();
+        var original = Source();
+        var duplicate = Source();
+        registry.Add(original);
+        registry.Add(original);
+
+        var addDuplicate = () => registry.Add(duplicate);
+        addDuplicate.Should().Throw<InvalidOperationException>();
+        registry.Remove(duplicate).Should().BeFalse();
+        registry.Sources.Should().ContainSingle().Which.Should().BeSameAs(original);
+
+        registry.Remove(original).Should().BeTrue();
+        registry.Add(duplicate);
+        registry.Sources.Should().ContainSingle().Which.Should().BeSameAs(duplicate);
+    }
+
+    [Fact]
+    public async Task SlowSourceDoesNotBlockTheStaticSurface()
+    {
+        var pending = new TaskCompletionSource<IReadOnlyList<CommandDeclaration>>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var source = new FakeSource { Id = SourceId, CommandRoot = SourceId, Commands = [], Pending = pending.Task };
+        var host = SurfaceFixture.NewHost();
+        host.AddPlugin(ReCliPlugin.PluginId, new ReCliPlugin(host), TrustLevel.Trusted);
+        host.AddPlugin(new PluginId("dyn.static"), new StaticPlugin(), TrustLevel.Trusted);
+        await host.BuildAsync();
+
+        try
+        {
+            var surface = await Task.Run(() => ReCliApplication.Surface(host, [source]))
+                .WaitAsync(TimeSpan.FromSeconds(8));
+            surface.Diagnostics.Should().Contain(diagnostic => diagnostic.Code == DiagnosticCodes.ProviderFailed);
+            surface.Commands.Should().Contain(command => command.CommandId.Value == "dyn.static/ping");
+        }
+        finally
+        {
+            pending.TrySetResult([]);
+        }
+    }
+
+    [Fact]
     public async Task ThrowingSourceIsADiagnosticAndStaticCommandsStillRun()
     {
         var source = Source(listFailure: new InvalidOperationException("source is down"));
@@ -265,6 +308,7 @@ public sealed class DynamicCommandTests
         public required string CommandRoot { get; init; }
         public required IReadOnlyList<CommandDeclaration> Commands { get; init; }
         public Exception? ListFailure { get; init; }
+        public Task<IReadOnlyList<CommandDeclaration>>? Pending { get; init; }
 
         public DynamicCommandInvocation? LastInvocation { get; private set; }
         public DynamicCompletionRequest? LastCompletion { get; private set; }
@@ -277,7 +321,8 @@ public sealed class DynamicCommandTests
             if (ListFailure is not null)
                 throw ListFailure;
 
-            return ValueTask.FromResult(Commands);
+            return Pending is { } pending ? new ValueTask<IReadOnlyList<CommandDeclaration>>(pending)
+                : ValueTask.FromResult(Commands);
         }
 
         public ValueTask<object?> ExecuteAsync(

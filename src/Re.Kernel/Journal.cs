@@ -120,6 +120,17 @@ public sealed class SqliteJournal : IJournal
         if (steps.Count == 0)
             return;
 
+        // A barrier is a set of distinct intentions. Two steps sharing one id would make the
+        // outcome ambiguous: recovery could not say which intent a later row closed, so the
+        // duplicate is refused before any row is written rather than guessed about after a crash.
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (step, _) in steps)
+        {
+            if (!ids.Add(step.Id.Value))
+                throw new ArgumentException(
+                    $"barrier contains the duplicate step id '{step.Id.Value}'", nameof(steps));
+        }
+
         // ONE transaction for the whole barrier: one fsync, not one per step.
         await using var transaction = (SqliteTransaction)await _connection.BeginTransactionAsync(ct);
         await using var command = _connection.CreateCommand();

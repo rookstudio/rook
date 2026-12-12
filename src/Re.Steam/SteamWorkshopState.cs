@@ -1,4 +1,5 @@
 using System.Globalization;
+using Re.GameKit;
 
 namespace Re.Steam;
 
@@ -45,7 +46,7 @@ internal static class SteamWorkshopManifest
         System.Collections.Generic.IReadOnlyDictionary<string, object> document;
         try
         {
-            document = ValveKeyValues.Parse(File.ReadAllText(path));
+            document = ValveKeyValues.Parse(RegularFile.ReadAllText(path));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
             or FormatException)

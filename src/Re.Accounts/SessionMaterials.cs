@@ -116,9 +116,28 @@ internal sealed class SessionSecretVault(ISecretVault inner) : ISecretVault, IAs
                 throw new InvalidOperationException(
                     "The secret alias is unavailable for this operation.");
             }
-            _references.Remove(reference);
         }
-        await inner.DeleteAsync(reference, ct).ConfigureAwait(false);
+        var deleted = false;
+        try
+        {
+            await inner.DeleteAsync(reference, ct).ConfigureAwait(false);
+            deleted = true;
+        }
+        catch (KeyNotFoundException)
+        {
+            // Already gone; dropping the tracking entry is the correct cleanup.
+            deleted = true;
+        }
+        finally
+        {
+            // A transient failure keeps the reference for the lease's final sweep. Removing it
+            // before the delete succeeds would lose the only record of the value.
+            if (deleted)
+            {
+                lock (_gate)
+                    _references.Remove(reference);
+            }
+        }
     }
 
     public async ValueTask DisposeAsync()
@@ -142,10 +161,11 @@ internal sealed class SessionSecretVault(ISecretVault inner) : ISecretVault, IAs
             }
             catch (Exception exception) when (
                 exception is IOException or UnauthorizedAccessException
-                or InvalidOperationException)
+                or InvalidOperationException or KeyNotFoundException)
             {
                 // A short-lived value that outlives the launch is still bounded by the operation.
-                // A failed cleanup must not hide the launch result.
+                // A failed cleanup must not hide the launch result; an already-missing value is
+                // the same successful end state.
             }
         }
     }

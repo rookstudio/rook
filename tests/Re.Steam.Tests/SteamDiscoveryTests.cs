@@ -268,8 +268,8 @@ public sealed class SteamDiscoveryTests : IDisposable
             [1281930], new SteamDiscoveryOptions(Root: root, Home: _root));
 
         environment!.FindApp(1281930)!.FullyInstalled.Should().BeFalse();
-        environment.FindApp(1281930)!.InstallDirectory.Should().StartWith(
-            Path.Combine(root, "steamapps", "common"));
+        environment.FindApp(1281930)!.InstallDirectory.Should().Be(
+            Path.GetFullPath(Path.Combine(root, "steamapps", "common")));
     }
 
     private void WriteApp(string root, uint id, string name, string installDir)

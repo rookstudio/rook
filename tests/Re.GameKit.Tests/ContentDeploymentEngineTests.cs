@@ -40,6 +40,27 @@ public sealed class ContentDeploymentEngineTests
     }
 
     [Fact]
+    public async Task CopyDeploymentPreservesTheSourceMode()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+
+        using var fixture = new DeploymentFixture();
+        var source = fixture.WriteSource("tool", "#!/bin/sh\nexit 0\n");
+        var mode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+            | UnixFileMode.GroupRead | UnixFileMode.GroupExecute
+            | UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
+        File.SetUnixFileMode(source, mode);
+
+        await fixture.Engine(defaultMethod: ContentDeploymentMethods.Copy).ApplyAsync(
+            "instance",
+            [fixture.Desired("bin/tool", source)],
+            DeploymentFixture.Confirmed());
+
+        File.GetUnixFileMode(fixture.Target("bin/tool")).Should().Be(mode);
+    }
+
+    [Fact]
     public async Task CancellationDuringApplyRollsBack()
     {
         using var fixture = new DeploymentFixture();
@@ -723,6 +744,9 @@ public sealed class ContentDeploymentEngineTests
         var state = fixture.State;
         var lockfile = ContentDeploymentStore.Read(state, "instance");
         var revision = ContentDeploymentStore.Revision(lockfile.Files);
+        // The record must name the attempt that wrote it; revision equality alone is also true
+        // for a retry that replaces a missing file with the same bytes.
+        ContentDeploymentStore.Write(state, lockfile with { OperationId = "op-test" });
         var movedFull = Path.Combine(state, "backups", "op-test", "undo-0");
         Directory.CreateDirectory(Path.GetDirectoryName(movedFull)!);
         File.Move(fixture.Target("a.bin"), movedFull);
@@ -755,6 +779,126 @@ public sealed class ContentDeploymentEngineTests
         result.Linked.Should().Be(1);
         fixture.ReadTarget("a.bin").Should().Be("v1");
         File.Exists(Path.Combine(state, "deployment.journal.jsonl")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AJournalForAnotherAttemptWithTheSameRevisionRollsBack()
+    {
+        using var fixture = new DeploymentFixture();
+        var engine = fixture.Engine();
+        var source = fixture.WriteSource("a.bin", "v1");
+        var desired = fixture.Desired("a.bin", source);
+        await engine.ApplyAsync("instance", [desired], DeploymentFixture.Confirmed());
+        var state = fixture.State;
+        var lockfile = ContentDeploymentStore.Read(state, "instance");
+        ContentDeploymentStore.Write(state, lockfile with { OperationId = "old-attempt" });
+        var revision = ContentDeploymentStore.Revision(lockfile.Files);
+        var movedFull = Path.Combine(state, "backups", "op-test", "undo-0");
+        Directory.CreateDirectory(Path.GetDirectoryName(movedFull)!);
+        File.Move(fixture.Target("a.bin"), movedFull);
+        var header = new ContentJournalLine(
+            "header",
+            Version: 1,
+            OperationId: "op-test",
+            PlanHash: new string('a', 64),
+            Revision: revision);
+        var entry = new ContentJournalLine(
+            "entry",
+            Index: 0,
+            Operation: new ContentJournalOperation(
+                ContentDeploymentOperationKinds.Unlink,
+                "game",
+                "a.bin",
+                desired.EntryId,
+                desired.Sha256,
+                "backups/op-test/undo-0"));
+        File.WriteAllText(
+            Path.Combine(state, "deployment.journal.jsonl"),
+            string.Join('\n', [
+                JsonSerializer.Serialize(header, AtomicFile.JsonOptions),
+                JsonSerializer.Serialize(entry, AtomicFile.JsonOptions),
+            ]) + "\n");
+
+        var recovery = await engine.RecoverAsync("instance");
+
+        recovery.Outcome.Should().Be(ContentDeploymentRecoveryOutcomes.RolledBack);
+        fixture.ReadTarget("a.bin").Should().Be("v1");
+        File.Exists(Path.Combine(state, "deployment.journal.jsonl")).Should().BeFalse();
+        File.Exists(movedFull).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task PurgeEffectsBeforeTheRecordDeleteRollBack()
+    {
+        using var fixture = new DeploymentFixture();
+        var engine = fixture.Engine();
+        var source = fixture.WriteSource("a.bin", "v1");
+        await engine.ApplyAsync(
+            "instance", [fixture.Desired("a.bin", source)], DeploymentFixture.Confirmed());
+        var state = fixture.State;
+        var lockfile = ContentDeploymentStore.Read(state, "instance");
+        var undo = Path.Combine(state, "backups", "purge-op", "undo-0");
+        Directory.CreateDirectory(Path.GetDirectoryName(undo)!);
+        File.Move(fixture.Target("a.bin"), undo);
+        WritePurgeJournal(state, "purge-op");
+
+        var recovery = await engine.RecoverAsync("instance");
+
+        recovery.Outcome.Should().Be(ContentDeploymentRecoveryOutcomes.RolledBack);
+        fixture.ReadTarget("a.bin").Should().Be("v1");
+        File.Exists(Path.Combine(state, "deployment.journal.jsonl")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task PurgeAfterTheRecordDeleteCommitsAndDropsScratch()
+    {
+        using var fixture = new DeploymentFixture();
+        var engine = fixture.Engine();
+        var source = fixture.WriteSource("a.bin", "v1");
+        await engine.ApplyAsync(
+            "instance", [fixture.Desired("a.bin", source)], DeploymentFixture.Confirmed());
+        var state = fixture.State;
+        var lockfile = ContentDeploymentStore.Read(state, "instance");
+        var undo = Path.Combine(state, "backups", "purge-op", "undo-0");
+        Directory.CreateDirectory(Path.GetDirectoryName(undo)!);
+        File.Move(fixture.Target("a.bin"), undo);
+        WritePurgeJournal(state, "purge-op");
+        ContentDeploymentStore.Write(state, lockfile, delete: true);
+
+        var recovery = await engine.RecoverAsync("instance");
+
+        recovery.Outcome.Should().Be(ContentDeploymentRecoveryOutcomes.Committed);
+        File.Exists(fixture.Target("a.bin")).Should().BeFalse();
+        File.Exists(undo).Should().BeFalse();
+        File.Exists(Path.Combine(state, "deployment.journal.jsonl")).Should().BeFalse();
+    }
+
+    private static void WritePurgeJournal(string state, string operationId)
+    {
+        var header = new ContentJournalLine(
+            "header",
+            Version: 1,
+            OperationId: operationId,
+            PlanHash: new string('b', 64),
+            Revision: ContentDeploymentStore.Revision(Array.Empty<ContentLockedFile>()));
+        var entry = new ContentJournalLine(
+            "entry",
+            Index: 0,
+            Operation: new ContentJournalOperation(
+                ContentDeploymentOperationKinds.Unlink,
+                "game",
+                "a.bin",
+                "entry",
+                null,
+                $"backups/{operationId}/undo-0"));
+        var done = new ContentJournalLine("done", Index: 0);
+        File.WriteAllText(
+            Path.Combine(state, "deployment.journal.jsonl"),
+            string.Join('\n', [
+                JsonSerializer.Serialize(header, AtomicFile.JsonOptions),
+                JsonSerializer.Serialize(entry, AtomicFile.JsonOptions),
+                JsonSerializer.Serialize(done, AtomicFile.JsonOptions),
+            ]) + "\n");
     }
 
     [Fact]
@@ -940,6 +1084,174 @@ public sealed class ContentDeploymentEngineTests
         File.Exists(missing).Should().BeFalse();
         new FileInfo(fixture.Target("a.bin")).LinkTarget.Should().BeNull();
         fixture.ReadTarget("a.bin").Should().Be("ours");
+    }
+
+    [Fact]
+    public async Task ForgetRemovesTheOwnershipRecordAndBackupsAfterRecovery()
+    {
+        using var fixture = new DeploymentFixture();
+        var engine = fixture.Engine();
+        fixture.WriteTarget("a.bin", "foreign");
+        var source = fixture.WriteSource("a.bin", "ours");
+        await engine.ApplyAsync(
+            "instance", [fixture.Desired("a.bin", source)], DeploymentFixture.Confirmed());
+        Directory.Exists(Path.Combine(fixture.State, "backups")).Should().BeTrue();
+
+        var forgot = await engine.ForgetAsync("instance");
+
+        forgot.Should().BeTrue();
+        File.Exists(Path.Combine(fixture.State, "lockfile.json")).Should().BeFalse();
+        File.Exists(Path.Combine(fixture.State, "deployment.journal.jsonl")).Should().BeFalse();
+        Directory.Exists(Path.Combine(fixture.State, "backups")).Should().BeFalse();
+        File.Exists(fixture.Target("a.bin")).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task RecoveryEntryRollsBackAnInterruptedCreationWithoutApplyingDesiredFiles()
+    {
+        using var fixture = new DeploymentFixture();
+        var engine = fixture.Engine();
+        fixture.WriteTarget("a.bin", "half");
+        var state = fixture.State;
+        Directory.CreateDirectory(state);
+        var header = new ContentJournalLine(
+            "header", Version: 1, OperationId: "op-test", PlanHash: new string('a', 64));
+        var entry = new ContentJournalLine(
+            "entry",
+            Index: 0,
+            Operation: new ContentJournalOperation(
+                ContentDeploymentOperationKinds.Link,
+                "game",
+                "a.bin",
+                "entry",
+                AtomicFile.Sha256File(fixture.Target("a.bin")),
+                null));
+        File.WriteAllText(
+            Path.Combine(state, "deployment.journal.jsonl"),
+            string.Join('\n', [
+                JsonSerializer.Serialize(header, AtomicFile.JsonOptions),
+                JsonSerializer.Serialize(entry, AtomicFile.JsonOptions),
+            ]) + "\n");
+
+        var recovery = await engine.RecoverAsync("instance");
+
+        recovery.Recovered.Should().BeTrue();
+        recovery.Outcome.Should().Be(ContentDeploymentRecoveryOutcomes.RolledBack);
+        recovery.OperationId.Should().Be("op-test");
+        File.Exists(fixture.Target("a.bin")).Should().BeFalse();
+        File.Exists(Path.Combine(state, "deployment.journal.jsonl")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task RecoveryEntryWithoutAJournalIsANoop()
+    {
+        using var fixture = new DeploymentFixture();
+        var recovery = await fixture.Engine().RecoverAsync("instance");
+
+        recovery.Recovered.Should().BeFalse();
+        recovery.Outcome.Should().Be(ContentDeploymentRecoveryOutcomes.None);
+        File.Exists(Path.Combine(fixture.State, "lockfile.json")).Should().BeFalse();
+        File.Exists(Path.Combine(fixture.State, "deployment.journal.jsonl")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ShallowInspectionReusesTheMetadataProofAndDeepInspectionHashes()
+    {
+        using var fixture = new DeploymentFixture();
+        var engine = fixture.Engine();
+        var source = fixture.WriteSource("a.bin", "alpha");
+        await engine.ApplyAsync(
+            "instance", [fixture.Desired("a.bin", source)], DeploymentFixture.Confirmed());
+        var target = fixture.Target("a.bin");
+        var modified = File.GetLastWriteTimeUtc(target);
+        File.WriteAllText(target, "bravo");
+        File.SetLastWriteTimeUtc(target, modified);
+
+        var shallow = await engine.InspectAsync("instance");
+        shallow.Files.Single(file => file.Target.RelativePath == "a.bin")
+            .State.Should().Be(ContentDeploymentStates.Deployed,
+                "size and mtime match the ownership record, so the fast path may reuse its digest");
+
+        var deep = await engine.InspectAsync("instance", deep: true);
+        deep.Files.Single(file => file.Target.RelativePath == "a.bin")
+            .State.Should().Be(ContentDeploymentStates.Modified,
+                "a deep inspection re-hashes the bytes and exposes the same-size edit");
+    }
+
+    [Fact]
+    public async Task IngestAdoptsAnEditedTargetAndTheNextPlanPreservesIt()
+    {
+        using var fixture = new DeploymentFixture();
+        var engine = fixture.Engine();
+        var source = fixture.WriteSource("a.bin", "ours");
+        await engine.ApplyAsync(
+            "instance", [fixture.Desired("a.bin", source)], DeploymentFixture.Confirmed());
+        fixture.WriteTarget("a.bin", "user edit");
+
+        var ingest = await engine.IngestAsync(
+            "instance",
+            new ContentDeploymentIngestRequest(
+                "instance",
+                Confirmed: true,
+                [new ContentDeploymentIngestTarget(new ContentFileTarget("game", "a.bin"))]));
+
+        ingest.Applied.Should().BeTrue();
+        ingest.Adopted.Should().Be(1);
+        ingest.Missing.Should().Be(0);
+        ingest.OperationId.Should().StartWith("ingest-");
+        var state = await engine.InspectAsync("instance");
+        var adopted = state.Files.Single(file => file.Target.RelativePath == "a.bin");
+        adopted.State.Should().Be(ContentDeploymentStates.External);
+        adopted.EntryId.Should().Be("external:game:a.bin");
+        adopted.PreviousSha256.Should().Be(AtomicFile.Sha256File(fixture.Target("a.bin")));
+
+        var plan = await engine.PlanAsync("instance", []);
+        plan.CanApply.Should().BeTrue();
+        plan.Operations.Should().BeEmpty(
+            "adopted bytes are not a game-owned file and are never removed by a plan");
+        fixture.ReadTarget("a.bin").Should().Be("user edit");
+
+        await engine.ApplyAsync("instance", [], DeploymentFixture.Confirmed(plan.PlanHash));
+        fixture.ReadTarget("a.bin").Should().Be("user edit");
+        (await engine.InspectAsync("instance")).Files
+            .Single(file => file.Target.RelativePath == "a.bin")
+            .State.Should().Be(ContentDeploymentStates.External);
+    }
+
+    [Fact]
+    public async Task IngestRequiresConsentAndLeavesMissingOrForeignTargetsAlone()
+    {
+        using var fixture = new DeploymentFixture();
+        var engine = fixture.Engine();
+        fixture.WriteTarget("untracked.bin", "person's file");
+
+        var refused = () => engine.IngestAsync(
+            "instance",
+            new ContentDeploymentIngestRequest(
+                "instance",
+                Confirmed: false,
+                [new ContentDeploymentIngestTarget(
+                    new ContentFileTarget("game", "untracked.bin"))]));
+        (await refused.Should().ThrowAsync<ContentCapabilityException>())
+            .Which.Code.Should().Be(ContentDeploymentErrorCodes.ConsentRequired);
+        fixture.ReadTarget("untracked.bin").Should().Be("person's file");
+
+        var result = await engine.IngestAsync(
+            "instance",
+            new ContentDeploymentIngestRequest(
+                "instance",
+                Confirmed: true,
+                [
+                    new ContentDeploymentIngestTarget(
+                        new ContentFileTarget("game", "untracked.bin")),
+                    new ContentDeploymentIngestTarget(
+                        new ContentFileTarget("game", "missing.bin")),
+                ]));
+
+        result.Adopted.Should().Be(1);
+        result.Missing.Should().Be(1);
+        result.Warnings.Should().Contain(warning => warning.Contains("missing.bin"));
+        fixture.ReadTarget("untracked.bin").Should().Be("person's file");
     }
 
     [Fact]

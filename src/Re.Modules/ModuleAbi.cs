@@ -1,4 +1,5 @@
 using System.Reflection.Metadata;
+using Re.GameKit;
 using System.Reflection.PortableExecutable;
 using Re.Module.Sdk;
 
@@ -67,7 +68,7 @@ public static class ModuleAbi
         var required = ModuleContract.Version;
         try
         {
-            using var stream = File.OpenRead(assemblyPath);
+            using var stream = RegularFile.OpenRead(assemblyPath);
             using var peReader = new PEReader(stream);
             if (!peReader.HasMetadata)
             {
@@ -157,7 +158,7 @@ public static class ModuleAbi
                 continue;
             try
             {
-                using var stream = File.OpenRead(file);
+                using var stream = RegularFile.OpenRead(file);
                 using var peReader = new PEReader(stream);
                 if (!peReader.HasMetadata)
                     continue;

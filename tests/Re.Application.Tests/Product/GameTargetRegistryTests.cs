@@ -122,6 +122,18 @@ public sealed class GameTargetRegistryTests
             };
     }
 
+    [Fact]
+    public async Task NullPublishedTargetEntriesAreIgnored()
+    {
+        var statuses = new GameStatusRegistry();
+        statuses.Add(new NullTargetGame());
+        var registry = new GameTargetRegistry(statuses);
+
+        var targets = await registry.ListAsync();
+
+        targets.Should().ContainSingle().Which.Id.Should().Be("valid");
+    }
+
     private sealed class LifecycleGame : IGameStatus, IGameTargetLifecycle
     {
         public string Id => "eco:lifecycle";
@@ -159,6 +171,25 @@ public sealed class GameTargetRegistryTests
             Deleted = targetId;
             return Task.CompletedTask;
         }
+    }
+
+    private sealed class NullTargetGame : IGameStatus
+    {
+        public string Id => "eco:null-target";
+        public string DisplayName => "Null target";
+
+        public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
+            Task.FromResult(new GameStatus(Id, DisplayName, true, "ready", [])
+            {
+                Targets =
+                [
+                    null!,
+                    new GameTarget(
+                        Id, DisplayName, "valid", "Valid",
+                        GameTargetKind.Profile, GameTargetIsolation.Switched,
+                        null, 0, Active: true),
+                ],
+            });
     }
 
     private sealed class LegacyInstanceGame : IGameStatus

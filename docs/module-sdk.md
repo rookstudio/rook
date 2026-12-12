@@ -407,10 +407,31 @@ the host-owned `PlatformVocabularyPlugin` at
 `TrustLevel.Trusted`, so a module admitted at `TrustLevel.Unsigned` can still contribute subject
 kinds and exercise a launch, which is the permissive-trust packaging case.
 
+`rl module show <id>` reads the same manifest audit and returns the declared `contributes.games`
+without loading the assembly. `rl module list --health` adds the load state and every plugin's
+activation state observed by the current process, attributed to the module that registered it.
+
 Use the host for the module's own acceptance suite as well as the generated happy path: it exposes
 the live `Host`, command declarations, `Games`, doctor probes, claimed daemon kinds, and the seeded
 `AccountProviders` and `ShareGames` registries.
 It does not exercise durable SQLite, a real JVM, Steam, a terminal or a network.
+
+### Pinned archives
+
+`PinnedArchiveHarness` runs an installer or FOMOD planner only after the fixture archive matches a
+recorded SHA-256. It uses the real `ContentArchiveInstaller`/`ContentFomodPlanner`; no network or
+game install is involved.
+
+```csharp
+var archive = new PinnedArchive("fixtures/mod.zip", "<64-hex>");
+var plan = await PinnedArchiveHarness.PlanAsync(
+    installer, archive, "main", mappings, choices);
+var fomod = await PinnedArchiveHarness.PlanFomodAsync(
+    archive, gameVersion: "1.20", choices);
+```
+
+A digest mismatch, a missing archive and an apply request naming another archive are typed
+`PinnedArchiveException` refusals, so a stale fixture fails before the module sees its bytes.
 
 ## Scaffold
 
@@ -457,7 +478,7 @@ The extended schema is optional:
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 3,
   "kind": "game",
   "distribution": "bundled",
   "execution": "isolated",
@@ -517,6 +538,21 @@ kind is refused before assembly load. It is a routing hint for surfaces, not a t
 and community modules declare the same field, and `module list`/`module audit` report it as `kind`
 so a surface can label a game without a game list.
 
+Schema 3 adds an optional declarative catalog:
+
+```json
+"contributes": {
+  "games": [
+    { "id": "eco:example", "name": "Example", "storeIds": { "steam": "123" } }
+  ]
+}
+```
+
+The catalog is read by `module show`, the registry and the desktop without loading the assembly. If
+a manifest declares games, the loader compares the exact id set with `AddGame(...)`: a missing,
+undeclared or duplicate runtime game refuses the module. `storeIds`, `executable`, `roots` and
+`tools` are descriptive metadata; they do not grant filesystem or process access.
+
 `settings` is an allowlist, not a declaration of intent. The loader scopes
 `ModuleOptions.Configuration` to exactly those names before calling `Register`; absent or empty
 means the module sees no deployment settings. Reading a name the manifest did not declare throws
@@ -532,9 +568,9 @@ not a malicious module.
   post-load assembly stamp must equal `ModuleContract.Version` (3) exactly. Either mismatch is
   refused before the module type is constructed; rebuild the module against the current Contracts
   package. There is no binary fallback or negotiation.
-- Manifest schema: this host accepts schema 1 and 2. A missing `schemaVersion` means 1. Schema 2
-  adds `afterOptional`; a future format must add a new schema version rather than silently reusing
-  this one.
+- Manifest schema: this host accepts schema 1, 2 and 3. A missing `schemaVersion` means 1.
+  Schema 2 adds `afterOptional`; schema 3 adds `contributes`. A future format must add a new schema
+  version rather than silently reusing this one.
 - Host API: `minHostApi` is the minimum assembly API a module needs. Values below 1 or above
   `ModuleContract.Version` (3) are refused with a named diagnostic. Rebuilt in-tree modules declare
   3; the scaffold writes `minHostApi: 3` and package version `0.1.0-pre` by default.
@@ -595,12 +631,15 @@ Version 3 appends the declaration lines before the file lines:
 <id>\n<version>\n<sha256>\n<minHostApi>\n<comma-joined permissions>\n3\n
 <schemaVersion>\n<kind>\n<distribution>\n<assembly>\n<entry>\n<execution>\n
 <contractVersion-or-empty>\n<after-joined>\n<afterOptional-joined>\n<sorted settings>\n<sorted capabilities>\n
+<game>\t<id>\t<name>\t<store-id=value,...>\t<executable>\t<roots-joined>\t<tools-joined>\n (one per game, sorted by id)
 <path>\t<sha256>\n...
 ```
 
 Version 3 covers every file and the manifest declarations the loader acts on: schema version,
 kind, distribution, assembly, entry, execution mode, contract version, `after` order, settings and
-capabilities. Changing any of them requires re-signing. Version 3 is the signer default.
+capabilities, plus one `game` line per `contributes.games` entry (id, name, store ids sorted by
+key, executable, roots and tools). Changing any of them requires re-signing. Version 3 is the signer
+default; a signed module that declares `contributes` must use version 3.
 
 `signatureVersion: 2` and `3` require a non-empty `files` array that includes the entry `assembly`.
 Every listed path must be relative and contain no `..`, absolute root, backslash, drive/stream
@@ -764,6 +803,18 @@ read-modify-write; `ComponentStore` forwards it for plain entities but refuses c
 the atomic path so their stored version is never bypassed. A repository should use it when more than
 one process may write the same record; otherwise its own process-local gate cannot prevent two CLI
 processes from racing.
+
+A component whose stored version is older than the current `[Component]` version is quarantined by
+default. `builder.Component<T>(oldJson => migratedJson)` opts into a semantic migration: the store
+writes a durable migration intent, applies the callback to a clone, deserializes the result as `T`,
+compare-and-swaps the row at the current version, and records `done`. A concurrent writer makes the
+swap fail and the read retry against the new value; a crash after the intent is replayed by the next
+read. A callback that returns null or throws leaves the old row untouched, records `failed`, and
+quarantines the entity. A durable older-version quarantine is retried once the component declares a
+migration or repair, so an upgrade can recover a row a previous release quarantined. Declaring
+`Repair = true` remains the lighter option for additive shapes where the old JSON already
+deserializes as the current type; it records the repair in `ComponentStore.Repairs`. `SilentRepair`
+performs the same rewrite without recording a repair entry.
 
 `module list` reports the writable root, the bundled roots, trust mode, revocation freshness,
 trust-history state, each module's version/entry/assembly, verified trust evidence, declared

@@ -1,7 +1,9 @@
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using Re.Abi;
 using Re.Module.Sdk;
 using Re.Modules;
 using Re.Sample.ExternalModule;
@@ -66,6 +68,96 @@ public sealed class ModuleSignatureVersionTests
             loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
             loaded.Modules.Should().ContainSingle()
                 .Which.Verification.Should().Be(ModuleVerification.Signed);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void V1SignedModuleLoadsButClaimsUnsignedTrust()
+    {
+        var root = TempRoot();
+        try
+        {
+            var directory = Path.Combine(root, "external-sample");
+            CopySampleModule(directory);
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var keyPath = WritePublicKey(root, key);
+            WriteSampleManifest(
+                directory, key, files: null,
+                signatureVersion: ModuleSignaturePayload.EntryOnlyVersion);
+
+            var loaded = LauncherModuleLoader.Load(
+                root,
+                new ModuleServices(),
+                new ModuleTrustPolicy(ModuleTrustMode.Permissive, keyPath));
+            loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
+            var plugin = loaded.Plugins.Should().ContainSingle().Subject;
+            loaded.VerificationOf(plugin.Id).Should().Be(
+                ModuleVerification.SignedEntryOnly,
+                "the evidence must keep saying which bytes the signature covered");
+            loaded.TrustLevelOf(plugin.Id).Should().Be(
+                TrustLevel.Unsigned,
+                "a v1 signature covers only the entry assembly, so the composition must not claim "
+                + "the module's executable bytes are signed");
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void V2RefusesAHardLinkedModuleFile()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        var root = TempRoot();
+        try
+        {
+            using var package = new FakePackage(root, "hardlinked");
+            package.WriteEntry();
+            var outside = Path.Combine(root, "outside.bin");
+            File.WriteAllBytes(outside, [0x01, 0x02, 0x03]);
+            var linked = Path.Combine(package.DirectoryPath, "linked.bin");
+            Link(outside, linked).Should().Be(0, "the harness needs a real hard link");
+            package.WriteManifest(signatureVersion: 2);
+
+            var verification = package.Verify();
+
+            verification.Valid.Should().BeFalse();
+            verification.Error.Should().Contain("hard-linked").And.Contain("linked.bin");
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void V1RefusesAHardLinkedEntryAssembly()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        var root = TempRoot();
+        try
+        {
+            using var package = new FakePackage(root, "v1-hardlink");
+            package.WriteEntry();
+            var outside = Path.Combine(root, "outside-entry.dll");
+            File.WriteAllBytes(outside, File.ReadAllBytes(
+                Path.Combine(package.DirectoryPath, "Entry.dll")));
+            File.Delete(Path.Combine(package.DirectoryPath, "Entry.dll"));
+            Link(outside, Path.Combine(package.DirectoryPath, "Entry.dll"))
+                .Should().Be(0, "the harness needs a real hard link");
+            package.WriteManifest(signatureVersion: 1, signed: true);
+
+            var verification = package.Verify(ModuleTrustMode.Permissive);
+
+            verification.Valid.Should().BeFalse();
+            verification.Error.Should().Contain("hard-linked").And.Contain("Entry.dll");
         }
         finally
         {
@@ -324,6 +416,9 @@ public sealed class ModuleSignatureVersionTests
                 ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, path))))
             .ToList();
 
+    [DllImport("libc", SetLastError = true, EntryPoint = "link")]
+    private static extern int Link(string oldpath, string newpath);
+
     private static void CopySampleModule(string directory)
     {
         Directory.CreateDirectory(directory);
@@ -335,10 +430,12 @@ public sealed class ModuleSignatureVersionTests
     private static void WriteSampleManifest(
         string directory,
         ECDsa key,
-        IReadOnlyList<ModuleSignedFile> files)
+        IReadOnlyList<ModuleSignedFile>? files,
+        int signatureVersion = ModuleSignaturePayload.AllFilesVersion)
     {
         const string assembly = "Re.Sample.ExternalModule.dll";
         var digest = ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, assembly));
+        var allFiles = signatureVersion != ModuleSignaturePayload.EntryOnlyVersion;
         var payload = new ModuleSignaturePayload(
             "external-sample",
             "1.0.0",
@@ -346,32 +443,36 @@ public sealed class ModuleSignatureVersionTests
             ModuleContract.Version,
             Permissions)
         {
-            SignatureVersion = ModuleSignaturePayload.AllFilesVersion,
-            Files = files,
+            SignatureVersion = signatureVersion,
+            Files = allFiles ? files ?? [] : [],
         };
         var signature = Convert.ToBase64String(
             key.SignData(
                 payload.CanonicalBytes(),
                 HashAlgorithmName.SHA256,
                 DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
+        var manifest = new Dictionary<string, object?>
+        {
+            ["schemaVersion"] = 1,
+            ["id"] = "external-sample",
+            ["version"] = "1.0.0",
+            ["assembly"] = assembly,
+            ["entry"] = "Re.Sample.ExternalModule.ExternalModule",
+            ["minHostApi"] = ModuleContract.Version,
+            ["permissions"] = Permissions,
+            ["capabilities"] = new[] { "example:hello" },
+            ["sha256"] = digest,
+            ["signature"] = signature,
+            ["signatureAlgorithm"] = ModuleTrustVerifier.SignatureAlgorithm,
+        };
+        if (allFiles)
+        {
+            manifest["signatureVersion"] = signatureVersion;
+            manifest["files"] = files ?? [];
+        }
         File.WriteAllText(
             Path.Combine(directory, "module.json"),
-            JsonSerializer.Serialize(new
-            {
-                schemaVersion = 1,
-                id = "external-sample",
-                version = "1.0.0",
-                assembly,
-                entry = "Re.Sample.ExternalModule.ExternalModule",
-                minHostApi = ModuleContract.Version,
-                permissions = Permissions,
-                capabilities = new[] { "example:hello" },
-                sha256 = digest,
-                signature,
-                signatureAlgorithm = ModuleTrustVerifier.SignatureAlgorithm,
-                signatureVersion = ModuleSignaturePayload.AllFilesVersion,
-                files,
-            }));
+            JsonSerializer.Serialize(manifest));
     }
 
     private static string WritePublicKey(string root, ECDsa key, string? name = null)

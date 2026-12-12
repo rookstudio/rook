@@ -106,10 +106,237 @@ public sealed class ContentDeploymentEngine
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(instanceId);
         var lockfile = ContentDeploymentStore.Read(_stateDirectory, instanceId);
+        var proofs = deep
+            ? null
+            : lockfile.Files.ToDictionary(
+                file => ScannedTree.Key(file.RootId, file.RelativePath),
+                file => file,
+                StringComparer.Ordinal);
         var scan = await ContentDeploymentScanner
-            .ScanAsync(_roots, _ignored, _limits, RequiredHashes(lockfile), deep, ct)
+            .ScanAsync(
+                _roots, _ignored, _limits, RequiredHashes(lockfile), deep, proofs, ct)
             .ConfigureAwait(false);
         return InspectState(instanceId, lockfile, scan);
+    }
+
+    /// <summary>Recovers one interrupted apply or purge under the instance lock. It never applies a
+    /// desired set; a launched game must never see a journal whose effects are half committed.</summary>
+    public async Task<ContentDeploymentRecovery> RecoverAsync(
+        string instanceId, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(instanceId);
+        using var handle = await AcquireLockAsync(ct).ConfigureAwait(false);
+        var lockfile = ContentDeploymentStore.Read(_stateDirectory, instanceId);
+        return Recover(lockfile);
+    }
+
+    /// <summary>Forgets one instance's ownership record, journal and backups under the engine
+    /// lock. Recovery runs first; a journal that cannot be recovered refuses the forget so an
+    /// instance id cannot be reused while its files are half committed.</summary>
+    public async Task<bool> ForgetAsync(string instanceId, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(instanceId);
+        using var handle = await AcquireLockAsync(ct).ConfigureAwait(false);
+        var lockfile = ContentDeploymentStore.Read(_stateDirectory, instanceId);
+        var hadState = lockfile.Files.Count > 0
+            || lockfile.Backups.Count > 0
+            || lockfile.Directories.Count > 0
+            || Directory.Exists(Path.Combine(_stateDirectory, ContentDeploymentStore.BackupDirectory));
+        _ = Recover(lockfile);
+        ContentDeploymentStore.Write(_stateDirectory, lockfile, delete: true);
+        ContentDeploymentJournal.TryDelete(
+            Path.Combine(_stateDirectory, ContentDeploymentStore.JournalName));
+        TryDeleteDirectory(Path.Combine(_stateDirectory, ContentDeploymentStore.BackupDirectory));
+        return hadState;
+    }
+
+    /// <summary>Adopts existing files into the ownership record without touching their bytes.
+    /// Each adopted target is recorded with <see cref="ContentDeploymentOrigins.External"/>, so a
+    /// later desired set that does not name it preserves it instead of removing or backing it up.
+    /// The write is one atomic lockfile replacement; there is no file effect to journal.</summary>
+    public async Task<ContentDeploymentIngestResult> IngestAsync(
+        string instanceId,
+        ContentDeploymentIngestRequest request,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(instanceId);
+        ArgumentNullException.ThrowIfNull(request);
+        if (!request.Confirmed)
+        {
+            throw new ContentCapabilityException(
+                ContentDeploymentErrorCodes.ConsentRequired,
+                "The caller did not confirm adopting external files.");
+        }
+        if (!string.Equals(request.InstanceId, instanceId, StringComparison.Ordinal))
+        {
+            throw new ContentCapabilityException(
+                ContentDeploymentErrorCodes.PlanMismatch,
+                "The request names a different instance than the call.");
+        }
+        if (request.Targets is not { Count: > 0 })
+        {
+            throw new ContentCapabilityException(
+                ContentDeploymentErrorCodes.PlanMismatch,
+                "No targets were supplied for adoption.");
+        }
+
+        using var handle = await AcquireLockAsync(ct).ConfigureAwait(false);
+        var lockfile = ContentDeploymentStore.Read(_stateDirectory, instanceId);
+        _ = Recover(lockfile);
+        var files = lockfile.Files.ToList();
+        var warnings = new List<string>();
+        var adopted = 0;
+        var missing = 0;
+        var folded = new Dictionary<string, ContentLockedFile>(StringComparer.Ordinal);
+        foreach (var file in files)
+            folded[Fold(file.RootId, file.RelativePath)] = file;
+
+        foreach (var item in request.Targets)
+        {
+            ct.ThrowIfCancellationRequested();
+            var target = item.Target;
+            if (IsIgnored(target.RootId, target.RelativePath))
+            {
+                warnings.Add(
+                    $"The target '{target.RootId}/{target.RelativePath}' is below an ignored prefix "
+                    + "and is left to the game.");
+                missing++;
+                continue;
+            }
+
+            string path;
+            try
+            {
+                path = TargetPath(target);
+                if (PathSafety.TryRelative(target.RelativePath, out var relative)
+                    && !string.Equals(relative, target.RelativePath, StringComparison.Ordinal))
+                {
+                    throw new ContentCapabilityException(
+                        ContentDeploymentErrorCodes.PathEscape,
+                        $"The target '{target.RelativePath}' is not a confined relative path.");
+                }
+                ContentDeploymentExecutor.EnsureNoSymlinkParents(path, _roots[target.RootId]);
+            }
+            catch (ContentCapabilityException exception)
+            {
+                warnings.Add(
+                    $"The target '{target.RootId}/{target.RelativePath}' cannot be adopted: "
+                    + exception.Message);
+                missing++;
+                continue;
+            }
+            catch (Exception exception) when (exception is IOException
+                or UnauthorizedAccessException)
+            {
+                warnings.Add(
+                    $"The target '{target.RootId}/{target.RelativePath}' cannot be read: "
+                    + exception.Message);
+                missing++;
+                continue;
+            }
+
+            FileInfo info;
+            try
+            {
+                info = new FileInfo(path);
+                if (!info.Exists || info.LinkTarget is not null)
+                {
+                    warnings.Add(
+                        $"The target '{target.RootId}/{target.RelativePath}' is not a regular file "
+                        + "and was not adopted.");
+                    missing++;
+                    continue;
+                }
+            }
+            catch (Exception exception) when (exception is IOException
+                or UnauthorizedAccessException or ArgumentException)
+            {
+                warnings.Add(
+                    $"The target '{target.RootId}/{target.RelativePath}' cannot be read: "
+                    + exception.Message);
+                missing++;
+                continue;
+            }
+
+            string sha;
+            long size;
+            DateTimeOffset modified;
+            try
+            {
+                sha = await AtomicFile.Sha256Async(path, ct).ConfigureAwait(false);
+                size = info.Length;
+                modified = info.LastWriteTimeUtc;
+            }
+            catch (Exception exception) when (exception is IOException
+                or UnauthorizedAccessException)
+            {
+                warnings.Add(
+                    $"The target '{target.RootId}/{target.RelativePath}' cannot be hashed: "
+                    + exception.Message);
+                missing++;
+                continue;
+            }
+
+            var key = Fold(target.RootId, target.RelativePath);
+            if (folded.TryGetValue(key, out var existing)
+                && string.Equals(existing.Origin, ContentDeploymentOrigins.Game, StringComparison.OrdinalIgnoreCase))
+            {
+                warnings.Add(
+                    $"The target '{target.RootId}/{target.RelativePath}' is a baseline game file "
+                    + "and was not adopted.");
+                missing++;
+                continue;
+            }
+            if (folded.TryGetValue(key, out existing)
+                && !string.Equals(existing.RelativePath, target.RelativePath, StringComparison.Ordinal)
+                && UsesCaseInsensitiveFileSystem())
+            {
+                warnings.Add(
+                    $"The target '{target.RootId}/{target.RelativePath}' collides by case with "
+                    + $"'{existing.RelativePath}' and was not adopted.");
+                missing++;
+                continue;
+            }
+
+            var entryId = string.IsNullOrWhiteSpace(item.EntryId)
+                ? $"external:{target.RootId}:{target.RelativePath}"
+                : item.EntryId!;
+            var record = new ContentLockedFile(
+                entryId,
+                target.RootId,
+                target.RelativePath,
+                sha.ToLowerInvariant(),
+                size,
+                modified,
+                ContentDeploymentOrigins.External);
+            var index = files.FindIndex(file =>
+                string.Equals(file.RootId, target.RootId, StringComparison.Ordinal)
+                && string.Equals(file.RelativePath, target.RelativePath, StringComparison.Ordinal));
+            if (index >= 0)
+                files[index] = record;
+            else
+                files.Add(record);
+            folded[key] = record;
+            adopted++;
+        }
+
+        if (adopted == 0)
+        {
+            return new ContentDeploymentIngestResult(
+                false, string.Empty, ContentDeploymentStore.Revision(lockfile.Files),
+                0, missing, warnings);
+        }
+
+        var revision = ContentDeploymentStore.Revision(files);
+        var operationId = "ingest-" + revision[..16];
+        var updated = lockfile with
+        {
+            Files = files,
+            OperationId = operationId,
+        };
+        var written = ContentDeploymentStore.Write(_stateDirectory, updated);
+        return new ContentDeploymentIngestResult(
+            true, operationId, written, adopted, missing, warnings);
     }
 
     /// <summary>Previews the operations an apply with the same arguments would run. The plan hash
@@ -132,7 +359,7 @@ public sealed class ContentDeploymentEngine
                 _limits,
                 RequiredHashes(lockfile),
                 true,
-                ct)
+                ct: ct)
             .ConfigureAwait(false);
         var data = BuildPlanData(instanceId, desired, lockfile, scan, resolved);
         return BuildPlan(instanceId, resolved, data);
@@ -168,7 +395,7 @@ public sealed class ContentDeploymentEngine
         var (resolved, autoFallback) = ResolveMethod(request.Method);
         using var handle = await AcquireLockAsync(ct).ConfigureAwait(false);
         var lockfile = ContentDeploymentStore.Read(_stateDirectory, instanceId);
-        Recover(lockfile);
+        _ = Recover(lockfile);
         var scan = await ContentDeploymentScanner
             .ScanAsync(
                 _roots,
@@ -176,7 +403,7 @@ public sealed class ContentDeploymentEngine
                 _limits,
                 RequiredHashes(lockfile),
                 true,
-                ct)
+                ct: ct)
             .ConfigureAwait(false);
         var data = BuildPlanData(instanceId, desired, lockfile, scan, resolved);
         var planHash = ContentDeploymentPlanner.Hash(instanceId, resolved, data.Operations);
@@ -213,6 +440,7 @@ public sealed class ContentDeploymentEngine
         // record with the old content; recovery then removes the uncommitted content and the next
         // apply relinks it, which Inspect reports as Missing. A close marker therefore always means
         // "the record already names these files".
+        ContentDeploymentFaults.Reach("effects-before-record");
         var appliedRevision = WriteRecord(
             instanceId,
             resolved,
@@ -221,7 +449,9 @@ public sealed class ContentDeploymentEngine
             execution.Backups,
             operationId,
             execution.CreatedFolders);
+        ContentDeploymentFaults.Reach("record-before-close");
         journal.Close();
+        ContentDeploymentFaults.Reach("close-before-delete");
         journal.Delete();
         CleanupUndo(operationId);
         return new ContentDeploymentResult(
@@ -272,7 +502,7 @@ public sealed class ContentDeploymentEngine
 
         var method = ResolvePurgeMethod(lockfile.Method);
         var scan = await ContentDeploymentScanner
-            .ScanAsync(_roots, _ignored, _limits, RequiredHashes(lockfile), true, ct)
+            .ScanAsync(_roots, _ignored, _limits, RequiredHashes(lockfile), true, ct: ct)
             .ConfigureAwait(false);
         var empty = Array.Empty<ContentDeploymentFile>();
         var data = BuildPlanData(instanceId, empty, lockfile, scan, method);
@@ -285,23 +515,42 @@ public sealed class ContentDeploymentEngine
         var operationId = ContentDeploymentPlanner.AttemptId(planHash);
 
         var execution = new DeploymentExecution(0, 0, 0, [], []);
+        ContentDeploymentJournal? journal = null;
         if (operations.Count > 0)
         {
-            var journal = ContentDeploymentJournal.Create(
-                _stateDirectory, operationId, planHash, operations.Count);
+            journal = ContentDeploymentJournal.Create(
+                _stateDirectory,
+                operationId,
+                planHash,
+                operations.Count,
+                ContentDeploymentStore.Revision(empty));
             var executor = new ContentDeploymentExecutor(
                 _roots, _stateDirectory, journal, operationId, method, true, empty);
             execution = await executor
                 .ExecuteAsync(operations, progress, ct)
                 .ConfigureAwait(false);
-            journal.Close();
-            journal.Delete();
-            CleanupUndo(operationId);
         }
 
-        var (restoreWarnings, remaining) = RestoreBackups(lockfile.Backups);
-        warnings.AddRange(restoreWarnings);
-        var preserved = remaining.Concat(execution.Backups).ToList();
+        // Restoring a previous backup moves bytes back to a path the purge may have just
+        // journaled. If that happens before the commit point, a crash leaves both the undo copy
+        // and the restored target; rollback cannot tell the restored bytes from a foreign edit and
+        // refuses the journal forever. Record every restorable backup first so a post-commit crash
+        // still leaves it discoverable, commit, then restore.
+        var restorable = new List<ContentLockedBackup>();
+        foreach (var backup in lockfile.Backups)
+        {
+            var backupFull = ContentDeploymentStore.BackupFull(_stateDirectory, backup.BackupPath);
+            if (ContentDeploymentExecutor.PathExists(backupFull))
+            {
+                restorable.Add(backup);
+            }
+            else
+            {
+                warnings.Add(
+                    $"The backup '{backup.BackupPath}' for '{backup.RelativePath}' is missing.");
+            }
+        }
+        var preserved = restorable.Concat(execution.Backups).ToList();
         if (preserved.Count > 0)
         {
             WritePurgeManifest(operationId, instanceId, preserved);
@@ -309,8 +558,23 @@ public sealed class ContentDeploymentEngine
                 "Preserved files are recorded at "
                 + $"'{Path.Combine(ContentDeploymentStore.BackupDirectory, operationId, "manifest.json")}'.");
         }
-        RemoveEmptyDirectories(lockfile.Directories);
+
+        // Deleting the ownership record is the purge's commit point. The journal must outlive it:
+        // recovery compares the journal's empty revision with the record, so a crash before this
+        // line rolls the effects back, while a crash after it completes the purge.
+        ContentDeploymentFaults.Reach("purge-record-before-close");
         ContentDeploymentStore.Write(_stateDirectory, lockfile, delete: true);
+        if (journal is not null)
+        {
+            ContentDeploymentFaults.Reach("purge-close-before-delete");
+            journal.Close();
+            journal.Delete();
+            CleanupUndo(operationId);
+        }
+
+        var (restoreWarnings, _) = RestoreBackups(restorable);
+        warnings.AddRange(restoreWarnings);
+        RemoveEmptyDirectories(lockfile.Directories);
         return new ContentDeploymentResult(
             true,
             operationId,
@@ -486,6 +750,21 @@ public sealed class ContentDeploymentEngine
                 files.Add(new ContentFileState(
                     target, record.EntryId, ContentDeploymentStates.Unhashed, null,
                     record.Sha256, disk.Detail));
+                continue;
+            }
+
+            if (string.Equals(
+                    record.Origin,
+                    ContentDeploymentOrigins.External,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                files.Add(new ContentFileState(
+                    target,
+                    record.EntryId,
+                    ContentDeploymentStates.External,
+                    disk.Sha256,
+                    record.Sha256,
+                    "Adopted external bytes; a desired set does not remove them."));
                 continue;
             }
 
@@ -825,30 +1104,56 @@ public sealed class ContentDeploymentEngine
         string InstanceId,
         IReadOnlyList<ContentLockedBackup> Backups);
 
-    private void Recover(ContentDeploymentLockfile lockfile)
+    private ContentDeploymentRecovery Recover(ContentDeploymentLockfile lockfile)
     {
         var parsed = ContentDeploymentJournal.Read(_stateDirectory);
         if (parsed is null)
-            return;
+        {
+            return new ContentDeploymentRecovery(
+                lockfile.InstanceId, false, null, ContentDeploymentRecoveryOutcomes.None, []);
+        }
         if (parsed.Closed)
         {
             // The run reached its close record after the ownership record was written: the effects
             // are committed and the record is authoritative.
             ContentDeploymentJournal.TryDelete(
                 Path.Combine(_stateDirectory, ContentDeploymentStore.JournalName));
-            return;
+            CleanupUndo(parsed.OperationId);
+            return new ContentDeploymentRecovery(
+                lockfile.InstanceId, true, parsed.OperationId,
+                ContentDeploymentRecoveryOutcomes.Committed, []);
         }
-        if (parsed.Revision is { Length: > 0 } revision
+
+        var recordRevision = ContentDeploymentStore.Revision(lockfile.Files);
+        var revisionMatches = parsed.Revision is { Length: > 0 } revision
+            && string.Equals(revision, recordRevision, StringComparison.OrdinalIgnoreCase);
+        // An ownership revision alone is not proof: a retry that relinks an accepted set keeps the
+        // same revision. The operation id distinguishes a record written by this attempt from the
+        // record that was already there when the attempt started.
+        var recordWrittenByThisAttempt = revisionMatches
+            && parsed.OperationId is { Length: > 0 } operationId
+            && string.Equals(lockfile.OperationId, operationId, StringComparison.Ordinal);
+        // Purge deletes the ownership record before closing its journal. An empty record is the
+        // only remaining evidence that the delete happened; the journal revision is the hash of
+        // an empty file set, not the old set.
+        var purgeRecordDeleted = lockfile.Files.Count == 0
+            && lockfile.Backups.Count == 0
+            && lockfile.Directories.Count == 0
+            && revisionMatches
             && string.Equals(
-                revision,
-                ContentDeploymentStore.Revision(lockfile.Files),
-                StringComparison.OrdinalIgnoreCase))
+                parsed.Revision,
+                ContentDeploymentStore.Revision(Array.Empty<ContentLockedFile>()),
+                StringComparison.OrdinalIgnoreCase);
+        if (recordWrittenByThisAttempt || purgeRecordDeleted)
         {
-            // The record was written and only the close marker is missing. Rolling back now would
-            // un-own files the record names; complete the commit instead.
+            // The record was written (or deliberately deleted) and only the close marker is
+            // missing. Rolling back now would un-own files the record names; complete the commit.
             ContentDeploymentJournal.TryDelete(
                 Path.Combine(_stateDirectory, ContentDeploymentStore.JournalName));
-            return;
+            CleanupUndo(parsed.OperationId);
+            return new ContentDeploymentRecovery(
+                lockfile.InstanceId, true, parsed.OperationId,
+                ContentDeploymentRecoveryOutcomes.Committed, []);
         }
         try
         {
@@ -864,6 +1169,9 @@ public sealed class ContentDeploymentEngine
         }
         ContentDeploymentJournal.TryDelete(
             Path.Combine(_stateDirectory, ContentDeploymentStore.JournalName));
+        return new ContentDeploymentRecovery(
+            lockfile.InstanceId, true, parsed.OperationId,
+            ContentDeploymentRecoveryOutcomes.RolledBack, []);
     }
 
     private static IReadOnlySet<string> RequiredHashes(ContentDeploymentLockfile lockfile)
@@ -944,6 +1252,11 @@ public sealed class ContentDeploymentEngine
         }
     }
 
+    private string Fold(string rootId, string relativePath) =>
+        (_layout.CaseInsensitive ?? UsesCaseInsensitiveFileSystem())
+            ? rootId + "\0" + relativePath.ToLowerInvariant()
+            : rootId + "\0" + relativePath;
+
     private bool IsIgnored(string rootId, string relativePath)
     {
         foreach (var (ignoredRoot, prefix) in _ignored)
@@ -990,6 +1303,19 @@ public sealed class ContentDeploymentEngine
     private static string EmptyOperationId(string instanceId) =>
         "op-" + Convert.ToHexStringLower(
             SHA256.HashData(Encoding.UTF8.GetBytes(instanceId + "|purge|empty")))[..16];
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+                Directory.Delete(path, recursive: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // A leftover backup directory is inert; the engine record is already gone.
+        }
+    }
 
     private static string NormalizeRoot(string path)
     {

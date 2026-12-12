@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
+import 'package:rook_desktop/src/domain/appearance.dart';
 
 /// ReClash's dark surface ladder, tuned for a launcher: near-black page,
 /// raised green-grey cards, and a mint accent that reads as "ready".
@@ -43,14 +44,70 @@ const launcherScheme = ColorScheme(
 
 /// One dark theme for every platform. The shell uses the platform font so
 /// Linux, macOS and Windows each feel native; technical labels use the
-/// platform's monospace family.
-ThemeData buildLauncherTheme() {
+/// platform's monospace family. An applied data-only theme package overrides
+/// only the color tokens it declares; every other token keeps the built-in
+/// scheme.
+ThemeData buildLauncherTheme([LauncherAppearance? appearance]) {
+  final colors = appearance?.isTheme == true ? appearance!.colors : const <String, String>{};
+  Color read(String token, Color fallback) {
+    final value = colors[token];
+    if (value == null) return fallback;
+    final parsed = _parseColor(value);
+    return parsed ?? fallback;
+  }
+
+  final scheme = launcherScheme.copyWith(
+    primary: read('primary', launcherScheme.primary),
+    onPrimary: read('onPrimary', launcherScheme.onPrimary),
+    primaryContainer: read('primaryContainer', launcherScheme.primaryContainer),
+    onPrimaryContainer: read('onPrimaryContainer', launcherScheme.onPrimaryContainer),
+    secondary: read('secondary', launcherScheme.secondary),
+    onSecondary: read('onSecondary', launcherScheme.onSecondary),
+    secondaryContainer: read('secondaryContainer', launcherScheme.secondaryContainer),
+    onSecondaryContainer: read('onSecondaryContainer', launcherScheme.onSecondaryContainer),
+    tertiary: read('tertiary', launcherScheme.tertiary),
+    onTertiary: read('onTertiary', launcherScheme.onTertiary),
+    tertiaryContainer: read('tertiaryContainer', launcherScheme.tertiaryContainer),
+    onTertiaryContainer: read('onTertiaryContainer', launcherScheme.onTertiaryContainer),
+    error: read('error', launcherScheme.error),
+    onError: read('onError', launcherScheme.onError),
+    errorContainer: read('errorContainer', launcherScheme.errorContainer),
+    onErrorContainer: read('onErrorContainer', launcherScheme.onErrorContainer),
+    surface: read('surface', launcherScheme.surface),
+    onSurface: read('onSurface', launcherScheme.onSurface),
+    surfaceDim: read('surfaceDim', launcherScheme.surfaceDim),
+    surfaceBright: read('surfaceBright', launcherScheme.surfaceBright),
+    surfaceContainerLowest: read('surfaceContainerLowest', launcherScheme.surfaceContainerLowest),
+    surfaceContainerLow: read('surfaceContainerLow', launcherScheme.surfaceContainerLow),
+    surfaceContainer: read('surfaceContainer', launcherScheme.surfaceContainer),
+    surfaceContainerHigh: read('surfaceContainerHigh', launcherScheme.surfaceContainerHigh),
+    surfaceContainerHighest: read('surfaceContainerHighest', launcherScheme.surfaceContainerHighest),
+    onSurfaceVariant: read('onSurfaceVariant', launcherScheme.onSurfaceVariant),
+    outline: read('outline', launcherScheme.outline),
+    outlineVariant: read('outlineVariant', launcherScheme.outlineVariant),
+    shadow: read('shadow', launcherScheme.shadow),
+    scrim: read('scrim', launcherScheme.scrim),
+    inverseSurface: read('inverseSurface', launcherScheme.inverseSurface),
+    onInverseSurface: read('onInverseSurface', launcherScheme.onInverseSurface),
+    inversePrimary: read('inversePrimary', launcherScheme.inversePrimary),
+    surfaceTint: read('surfaceTint', launcherScheme.surfaceTint),
+  );
+
   return ThemeData(
-    colorScheme: launcherScheme,
+    colorScheme: scheme,
+    fontFamily: appearance?.fontFamily,
     fontFamilyFallback: const ['Noto Sans', 'DejaVu Sans', 'Arial'],
-    scaffoldBackgroundColor: launcherScheme.surface,
+    scaffoldBackgroundColor: scheme.surface,
     visualDensity: VisualDensity.compact,
   );
+}
+
+Color? _parseColor(String value) {
+  final hex = value.startsWith('#') ? value.substring(1) : value;
+  if (hex.length != 6 && hex.length != 8) return null;
+  final parsed = int.tryParse(hex, radix: 16);
+  if (parsed == null) return null;
+  return Color(hex.length == 6 ? 0xFF000000 | parsed : parsed);
 }
 
 const launcherAccent = Color(0xFF7CE7A0);

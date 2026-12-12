@@ -149,8 +149,10 @@ internal sealed class SaveOperationsAdapter(
         var fields = new List<ResultField>();
         foreach (var game in candidates)
         {
-            foreach (var set in await game.ListAsync(ct).ConfigureAwait(false))
+            foreach (var set in await game.ListAsync(ct).ConfigureAwait(false) ?? [])
             {
+                if (set is null)
+                    continue;
                 if (input.Instance is { Length: > 0 }
                     && !string.Equals(
                         set.InstanceId, input.Instance, StringComparison.OrdinalIgnoreCase))

@@ -118,6 +118,7 @@ internal static class ContentDeploymentPlanner
             .Select(file => ScannedTree.Key(file.Target.RootId, file.Target.RelativePath))
             .ToHashSet(StringComparer.Ordinal);
         var previousMap = new Dictionary<string, ContentLockedFile>(StringComparer.Ordinal);
+        var externalRecords = new List<ContentLockedFile>();
         foreach (var file in lockfile.Files)
         {
             if (IsIgnored(ignored, file.RootId, file.RelativePath))
@@ -129,7 +130,7 @@ internal static class ContentDeploymentPlanner
                     + "to the game.");
                 continue;
             }
-            if (file.Origin is not ("content" or "generated" or "game"))
+            if (file.Origin is not ("content" or "generated" or "game" or "external"))
             {
                 conflicts.Add(new ContentFileConflict(
                     new ContentFileTarget(file.RootId, file.RelativePath),
@@ -143,6 +144,17 @@ internal static class ContentDeploymentPlanner
             {
                 warnings.Add(
                     $"The record '{file.RelativePath}' is a baseline game file and is left alone.");
+                continue;
+            }
+            if (string.Equals(
+                    file.Origin,
+                    ContentDeploymentOrigins.External,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                // Adopted bytes are not part of the desirable set and are never planned for
+                // removal. Keeping them out of previousMap also makes a desired entry at the
+                // same path look like a fresh replacement, which is backed up first.
+                externalRecords.Add(file);
                 continue;
             }
             if (!roots.ContainsKey(file.RootId))
@@ -330,7 +342,33 @@ internal static class ContentDeploymentPlanner
                 + $"{maxUntracked}.");
         }
 
-        return new DeploymentPlanData(operations, conflicts, warnings, accepted);
+        // External records are deliberately outside the game's desired set. A plan must carry
+        // them forward; otherwise a single apply would silently drop the ownership proof for
+        // bytes the person just adopted. A desired entry for the same key wins and is planned
+        // normally, so adoption never shadows a game-owned file.
+        var acceptedWithExternal = accepted.ToList();
+        foreach (var previous in externalRecords)
+        {
+            var key = ScannedTree.Key(previous.RootId, previous.RelativePath);
+            if (desiredMap.ContainsKey(key)
+                || acceptedWithExternal.Any(file => string.Equals(
+                    ScannedTree.Key(file.Target.RootId, file.Target.RelativePath),
+                    key,
+                    StringComparison.Ordinal)))
+            {
+                continue;
+            }
+            acceptedWithExternal.Add(new ContentDeploymentFile(
+                previous.EntryId,
+                new ContentFileTarget(previous.RootId, previous.RelativePath),
+                string.Empty,
+                previous.Sha256,
+                previous.Size,
+                ContentDeploymentOrigins.External));
+        }
+
+        return new DeploymentPlanData(
+            operations, conflicts, warnings, acceptedWithExternal);
     }
 
     /// <summary>Computes the plan hash from the method and the exact ordered operations. A caller
@@ -422,7 +460,7 @@ internal static class ContentDeploymentPlanner
                 continue;
             }
 
-            if (file.Origin is not ("content" or "generated" or "game"))
+            if (file.Origin is not ("content" or "generated" or "game" or "external"))
             {
                 conflicts.Add(new ContentFileConflict(
                     target,

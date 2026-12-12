@@ -318,8 +318,8 @@ public sealed class ShareGameRegistry
         var matches = new List<IShareGame>();
         foreach (var game in _games)
         {
-            var targets = await game.ListTargetsAsync(ct).ConfigureAwait(false);
-            if (targets.Any(target => string.Equals(
+            var targets = await game.ListTargetsAsync(ct).ConfigureAwait(false) ?? [];
+            if (targets.Any(target => target is not null && string.Equals(
                     target.Id, targetId, StringComparison.OrdinalIgnoreCase)))
             {
                 matches.Add(game);

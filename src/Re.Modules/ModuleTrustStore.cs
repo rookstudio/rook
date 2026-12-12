@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Re.GameKit;
 using System.Text.Json.Serialization;
 
 namespace Re.Modules;
@@ -175,7 +176,7 @@ public static class ModuleTrustStore
         try
         {
             var document = JsonSerializer.Deserialize<ModuleTrustStoreDocument>(
-                File.ReadAllText(path),
+                RegularFile.ReadAllText(path),
                 new JsonSerializerOptions
                 {
                     PropertyNameCaseInsensitive = true,

@@ -32,6 +32,14 @@ public sealed record ModuleTrustAuditEntry(
     /// <summary>How the module executes: <c>in-process</c> or <c>isolated</c>. The latter runs its
     /// commands in a worker process; registration still happens in the host.</summary>
     public string Execution { get; init; } = ModuleExecution.InProcess;
+
+    /// <summary>The verifier's refusal, if any. A catalog entry with an error is discovery
+    /// evidence only and must not be served as a loadable module.</summary>
+    public string? Error { get; init; }
+
+    /// <summary>Games the manifest declares without loading the assembly. Empty when the
+    /// manifest has no schema-3 catalog.</summary>
+    public IReadOnlyList<ModuleGameContribution> Games { get; init; } = [];
 }
 
 /// <summary>The result of auditing installed manifests without executing module code.</summary>
@@ -105,6 +113,15 @@ public static class ModuleTrustAudit
         if (policy.Mode == ModuleTrustMode.Pinned && keys.Keys.Count == 0)
             return new ModuleTrustAuditResult(trustMode, entries, errors);
 
+        if (revocations is null && policy.RequireRevocation)
+        {
+            errors.Add(
+                "Module revocation is required but no verified revocation list is available.");
+            // Keep auditing: a list command must still show installed manifests, with the
+            // missing revocation evidence reported as an error. Only the package verifier is
+            // fail-closed.
+        }
+
         ModuleRevocationList? revocationList = null;
         var revocationState = "not-configured";
         if (revocations is not null)
@@ -144,6 +161,8 @@ public static class ModuleTrustAudit
                     errors.Add(
                         $"Module revocation list '{policy.RevocationPath}' expired more than "
                         + $"{policy.OfflineGraceDays} days ago.");
+                    if (policy.Mode == ModuleTrustMode.Pinned || policy.RequireRevocation)
+                        return new ModuleTrustAuditResult(trustMode, entries, errors);
                 }
             }
         }
@@ -227,6 +246,8 @@ public static class ModuleTrustAudit
                     ? ModuleDistributions.Registry
                     : ModuleDistributions.Bundled,
                 Execution = ModuleExecution.Normalize(manifest.Execution),
+                Games = manifest.Contributes?.Games?.ToArray() ?? [],
+                Error = trust.Error,
             });
             if (trust.Error is not null)
                 errors.Add(trust.Error);
@@ -272,6 +293,13 @@ public static class ModuleTrustAudit
         if (policy.Mode == ModuleTrustMode.Pinned && keys.Keys.Count == 0)
             return Failure(errors, trustMode);
 
+        if (revocations is null && policy.RequireRevocation)
+        {
+            errors.Add(
+                "Module revocation is required but no verified revocation list is available.");
+            return Failure(errors, trustMode);
+        }
+
         ModuleRevocationList? revocationList = revocations;
         if (revocations is null && !string.IsNullOrWhiteSpace(policy.RevocationPath))
         {
@@ -301,6 +329,8 @@ public static class ModuleTrustAudit
                 errors.Add(
                     $"Module revocation list '{policy.RevocationPath}' expired more than "
                     + $"{policy.OfflineGraceDays} days ago.");
+                if (policy.Mode == ModuleTrustMode.Pinned || policy.RequireRevocation)
+                    return Failure(errors, trustMode);
             }
         }
 

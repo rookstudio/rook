@@ -13,6 +13,7 @@ import 'package:rook_desktop/src/ui/command_panel.dart';
 import 'package:rook_desktop/src/ui/components.dart';
 import 'package:rook_desktop/src/ui/launcher_glyphs.dart';
 import 'package:rook_desktop/src/ui/client_update_card.dart';
+import 'package:rook_desktop/src/ui/content_deployment_card.dart';
 import 'package:rook_desktop/src/ui/mods_panel.dart';
 
 /// One installed game as its own launcher. Everything specific to a game comes
@@ -308,6 +309,12 @@ class _GameWorkspacePageState extends State<GameWorkspacePage> {
               ),
               const SizedBox(height: 10),
               ClientUpdateCard(
+                controller: widget.controller,
+                gameId: widget.game.id,
+                instanceId: widget.game.selectedInstanceId,
+              ),
+              const SizedBox(height: 10),
+              ContentDeploymentCard(
                 controller: widget.controller,
                 gameId: widget.game.id,
                 instanceId: widget.game.selectedInstanceId,

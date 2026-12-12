@@ -23,7 +23,8 @@ internal sealed record ProductSettingDefinition(
     string EnvironmentVariable,
     string Description,
     IReadOnlyList<string> Allowed,
-    bool IsHttpsUrl = false);
+    bool IsHttpsUrl = false,
+    bool Internal = false);
 
 /// <summary>Reads and writes product settings through the component store. Environment variables
 /// win over stored values, and stored values win over defaults; the reported source makes that
@@ -77,13 +78,30 @@ internal sealed class ProductSettingsService(IStore store, ProductPaths? paths =
             "RL_UPDATE_MAX_CONCURRENCY",
             "Maximum games one update run may update at once (1-4).",
             ["1", "2", "3", "4"]),
+        new(
+            ContentUpdateSettingKeys.CheckCache,
+            "{}",
+            string.Empty,
+            "Durable content-update check results.",
+            [],
+            Internal: true),
+        new(
+            GameUpdateSettingKeys.Strict,
+            "false",
+            string.Empty,
+            "Whether a failed mandatory update check blocks launch.",
+            ["true", "false"],
+            Internal: true),
     ];
 
     public async Task<LauncherSettingsList> ListAsync(CancellationToken ct)
     {
         var values = await ReadAsync(ct).ConfigureAwait(false);
         return new LauncherSettingsList(
-            Definitions.Select(definition => Resolve(definition, values)).ToArray());
+            Definitions
+                .Where(definition => !definition.Internal)
+                .Select(definition => Resolve(definition, values))
+                .ToArray());
     }
 
     public async Task<LauncherSettingView> GetAsync(string key, CancellationToken ct)
@@ -158,7 +176,9 @@ internal sealed class ProductSettingsService(IStore store, ProductPaths? paths =
     private static LauncherSettingView Resolve(
         ProductSettingDefinition definition, IReadOnlyDictionary<string, string> stored)
     {
-        var environment = Environment.GetEnvironmentVariable(definition.EnvironmentVariable);
+        var environment = definition.EnvironmentVariable.Length == 0
+            ? null
+            : Environment.GetEnvironmentVariable(definition.EnvironmentVariable);
         if (!string.IsNullOrWhiteSpace(environment))
         {
             return new LauncherSettingView(

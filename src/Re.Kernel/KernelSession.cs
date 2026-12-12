@@ -192,6 +192,7 @@ public sealed record KernelWorkspace(string Root)
 /// journal database, and a probe of the staging area for what the filesystem can do.</summary>
 public sealed class KernelSession : IAsyncDisposable
 {
+    private readonly KernelWorkspace _workspace;
     private readonly SqliteJournal _journal;
     private readonly IReadOnlyDictionary<string, LocalRealm> _realms;
     private readonly LocalRealm _defaultRealm;
@@ -276,6 +277,7 @@ public sealed class KernelSession : IAsyncDisposable
         IReadOnlyList<KernelRealmRoot>? realmRoots,
         IManagedProcessHost? managedHost = null)
     {
+        _workspace = workspace;
         Directory.CreateDirectory(workspace.Root);
         _journal = new SqliteJournal(workspace.Journal);
 
@@ -288,7 +290,7 @@ public sealed class KernelSession : IAsyncDisposable
             // journalled intent and this restart is evidence recovery must see, not something the
             // session should quietly recreate and report as "nothing was there".
             var existed = Directory.Exists(root.Path);
-            realms[root.Id] = OpenRealm(root, workspace);
+            realms[root.Id] = OpenRealm(root, workspace, seals);
             if (!existed && !string.Equals(root.Id, KernelRealmRoot.DefaultId, StringComparison.Ordinal))
                 missing.Add(root.Id);
         }
@@ -340,7 +342,8 @@ public sealed class KernelSession : IAsyncDisposable
             new ArtifactTreeProjectionExecutor(_defaultRealm, archiveExecutor, ResolveRealm), _broker,
             adaptive: new AdaptiveBarrierPolicy(BarrierPolicy.Default.MaxConcurrency));
         Supervisor = new ProcessSupervisor(
-            _journal, _broker, secrets ?? RefusingSecretVault.Instance, _defaultRealm, managedHost);
+            _journal, _broker, secrets ?? RefusingSecretVault.Instance,
+            _defaultRealm, _realms, managedHost);
         Questions = new QuestionChannel();
     }
 
@@ -374,15 +377,33 @@ public sealed class KernelSession : IAsyncDisposable
     /// records whose target is gone — a harmless accelerator sweep folded into the pass that already
     /// runs once before work begins, so the ledger tracks live projections rather than growing
     /// without bound.</summary>
-    public async Task<RecoveryReport> RecoverAsync(CancellationToken ct)
+    public Task<RecoveryReport> RecoverAsync(CancellationToken ct) =>
+        RecoverAsync(ct, leaseHeld: false);
+
+    /// <summary>Recovery is a writer: it can discard a staged tree or close a process intent. Take
+    /// the workspace apply lease unless the caller already holds it (reconciliation spans recovery
+    /// and apply under one lease).</summary>
+    internal async Task<RecoveryReport> RecoverAsync(CancellationToken ct, bool leaseHeld)
     {
-        // Recovery observes through the same root router the apply path uses, so an intent written
-        // against an external root is classified against that root and not against the world.
-        var report = await new Recovery(_journal, Observer, _rootIds, _missingRoots)
-            .RunAsync(ct).ConfigureAwait(false);
-        foreach (var realm in _realms.Values)
-            await realm.PruneOrphanedProjectionsAsync(ct).ConfigureAwait(false);
-        return report;
+        IDisposable? lease = null;
+        try
+        {
+            if (!leaseHeld)
+                lease = ApplyLease.Acquire(_workspace);
+
+            // Recovery observes through the same root router the apply path uses, so an intent
+            // written against an external root is classified against that root and not against
+            // the world.
+            var report = await new Recovery(_journal, Observer, _rootIds, _missingRoots)
+                .RunAsync(ct).ConfigureAwait(false);
+            foreach (var realm in _realms.Values)
+                await realm.PruneOrphanedProjectionsAsync(ct).ConfigureAwait(false);
+            return report;
+        }
+        finally
+        {
+            lease?.Dispose();
+        }
     }
 
     /// <summary>Reads every journal row, oldest first.</summary>
@@ -435,7 +456,8 @@ public sealed class KernelSession : IAsyncDisposable
     /// its own projection ledger so an accelerator record for one root can never be read against
     /// another root's identical relative target; the default root keeps the workspace's original
     /// ledger so an existing one stays valid.</summary>
-    private static LocalRealm OpenRealm(KernelRealmRoot root, KernelWorkspace workspace)
+    private static LocalRealm OpenRealm(
+        KernelRealmRoot root, KernelWorkspace workspace, IReadOnlyList<Seal>? seals)
     {
         var projections = string.Equals(root.Id, KernelRealmRoot.DefaultId, StringComparison.Ordinal)
             ? workspace.Projections
@@ -444,7 +466,8 @@ public sealed class KernelSession : IAsyncDisposable
             root.Path, workspace.Stage, workspace.Store,
             storeCapacities: workspace.StoreCapacities ?? [],
             storeRoots: workspace.StoreRoots,
-            projections: projections);
+            projections: projections,
+            seals: seals);
     }
 
     private static string RootKey(string id) =>

@@ -16,6 +16,7 @@ public sealed class LocalRealm : IRealm
     private readonly string _algorithm;
     private readonly MaterializationPolicy _policy;
     private readonly ProjectionLedger _projections;
+    private readonly IReadOnlyList<Seal> _seals;
 
     /// <summary>Opens a realm rooted at <paramref name="root"/>.</summary>
     /// <param name="root">Directory the realm owns. Nothing outside it is reachable.</param>
@@ -32,6 +33,8 @@ public sealed class LocalRealm : IRealm
     /// <param name="storeRoots">Every content-store root in lookup order, primary first; null keeps
     /// the single <paramref name="store"/> root. Additional roots are searched for content and are
     /// created only when admission places a blob in them.</param>
+    /// <param name="seals">Areas no write may reach after resolution, so an in-realm link cannot
+    /// redirect a granted target into a sealed sibling.</param>
     public LocalRealm(
         string root,
         string stage,
@@ -41,10 +44,11 @@ public sealed class LocalRealm : IRealm
         string algorithm = "sha256",
         long? maxBlobBytes = null,
         string? projections = null,
-        IReadOnlyList<string>? storeRoots = null)
+        IReadOnlyList<string>? storeRoots = null,
+        IReadOnlyList<Seal>? seals = null)
         : this(
             root, stage, store, [], kind, materialization, algorithm, maxBlobBytes,
-            projections, storeRoots)
+            projections, storeRoots, seals)
     {
     }
 
@@ -61,6 +65,8 @@ public sealed class LocalRealm : IRealm
     /// <param name="maxBlobBytes">Optional admission ceiling for one staged blob.</param>
     /// <param name="projections">Optional directory for the projection digest ledger.</param>
     /// <param name="storeRoots">Every content-store root in lookup order, primary first.</param>
+    /// <param name="seals">Areas no write may reach after resolution, so an in-realm link cannot
+    /// redirect a granted target into a sealed sibling.</param>
     public LocalRealm(
         string root,
         string stage,
@@ -71,13 +77,15 @@ public sealed class LocalRealm : IRealm
         string algorithm = "sha256",
         long? maxBlobBytes = null,
         string? projections = null,
-        IReadOnlyList<string>? storeRoots = null)
+        IReadOnlyList<string>? storeRoots = null,
+        IReadOnlyList<Seal>? seals = null)
     {
         Directory.CreateDirectory(root);
         Directory.CreateDirectory(stage);
         _root = CanonicalDirectory(root);
         _stage = CanonicalDirectory(stage);
         _kind = kind;
+        _seals = seals ?? [];
         _algorithm = BlobId.Knows(algorithm)
             ? algorithm
             : throw new ArgumentException(
@@ -142,23 +150,34 @@ public sealed class LocalRealm : IRealm
                 "realm.unknown-digest", null, null,
                 $"'{wanted}' is not an algorithm this realm can verify"));
 
+        if (SafeTree.Available)
+        {
+            using var file = SafeTree.OpenReadAt(_root, RelativeToRoot(path, target));
+            return (await ContentStore.DigestHandleAsync(file, wanted, ct)).Fingerprint;
+        }
+
         return (await ContentStore.DigestAsync(path, wanted, ct)).Fingerprint;
     }
 
     /// <inheritdoc />
     public async Task StageAsync(StepId step, ReadOnlyMemory<byte> content, CancellationToken ct)
     {
-        await using var file = File.Create(StagePath(step));
+        await using var file = CreateStage(step);
         await file.WriteAsync(content, ct);
         await file.FlushAsync(ct);
         file.Flush(flushToDisk: true);
     }
 
     /// <inheritdoc />
-    public async Task<Materialization> CommitAsync(
-        StepId step, string target, Fingerprint? promised, CancellationToken ct)
+    public Task<Materialization> CommitAsync(
+        StepId step, string target, Fingerprint? promised, CancellationToken ct) =>
+        CommitAsync(step, target, promised, source: null, ct);
+
+    private async Task<Materialization> CommitAsync(
+        StepId step, string target, Fingerprint? promised,
+        SafeFileHandle? source, CancellationToken ct)
     {
-        var path = Resolve(target);
+        _ = Resolve(target);
         var algorithm = _algorithm;
 
         // Verified in the currency the promise was made in, or refused: answering a sha1 promise
@@ -174,8 +193,11 @@ public sealed class LocalRealm : IRealm
 
         // Admission consumes the staged form, so the crash window between it and the rename leaves
         // nothing staged and nothing at the target: recovery reads that as "never started" and the
-        // retry finds its content already in the store.
-        var id = await Store.AdmitAsync(StagePath(step), algorithm, ct);
+        // retry finds its content already in the store. A live writer passes the descriptor it
+        // wrote, so a replacement at the predictable stage path cannot substitute the bytes.
+        var id = source is not null
+            ? await Store.AdmitAsync(source, StagePath(step), algorithm, ct)
+            : await Store.AdmitAsync(StagePath(step), algorithm, ct);
 
         // The store addresses a blob by what it actually is, so admission IS the verification: the
         // digest is already computed and a mismatch means the promise was broken, checked here so
@@ -187,7 +209,7 @@ public sealed class LocalRealm : IRealm
                 "realm.promise-broken", null, null,
                 $"content for '{target}' is {id} but {expected.Value} was promised"));
 
-        return Store.Materialize(id, path, _policy);
+        return Store.MaterializeRelative(id, RawRelative(target), _policy, _root);
     }
 
     /// <inheritdoc />
@@ -220,30 +242,43 @@ public sealed class LocalRealm : IRealm
 
         // The final entry is resolved without following its own link, so a symbolic link is removed
         // as a link rather than deleting the content it names; every parent is still resolved and
-        // confined by the realm's ordinary escape check.
-        var path = ResolveWithoutFinalLink(target);
-        var entry = new FileInfo(path);
-        if (entry.LinkTarget is not null)
+        // confined by the realm's ordinary escape check. On Linux the removal itself goes through
+        // descriptors opened with O_NOFOLLOW: a parent swapped for a link after the check makes the
+        // open fail instead of letting unlinkat reach the sealed target.
+        var path = ResolveAuthorizedWithoutFinalLink(capability, target);
+        if (!SafeTree.Available)
         {
-            entry.Delete();
+            var entry = new FileInfo(path);
+            if (entry.LinkTarget is not null)
+            {
+                entry.Delete();
+                return Task.CompletedTask;
+            }
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+                return Task.CompletedTask;
+            }
+            if (Directory.Exists(path))
+                Directory.Delete(path, recursive: false);
             return Task.CompletedTask;
         }
-        if (File.Exists(path))
-        {
-            File.Delete(path);
-            return Task.CompletedTask;
-        }
-        if (Directory.Exists(path))
-            Directory.Delete(path, recursive: false);
+
+        SafeTree.Delete(_root, RelativeToRoot(path, target));
         return Task.CompletedTask;
     }
 
     /// <inheritdoc />
     public Task DiscardAsync(StepId step, CancellationToken ct)
     {
-        File.Delete(StagePath(step));
-        if (Directory.Exists(TreeStagePath(step)))
-            Directory.Delete(TreeStagePath(step), recursive: true);
+        var staged = StagePath(step);
+        if (SafeTree.Available)
+            SafeTree.Delete(_stage, Path.GetRelativePath(_stage, staged));
+        else
+            File.Delete(staged);
+        var tree = TreeStagePath(step);
+        if (Directory.Exists(tree))
+            Directory.Delete(tree, recursive: true);
         return Task.CompletedTask;
     }
 
@@ -268,6 +303,13 @@ public sealed class LocalRealm : IRealm
         var path = Resolve(target);
         if (File.Exists(path) || Directory.Exists(path))
             throw new IOException($"tree target '{target}' already exists");
+        if (SafeTree.Available)
+        {
+            SafeTree.PublishDirectory(
+                _stage, Path.GetRelativePath(_stage, stage),
+                _root, RawRelative(target));
+            return;
+        }
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         Directory.Move(stage, path);
     }
@@ -347,8 +389,103 @@ public sealed class LocalRealm : IRealm
     }
 
     /// <summary>Opens a regular file without following its final symbolic link.</summary>
-    internal FileStream OpenRegularRead(string target) =>
-        RegularFileHandle.Open(ResolveWithoutFinalLink(target));
+    internal FileStream OpenRegularRead(string target)
+    {
+        var path = ResolveWithoutFinalLink(target);
+        return SafeTree.Available
+            ? new FileStream(
+                SafeTree.OpenReadAt(_root, RelativeToRoot(path, target)),
+                FileAccess.Read, 1 << 16)
+            : RegularFileHandle.Open(path);
+    }
+
+    /// <summary>Resolves a target and proves the resolved path is still the access the handle
+    /// granted. A link inside the realm can otherwise turn a granted target into a sealed or
+    /// ungranted sibling while every raw-string check still passes.</summary>
+    private string ResolveAuthorized(ICapability capability, string target, bool write) =>
+        Authorize(capability, target, Resolve(target), write);
+
+    private string ResolveAuthorizedWithoutFinalLink(ICapability capability, string target) =>
+        Authorize(capability, target, ResolveWithoutFinalLink(target), write: true);
+
+    private string Authorize(
+        ICapability capability,
+        string target,
+        string resolved,
+        bool write)
+    {
+        var relative = Path.GetRelativePath(_root, resolved).Replace('\\', '/');
+        if (relative is "." or ".."
+            || relative.StartsWith("../", StringComparison.Ordinal)
+            || Path.IsPathRooted(relative))
+        {
+            throw Escape(target);
+        }
+
+        if (!write)
+            return resolved; // a read through an in-realm link stays inside the realm
+
+        foreach (var seal in _seals)
+        {
+            var prefix = SealPrefix(seal);
+            if (prefix is null
+                || !string.Equals(
+                    EffectFamily(seal.Kind), EffectFamily(_kind), StringComparison.Ordinal))
+                continue;
+            if (prefix.Length == 0 || CapabilityBroker.Covers(prefix, relative))
+            {
+                throw new CapabilityRefusedException(new Diagnostic(
+                    "realm.sealed", null, null,
+                    $"'{target}' resolves to sealed '{relative}' ({seal.Reason})"));
+            }
+        }
+
+        if (!capability.Effects.Any(effect =>
+                string.Equals(
+                    EffectFamily(effect.Kind), EffectFamily(_kind), StringComparison.Ordinal)
+                && effect.Write
+                && CapabilityBroker.Covers(effect.Target, relative)))
+        {
+            throw new CapabilityRefusedException(new Diagnostic(
+                "realm.redirected", null, null,
+                $"'{target}' resolves to '{relative}', which this handle did not grant"));
+        }
+
+        return resolved;
+    }
+
+    /// <summary>Seals are declared by modules that may name an absolute root (and may use the
+    /// host's path separators). Enforcement compares realm-relative targets, so convert a prefix
+    /// under this root to its relative suffix; a prefix outside this realm can never match here.</summary>
+    private string? SealPrefix(Seal seal)
+    {
+        if (string.IsNullOrEmpty(seal.Prefix))
+            return string.Empty;
+        var normalized = seal.Prefix.Replace('\\', '/');
+        if (!Path.IsPathRooted(seal.Prefix))
+            return normalized;
+        try
+        {
+            var absolute = Path.GetFullPath(seal.Prefix);
+            var relative = Path.GetRelativePath(_root, absolute).Replace('\\', '/');
+            if (relative is "." or ".."
+                || relative.StartsWith("../", StringComparison.Ordinal)
+                || Path.IsPathRooted(relative))
+            {
+                return relative == "." ? string.Empty : null;
+            }
+            return relative;
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    private static string EffectFamily(string kind) =>
+        string.Equals(kind, EffectKinds.FileDelete, StringComparison.Ordinal)
+            ? EffectKinds.FileSystem
+            : kind;
 
     private string ResolveWithoutFinalLink(string target)
     {
@@ -376,14 +513,22 @@ public sealed class LocalRealm : IRealm
     public string Locate(ICapability capability, string target, bool write = false)
     {
         CapabilityGuard.Demand(capability, _kind, target, write);
-        return Resolve(target);
+        return ResolveAuthorized(capability, target, write);
     }
 
     /// <summary>Reads a target, but only if the handle says so.</summary>
     public byte[] Read(ICapability capability, string target)
     {
         CapabilityGuard.Demand(capability, _kind, target, write: false);
-        return File.ReadAllBytes(Resolve(target));
+        var path = ResolveAuthorized(capability, target, write: false);
+        if (!SafeTree.Available)
+            return File.ReadAllBytes(path);
+        using var file = new FileStream(
+            SafeTree.OpenReadAt(_root, RelativeToRoot(path, target)),
+            FileAccess.Read, 1 << 16);
+        using var buffer = new MemoryStream();
+        file.CopyTo(buffer);
+        return buffer.ToArray();
     }
 
     /// <summary>Stages and commits a write, but only if the handle says so.</summary>
@@ -399,8 +544,21 @@ public sealed class LocalRealm : IRealm
         Fingerprint? promised, CancellationToken ct)
     {
         CapabilityGuard.Demand(capability, _kind, target, write: true);
-        await StageAsync(step, content, ct);
-        await CommitAsync(step, target, promised, ct);
+        _ = ResolveAuthorized(capability, target, write: true);
+        if (!SafeTree.Available)
+        {
+            await StageAsync(step, content, ct);
+            _ = ResolveAuthorized(capability, target, write: true);
+            await CommitAsync(step, target, promised, ct);
+            return;
+        }
+
+        await using var file = CreateStage(step);
+        await file.WriteAsync(content, ct);
+        await file.FlushAsync(ct);
+        file.Flush(flushToDisk: true);
+        _ = ResolveAuthorized(capability, target, write: true);
+        await CommitAsync(step, target, promised, file.SafeFileHandle, ct);
     }
 
     /// <summary>Fetches into a staged form and commits it, but only if the handle says so — for
@@ -433,16 +591,38 @@ public sealed class LocalRealm : IRealm
 
         // Refused before the first packet: an unwritable target makes the bytes pointless, and
         // asking for them anyway would tell a server about a plan that was never allowed to run.
-        Resolve(target);
+        _ = ResolveAuthorized(capability, target, write: true);
 
         if (source.ExactBytes is not { } exactBytes || exactBytes < 0)
             throw new CapabilityRefusedException(new Diagnostic(
                 "fetch.unbounded", null, null,
                 $"read of {source.Kind} '{source.Target}' declares no exact byte count"));
 
-        await using (var file = File.Create(StagePath(step)))
+        if (!SafeTree.Available)
+        {
+            await using (var portable = CreateStage(step))
+            await using (var portableBounded =
+                new BoundedWriteStream(portable, exactBytes, source.Target))
+            {
+                await fetcher.FetchAsync(capability, source, portableBounded, ct);
+                if (portableBounded.Written != exactBytes)
+                    throw new IOException(
+                        $"'{source.Target}' ended after {portableBounded.Written} bytes; the "
+                        + $"publisher declared {exactBytes}");
+                await portableBounded.FlushAsync(ct);
+                portable.Flush(flushToDisk: true);
+            }
+
+            _ = ResolveAuthorized(capability, target, write: true);
+            await CommitAsync(step, target, promised, ct);
+            return;
+        }
+
+        SafeFileHandle stageHandle;
+        await using (var file = CreateStage(step))
         await using (var bounded = new BoundedWriteStream(file, exactBytes, source.Target))
         {
+            stageHandle = file.SafeFileHandle;
             await fetcher.FetchAsync(capability, source, bounded, ct);
             if (bounded.Written != exactBytes)
                 throw new IOException(
@@ -450,9 +630,9 @@ public sealed class LocalRealm : IRealm
                     + exactBytes);
             await bounded.FlushAsync(ct);
             file.Flush(flushToDisk: true);
+            _ = ResolveAuthorized(capability, target, write: true);
+            await CommitAsync(step, target, promised, stageHandle, ct);
         }
-
-        await CommitAsync(step, target, promised, ct);
     }
 
     /// <summary>The read-effect family a step declares to re-materialize a target from bytes the
@@ -506,8 +686,49 @@ public sealed class LocalRealm : IRealm
                 $"the content store no longer holds {id}, so '{target}' cannot be restored from it; "
                 + "re-import the pack to readmit the bytes"));
 
-        Store.Materialize(id, Resolve(target), _policy);
+        _ = ResolveAuthorized(capability, target, write: true);
+        Store.MaterializeRelative(id, RawRelative(target), _policy, _root);
         return Task.CompletedTask;
+    }
+
+    /// <summary>Creates a stage file without following a link someone placed at its predictable
+    /// name. Deleting a link removes the link, not its target; <see cref="FileMode.CreateNew"/>
+    /// then refuses a replacement rather than writing through it.</summary>
+    /// <summary>Checks that a resolved path is still below the realm and returns the relative
+    /// spelling a descriptor-relative operation opens without following links.</summary>
+    private string RelativeToRoot(string path, string target)
+    {
+        var relative = Path.GetRelativePath(_root, path).Replace('\\', '/');
+        if (relative is "." or ".."
+            || relative.StartsWith("../", StringComparison.Ordinal)
+            || Path.IsPathRooted(relative))
+            throw Escape(target);
+        return relative;
+    }
+
+    /// <summary>The raw target spelling, validated by <see cref="Resolve"/> elsewhere, used for
+    /// descriptor-relative publication. It is deliberately not the resolved path: opening the
+    /// spelling and refusing every symbolic-link component is what makes a parent swap fail closed
+    /// instead of redirecting the rename.</summary>
+    private static string RawRelative(string target) =>
+        target.Replace('\\', '/');
+
+    private FileStream CreateStage(StepId step)
+    {
+        var path = StagePath(step);
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The create below reports the real conflict if the entry is still there.
+        }
+
+        return SafeTree.Available
+            ? SafeTree.CreateFile(_stage, Path.GetRelativePath(_stage, path))
+            : new FileStream(
+                path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
     }
 
     private string StagePath(StepId step) =>

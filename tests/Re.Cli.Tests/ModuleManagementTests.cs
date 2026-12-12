@@ -41,6 +41,11 @@ public sealed class ModuleManagementTests
         listed.Written.Should().Contain(SampleId).And.Contain("unsigned");
         listed.Written.Should().Contain("rl module list --details").And.NotContain("Re.Sample.ExternalModule.dll");
 
+        var health = await rl.RunAsync("module", "list", "--health");
+
+        health.Exit.Should().Be(0, Because(health));
+        health.Written.Should().Contain("Module health");
+
         var details = await rl.RunAsync("module", "list", "--details");
 
         details.Exit.Should().Be(0, Because(details));

@@ -597,7 +597,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Local games'), findsOneWidget);
+    expect(find.text('Catalog'), findsOneWidget);
     expect(find.text('Hades'), findsWidgets);
     expect(find.text('Skyrim'), findsWidgets);
     expect(find.text('Retro ROM'), findsWidgets);

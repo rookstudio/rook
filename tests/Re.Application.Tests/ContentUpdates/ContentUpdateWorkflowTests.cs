@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Re.Application.ContentUpdates;
 using Re.Product;
@@ -50,6 +51,45 @@ public sealed class UpdateWorkflowTests
                 workflow.ApplyAsync("eco:test"))
             .Should().ThrowAsync<ContentUpdateException>();
         unconfirmed.Which.Code.Should().Be(ContentUpdateErrorCodes.ConfirmationRequired);
+    }
+
+    [Fact]
+    public async Task RepeatedChecksUseTheDurableCacheAndRefreshOrApplyBypassIt()
+    {
+        var settings = new FakeSettings();
+        var game = new FakeUpdate("eco:test");
+        var workflow = new ContentUpdateWorkflow(
+            Registry(game),
+            settings,
+            new FixedTime(new DateTimeOffset(2026, 12, 7, 12, 0, 0, TimeSpan.Zero)));
+
+        await workflow.ListAsync(check: true);
+        game.Checks.Should().Be(1);
+        await workflow.ListAsync(check: true);
+        game.Checks.Should().Be(1, "a five-minute cached answer is still evidence");
+
+        await workflow.ListAsync(check: true, refresh: true);
+        game.Checks.Should().Be(2);
+
+        await workflow.ApplyAsync("eco:test", confirmed: true);
+        await workflow.ListAsync(check: true);
+        game.Checks.Should().Be(3, "an apply invalidates the cached pre-apply answer");
+    }
+
+    [Fact]
+    public async Task AMalformedCheckCacheIsDiscardedInsteadOfRefusing()
+    {
+        var settings = new FakeSettings
+        {
+            [ContentUpdateSettingKeys.CheckCache] = "{not-json",
+        };
+        var game = new FakeUpdate("eco:test");
+        var workflow = new ContentUpdateWorkflow(Registry(game), settings);
+
+        var rows = await workflow.ListAsync(check: true);
+
+        rows.Should().ContainSingle();
+        game.Checks.Should().Be(1);
     }
 
     [Fact]
@@ -148,24 +188,32 @@ public sealed class UpdateWorkflowTests
         public bool Mods { get; init; }
         public bool Available { get; set; }
         public bool FailApply { get; set; }
+
+        public bool NullCapabilities { get; init; }
         public int Applied { get; private set; }
+        public int Checks { get; private set; }
 
         public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
-            Task.FromResult(new GameStatus(Id, DisplayName, true, "ready", [])
-            {
-                Capabilities = new GameCapabilities
+            Task.FromResult(NullCapabilities
+                ? new GameStatus(Id, DisplayName, true, "ready", []) { Capabilities = null! }
+                : new GameStatus(Id, DisplayName, true, "ready", [])
                 {
-                    ManagesInstall = Managed,
-                    HasMods = Mods,
-                },
-            });
+                    Capabilities = new GameCapabilities
+                    {
+                        ManagesInstall = Managed,
+                        HasMods = Mods,
+                    },
+                });
 
         public Task<ContentUpdateCheck> CheckAsync(
             string? instanceId,
-            CancellationToken ct = default) =>
-            Task.FromResult(new ContentUpdateCheck(
+            CancellationToken ct = default)
+        {
+            Checks++;
+            return Task.FromResult(new ContentUpdateCheck(
                 GameId, instanceId ?? "main", "old", Available ? "new" : "old",
                 Available, Available ? "update available" : "current", []));
+        }
 
         public Task<ContentUpdateResult> ApplyAsync(
             ContentUpdateApplyRequest request,
@@ -179,6 +227,62 @@ public sealed class UpdateWorkflowTests
                 GameId, request.InstanceId ?? "main", true, "old", "new", 1, "updated",
                 ["mod:change"]));
         }
+    }
+
+    [Fact]
+    public async Task ANullInspectionDoesNotHideAnotherUpdateSource()
+    {
+        var workflow = new ContentUpdateWorkflow(
+            Registry(new NullInspectUpdate("eco:null"), new FakeUpdate("eco:valid")),
+            new FakeSettings());
+
+        var rows = await workflow.ListAsync(check: false);
+
+        rows.Should().ContainSingle().Which.GameId.Should().Be("eco:valid");
+    }
+
+    private sealed class NullInspectUpdate(string gameId) : IGameStatus, IContentUpdate
+    {
+        public string Id => gameId;
+        public string DisplayName => gameId;
+        public string GameId => gameId;
+        public bool Managed => true;
+        public bool Mods => false;
+
+        public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
+            Task.FromResult<GameStatus>(null!);
+
+        public Task<ContentUpdateCheck> CheckAsync(
+            string? instanceId, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<ContentUpdateResult> ApplyAsync(
+            ContentUpdateApplyRequest request,
+            IProgress<ContentUpdateProgress>? progress = null,
+            CancellationToken ct = default) =>
+            throw new NotSupportedException();
+    }
+
+    [Fact]
+    public async Task NullCapabilitiesAndNullCacheEntriesAreSkipped()
+    {
+        var nullCapabilities = new FakeUpdate("eco:null-cap") { NullCapabilities = true };
+        var workflow = new ContentUpdateWorkflow(
+            Registry(nullCapabilities), new FakeSettings());
+        var skipped = await FluentActions.Awaiting(() => workflow.ListAsync(check: false))
+            .Should().ThrowAsync<ContentUpdateException>();
+        skipped.Which.Code.Should().Be(ContentUpdateErrorCodes.NotOwned);
+
+        var settings = new FakeSettings
+        {
+            [ContentUpdateSettingKeys.CheckCache] = JsonSerializer.Serialize(
+                new Dictionary<string, object?> { ["eco:test\0"] = null }),
+        };
+        var game = new FakeUpdate("eco:test");
+        var cached = await new ContentUpdateWorkflow(Registry(game), settings)
+            .ListAsync(check: true);
+        cached.Should().ContainSingle();
+        game.Checks.Should().Be(1);
     }
 
     private sealed class FakeSettings : IContentUpdatePolicySettings

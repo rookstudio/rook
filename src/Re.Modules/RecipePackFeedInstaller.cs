@@ -503,7 +503,7 @@ public static class RecipePackFeedInstaller
         }
         if (new FileInfo(path).Length > maximum)
             throw TooLarge(label, maximum);
-        return await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
+        return await RegularFile.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
     }
 
     private static RecipePackFeedException TooLarge(string label, int maximum) =>

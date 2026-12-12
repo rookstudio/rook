@@ -75,6 +75,7 @@ public static class GamePackageArchive
                     if (IsLink(source, attributes))
                         continue;
 
+                    RegularFile.EnsureRegular(source);
                     var info = new FileInfo(source);
                     var zipEntry = zip.CreateEntry(archivePath, CompressionLevel.Optimal);
                     await using var input = new FileStream(

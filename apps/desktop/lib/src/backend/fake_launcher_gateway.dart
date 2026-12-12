@@ -24,6 +24,7 @@ class FakeLauncherGateway implements LauncherGateway {
       StreamController<LauncherEvent>.broadcast();
   final Map<String, String> _bindings = {};
   final Map<String, String> _settings = {};
+  String? _appliedAssetId;
   final List<List<String>> startedCommands = [];
   final List<List<String>> runCommands = [];
   final List<Map<String, Object?>> promptAnswers = [];
@@ -90,6 +91,72 @@ class FakeLauncherGateway implements LauncherGateway {
     }
     if (argv.length >= 2 && argv[0] == 'stats') {
       return _fakeStatsCommand(argv);
+    }
+    if (argv.length >= 2 && argv[0] == 'asset') {
+      const themePayload =
+          '{"colors":{"primary":"#7CE7A0","surface":"#090C0A"}}';
+      const localePayload =
+          '{"locale":"de-DE","strings":{"back":"Zurück","cancel":"Abbrechen"}}';
+      final assets = [
+        {
+          'id': 'theme.night',
+          'version': '1.0.0',
+          'kind': 'theme',
+          'displayName': 'Night',
+          'root': '/tmp/rook/assets/theme.night/1.0.0',
+          'entry': 'theme.json',
+          'payloadJson': themePayload,
+        },
+        {
+          'id': 'locale.de',
+          'version': '1.0.0',
+          'kind': 'locale',
+          'displayName': 'Deutsch',
+          'root': '/tmp/rook/assets/locale.de/1.0.0',
+          'entry': 'locale.json',
+          'payloadJson': localePayload,
+        },
+      ];
+      Map<String, Object?>? current() {
+        final id = _appliedAssetId;
+        if (id == null) return null;
+        for (final asset in assets) {
+          if (asset['id'] == id) return asset;
+        }
+        return null;
+      }
+
+      if (argv.length == 2 && argv[1] == 'list') {
+        return _commandSuccess(
+          fields: [CommandField(label: 'Assets', value: '${assets.length}')],
+          payload: {'assets': assets, 'current': current()},
+          payloadType: 'AssetPackageList',
+        );
+      }
+      if (argv.length == 2 && argv[1] == 'current') {
+        return _commandSuccess(
+          fields: [
+            CommandField(label: 'Current', value: _appliedAssetId ?? 'none'),
+          ],
+          payload: {'current': current()},
+          payloadType: 'AssetPackageInfo',
+        );
+      }
+      if (argv.length == 3 && argv[1] == 'apply') {
+        final id = argv[2];
+        if (!assets.any((asset) => asset['id'] == id)) {
+          return CommandResult(
+            succeeded: false,
+            error: 'No installed asset package has id \'$id\'.',
+          );
+        }
+        _appliedAssetId = id;
+        return _commandSuccess(
+          fields: [CommandField(label: 'Applied', value: id)],
+          payload: current(),
+          payloadType: 'AssetPackageInfo',
+        );
+      }
     }
     if (argv.length >= 2 && argv[0] == 'settings') {
       const defaults = <String, (String, String, List<String>, String)>{
@@ -1069,6 +1136,26 @@ class FakeLauncherGateway implements LauncherGateway {
   }
 
   List<Map<String, Object?>> _fakeCatalog() => [
+    {
+      'id': 're.modules/asset.list',
+      'path': ['asset', 'list'],
+      'summary': 'List installed theme and locale packages',
+      'description': 'Read data-only packages and the selected one.',
+      'examples': ['rl asset list'],
+      'execution': 'read-only',
+      'params': <Object>[],
+    },
+    {
+      'id': 're.modules/asset.apply',
+      'path': ['asset', 'apply'],
+      'summary': 'Apply a theme or locale package',
+      'description': 'Select a data-only package for the desktop to apply.',
+      'examples': ['rl asset apply theme.night'],
+      'execution': 'write',
+      'params': [
+        _param('id', 'Argument', required: true, help: 'Installed asset package id.'),
+      ],
+    },
     {
       'id': 're.product/library.list',
       'path': ['library', 'list'],

@@ -32,6 +32,11 @@ public static class ContentDeploymentOrigins
 
     /// <summary>A baseline game file the deployment must never mutate.</summary>
     public const string Game = "game";
+
+    /// <summary>Bytes a person adopted into the ownership record. They are not part of the
+    /// game's desired set, so a later plan leaves them in place instead of treating the absence
+    /// from that set as a removal.</summary>
+    public const string External = "external";
 }
 
 /// <summary>The stable per-target states an inspection reports. A state is evidence about one
@@ -62,6 +67,10 @@ public static class ContentDeploymentStates
 
     /// <summary>A baseline game file; the engine never mutates it.</summary>
     public const string GameFile = "game-file";
+
+    /// <summary>Bytes adopted from the instance into the ownership record. They are reported
+    /// separately because they are not drift from a desired set.</summary>
+    public const string External = "external";
 }
 
 /// <summary>The stable operation kinds a plan contains. <see cref="Backup"/> and
@@ -235,6 +244,28 @@ public sealed record ContentDeploymentPurgeRequest(
     bool Confirmed = false,
     bool Force = false);
 
+/// <summary>The stable outcomes a recovery pass reports.</summary>
+public static class ContentDeploymentRecoveryOutcomes
+{
+    /// <summary>There was no interrupted run.</summary>
+    public const string None = "none";
+
+    /// <summary>The interrupted effects were rolled back; the old record remains authoritative.</summary>
+    public const string RolledBack = "rolled-back";
+
+    /// <summary>The run had already written its ownership record; its effects stay committed.</summary>
+    public const string Committed = "committed";
+}
+
+/// <summary>What a recovery pass found and did. Recovery is the only deployment call a host may
+/// make before launch without applying a desired set; it never reads content or plan input.</summary>
+public sealed record ContentDeploymentRecovery(
+    string InstanceId,
+    bool Recovered,
+    string? OperationId,
+    string Outcome,
+    IReadOnlyList<string> Warnings);
+
 /// <summary>The outcome of an apply or purge. Counts are effects that actually ran; a plan that
 /// needed no step returns zero without being called unsuccessful.</summary>
 public sealed record ContentDeploymentResult(
@@ -246,10 +277,52 @@ public sealed record ContentDeploymentResult(
     int Removed,
     IReadOnlyList<string> Warnings);
 
-/// <summary>Optional capability on the same game contribution that exposes <see cref="IContentGame"/>.
-/// The game supplies the desired files, roots and source paths; the engine supplies ownership,
-/// planning, applying, verification, purge and crash recovery. Implementations are trusted code:
-/// the engine confines paths and never follows a link out of a root, but it is not a sandbox.</summary>
+/// <summary>One existing path to adopt as external bytes. <see cref="EntryId"/> is optional; a
+/// generated stable id is used when omitted, so a caller can adopt a user edit without inventing
+/// a catalog identity.</summary>
+public sealed record ContentDeploymentIngestTarget(
+    ContentFileTarget Target,
+    string? EntryId = null);
+
+/// <summary>A consented adoption of existing files into the ownership record. Adoption never
+/// writes file bytes; it records the digest, size and timestamp it found so a later plan preserves
+/// the file instead of treating it as an unowned edit.</summary>
+public sealed record ContentDeploymentIngestRequest(
+    string InstanceId,
+    bool Confirmed = false,
+    IReadOnlyList<ContentDeploymentIngestTarget>? Targets = null);
+
+/// <summary>What an adoption recorded. <see cref="Adopted"/> counts new and refreshed records;
+/// <see cref="Missing"/> names targets that were absent or unreadable and therefore not adopted.</summary>
+public sealed record ContentDeploymentIngestResult(
+    bool Applied,
+    string OperationId,
+    string? Revision,
+    int Adopted,
+    int Missing,
+    IReadOnlyList<string> Warnings);
+
+/// <summary>Optional adoption capability. A game exposes it on the same contribution as
+/// <see cref="IContentDeployment"/> when it wants users to keep externally changed or untracked
+/// files without the game's desired set deleting them on the next apply.</summary>
+public interface IContentDeploymentIngest
+{
+    /// <summary>Stable ecosystem id, shared with <see cref="IContentDeployment.GameId"/>.</summary>
+    string GameId { get; }
+
+    /// <summary>Records existing targets as external bytes under the instance lock. It refuses
+    /// without consent and never modifies a target's bytes.</summary>
+    Task<ContentDeploymentIngestResult> IngestAsync(
+        ContentDeploymentIngestRequest request,
+        CancellationToken ct = default);
+}
+
+/// <summary>Optional capability on a game contribution. The game supplies the desired files, roots
+/// and source paths; the engine supplies ownership, planning, applying, verification, purge and
+/// crash recovery. A game with instances normally also exposes <see cref="IContentGame"/> so the
+/// deployment can be resolved by instance, but a single-install game may expose this alone.
+/// Implementations are trusted code: the engine confines paths and never follows a link out of a
+/// root, but it is not a sandbox.</summary>
 public interface IContentDeployment
 {
     /// <summary>Stable ecosystem id, shared with <see cref="IGameStatus.Id"/>.</summary>
@@ -272,6 +345,11 @@ public interface IContentDeployment
         ContentDeploymentRequest request,
         IProgress<ContentApplyProgress>? progress = null,
         CancellationToken ct = default);
+
+    /// <summary>Recovers one interrupted run under the engine lock, without applying or purging.
+    /// A host calls this before launch so a half-applied instance never reaches the game.</summary>
+    Task<ContentDeploymentRecovery> RecoverAsync(
+        string instanceId, CancellationToken ct = default);
 
     /// <summary>Removes the deployment's files, preserving edited files in the backup area and
     /// restoring recorded backups where the target is absent.</summary>

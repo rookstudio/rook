@@ -170,7 +170,7 @@ impl LauncherService for RookDaemon {
             .await?;
         // The greeting decides whether this subscription exists before any event is returned, so an
         // unknown operation is a NOT_FOUND status rather than an empty stream.
-        match connection.next().await? {
+        match Backend::next_control(&mut connection).await? {
             Some(frame) if frame.kind == "error" => return Err(frame.into_status()),
             Some(frame) if frame.kind == "ack" => {}
             Some(_) => {
@@ -323,6 +323,15 @@ fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
 fn create_private_dir(dir: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
+        if std::fs::symlink_metadata(dir)
+            .map(|metadata| metadata.file_type().is_symlink())
+            .unwrap_or(false)
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("refusing to use symbolic link '{}' as a private directory", dir.display()),
+            ));
+        }
         let mut builder = std::fs::DirBuilder::new();
         builder.recursive(true).mode(0o700);
         builder.create(dir)?;
@@ -338,20 +347,25 @@ fn create_private_dir(dir: &Path) -> std::io::Result<()> {
 
 /// Write a file that no other user can read, including when it already existed.
 fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    // Remove the previous entry instead of opening it: remove_file deletes a symbolic link itself,
+    // never its target, and create_new then fails if a racing writer plants anything in its place.
+    match std::fs::remove_file(path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
     #[cfg(unix)]
     let mut file = OpenOptions::new()
         .write(true)
-        .create(true)
-        .truncate(true)
+        .create_new(true)
         .mode(0o600)
         .open(path)?;
     #[cfg(not(unix))]
     let mut file = OpenOptions::new()
         .write(true)
-        .create(true)
-        .truncate(true)
+        .create_new(true)
         .open(path)?;
-    // `mode` only applies on creation; narrow an existing file before writing.
+    // `mode` only applies on creation; narrow the fresh file before writing.
     #[cfg(unix)]
     {
         let mut permissions = file.metadata()?.permissions();
@@ -473,6 +487,25 @@ fn now_nanos() -> u128 {
         .unwrap_or(0)
 }
 
+/// The adapter has no TLS and a bearer token in cleartext HTTP/2 metadata, so a non-loopback bind
+/// would publish the credential to the network. Refuse before the socket is created; the documented
+/// trust boundary is the local machine.
+fn loopback_address(text: &str) -> std::io::Result<SocketAddr> {
+    let address: SocketAddr = text.parse().map_err(|error| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("listen address '{text}' is not host:port: {error}"),
+        )
+    })?;
+    if !address.ip().is_loopback() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("rookd is loopback-only; refusing to bind {address}"),
+        ));
+    }
+    Ok(address)
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -498,7 +531,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .find_map(|pair| (pair[0] == "--listen").then(|| pair[1].to_string()))
         .or_else(|| std::env::var("ROOKD_LISTEN").ok())
         .unwrap_or_else(|| "127.0.0.1:47654".into());
-    let address: SocketAddr = listen.parse()?;
+    let address = loopback_address(&listen)?;
     let backend = Backend::from_environment(rl_binary());
 
     // Bind before publishing the token or pid. A second rookd therefore fails at the

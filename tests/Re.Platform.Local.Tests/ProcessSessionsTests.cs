@@ -50,6 +50,190 @@ public sealed class ProcessSessionsTests
     }
 
     [Fact]
+    public async Task ARecordCannotNameALogOrIdOutsideTheLedger()
+    {
+        var root = NewRoot();
+        var victim = Path.Combine(
+            Path.GetTempPath(), "re-session-victim-" + Guid.NewGuid().ToString("n"));
+        File.WriteAllText(victim, "private");
+        try
+        {
+            var forged = new ProcessSessionRecord(
+                LocalProcessSessions.SchemaVersion,
+                "../victim",
+                Environment.ProcessId,
+                DateTimeOffset.UtcNow,
+                "sh",
+                root,
+                victim,
+                DateTimeOffset.UtcNow,
+                LocalProcessSessions.ExitedState,
+                0,
+                null,
+                Environment.ProcessId,
+                null);
+            File.WriteAllText(
+                Path.Combine(root, "forged.json"),
+                System.Text.Json.JsonSerializer.Serialize(
+                    forged, new System.Text.Json.JsonSerializerOptions(
+                        System.Text.Json.JsonSerializerDefaults.Web)));
+            if (!OperatingSystem.IsWindows())
+            {
+                File.CreateSymbolicLink(
+                    Path.Combine(root, "linked.json"),
+                    Path.Combine(root, "forged.json"));
+            }
+
+            await using var sessions = new LocalProcessSessions(root);
+
+            sessions.Find("forged").Should().BeNull();
+            sessions.Find("../victim").Should().BeNull();
+            sessions.List().Should().BeEmpty();
+            File.ReadAllText(victim).Should().Be("private");
+        }
+        finally
+        {
+            File.Delete(victim);
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
+    public async Task CensoringSurvivesASecretSplitAcrossPipeReads()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(), "re-process-sessions", Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            await using var sessions = new LocalProcessSessions(root);
+            var filler = new string('a', 4090);
+            var session = await sessions.StartAsync(new ProcessSessionSpec(
+                "/bin/sh",
+                [
+                    "-c",
+                    "printf '%s' \"$1\"; printf 'SECRET'; sleep 0.2; printf '%s' '-TOKEN'",
+                    "sh",
+                    filler,
+                ],
+                root,
+                new Dictionary<string, string>(StringComparer.Ordinal))
+            {
+                Censor = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["SECRET-TOKEN"] = "[secret]",
+                },
+            });
+
+            await session.WaitAsync();
+            var output = await session.ReadOutputAsync();
+
+            output.Should().Contain("[secret]");
+            output.Should().NotContain("SECRET");
+            output.Should().NotContain("-TOKEN");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
+    public async Task OverlappingCensorLiteralsAreMaskedAsOneSpan()
+    {
+        var root = NewRoot();
+        try
+        {
+            await using var sessions = new LocalProcessSessions(root);
+            var session = await sessions.StartAsync(new ProcessSessionSpec(
+                "/bin/sh",
+                ["-c", "printf 'SECRETALPHABETA'"],
+                root,
+                new Dictionary<string, string>(StringComparer.Ordinal))
+            {
+                Censor = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["SECRETALPHA"] = "[one]",
+                    ["ALPHABETA"] = "[two]",
+                },
+            });
+
+            await session.WaitAsync();
+            var output = await session.ReadOutputAsync();
+
+            output.Should().Be("[one]");
+            (await File.ReadAllTextAsync(session.OutputPath!)).Should().Be("[one]");
+            output.Should().NotContain("SECRETALPHA").And.NotContain("ALPHABETA");
+        }
+        finally
+        {
+            TryDelete(root);
+        }
+    }
+
+    [Fact]
+    public async Task ACensorReplacementIsNotRescannedForOtherLiterals()
+    {
+        var root = NewRoot();
+        try
+        {
+            await using var sessions = new LocalProcessSessions(root);
+            var session = await sessions.StartAsync(new ProcessSessionSpec(
+                "/bin/sh",
+                ["-c", "printf 'ALPHA'"],
+                root,
+                new Dictionary<string, string>(StringComparer.Ordinal))
+            {
+                Censor = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["ALPHA"] = "REPLACED",
+                    ["REPLACED"] = "[double]",
+                },
+            });
+
+            await session.WaitAsync();
+            var output = await session.ReadOutputAsync();
+
+            output.Should().Be("REPLACED");
+        }
+        finally
+        {
+            TryDelete(root);
+        }
+    }
+
+    [Fact]
+    public async Task CapturedOutputIsOwnerOnly()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        var root = Path.Combine(
+            Path.GetTempPath(), "re-process-sessions", Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            await using var sessions = new LocalProcessSessions(root);
+            var session = await sessions.StartAsync(new ProcessSessionSpec(
+                "/bin/sh",
+                ["-c", "printf 'session-output'"],
+                root,
+                new Dictionary<string, string>(StringComparer.Ordinal)));
+
+            await session.WaitAsync();
+
+            File.GetUnixFileMode(session.OutputPath!).Should().Be(
+                UnixFileMode.UserRead | UnixFileMode.UserWrite,
+                "captured command output can contain user or secret-bearing data");
+            File.GetUnixFileMode(Path.Combine(root, session.Id + ".json")).Should().Be(
+                UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
     public async Task ExplicitEnvironmentAndCensorAreApplied()
     {
         var root = Path.Combine(Path.GetTempPath(), "re-process-sessions", Guid.NewGuid().ToString("n"));
@@ -166,6 +350,45 @@ public sealed class ProcessSessionsTests
             // record names a process that no longer exists, never this one.
             IsAlive(pid).Should().BeTrue();
             session.HasExited.Should().BeTrue("the recorded process is gone even though its pid lives");
+        }
+        finally
+        {
+            TryDelete(root);
+        }
+    }
+
+    [Fact]
+    public async Task AnUnprovableStartTimeIsNotTreatedAsALiveOwnedProcess()
+    {
+        var root = NewRoot();
+        try
+        {
+            var pid = Environment.ProcessId;
+            var logPath = Path.Combine(root, "proc-unknown-start.log");
+            await File.WriteAllTextAsync(logPath, "recorded");
+            LocalProcessSessions.WriteRecord(root, new ProcessSessionRecord(
+                LocalProcessSessions.SchemaVersion,
+                "proc-unknown-start",
+                pid,
+                DateTimeOffset.UtcNow.AddHours(-1),
+                "sh",
+                root,
+                logPath,
+                DateTimeOffset.UtcNow.AddHours(-1),
+                LocalProcessSessions.RunningState,
+                null,
+                null,
+                Environment.ProcessId,
+                null));
+
+            await using var sessions = new LocalProcessSessions(root);
+            var session = sessions.Find("proc-unknown-start");
+            session.Should().NotBeNull();
+            await session!.StopAsync();
+
+            IsAlive(pid).Should().BeTrue("the test process must not be killed");
+            session.HasExited.Should().BeTrue(
+                "a record without a provable start time cannot own a live pid");
         }
         finally
         {

@@ -58,6 +58,55 @@ public static class DaemonProtocol
         var line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
         return line is null ? default : JsonSerializer.Deserialize<T>(line, Json);
     }
+
+    /// <summary>A text reader that refuses a line before it grows past a byte-independent
+    /// character bound, while preserving the bytes it read ahead past the newline for the next
+    /// call. The daemon's handshake and request lines use it so a local peer cannot make the
+    /// process allocate an unbounded string.</summary>
+    internal sealed class BoundedLineReader(TextReader inner, int maximumLineChars) : TextReader
+    {
+        private readonly char[] _buffer = new char[8192];
+        private int _offset;
+        private int _count;
+
+        public override async ValueTask<string?> ReadLineAsync(CancellationToken ct)
+        {
+            var line = new StringBuilder();
+            while (true)
+            {
+                if (_offset == _count)
+                {
+                    _count = await inner.ReadAsync(_buffer.AsMemory(), ct).ConfigureAwait(false);
+                    _offset = 0;
+                    if (_count == 0)
+                        return line.Length == 0 ? null : TrimReturn(line);
+                }
+
+                var newline = Array.IndexOf(_buffer, '\n', _offset, _count - _offset);
+                if (newline >= 0)
+                {
+                    var take = newline - _offset;
+                    if (line.Length + take > maximumLineChars)
+                        throw TooLong();
+                    line.Append(_buffer, _offset, take);
+                    _offset = newline + 1;
+                    return TrimReturn(line);
+                }
+
+                var available = _count - _offset;
+                if (line.Length + available > maximumLineChars)
+                    throw TooLong();
+                line.Append(_buffer, _offset, available);
+                _offset = _count;
+            }
+        }
+
+        private InvalidDataException TooLong() =>
+            new($"A daemon line exceeds {maximumLineChars} characters.");
+
+        private static string TrimReturn(StringBuilder line) =>
+            line.Length > 0 && line[^1] == '\r' ? line.ToString(0, line.Length - 1) : line.ToString();
+    }
 }
 
 /// <summary>A compact, hostable view of one operation for the <c>ops list</c> surface. Command

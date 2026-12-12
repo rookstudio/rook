@@ -142,9 +142,24 @@ public sealed class SaveSnapshotWorkflowTests
         Entries = [new SaveSnapshotEntry(target, blob, 4)],
     };
 
+    [Fact]
+    public async Task ANullRootListIsAnInvalidSaveSet()
+    {
+        using var temp = new TempWorkspace();
+        var game = new FakeSaveGame(temp) { NullRoots = true };
+        var engine = new SaveSnapshotWorkflow(new InMemoryStore(), temp.Workspace);
+
+        var action = () => engine.CaptureAsync(game, "main");
+
+        var error = await action.Should().ThrowAsync<SaveException>();
+        error.Which.Code.Should().Be(SaveErrorCodes.InvalidSaveSet);
+    }
+
     private sealed class FakeSaveGame(TempWorkspace temp) : ISaveGame
     {
         public int Retention { get; init; } = 10;
+
+        public bool NullRoots { get; init; }
 
         public string GameId => "eco:test";
 
@@ -159,6 +174,9 @@ public sealed class SaveSnapshotWorkflowTests
             "main",
             "Test game",
             "1.0",
+            NullRoots
+                ? null!
+                :
             [
                 new SaveRoot("saves", Path.Combine(temp.Root, "saves")),
                 new SaveRoot("config", Path.Combine(temp.Root, "config")),

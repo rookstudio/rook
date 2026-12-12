@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using Re.Abi;
 using Re.Application.Reconciliation;
 using Re.Application.SubjectRouting;
@@ -105,6 +106,23 @@ public sealed class LaunchWorkflow
                 "No process effect can be proposed until the launch is describable.",
                 ex.Message));
         }
+        if (DescriptionProblem(description) is { } descriptionProblem)
+        {
+            return Refused(route, new LaunchRefusal(
+                "launch.undescribable",
+                "No process effect can be proposed until the launch is describable.",
+                descriptionProblem));
+        }
+
+        var secretPlaceholders = description.Secrets.Keys.Concat(materials.OfType<LaunchSecretMaterial>()
+            .Select(material => material.Placeholder));
+        if (secretPlaceholders.Any(placeholder => !string.IsNullOrEmpty(placeholder) &&
+            (Contains(input.ServerAddress, placeholder) || Contains(input.Identity?.Id, placeholder)
+                || Contains(input.Target.Subject, placeholder) || Contains(input.Executable, placeholder))))
+        {
+            return Refused(route, new LaunchRefusal("launch.placeholder-in-input",
+                "A launch selection contains a reserved secret placeholder."));
+        }
 
         var storage = await SubjectRouter.DescribeStorageAsync(route.Storage, route.Subject, ct);
 
@@ -161,6 +179,8 @@ public sealed class LaunchWorkflow
                 secrets[lease.Placeholder] = lease.Alias;
             description = description with { Secrets = secrets };
         }
+
+        description = Snapshot(description);
 
         // A launch is one operation whose steps run in order: any pre-launch hooks, the main
         // process, then any post-exit hooks. Each is a declared, journalled process the supervisor
@@ -222,12 +242,12 @@ public sealed class LaunchWorkflow
             play = await BeginPlayAsync(route, description, operation, detach, ct);
             if (play is not null && play.Tracking == PlayTracking.Supervised)
                 heartbeat = HeartbeatLoopAsync(play.Session.SessionId, heartbeatCts.Token);
-            var starter = session.Supervisor.Bind(operation, plan.Main);
+            var starter = new ApprovedStarter(session.Supervisor.Bind(operation, plan.Main), description, detach);
             outcome = await route.Runner.StartAsync(
                 route.Subject,
                 request,
                 description,
-                detach ? new DetachedStarter(starter) : starter,
+                starter,
                 ct);
         }
         catch (Exception exception)
@@ -773,19 +793,107 @@ public sealed class LaunchWorkflow
             consent,
             description.Caveat);
 
-    // The ecosystem builds a supervised ProcessSpec because that is what its description promised.
-    // A detaching launch rewrites only that one request at the boundary; hooks keep their own
-    // supervised starters and still run in order.
-    private sealed class DetachedStarter(IProcessStarter inner) : IProcessStarter
+    private static string? DescriptionProblem(LaunchDescription? description)
     {
-        public Task<ProcessOutcome> StartAsync(ProcessSpec spec, CancellationToken ct) =>
-            inner.StartAsync(
-                spec with
-                {
-                    WaitForExit = false,
-                    Ownership = ProcessOwnership.Detached,
-                },
-                ct);
+        if (description is null)
+            return "the runner returned no launch description";
+        if (string.IsNullOrWhiteSpace(description.Executable))
+            return "the launch description has no executable";
+        if (string.IsNullOrWhiteSpace(description.WorkingArea))
+            return "the launch description has no working area";
+        if (description.Arguments is null || description.Areas is null
+            || description.Secrets is null || description.Environment is null)
+            return "the launch description has a null collection";
+        if (description.Arguments.Any(argument => argument is null)
+            || description.Areas.Any(pair => pair.Key is null || pair.Value is null)
+            || description.Secrets.Any(pair => pair.Key is null)
+            || description.Environment.Any(pair => pair.Key is null || pair.Value is null))
+            return "the launch description has a null entry";
+        if (HooksProblem(description.PreLaunch) is { } pre)
+            return "pre-launch " + pre;
+        if (HooksProblem(description.PostExit) is { } post)
+            return "post-exit " + post;
+        return null;
+    }
+
+    private static string? HooksProblem(IReadOnlyList<LaunchHook>? hooks)
+    {
+        if (hooks is null)
+            return null;
+        foreach (var hook in hooks)
+        {
+            if (hook is null)
+                return "contains a null hook";
+            if (string.IsNullOrWhiteSpace(hook.Executable)
+                || string.IsNullOrWhiteSpace(hook.WorkingArea))
+                return $"hook '{hook.Label}' has no executable or working area";
+            if (hook.Arguments is null || hook.Areas is null || hook.Environment is null)
+                return $"hook '{hook.Label}' has a null collection";
+            if (hook.Arguments.Any(argument => argument is null)
+                || hook.Areas.Any(pair => pair.Key is null || pair.Value is null)
+                || hook.Environment.Any(pair => pair.Key is null || pair.Value is null))
+                return $"hook '{hook.Label}' has a null entry";
+        }
+        return null;
+    }
+
+    private static bool Contains(string? input, string placeholder) =>
+        input?.Contains(placeholder, StringComparison.Ordinal) == true;
+
+    private static LaunchDescription Snapshot(LaunchDescription description) => description with
+    {
+        Arguments = Array.AsReadOnly(description.Arguments.ToArray()),
+        Areas = description.Areas.ToFrozenDictionary(StringComparer.Ordinal),
+        Environment = description.Environment.ToFrozenDictionary(StringComparer.Ordinal),
+        Secrets = description.Secrets.ToFrozenDictionary(StringComparer.Ordinal),
+        PreLaunch = SnapshotHooks(description.PreLaunch),
+        PostExit = SnapshotHooks(description.PostExit),
+    };
+
+    private static IReadOnlyList<LaunchHook>? SnapshotHooks(IReadOnlyList<LaunchHook>? hooks) =>
+        hooks is null ? null : Array.AsReadOnly(hooks.Select(hook => hook with
+        {
+            Arguments = Array.AsReadOnly(hook.Arguments.ToArray()),
+            Areas = hook.Areas.ToFrozenDictionary(StringComparer.Ordinal),
+            Environment = hook.Environment.ToFrozenDictionary(StringComparer.Ordinal),
+        }).ToArray());
+
+    // Only the host may change ownership, for an explicit or daemon-default detach. Forward
+    // the immutable approved values, not the runner's collection instances.
+    private sealed class ApprovedStarter(IProcessStarter inner, LaunchDescription approved, bool detach)
+        : IProcessStarter
+    {
+        private int _used;
+
+        public Task<ProcessOutcome> StartAsync(ProcessSpec spec, CancellationToken ct)
+        {
+            if (Interlocked.Exchange(ref _used, 1) != 0)
+                throw new InvalidOperationException("the launch already reached its process boundary");
+
+            if (!string.Equals(spec.Executable, approved.Executable, StringComparison.Ordinal)
+                || !string.Equals(spec.WorkingArea, approved.WorkingArea, StringComparison.Ordinal)
+                || spec.Ownership != approved.Ownership
+                || spec.WaitForExit != (approved.Ownership == ProcessOwnership.Platform)
+                || !spec.ScrubSensitiveEnvironment
+                || !spec.Arguments.SequenceEqual(approved.Arguments, StringComparer.Ordinal)
+                || !Matches(spec.Areas, approved.Areas)
+                || !Matches(spec.Environment, approved.Environment)
+                || !Matches(spec.Secrets, approved.Secrets))
+            {
+                return Task.FromResult(new ProcessOutcome(false, false, null, null, null,
+                    "launch.process-not-approved", TimeSpan.Zero));
+            }
+
+            return inner.StartAsync(new ProcessSpec(approved.Executable, approved.Arguments,
+                approved.WorkingArea, approved.Areas, approved.Environment, approved.Secrets,
+                WaitForExit: !detach && approved.Ownership == ProcessOwnership.Platform,
+                spec.Censor.ToFrozenDictionary(StringComparer.Ordinal),
+                detach ? ProcessOwnership.Detached : approved.Ownership), ct);
+        }
+
+        private static bool Matches<T>(IReadOnlyDictionary<string, T> requested, IReadOnlyDictionary<string, T> expected)
+            => requested.Count == expected.Count && requested.All(pair =>
+                expected.TryGetValue(pair.Key, out var value) && EqualityComparer<T>.Default.Equals(pair.Value, value));
     }
 
     private sealed record RoutedLaunch(

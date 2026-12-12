@@ -72,7 +72,7 @@ internal static class ContentDeploymentStore
         try
         {
             record = JsonSerializer.Deserialize<ContentDeploymentLockfile>(
-                File.ReadAllText(path), AtomicFile.JsonOptions);
+                RegularFile.ReadAllText(path), AtomicFile.JsonOptions);
         }
         catch (Exception exception) when (exception is IOException
             or UnauthorizedAccessException
@@ -181,9 +181,49 @@ internal static class ContentDeploymentStore
     internal static string BackupRelative(string operationId, int index) =>
         $"{BackupDirectory}/{operationId}/{index.ToString(CultureInfo.InvariantCulture)}";
 
-    internal static string BackupFull(string stateDirectory, string relative) =>
-        Path.GetFullPath(Path.Combine(
-            stateDirectory, relative.Replace('/', Path.DirectorySeparatorChar)));
+    internal static string BackupFull(string stateDirectory, string relative)
+    {
+        if (!PathSafety.TryRelative(relative, out var normalized)
+            || !string.Equals(
+                normalized, relative.Replace('\\', '/'), StringComparison.Ordinal))
+        {
+            throw new ContentCapabilityException(
+                ContentDeploymentErrorCodes.PathEscape,
+                $"The undo path '{relative}' is not a safe relative path.");
+        }
+
+        var root = Path.GetFullPath(stateDirectory);
+        var full = Path.GetFullPath(Path.Combine(
+            root, normalized.Replace('/', Path.DirectorySeparatorChar)));
+        if (!PathSafety.IsWithin(root, full))
+        {
+            throw new ContentCapabilityException(
+                ContentDeploymentErrorCodes.PathEscape,
+                $"The undo path '{relative}' escapes '{root}'.");
+        }
+
+        var current = root;
+        foreach (var segment in Path.GetRelativePath(root, full).Split(
+            Path.DirectorySeparatorChar,
+            StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, segment);
+            if (!Directory.Exists(current) && !File.Exists(current)
+                && new FileInfo(current).LinkTarget is null)
+            {
+                break;
+            }
+            if (new DirectoryInfo(current).LinkTarget is not null
+                || new FileInfo(current).LinkTarget is not null)
+            {
+                throw new ContentCapabilityException(
+                    ContentDeploymentErrorCodes.PathEscape,
+                    $"The undo path '{relative}' crosses a symbolic link.");
+            }
+        }
+
+        return full;
+    }
 
     private static bool Valid(ContentLockedFile file) =>
         !string.IsNullOrWhiteSpace(file.EntryId)

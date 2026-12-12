@@ -1,4 +1,5 @@
 using System.Globalization;
+using Re.GameKit;
 
 namespace Re.Steam;
 
@@ -376,7 +377,7 @@ public sealed class SteamEnvironment
 
         try
         {
-            var document = ValveKeyValues.Parse(File.ReadAllText(file));
+            var document = ValveKeyValues.Parse(RegularFile.ReadAllText(file));
             var folders = ValveKeyValues.Object(document, "libraryfolders") ?? document;
             foreach (var (key, raw) in folders)
             {
@@ -487,7 +488,7 @@ public sealed class SteamEnvironment
 
         try
         {
-            var document = ValveKeyValues.Parse(File.ReadAllText(manifest));
+            var document = ValveKeyValues.Parse(RegularFile.ReadAllText(manifest));
             var state = ValveKeyValues.Object(document, "AppState") ?? document;
             var installDir = ValveKeyValues.String(state, "installdir");
             var name = ValveKeyValues.String(state, "name") ?? $"App {appId}";
@@ -529,7 +530,7 @@ public sealed class SteamEnvironment
             apps[appId] = new SteamApp(
                 appId,
                 name,
-                install ?? Path.Combine(common, installDir ?? string.Empty),
+                install ?? common,
                 library.Root,
                 ValveKeyValues.String(state, "buildid"),
                 updated,

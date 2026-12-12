@@ -77,6 +77,7 @@ internal static class ContentDeploymentLinks
     /// a crash cannot leave a successful-looking empty file.</summary>
     internal static void Copy(string source, string target)
     {
+        RegularFile.EnsureRegular(source);
         using var input = new FileStream(
             source, FileMode.Open, FileAccess.Read, FileShare.Read,
             128 * 1024, FileOptions.SequentialScan);
@@ -85,6 +86,19 @@ internal static class ContentDeploymentLinks
             128 * 1024, FileOptions.WriteThrough);
         input.CopyTo(output);
         output.Flush(flushToDisk: true);
+        if (!OperatingSystem.IsWindows())
+        {
+            try
+            {
+                File.SetUnixFileMode(target, File.GetUnixFileMode(source));
+            }
+            catch (Exception exception) when (exception is IOException
+                or UnauthorizedAccessException
+                or PlatformNotSupportedException)
+            {
+                // A filesystem without Unix modes keeps its default; the bytes are still copied.
+            }
+        }
     }
 
     [DllImport("libc", EntryPoint = "link", SetLastError = true)]

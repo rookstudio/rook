@@ -80,6 +80,87 @@ local or community source. The trust anchors, key rotation and update rules are 
 A game adds its own command group when its module is installed. See the
 [support matrix](support-matrix.md) for what each integration actually covers.
 
+## Content deployment
+
+A game that exposes `IContentDeployment` gets a neutral file-deployment surface. The game supplies
+the desired files and roots; the platform owns the lockfile, plan, journal, backups and recovery.
+These commands are separate from `content install`, which installs packages through the game's own
+`IContentApply`.
+
+```bash
+rl content status --instance main
+rl content conflicts --instance main --json
+rl content diff --instance main --method copy
+rl content deploy --instance main --plan-hash <hash> --yes
+rl content verify --instance main --json
+rl content ingest --instance main --all-modified --all-untracked --yes
+rl content purge --instance main --yes
+```
+
+`diff` is the read-only plan; `conflicts` returns the same plan plus every conflict the ownership
+record already reports, with stable kind, entry ids and winner. `deploy` refuses without `--yes` and
+can pin that exact plan with `--plan-hash`. `verify` deep-hashes every recorded target and reports
+drift as findings while the command itself succeeds. `ingest` records modified or untracked files as
+external bytes: it writes only the ownership record, and a later plan preserves those bytes rather
+than deleting them. `purge` removes only files the ownership record names, restores displaced
+backups and keeps edited files in the backup area. No command downloads content or names a game in
+the platform core.
+
+The download queue is a separate explicit surface, so a catalog install and a transfer are never
+confused:
+
+```bash
+rl content download enqueue https://example.invalid/mod.jar --destination /tmp/mod.jar --sha256 <hex>
+rl content download list
+rl content download run dl-0123456789abcdef --yes
+rl content download pause dl-0123456789abcdef
+rl content download resume dl-0123456789abcdef
+rl content download cancel dl-0123456789abcdef
+```
+
+An enqueue requires the digest and records intent only; `run` verifies the destination through
+`ContentFetcher` and resumes a verified `.part`. A running transfer is not preempted from another
+process: pause/cancel win when it finishes, and a resume starts from the part.
+
+A mapped archive can be previewed and applied without a game-specific installer:
+
+```bash
+rl content archive plan mod.zip --root /games/example --map Data=mods --json
+rl content archive apply mod.zip --root /games/example --map Data=mods --plan-hash <hash> --yes
+```
+
+`--map` is an explicit archive-prefix to target-prefix mapping; `--choice key=value` supplies
+headless choices. Zip, tar, tar.gz and 7z are supported under the same entry/total/link limits;
+RAR is still refused by its container header before any entry is parsed.
+
+A portable schema-3 collection can be validated and ordered without resolving or downloading it:
+
+```bash
+rl content collection plan collection.json --json
+rl content collection plan collection.json --choice optional.mod=yes --json
+rl content collection apply collection.json --game eco:example --instance main --yes
+```
+
+The plan selects optional entries from explicit choices, orders the declared phases, checks
+dependencies/conflicts and validates patch targets. Apply resolves and writes each non-empty phase
+in order through the game's own `IContentGame`/`IContentApply`; each phase carries the cumulative
+selection so a later barrier does not drop an earlier one. Patches remain plan evidence, not a
+platform mutation.
+
+A FOMOD archive can be reviewed without a game-specific module:
+
+```bash
+rl content archive fomod mod.zip --choice Variant=A --game-version 1.20 --json
+rl content archive fomod-apply mod.zip --root /games/example --choice Variant=A \
+  --plan-hash <hash> --yes
+```
+
+The planner reads `fomod/ModuleConfig.xml`, applies explicit group selections, evaluates flag and
+game-version dependencies, and lists exact source/destination files. A file dependency needs an
+installed-file inventory and is reported as unresolved instead of guessed. The apply command
+verifies the plan hash, extracts only the selected sources and writes them through the deployment
+engine with copy semantics and backups.
+
 ## Game-pack feeds
 
 A separately shipped game-pack feed is signed data under the product data root, not a module

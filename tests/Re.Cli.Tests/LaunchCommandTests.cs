@@ -47,7 +47,10 @@ public sealed class LaunchCommandTests
         output.Successful.Should().BeTrue();
         runner.Starts.Should().Be(1);
         runner.Request.Should().Be(new LaunchRequest(LaunchIdentity.Named("chosen-one")));
-        runner.Approved.Should().Be(runner.Description);
+        runner.Approved.Should().BeEquivalentTo(
+            runner.Description,
+            "the approved snapshot carries the same values even when it freezes the runner's "
+            + "mutable collection instances");
         var journal = await new JournalShowCommand(workspace).HandleAsync(
             new JournalShowInput(null), new NoContext(), CancellationToken.None);
         journal.Rows.Should().HaveCount(2);

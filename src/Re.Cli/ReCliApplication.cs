@@ -248,9 +248,8 @@ public static class ReCliApplication
             IReadOnlyList<CommandDeclaration> declarations;
             try
             {
-                // The surface is built synchronously today (static declarations are read the same
-                // way), so the source is awaited here once rather than lazily per catalog build.
-                declarations = source.GetCommandsAsync().AsTask().GetAwaiter().GetResult();
+                declarations = QueryDynamicSourceAsync(ct => source.GetCommandsAsync(ct), CancellationToken.None)
+                    .GetAwaiter().GetResult();
             }
             catch (Exception ex)
             {
@@ -326,6 +325,25 @@ public static class ReCliApplication
                 admitted.Add(new ReCliDynamicCommand(
                     source, declaration, contribution, route.Path, route.Id));
             }
+        }
+    }
+
+    internal static async Task<T> QueryDynamicSourceAsync<T>(
+        Func<CancellationToken, ValueTask<T>> query, CancellationToken cancellationToken)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(2));
+        var token = deadline.Token;
+        // A provider can block before returning its ValueTask. Do not let that pin the caller.
+        try
+        {
+            return await Task.Run(async () => await query(token).ConfigureAwait(false), token)
+                .WaitAsync(token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException exception) when (token.IsCancellationRequested
+            && !cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException("query exceeded the dynamic source time limit", exception);
         }
     }
 

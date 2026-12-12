@@ -48,6 +48,27 @@ public sealed class LauncherModuleLoaderTests
 
 
     [Fact]
+    public void DeclaredGamesMustMatchAddGameCalls()
+    {
+        using var tree = new TempTree();
+        var moduleDirectory = tree.PathFor("modules/external-sample");
+        CopySample(moduleDirectory);
+        var manifestPath = Path.Combine(moduleDirectory, "module.json");
+        var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(manifestPath))!.AsObject();
+        manifest["schemaVersion"] = 3;
+        manifest["contributes"] = System.Text.Json.Nodes.JsonNode.Parse(
+            "{\"games\":[{\"id\":\"eco:external\",\"name\":\"External\"}]}");
+        File.WriteAllText(manifestPath, manifest.ToJsonString());
+
+        var loaded = LauncherModuleLoader.Load(tree.PathFor("modules"), new ModuleServices());
+
+        loaded.Modules.Should().BeEmpty();
+        loaded.Errors.Should().Contain(error =>
+            error.Contains("contributes.games does not match", StringComparison.Ordinal)
+            && error.Contains("missing AddGame: eco:external", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void OptionalOrderingPlacesPresentModulesBeforeTheDependent()
     {
         var errors = new List<string>();

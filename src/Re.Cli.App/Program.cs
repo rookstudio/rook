@@ -21,6 +21,7 @@ using Re.Modules.Management;
 using Re.Module.Sdk;
 using Re.Platform;
 using Re.Platform.Local;
+using Re.GameKit;
 using Re.Platform.Local.Jobs;
 using Re.Platform.Local.Secrets;
 using Re.Product;
@@ -239,6 +240,7 @@ ModuleServices CreateModuleServices(
     LaunchWorkflow? moduleLaunch = null)
 {
     var services = new ModuleServices();
+    services.Provide(new ModuleHealthRegistry());
     services.Provide(new DynamicCommandSourceRegistry());
     services.Provide(new AccountProviderRegistry());
     services.Provide(new ShareGameRegistry());
@@ -270,7 +272,10 @@ ModuleServices CreateModuleServices(
         services.Require<IGameStatusRegistry>(), new GameUpdateSettings(settings));
     services.Provide(gameUpdates);
     services.Provide<IGameUpdateGate>(gameUpdates);
-    services.Provide<IGameLaunchGate>(new LauncherLaunchGate(updateWorkflow, gameUpdates));
+    services.Provide<IGameLaunchGate>(new LauncherLaunchGate(
+        updateWorkflow,
+        gameUpdates,
+        new ContentDeploymentRecoveryGate(services.Require<IGameStatusRegistry>())));
     services.Provide<IJobs>(jobs);
     services.Provide(store);
     services.Provide(moduleReconciliation ?? reconciliation);
@@ -343,29 +348,37 @@ if (moduleTrust.RevocationPublicKeyPath is null)
     };
 }
 var registrySource = Setting(ProductSettingKeys.RegistryUrl);
-// Revocation is an admission gate at startup, not only an audit command. Use the last verified
-// document from the cache; never fetch on the hot path. Once a cache exists, a missing, stale or
-// unreadable list refuses modules rather than silently running a withdrawn one.
-ModuleRevocationList? startupRevocations = null;
-string? startupRevocationError = null;
+// Revocation is an admission gate at startup and at every daemon generation reload, not only an
+// audit command. Use the last verified document from the cache; never fetch on the hot path. Once
+// a cache exists, a missing, stale or unreadable list refuses modules rather than silently running
+// a withdrawn one.
 var revocationCache = Path.Combine(paths.Cache, ModuleRevocationFeed.CacheFileName);
-if (File.Exists(revocationCache))
+(ModuleRevocationList? List, string? Error) ReadRevocations()
 {
-    var revocationKeys = moduleTrust.HasSeparateRevocationAnchor
-        ? ModuleTrustVerifier.LoadRevocationKeys(moduleTrust, out var revocationKeyError)
-        : ModuleTrustVerifier.LoadPolicyKeys(moduleTrust, out revocationKeyError);
-    using (revocationKeys)
+    if (!File.Exists(revocationCache))
+        return (null, null);
+
+    ModuleTrustKeySet keys;
+    string? keyError;
+    if (moduleTrust.HasSeparateRevocationAnchor)
+        keys = ModuleTrustVerifier.LoadRevocationKeys(moduleTrust, out keyError);
+    else
+        keys = ModuleTrustVerifier.LoadPolicyKeys(moduleTrust, out keyError);
+    using (keys)
     {
-        startupRevocations = ModuleRevocationList.LoadWithKeys(
+        var list = ModuleRevocationList.LoadWithKeys(
             revocationCache,
-            revocationKeys.Keys,
-            revocationKeys.Error ?? revocationKeyError,
+            keys.Keys,
+            keys.Error ?? keyError,
             TimeSpan.FromDays(moduleTrust.OfflineGraceDays),
             DateTimeOffset.UtcNow,
-            out startupRevocationError);
+            out var error);
+        return (list, error);
     }
-    moduleTrust = moduleTrust with { RequireRevocation = true };
 }
+var (startupRevocations, startupRevocationError) = ReadRevocations();
+if (File.Exists(revocationCache))
+    moduleTrust = moduleTrust with { RequireRevocation = true };
 if (startupRevocationError is not null)
     Console.Error.WriteLine($"module: revocation: {startupRevocationError}");
 
@@ -407,31 +420,23 @@ var modules = LauncherModuleLoader.Load(
     moduleServices,
     moduleTrust,
     revocations: startupRevocations);
+moduleServices.Require<ModuleHealthRegistry>().Observe(modules);
 ReportModuleDiagnostics(modules);
-try
+var accountProviders = moduleServices.Require<AccountProviderRegistry>();
+foreach (var error in ModuleContributionApplication.ApplyAccountProviders(
+    accountProviders, modules.AccountProviders))
 {
-    var accountProviders = moduleServices.Require<AccountProviderRegistry>();
-    foreach (var provider in modules.AccountProviders)
-        accountProviders.Register(provider);
+    Console.Error.WriteLine($"module: {error}");
 }
-catch (Exception exception) when (exception is InvalidOperationException
-    or ArgumentException)
+var shareGames = moduleServices.Require<ShareGameRegistry>();
+foreach (var error in ModuleContributionApplication.ApplyShareGames(
+    shareGames, modules.ShareGames))
 {
-    Console.Error.WriteLine($"module: account provider rejected: {exception.Message}");
+    Console.Error.WriteLine($"module: {error}");
 }
-try
-{
-    var shareGames = moduleServices.Require<ShareGameRegistry>();
-    foreach (var game in modules.ShareGames)
-        shareGames.Add(game);
-}
-catch (Exception exception) when (exception is InvalidOperationException
-    or ArgumentException)
-{
-    Console.Error.WriteLine($"module: share adapter rejected: {exception.Message}");
-}
+var deferredModulePlugins = new List<(PluginId Id, IPlugin Plugin, TrustLevel Trust)>();
 foreach (var (id, plugin) in modules.Plugins)
-    Add(id, plugin, modules.TrustLevelOf(id));
+    deferredModulePlugins.Add((id, plugin, modules.TrustLevelOf(id)));
 
 // A game module still declares one static contribution through AddGame; extension modules add
 // providers that re-read their own source on every surface read. Both land in the same registry.
@@ -501,7 +506,8 @@ Add(
     new ContentProductPlugin(
         moduleServices.Require<IGameStatusRegistry>(),
         moduleServices.Require<IGameTargetRegistry>(),
-        moduleServices.Require<IGameTargetCheckpoints>()),
+        moduleServices.Require<IGameTargetCheckpoints>(),
+        operationProgress),
     TrustLevel.Signed);
 Add(
     DiagnosticsProductPlugin.Id,
@@ -511,6 +517,19 @@ Add(
     CaptureProductPlugin.Id,
     new CaptureProductPlugin(moduleServices.Require<IGameStatusRegistry>()),
     TrustLevel.Signed);
+Add(
+    ContentCollectionProductPlugin.Id,
+    new ContentCollectionProductPlugin(moduleServices.Require<IGameStatusRegistry>()),
+    TrustLevel.Trusted);
+Add(
+    ContentArchiveProductPlugin.Id,
+    new ContentArchiveProductPlugin(paths),
+    TrustLevel.Trusted);
+Add(
+    ContentDownloadProductPlugin.Id,
+    new ContentDownloadProductPlugin(
+        new ContentDownloadQueue(Path.Combine(paths.Data, "downloads"), http)),
+    TrustLevel.Trusted);
 Add(
     ContentUpdatePolicyProductPlugin.Id,
     new ContentUpdatePolicyProductPlugin(moduleServices.Require<ContentUpdateWorkflow>()),
@@ -526,6 +545,7 @@ Add(
         paths.Store,
         [
             new GameCompositionDoctorProbe(gameStatuses),
+            new ContentDeploymentDoctorProbe(gameStatuses),
             new CompletionCacheDoctorProbe(completionCache),
             .. modules.DoctorProbes,
         ],
@@ -560,26 +580,47 @@ Add(
     CommandCatalogPlugin.Id,
     new CommandCatalogPlugin(
         host,
-        moduleServices.Find<DynamicCommandSourceRegistry>() is { Sources.Count: > 0 } catalogRegistry
-            ? catalogRegistry.Sources
-            : moduleServices.Find<IDynamicCommandSource>() is { } catalogSource
-                ? [catalogSource]
-                : null),
+        modules.AdmittedDynamicSources is { Count: > 0 } catalogSources
+            ? catalogSources
+            : null),
     TrustLevel.Signed);
 Add(
     ModuleManagementPlugin.Id,
     new ModuleManagementPlugin(moduleDeployment, moduleServices),
     TrustLevel.Trusted);
 Add(
+    AssetManagementPlugin.Id,
+    new AssetManagementPlugin(moduleDeployment),
+    TrustLevel.Trusted);
+Add(
     CompletionCachePlugin.Id,
     new CompletionCachePlugin(completionCache),
     TrustLevel.Trusted);
 
-await host.BuildAsync();
+// Core plugins are registered first; a module that claims one of their ids is rejected by the
+// same module health path as any other duplicate instead of aborting composition.
+foreach (var (id, plugin, trust) in deferredModulePlugins)
+{
+    try
+    {
+        Add(id, plugin, trust);
+    }
+    catch (Exception exception) when (exception is InvalidOperationException
+        or ArgumentException)
+    {
+        moduleServices.Require<ModuleHealthRegistry>()
+            .RecordPluginRejection(modules, id, exception.Message);
+        Console.Error.WriteLine($"module: plugin '{id.Value}' rejected: {exception.Message}");
+    }
+}
 
-var groups = modules.Groups
-    .Select(group => new ReCliGroup(group.Name, group.Summary, group.Rank))
-    .Concat(PlatformGroups())
+await host.BuildAsync();
+moduleServices.Require<ModuleHealthRegistry>().ObserveHost(host, modules);
+
+// Platform groups come first: the surface keeps the first summary and rank for a duplicate
+// name, so a module cannot relabel a host root by declaring the same group.
+var groups = PlatformGroups()
+    .Concat(modules.Groups.Select(group => new ReCliGroup(group.Name, group.Summary, group.Rank)))
     .ToArray();
 // The worker is the same composition with isolation disabled: it must execute locally or it
 // would spawn itself forever. Every other process sends isolated module commands here.
@@ -593,15 +634,10 @@ var isolatedPluginIds = moduleWorker
 var isolatedInvoker = isolatedPluginIds.Count == 0 ? null : CreateIsolatedInvoker();
 
 // A module that owns live items can expose one command per item without regenerating its
-// module. The source is module code, so it is found through the same service bag; the CLI
-// admits its declarations alongside the static ones.
-var dynamicSourceRegistry = moduleServices.Find<DynamicCommandSourceRegistry>();
+// module. Only sources the loader granted to a loaded module's declared command roots reach the
+// CLI; an ungranted or mutated source stays invisible.
 IReadOnlyList<IDynamicCommandSource>? dynamicSources =
-    dynamicSourceRegistry is { Sources.Count: > 0 } registry
-        ? registry.Sources
-        : moduleServices.Find<IDynamicCommandSource>() is { } singleSource
-            ? [singleSource]
-            : null;
+    modules.AdmittedDynamicSources is { Count: > 0 } admitted ? admitted : null;
 
 var app = ReCliApplication.Create(
     host,
@@ -716,6 +752,16 @@ async Task<int> RunDaemonAsync()
     catch (DaemonAlreadyRunningException ex)
     {
         Console.Error.WriteLine(ex.Message);
+        return 1;
+    }
+
+    // Recovery rewrites the shared ledger. Only the process that owns the startup lease may run
+    // it, or a loser's recovery consumes the winner's in-flight rows before both bind the socket.
+    using var startupLock = DaemonStartupLock.TryAcquire(
+        paths.DaemonSocket, out var startupLockError);
+    if (startupLock is null)
+    {
+        Console.Error.WriteLine(startupLockError);
         return 1;
     }
 
@@ -848,6 +894,18 @@ async Task RunScheduledUpdatesAsync(ModuleServices services, CancellationToken c
 async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
 {
     var moduleHost = new PluginHost(store, new AppEvents(), jobs, secrets);
+    // Every host gets the vocabulary points before module plugins: a daemon handler routes
+    // launch and reconciliation through SubjectRouter, which asks for these extension points
+    // unconditionally. Core plugins are registered first so a module that claims a core id is
+    // the duplicate the module loop can reject, not an uncaught collision later.
+    moduleHost.AddPlugin(
+        PlatformVocabularyPlugin.PluginId,
+        new PlatformVocabularyPlugin(),
+        TrustLevel.Trusted);
+    moduleHost.AddPlugin(
+        PlayStatsProductPlugin.Id,
+        new PlayStatsProductPlugin(playStats, playStats, daemon: true),
+        TrustLevel.Trusted);
     var moduleReconciliation = new ReconciliationWorkflow(moduleHost, workspace, fetcher);
     var moduleLaunch = new LaunchWorkflow(
         moduleHost,
@@ -856,43 +914,56 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
         playTracker: playStats,
         managedHost: managedProcesses,
         defaultDetach: true);
+    // A reload is a new admission decision. Re-read the verified revocation cache so a module
+    // withdrawn since startup cannot enter the next generation on the startup snapshot.
+    var (revocations, revocationError) = ReadRevocations();
+    if (revocationError is not null)
+        Console.Error.WriteLine($"module: revocation: {revocationError}");
+    var generationTrust = File.Exists(revocationCache)
+        ? moduleTrust with { RequireRevocation = true }
+        : moduleTrust;
     var services = CreateModuleServices(
         productSettings,
         daemonMode: true,
-        moduleTrust,
-        startupRevocations,
-        startupRevocationError,
+        generationTrust,
+        revocations,
+        revocationError,
         moduleHost: moduleHost,
         moduleReconciliation: moduleReconciliation,
         moduleLaunch: moduleLaunch);
     var loaded = LauncherModuleLoader.Load(
-        moduleDeployment.LoadRoots, services, moduleTrust, revocations: startupRevocations);
+        moduleDeployment.LoadRoots, services, generationTrust, revocations: revocations);
     ReportModuleDiagnostics(loaded);
     try
     {
-        try
+        var accountProviders = services.Require<AccountProviderRegistry>();
+        foreach (var error in ModuleContributionApplication.ApplyAccountProviders(
+            accountProviders, loaded.AccountProviders))
         {
-            var accountProviders = services.Require<AccountProviderRegistry>();
-            foreach (var provider in loaded.AccountProviders)
-                accountProviders.Register(provider);
+            Console.Error.WriteLine($"module: {error}");
         }
-        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
+        var shareGames = services.Require<ShareGameRegistry>();
+        foreach (var error in ModuleContributionApplication.ApplyShareGames(
+            shareGames, loaded.ShareGames))
         {
-            Console.Error.WriteLine($"module: account provider rejected: {exception.Message}");
-        }
-        try
-        {
-            var shareGames = services.Require<ShareGameRegistry>();
-            foreach (var game in loaded.ShareGames)
-                shareGames.Add(game);
-        }
-        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
-        {
-            Console.Error.WriteLine($"module: share adapter rejected: {exception.Message}");
+            Console.Error.WriteLine($"module: {error}");
         }
 
         foreach (var (id, plugin) in loaded.Plugins)
-            moduleHost.AddPlugin(id, plugin, loaded.TrustLevelOf(id));
+        {
+            try
+            {
+                moduleHost.AddPlugin(id, plugin, loaded.TrustLevelOf(id));
+            }
+            catch (Exception exception) when (exception is InvalidOperationException
+                or ArgumentException)
+            {
+                services.Require<ModuleHealthRegistry>()
+                    .RecordPluginRejection(loaded, id, exception.Message);
+                Console.Error.WriteLine(
+                    $"module: plugin '{id.Value}' rejected: {exception.Message}");
+            }
+        }
 
         // Each daemon generation owns a fresh registry; a static game module contribution is
         // seeded alongside the providers its modules registered during Register.
@@ -900,10 +971,6 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
         foreach (var game in loaded.Games)
             gameStatuses.Add(game);
 
-        moduleHost.AddPlugin(
-            PlayStatsProductPlugin.Id,
-            new PlayStatsProductPlugin(playStats, playStats, daemon: true),
-            TrustLevel.Trusted);
         await moduleHost.BuildAsync();
 
         return new DaemonModuleHost.Generation(loaded, moduleHost, services);

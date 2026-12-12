@@ -9,6 +9,7 @@ using Re.Product;
 using Re.Product.Sharing;
 using Re.Module.Sdk;
 using Re.Modules;
+using Re.GameKit;
 
 namespace Re.Modules;
 
@@ -53,10 +54,41 @@ public sealed class LauncherModuleSet : IDisposable
     private AssemblyLoadContext? _context;
     private DynamicCommandSourceRegistry? _dynamicSources;
     private readonly List<IDynamicCommandSource> _contributedDynamicSources = [];
+    private readonly List<string> _snapshots = [];
+    private readonly Lock _dynamicGrantGate = new();
+    private readonly Dictionary<IDynamicCommandSource, DynamicCommandGrant> _dynamicGrants =
+        new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<string, string> _dynamicRootOwners =
+        new(StringComparer.Ordinal);
 
     /// <summary>True until <see cref="Unload"/> has been called. A set without loaded assemblies
     /// has nothing to unload.</summary>
     public bool IsLoaded => Volatile.Read(ref _context) is not null;
+
+    /// <summary>The dynamic command sources this generation admitted: the loader granted each one
+    /// a command root owned by the verified module that contributed it, and the source still
+    /// reports the identity and root the grant named. A source added outside a module's
+    /// registration window, or one that mutates either value afterwards, is not returned.</summary>
+    public IReadOnlyList<IDynamicCommandSource> AdmittedDynamicSources
+    {
+        get
+        {
+            if (_dynamicSources is not { } registry)
+                return [];
+
+            var live = registry.Sources.ToHashSet(ReferenceEqualityComparer.Instance);
+            lock (_dynamicGrantGate)
+            {
+                return _dynamicGrants
+                    .Where(entry => live.Contains(entry.Key)
+                        && string.Equals(entry.Key.Id, entry.Value.SourceId, StringComparison.Ordinal)
+                        && string.Equals(
+                            entry.Key.CommandRoot, entry.Value.Root, StringComparison.Ordinal))
+                    .Select(entry => entry.Key)
+                    .ToArray();
+            }
+        }
+    }
 
     /// <summary>Modules in their declared dependency order.</summary>
     public List<LoadedModule> Modules { get; } = [];
@@ -108,10 +140,14 @@ public sealed class LauncherModuleSet : IDisposable
             : ModuleVerification.Unsigned;
 
     /// <summary>Maps a contributed plugin to the trust tier the composition should claim:
-    /// <see cref="TrustLevel.Signed"/> only when the module's signature actually verified,
-    /// otherwise <see cref="TrustLevel.Unsigned"/>. Digest-only is not a publisher identity.</summary>
+    /// <see cref="TrustLevel.Signed"/> only when the module's signature covered every listed file.
+    /// A version-1 signature covers the entry assembly alone and is therefore reported as
+    /// <see cref="TrustLevel.Unsigned"/>: its evidence stays available through
+    /// <see cref="VerificationOf"/> as <see cref="ModuleVerification.SignedEntryOnly"/>, but it is
+    /// not a claim about the bytes the loader executes. Digest-only is not a publisher identity
+    /// either.</summary>
     public TrustLevel TrustLevelOf(PluginId pluginId) =>
-        VerificationOf(pluginId) is ModuleVerification.Signed or ModuleVerification.SignedEntryOnly
+        VerificationOf(pluginId) is ModuleVerification.Signed
             ? TrustLevel.Signed
             : TrustLevel.Unsigned;
 
@@ -134,30 +170,97 @@ public sealed class LauncherModuleSet : IDisposable
         Games.Clear();
         AccountProviders.Clear();
         ShareGames.Clear();
-        if (_dynamicSources is not null)
-        {
-            foreach (var source in _contributedDynamicSources)
-                _dynamicSources.Remove(source);
-            _contributedDynamicSources.Clear();
-            _dynamicSources = null;
-        }
+        IDynamicCommandSource[] contributed;
+        lock (_dynamicGrantGate)
+            contributed = _contributedDynamicSources.ToArray();
+        RemoveDynamicSources(contributed);
+        _dynamicSources = null;
         _pluginVerification.Clear();
         context.Unload();
+        foreach (var snapshot in _snapshots)
+            LauncherModuleSet.TryDeleteDirectory(snapshot);
+        _snapshots.Clear();
         return true;
+    }
+
+    internal void RecordSnapshot(string path) => _snapshots.Add(path);
+
+    internal static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+                Directory.Delete(path, recursive: true);
+        }
+        catch (Exception exception)
+            when (exception is IOException or UnauthorizedAccessException)
+        {
+            // A collectible context releases its files when the runtime reaches collection; the
+            // next process start removes the private snapshot if Windows still holds a handle.
+        }
     }
 
     internal void AttachDynamicSourceRegistry(DynamicCommandSourceRegistry? registry) =>
         _dynamicSources = registry;
 
-    internal void RecordDynamicSources(IEnumerable<IDynamicCommandSource> sources) =>
-        _contributedDynamicSources.AddRange(sources);
+    /// <summary>The root a loaded module already owns, or null. The loader grants a root only
+    /// after the contributing source matches one of the module's declared command groups, so a
+    /// second module cannot claim the same root in this generation.</summary>
+    internal string? DynamicRootOwner(string root)
+    {
+        lock (_dynamicGrantGate)
+            return _dynamicRootOwners.TryGetValue(root, out var owner) ? owner : null;
+    }
+
+    /// <summary>Records an admitted source and the root the loader issued to its owner. The
+    /// caller has already verified the root belongs to the module's declared groups.</summary>
+    internal void GrantDynamicSources(string ownerId, IEnumerable<IDynamicCommandSource> sources)
+    {
+        var grant = sources.ToArray();
+        lock (_dynamicGrantGate)
+        {
+            foreach (var source in grant)
+            {
+                var root = source.CommandRoot;
+                _dynamicGrants[source] = new DynamicCommandGrant(ownerId, root, source.Id);
+                _dynamicRootOwners[root] = ownerId;
+                _contributedDynamicSources.Add(source);
+            }
+        }
+    }
 
     internal void RemoveDynamicSources(IEnumerable<IDynamicCommandSource> sources)
     {
-        if (_dynamicSources is null)
+        var removed = sources.ToArray();
+        if (removed.Length == 0)
             return;
-        foreach (var source in sources)
-            _dynamicSources.Remove(source);
+
+        var removedSet = removed.ToHashSet(ReferenceEqualityComparer.Instance);
+        DynamicCommandSourceRegistry? registry;
+        lock (_dynamicGrantGate)
+        {
+            _contributedDynamicSources.RemoveAll(removedSet.Contains);
+            foreach (var source in removed)
+            {
+                if (!_dynamicGrants.Remove(source, out var grant))
+                    continue;
+                if (_dynamicGrants.Values.Any(value =>
+                        string.Equals(value.Root, grant.Root, StringComparison.Ordinal)))
+                {
+                    continue;
+                }
+                if (_dynamicRootOwners.TryGetValue(grant.Root, out var owner)
+                    && string.Equals(owner, grant.OwnerId, StringComparison.Ordinal))
+                {
+                    _dynamicRootOwners.Remove(grant.Root);
+                }
+            }
+            registry = _dynamicSources;
+        }
+        if (registry is null)
+            return;
+        foreach (var source in removed)
+            registry.Remove(source);
     }
 
     /// <inheritdoc />
@@ -168,6 +271,8 @@ public sealed class LauncherModuleSet : IDisposable
 
     internal void RecordPluginVerification(PluginId pluginId, ModuleVerification verification) =>
         _pluginVerification.TryAdd(pluginId, verification);
+
+    private sealed record DynamicCommandGrant(string OwnerId, string Root, string SourceId);
 }
 
 /// <summary>Loads trusted startup modules from a directory of manifests. The platform has no
@@ -246,8 +351,7 @@ public static class LauncherModuleLoader
         if (policy.Mode == ModuleTrustMode.Pinned && !keyConfigured)
             result.Errors.Add("Module trust is pinned but RL_MODULE_TRUST_KEY is not set.");
 
-        if (policy.Mode == ModuleTrustMode.Pinned
-            && (trustKeys.Keys.Count == 0 || trustKeys.Error is not null))
+        if (policy.Mode == ModuleTrustMode.Pinned && trustKeys.Keys.Count == 0)
             return result;
 
         if (revocations is not null)
@@ -379,14 +483,56 @@ public static class LauncherModuleLoader
                 continue;
             }
 
-            var abi = ModuleAbi.Inspect(path);
-            if (abi.Describe(manifest.Id) is { } abiError)
+            var snapshot = SnapshotModule(manifest, result.Errors);
+            if (snapshot is null)
+                continue;
+            var snapshotPath = Path.GetFullPath(
+                Path.Combine(snapshot, manifest.Assembly));
+            var snapshotPrefix = snapshot.EndsWith(Path.DirectorySeparatorChar)
+                ? snapshot
+                : snapshot + Path.DirectorySeparatorChar;
+            if (!snapshotPath.StartsWith(snapshotPrefix, StringComparison.Ordinal))
             {
-                result.Errors.Add(abiError);
+                result.Errors.Add(
+                    $"Module '{manifest.Id}' assembly '{manifest.Assembly}' escapes its snapshot.");
+                LauncherModuleSet.TryDeleteDirectory(snapshot);
                 continue;
             }
 
-            var dependencyErrors = ModuleAbi.InspectDependencies(manifest.Directory, path);
+            var snapshotTrust = ModuleTrustVerifier.VerifyManifest(
+                manifest.Id,
+                manifest.Version,
+                manifest.Assembly,
+                manifest.Sha256,
+                manifest.Signature,
+                manifest.SignatureAlgorithm,
+                manifest.MinHostApi,
+                manifest.Permissions,
+                snapshot,
+                policy,
+                null,
+                trustKeyError,
+                manifest.SignatureVersion,
+                manifest.Files,
+                revocations,
+                trustKeys.Keys,
+                manifest.SignatureDeclarations());
+            if (snapshotTrust.Error is not null)
+            {
+                result.Errors.Add(snapshotTrust.Error);
+                LauncherModuleSet.TryDeleteDirectory(snapshot);
+                continue;
+            }
+
+            var abi = ModuleAbi.Inspect(snapshotPath);
+            if (abi.Describe(manifest.Id) is { } abiError)
+            {
+                result.Errors.Add(abiError);
+                LauncherModuleSet.TryDeleteDirectory(snapshot);
+                continue;
+            }
+
+            var dependencyErrors = ModuleAbi.InspectDependencies(snapshot, snapshotPath);
             if (dependencyErrors.Count > 0)
             {
                 foreach (var (dependency, error) in dependencyErrors)
@@ -395,10 +541,12 @@ public static class LauncherModuleLoader
                         $"Module '{manifest.Id}' dependency '{Path.GetFileName(dependency)}' "
                         + $"{error}.");
                 }
+                LauncherModuleSet.TryDeleteDirectory(snapshot);
                 continue;
             }
 
-            admitted.Add((manifest, path, trust, abi));
+            result.RecordSnapshot(snapshot);
+            admitted.Add((manifest, snapshotPath, snapshotTrust, abi));
         }
 
         var context = new ModuleLoadContext([.. admitted.Select(item => item.Path)]);
@@ -444,139 +592,404 @@ public static class LauncherModuleLoader
                     continue;
                 }
 
-                var builder = new ModuleBuilder(services);
+                var staged = services.Fork();
+                var builder = new ModuleBuilder(staged);
+                var liveGames = staged.Find<IGameStatusRegistry>();
+                var stagedGames = liveGames is null
+                    ? null
+                    : new StagedGameStatusRegistry(liveGames);
+                if (stagedGames is not null)
+                    staged.ReplaceForHost<IGameStatusRegistry>(stagedGames);
                 var sourcesBefore = dynamicSources?.Sources;
-                var sharedOptions = services.Find<ModuleOptions>();
-                if (sharedOptions is not null)
-                    services.ReplaceForHost(sharedOptions.WithSettings(manifest.Settings));
+                IDynamicCommandSource[] addedSources = [];
+                var netplay = staged.Find<NetplayGameRegistry>();
+                var netplayBefore = netplay?.Games.ToArray() ?? [];
+                var serverBrowsers = staged.Find<ServerBrowserRegistry>();
+                var serverBrowsersBefore = serverBrowsers?.List().ToArray() ?? [];
+                var parties = staged.Find<PartyInviteRegistry>();
+                var partySourcesBefore = parties?.SourcesSnapshot ?? [];
+                var partyJoinersBefore = parties?.JoinersSnapshot ?? [];
+                var moduleAdmitted = false;
                 try
                 {
-                    module.Register(builder);
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    if (dynamicSources is not null)
+                    var sharedOptions = staged.Find<ModuleOptions>();
+                    if (sharedOptions is not null)
+                        staged.ReplaceForHost(sharedOptions.WithSettings(manifest.Settings));
+                    try
                     {
-                        var added = dynamicSources.Sources
+                        module.Register(builder);
+                    }
+                    catch (Exception exception) when (exception is not OperationCanceledException)
+                    {
+                        RestoreDynamicSourcesAfterFailure(dynamicSources, sourcesBefore, result);
+                        result.Errors.Add(
+                            $"Module '{manifest.Id}' registration failed: {exception.Message}");
+                        continue;
+                    }
+                    finally
+                    {
+                        if (sharedOptions is not null)
+                        {
+                            // The module may retain builder.Services. Do not hand it back the
+                            // unfiltered options; the live bag keeps the host instance for the
+                            // next module's fork.
+                            staged.ReplaceForHost(sharedOptions);
+                            staged.RemoveForHost<ModuleOptions>();
+                        }
+                    }
+                    addedSources = dynamicSources is null
+                        ? []
+                        : dynamicSources.Sources
                             .Where(source => sourcesBefore is null
                                 || !sourcesBefore.Contains(source))
                             .ToArray();
-                        result.RemoveDynamicSources(added);
+                    if (dynamicSources is not null && sourcesBefore is not null)
+                    {
+                        var currentSources = dynamicSources.Sources.ToHashSet(
+                            ReferenceEqualityComparer.Instance);
+                        var removedSources = sourcesBefore
+                            .Where(source => !currentSources.Contains(source))
+                            .ToArray();
+                        if (removedSources.Length > 0)
+                        {
+                            // Withdraw the offending additions first: one may reuse the id of a
+                            // source this module removed, and restoring the victim must not race
+                            // that duplicate.
+                            result.RemoveDynamicSources(addedSources);
+                            foreach (var source in removedSources)
+                                dynamicSources.Add(source);
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' removes another module's dynamic command "
+                                + "source during registration; the loader only admits additive "
+                                + "contributions.");
+                            continue;
+                        }
                     }
-                    result.Errors.Add(
-                        $"Module '{manifest.Id}' registration failed: {exception.Message}");
-                    continue;
+                    if (netplay is not null)
+                    {
+                        var replaced = netplayBefore
+                            .Where(game => !ReferenceEquals(netplay.Find(game.GameId), game))
+                            .Select(game => game.GameId)
+                            .ToArray();
+                        if (replaced.Length > 0)
+                        {
+                            result.RemoveDynamicSources(addedSources);
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' replaces or removes netplay adapter "
+                                + $"{string.Join(", ", replaced)} during registration; the loader "
+                                + "only admits additive contributions.");
+                            continue;
+                        }
+                    }
+                    if (serverBrowsers is not null)
+                    {
+                        var beforeById = serverBrowsersBefore.ToDictionary(
+                            browser => browser.GameId, StringComparer.Ordinal);
+                        var after = serverBrowsers.List().ToDictionary(
+                            browser => browser.GameId, StringComparer.Ordinal);
+                        var changed = beforeById
+                            .Where(entry => !after.TryGetValue(entry.Key, out var browser)
+                                || !ReferenceEquals(entry.Value, browser))
+                            .Select(entry => entry.Key)
+                            .ToArray();
+                        if (changed.Length > 0)
+                        {
+                            result.RemoveDynamicSources(addedSources);
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' replaces or removes server browser "
+                                + $"{string.Join(", ", changed)} during registration; the loader "
+                                + "only admits additive contributions.");
+                            continue;
+                        }
+                    }
+                    if (parties is not null)
+                    {
+                        var sources = parties.SourcesSnapshot.ToDictionary(
+                            source => source.SourceId, StringComparer.Ordinal);
+                        var joiners = parties.JoinersSnapshot.ToDictionary(
+                            joiner => joiner.SourceId, StringComparer.Ordinal);
+                        var changed = partySourcesBefore
+                            .Where(source => !sources.TryGetValue(source.SourceId, out var current)
+                                || !ReferenceEquals(source, current))
+                            .Select(source => source.SourceId)
+                            .Concat(partyJoinersBefore
+                                .Where(joiner => !joiners.TryGetValue(joiner.SourceId, out var current)
+                                    || !ReferenceEquals(joiner, current))
+                                .Select(joiner => joiner.SourceId))
+                            .ToArray();
+                        if (changed.Length > 0)
+                        {
+                            result.RemoveDynamicSources(addedSources);
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' replaces or removes party provider "
+                                + $"{string.Join(", ", changed)} during registration; the loader "
+                                + "only admits additive contributions.");
+                            continue;
+                        }
+                    }
+                    if (stagedGames is { PendingGames.Count: > 0 } withGames)
+                    {
+                        result.RemoveDynamicSources(addedSources);
+                        result.Errors.Add(
+                            $"Module '{manifest.Id}' registers game status "
+                            + $"{string.Join(", ", withGames.PendingGames.Select(game => game.Id))} "
+                            + "through the shared registry; use AddGame(...) so the catalog check can "
+                            + "see it.");
+                        continue;
+                    }
+                    if (stagedGames is { PendingRemovals.Count: > 0 } removing)
+                    {
+                        result.RemoveDynamicSources(addedSources);
+                        result.Errors.Add(
+                            $"Module '{manifest.Id}' removes game status "
+                            + $"{string.Join(", ", removing.PendingRemovals)} during registration; "
+                            + "the loader only admits additive contributions.");
+                        continue;
+                    }
+                    if (stagedGames is { PendingProviderRemovals.Count: > 0 })
+                    {
+                        result.RemoveDynamicSources(addedSources);
+                        result.Errors.Add(
+                            $"Module '{manifest.Id}' removes a game status provider during "
+                            + "registration; the loader only admits additive contributions.");
+                        continue;
+                    }
+                    if (manifest.IsGame && builder.Games.Count == 0)
+                    {
+                        result.RemoveDynamicSources(addedSources);
+                        result.Errors.Add(
+                            $"Game module '{manifest.Id}' declares kind 'game' but contributes no "
+                            + "game status; the GUI cannot list it. Add AddGame(...).");
+                        continue;
+                    }
+
+                    var declaredGames = manifest.Contributes?.Games ?? [];
+                    if (declaredGames.Count > 0)
+                    {
+                        var actual = builder.Games
+                            .GroupBy(game => game.Id, StringComparer.Ordinal)
+                            .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
+                        var missing = declaredGames
+                            .Where(game => !actual.ContainsKey(game.Id))
+                            .Select(game => game.Id)
+                            .ToArray();
+                        var undeclared = actual.Keys
+                            .Where(id => declaredGames.All(game => !string.Equals(game.Id, id, StringComparison.Ordinal)))
+                            .ToArray();
+                        var duplicated = actual
+                            .Where(entry => entry.Value.Length > 1)
+                            .Select(entry => entry.Key)
+                            .ToArray();
+                        if (missing.Length > 0 || undeclared.Length > 0 || duplicated.Length > 0)
+                        {
+                            result.RemoveDynamicSources(addedSources);
+                            var detail = new List<string>();
+                            if (missing.Length > 0)
+                                detail.Add("missing AddGame: " + string.Join(", ", missing));
+                            if (undeclared.Length > 0)
+                                detail.Add("undeclared AddGame: " + string.Join(", ", undeclared));
+                            if (duplicated.Length > 0)
+                                detail.Add("duplicate AddGame: " + string.Join(", ", duplicated));
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' contributes.games does not match registration "
+                                + $"({string.Join("; ", detail)}).");
+                            continue;
+                        }
+                    }
+
+                    var commandGroups = module.Groups?.ToArray();
+                    if (commandGroups is null)
+                    {
+                        result.RemoveDynamicSources(addedSources);
+                        result.Errors.Add(
+                            $"Module '{manifest.Id}' returned a null command group list.");
+                        continue;
+                    }
+                    var groupNames = new HashSet<string>(StringComparer.Ordinal);
+                    var invalidGroup = false;
+                    foreach (var group in commandGroups)
+                    {
+                        if (group is null
+                            || string.IsNullOrWhiteSpace(group.Name)
+                            || group.Name.Any(char.IsControl)
+                            || !groupNames.Add(group.Name))
+                        {
+                            invalidGroup = true;
+                            break;
+                        }
+                    }
+                    if (invalidGroup)
+                    {
+                        result.RemoveDynamicSources(addedSources);
+                        result.Errors.Add(
+                            $"Module '{manifest.Id}' has an invalid or duplicate command group.");
+                        continue;
+                    }
+
+                    var unownedDynamicRoots = addedSources
+                        .Where(source => !groupNames.Contains(source.CommandRoot))
+                        .Select(source => $"'{source.Id}' -> '{source.CommandRoot}'")
+                        .ToArray();
+                    if (unownedDynamicRoots.Length > 0)
+                    {
+                        result.RemoveDynamicSources(addedSources);
+                        result.Errors.Add(
+                            $"Module '{manifest.Id}' dynamic command source "
+                            + $"{string.Join(", ", unownedDynamicRoots)} declares a root outside "
+                            + "its command groups; the host issues no root the module did not "
+                            + "declare in Groups.");
+                        continue;
+                    }
+
+                    var conflictingDynamicRoots = addedSources
+                        .Select(source => (
+                            Source: source,
+                            Owner: result.DynamicRootOwner(source.CommandRoot)))
+                        .Where(entry => entry.Owner is not null
+                            && !string.Equals(entry.Owner, manifest.Id, StringComparison.Ordinal))
+                        .Select(entry =>
+                            $"'{entry.Source.Id}' -> '{entry.Source.CommandRoot}' "
+                            + $"(owned by '{entry.Owner}')")
+                        .ToArray();
+                    if (conflictingDynamicRoots.Length > 0)
+                    {
+                        result.RemoveDynamicSources(addedSources);
+                        result.Errors.Add(
+                            $"Module '{manifest.Id}' dynamic command source "
+                            + $"{string.Join(", ", conflictingDynamicRoots)} claims a command root "
+                            + "another loaded module already owns; the first owner stays.");
+                        continue;
+                    }
+
+                    if (stagedGames is not null)
+                    {
+                        try
+                        {
+                            stagedGames.Commit();
+                        }
+                        catch (Exception exception) when (exception is not OperationCanceledException)
+                        {
+                            result.RemoveDynamicSources(addedSources);
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' game registration could not be committed: "
+                                + exception.Message);
+                            continue;
+                        }
+                    }
+
+                    result.GrantDynamicSources(manifest.Id, addedSources);
+                    var acceptedPlugins = new List<(PluginId Id, IPlugin Plugin)>();
+                    foreach (var (pluginId, plugin) in builder.Plugins)
+                    {
+                        if (!seenPluginIds.Add(pluginId))
+                        {
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' plugin '{pluginId.Value}' is declared twice; "
+                                + "the later declaration is ignored.");
+                            continue;
+                        }
+                        result.RecordPluginVerification(pluginId, trust.Verification);
+                        result.Plugins.Add((pluginId, plugin));
+                        acceptedPlugins.Add((pluginId, plugin));
+                    }
+                    result.Modules.Add(
+                        new LoadedModule(module, acceptedPlugins)
+                        {
+                            Permissions = manifest.Permissions?.ToArray() ?? [],
+                            Capabilities = manifest.Capabilities?.ToArray() ?? [],
+                            Execution = ModuleExecution.Normalize(manifest.Execution),
+                            Verification = trust.Verification,
+                            ContractVersion = abi.ActualVersion?.Major ?? ModuleContract.Version,
+                            ContractAssemblyVersion = abi.ActualVersion?.ToString()
+                                ?? ModuleAbi.HostAssemblyVersion,
+                            DeclaredContractVersion = manifest.ContractVersion,
+                        });
+                    if (liveGames is not null)
+                        staged.ReplaceForHost(liveGames);
+                    services.AbsorbFrom(staged);
+                    moduleAdmitted = true;
+                    result.Groups.AddRange(commandGroups);
+                    if (manifest.IsGame)
+                        result.GameCommandRoots.UnionWith(commandGroups.Select(group => group.Name));
+                    foreach (var probe in builder.DoctorProbes)
+                    {
+                        if (!seenProbeIds.Add(probe.Id))
+                        {
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' doctor probe '{probe.Id}' is declared twice; "
+                                + "the later declaration is ignored.");
+                            continue;
+                        }
+                        result.DoctorProbes.Add(probe);
+                    }
+                    foreach (var game in builder.Games)
+                    {
+                        if (string.IsNullOrWhiteSpace(game.Id))
+                        {
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' registers a game status with an empty id.");
+                            continue;
+                        }
+                        if (!seenGameIds.Add(game.Id))
+                        {
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' game status '{game.Id}' is declared twice; "
+                                + "the later declaration is ignored.");
+                            continue;
+                        }
+                        result.Games.Add(game);
+                    }
+                    foreach (var provider in builder.AccountProviders)
+                    {
+                        if (string.IsNullOrWhiteSpace(provider.Id))
+                        {
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' registers an account provider with an empty id.");
+                            continue;
+                        }
+                        if (!seenAccountProviderIds.Add(provider.Id))
+                        {
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' account provider '{provider.Id}' is declared "
+                                + "twice; the later declaration is ignored.");
+                            continue;
+                        }
+                        result.AccountProviders.Add(provider);
+                    }
+                    foreach (var game in builder.ShareGames)
+                    {
+                        if (string.IsNullOrWhiteSpace(game.GameId))
+                        {
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' registers a share adapter with an empty game id.");
+                            continue;
+                        }
+                        if (!seenShareGameIds.Add(game.GameId))
+                        {
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' share adapter for game '{game.GameId}' is "
+                                + "declared twice; the later declaration is ignored.");
+                            continue;
+                        }
+                        result.ShareGames.Add(game);
+                    }
+                    foreach (var (kind, handler) in builder.DaemonHandlers)
+                    {
+                        if (!result.DaemonHandlers.TryAdd(kind, handler))
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' claims daemon kind '{kind}' twice; "
+                                + "the first claimant stays.");
+                    }
                 }
                 finally
                 {
-                    if (sharedOptions is not null)
-                        services.ReplaceForHost(sharedOptions);
-                }
-                var addedSources = dynamicSources is null
-                    ? []
-                    : dynamicSources.Sources
-                        .Where(source => sourcesBefore is null
-                            || !sourcesBefore.Contains(source))
-                        .ToArray();
-                if (manifest.IsGame && builder.Games.Count == 0)
-                {
-                    result.RemoveDynamicSources(addedSources);
-                    result.Errors.Add(
-                        $"Game module '{manifest.Id}' declares kind 'game' but contributes no "
-                        + "game status; the GUI cannot list it. Add AddGame(...).");
-                    continue;
-                }
-                result.RecordDynamicSources(addedSources);
-                result.Modules.Add(
-                    new LoadedModule(module, builder.Plugins)
+                    if (!moduleAdmitted)
                     {
-                        Permissions = manifest.Permissions?.ToArray() ?? [],
-                        Capabilities = manifest.Capabilities?.ToArray() ?? [],
-                        Execution = ModuleExecution.Normalize(manifest.Execution),
-                        Verification = trust.Verification,
-                        ContractVersion = abi.ActualVersion?.Major ?? ModuleContract.Version,
-                        ContractAssemblyVersion = abi.ActualVersion?.ToString()
-                            ?? ModuleAbi.HostAssemblyVersion,
-                        DeclaredContractVersion = manifest.ContractVersion,
-                    });
-                foreach (var (pluginId, plugin) in builder.Plugins)
-                {
-                    if (!seenPluginIds.Add(pluginId))
-                    {
-                        result.Errors.Add(
-                            $"Plugin '{pluginId.Value}' is declared twice; the later declaration "
-                            + "is ignored.");
-                        continue;
+                        result.RemoveDynamicSources(addedSources);
+                        RollbackNetplay(netplay, netplayBefore);
+                        RollbackServerBrowsers(serverBrowsers, serverBrowsersBefore);
+                        RollbackParty(parties, partySourcesBefore, partyJoinersBefore);
                     }
-                    result.RecordPluginVerification(pluginId, trust.Verification);
-                    result.Plugins.Add((pluginId, plugin));
-                }
-                var commandGroups = module.Groups;
-                result.Groups.AddRange(commandGroups);
-                if (manifest.IsGame)
-                    result.GameCommandRoots.UnionWith(commandGroups.Select(group => group.Name));
-                foreach (var probe in builder.DoctorProbes)
-                {
-                    if (!seenProbeIds.Add(probe.Id))
-                    {
-                        result.Errors.Add(
-                            $"Doctor probe '{probe.Id}' is declared twice; the later declaration "
-                            + "is ignored.");
-                        continue;
-                    }
-                    result.DoctorProbes.Add(probe);
-                }
-                foreach (var game in builder.Games)
-                {
-                    if (!seenGameIds.Add(game.Id))
-                    {
-                        result.Errors.Add(
-                            $"Game status '{game.Id}' is declared twice; the later declaration "
-                            + "is ignored.");
-                        continue;
-                    }
-                    result.Games.Add(game);
-                }
-                foreach (var provider in builder.AccountProviders)
-                {
-                    if (string.IsNullOrWhiteSpace(provider.Id))
-                    {
-                        result.Errors.Add(
-                            $"Module '{manifest.Id}' registers an account provider with an empty id.");
-                        continue;
-                    }
-                    if (!seenAccountProviderIds.Add(provider.Id))
-                    {
-                        result.Errors.Add(
-                            $"Account provider '{provider.Id}' is declared twice; the later "
-                            + "declaration is ignored.");
-                        continue;
-                    }
-                    result.AccountProviders.Add(provider);
-                }
-                foreach (var game in builder.ShareGames)
-                {
-                    if (string.IsNullOrWhiteSpace(game.GameId))
-                    {
-                        result.Errors.Add(
-                            $"Module '{manifest.Id}' registers a share adapter with an empty game id.");
-                        continue;
-                    }
-                    if (!seenShareGameIds.Add(game.GameId))
-                    {
-                        result.Errors.Add(
-                            $"Share adapter for game '{game.GameId}' is declared twice; the later "
-                            + "declaration is ignored.");
-                        continue;
-                    }
-                    result.ShareGames.Add(game);
-                }
-                foreach (var (kind, handler) in builder.DaemonHandlers)
-                {
-                    if (!result.DaemonHandlers.TryAdd(kind, handler))
-                        result.Errors.Add(
-                            $"Module '{manifest.Id}' claims daemon kind '{kind}' twice; "
-                            + "the first claimant stays.");
                 }
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
@@ -588,6 +1001,138 @@ public static class LauncherModuleLoader
         }
 
         return result;
+    }
+
+    /// <summary>Withdraws the sources a failed registration added and restores any it removed.
+    /// Withdrawal must happen first: a failed registration can reuse the id of the source it
+    /// removed, and restoring the victim while the impostor is still registered would throw.</summary>
+    private static void RestoreDynamicSourcesAfterFailure(
+        DynamicCommandSourceRegistry? registry,
+        IReadOnlyList<IDynamicCommandSource>? before,
+        LauncherModuleSet result)
+    {
+        if (registry is null)
+            return;
+
+        var current = registry.Sources.ToHashSet<IDynamicCommandSource>(
+            ReferenceEqualityComparer.Instance);
+        var added = current
+            .Where(source => before is null || !before.Contains(source))
+            .ToArray();
+        result.RemoveDynamicSources(added);
+        if (before is null)
+            return;
+
+        var restored = registry.Sources.ToHashSet<IDynamicCommandSource>(
+            ReferenceEqualityComparer.Instance);
+        foreach (var source in before)
+        {
+            if (!restored.Contains(source))
+                registry.Add(source);
+        }
+    }
+
+    /// <summary>Withdraws a rejected module's party providers and restores any it replaced.</summary>
+    internal static void RollbackParty(
+        PartyInviteRegistry? registry,
+        IReadOnlyList<IPartyInviteSource> sources,
+        IReadOnlyList<IPartyJoinService> joiners)
+    {
+        if (registry is null)
+            return;
+
+        var previousSources = sources.ToDictionary(
+            source => source.SourceId, StringComparer.Ordinal);
+        foreach (var source in registry.SourcesSnapshot)
+        {
+            if (!previousSources.TryGetValue(source.SourceId, out var existing)
+                || !ReferenceEquals(existing, source))
+            {
+                registry.RemoveSource(source.SourceId);
+            }
+        }
+        foreach (var source in sources)
+        {
+            if (!registry.SourcesSnapshot.Any(current =>
+                    string.Equals(current.SourceId, source.SourceId, StringComparison.Ordinal)))
+            {
+                registry.AddSource(source);
+            }
+        }
+
+        var previousJoiners = joiners.ToDictionary(
+            joiner => joiner.SourceId, StringComparer.Ordinal);
+        foreach (var joiner in registry.JoinersSnapshot)
+        {
+            if (!previousJoiners.TryGetValue(joiner.SourceId, out var existing)
+                || !ReferenceEquals(existing, joiner))
+            {
+                registry.RemoveJoiner(joiner.SourceId);
+            }
+        }
+        foreach (var joiner in joiners)
+        {
+            if (!registry.JoinersSnapshot.Any(current =>
+                    string.Equals(current.SourceId, joiner.SourceId, StringComparison.Ordinal)))
+            {
+                registry.AddJoiner(joiner);
+            }
+        }
+    }
+
+    /// <summary>Withdraws a rejected module's server browsers and restores any it replaced.</summary>
+    internal static void RollbackServerBrowsers(
+        ServerBrowserRegistry? registry,
+        IReadOnlyList<IServerBrowser> before)
+    {
+        if (registry is null)
+            return;
+
+        var previous = before.ToDictionary(browser => browser.GameId, StringComparer.Ordinal);
+        foreach (var browser in registry.List().ToArray())
+        {
+            if (!previous.TryGetValue(browser.GameId, out var existing)
+                || !ReferenceEquals(existing, browser))
+            {
+                registry.Remove(browser.GameId);
+            }
+        }
+
+        foreach (var browser in before)
+        {
+            if (!registry.List().Any(current =>
+                    string.Equals(current.GameId, browser.GameId, StringComparison.Ordinal)))
+            {
+                registry.Add(browser);
+            }
+        }
+    }
+
+    /// <summary>Withdraws a rejected module's netplay adapters and restores any adapter it
+    /// replaced. The registry is a live shared object; registration is not staged by the service
+    /// bag.</summary>
+    internal static void RollbackNetplay(
+        NetplayGameRegistry? registry,
+        IReadOnlyList<INetplayGame> before)
+    {
+        if (registry is null)
+            return;
+
+        var previous = before.ToDictionary(game => game.GameId, StringComparer.OrdinalIgnoreCase);
+        foreach (var game in registry.Games.ToArray())
+        {
+            if (!previous.TryGetValue(game.GameId, out var existing)
+                || !ReferenceEquals(existing, game))
+            {
+                registry.Remove(game.GameId);
+            }
+        }
+
+        foreach (var game in before)
+        {
+            if (registry.Find(game.GameId) is null)
+                registry.Register(game);
+        }
     }
 
     /// <summary>Reports, without failing the load, a module directory that carries a
@@ -616,6 +1161,61 @@ public static class LauncherModuleLoader
                 $"Module '{manifest.Id}' carries platform assembly '{name}' that is neither "
                 + "shared with the host nor module-owned; it loads as a module-local copy. "
                 + "Add it to ModuleAssemblySharing.SharedAssemblies if the host also loads it.");
+        }
+    }
+
+    /// <summary>Copies one admitted module into a private snapshot and verifies that snapshot in
+    /// full. The loader executes only the snapshot, so replacing a file in the mutable install
+    /// directory after admission cannot change the bytes that run. Symlinked directories and FIFOs
+    /// are refused; a symlinked regular file is copied as bytes, never as a link.</summary>
+    private static string? SnapshotModule(ModuleManifest manifest, List<string> errors)
+    {
+        var snapshot = Path.Combine(
+            Path.GetTempPath(), "rl-module-load-" + Guid.NewGuid().ToString("n"));
+        try
+        {
+            CopySnapshot(manifest.Directory, snapshot);
+            if (!OperatingSystem.IsWindows())
+                File.SetUnixFileMode(
+                    snapshot,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            return snapshot;
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or ArgumentException)
+        {
+            errors.Add(
+                $"Module '{manifest.Id}' could not be snapshotted for loading: {exception.Message}");
+            LauncherModuleSet.TryDeleteDirectory(snapshot);
+            return null;
+        }
+    }
+
+    private static void CopySnapshot(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (var entry in Directory.EnumerateFileSystemEntries(source))
+        {
+            var relative = Path.GetRelativePath(source, entry);
+            var target = Path.Combine(destination, relative);
+            var attributes = File.GetAttributes(entry);
+            if (attributes.HasFlag(FileAttributes.Directory))
+            {
+                if (new DirectoryInfo(entry).LinkTarget is not null)
+                    throw new IOException(
+                        $"module directory contains the symlinked directory '{relative}'");
+                CopySnapshot(entry, target);
+                continue;
+            }
+
+            RegularFile.EnsureRegular(entry);
+            using var input = RegularFile.OpenRead(entry);
+            using var output = new FileStream(
+                target, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                128 * 1024, FileOptions.WriteThrough);
+            input.CopyTo(output);
+            output.Flush(flushToDisk: true);
         }
     }
 
@@ -670,6 +1270,13 @@ public static class LauncherModuleLoader
             var loadable = true;
             foreach (var dependency in manifest.After ?? [])
             {
+                if (string.IsNullOrWhiteSpace(dependency))
+                {
+                    errors.Add($"Module '{manifest.Id}' has an empty required dependency.");
+                    loadable = false;
+                    break;
+                }
+
                 if (!byId.TryGetValue(dependency, out var before))
                 {
                     if (availableModuleIds?.Contains(dependency) == true)
@@ -689,10 +1296,12 @@ public static class LauncherModuleLoader
                 }
             }
 
-            if (loadable && manifest.SchemaVersion >= ModuleManifest.CurrentSchemaVersion)
+            if (loadable && manifest.SchemaVersion >= ModuleManifest.OptionalOrderingSchemaVersion)
             {
                 foreach (var dependency in manifest.AfterOptional ?? [])
                 {
+                    if (string.IsNullOrWhiteSpace(dependency))
+                        continue;
                     if (!byId.TryGetValue(dependency, out var before))
                         continue;
 
@@ -744,30 +1353,35 @@ public static class LauncherModuleLoader
         public void AddPlugin(PluginId id, IPlugin plugin)
         {
             ArgumentNullException.ThrowIfNull(plugin);
+            ArgumentException.ThrowIfNullOrWhiteSpace(id.Value);
             Plugins.Add((id, plugin));
         }
 
         public void AddDoctorProbe(IDoctorProbe probe)
         {
             ArgumentNullException.ThrowIfNull(probe);
+            ArgumentException.ThrowIfNullOrWhiteSpace(probe.Id);
             DoctorProbes.Add(probe);
         }
 
         public void AddGame(IGameStatus game)
         {
             ArgumentNullException.ThrowIfNull(game);
+            ArgumentException.ThrowIfNullOrWhiteSpace(game.Id);
             Games.Add(game);
         }
 
         public void AddAccountProvider(IAccountProvider provider)
         {
             ArgumentNullException.ThrowIfNull(provider);
+            ArgumentException.ThrowIfNullOrWhiteSpace(provider.Id);
             AccountProviders.Add(provider);
         }
 
         public void AddShareGame(IShareGame game)
         {
             ArgumentNullException.ThrowIfNull(game);
+            ArgumentException.ThrowIfNullOrWhiteSpace(game.GameId);
             ShareGames.Add(game);
         }
 
@@ -843,11 +1457,13 @@ public static class LauncherModuleLoader
 /// assembly the host also loads must be shared, or its interfaces exist as two runtime types and
 /// registration silently stops matching; a module-owned assembly must stay private, or two games
 /// would fight over one copy. The shared list stays explicit on purpose: an unknown <c>Re.*</c>
-/// assembly is warned about, never guessed into or out of the platform.</summary>
+/// assembly is warned about, never guessed into or out of the platform. A host compile reference
+/// alone does not make an assembly shared: the deciding question is whether its types cross a
+/// host-facing contract. <c>ModuleContractBoundaryTests</c> enforces that rule.</summary>
 internal static class ModuleAssemblySharing
 {
-    /// <summary>Platform assemblies the host ships or compiles against, plus the third-party
-    /// libraries whose runtime types must keep one identity.</summary>
+    /// <summary>Platform assemblies whose types may cross the host/module boundary. The host ships
+    /// one copy, and every module defers to it so interface and DTO identity stay exact.</summary>
     private static readonly HashSet<string> SharedAssemblies = new(StringComparer.Ordinal)
     {
         "Re.Abi",
@@ -883,9 +1499,10 @@ internal static class ModuleAssemblySharing
         "Re.Module.Sdk",
     };
 
-    /// <summary>Platform-adjacent libraries shipped with a module rather than the host: the host
-    /// has no compile-time reference, so sharing them would defer to the default context and fail
-    /// to resolve. They stay module-local until the host actually loads them.</summary>
+    /// <summary>Official implementation libraries whose types do not cross a host-facing contract.
+    /// The host may compile-reference one for its own use, but the module generation loads its own
+    /// copy and shares one instance across modules. Moving one of these types into a contract is a
+    /// deliberate promotion to <see cref="SharedAssemblies"/>, never an accidental reference.</summary>
     private static readonly HashSet<string> ModuleOwnedAssemblies = new(StringComparer.Ordinal)
     {
         "Re.Accounts.ElyBy",

@@ -58,6 +58,22 @@ public static class ModuleKinds
             : ModuleKind.Extension;
 }
 
+/// <summary>One game a module declares in its manifest. The declaration is catalog metadata: it
+/// lets a registry, `rl module show` and the desktop name a game before any assembly is loaded.
+/// The loader still compares the ids with the games the module actually registers.</summary>
+public sealed record ModuleGameContribution(
+    string Id,
+    string Name,
+    IReadOnlyDictionary<string, string>? StoreIds = null,
+    string? Executable = null,
+    IReadOnlyList<string>? Roots = null,
+    IReadOnlyList<string>? Tools = null);
+
+/// <summary>The declarative section of a module manifest. It is additive and may be absent; a
+/// module that declares games is checked against its runtime <c>AddGame</c> calls.</summary>
+public sealed record ModuleContributions(
+    IReadOnlyList<ModuleGameContribution>? Games = null);
+
 /// <summary>Stamped on a module assembly so the loader can reject an incompatible contract before
 /// it enumerates or constructs any module type.</summary>
 [AttributeUsage(AttributeTargets.Assembly)]
@@ -242,6 +258,15 @@ public sealed class ModuleServices
         return clone;
     }
 
+    /// <summary>Merges the keys a module provided into the live bag after every admission check
+    /// passed. A rejected module's staged services never reach the host.</summary>
+    internal void AbsorbFrom(ModuleServices staged)
+    {
+        ArgumentNullException.ThrowIfNull(staged);
+        foreach (var (type, value) in staged._services)
+            _services[type] = value;
+    }
+
     /// <summary>Host-only replacement used by the loader to hand a module its scoped options.
     /// Modules cannot call this; it exists so the options projection is not a public override
     /// route.</summary>
@@ -250,6 +275,10 @@ public sealed class ModuleServices
         ArgumentNullException.ThrowIfNull(value);
         _services[typeof(T)] = value;
     }
+
+    /// <summary>Removes a host-owned key from a fork so a module that retained the bag cannot
+    /// read the unfiltered instance after registration. The live bag keeps its own key.</summary>
+    internal void RemoveForHost<T>() where T : class => _services.Remove(typeof(T));
 
     private void Set(Type serviceType, object value)
     {

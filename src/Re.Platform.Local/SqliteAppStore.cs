@@ -30,6 +30,17 @@ public sealed class SqliteAppStore : IStore, IStoreAtomic
         var fullPath = Path.GetFullPath(path);
         CreatePrivateDirectory(Path.GetDirectoryName(fullPath)!);
 
+        // SQLite opens the final path verbatim. A link here would format, chmod or rewrite the
+        // file it names outside the product data root; the store owns a regular file, not a link.
+        var existing = new FileInfo(fullPath);
+        if (existing.LinkTarget is not null
+            || (existing.Exists && (existing.Attributes & FileAttributes.ReparsePoint) != 0))
+        {
+            throw new InvalidOperationException(
+                $"Product database '{fullPath}' is a symbolic link or reparse point; replace it "
+                + "with a regular file.");
+        }
+
         var existed = File.Exists(fullPath);
         _connectionString = new SqliteConnectionStringBuilder
         {

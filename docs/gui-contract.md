@@ -193,6 +193,11 @@ control runs `module registry install <id>` and refreshes the same overview/cata
 | `rl content enable` / `disable` | `ContentProfile` | Toggle result, already re-read after the write |
 | `rl content order` | `ContentProfile` | New load order, already re-read after the write |
 | `rl content sort` | `ContentProfile` | The game's own computed order, already re-read after the write |
+| `rl content status` | `ContentDeploymentState` | Shallow inventory of one instance's owned, modified, missing and untracked files, conflicts and revision |
+| `rl content diff` | `ContentDeploymentPlan` | File operations, conflicts and the plan hash a deploy can pin; no writes |
+| `rl content deploy` | `ContentDeploymentResult` | Consented apply of the game's desired file set; counts of links, backups and removals |
+| `rl content verify` | `LauncherContentDeploymentVerification` | Deep re-hash verdict: `ok`, counts, findings and warnings; a drift result still succeeds as a command |
+| `rl content purge` | `ContentDeploymentResult` | Removal of owned files and restoration of displaced backups; `--force` only widens the owned set |
 | `rl saves list` | `LauncherSaveSetList` | Save sets and snapshot counts |
 | `rl saves create` | `SaveSnapshot` | New platform save restore point |
 | `rl saves restore` | `SaveRestore` | Restore outcome with its safety snapshot |

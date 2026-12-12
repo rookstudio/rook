@@ -18,13 +18,18 @@ public static class ProductStoreRestore
         ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
         if (!File.Exists(source))
             throw new InvalidOperationException($"Restored database '{source}' is missing.");
+        if (new FileInfo(source).LinkTarget is not null)
+            throw new InvalidOperationException(
+                $"Restored database '{source}' is a symbolic link; restore a regular file.");
         Validate(source);
 
         var pending = databasePath + PendingSuffix;
-        var temporary = pending + ".tmp";
+        // A unique temporary name cannot be pre-planted as a link, and SQLite's backup API carries
+        // committed WAL rows that a plain copy of the main file would lose.
+        var temporary = pending + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            File.Copy(source, temporary, overwrite: true);
+            ProductStoreBackup.CreateSnapshot(source, temporary);
             if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
                 File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             File.Move(temporary, pending, overwrite: true);
@@ -32,6 +37,8 @@ public static class ProductStoreRestore
         finally
         {
             TryDelete(temporary);
+            TryDelete(temporary + "-wal");
+            TryDelete(temporary + "-shm");
         }
     }
 
@@ -43,6 +50,12 @@ public static class ProductStoreRestore
         var pending = databasePath + PendingSuffix;
         if (!File.Exists(pending))
             return;
+        if (new FileInfo(pending).LinkTarget is not null)
+            throw new InvalidOperationException(
+                $"Pending restore '{pending}' is a symbolic link; refusing to adopt it.");
+        if (new FileInfo(databasePath).LinkTarget is not null)
+            throw new InvalidOperationException(
+                $"Database '{databasePath}' is a symbolic link; refusing to replace it.");
         Validate(pending);
 
         // A read-only validation can leave empty WAL sidecars beside a WAL-mode database.
@@ -88,6 +101,13 @@ public static class ProductStoreRestore
                 throw new InvalidOperationException(
                     $"Restored database '{path}' uses schema {schema}; this launcher opens schema 1.");
             }
+
+            // The version number is not the schema: a schema-1 file can lack the table the store
+            // actually queries. Probe it before the working database is moved aside.
+            using var components = connection.CreateCommand();
+            components.CommandText =
+                "SELECT kind, id, type, json, revision FROM components WHERE 0";
+            components.ExecuteReader().Dispose();
         }
         catch (SqliteException exception)
         {

@@ -42,6 +42,10 @@ type Re.GameKit.ArchiveLimits
   property System.Int32 MaxEntries
   property System.Int64 MaxEntryBytes
   property System.Int64 MaxTotalBytes
+type Re.GameKit.ArchiveUnsupportedException
+  ctor(System.String, System.String)
+  property System.String Code
+  property System.String Format
 type Re.GameKit.Archives
   method System.Collections.Generic.IReadOnlyList<Re.GameKit.ArchiveEntryData> ReadAll(System.Byte[], Re.GameKit.ArchiveLimits)
   method System.Threading.Tasks.Task ExtractAsync(System.String, System.String, Re.GameKit.ArchiveLimits, System.String, System.Threading.CancellationToken)
@@ -145,12 +149,24 @@ type Re.GameKit.ConfinedFileSet
   method System.Void Write(System.String, System.ReadOnlySpan<System.Byte>, System.Nullable<System.IO.UnixFileMode>)
   method System.Void Write(System.String, System.ReadOnlySpan<System.Byte>, System.Nullable<System.IO.UnixFileMode>, System.Boolean)
   property System.String Root
+type Re.GameKit.ContentArchiveInstaller
+  ctor(System.String, Re.GameKit.ContentDeploymentEngine, System.String)
+  method System.Threading.Tasks.Task<Re.Product.ContentArchiveInstallPlan> PlanAsync(System.String, System.String, System.Collections.Generic.IReadOnlyList<Re.Product.ContentArchiveMapping>, Re.Product.ContentInstallChoices, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ContentArchiveInstallResult> ApplyAsync(Re.Product.ContentArchiveInstallRequest, System.IProgress<Re.Product.ContentApplyProgress>, System.Threading.CancellationToken)
+  property System.String GameId
+type Re.GameKit.ContentCollectionPlanner
+  method Re.Product.ContentCollection Parse(System.String)
+  method Re.Product.ContentCollectionPlan Plan(Re.Product.ContentCollection, Re.Product.ContentCollectionChoices)
+  method System.Threading.Tasks.Task<Re.Product.ContentCollection> LoadAsync(System.String, System.Threading.CancellationToken)
 type Re.GameKit.ContentDeploymentEngine
   ctor(System.String, Re.GameKit.ContentDeploymentLayout)
+  method System.Threading.Tasks.Task<Re.Product.ContentDeploymentIngestResult> IngestAsync(System.String, Re.Product.ContentDeploymentIngestRequest, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.ContentDeploymentPlan> PlanAsync(System.String, System.Collections.Generic.IReadOnlyList<Re.Product.ContentDeploymentFile>, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ContentDeploymentRecovery> RecoverAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.ContentDeploymentResult> ApplyAsync(System.String, System.Collections.Generic.IReadOnlyList<Re.Product.ContentDeploymentFile>, Re.Product.ContentDeploymentRequest, System.IProgress<Re.Product.ContentApplyProgress>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.ContentDeploymentResult> PurgeAsync(System.String, Re.Product.ContentDeploymentPurgeRequest, System.IProgress<Re.Product.ContentApplyProgress>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.ContentDeploymentState> InspectAsync(System.String, System.Boolean, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Boolean> ForgetAsync(System.String, System.Threading.CancellationToken)
 type Re.GameKit.ContentDeploymentLayout
   ctor(System.Collections.Generic.IReadOnlyList<Re.Product.ContentRoot>, System.Collections.Generic.IReadOnlyList<Re.Product.ContentFileTarget>, System.Nullable<System.Boolean>, System.String)
   method Re.GameKit.ContentDeploymentLayout <Clone>$()
@@ -165,6 +181,93 @@ type Re.GameKit.ContentDeploymentLayout
   property System.Collections.Generic.IReadOnlyList<Re.Product.ContentRoot> Roots
   property System.Nullable<System.Boolean> CaseInsensitive
   property System.String DefaultMethod
+type Re.GameKit.ContentDownloadErrorCodes
+  field System.String Busy = content.download.busy
+  field System.String DestinationConflict = content.download.destination-conflict
+  field System.String Invalid = content.download.invalid
+  field System.String NotFound = content.download.not-found
+  field System.String StateInvalid = content.download.state-invalid
+  field System.String TransferFailed = content.download.transfer-failed
+type Re.GameKit.ContentDownloadException
+  ctor(System.String, System.String)
+  property System.String Code
+type Re.GameKit.ContentDownloadItem
+  ctor(System.String, System.String, System.String, System.String, System.Nullable<System.Int64>, System.String, System.Int64, System.Nullable<System.Int64>, System.String, System.DateTimeOffset, System.DateTimeOffset, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.GameKit.ContentDownloadItem <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ContentDownloadItem)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ContentDownloadItem, Re.GameKit.ContentDownloadItem)
+  method System.Boolean op_Inequality(Re.GameKit.ContentDownloadItem, Re.GameKit.ContentDownloadItem)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.Nullable<System.Int64>, ref System.String, ref System.Int64, ref System.Nullable<System.Int64>, ref System.String, ref System.DateTimeOffset, ref System.DateTimeOffset, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Collections.Generic.IReadOnlyList<System.String> Aliases
+  property System.DateTimeOffset CreatedUtc
+  property System.DateTimeOffset UpdatedUtc
+  property System.Int64 Downloaded
+  property System.Nullable<System.Int64> ExpectedBytes
+  property System.Nullable<System.Int64> Total
+  property System.String Destination
+  property System.String Error
+  property System.String Id
+  property System.String Sha256
+  property System.String Status
+  property System.String Url
+type Re.GameKit.ContentDownloadList
+  ctor(System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentDownloadItem>)
+  method Re.GameKit.ContentDownloadList <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ContentDownloadList)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ContentDownloadList, Re.GameKit.ContentDownloadList)
+  method System.Boolean op_Inequality(Re.GameKit.ContentDownloadList, Re.GameKit.ContentDownloadList)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentDownloadItem>)
+  property System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentDownloadItem> Items
+type Re.GameKit.ContentDownloadProgress
+  ctor(System.String, System.String, System.Int64, System.Nullable<System.Int64>, System.Nullable<System.Double>)
+  method Re.GameKit.ContentDownloadProgress <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ContentDownloadProgress)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ContentDownloadProgress, Re.GameKit.ContentDownloadProgress)
+  method System.Boolean op_Inequality(Re.GameKit.ContentDownloadProgress, Re.GameKit.ContentDownloadProgress)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Int64, ref System.Nullable<System.Int64>, ref System.Nullable<System.Double>)
+  property System.Int64 Done
+  property System.Nullable<System.Double> Fraction
+  property System.Nullable<System.Int64> Total
+  property System.String Id
+  property System.String Stage
+type Re.GameKit.ContentDownloadQueue
+  ctor(System.String, System.Net.Http.HttpClient)
+  method System.Threading.Tasks.Task<Re.GameKit.ContentDownloadItem> CancelAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.GameKit.ContentDownloadItem> EnqueueAsync(Re.GameKit.ContentDownloadRequest, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.GameKit.ContentDownloadItem> PauseAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.GameKit.ContentDownloadItem> ResumeAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentDownloadItem>> ListAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentDownloadItem>> RunAsync(System.String, System.IProgress<Re.GameKit.ContentDownloadProgress>, System.Threading.CancellationToken)
+type Re.GameKit.ContentDownloadRequest
+  ctor(System.Uri, System.String, System.String, System.Nullable<System.Int64>)
+  method Re.GameKit.ContentDownloadRequest <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ContentDownloadRequest)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ContentDownloadRequest, Re.GameKit.ContentDownloadRequest)
+  method System.Boolean op_Inequality(Re.GameKit.ContentDownloadRequest, Re.GameKit.ContentDownloadRequest)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Uri, ref System.String, ref System.String, ref System.Nullable<System.Int64>)
+  property System.Nullable<System.Int64> ExpectedBytes
+  property System.String Destination
+  property System.String Sha256
+  property System.Uri Url
+type Re.GameKit.ContentDownloadStatuses
+  field System.String Cancelled = cancelled
+  field System.String Completed = completed
+  field System.String Failed = failed
+  field System.String Paused = paused
+  field System.String Queued = queued
+  field System.String Running = running
 type Re.GameKit.ContentException
   ctor(System.String, System.String)
   property System.String Code
@@ -174,6 +277,97 @@ type Re.GameKit.ContentFetcher
   method System.Threading.Tasks.Task<Re.GameKit.VerifiedContent> FetchAsync(Re.GameKit.ContentRequest, System.IProgress<Re.GameKit.ContentProgress>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.GameKit.VerifiedContent> FetchObservedAsync(Re.GameKit.ObservedContentRequest, System.IProgress<Re.GameKit.ContentProgress>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.String> HashAsync(System.String, System.String, System.Threading.CancellationToken)
+type Re.GameKit.ContentFomodErrorCodes
+  field System.String ChoiceRequired = content.fomod.choice-required
+  field System.String DuplicateTarget = content.fomod.duplicate-target
+  field System.String InvalidConfig = content.fomod.invalid-config
+  field System.String MissingConfig = content.fomod.missing-config
+  field System.String PathEscape = content.fomod.path-escape
+  field System.String UnresolvedCondition = content.fomod.unresolved-condition
+  field System.String UnsupportedFormat = content.fomod.unsupported-format
+type Re.GameKit.ContentFomodFile
+  ctor(System.String, System.String)
+  method Re.GameKit.ContentFomodFile <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ContentFomodFile)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ContentFomodFile, Re.GameKit.ContentFomodFile)
+  method System.Boolean op_Inequality(Re.GameKit.ContentFomodFile, Re.GameKit.ContentFomodFile)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String)
+  property System.String Destination
+  property System.String Source
+type Re.GameKit.ContentFomodInstaller
+  ctor(System.String, Re.GameKit.ContentDeploymentEngine, System.String, System.String)
+  method System.Threading.Tasks.Task<Re.Product.ContentArchiveInstallResult> ApplyAsync(System.String, Re.GameKit.ContentFomodPlan, System.Boolean, System.String, System.IProgress<Re.Product.ContentApplyProgress>, System.Threading.CancellationToken)
+  property System.String GameId
+type Re.GameKit.ContentFomodPlan
+  ctor(System.String, System.String, System.String, System.String, System.Boolean, System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentFomodFile>, System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentFomodPlugin>, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<Re.Product.ContentFileConflict>, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  method Re.GameKit.ContentFomodPlan <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ContentFomodPlan)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ContentFomodPlan, Re.GameKit.ContentFomodPlan)
+  method System.Boolean op_Inequality(Re.GameKit.ContentFomodPlan, Re.GameKit.ContentFomodPlan)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentFomodFile>, ref System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentFomodPlugin>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<Re.Product.ContentFileConflict>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  property System.Boolean CanApply
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Choices
+  property System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentFomodFile> Files
+  property System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentFomodPlugin> SelectedPlugins
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ContentFileConflict> Conflicts
+  property System.Collections.Generic.IReadOnlyList<System.String> Flags
+  property System.Collections.Generic.IReadOnlyList<System.String> Warnings
+  property System.String ArchivePath
+  property System.String ArchiveSha256
+  property System.String ModuleName
+  property System.String PlanHash
+type Re.GameKit.ContentFomodPlanner
+  method System.Threading.Tasks.Task<Re.GameKit.ContentFomodPlan> PlanAsync(System.String, System.String, Re.Product.ContentInstallChoices, System.Threading.CancellationToken)
+type Re.GameKit.ContentFomodPlugin
+  ctor(System.String, System.String, System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentFomodFile>, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.GameKit.ContentFomodPlugin <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ContentFomodPlugin)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ContentFomodPlugin, Re.GameKit.ContentFomodPlugin)
+  method System.Boolean op_Inequality(Re.GameKit.ContentFomodPlugin, Re.GameKit.ContentFomodPlugin)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentFomodFile>, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentFomodFile> Files
+  property System.Collections.Generic.IReadOnlyList<System.String> Flags
+  property System.String Group
+  property System.String Name
+type Re.GameKit.ContentHashAlgorithms
+  field System.String Md5 = md5
+  field System.String Sha256 = sha256
+  field System.String XxHash3 = xxhash3
+type Re.GameKit.ContentHashes
+  method System.String Normalize(System.String)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>> ComputeAllAsync(System.String, System.Collections.Generic.IEnumerable<System.String>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.String> ComputeAsync(System.IO.Stream, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.String> ComputeAsync(System.String, System.String, System.Threading.CancellationToken)
+type Re.GameKit.ContentKnownFile
+  ctor(System.String, System.Int64, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  method Re.GameKit.ContentKnownFile <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ContentKnownFile)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ContentKnownFile, Re.GameKit.ContentKnownFile)
+  method System.Boolean op_Inequality(Re.GameKit.ContentKnownFile, Re.GameKit.ContentKnownFile)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Int64, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Digests
+  property System.Int64 Size
+  property System.String Id
+type Re.GameKit.ContentKnownFileIndex
+  ctor()
+  method Re.GameKit.ContentKnownFileIndex Load(System.String)
+  method System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentKnownFile> FindBySize(System.Int64)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentKnownFile>> MatchAsync(System.String, System.Collections.Generic.IEnumerable<System.String>, System.Threading.CancellationToken)
+  method System.Void Add(Re.GameKit.ContentKnownFile)
+  method System.Void Save(System.String)
+  property System.Int32 Count
 type Re.GameKit.ContentProgress
   ctor(System.Int64, System.Nullable<System.Int64>)
   method Re.GameKit.ContentProgress <Clone>$()
@@ -204,6 +398,8 @@ type Re.GameKit.ContentRequest
   property System.String CacheExtension
   property System.String Checksum
   property System.Uri Url
+type Re.GameKit.ContentSortPlanner
+  method Re.Product.ContentSortPlan Plan(System.String, System.Collections.Generic.IReadOnlyList<Re.Product.ContentSortEntry>)
 type Re.GameKit.DisplayText
   method System.String Home(System.String)
   method System.String Home(System.String, System.String)

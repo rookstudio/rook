@@ -1,4 +1,5 @@
 namespace Re.Steam;
+using Re.GameKit;
 
 /// <summary>Local evidence of the last remembered Steam login. It is deliberately not called
 /// "current account": Steam's local files do not prove which account is active now or whether that
@@ -33,7 +34,7 @@ public static class SteamSessionProbe
 
         try
         {
-            var document = ValveKeyValues.Parse(File.ReadAllText(file));
+            var document = ValveKeyValues.Parse(RegularFile.ReadAllText(file));
             var users = ValveKeyValues.Object(document, "users") ?? document;
             var candidates = new List<Candidate>();
             foreach (var (id, value) in users)

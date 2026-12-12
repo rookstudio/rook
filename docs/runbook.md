@@ -177,8 +177,9 @@ tag-triggered through `.github/workflows/sdk-release.yml`. The full procedure an
    they describe the same product line; component-specific versions are labelled.
 3. `check-desktop-package.sh`, module provenance, SDK package consumer, package-only SDK scaffold and
    module template checks pass. With the sibling `rook-modules` checkout, run
-   `ROOK_MODULES_ROOT=../rook-modules ./scripts/check-library-desktop.sh` to exercise the optional
-   local-library payloads and a supervised launch through the real daemon and gRPC edge.
+   `ROOK_MODULES_ROOT=../rook-modules ./scripts/check-library-desktop.sh` to publish both bundled
+   library modules and exercise the unified library payloads plus a supervised local launch through
+   the real daemon and gRPC edge.
 4. `rl-linux-x64.tar.gz.sha256`, signed `SHA256SUMS`, and `update.json` plus `.sig` are uploaded and
    verified by a real install; `check-release-update.sh` also applies and rolls back a synthetic
    desktop artifact from the same signed manifest.

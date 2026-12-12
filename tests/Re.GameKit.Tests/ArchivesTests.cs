@@ -47,6 +47,39 @@ public sealed class ArchivesTests
     }
 
     [Fact]
+    public async Task ExtractsSevenZipWithTheSameLimits()
+    {
+        using var tree = new TempTree();
+        var archive = tree.PathOf("package.7z");
+        await File.WriteAllBytesAsync(archive, Convert.FromBase64String(
+            "N3q8ryccAAQxllSNcQAAAAAAAAAgAAAAAAAAAD15xhYBAAhhbHBoYWJldGEAAACBMweuD86xsaEJKq7TqoUmKBP7lbRiE/l82CHq649EKsW+CIBUYI0NAWNbBQBiSo7r5yJLLfsD9FQr1mHYWe0H2jdwr+51OYxDPdp7T1H3wf/XWx+iGDtPIFFDZvOWsQAAABcGDQEJZAAHCwEAASMDAQEFXQAQAAAMdgoBeHG1ZgAA"));
+        var destination = tree.PathOf("out");
+
+        var listed = await Archives.ListAsync(archive);
+        listed.Select(entry => entry.Path).Should().BeEquivalentTo(["a.txt", "sub/b.txt"]);
+        var all = await Archives.ReadAllAsync(archive);
+        all.Single(entry => entry.Path == "a.txt").Content
+            .Should().Equal("alpha"u8.ToArray());
+        await Archives.ExtractAsync(archive, destination);
+        (await File.ReadAllTextAsync(Path.Combine(destination, "a.txt"))).Should().Be("alpha");
+        (await File.ReadAllTextAsync(Path.Combine(destination, "sub/b.txt"))).Should().Be("beta");
+    }
+
+    [Fact]
+    public async Task RefusesRarBeforeParsingEntries()
+    {
+        using var tree = new TempTree();
+        var archive = tree.PathOf("package.rar");
+        await File.WriteAllBytesAsync(
+            archive, [0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x00, 0x00, 0x00, 0x00]);
+
+        var act = () => Archives.ReadAllAsync(archive);
+
+        var error = (await act.Should().ThrowAsync<ArchiveUnsupportedException>()).Which;
+        error.Format.Should().Be("rar");
+    }
+
+    [Fact]
     public async Task EnforcesEntryLimit()
     {
         using var tree = new TempTree();
@@ -507,6 +540,28 @@ public sealed class ArchivesTests
         var destination = tree.PathOf("out");
         await Archives.ExtractAsync(archive, destination);
         File.ReadAllText(Path.Combine(destination, "stub", "file.txt")).Should().Be("stubbed");
+    }
+
+    [Fact]
+    public async Task ExtractedWorldWritableModeLosesGroupAndOtherWrite()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        using var tree = new TempTree();
+        var archive = tree.PathOf("writable.zip");
+        CreateZip(archive, ("helper", "#!/bin/sh\nexit 0\n"u8.ToArray(), 0x1FF));
+        var destination = tree.PathOf("out");
+
+        await Archives.ExtractAsync(archive, destination);
+
+        var mode = File.GetUnixFileMode(Path.Combine(destination, "helper"));
+        (mode & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)).Should().Be(
+            (UnixFileMode)0,
+            "another local account must not be able to rewrite admitted content");
+        (mode & (UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute))
+            .Should().Be(
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute,
+                "the owner still needs to read, write and execute it");
     }
 
     [Fact]

@@ -50,6 +50,98 @@ public sealed class ProcessSupervisorTests
     }
 
     [Fact]
+    public async Task AProcessAreaResolvesInsideTheDeclaredRealm()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        var root = Path.Combine(
+            Path.GetTempPath(), "re-process-realm-" + Guid.NewGuid().ToString("n"));
+        try
+        {
+            var defaultRealm = Realm(Path.Combine(root, "default"));
+            var external = Realm(Path.Combine(root, "external"));
+            var externalWork = Path.Combine(root, "external", "world", "subject");
+            await using var journal = new RecordingJournal();
+            var broker = new CapabilityBroker(
+                new Dictionary<string, IReadOnlyList<string>>
+                {
+                    ["proc"] = new[] { "/bin/pwd" },
+                    ["fs"] = new[] { "subject" },
+                },
+                seals: null,
+                roots: new[] { "external" });
+            var executor = new LocalProcessExecutor(
+                new Secrets(),
+                defaultRealm,
+                new Dictionary<string, LocalRealm>(StringComparer.Ordinal)
+                {
+                    ["external"] = external,
+                });
+            var supervisor = new ProcessSupervisor(journal, broker, executor);
+            var step = new StepEnvelope(
+                new StepId("process:external"),
+                new[]
+                {
+                    new Effect("proc", "/bin/pwd", Write: true),
+                    new Effect("fs", "subject", Write: false),
+                },
+                Reversibility.Irreversible,
+                Interruptible: false,
+                new Payload("test/process@1", default))
+            {
+                Root = "external",
+            };
+            var spec = new ProcessSpec(
+                Executable: "/bin/pwd",
+                Arguments: Array.Empty<string>(),
+                WorkingArea: "subject",
+                Areas: new Dictionary<string, string>(),
+                Environment: new Dictionary<string, string>(),
+                Secrets: new Dictionary<string, SecretRef>(),
+                WaitForExit: true,
+                Censor: new Dictionary<string, string>(),
+                Ownership: ProcessOwnership.Platform);
+
+            var outcome = await supervisor.Bind(new OperationId("run:external"), step)
+                .StartAsync(spec, CancellationToken.None);
+
+            outcome.Successful.Should().BeTrue(outcome.Error);
+            outcome.StandardOutput.Should().NotBeNull();
+            Path.GetFullPath(outcome.StandardOutput!.Trim()).Should().Be(
+                Path.GetFullPath(externalWork),
+                "the process must start in the named root, not the session default");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
+    public async Task ADeclaredRealmRootIsPassedToTheExecutor()
+    {
+        await using var journal = new RecordingJournal();
+        var executor = new RecordingExecutor(journal);
+        var broker = new CapabilityBroker(
+            new Dictionary<string, IReadOnlyList<string>>
+            {
+                ["proc"] = new[] { "/bin/sh" },
+                ["fs"] = new[] { "subject" },
+            },
+            seals: null,
+            roots: new[] { "external" });
+        var supervisor = new ProcessSupervisor(journal, broker, executor);
+        var step = Step() with { Root = "external" };
+
+        var outcome = await supervisor.Bind(new OperationId("run:external"), step)
+            .StartAsync(Spec(), CancellationToken.None);
+
+        outcome.Successful.Should().BeTrue();
+        executor.Root.Should().Be("external",
+            "the executor must resolve areas and the executable against the named realm, not the default one");
+    }
+
+    [Fact]
     public async Task Inv04_CancellationAfterIntentStillClosesItExactlyOnce()
     {
         await using var journal = new RecordingJournal();
@@ -161,6 +253,41 @@ public sealed class ProcessSupervisorTests
     }
 
     [Fact]
+    public async Task ProcessTemplatesNeverRescanInsertedValues()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"re-proc-template-{Guid.NewGuid():N}");
+        try
+        {
+            var realm = Realm(root);
+            var broker = Broker(proc: ["/bin/sh"], fs: ["subject"]);
+            var secrets = new Secrets();
+            var first = await secrets.StoreAsync("literal {second}");
+            var second = await secrets.StoreAsync("another literal");
+            var host = new RecordingManagedHost();
+            await using var journal = new RecordingJournal();
+            var supervisor = new ProcessSupervisor(journal, broker, secrets, realm, host);
+            var spec = DetachedSpec() with
+            {
+                Arguments = ["{first}", "{second}"],
+                Environment = new Dictionary<string, string> { ["EXAMPLE"] = "value={first}" },
+                Secrets = new Dictionary<string, SecretRef> { ["{first}"] = first, ["{second}"] = second },
+            };
+
+            var outcome = await supervisor.Bind(new OperationId("run:template"), Step())
+                .StartAsync(spec, CancellationToken.None);
+
+            outcome.Started.Should().BeTrue();
+            host.Spec!.Arguments.Should().Equal("literal {second}", "another literal");
+            host.Spec.Environment["EXAMPLE"].Should().Be("value=literal {second}");
+            host.Spec.ToString().Should().NotContain("literal");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task TwoSecretValuesAreSubstitutedAndCensoredIndependently()
     {
         // The launch contract grew a multi-secret shape for online game sessions. The kernel is
@@ -207,6 +334,189 @@ public sealed class ProcessSupervisorTests
         finally
         {
             TestDirectory.Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task OverlappingCensorLiteralsAreMaskedAsOneSpan()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"re-proc-overlap-{Guid.NewGuid():N}");
+        try
+        {
+            var realm = Realm(root);
+            await using var journal = new RecordingJournal();
+            var supervisor = new ProcessSupervisor(
+                journal,
+                Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
+                new Secrets(), realm);
+            var spec = Spec() with
+            {
+                Arguments = ["-c", "printf 'SECRETALPHABETA'"],
+                Censor = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["SECRETALPHA"] = "[one]",
+                    ["ALPHABETA"] = "[two]",
+                },
+            };
+
+            var outcome = await supervisor.Bind(new OperationId("run:overlap"), Step())
+                .StartAsync(spec, CancellationToken.None);
+
+            outcome.Successful.Should().BeTrue();
+            outcome.StandardOutput.Should().Be("[one]");
+            outcome.StandardOutput.Should().NotContain("SECRETALPHA")
+                .And.NotContain("ALPHABETA");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ADescendantHoldingTheOutputPipeDoesNotHangTheOutcome()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        var root = Path.Combine(Path.GetTempPath(), $"re-proc-drain-{Guid.NewGuid():N}");
+        try
+        {
+            var realm = Realm(root);
+            await using var journal = new RecordingJournal();
+            var supervisor = new ProcessSupervisor(
+                journal,
+                Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
+                new Secrets(), realm);
+            var spec = Spec() with
+            {
+                Arguments = ["-c", "printf 'parent\\n'; (sleep 3) & exit 0"],
+            };
+
+            var task = supervisor.Bind(new OperationId("run:drain"), Step())
+                .StartAsync(spec, CancellationToken.None);
+            var finished = await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(5)));
+
+            finished.Should().BeSameAs(task, "a held pipe must not pin the process outcome");
+            var outcome = await task;
+            outcome.Started.Should().BeTrue();
+            outcome.ExitCode.Should().Be(0);
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
+    public async Task ACensorReplacementIsNotRescannedForOtherLiterals()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"re-proc-rescan-{Guid.NewGuid():N}");
+        try
+        {
+            var realm = Realm(root);
+            await using var journal = new RecordingJournal();
+            var supervisor = new ProcessSupervisor(
+                journal,
+                Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
+                new Secrets(), realm);
+            var spec = Spec() with
+            {
+                Arguments = ["-c", "printf 'ALPHA'"],
+                Censor = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["ALPHA"] = "REPLACED",
+                    ["REPLACED"] = "[double]",
+                },
+            };
+
+            var outcome = await supervisor.Bind(new OperationId("run:rescan"), Step())
+                .StartAsync(spec, CancellationToken.None);
+
+            outcome.Successful.Should().BeTrue();
+            outcome.StandardOutput.Should().Be("REPLACED");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ACensorLiteralSplitAcrossReadsIsStillMasked()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"re-proc-split-{Guid.NewGuid():N}");
+        try
+        {
+            var realm = Realm(root);
+            await using var journal = new RecordingJournal();
+            var supervisor = new ProcessSupervisor(
+                journal,
+                Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
+                new Secrets(), realm);
+            var filler = new string('a', 4090);
+            var spec = Spec() with
+            {
+                Arguments =
+                [
+                    "-c",
+                    "printf '%s' \"$1\"; printf 'SECRET'; sleep 0.2; printf '%s' 'TOKEN'",
+                    "sh",
+                    filler,
+                ],
+                Censor = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["SECRETTOKEN"] = "[secret]",
+                },
+            };
+
+            var outcome = await supervisor.Bind(new OperationId("run:split"), Step())
+                .StartAsync(spec, CancellationToken.None);
+
+            outcome.Successful.Should().BeTrue();
+            outcome.StandardOutput.Should().Contain("[secret]");
+            outcome.StandardOutput.Should().NotContain("SECRET").And.NotContain("TOKEN");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task SupervisedOutputIsCappedAfterRedaction()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"re-proc-cap-{Guid.NewGuid():N}");
+        try
+        {
+            var realm = Realm(root);
+            await using var journal = new RecordingJournal();
+            var supervisor = new ProcessSupervisor(
+                journal,
+                Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
+                new Secrets(), realm);
+            // A one-character literal expands tenfold; the raw 7000 characters fit the 64 KiB raw
+            // tail but the masked text does not, so the bound must be applied after masking.
+            var filler = new string('X', 7000);
+            var spec = Spec() with
+            {
+                Arguments = ["-c", "printf '%s' \"$1\"", "sh", filler],
+                Censor = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["X"] = "SECRETSECRET",
+                },
+            };
+
+            var outcome = await supervisor.Bind(new OperationId("run:cap"), Step())
+                .StartAsync(spec, CancellationToken.None);
+
+            outcome.Successful.Should().BeTrue();
+            outcome.StandardOutput.Should().NotBeNullOrEmpty();
+            outcome.StandardOutput!.Length.Should().BeLessOrEqualTo(64 * 1024);
+            outcome.StandardOutput.Should().NotContain("X");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
         }
     }
 
@@ -566,6 +876,14 @@ public sealed class ProcessSupervisorTests
     {
         public int Calls { get; private set; }
         public bool Cancel { get; init; }
+        public string? Root { get; private set; }
+
+        public Task<ProcessOutcome> StartAsync(
+            ProcessSpec spec, ICapability capability, string? root, CancellationToken ct)
+        {
+            Root = root;
+            return StartAsync(spec, capability, ct);
+        }
 
         public Task<ProcessOutcome> StartAsync(
             ProcessSpec spec, ICapability capability, CancellationToken ct)

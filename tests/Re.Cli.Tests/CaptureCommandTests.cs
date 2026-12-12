@@ -53,11 +53,28 @@ public sealed class CaptureCommandTests
         missingDestination.Error!.Code.Should().Be(CaptureErrorCodes.InvalidRequest);
     }
 
+    [Fact]
+    public async Task ANullCaptureRootEntryIsATypedRefusal()
+    {
+        using var temp = new TempDir();
+        var registry = new GameStatusRegistry();
+        registry.Add(new FakeGame(temp) { NullRoot = true });
+        var adapter = new CaptureOperationsAdapter(new CaptureWorkflow(registry));
+
+        var result = await adapter.ExecuteAsync(
+            "captures.list", new CaptureListInput(), new NoContext(), CancellationToken.None);
+
+        result.Succeeded.Should().BeFalse();
+        result.Error!.Code.Should().Be(CaptureErrorCodes.InvalidSource);
+    }
+
     private sealed class FakeGame(TempDir temp) : IGameStatus, ICaptureSource
     {
         public string Id => "eco:test";
         public string DisplayName => "Test game";
         public string GameId => Id;
+
+        public bool NullRoot { get; init; }
 
         public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
             Task.FromResult(new GameStatus(Id, DisplayName, true, "ready", []));
@@ -65,11 +82,13 @@ public sealed class CaptureCommandTests
         public Task<IReadOnlyList<CaptureRoot>> ListRootsAsync(
             CaptureSourceRequest request,
             CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<CaptureRoot>>(
-            [
-                new CaptureRoot(
-                    "screenshots", "main", Path.Combine(temp.Root, "captures"), [".png"]),
-            ]);
+            NullRoot
+                ? Task.FromResult<IReadOnlyList<CaptureRoot>>([null!])
+                : Task.FromResult<IReadOnlyList<CaptureRoot>>(
+                [
+                    new CaptureRoot(
+                        "screenshots", "main", Path.Combine(temp.Root, "captures"), [".png"]),
+                ]);
     }
 
     private sealed class TempDir : IDisposable

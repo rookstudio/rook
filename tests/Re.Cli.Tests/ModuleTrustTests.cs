@@ -379,13 +379,13 @@ public sealed class ModuleTrustTests
                     id = "fake",
                     assembly = "Fake.dll",
                     entry = "Fake.Module",
-                    schemaVersion = 3,
+                    schemaVersion = 4,
                 });
 
             var loaded = LauncherModuleLoader.Load(root, new ModuleServices());
 
             loaded.Modules.Should().BeEmpty();
-            loaded.Errors.Should().Contain(error => error.Contains("manifest schema 3"));
+            loaded.Errors.Should().Contain(error => error.Contains("manifest schema 4"));
         }
         finally
         {

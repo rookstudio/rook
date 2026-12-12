@@ -62,6 +62,7 @@ internal sealed class ContentDeploymentExecutor
             entries.Add(entry);
             _journal.AppendEntry(index, entry);
         }
+        ContentDeploymentFaults.Reach("entries-before-effects");
 
         var linked = 0;
         var backedUp = 0;
@@ -171,6 +172,7 @@ internal sealed class ContentDeploymentExecutor
                         $"Unknown deployment operation kind '{operation.Kind}'.");
             }
 
+            ContentDeploymentFaults.Reach($"{operation.Kind}-before-done", index);
             _journal.Done(index);
             done.Add(index);
             progress?.Report(new ContentApplyProgress(
@@ -350,6 +352,7 @@ internal sealed class ContentDeploymentExecutor
                 }
             }
 
+            ContentDeploymentFaults.Reach("temp-before-rename", 0);
             File.Move(temporary, target, overwrite: false);
         }
         catch
@@ -477,6 +480,15 @@ internal sealed class ContentDeploymentExecutor
                         var hasTarget = PathExists(target);
                         if (hasUndo && hasTarget)
                         {
+                            if (SameContent(undoFull, target))
+                            {
+                                // A cross-volume move copies first and publishes the destination
+                                // before deleting the source. A crash in that window leaves both
+                                // paths with the same bytes; the effect completed, so only the
+                                // duplicate undo copy is removed.
+                                DeletePath(undoFull);
+                                break;
+                            }
                             throw Conflict(
                                 $"'{target}' exists again; the undo copy '{undoFull}' is kept and "
                                 + "nothing was deleted.");
@@ -522,7 +534,7 @@ internal sealed class ContentDeploymentExecutor
                 + string.Join("; ", failures.Select(failure => failure.Message)));
         }
 
-        PruneEmptyDirectories(createdFolders);
+        PruneEmptyDirectories(createdFolders, roots.Values);
     }
 
     /// <summary>True when the journal entry left an observable effect. A move leaves its undo copy;
@@ -562,15 +574,49 @@ internal sealed class ContentDeploymentExecutor
         }
     }
 
-    private static void PruneEmptyDirectories(IReadOnlyList<string>? folders)
+    /// <summary>True when both paths are regular files with identical bytes. Used only on the
+    /// rollback conflict path, where a matching pair means a copy-based move completed before its
+    /// source was deleted.</summary>
+    private static bool SameContent(string first, string second)
+    {
+        try
+        {
+            var left = new FileInfo(first);
+            var right = new FileInfo(second);
+            if (!left.Exists || !right.Exists || left.Length != right.Length)
+                return false;
+            return string.Equals(
+                AtomicFile.Sha256File(first),
+                AtomicFile.Sha256File(second),
+                StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    private static void PruneEmptyDirectories(
+        IReadOnlyList<string>? folders,
+        IEnumerable<string> roots)
     {
         if (folders is null)
             return;
+        var declared = roots.ToArray();
         for (var index = folders.Count - 1; index >= 0; index--)
         {
-            var folder = folders[index];
             try
             {
+                var folder = Path.GetFullPath(folders[index]);
+                var root = declared.FirstOrDefault(candidate =>
+                    !string.Equals(candidate, folder, StringComparison.Ordinal)
+                    && PathSafety.IsWithin(candidate, folder));
+                if (root is null)
+                    continue; // a journal cannot name a folder the deployment does not own
+
+                EnsureNoSymlinkParents(folder, root);
                 if (Directory.Exists(folder)
                     && new DirectoryInfo(folder).LinkTarget is null
                     && !Directory.EnumerateFileSystemEntries(folder).Any())
@@ -579,9 +625,10 @@ internal sealed class ContentDeploymentExecutor
                 }
             }
             catch (Exception exception) when (exception is IOException
-                or UnauthorizedAccessException)
+                or UnauthorizedAccessException
+                or ContentCapabilityException)
             {
-                // A non-empty or in-use folder stays; it is not evidence of corruption.
+                // A non-empty, linked or in-use folder stays; it is not evidence of corruption.
             }
         }
     }
@@ -701,7 +748,21 @@ internal sealed class ContentDeploymentExecutor
             return;
         }
 
-        File.Copy(source, destination, overwrite: false);
+        // A cross-volume copy must be durable before it is published, and a crash inside it must
+        // not leave a half-written file at the undo path. Copy to a sibling, flush, then rename;
+        // the source is deleted only after the destination exists in full.
+        var partial = destination + ".move-partial";
+        TryDelete(partial);
+        try
+        {
+            ContentDeploymentLinks.Copy(source, partial);
+            File.Move(partial, destination);
+        }
+        catch
+        {
+            TryDelete(partial);
+            throw;
+        }
         File.Delete(source);
     }
 

@@ -5,17 +5,24 @@ namespace Re.Application.Operations;
 /// <summary>One hosted operation: the work runs once, every reported snapshot is retained in a
 /// bounded history and fanned out to live subscribers, and both the history and the live channels
 /// close on the first terminal snapshot. All shared state is guarded by one lock, so a snapshot can
-/// never slip between an attacher capturing history and subscribing to the live tail.</summary>
+/// never slip between an attacher capturing history and subscribing to the live tail.
+///
+/// Each live subscriber has a bounded queue, exactly like the event hub's fan-out. A reader that
+/// falls behind loses its oldest queued snapshots, but every reported snapshot still consumes a
+/// sequence number: <see cref="AttachSequenced"/> exposes it so a dropped snapshot leaves a gap the
+/// reader can detect, while the snapshot-only <see cref="Attach"/> contract stays unchanged. The
+/// newest snapshots — including the terminal one — survive the drop.</summary>
 internal sealed class OperationSession
 {
     private readonly string _id;
     private readonly string _title;
     private readonly int _historyLimit;
+    private readonly int _subscriberLimit;
     private readonly IOperationLedger? _ledger;
     private readonly Action<OperationProgress>? _observer;
     private readonly object _gate = new();
-    private readonly List<OperationProgress> _history = [];
-    private readonly List<Channel<OperationProgress>> _subscribers = [];
+    private readonly List<SequencedProgress> _history = [];
+    private readonly List<Channel<SequencedProgress>> _subscribers = [];
     private readonly CancellationTokenSource _cts = new();
     private readonly TaskCompletionSource<OperationTerminal> _completion =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -25,6 +32,7 @@ internal sealed class OperationSession
     private string? _stage;
     private bool _finalized;
     private bool _terminalPending;
+    private long _sequence;
     private readonly DateTimeOffset _startedAt;
     private DateTimeOffset? _completedAt;
 
@@ -34,11 +42,14 @@ internal sealed class OperationSession
         int historyLimit,
         IOperationLedger? ledger = null,
         DateTimeOffset? startedAt = null,
-        Action<OperationProgress>? observer = null)
+        Action<OperationProgress>? observer = null,
+        int subscriberLimit = OperationEventHub.DefaultSubscriberLimit)
     {
         _id = id;
         _title = title;
         _historyLimit = historyLimit;
+        ArgumentOutOfRangeException.ThrowIfLessThan(subscriberLimit, 1);
+        _subscriberLimit = subscriberLimit;
         _ledger = ledger;
         _observer = observer;
         _startedAt = startedAt ?? DateTimeOffset.UtcNow;
@@ -66,7 +77,8 @@ internal sealed class OperationSession
         var seeded = new OperationProgress(
             snapshot.OperationId, snapshot.Status, snapshot.Stage, snapshot.Stage,
             snapshot.Fraction, 0, 0, 0, 0);
-        session._history.Add(seeded);
+        session._sequence = 1;
+        session._history.Add(new SequencedProgress(1, seeded));
         observer?.Invoke(seeded);
         session._completion.TrySetResult(new OperationTerminal(snapshot.Status, snapshot.Stage));
         return session;
@@ -147,31 +159,62 @@ internal sealed class OperationSession
                 _id, _title, _status, _fraction, _stage, _startedAt, _completedAt);
     }
 
+    /// <summary>Snapshots currently queued for live attach readers; never more than the configured
+    /// subscriber limit per reader.</summary>
+    internal int QueuedCount
+    {
+        get
+        {
+            lock (_gate)
+                return _subscribers.Sum(subscriber => subscriber.Reader.Count);
+        }
+    }
+
+    /// <summary>Replays the retained history and then tails the live remainder, mapping the internal
+    /// sequence back onto the snapshot-only contract callers already consume. The live tail is
+    /// bounded per subscriber and a reader that falls behind sees sequence gaps instead of an
+    /// unbounded backlog.</summary>
     public async IAsyncEnumerable<OperationProgress> Attach(
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
-        OperationProgress[] replay;
-        Channel<OperationProgress>? channel = null;
+        await foreach (var entry in AttachSequenced(ct).ConfigureAwait(false))
+            yield return entry.Progress;
+    }
+
+    /// <summary>The same replay-then-tail stream as <see cref="Attach"/>, carrying the session
+    /// sequence. A snapshot dropped from a bounded live queue leaves a gap here, which is how the
+    /// hub-facing path and tests observe loss without widening the snapshot contract.</summary>
+    internal async IAsyncEnumerable<SequencedProgress> AttachSequenced(
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        SequencedProgress[] replay;
+        Channel<SequencedProgress>? channel = null;
         lock (_gate)
         {
             replay = _history.ToArray();
             if (!_finalized)
             {
-                channel = Channel.CreateUnbounded<OperationProgress>(
-                    new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
+                channel = Channel.CreateBounded<SequencedProgress>(
+                    new BoundedChannelOptions(_subscriberLimit)
+                    {
+                        SingleReader = true,
+                        SingleWriter = false,
+                        FullMode = BoundedChannelFullMode.DropOldest,
+                        AllowSynchronousContinuations = false,
+                    });
                 _subscribers.Add(channel);
             }
         }
 
-        foreach (var snapshot in replay)
-            yield return snapshot;
+        foreach (var entry in replay)
+            yield return entry;
         if (channel is null)
             yield break;
 
         try
         {
-            await foreach (var snapshot in channel.Reader.ReadAllAsync(ct).ConfigureAwait(false))
-                yield return snapshot;
+            await foreach (var entry in channel.Reader.ReadAllAsync(ct).ConfigureAwait(false))
+                yield return entry;
         }
         finally
         {
@@ -187,14 +230,15 @@ internal sealed class OperationSession
         {
             if (_finalized || _terminalPending)
                 return;
-            _history.Add(snapshot);
+            var sequenced = new SequencedProgress(++_sequence, snapshot);
+            _history.Add(sequenced);
             if (_history.Count > _historyLimit)
                 _history.RemoveAt(0);
             _status = snapshot.Status;
             _fraction = snapshot.Fraction;
             _stage = snapshot.Stage;
             foreach (var subscriber in _subscribers)
-                subscriber.Writer.TryWrite(snapshot);
+                subscriber.Writer.TryWrite(sequenced);
             terminal = IsTerminal(snapshot.Status);
             if (terminal)
                 _terminalPending = true;
@@ -223,7 +267,7 @@ internal sealed class OperationSession
         {
             if (!_finalized)
             {
-                var last = _history.Count > 0 ? _history[^1] : null;
+                var last = _history.Count > 0 ? _history[^1].Progress : null;
                 synthesized = new OperationProgress(
                     _id,
                     terminal.Status,
@@ -246,6 +290,10 @@ internal sealed class OperationSession
 
     private static bool IsTerminal(OperationStatus status) =>
         status is not (OperationStatus.Pending or OperationStatus.Running);
+
+    /// <summary>One reported snapshot with the session sequence that stamped it. The sequence is
+    /// monotonic per session; a bounded live queue drops oldest entries, so a reader sees gaps.</summary>
+    internal readonly record struct SequencedProgress(long Sequence, OperationProgress Progress);
 
     private sealed class Sink(OperationSession session) : IProgress<OperationProgress>
     {

@@ -5,9 +5,81 @@ using Re.Module.Sdk;
 namespace Re.Modules.Tests;
 
 /// <summary>Signature version 3 binds the manifest declarations the loader acts on, and the file
-/// set is compared ordinally so a case-variant sibling cannot slip past a listed path.</summary>
+/// set is compared ordinally so a case-variant sibling cannot slip past a listed path. Pinned trust
+/// requires version 3; permissive trust keeps version 2 as file integrity without a declaration
+/// binding.</summary>
 public sealed class ModuleSignatureVersionTests
 {
+    [Fact]
+    public void PinnedRefusesVersion2ButAdmitsTheSameManifestUnderVersion3()
+    {
+        using var tree = new TempTree();
+        var directory = tree.PathFor("pinned-version");
+        Directory.CreateDirectory(directory);
+        File.WriteAllBytes(Path.Combine(directory, "Entry.dll"), [0x4d, 0x5a, 0x06]);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var digest = ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, "Entry.dll"));
+        ModuleSignedFile[] files = [new ModuleSignedFile("Entry.dll", digest)];
+        string[] permissions = [];
+        var pinned = new ModuleTrustPolicy(ModuleTrustMode.Pinned);
+
+        var version2 = new ModuleSignaturePayload("pinned", "1.0.0", digest, 2, permissions)
+        {
+            SignatureVersion = ModuleSignaturePayload.AllFilesVersion,
+            Files = files,
+        };
+        var refused = ModuleTrustVerifier.VerifyManifest(
+            "pinned", "1.0.0", "Entry.dll", digest, Sign(key, version2),
+            ModuleTrustVerifier.SignatureAlgorithm, 2, permissions, directory, pinned,
+            key, null, ModuleSignaturePayload.AllFilesVersion, files);
+
+        refused.Verification.Should().Be(ModuleVerification.Unsigned);
+        refused.Error.Should().Contain("signature version 2")
+            .And.Contain("requires signature version 3")
+            .And.Contain("declarations");
+
+        var declarations = Declarations("Re.Sample.Entry");
+        var version3 = new ModuleSignaturePayload("pinned", "1.0.0", digest, 2, permissions)
+        {
+            SignatureVersion = ModuleSignaturePayload.ManifestAndFilesVersion,
+            Files = files,
+            Declarations = declarations,
+        };
+        var admitted = ModuleTrustVerifier.VerifyManifest(
+            "pinned", "1.0.0", "Entry.dll", digest, Sign(key, version3),
+            ModuleTrustVerifier.SignatureAlgorithm, 2, permissions, directory, pinned,
+            key, null, ModuleSignaturePayload.ManifestAndFilesVersion, files,
+            declarations: declarations);
+
+        admitted.Error.Should().BeNull();
+        admitted.Verification.Should().Be(ModuleVerification.Signed);
+    }
+
+    [Fact]
+    public void PermissiveVersion2StillLoadsAsFileIntegrity()
+    {
+        using var tree = new TempTree();
+        var directory = tree.PathFor("permissive-v2");
+        Directory.CreateDirectory(directory);
+        File.WriteAllBytes(Path.Combine(directory, "Entry.dll"), [0x4d, 0x5a, 0x07]);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var digest = ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, "Entry.dll"));
+        ModuleSignedFile[] files = [new ModuleSignedFile("Entry.dll", digest)];
+        var payload = new ModuleSignaturePayload("permissive-v2", "1.0.0", digest, 2, [])
+        {
+            SignatureVersion = ModuleSignaturePayload.AllFilesVersion,
+            Files = files,
+        };
+
+        var accepted = ModuleTrustVerifier.VerifyManifest(
+            "permissive-v2", "1.0.0", "Entry.dll", digest, Sign(key, payload),
+            ModuleTrustVerifier.SignatureAlgorithm, 2, [], directory, new ModuleTrustPolicy(),
+            key, null, ModuleSignaturePayload.AllFilesVersion, files);
+
+        accepted.Error.Should().BeNull();
+        accepted.Verification.Should().Be(ModuleVerification.Signed);
+    }
+
     [Fact]
     public void Version3SignatureBindsTheDeclarations()
     {
@@ -185,6 +257,13 @@ public sealed class ModuleSignatureVersionTests
         package.Valid.Should().BeFalse();
         package.Error.Should().Contain("revocation");
     }
+
+    private static string Sign(ECDsa key, ModuleSignaturePayload payload) =>
+        Convert.ToBase64String(
+            key.SignData(
+                payload.CanonicalBytes(),
+                HashAlgorithmName.SHA256,
+                DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
 
     private static ModuleSignatureDeclarations Declarations(string entry) => new(
         SchemaVersion: 1,

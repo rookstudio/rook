@@ -149,8 +149,8 @@ supported.
   `module.json`, and the loader refuses any unlisted regular file. `signatureVersion: 3` also binds
   the manifest declarations the loader acts on (entry point, kind, distribution, execution,
   `after` ordering, settings and capabilities), so changing one requires re-signing. Version 1 is
-  `signed-entry-only` and is accepted only outside pinned trust; a pinned host refuses it and
-  accepts version 2 or 3. Registry installs verify a whole-archive SHA-256 before extraction; a
+  `signed-entry-only` and is accepted only outside pinned trust; permissive trust accepts version
+  2 as file integrity, while a pinned host requires version 3 and refuses versions 1 and 2. Registry installs verify a whole-archive SHA-256 before extraction; a
   local directory install has no archive digest, so versions 2 and 3 bind sibling files.
 - `rl module verify` is trust-only: it checks manifest, compatibility, digest, signature,
   revocation and declared dependencies without loading the assembly. `install`, `update`, `rollback`,

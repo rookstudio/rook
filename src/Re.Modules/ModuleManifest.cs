@@ -104,7 +104,8 @@ internal sealed record ModuleManifest
     /// <summary>Which canonical text the signature covers: 1 (or absent) signs the identity and the
     /// entry assembly digest only; 2 additionally signs every file named in <see cref="Files"/>; 3
     /// also signs the manifest declarations the loader acts on (entry, kind, distribution,
-    /// execution, dependencies, settings and capabilities).</summary>
+    /// execution, dependencies, settings and capabilities). Pinned trust admits only version 3;
+    /// version 2 remains file integrity under permissive trust.</summary>
     public int SignatureVersion { get; init; } = ModuleSignaturePayload.EntryOnlyVersion;
 
     /// <summary>Every file a signature-version-2 or 3 signature covers, with its declared SHA-256.

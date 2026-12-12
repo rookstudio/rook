@@ -184,6 +184,53 @@ public sealed class OperationSessionHostTests
     }
 
     [Fact]
+    public async Task A_stalled_attach_reader_keeps_only_the_newest_bounded_snapshots()
+    {
+        const int limit = 8;
+        var session = new OperationSession(
+            "op", "Install", historyLimit: 16, subscriberLimit: limit);
+        var attached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.Start(async (progress, ct) =>
+        {
+            progress.Report(Running("op", 0.0, "history-1"));
+            progress.Report(Running("op", 0.1, "history-2"));
+            attached.SetResult();
+            await release.Task;
+            for (var index = 0; index < 100; index++)
+                progress.Report(Running("op", 0.2, $"step-{index}"));
+            return new OperationTerminal(OperationStatus.Succeeded);
+        });
+        await attached.Task;
+
+        await using var watcher = session.AttachSequenced(CancellationToken.None)
+            .GetAsyncEnumerator();
+        (await watcher.MoveNextAsync()).Should().BeTrue();
+        var seen = new List<OperationSession.SequencedProgress> { watcher.Current };
+        seen[0].Sequence.Should().Be(1, "the first replay snapshot registers the live subscription");
+
+        // The reader stalls here while 100 snapshots and the synthesized terminal pile up.
+        release.SetResult();
+        await session.Ticket(alreadyRunning: false).Completion;
+
+        session.QueuedCount.Should().Be(limit,
+            "a stalled attach reader must retain a bounded number of snapshots");
+
+        while (await watcher.MoveNextAsync())
+            seen.Add(watcher.Current);
+
+        seen.Should().HaveCount(limit + 2);
+        seen.Take(2).Select(entry => entry.Sequence).Should().Equal(1, 2);
+        seen.Skip(2).Select(entry => entry.Sequence).Should()
+            .Equal(Enumerable.Range(103 - limit + 1, limit).Select(sequence => (long)sequence));
+        seen[^1].Sequence.Should().Be(103);
+        seen[^1].Progress.Status.Should().Be(OperationStatus.Succeeded);
+        seen.Zip(seen.Skip(1), (earlier, later) => later.Sequence - earlier.Sequence)
+            .Should().Contain(gap => gap > 1,
+                "dropped snapshots must leave a sequence gap the attach reader can detect");
+    }
+
+    [Fact]
     public async Task A_started_operation_is_recorded_in_flight_then_removed_when_it_ends()
     {
         var ledger = new RecordingLedger();

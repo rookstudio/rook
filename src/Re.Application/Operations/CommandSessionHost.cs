@@ -88,10 +88,12 @@ public sealed class CommandSessionHost : IAsyncDisposable
     private readonly int _maxLive;
     private readonly string? _workingDirectory;
     private readonly ICommandHistoryStore? _historyStore;
+    private readonly ICommandOperationLedger? _ledger;
     private readonly object _gate = new();
     private readonly Dictionary<string, CommandSession> _sessions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CommandSessionSnapshot> _history = new(StringComparer.Ordinal);
     private int _oneShot;
+    private int _ledgerWrites;
 
     /// <summary>Creates a host that runs <paramref name="executable"/> and publishes to
     /// <paramref name="events"/>. <paramref name="maxLive"/> bounds concurrent sessions. A history
@@ -103,6 +105,34 @@ public sealed class CommandSessionHost : IAsyncDisposable
         int maxLive = MaxLiveSessions,
         string? workingDirectory = null,
         ICommandHistoryStore? history = null)
+        : this(executable, events, maxLive, workingDirectory, history, ledger: null)
+    {
+    }
+
+    /// <summary>Creates the daemon's host with an in-flight ledger, so a crash leaves a row recovery
+    /// can surface instead of an acknowledged operation silently vanishing. Internal: the daemon
+    /// composition root is a friend of this assembly, and the public surface stays the host a GUI
+    /// constructs.</summary>
+    internal static CommandSessionHost WithLedger(
+        string executable,
+        OperationEventHub events,
+        ICommandHistoryStore? history = null,
+        ICommandOperationLedger? ledger = null) =>
+        new(
+            executable,
+            events,
+            MaxLiveSessions,
+            workingDirectory: null,
+            history: history,
+            ledger: ledger);
+
+    private CommandSessionHost(
+        string executable,
+        OperationEventHub events,
+        int maxLive,
+        string? workingDirectory,
+        ICommandHistoryStore? history,
+        ICommandOperationLedger? ledger)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(executable);
         ArgumentNullException.ThrowIfNull(events);
@@ -112,6 +142,7 @@ public sealed class CommandSessionHost : IAsyncDisposable
         _maxLive = maxLive;
         _workingDirectory = workingDirectory;
         _historyStore = history;
+        _ledger = ledger;
     }
 
     /// <summary>Snapshots every command session this daemon has hosted, running or ended, plus the
@@ -183,6 +214,8 @@ public sealed class CommandSessionHost : IAsyncDisposable
                 _executable,
                 _workingDirectory,
                 timeout,
+                _ledger,
+                TrackLedgerAsync,
                 () =>
                 {
                     if (session is not null)
@@ -253,21 +286,21 @@ public sealed class CommandSessionHost : IAsyncDisposable
 
     /// <summary>Cancels every live session as an interrupted operation and gives the children a
     /// bounded chance to exit. Called when the daemon stops so no child outlives the ledger that
-    /// describes it.</summary>
+    /// describes it, and so the terminal rows are deleted rather than reported as a crash next
+    /// start.</summary>
     public async Task ShutdownAsync()
     {
         CommandSession[] live;
         lock (_gate)
             live = _sessions.Values.Where(session => !session.IsFinished).ToArray();
-        if (live.Length == 0)
-            return;
         foreach (var session in live)
             session.Interrupt();
         var deadline = DateTimeOffset.UtcNow + ShutdownGrace;
         while (DateTimeOffset.UtcNow < deadline)
         {
             lock (_gate)
-                if (!_sessions.Values.Any(session => !session.IsFinished))
+                if (Volatile.Read(ref _ledgerWrites) == 0
+                    && !_sessions.Values.Any(session => !session.IsFinished))
                     return;
             await Task.Delay(25).ConfigureAwait(false);
         }
@@ -284,6 +317,7 @@ public sealed class CommandSessionHost : IAsyncDisposable
         {
             lock (_gate)
                 if (Volatile.Read(ref _oneShot) == 0
+                    && Volatile.Read(ref _ledgerWrites) == 0
                     && !_sessions.Values.Any(session => !session.IsFinished))
                 {
                     return true;
@@ -295,7 +329,8 @@ public sealed class CommandSessionHost : IAsyncDisposable
     }
 
     /// <summary>Stops every live child without publishing a terminal frame; used only when the
-    /// process is tearing down.</summary>
+    /// process is tearing down. A running session is abandoned, which leaves its in-flight ledger row
+    /// for the next daemon to recover rather than inventing a clean terminal.</summary>
     public ValueTask DisposeAsync()
     {
         CommandSession[] live;
@@ -360,6 +395,32 @@ public sealed class CommandSessionHost : IAsyncDisposable
         }
     }
 
+    /// <summary>Inserts a terminal command snapshot a restart recovered from the ledger, so an
+    /// acknowledged session a crash interrupted still lists and attaches instead of vanishing. The
+    /// interruption note rides in the stage. A live session or restored terminal history under the
+    /// same id wins, so a command that actually completed is never resurrected as unfinished.</summary>
+    internal void Seed(CommandSessionSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        lock (_gate)
+        {
+            if (_sessions.ContainsKey(snapshot.OperationId)
+                || _history.ContainsKey(snapshot.OperationId))
+                return;
+            _history[snapshot.OperationId] = snapshot;
+        }
+
+        _events.Open(snapshot.OperationId);
+        _events.Publish(
+            snapshot.OperationId,
+            new DaemonFrame(
+                DaemonFrame.FinishedKind,
+                Status: OperationEventHub.StatusText(snapshot.Status),
+                ErrorText: snapshot.Stage,
+                ExitCode: snapshot.Status == OperationStatus.Succeeded ? 0 : 1),
+            retain: true);
+    }
+
     /// <summary>Writes one terminal session to the durable store without delaying its completion.
     /// A history failure is observability debt, not a reason to turn a finished command into a
     /// failure.</summary>
@@ -370,6 +431,32 @@ public sealed class CommandSessionHost : IAsyncDisposable
             return;
         var entry = session.HistoryEntry();
         _ = SaveHistoryAsync(store, entry);
+    }
+
+    /// <summary>Runs one fire-and-forget ledger write while making the write part of the host's idle
+    /// contract, so a reload drain or a test never observes the session history settled before the
+    /// in-flight row it replaces. A failed write costs at most one redundant recovery pass.</summary>
+    private Task TrackLedgerAsync(Func<Task> write)
+    {
+        Interlocked.Increment(ref _ledgerWrites);
+        return TrackedAsync();
+
+        async Task TrackedAsync()
+        {
+            try
+            {
+                await write().ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                System.Diagnostics.Debug.WriteLine(
+                    $"command ledger write failed: {exception.Message}");
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _ledgerWrites);
+            }
+        }
     }
 
     private static async Task SaveHistoryAsync(
@@ -531,10 +618,14 @@ public sealed class CommandSessionHost : IAsyncDisposable
         private readonly string _executable;
         private readonly string? _workingDirectory;
         private readonly TimeSpan _timeout;
+        private readonly ICommandOperationLedger? _ledger;
+        private readonly Func<Func<Task>, Task> _trackLedger;
         private readonly Action _onFinished;
         private readonly object _gate = new();
         private readonly CancellationTokenSource _cancel = new();
         private CommandProcess? _process;
+        private Task? _ledgerStarted;
+        private bool _abandoned;
         private OperationStatus _status = OperationStatus.Running;
         private double _fraction;
         private string? _stage;
@@ -553,6 +644,8 @@ public sealed class CommandSessionHost : IAsyncDisposable
             string executable,
             string? workingDirectory,
             TimeSpan timeout,
+            ICommandOperationLedger? ledger,
+            Func<Func<Task>, Task> trackLedger,
             Action onFinished)
         {
             _id = id;
@@ -562,6 +655,8 @@ public sealed class CommandSessionHost : IAsyncDisposable
             _executable = executable;
             _workingDirectory = workingDirectory;
             _timeout = timeout;
+            _ledger = ledger;
+            _trackLedger = trackLedger;
             _onFinished = onFinished;
             StartedAt = DateTimeOffset.UtcNow;
         }
@@ -573,7 +668,7 @@ public sealed class CommandSessionHost : IAsyncDisposable
             get
             {
                 lock (_gate)
-                    return _status is not OperationStatus.Running;
+                    return _abandoned || _status is not OperationStatus.Running;
             }
         }
 
@@ -620,6 +715,12 @@ public sealed class CommandSessionHost : IAsyncDisposable
             // operation that fails a moment later.
             _process = CommandProcess.Start(
                 _executable, _argv, _workingDirectory, interactive: true);
+            // The row is written before the run task publishes anything, and the terminal cleanup
+            // awaits this task, so a restart never finds a delete that overtook its start.
+            if (_ledger is { } ledger)
+                _ledgerStarted = _trackLedger(
+                    () => ledger.RecordCommandStartedAsync(
+                        _id, _label, StartedAt, CancellationToken.None));
             _ = Task.Run(RunAsync);
         }
 
@@ -678,7 +779,19 @@ public sealed class CommandSessionHost : IAsyncDisposable
             return true;
         }
 
-        public void Dispose() => _process?.Dispose();
+        public void Dispose()
+        {
+            // A host dropped while the child still runs abandons the session: kill the child and
+            // suppress the terminal so the in-flight ledger row survives for the next daemon, exactly
+            // as a crash would leave it. A session already at a terminal keeps that terminal.
+            lock (_gate)
+            {
+                if (_status is OperationStatus.Running)
+                    _abandoned = true;
+            }
+            _process?.Kill();
+            _process?.Dispose();
+        }
 
         private void Stop()
         {
@@ -777,7 +890,7 @@ public sealed class CommandSessionHost : IAsyncDisposable
             // cannot restart before the old run's end is in the ledger.
             lock (_gate)
             {
-                if (_status is not OperationStatus.Running)
+                if (_abandoned || _status is not OperationStatus.Running)
                     return;
                 _status = status;
                 _completedAt = DateTimeOffset.UtcNow;
@@ -792,6 +905,16 @@ public sealed class CommandSessionHost : IAsyncDisposable
             }
             Dispose();
             _onFinished();
+            // A reached terminal — success, failure or cancellation — is a clean end. Delete the
+            // in-flight row only after its start write landed, so the delete can never overtake it
+            // and strand a row that recovery would report as interrupted.
+            if (_ledgerStarted is { } started && _ledger is { } ledger)
+                _ = _trackLedger(async () =>
+                {
+                    await started.ConfigureAwait(false);
+                    await ledger.RecordEndedAsync(_id, CancellationToken.None)
+                        .ConfigureAwait(false);
+                });
         }
 
         private enum StopRequest

@@ -66,9 +66,11 @@ public static class DaemonClient
             await tcp.FlushAsync(ct).ConfigureAwait(false);
             await DaemonProtocol.WriteAsync(tcp, request, ct).ConfigureAwait(false);
             using var tcpReader = new StreamReader(tcp, Encoding.UTF8, leaveOpen: true);
+            var boundedTcp = new DaemonProtocol.BoundedLineReader(
+                tcpReader, DaemonProtocol.MaximumFrameChars);
             while (true)
             {
-                var frame = await DaemonProtocol.ReadAsync<DaemonFrame>(tcpReader, ct)
+                var frame = await DaemonProtocol.ReadAsync<DaemonFrame>(boundedTcp, ct)
                     .ConfigureAwait(false);
                 if (frame is null)
                     yield break;
@@ -81,9 +83,12 @@ public static class DaemonClient
         await using var stream = new NetworkStream(socket, ownsSocket: true);
         await DaemonProtocol.WriteAsync(stream, request, ct).ConfigureAwait(false);
         using var reader = new StreamReader(stream, Encoding.UTF8, leaveOpen: true);
+        var bounded = new DaemonProtocol.BoundedLineReader(
+            reader, DaemonProtocol.MaximumFrameChars);
         while (true)
         {
-            var frame = await DaemonProtocol.ReadAsync<DaemonFrame>(reader, ct).ConfigureAwait(false);
+            var frame = await DaemonProtocol.ReadAsync<DaemonFrame>(bounded, ct)
+                .ConfigureAwait(false);
             if (frame is null)
                 yield break;
             yield return frame;

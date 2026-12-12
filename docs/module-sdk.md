@@ -649,8 +649,9 @@ entry. The loader and audit refuse a package whose listed file is missing or mis
 every regular file under the module directory except `module.json` that `files` does not name;
 symlinks and other reparse points are skipped while enumerating and refused when listed.
 `signatureVersion: 1` (or absent) keeps the entry-only payload, must not declare `files`, and covers
-only `assembly`; it is accepted only outside pinned trust. A pinned host accepts version 2 or 3 and
-refuses version 1.
+only `assembly`; it is accepted only outside pinned trust. Permissive trust also accepts version 2
+as whole-file integrity. A pinned host requires version 3, the only version that binds the manifest
+declarations the loader acts on, and refuses versions 1 and 2.
 
 Removing `files` or `signatureVersion` from a version-2 or version-3 manifest turns it into a
 version-1 manifest whose canonical text cannot reproduce the older signature, so verification

@@ -18,8 +18,10 @@ public enum ModuleVerification
     /// <summary>A declared assembly digest matched, but no signature was declared.</summary>
     DigestOnly,
 
-    /// <summary>A declared digest matched and the manifest signature verified against the pinned key
-    /// over a signature-version-2 payload, so every listed file matched too.</summary>
+    /// <summary>A declared digest matched and the manifest signature verified against a trusted key
+    /// over a signature-version-2 or 3 payload, so every listed file matched too. Pinned trust
+    /// admits only version 3; permissive trust also accepts version 2 as file integrity without a
+    /// declaration binding.</summary>
     Signed,
 
     /// <summary>A declared digest matched and a signature-version-1 signature verified against the
@@ -40,8 +42,11 @@ public enum ModuleTrustMode
     /// tampered or unverifiable claim fails closed.</summary>
     Permissive,
 
-    /// <summary>Every module must carry a matching assembly digest and a signature from the
-    /// configured public key. An unsigned module is refused.</summary>
+    /// <summary>Every module must carry a matching assembly digest and a signature version 3 from
+    /// the configured public key. An unsigned module is refused, and so is a version-2 signature:
+    /// it binds every file but not the manifest declarations the loader acts on, so the entry
+    /// point, kind, distribution, execution mode, settings, capabilities, dependencies or games
+    /// could be changed after signing.</summary>
     Pinned,
 }
 
@@ -392,7 +397,8 @@ public sealed record ModuleSignatureDeclarations(
 /// <summary>The exact text a module signature covers. The canonical form is the manifest identity
 /// and host metadata plus, for version 2, every covered file digest, and for version 3 the
 /// declaration set as well; never the assembly bytes: the digests bind the bytes to the signed
-/// text.</summary>
+/// text. Pinned trust admits only version 3, so a pinned signature always binds the declarations
+/// the loader acts on.</summary>
 public sealed record ModuleSignaturePayload(
     string Id,
     string Version,
@@ -403,12 +409,14 @@ public sealed record ModuleSignaturePayload(
     /// <summary>The signature version that covers only the entry assembly digest.</summary>
     public const int EntryOnlyVersion = 1;
 
-    /// <summary>The signature version that covers every file in <see cref="Files"/>.</summary>
+    /// <summary>The signature version that covers every file in <see cref="Files"/> but not the
+    /// manifest declarations. Permissive trust accepts it as file integrity; pinned trust refuses
+    /// it and requires <see cref="ManifestAndFilesVersion"/>.</summary>
     public const int AllFilesVersion = 2;
 
     /// <summary>The signature version that covers every file and the manifest declarations in
     /// <see cref="Declarations"/>, so changing the entry point, kind, execution mode or settings
-    /// without re-signing is refused.</summary>
+    /// without re-signing is refused. Pinned trust admits only this version.</summary>
     public const int ManifestAndFilesVersion = 3;
 
     /// <summary>Which canonical text this payload signs. Defaults to the entry-only version so
@@ -796,7 +804,10 @@ public static class ModuleTrustVerifier
     /// <summary>Applies the deployment trust policy to one manifest without loading its assembly.
     /// The loader and the installed-module audit share this check so a signature cannot pass one
     /// surface and fail the other. <paramref name="moduleDirectory"/> is the module's own directory:
-    /// signature version 2 verifies every listed file and refuses any unlisted regular file there.</summary>
+    /// signature version 2 verifies every listed file and refuses any unlisted regular file there.
+    /// Pinned trust admits only signature version 3, which additionally binds
+    /// <paramref name="declarations"/>; a version-2 signature under pinned trust is refused even
+    /// when its files are intact.</summary>
     public static ModuleTrustCheck VerifyManifest(
         string id,
         string version,
@@ -888,15 +899,21 @@ public static class ModuleTrustVerifier
                 ModuleVerification.Unsigned);
 
         if (policy.Mode == ModuleTrustMode.Pinned
-            && signatureVersion == ModuleSignaturePayload.EntryOnlyVersion)
+            && signatureVersion < ModuleSignaturePayload.ManifestAndFilesVersion)
         {
+            var missingBinding = signatureVersion == ModuleSignaturePayload.EntryOnlyVersion
+                ? $"version {ModuleSignaturePayload.EntryOnlyVersion} signs only the entry assembly "
+                    + "and cannot bind sibling files."
+                : $"version {ModuleSignaturePayload.AllFilesVersion} signs every file but not the "
+                    + "manifest declarations the loader acts on (entry, kind, distribution, "
+                    + "execution, settings, capabilities, dependencies and contributed games), so "
+                    + "those declarations could be edited without invalidating the signature.";
             return new ModuleTrustCheck(
-                $"Module '{id}' declares signature version "
-                + $"{ModuleSignaturePayload.EntryOnlyVersion}; pinned trust requires signature "
-                + $"version {ModuleSignaturePayload.AllFilesVersion} or "
-                + $"{ModuleSignaturePayload.ManifestAndFilesVersion}, because version "
-                + $"{ModuleSignaturePayload.EntryOnlyVersion} signs only the entry assembly and "
-                + "cannot bind sibling files.",
+                $"Module '{id}' declares signature version {signatureVersion}; pinned trust requires "
+                + $"signature version {ModuleSignaturePayload.ManifestAndFilesVersion}. "
+                + missingBinding
+                + $" Re-sign the manifest with signatureVersion "
+                + $"{ModuleSignaturePayload.ManifestAndFilesVersion}.",
                 ModuleVerification.Unsigned);
         }
 

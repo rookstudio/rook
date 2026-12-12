@@ -19,16 +19,42 @@ internal sealed record ModuleRegistryLoad(
 /// <summary>A verified package archive on disk, or the reason it could not be obtained.</summary>
 internal sealed record ModulePackageDownload(string? Path, string? Error);
 
-/// <summary>One registry/index document read from a file or HTTP cache.</summary>
-internal sealed record DocumentRead(string? Json, string? Error, bool FromCache);
+/// <summary>One registry/index document read from a file or HTTP cache. <see cref="Commit"/>
+/// persists a freshly fetched document; the caller invokes it only after the document has passed
+/// the same signature/parse verification it applies to a loaded registry, so an invalid fetch can
+/// never displace the last known-good cache.</summary>
+internal sealed record DocumentRead(
+    string? Json,
+    string? Error,
+    bool FromCache,
+    Action? Commit = null);
 
 /// <summary>Fetches a signed registry from a file or HTTP(S), caches the last successful document,
 /// and falls back to that cache when the network is unavailable. Verification uses the deployment
 /// trust key; an unsigned registry is accepted only when trust is permissive.</summary>
-internal sealed class ModuleRegistryLoader(
-    ModuleDeployment deployment,
-    ModuleServices services)
+internal sealed class ModuleRegistryLoader
 {
+    private readonly ModuleDeployment deployment;
+    private readonly ModuleServices services;
+    private readonly HttpClient http;
+
+    public ModuleRegistryLoader(ModuleDeployment deployment, ModuleServices services)
+        : this(deployment, services, RegistryHttp)
+    {
+    }
+
+    /// <summary>Test seam: substitutes the registry transport so a suite can exercise the real
+    /// fetch, parse, signature and cache pipeline over scripted responses without a network.</summary>
+    internal ModuleRegistryLoader(
+        ModuleDeployment deployment,
+        ModuleServices services,
+        HttpClient http)
+    {
+        this.deployment = deployment;
+        this.services = services;
+        this.http = http;
+    }
+
     /// <summary>The canonical official registry location. Both hosts serve static files without
     /// the GitHub REST API, so a fresh installation never spends an API request or hits an API
     /// rate limit. A deployment overrides the list with RL_REGISTRY or --registry.</summary>
@@ -98,6 +124,10 @@ internal sealed class ModuleRegistryLoader(
         var registry = LoadRegistryJson(read.Json, source, out var registryError);
         if (registry is null)
             return new ModuleRegistryLoad(null, source, null, registryError);
+
+        // Only a document that passed the caller's signature/parse verification may replace the
+        // last known-good cache; a rejected fetch leaves the offline fallback intact.
+        read.Commit?.Invoke();
         var warning = read.FromCache && read.Error is not null
             ? $"{read.Error} Using the cached registry."
             : UnsignedWarning(registry);
@@ -121,6 +151,7 @@ internal sealed class ModuleRegistryLoader(
             out var indexError);
         if (index is null)
             return new ModuleRegistryLoad(null, source, null, indexError);
+        read.Commit?.Invoke();
 
         var registries = new List<ModuleRegistry>();
         var warnings = new List<string>();
@@ -147,16 +178,25 @@ internal sealed class ModuleRegistryLoader(
             }
 
             if (entry.Sha256 is { Length: 64 }
-                && !string.Equals(
-                    Convert.ToHexStringLower(SHA256.HashData(
-                        Encoding.UTF8.GetBytes(registryRead.Json))),
-                    entry.Sha256,
-                    StringComparison.OrdinalIgnoreCase))
+                && !MatchesIndexDigest(registryRead.Json, entry.Sha256))
             {
-                warnings.Add(
-                    $"Registry '{entry.DisplayName}' was skipped: its document sha256 does not "
-                    + "match the signed index.");
-                continue;
+                // A cache written before the index was updated can be fresh but stale. Refetch the
+                // child once so a valid index update does not turn into an install failure; the
+                // refetched document is still checked against the signed digest before use.
+                var refetched = await ReadDocumentAsync(registryUrl, refresh: true, ct)
+                    .ConfigureAwait(false);
+                if (refetched.Json is { } refetchedJson
+                    && MatchesIndexDigest(refetchedJson, entry.Sha256))
+                {
+                    registryRead = refetched;
+                }
+                else
+                {
+                    warnings.Add(
+                        $"Registry '{entry.DisplayName}' was skipped: its document sha256 does "
+                        + "not match the signed index.");
+                    continue;
+                }
             }
 
             var registry = LoadRegistryJson(
@@ -170,6 +210,10 @@ internal sealed class ModuleRegistryLoader(
                     $"Registry '{entry.DisplayName}' was skipped: {registryError}");
                 continue;
             }
+
+            // The child document is only cached after both the signed digest and its own
+            // signature/parse verification have accepted it.
+            registryRead.Commit?.Invoke();
 
             registries.Add(registry);
             if (string.IsNullOrWhiteSpace(registry.Document.Signature))
@@ -384,7 +428,8 @@ internal sealed class ModuleRegistryLoader(
             out error);
 
     /// <summary>Reads a registry or index document from HTTP or disk. HTTP documents are cached by
-    /// URL; a failed refresh falls back to the cached document with a warning.</summary>
+    /// URL after the caller verifies them through <see cref="DocumentRead.Commit"/>; a failed
+    /// refresh falls back to the cached document with a warning.</summary>
     private async Task<DocumentRead> ReadDocumentAsync(
         string source,
         bool refresh,
@@ -441,9 +486,18 @@ internal sealed class ModuleRegistryLoader(
                 : new DocumentRead(null, fetched.Error, false);
         }
 
-        TryWriteCache(cacheFile, fetched.Json!);
-        return new DocumentRead(fetched.Json, null, false);
+        return new DocumentRead(
+            fetched.Json,
+            null,
+            false,
+            () => TryWriteCache(cacheFile, fetched.Json!));
     }
+
+    private static bool MatchesIndexDigest(string json, string sha256) =>
+        string.Equals(
+            Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(json))),
+            sha256,
+            StringComparison.OrdinalIgnoreCase);
 
     private static string? PeekKind(string json)
     {
@@ -534,7 +588,7 @@ internal sealed class ModuleRegistryLoader(
     /// <summary>Sends one GET and follows at most <see cref="MaximumRedirects"/> redirects by hand.
     /// Every hop must be https, including a redirect target; automatic redirects are disabled so a
     /// secure source cannot be downgraded to a plaintext one.</summary>
-    private static async Task<(HttpResponseMessage? Response, string? Error)> SendWithRedirectsAsync(
+    private async Task<(HttpResponseMessage? Response, string? Error)> SendWithRedirectsAsync(
         string source,
         CancellationToken ct)
     {
@@ -548,7 +602,7 @@ internal sealed class ModuleRegistryLoader(
         for (var redirects = 0; ; redirects++)
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, current);
-            var response = await RegistryHttp.SendAsync(
+            var response = await http.SendAsync(
                 request,
                 HttpCompletionOption.ResponseHeadersRead,
                 ct).ConfigureAwait(false);

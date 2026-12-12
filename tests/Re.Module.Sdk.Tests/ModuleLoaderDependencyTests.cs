@@ -123,7 +123,7 @@ public sealed class ModuleLoaderDependencyTests
         finally
         {
             if (Directory.Exists(basePath))
-                Directory.Delete(basePath, recursive: true);
+                TestDirectory.Delete(basePath);
         }
     }
 
@@ -181,7 +181,7 @@ public sealed class ModuleLoaderDependencyTests
         public void Dispose()
         {
             if (Directory.Exists(Base))
-                Directory.Delete(Base, recursive: true);
+                TestDirectory.Delete(Base);
         }
     }
 }

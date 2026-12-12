@@ -90,7 +90,7 @@ public sealed class DaemonReloadTests
             cts.Cancel();
             await serving;
             if (File.Exists(socket))
-                File.Delete(socket);
+                TestDirectory.DeleteFile(socket);
         }
     }
 
@@ -99,13 +99,12 @@ public sealed class DaemonReloadTests
     {
         var directory = NewDirectory();
         var gate = Path.Combine(directory, "finish");
-        var executable = await WriteScriptAsync(
+        var executable = TestProcess.Executable(
             directory,
-            "#!/bin/sh\n"
             // Hold the session open until the test releases it, so the reload is guaranteed to
             // find a live command and the drain (not an interrupt) is what ends it.
-            + $"while [ ! -f '{gate}' ]; do sleep 0.02; done\n"
-            + "printf '%s' '{\"status\":\"Success\",\"exitCode\":0,\"data\":{\"succeeded\":true}}'\n");
+            $"waitfile {gate}",
+            "out {\"status\":\"Success\",\"exitCode\":0,\"data\":{\"succeeded\":true}}");
         await using var commands = new CommandSessionHost(executable, new OperationEventHub());
         var socket = Path.Combine(directory, "daemon.sock");
         var server = new DaemonServer(new OperationSessionHost(), Resolve, commands: commands);
@@ -139,7 +138,7 @@ public sealed class DaemonReloadTests
             await serving;
             commands.Cancel("command-reload");
             if (Directory.Exists(directory))
-                Directory.Delete(directory, recursive: true);
+                TestDirectory.Delete(directory);
         }
     }
 
@@ -149,12 +148,11 @@ public sealed class DaemonReloadTests
         var directory = NewDirectory();
         var started = Path.Combine(directory, "started");
         var release = Path.Combine(directory, "release");
-        var executable = await WriteScriptAsync(
+        var executable = TestProcess.Executable(
             directory,
-            "#!/bin/sh\n"
-            + $"printf started > '{started}'\n"
-            + $"while [ ! -f '{release}' ]; do sleep 0.02; done\n"
-            + "printf '%s' '{\"status\":\"Success\",\"exitCode\":0,\"data\":{\"succeeded\":true}}'\n");
+            $"touch {started}",
+            $"waitfile {release}",
+            "out {\"status\":\"Success\",\"exitCode\":0,\"data\":{\"succeeded\":true}}");
         await using var commands = new CommandSessionHost(executable, new OperationEventHub());
         var socket = Path.Combine(directory, "daemon.sock");
         var server = new DaemonServer(new OperationSessionHost(), Resolve, commands: commands);
@@ -209,7 +207,7 @@ public sealed class DaemonReloadTests
                 await File.WriteAllTextAsync(release, string.Empty);
             await serving;
             if (Directory.Exists(directory))
-                Directory.Delete(directory, recursive: true);
+                TestDirectory.Delete(directory);
         }
     }
 
@@ -217,7 +215,7 @@ public sealed class DaemonReloadTests
     public async Task Stop_still_interrupts_a_hosted_command_and_marks_it_failed()
     {
         var directory = NewDirectory();
-        var executable = await WriteScriptAsync(directory, "#!/bin/sh\nsleep 30\n");
+        var executable = TestProcess.Executable(directory, "sleep 30000");
         await using var commands = new CommandSessionHost(executable, new OperationEventHub());
         var socket = Path.Combine(directory, "daemon.sock");
         var server = new DaemonServer(new OperationSessionHost(), Resolve, commands: commands);
@@ -245,7 +243,7 @@ public sealed class DaemonReloadTests
             await serving;
             commands.Cancel("command-stop");
             if (Directory.Exists(directory))
-                Directory.Delete(directory, recursive: true);
+                TestDirectory.Delete(directory);
         }
     }
 
@@ -269,11 +267,10 @@ public sealed class DaemonReloadTests
     public async Task Wait_for_idle_times_out_without_killing_and_returns_true_once_the_session_ends()
     {
         var directory = NewDirectory();
-        var executable = await WriteScriptAsync(
+        var executable = TestProcess.Executable(
             directory,
-            "#!/bin/sh\n"
-            + "sleep 0.5\n"
-            + "printf '%s' '{\"status\":\"Success\",\"exitCode\":0,\"data\":{\"succeeded\":true}}'\n");
+            "sleep 500",
+            "out {\"status\":\"Success\",\"exitCode\":0,\"data\":{\"succeeded\":true}}");
         await using var commands = new CommandSessionHost(executable, new OperationEventHub());
         commands.Start("command-idle", ["fake"], TimeSpan.FromSeconds(10));
         try
@@ -289,7 +286,7 @@ public sealed class DaemonReloadTests
         {
             commands.Cancel("command-idle");
             if (Directory.Exists(directory))
-                Directory.Delete(directory, recursive: true);
+                TestDirectory.Delete(directory);
         }
     }
 
@@ -304,17 +301,6 @@ public sealed class DaemonReloadTests
         var directory = Path.Combine(Path.GetTempPath(), $"re-reload-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
         return directory;
-    }
-
-    private static async Task<string> WriteScriptAsync(string directory, string script)
-    {
-        var executable = Path.Combine(directory, "rl");
-        await File.WriteAllTextAsync(executable, script);
-        if (!OperatingSystem.IsWindows())
-            File.SetUnixFileMode(
-                executable,
-                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        return executable;
     }
 
     private static async Task WaitListeningAsync(string socket)

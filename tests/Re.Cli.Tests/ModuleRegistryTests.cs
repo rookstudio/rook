@@ -47,7 +47,7 @@ public sealed class ModuleRegistryTests
         entry.Default.Should().BeTrue();
         entry.Tags.Should().Equal("java", "sample");
         registry.ResolvePackageUrl(entry).Should().EndWith(
-            Path.Combine("packages", "external-sample-1.0.0.tar.gz"));
+            "packages/external-sample-1.0.0.tar.gz");
     }
 
     [Fact]
@@ -460,9 +460,9 @@ public sealed class ModuleRegistryTests
         catalog!.Document.Modules!.Select(entry => entry.Id)
             .Should().BeEquivalentTo("alpha", "beta");
         catalog.ResolvePackageUrl(catalog.Document.Modules!.Single(entry => entry.Id == "alpha"))
-            .Should().Contain(Path.Combine("alpha", "packages", "alpha-1.0.0.tar.gz"));
+            .Should().Contain("alpha/packages/alpha-1.0.0.tar.gz");
         catalog.ResolvePackageUrl(catalog.Document.Modules!.Single(entry => entry.Id == "beta"))
-            .Should().Contain(Path.Combine("beta", "packages", "beta-1.0.0.tar.gz"));
+            .Should().Contain("beta/packages/beta-1.0.0.tar.gz");
     }
 
     [Fact]
@@ -763,7 +763,7 @@ public sealed class ModuleRegistryTests
         var rl = await fixture.HarnessAsync(path);
         (await rl.RunAsync("module", "registry", "install", "index-app", "--registry", path))
             .Exit.Should().Be(0);
-        Directory.Delete(Path.Combine(fixture.Root, "index-core"), recursive: true);
+        TestDirectory.Delete(Path.Combine(fixture.Root, "index-core"));
 
         var audited = await rl.RunAsync("module", "audit");
 
@@ -1403,7 +1403,7 @@ public sealed class ModuleRegistryTests
             try
             {
                 if (Directory.Exists(Base))
-                    Directory.Delete(Base, recursive: true);
+                    TestDirectory.Delete(Base);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {

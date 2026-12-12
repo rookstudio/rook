@@ -376,7 +376,7 @@ public sealed class ModuleIndexTests
         {
             Key.Dispose();
             if (Directory.Exists(Base))
-                Directory.Delete(Base, recursive: true);
+                TestDirectory.Delete(Base);
         }
     }
 }

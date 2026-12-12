@@ -17,13 +17,12 @@ public sealed class DaemonCommandTests
     public async Task Run_command_returns_the_parsed_envelope()
     {
         await using var rig = await Rig.StartAsync(
-            "#!/bin/sh\n"
-            + "printf '%s' '{\"status\":\"Failure\",\"exitCode\":3,\"data\":{"
+            "out {\"status\":\"Failure\",\"exitCode\":3,\"data\":{"
             + "\"succeeded\":false,\"fields\":["
             + "{\"label\":\"Error\",\"value\":\"Instance is missing.\"},"
             + "{\"label\":\"Next\",\"value\":\"rl minecraft play\"}],"
-            + "\"payload\":{\"id\":\"main\"},\"healthy\":true}}'\n"
-            + "exit 3\n");
+            + "\"payload\":{\"id\":\"main\"},\"healthy\":true}}",
+            "exit 3");
 
         var frames = await rig.SendAsync(new DaemonRequest(
             DaemonProtocol.Command,
@@ -51,12 +50,11 @@ public sealed class DaemonCommandTests
     public async Task A_started_command_streams_logs_progress_result_and_finished_in_sequence()
     {
         await using var rig = await Rig.StartAsync(
-            "#!/bin/sh\n"
-            + "echo 'Open: https://example.invalid and enter FAKE-CODE' >&2\n"
-            + "echo '{\"type\":\"progress\",\"stageKey\":\"download\",\"stage\":\"Downloading\","
-            + "\"fraction\":0.5,\"completedFiles\":4,\"totalFiles\":10}' >&2\n"
-            + "printf '%s' '{\"status\":\"Success\",\"exitCode\":0,\"data\":{"
-            + "\"succeeded\":true,\"fields\":[{\"label\":\"Instance\",\"value\":\"main\"}]}}'\n");
+            "err Open: https://example.invalid and enter FAKE-CODE",
+            "err {\"type\":\"progress\",\"stageKey\":\"download\",\"stage\":\"Downloading\","
+            + "\"fraction\":0.5,\"completedFiles\":4,\"totalFiles\":10}",
+            "out {\"status\":\"Success\",\"exitCode\":0,\"data\":{"
+            + "\"succeeded\":true,\"fields\":[{\"label\":\"Instance\",\"value\":\"main\"}]}}");
 
         var ack = await rig.SendAsync(new DaemonRequest(
             DaemonProtocol.Command,
@@ -97,10 +95,9 @@ public sealed class DaemonCommandTests
     public async Task Watch_replays_after_sequence_without_duplicates()
     {
         await using var rig = await Rig.StartAsync(
-            "#!/bin/sh\n"
-            + "echo 'first' >&2\n"
-            + "echo '{\"type\":\"progress\",\"stage\":\"Working\",\"fraction\":0.4}' >&2\n"
-            + "printf '%s' '{\"status\":\"Success\",\"exitCode\":0,\"data\":{\"succeeded\":true}}'\n");
+            "err first",
+            "err {\"type\":\"progress\",\"stage\":\"Working\",\"fraction\":0.4}",
+            "out {\"status\":\"Success\",\"exitCode\":0,\"data\":{\"succeeded\":true}}");
         await rig.SendAsync(new DaemonRequest(
             DaemonProtocol.Command,
             OperationId: "command-replay",
@@ -124,7 +121,7 @@ public sealed class DaemonCommandTests
     [Fact]
     public async Task Watch_of_an_unknown_operation_is_a_not_found_code()
     {
-        await using var rig = await Rig.StartAsync("#!/bin/sh\nexit 0\n");
+        await using var rig = await Rig.StartAsync("exit 0");
 
         var frames = await rig.WatchAsync("ghost", 0);
 
@@ -135,12 +132,10 @@ public sealed class DaemonCommandTests
     public async Task A_prompt_round_trips_and_a_stale_id_is_refused()
     {
         await using var rig = await Rig.StartAsync(
-            "#!/bin/sh\n"
-            + "printf '%s\\n' '{\"type\":\"prompt\",\"id\":\"p1\",\"kind\":\"ask\","
-            + "\"label\":\"Name\",\"requiresAnswer\":true}' >&2\n"
-            + "IFS= read -r answer\n"
-            + "printf 'ANSWER:%s\\n' \"$answer\" >&2\n"
-            + "printf '%s' '{\"status\":\"Success\",\"exitCode\":0,\"data\":{\"succeeded\":true}}'\n");
+            "err {\"type\":\"prompt\",\"id\":\"p1\",\"kind\":\"ask\","
+            + "\"label\":\"Name\",\"requiresAnswer\":true}",
+            "read ANSWER:",
+            "out {\"status\":\"Success\",\"exitCode\":0,\"data\":{\"succeeded\":true}}");
         await rig.SendAsync(new DaemonRequest(
             DaemonProtocol.Command,
             OperationId: "command-prompt",
@@ -173,7 +168,7 @@ public sealed class DaemonCommandTests
     [Fact]
     public async Task Cancel_kills_the_child_and_reports_cancelled()
     {
-        await using var rig = await Rig.StartAsync("#!/bin/sh\nsleep 30\n");
+        await using var rig = await Rig.StartAsync("sleep 30000");
         await rig.SendAsync(new DaemonRequest(
             DaemonProtocol.Command,
             OperationId: "command-cancel",
@@ -201,16 +196,10 @@ public sealed class DaemonCommandTests
     {
         var directory = Path.Combine(Path.GetTempPath(), $"re-history-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
-        var executable = Path.Combine(directory, "rl");
-        await File.WriteAllTextAsync(
-            executable,
-            "#!/bin/sh\n"
-            + "echo 'history log' >&2\n"
-            + "printf '%s' '{\"status\":\"Success\",\"exitCode\":0,\"data\":{\"succeeded\":true}}'\n");
-        if (!OperatingSystem.IsWindows())
-            File.SetUnixFileMode(
-                executable,
-                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var executable = TestProcess.Executable(
+            directory,
+            "err history log",
+            "out {\"status\":\"Success\",\"exitCode\":0,\"data\":{\"succeeded\":true}}");
 
         var store = new RecordingHistoryStore();
         await using (var host = new CommandSessionHost(
@@ -249,7 +238,7 @@ public sealed class DaemonCommandTests
         replayed.Should().Contain(frame => frame.Type == DaemonFrame.ResultKind);
         replayed[^1].Type.Should().Be(DaemonFrame.FinishedKind);
         replayed[^1].Status.Should().Be("succeeded");
-        Directory.Delete(directory, recursive: true);
+        TestDirectory.Delete(directory);
     }
 
     [Fact]
@@ -361,8 +350,8 @@ public sealed class DaemonCommandTests
     public async Task List_merges_command_and_kernel_operations_newest_first()
     {
         await using var rig = await Rig.StartAsync(
-            "#!/bin/sh\nsleep 0.3\nprintf '%s' "
-            + "'{\"status\":\"Success\",\"exitCode\":0,\"data\":{\"succeeded\":true}}'\n");
+            "sleep 300",
+            "out {\"status\":\"Success\",\"exitCode\":0,\"data\":{\"succeeded\":true}}");
         await rig.SendAsync(new DaemonRequest(DaemonProtocol.Submit, Kind: "echo"));
         await rig.SendAsync(new DaemonRequest(
             DaemonProtocol.Command,
@@ -385,7 +374,7 @@ public sealed class DaemonCommandTests
     [Fact]
     public async Task Live_sessions_are_capped_at_eight_and_the_cap_frees_on_cancel()
     {
-        await using var rig = await Rig.StartAsync("#!/bin/sh\nsleep 30\n");
+        await using var rig = await Rig.StartAsync("sleep 30000");
         for (var index = 0; index < CommandSessionHost.MaxLiveSessions; index++)
         {
             var ack = await rig.SendAsync(new DaemonRequest(
@@ -429,7 +418,7 @@ public sealed class DaemonCommandTests
     [Fact]
     public async Task Run_command_reports_a_deadline_while_the_ledger_hosts_nothing()
     {
-        await using var rig = await Rig.StartAsync("#!/bin/sh\nsleep 30\n");
+        await using var rig = await Rig.StartAsync("sleep 30000");
 
         var frames = await rig.SendAsync(new DaemonRequest(
             DaemonProtocol.Command,
@@ -580,7 +569,7 @@ public sealed class DaemonCommandTests
     [Fact]
     public async Task A_reused_kernel_id_reopens_its_event_history_with_monotonic_sequences()
     {
-        await using var rig = await Rig.StartAsync("#!/bin/sh\nexit 0\n");
+        await using var rig = await Rig.StartAsync("exit 0");
         await rig.SendAsync(new DaemonRequest(DaemonProtocol.Submit, Kind: "echo"));
         var first = (await rig.ListAsync()).Should()
             .ContainSingle(op => op.OperationId == "echo").Which;
@@ -599,9 +588,8 @@ public sealed class DaemonCommandTests
     public async Task The_child_is_invoked_with_the_machine_flags_before_argv()
     {
         await using var rig = await Rig.StartAsync(
-            "#!/bin/sh\n"
-            + "echo \"ARGS:$*\" >&2\n"
-            + "printf '%s' '{\"status\":\"Success\",\"exitCode\":0,\"data\":{\"succeeded\":true}}'\n");
+            "args",
+            "out {\"status\":\"Success\",\"exitCode\":0,\"data\":{\"succeeded\":true}}");
         await rig.SendAsync(new DaemonRequest(
             DaemonProtocol.Command,
             OperationId: "command-flags",
@@ -681,17 +669,12 @@ public sealed class DaemonCommandTests
         public string Socket { get; }
         public Task ServeLoop { get; }
 
-        public static async Task<Rig> StartAsync(string script)
+        public static async Task<Rig> StartAsync(params string[] directives)
         {
             var directory = Path.Combine(
                 Path.GetTempPath(), $"re-command-{Guid.NewGuid():N}");
             Directory.CreateDirectory(directory);
-            var executable = Path.Combine(directory, "rl");
-            await File.WriteAllTextAsync(executable, script);
-            if (!OperatingSystem.IsWindows())
-                File.SetUnixFileMode(
-                    executable,
-                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            var executable = TestProcess.Executable(directory, directives);
             var socket = Path.Combine(directory, "daemon.sock");
             var events = new OperationEventHub();
             var kernel = new OperationSessionHost(events: events);
@@ -771,7 +754,7 @@ public sealed class DaemonCommandTests
             _cts.Dispose();
             try
             {
-                Directory.Delete(_directory, recursive: true);
+                TestDirectory.Delete(_directory);
             }
             catch (IOException)
             {

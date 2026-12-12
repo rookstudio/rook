@@ -23,7 +23,7 @@ public class ContentStoreTests : IAsyncLifetime
     public Task DisposeAsync()
     {
         Unseal(_root);
-        Directory.Delete(_root, recursive: true);
+        TestDirectory.Delete(_root);
         return Task.CompletedTask;
     }
 
@@ -333,7 +333,13 @@ public class ContentStoreTests : IAsyncLifetime
     private static string? Inode(string path)
     {
         if (OperatingSystem.IsWindows())
-            return null;
+        {
+            using var handle = File.OpenHandle(
+                path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return GetFileInformationByHandle(handle, out var info)
+                ? $"{info.VolumeSerialNumber}:{info.FileIndexHigh:x8}{info.FileIndexLow:x8}"
+                : null;
+        }
 
         using var stat = Process.Start(new ProcessStartInfo("stat", $"-c %i \"{path}\"")
         {
@@ -344,6 +350,32 @@ public class ContentStoreTests : IAsyncLifetime
         stat.WaitForExit(2000);
         return stat.ExitCode == 0 ? value : null;
     }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct ByHandleFileInformation
+    {
+        public uint FileAttributes;
+        public uint CreationTimeLow;
+        public uint CreationTimeHigh;
+        public uint LastAccessTimeLow;
+        public uint LastAccessTimeHigh;
+        public uint LastWriteTimeLow;
+        public uint LastWriteTimeHigh;
+        public uint VolumeSerialNumber;
+        public uint FileSizeHigh;
+        public uint FileSizeLow;
+        public uint NumberOfLinks;
+        public uint FileIndexHigh;
+        public uint FileIndexLow;
+    }
+
+    [System.Runtime.InteropServices.DllImport(
+        "kernel32.dll", SetLastError = true)]
+    [System.Runtime.InteropServices.DefaultDllImportSearchPaths(
+        System.Runtime.InteropServices.DllImportSearchPath.System32)]
+    private static extern bool GetFileInformationByHandle(
+        Microsoft.Win32.SafeHandles.SafeFileHandle handle,
+        out ByHandleFileInformation information);
 
     /// <summary>Sealed blobs are read-only, and a read-only tree does not delete on Windows.</summary>
     private static void Unseal(string root)

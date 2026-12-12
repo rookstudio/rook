@@ -469,7 +469,7 @@ public class FetchTests
                     // A file that will not unseal fails the delete loudly; nothing to add here.
                 }
 
-            Directory.Delete(_root, recursive: true);
+            TestDirectory.Delete(_root);
         }
     }
 

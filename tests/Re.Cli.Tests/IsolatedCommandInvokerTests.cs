@@ -31,7 +31,7 @@ public sealed class IsolatedCommandInvokerTests
         }
         finally
         {
-            Directory.Delete(Path.GetDirectoryName(worker)!, recursive: true);
+            TestDirectory.Delete(Path.GetDirectoryName(worker)!);
         }
     }
 
@@ -60,7 +60,7 @@ public sealed class IsolatedCommandInvokerTests
         }
         finally
         {
-            Directory.Delete(Path.GetDirectoryName(worker)!, recursive: true);
+            TestDirectory.Delete(Path.GetDirectoryName(worker)!);
         }
     }
 
@@ -84,7 +84,7 @@ public sealed class IsolatedCommandInvokerTests
         }
         finally
         {
-            Directory.Delete(Path.GetDirectoryName(worker)!, recursive: true);
+            TestDirectory.Delete(Path.GetDirectoryName(worker)!);
         }
     }
 

@@ -384,7 +384,7 @@ public sealed class ArchiveProjectionTests
             await Journal.DisposeAsync();
             try
             {
-                Directory.Delete(Root, recursive: true);
+                TestDirectory.Delete(Root);
             }
             catch (IOException)
             {

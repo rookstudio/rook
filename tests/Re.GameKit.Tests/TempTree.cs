@@ -17,7 +17,7 @@ internal sealed class TempTree : IDisposable
     {
         try
         {
-            Directory.Delete(Root, recursive: true);
+            TestDirectory.Delete(Root);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

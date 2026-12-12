@@ -8,6 +8,10 @@ namespace Re.Kernel.Tests;
 /// remaining irreversible outside effects rather than pretending to have a world fingerprint.</summary>
 public sealed class ProcessSupervisorTests
 {
+    private static readonly string Shell = TestProcess.Executable(
+        Path.Combine(Path.GetTempPath(), $"re-proc-fixture-{Guid.NewGuid():N}"),
+        "exit 0");
+
     [Fact]
     public async Task Inv01_AnUngrantedProcessIsRefusedBeforeIntentOrSpawn()
     {
@@ -34,7 +38,7 @@ public sealed class ProcessSupervisorTests
         var executor = new RecordingExecutor(journal);
         var supervisor = new ProcessSupervisor(
             journal,
-            Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
+            Broker(proc: new[] { Shell }, fs: new[] { "subject" }),
             executor);
 
         var outcome = await supervisor.Bind(new OperationId("run:1"), Step()).StartAsync(
@@ -121,7 +125,7 @@ public sealed class ProcessSupervisorTests
         var broker = new CapabilityBroker(
             new Dictionary<string, IReadOnlyList<string>>
             {
-                ["proc"] = new[] { "/bin/sh" },
+                ["proc"] = new[] { Shell },
                 ["fs"] = new[] { "subject" },
             },
             seals: null,
@@ -144,7 +148,7 @@ public sealed class ProcessSupervisorTests
         var executor = new RecordingExecutor(journal) { Cancel = true };
         var supervisor = new ProcessSupervisor(
             journal,
-            Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
+            Broker(proc: new[] { Shell }, fs: new[] { "subject" }),
             executor);
 
         var outcome = await supervisor.Bind(new OperationId("run:1"), Step()).StartAsync(
@@ -162,7 +166,7 @@ public sealed class ProcessSupervisorTests
         await using var journal = new RecordingJournal();
         var supervisor = new ProcessSupervisor(
             journal,
-            Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
+            Broker(proc: new[] { Shell }, fs: new[] { "subject" }),
             new ThrowingExecutor(secret));
 
         var outcome = await supervisor.Bind(new OperationId("run:error"), Step()).StartAsync(
@@ -189,7 +193,7 @@ public sealed class ProcessSupervisorTests
         }
         finally
         {
-            Directory.Delete(root, recursive: true);
+            TestDirectory.Delete(root);
         }
     }
 
@@ -199,7 +203,7 @@ public sealed class ProcessSupervisorTests
         await using var journal = new RecordingJournal();
         var supervisor = new ProcessSupervisor(
             journal,
-            Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
+            Broker(proc: new[] { Shell }, fs: new[] { "subject" }),
             new RecordingExecutor(journal));
         var starter = supervisor.Bind(new OperationId("run:1"), Step());
 
@@ -217,24 +221,26 @@ public sealed class ProcessSupervisorTests
         try
         {
             var realm = Realm(root);
-            var broker = Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" });
+            var shell = TestProcess.Executable(root, "arg 0", "argerr 0");
+            var broker = Broker(proc: new[] { shell }, fs: new[] { "subject" });
             var secrets = new Secrets();
             var secret = await secrets.StoreAsync("do-not-leak");
             await using var journal = new RecordingJournal();
             var supervisor = new ProcessSupervisor(journal, broker, secrets, realm);
             var spec = Spec() with
             {
-                Arguments = new[] { "-c", "printf '%s' \"$1\"; printf '%s' \"$1\" >&2", "sh", "{token}" },
+                Executable = shell,
+                Arguments = ["{token}"],
                 Secrets = new Dictionary<string, SecretRef> { ["{token}"] = secret },
             };
 
-            var outcome = await supervisor.Bind(new OperationId("run:secret"), Step()).StartAsync(
-                spec, CancellationToken.None);
+            var outcome = await supervisor.Bind(new OperationId("run:secret"), Step(shell))
+                .StartAsync(spec, CancellationToken.None);
 
             outcome.Started.Should().BeTrue();
             outcome.Successful.Should().BeTrue();
-            outcome.StandardOutput.Should().Be("[secret]");
-            outcome.StandardError.Should().Be("[secret]");
+            outcome.StandardOutput!.TrimEnd().Should().Be("[secret]");
+            outcome.StandardError!.TrimEnd().Should().Be("[secret]");
             outcome.StandardOutput.Should().NotContain("do-not-leak");
             outcome.StandardError.Should().NotContain("do-not-leak");
             secrets.ActiveCallbacks.Should().Be(0,
@@ -242,7 +248,7 @@ public sealed class ProcessSupervisorTests
         }
         finally
         {
-            Directory.Delete(root, recursive: true);
+            TestDirectory.Delete(root);
         }
     }
 
@@ -253,7 +259,7 @@ public sealed class ProcessSupervisorTests
         try
         {
             var realm = Realm(root);
-            var broker = Broker(proc: ["/bin/sh"], fs: ["subject"]);
+            var broker = Broker(proc: [Shell], fs: ["subject"]);
             var secrets = new Secrets();
             var first = await secrets.StoreAsync("literal {second}");
             var second = await secrets.StoreAsync("another literal");
@@ -292,7 +298,8 @@ public sealed class ProcessSupervisorTests
         try
         {
             var realm = Realm(root);
-            var broker = Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" });
+            var shell = TestProcess.Executable(root, "args-join |");
+            var broker = Broker(proc: new[] { shell }, fs: new[] { "subject" });
             var secrets = new Secrets();
             var identity = await secrets.StoreAsync("identity-do-not-leak");
             var session = await secrets.StoreAsync("session-do-not-leak");
@@ -300,11 +307,9 @@ public sealed class ProcessSupervisorTests
             var supervisor = new ProcessSupervisor(journal, broker, secrets, realm);
             var spec = Spec() with
             {
+                Executable = shell,
                 Arguments =
                 [
-                    "-c",
-                    "printf '%s|%s|%s' \"$1\" \"$2\" \"$1\"",
-                    "sh",
                     "{identity}",
                     "{session}",
                 ],
@@ -315,12 +320,12 @@ public sealed class ProcessSupervisorTests
                 },
             };
 
-            var outcome = await supervisor.Bind(new OperationId("run:two-secrets"), Step())
+            var outcome = await supervisor.Bind(new OperationId("run:two-secrets"), Step(shell))
                 .StartAsync(spec, CancellationToken.None);
 
             outcome.Started.Should().BeTrue();
             outcome.Successful.Should().BeTrue();
-            outcome.StandardOutput.Should().Be("[secret]|[secret]|[secret]");
+            outcome.StandardOutput!.TrimEnd().Should().Be("[secret]|[secret]");
             outcome.StandardOutput.Should().NotContain("identity-do-not-leak")
                 .And.NotContain("session-do-not-leak");
             secrets.ActiveCallbacks.Should().Be(0,
@@ -328,7 +333,7 @@ public sealed class ProcessSupervisorTests
         }
         finally
         {
-            Directory.Delete(root, recursive: true);
+            TestDirectory.Delete(root);
         }
     }
 
@@ -339,14 +344,15 @@ public sealed class ProcessSupervisorTests
         try
         {
             var realm = Realm(root);
+            var shell = TestProcess.Executable(root, "out SECRETALPHABETA");
             await using var journal = new RecordingJournal();
             var supervisor = new ProcessSupervisor(
                 journal,
-                Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
+                Broker(proc: new[] { shell }, fs: new[] { "subject" }),
                 new Secrets(), realm);
             var spec = Spec() with
             {
-                Arguments = ["-c", "printf 'SECRETALPHABETA'"],
+                Executable = shell,
                 Censor = new Dictionary<string, string>(StringComparer.Ordinal)
                 {
                     ["SECRETALPHA"] = "[one]",
@@ -354,11 +360,11 @@ public sealed class ProcessSupervisorTests
                 },
             };
 
-            var outcome = await supervisor.Bind(new OperationId("run:overlap"), Step())
+            var outcome = await supervisor.Bind(new OperationId("run:overlap"), Step(shell))
                 .StartAsync(spec, CancellationToken.None);
 
             outcome.Successful.Should().BeTrue();
-            outcome.StandardOutput.Should().Be("[one]");
+            outcome.StandardOutput!.TrimEnd().Should().Be("[one]");
             outcome.StandardOutput.Should().NotContain("SECRETALPHA")
                 .And.NotContain("ALPHABETA");
         }
@@ -409,14 +415,15 @@ public sealed class ProcessSupervisorTests
         try
         {
             var realm = Realm(root);
+            var shell = TestProcess.Executable(root, "out ALPHA");
             await using var journal = new RecordingJournal();
             var supervisor = new ProcessSupervisor(
                 journal,
-                Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
+                Broker(proc: new[] { shell }, fs: new[] { "subject" }),
                 new Secrets(), realm);
             var spec = Spec() with
             {
-                Arguments = ["-c", "printf 'ALPHA'"],
+                Executable = shell,
                 Censor = new Dictionary<string, string>(StringComparer.Ordinal)
                 {
                     ["ALPHA"] = "REPLACED",
@@ -424,11 +431,11 @@ public sealed class ProcessSupervisorTests
                 },
             };
 
-            var outcome = await supervisor.Bind(new OperationId("run:rescan"), Step())
+            var outcome = await supervisor.Bind(new OperationId("run:rescan"), Step(shell))
                 .StartAsync(spec, CancellationToken.None);
 
             outcome.Successful.Should().BeTrue();
-            outcome.StandardOutput.Should().Be("REPLACED");
+            outcome.StandardOutput!.TrimEnd().Should().Be("REPLACED");
         }
         finally
         {
@@ -443,28 +450,23 @@ public sealed class ProcessSupervisorTests
         try
         {
             var realm = Realm(root);
+            var filler = new string('a', 4090);
+            var shell = TestProcess.Executable(root, $"out {filler}SECRETTOKEN");
             await using var journal = new RecordingJournal();
             var supervisor = new ProcessSupervisor(
                 journal,
-                Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
+                Broker(proc: new[] { shell }, fs: new[] { "subject" }),
                 new Secrets(), realm);
-            var filler = new string('a', 4090);
             var spec = Spec() with
             {
-                Arguments =
-                [
-                    "-c",
-                    "printf '%s' \"$1\"; printf 'SECRET'; sleep 0.2; printf '%s' 'TOKEN'",
-                    "sh",
-                    filler,
-                ],
+                Executable = shell,
                 Censor = new Dictionary<string, string>(StringComparer.Ordinal)
                 {
                     ["SECRETTOKEN"] = "[secret]",
                 },
             };
 
-            var outcome = await supervisor.Bind(new OperationId("run:split"), Step())
+            var outcome = await supervisor.Bind(new OperationId("run:split"), Step(shell))
                 .StartAsync(spec, CancellationToken.None);
 
             outcome.Successful.Should().BeTrue();
@@ -484,24 +486,25 @@ public sealed class ProcessSupervisorTests
         try
         {
             var realm = Realm(root);
-            await using var journal = new RecordingJournal();
-            var supervisor = new ProcessSupervisor(
-                journal,
-                Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
-                new Secrets(), realm);
             // A one-character literal expands tenfold; the raw 7000 characters fit the 64 KiB raw
             // tail but the masked text does not, so the bound must be applied after masking.
             var filler = new string('X', 7000);
+            var shell = TestProcess.Executable(root, $"out {filler}");
+            await using var journal = new RecordingJournal();
+            var supervisor = new ProcessSupervisor(
+                journal,
+                Broker(proc: new[] { shell }, fs: new[] { "subject" }),
+                new Secrets(), realm);
             var spec = Spec() with
             {
-                Arguments = ["-c", "printf '%s' \"$1\"", "sh", filler],
+                Executable = shell,
                 Censor = new Dictionary<string, string>(StringComparer.Ordinal)
                 {
                     ["X"] = "SECRETSECRET",
                 },
             };
 
-            var outcome = await supervisor.Bind(new OperationId("run:cap"), Step())
+            var outcome = await supervisor.Bind(new OperationId("run:cap"), Step(shell))
                 .StartAsync(spec, CancellationToken.None);
 
             outcome.Successful.Should().BeTrue();
@@ -526,14 +529,10 @@ public sealed class ProcessSupervisorTests
         {
             var realm = Realm(root);
             var runtimeDir = Path.Combine(root, "world", "subject", "runtime");
-            Directory.CreateDirectory(runtimeDir);
-            var executable = Path.Combine(runtimeDir, "java");
-            await File.WriteAllTextAsync(executable, "#!/bin/sh\nprintf managed\n");
-            if (!OperatingSystem.IsWindows())
-                File.SetUnixFileMode(executable,
-                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            var name = OperatingSystem.IsWindows() ? "java.exe" : "java";
+            TestProcess.ExecutableNamed(runtimeDir, name, "out managed");
 
-            const string target = "subject/runtime/java";
+            var target = $"subject/runtime/{name}";
             var step = new StepEnvelope(
                 new StepId("process:subject:managed"),
                 new[]
@@ -564,11 +563,11 @@ public sealed class ProcessSupervisorTests
 
             outcome.Started.Should().BeTrue();
             outcome.Successful.Should().BeTrue();
-            outcome.StandardOutput.Should().Be("managed");
+            outcome.StandardOutput!.TrimEnd().Should().Be("managed");
         }
         finally
         {
-            Directory.Delete(root, recursive: true);
+            TestDirectory.Delete(root);
         }
     }
 
@@ -584,19 +583,20 @@ public sealed class ProcessSupervisorTests
         try
         {
             var realm = Realm(root);
+            var shell = TestProcess.Executable(root, "pwd");
             var step = new StepEnvelope(
                 new StepId("process:subject:external"),
                 new[]
                 {
-                    new Effect("proc", "/bin/sh", Write: true),
+                    new Effect("proc", shell, Write: true),
                     new Effect("fs", external, Write: false),
                 },
                 Reversibility.Irreversible,
                 Interruptible: false,
                 new Payload("test/process@1", default));
             var spec = new ProcessSpec(
-                Executable: "/bin/sh",
-                Arguments: ["-c", "pwd"],
+                Executable: shell,
+                Arguments: [],
                 WorkingArea: external,
                 Areas: new Dictionary<string, string>(),
                 Environment: new Dictionary<string, string>(),
@@ -606,7 +606,7 @@ public sealed class ProcessSupervisorTests
                 Ownership: ProcessOwnership.Platform);
             await using var journal = new RecordingJournal();
             var supervisor = new ProcessSupervisor(
-                journal, Broker(proc: ["/bin/sh"], fs: [external]), new Secrets(), realm);
+                journal, Broker(proc: [shell], fs: [external]), new Secrets(), realm);
 
             var outcome = await supervisor.Bind(new OperationId("run:external"), step)
                 .StartAsync(spec, CancellationToken.None);
@@ -618,27 +618,28 @@ public sealed class ProcessSupervisorTests
         finally
         {
             if (Directory.Exists(root))
-                Directory.Delete(root, recursive: true);
+                TestDirectory.Delete(root);
         }
     }
 
     [Fact]
     public async Task AnAreaResolvingToAPathWithTheListSeparatorIsRefusedBeforeSpawn()
     {
-        // A colon in a materialized area path is the classpath separator on Unix: a launch that
-        // joined it into a -cp would split every following entry, so the process must be refused
-        // here rather than started with a shattered classpath. The subject kind eco:minecraft
-        // carries exactly such a colon, which is why an area built from it is rejected.
+        // The path-list separator in a materialized area path is the classpath separator on Unix
+        // and the path-list separator on Windows: a launch that joined it would split every
+        // following entry, so the process must be refused here rather than started with a
+        // shattered classpath. The subject kind eco:minecraft carries exactly such a colon on
+        // Unix, which is why an area built from it is rejected there.
         var root = Path.Combine(Path.GetTempPath(), $"re-proc-colon-{Guid.NewGuid():N}");
         try
         {
             var realm = Realm(root);
-            var colonArea = "eco:minecraft/instance/x";
+            var colonArea = $"eco{Path.PathSeparator}minecraft/instance/x";
             var step = new StepEnvelope(
                 new StepId("process:subject:colon"),
                 new[]
                 {
-                    new Effect("proc", "/bin/sh", Write: true),
+                    new Effect("proc", Shell, Write: true),
                     new Effect("fs", "subject", Write: false),
                     new Effect("fs", colonArea, Write: false),
                 },
@@ -646,7 +647,7 @@ public sealed class ProcessSupervisorTests
                 Interruptible: false,
                 new Payload("test/process@1", default));
             var spec = new ProcessSpec(
-                Executable: "/bin/sh",
+                Executable: Shell,
                 Arguments: Array.Empty<string>(),
                 WorkingArea: "subject",
                 Areas: new Dictionary<string, string> { ["${cp}"] = colonArea },
@@ -657,7 +658,7 @@ public sealed class ProcessSupervisorTests
                 Ownership: ProcessOwnership.Platform);
             await using var journal = new RecordingJournal();
             var supervisor = new ProcessSupervisor(
-                journal, Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject", colonArea }),
+                journal, Broker(proc: new[] { Shell }, fs: new[] { "subject", colonArea }),
                 new Secrets(), realm);
 
             var outcome = await supervisor
@@ -670,7 +671,7 @@ public sealed class ProcessSupervisorTests
         finally
         {
             if (Directory.Exists(root))
-                Directory.Delete(root, recursive: true);
+                TestDirectory.Delete(root);
         }
     }
 
@@ -707,7 +708,7 @@ public sealed class ProcessSupervisorTests
             await using var journal = new RecordingJournal();
             var supervisor = new ProcessSupervisor(
                 journal,
-                Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
+                Broker(proc: new[] { Shell }, fs: new[] { "subject" }),
                 new Secrets(),
                 realm,
                 host);
@@ -722,13 +723,13 @@ public sealed class ProcessSupervisorTests
             outcome.ExitCode.Should().BeNull("a detached start has no exit to report");
             outcome.StandardOutput.Should().BeNull();
             host.Calls.Should().Be(1);
-            host.Spec!.Executable.Should().Be("/bin/sh");
-            host.Spec.Arguments.Should().BeEquivalentTo(new[] { "-c", "exit 0" });
+            host.Spec!.Executable.Should().Be(Shell);
+            host.Spec.Arguments.Should().BeEmpty();
             journal.Events.Should().Equal("intent", "outcome");
         }
         finally
         {
-            Directory.Delete(root, recursive: true);
+            TestDirectory.Delete(root);
         }
     }
 
@@ -743,7 +744,7 @@ public sealed class ProcessSupervisorTests
             await using var journal = new RecordingJournal();
             var supervisor = new ProcessSupervisor(
                 journal,
-                Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
+                Broker(proc: new[] { Shell }, fs: new[] { "subject" }),
                 new Secrets(),
                 realm,
                 host);
@@ -759,7 +760,7 @@ public sealed class ProcessSupervisorTests
         }
         finally
         {
-            Directory.Delete(root, recursive: true);
+            TestDirectory.Delete(root);
         }
     }
 
@@ -773,7 +774,7 @@ public sealed class ProcessSupervisorTests
             await using var journal = new RecordingJournal();
             var supervisor = new ProcessSupervisor(
                 journal,
-                Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
+                Broker(proc: new[] { Shell }, fs: new[] { "subject" }),
                 new Secrets(),
                 realm);
 
@@ -788,7 +789,7 @@ public sealed class ProcessSupervisorTests
         }
         finally
         {
-            Directory.Delete(root, recursive: true);
+            TestDirectory.Delete(root);
         }
     }
 
@@ -830,11 +831,11 @@ public sealed class ProcessSupervisorTests
             Task.FromResult(string.Empty);
     }
 
-    private static StepEnvelope Step() => new(
+    private static StepEnvelope Step(string? executable = null) => new(
         new StepId("process:subject"),
         new[]
         {
-            new Effect("proc", "/bin/sh", Write: true),
+            new Effect("proc", executable ?? Shell, Write: true),
             new Effect("fs", "subject", Write: false),
         },
         Reversibility.Irreversible,
@@ -842,8 +843,8 @@ public sealed class ProcessSupervisorTests
         new Payload("test/process@1", default));
 
     private static ProcessSpec Spec() => new(
-        Executable: "/bin/sh",
-        Arguments: new[] { "-c", "exit 0" },
+        Executable: Shell,
+        Arguments: [],
         WorkingArea: "subject",
         Areas: new Dictionary<string, string>(),
         Environment: new Dictionary<string, string>(),

@@ -28,7 +28,7 @@ public class ReconcilerOutcomeTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         await _journal.DisposeAsync();
-        Directory.Delete(_root, recursive: true);
+        TestDirectory.Delete(_root);
     }
 
     /// <summary>The promise a step makes, in the realm's own currency: a content address, so the

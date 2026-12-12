@@ -322,16 +322,20 @@ supported.
   and checked only when Flutter is installed; the gate skips that step, with a message, otherwise.
   The local-library collection renders at most 60 cards per page and asks for another page rather
   than mounting an unbounded grid; the command still materializes the full filtered list in memory.
-  The Windows desktop bundle is built by `.github/workflows/windows.yml`. The macOS workflow builds
+  The Windows desktop bundle is built by `.github/workflows/windows.yml`, which also runs its
+  analyze/unit tests and the real daemon↔edge↔Flutter transport contract. The macOS workflow builds
   the CLI and daemon and runs their endpoint/smoke checks, but the macOS desktop bundle is not built
   or started on a native runner here.
 - The desktop client requires the daemon token file (first of `ROOKD_TOKEN_FILE`,
   `$XDG_RUNTIME_DIR/rook/daemon.token`, `$XDG_STATE_HOME/rook/daemon.token` or
   `$HOME/.local/state/rook/daemon.token`) and reports `DAEMON_TOKEN_MISSING` when none is
   readable; it cannot drive another user's daemon or a different runtime directory.
-- Windows now has a loopback daemon endpoint with a per-run token, a native `rl daemon start`
-  path and a Windows build/test workflow; the Windows desktop bundle is built there, not claimed as
-  a native acceptance run. macOS CLI/daemon sockets now have a native CI build and detached-daemon
+- Windows has a loopback daemon endpoint with a per-run token, a native `rl daemon start` path,
+  a full native test suite and a desktop bundle whose analyze/unit tests and real
+  daemon↔edge↔Flutter transport contract run in CI. A module whose files a running process still
+  holds is renamed out of discovery on removal and deleted by the next process, instead of failing
+  the remove. The desktop is still not a native acceptance run, and no signed installer or live
+  game journey exists. macOS CLI/daemon sockets now have a native CI build and detached-daemon
   smoke; credential storage, packaging, desktop startup and native Steam/game client checks remain
   unverified.
 - The signed update source is

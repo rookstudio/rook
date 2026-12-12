@@ -497,7 +497,7 @@ public sealed class ModuleSignatureVersionTests
     {
         var parent = Path.GetDirectoryName(directory);
         if (parent is not null && Directory.Exists(parent))
-            Directory.Delete(parent, recursive: true);
+            TestDirectory.Delete(parent);
     }
 
     private sealed class FakePackage : IDisposable

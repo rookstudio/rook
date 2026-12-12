@@ -191,5 +191,5 @@ public sealed class RasterImageTests : IDisposable
         return writer.ToString();
     }
 
-    public void Dispose() => Directory.Delete(directory, recursive: true);
+    public void Dispose() => TestDirectory.Delete(directory);
 }

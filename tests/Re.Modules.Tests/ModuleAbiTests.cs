@@ -24,7 +24,7 @@ internal sealed class TempTree : IDisposable
         try
         {
             if (Directory.Exists(Root))
-                Directory.Delete(Root, recursive: true);
+                TestDirectory.Delete(Root);
         }
         catch (IOException)
         {

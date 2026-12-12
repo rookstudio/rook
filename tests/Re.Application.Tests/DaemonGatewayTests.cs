@@ -141,16 +141,18 @@ public sealed class DaemonGatewayTests
         private readonly CancellationTokenSource _cts = new();
         private readonly string _socket =
             Path.Combine(Path.GetTempPath(), $"re-gateway-{Guid.NewGuid():N}.sock");
+        private readonly FakeLauncher _launcher;
 
         public Rig()
         {
             PidPath = Path.Combine(Path.GetTempPath(), $"re-gateway-{Guid.NewGuid():N}.pid");
             Host = new OperationSessionHost();
+            _launcher = new FakeLauncher(() => new DaemonServer(Host, Resolve)
+                .RunAsync(_socket, _cts.Token));
             Gateway = new DaemonGateway(
                 _socket,
                 PidPath,
-                new FakeLauncher(() => new DaemonServer(Host, Resolve)
-                    .RunAsync(_socket, _cts.Token)),
+                _launcher,
                 startTimeout: TimeSpan.FromSeconds(5));
         }
 
@@ -164,20 +166,31 @@ public sealed class DaemonGatewayTests
         {
             _cts.Cancel();
             Host.Cancel("slow");
+            if (_launcher.Serving is { } serving)
+            {
+                try
+                {
+                    await serving.WaitAsync(TimeSpan.FromSeconds(5));
+                }
+                catch (TimeoutException)
+                {
+                    // A stuck serve loop is reported by the next test, not by cleanup.
+                }
+            }
             _cts.Dispose();
-            if (File.Exists(_socket))
-                File.Delete(_socket);
-            if (File.Exists(PidPath))
-                File.Delete(PidPath);
-            await Task.CompletedTask;
+            // Windows refuses to unlink a Unix socket file while its listener still holds it.
+            TestDirectory.DeleteFile(_socket);
+            TestDirectory.DeleteFile(PidPath);
         }
 
         // Only the process spawn is faked; the served socket, protocol and session host are real.
         private sealed class FakeLauncher(Func<Task> serve) : IDaemonLauncher
         {
+            public Task? Serving { get; private set; }
+
             public Task<int?> StartAsync(CancellationToken ct)
             {
-                _ = Task.Run(serve);
+                Serving = Task.Run(serve);
                 return Task.FromResult<int?>(null);
             }
         }

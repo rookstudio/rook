@@ -260,6 +260,11 @@ public sealed class LocalProcessSessions : IProcessSessions, IAsyncDisposable
         }
     }
 
+    // Record writers run from more than one session instance (a stopping adopted session and the
+    // owner that still completes its child), so same-process writes serialize instead of racing the
+    // Windows atomic-replace primitive.
+    private static readonly object RecordWriteGate = new();
+
     internal static void WriteRecord(string logRoot, ProcessSessionRecord record)
     {
         if (!IsSafeId(record.Id))
@@ -277,7 +282,29 @@ public sealed class LocalProcessSessions : IProcessSessions, IAsyncDisposable
 
         if (!OperatingSystem.IsWindows())
             File.SetUnixFileMode(temp, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        File.Move(temp, path, overwrite: true);
+        // Windows' MoveFileEx refuses to replace a destination another reader has open, even with
+        // delete sharing; the record is read by status callers while a stopping session rewrites
+        // it. File.Replace is the Windows atomic-replace primitive for that case, and a concurrent
+        // writer can still hold the destination for an instant, so both serialize and retry.
+        lock (RecordWriteGate)
+        {
+            for (var attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    if (OperatingSystem.IsWindows() && File.Exists(path))
+                        File.Replace(temp, path, destinationBackupFileName: null);
+                    else
+                        File.Move(temp, path, overwrite: true);
+                    return;
+                }
+                catch (Exception exception) when (attempt < 200
+                    && exception is IOException or UnauthorizedAccessException)
+                {
+                    Thread.Sleep(5);
+                }
+            }
+        }
     }
 
     internal static bool TryReadRecord(

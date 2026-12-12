@@ -135,7 +135,7 @@ public sealed class DeploymentCrashHarnessTests
         var here = new DirectoryInfo(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar));
         var path = Path.Combine(
             dir!.FullName, "Re.GameKit.CrashHarness", "bin", here.Parent!.Name, here.Name,
-            "Re.GameKit.CrashHarness");
+            "Re.GameKit.CrashHarness" + (OperatingSystem.IsWindows() ? ".exe" : ""));
         File.Exists(path).Should().BeTrue($"crash harness must be built at {path}");
         return path;
     }

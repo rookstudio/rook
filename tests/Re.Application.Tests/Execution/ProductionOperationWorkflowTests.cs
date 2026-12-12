@@ -15,6 +15,11 @@ public sealed class ProductionOperationWorkflowTests
 {
     private const string Kind = "eco:test/operation";
 
+    /// <summary>A real executable with a chosen exit code, replacing a POSIX true/false.</summary>
+    private static string Executable(int exitCode) => TestProcess.Executable(
+        Path.Combine(Path.GetTempPath(), $"re-operation-{Guid.NewGuid():N}"),
+        $"exit {exitCode}");
+
     [Fact]
     public async Task Install_uses_jobs_stable_id_and_truthful_monotonic_stages()
     {
@@ -227,7 +232,7 @@ public sealed class ProductionOperationWorkflowTests
                 Path.GetTempPath(), $"re-operation-workflow-{Guid.NewGuid():N}"));
             var plan = new RecordingPlan(workspace, installed, escapesBoundary);
             var starter = new RecordingStarter();
-            var launchable = new RecordingLaunch(starter, processSucceeds ? "/bin/true" : "/bin/false");
+            var launchable = new RecordingLaunch(starter, processSucceeds);
             var jobs = new RecordingJobs();
             var host = new PluginHost(
                 new InMemoryStore(), new InMemoryEvents(), jobs, new InMemorySecretVault());
@@ -314,16 +319,20 @@ public sealed class ProductionOperationWorkflowTests
                 [new WritableRootDeclaration("fs", $"managed/{subject.Id}", Custody.Owned)], []));
     }
 
-    private sealed class RecordingLaunch(RecordingStarter starter, string executable = "/bin/true")
+    private sealed class RecordingLaunch(RecordingStarter starter, bool processSucceeds = true)
         : ILaunchable
     {
+        private static readonly string Succeeds = Executable(0);
+        private static readonly string Fails = Executable(1);
+
+        private string Executable => processSucceeds ? Succeeds : Fails;
         public int Starts { get; private set; }
 
         public Task<LaunchDescription> DescribeAsync(
             EntityRef subject,
             LaunchRequest request,
             CancellationToken ct) => Task.FromResult(new LaunchDescription(
-                executable,
+                Executable,
                 [],
                 $"managed/{subject.Id}",
                 new Dictionary<string, string>(),

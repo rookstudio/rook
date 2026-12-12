@@ -197,13 +197,17 @@ public sealed class LaunchCommandTests
 
     private sealed class RecordingLaunch : ILaunchable
     {
+        private static readonly string LaunchExecutable = TestProcess.Executable(
+            Path.Combine(Path.GetTempPath(), $"re-launch-{Guid.NewGuid():N}"),
+            "exit 0");
+
         public int Starts { get; private set; }
         public LaunchRequest? Request { get; private set; }
         public LaunchDescription? Approved { get; private set; }
         public string? DescriptionFailure { get; init; }
         public LaunchDescription Description { get; } = new(
-            Executable: "/bin/sh",
-            Arguments: new[] { "-c", "exit 0" },
+            Executable: LaunchExecutable,
+            Arguments: [],
             WorkingArea: "subject",
             Areas: new Dictionary<string, string>(),
             Secrets: new Dictionary<string, SecretRef>(),
@@ -229,8 +233,8 @@ public sealed class LaunchCommandTests
             Request = request;
             Approved = approved;
             return await starter.StartAsync(new ProcessSpec(
-                Executable: "/bin/sh",
-                Arguments: new[] { "-c", "exit 0" },
+                Executable: LaunchExecutable,
+                Arguments: [],
                 WorkingArea: subject.Id,
                 Areas: new Dictionary<string, string>(),
                 Environment: new Dictionary<string, string>(),

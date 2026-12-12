@@ -56,7 +56,7 @@ public sealed class DeliveryTransactionTests
         {
             transaction.Plan(first, firstStage, Path.Combine(root.Path, "first.backup"));
             transaction.Plan(second, secondStage, Path.Combine(root.Path, "second.backup"));
-            Directory.Delete(secondStage, recursive: true);
+            TestDirectory.Delete(secondStage);
             var commit = () => transaction.Commit();
 
             commit.Should().Throw<IOException>();
@@ -80,23 +80,24 @@ public sealed class DeliveryTransactionTests
         Directory.CreateDirectory(root.Journal);
         File.WriteAllText(
             Path.Combine(root.Journal, "crashed.json"),
-            """
-            {
-              "schemaVersion": 1,
-              "operation": "module-install",
-              "state": "prepared",
-              "entries": [
+            JsonSerializer.Serialize(
+                new
                 {
-                  "target": "TARGET",
-                  "staged": "STAGED",
-                  "backup": "BACKUP",
-                  "targetExisted": true
-                }
-              ]
-            }
-            """.Replace("TARGET", target, StringComparison.Ordinal)
-                .Replace("STAGED", Path.Combine(root.Path, "gone"), StringComparison.Ordinal)
-                .Replace("BACKUP", backup, StringComparison.Ordinal));
+                    schemaVersion = 1,
+                    operation = "module-install",
+                    state = "prepared",
+                    entries = new[]
+                    {
+                        new
+                        {
+                            target,
+                            staged = Path.Combine(root.Path, "gone"),
+                            backup,
+                            targetExisted = true,
+                        },
+                    },
+                },
+                AtomicFile.JsonOptions));
 
         DeliveryTransaction.Recover(root.Journal);
 
@@ -237,7 +238,7 @@ public sealed class DeliveryTransactionTests
             try
             {
                 if (Directory.Exists(Path))
-                    Directory.Delete(Path, recursive: true);
+                    TestDirectory.Delete(Path);
             }
             catch (Exception exception) when (exception is IOException
                 or UnauthorizedAccessException)

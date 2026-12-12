@@ -16,6 +16,7 @@ public sealed class LocalRealm : IRealm
     private readonly string _algorithm;
     private readonly MaterializationPolicy _policy;
     private readonly ProjectionLedger _projections;
+    private readonly FingerprintLedger _fingerprints;
     private readonly IReadOnlyList<Seal> _seals;
 
     /// <summary>Opens a realm rooted at <paramref name="root"/>.</summary>
@@ -96,6 +97,8 @@ public sealed class LocalRealm : IRealm
             ? new ContentStore(storeRoots, storeCapacities ?? [], maxBlobBytes)
             : new ContentStore(store, storeCapacities ?? [], maxBlobBytes);
         _projections = new ProjectionLedger(projections);
+        _fingerprints = new FingerprintLedger(
+            projections is null ? null : Path.Combine(projections, "fingerprints"), _root);
 
         // The probe lives in the staging area so it measures the volume the commits rename within,
         // and the world stays byte-free by construction. The world can sit outside the workspace
@@ -138,7 +141,7 @@ public sealed class LocalRealm : IRealm
         string target, string? algorithm, CancellationToken ct)
     {
         var path = Resolve(target);
-        if (!File.Exists(path))
+        if (!TryStamp(path, out var stamp))
             return null;
 
         // Answered in the currency asked for: a step whose promise came from a publisher's sha1 is
@@ -150,14 +153,50 @@ public sealed class LocalRealm : IRealm
                 "realm.unknown-digest", null, null,
                 $"'{wanted}' is not an algorithm this realm can verify"));
 
-        if (SafeTree.Available)
+        // The resolved path is the row's identity, so a spelling that resolves somewhere else
+        // (a link, a different case) never reads the same record. A hit requires the file to still
+        // exist with the exact length and timestamps the digest was computed from: metadata is the
+        // correctness boundary, which is why every write this realm performs also drops the row.
+        var relative = RelativeToRoot(path, target);
+        if (_fingerprints.TryGet(relative, wanted, stamp, out var cached))
+            return new Fingerprint($"{wanted}:{cached}");
+
+        BlobId digest;
+        try
         {
-            using var file = SafeTree.OpenReadAt(_root, RelativeToRoot(path, target));
-            return (await ContentStore.DigestHandleAsync(file, wanted, ct)).Fingerprint;
+            if (SafeTree.Available)
+            {
+                using var file = SafeTree.OpenReadAt(_root, relative);
+                digest = await ContentStore.DigestHandleAsync(file, wanted, ct);
+            }
+            else
+            {
+                digest = await ContentStore.DigestAsync(path, wanted, ct);
+            }
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            // Gone between the stamp and the open: nothing is there, so nothing is claimed.
+            return null;
+        }
+        catch (IOException) when (!File.Exists(path))
+        {
+            // The descriptor-relative open reports a generic I/O error for a vanished entry; if
+            // nothing is at the path now, that is absence rather than an unreadable file.
+            return null;
         }
 
-        return (await ContentStore.DigestAsync(path, wanted, ct)).Fingerprint;
+        // Record only if the file still carries the metadata it had before hashing; a file replaced
+        // mid-read would otherwise lend its fresh timestamps to bytes that were never re-hashed.
+        if (TryStamp(path, out var after) && after == stamp)
+            _fingerprints.Record(relative, wanted, after, digest.Hex);
+
+        return digest.Fingerprint;
     }
+
+    /// <summary>The fingerprint accelerator, exposed inside the assembly and its tests so a hit can
+    /// be told from an equal re-hash.</summary>
+    internal FingerprintLedger Fingerprints => _fingerprints;
 
     /// <inheritdoc />
     public async Task StageAsync(StepId step, ReadOnlyMemory<byte> content, CancellationToken ct)
@@ -177,7 +216,7 @@ public sealed class LocalRealm : IRealm
         StepId step, string target, Fingerprint? promised,
         SafeFileHandle? source, CancellationToken ct)
     {
-        _ = Resolve(target);
+        var path = Resolve(target);
         var algorithm = _algorithm;
 
         // Verified in the currency the promise was made in, or refused: answering a sha1 promise
@@ -209,7 +248,13 @@ public sealed class LocalRealm : IRealm
                 "realm.promise-broken", null, null,
                 $"content for '{target}' is {id} but {expected.Value} was promised"));
 
-        return Store.MaterializeRelative(id, RawRelative(target), _policy, _root);
+        // A commit replaces whatever was at the target with bytes this realm just placed. Any record
+        // for it describes the file that is gone, so it is dropped rather than left for a metadata
+        // comparison that must not be allowed to bless bytes the realm did not verify here.
+        var materialization = Store.MaterializeRelative(
+            id, RawRelative(target), _policy, _root);
+        _fingerprints.Invalidate(RelativeToRoot(path, target));
+        return materialization;
     }
 
     /// <inheritdoc />
@@ -246,6 +291,7 @@ public sealed class LocalRealm : IRealm
         // descriptors opened with O_NOFOLLOW: a parent swapped for a link after the check makes the
         // open fail instead of letting unlinkat reach the sealed target.
         var path = ResolveAuthorizedWithoutFinalLink(capability, target);
+        _fingerprints.Invalidate(RelativeToRoot(path, target));
         if (!SafeTree.Available)
         {
             var entry = new FileInfo(path);
@@ -308,10 +354,16 @@ public sealed class LocalRealm : IRealm
             SafeTree.PublishDirectory(
                 _stage, Path.GetRelativePath(_stage, stage),
                 _root, RawRelative(target));
-            return;
         }
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        Directory.Move(stage, path);
+        else
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            Directory.Move(stage, path);
+        }
+
+        // A published generation is bytes this realm placed; no earlier record for the target may
+        // answer for it.
+        _fingerprints.Invalidate(RelativeToRoot(path, target));
     }
 
     /// <summary>The canonical tree digest recorded for a derived target under exactly this promise,
@@ -686,8 +738,9 @@ public sealed class LocalRealm : IRealm
                 $"the content store no longer holds {id}, so '{target}' cannot be restored from it; "
                 + "re-import the pack to readmit the bytes"));
 
-        _ = ResolveAuthorized(capability, target, write: true);
+        var path = ResolveAuthorized(capability, target, write: true);
         Store.MaterializeRelative(id, RawRelative(target), _policy, _root);
+        _fingerprints.Invalidate(RelativeToRoot(path, target));
         return Task.CompletedTask;
     }
 
@@ -704,6 +757,31 @@ public sealed class LocalRealm : IRealm
             || Path.IsPathRooted(relative))
             throw Escape(target);
         return relative;
+    }
+
+    /// <summary>Reads the metadata a cached fingerprint is guarded by. An entry that is gone,
+    /// unreadable or replaced between the stat and the read is a miss, never a recorded digest.</summary>
+    private static bool TryStamp(string path, out FileStamp stamp)
+    {
+        stamp = default;
+        try
+        {
+            var info = new FileInfo(path);
+            if (!info.Exists)
+                return false;
+
+            // Creation time is the change time on filesystems that keep no birth time; either way it
+            // moves on a write, and a file whose timestamps moved is re-hashed rather than trusted.
+            stamp = new FileStamp(
+                info.Length,
+                info.LastWriteTimeUtc.Ticks,
+                info.CreationTimeUtc.Ticks);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>The raw target spelling, validated by <see cref="Resolve"/> elsewhere, used for

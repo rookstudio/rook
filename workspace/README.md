@@ -34,12 +34,28 @@ stale `ref:`, fails `workspace`.
 |---|---|---|
 | `rook/workspace/verify.sh` | seconds | Before a green claim and in pre-commit/pre-push hooks. |
 | `rook/workspace/verify.sh --repo NAME --allow-dirty` | seconds | Local state check for one repository while siblings are mid-edit; contracts and friction stay workspace-wide. |
+| `rook/workspace/verify.sh --changed` | seconds | State check for every managed repository with local work, so an unrelated dirty registry cannot turn a scoped claim red; contracts and friction stay workspace-wide. |
 | `rook/workspace/build-consumers.sh --changed NAME` | minutes | The `workspace` CI job; builds every transitive consumer of the changed repository. |
 | `rook/workspace/train.sh` | tens of minutes | Nightly, before a release, and after a conductor change. Runs every managed repository gate. |
 | `rook/workspace/apply-protection.sh` | seconds | Once, after the workflows that report `gate`/`workspace` are on `main`. |
 
 `workspace.json` is the source of truth: managed repository paths, URLs, gates, solutions, the
 `dependsOn` graph used to build consumers, and the external dependencies (`ReLib`, `Respect`).
+
+### Build lock
+
+Project references cross repository boundaries, so two agents building in different checkouts still
+write the same sibling `obj/`/`bin/` files. The repository gates and `build-consumers.sh` re-exec
+through `with-build-lock.sh`, which holds one workspace-scoped `flock` for the whole gate. A nested
+gate sees `ROOK_BUILD_LOCK_HELD=1` and does not take it twice. A direct `dotnet` call outside a gate
+must use the wrapper explicitly:
+
+```bash
+rook/workspace/with-build-lock.sh dotnet test path/to/tests.csproj
+```
+
+The lock is keyed by the workspace root and lives in `${TMPDIR:-/tmp}`; it does not serialize two
+separate workspaces. Without `flock` the wrapper prints one warning and runs the command unsynchronized.
 
 ## Cross-repository pins
 

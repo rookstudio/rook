@@ -3,14 +3,16 @@
 # green claim. The full train (every managed repository gate) is train.sh and runs nightly and before a
 # release, not on every edit.
 #
-# Scoped forms exist for the multi-agent workspace: --repo scopes only the state check (contracts
-# and friction remain workspace-wide), and --allow-dirty lets a local check report the other
-# invariants while another agent's changes are still in the tree. Neither is a release claim.
+# Scoped forms exist for the multi-agent workspace: --repo scopes one repository, --changed scopes
+# every repository with local work; contracts and friction remain workspace-wide. --allow-dirty
+# lets a local check report the other invariants while another agent's changes are still in the
+# tree. Neither is a release claim.
 set -euo pipefail
 
 dir=$(cd "$(dirname "$0")" && pwd)
 root=""
 full=false
+changed=false
 state_args=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -28,16 +30,21 @@ while [ $# -gt 0 ]; do
       state_args+=("--repo" "$2")
       shift 2
       ;;
+    --changed)
+      changed=true
+      shift
+      ;;
     --allow-dirty|--ci)
       state_args+=("$1")
       shift
       ;;
     --help|-h)
       cat <<'EOF'
-usage: verify.sh [--full] [--root DIR] [--repo NAME|PATH] [--allow-dirty] [--ci]
+usage: verify.sh [--full] [--root DIR] [--repo NAME|PATH] [--changed] [--allow-dirty] [--ci]
 
 Runs the state check, contract locks and friction register. --repo scopes only check-state;
-contracts and friction stay workspace-wide. --allow-dirty keeps the state check useful while
+--changed runs check-state for every managed repository with a local change, then the same
+workspace-wide contracts and friction checks. --allow-dirty keeps the state check useful while
 another agent's changes are present. --full delegates to train.sh and accepts only --root.
 EOF
       exit 0
@@ -50,8 +57,8 @@ EOF
 done
 
 if [ "$full" = true ]; then
-  if [ ${#state_args[@]} -gt 0 ]; then
-    echo "verify.sh: --full does not accept --repo/--allow-dirty/--ci" >&2
+  if [ ${#state_args[@]} -gt 0 ] || [ "$changed" = true ]; then
+    echo "verify.sh: --full does not accept --repo/--changed/--allow-dirty/--ci" >&2
     exit 2
   fi
   if [ -n "$root" ]; then
@@ -65,6 +72,33 @@ if [ -n "$root" ]; then
   common=(--root "$root")
 fi
 
-"$dir/check-state.sh" "${common[@]}" "${state_args[@]}"
+if [ "$changed" = true ]; then
+  for arg in "${state_args[@]}"; do
+    if [ "$arg" != "--allow-dirty" ]; then
+      echo "verify.sh: --changed does not accept --repo/--ci" >&2
+      exit 2
+    fi
+  done
+  workspace_root=${root:-$(cd "$dir/../.." && pwd)}
+  manifest=$workspace_root/rook/workspace/workspace.json
+  [ -f "$manifest" ] || { echo "verify.sh: no workspace manifest at $manifest" >&2; exit 2; }
+  changed_repos=()
+  while IFS= read -r name; do
+    path=$workspace_root/$(jq -r --arg name "$name" '.repos[$name].path' "$manifest")
+    [ -d "$path" ] || continue
+    if [ -n "$(git -C "$path" status --porcelain --untracked-files=normal)" ]; then
+      changed_repos+=("$name")
+    fi
+  done < <(jq -r '.repos | keys[]' "$manifest")
+  if [ ${#changed_repos[@]} -eq 0 ]; then
+    printf '  no managed repository has local changes\n'
+  else
+    for name in "${changed_repos[@]}"; do
+      "$dir/check-state.sh" "${common[@]}" --repo "$name" --allow-dirty
+    done
+  fi
+else
+  "$dir/check-state.sh" "${common[@]}" "${state_args[@]}"
+fi
 "$dir/check-contracts.sh" "${common[@]}"
 "$dir/friction/friction.py" check "${common[@]}"

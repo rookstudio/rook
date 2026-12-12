@@ -23,6 +23,12 @@ export MSBUILDDISABLENODEREUSE=1
 
 cd "$(dirname "$0")"
 
+# The app gate also invokes the SDK gate. Hold one workspace lock across both so a concurrent
+# repository gate cannot rewrite the shared obj/bin between the two builds.
+if [ -z "${ROOK_BUILD_LOCK_HELD:-}" ] && [ -x workspace/with-build-lock.sh ]; then
+    exec workspace/with-build-lock.sh "$0" "$@"
+fi
+
 # Deliberate, not incidental: raise it only together with the Skip that justifies it, and lower it
 # only when the mechanism arrived and the test turned green on its own. The eleven invariants live in
 # this suite (Re.Host.Tests/KernelInvariants.cs), which is why a silent skip here is the most

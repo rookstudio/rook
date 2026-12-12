@@ -6,6 +6,12 @@
 # in each repository's own gate; this step catches the skew a stale sibling pin used to hide.
 set -euo pipefail
 
+# The consumer builds write into shared sibling obj/bin just like a repository gate. Hold the same
+# workspace lock so a local consumer build cannot race an agent's test run.
+if [ -z "${ROOK_BUILD_LOCK_HELD:-}" ] && [ -x "$(dirname "$0")/with-build-lock.sh" ]; then
+  exec "$(dirname "$0")/with-build-lock.sh" "$0" "$@"
+fi
+
 source "$(dirname "$0")/lib.sh"
 ws_require_tools
 

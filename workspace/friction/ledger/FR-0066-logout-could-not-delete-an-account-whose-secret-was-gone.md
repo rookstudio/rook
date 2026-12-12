@@ -5,6 +5,7 @@
 - **Area:** sdk/accounts
 - **Found:** 2026-12-12
 - **Fixed:** 2026-12-12
+- **Commit:** rook@718e988
 - **Guard:** test: rook-modules/tests/Re.Module.Accounts.Tests/AccountCleanupTests.cs
 - **Source:** `src/Re.Accounts/AccountService.cs`
 

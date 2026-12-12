@@ -5,6 +5,7 @@
 - **Area:** game/content
 - **Found:** 2026-12-12
 - **Fixed:** 2026-12-12
+- **Commit:** rook@718e988
 - **Guard:** test: rook/tests/Re.GameKit.Tests/ContentFetcherResumeTests.cs
 - **Source:** `src/Re.GameKit/ContentFetcher.cs`
 

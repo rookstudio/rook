@@ -5,6 +5,7 @@
 - **Area:** module/settings
 - **Found:** 2026-12-12
 - **Fixed:** 2026-12-12
+- **Commit:** rook@718e988
 - **Guard:** test: rook/tests/Re.Modules.Tests/DynamicCommandOwnershipTests.cs
 - **Source:** `src/Re.Modules/LauncherModuleLoader.cs`; `src/Re.Module.Contracts/ModuleContracts.cs`
 

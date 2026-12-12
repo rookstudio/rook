@@ -5,6 +5,7 @@
 - **Area:** tooling/daemon
 - **Found:** 2026-12-12
 - **Fixed:** 2026-12-12
+- **Commit:** rook@718e988
 - **Guard:** test: rook/tests/Re.Application.Tests/DaemonCommandTests.cs
 - **Source:** `src/Re.Application/Operations/CommandSessionHost.cs`
 

@@ -5,6 +5,7 @@
 - **Area:** module/commands
 - **Found:** 2026-12-11
 - **Fixed:** 2026-12-12
+- **Commit:** rook@718e988
 - **Guard:** test: rook/tests/Re.Modules.Tests/DynamicCommandOwnershipTests.cs
 - **Guard:** test: rook/tests/Re.Module.Sdk.Tests/ModuleUnloadTests.cs
 - **Source:** `rook-core/src/Re.Contracts.Commands/DynamicCommands.cs`

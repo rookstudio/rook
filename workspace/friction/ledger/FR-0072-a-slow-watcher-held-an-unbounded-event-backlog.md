@@ -5,6 +5,7 @@
 - **Area:** tooling/daemon
 - **Found:** 2026-12-12
 - **Fixed:** 2026-12-12
+- **Commit:** rook@0ac3bdf
 - **Guard:** test: rook/tests/Re.Application.Tests/OperationEventHubTests.cs
 - **Guard:** test: rook/tests/Re.Application.Tests/OperationSessionHostTests.cs
 - **Source:** `src/Re.Application/Operations/OperationEventHub.cs`; `OperationSession.cs`

@@ -5,6 +5,7 @@
 - **Area:** module/trust
 - **Found:** 2026-12-12
 - **Fixed:** 2026-12-12
+- **Commit:** rook@0ac3bdf
 - **Guard:** test: rook/tests/Re.Modules.Tests/ModuleSignatureVersionTests.cs
 - **Guard:** test: rook/tests/Re.Module.Sdk.Tests/ModuleSignatureVersionTests.cs
 - **Source:** `src/Re.Modules/ModuleTrust.cs`

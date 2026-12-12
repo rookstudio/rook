@@ -5,6 +5,7 @@
 - **Area:** module/registry
 - **Found:** 2026-12-12
 - **Fixed:** 2026-12-12
+- **Commit:** rook@0ac3bdf
 - **Guard:** test: rook/tests/Re.Cli.Tests/ModuleRegistryCacheTests.cs
 - **Source:** `src/Re.Modules/Management/ModuleRegistryLoader.cs`
 

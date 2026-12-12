@@ -5,6 +5,7 @@
 - **Area:** tooling/daemon
 - **Found:** 2026-12-12
 - **Fixed:** 2026-12-12
+- **Commit:** rook@0ac3bdf
 - **Guard:** test: rook/daemon/src/tests.rs
 - **Source:** `daemon/src/backend.rs`
 

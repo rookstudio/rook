@@ -318,6 +318,10 @@ try {
                 $sleeper = Start-Process -FilePath (Get-Command powershell.exe).Source -PassThru -WindowStyle Hidden -ArgumentList @(
                     '-NoProfile', '-Command', 'Start-Sleep -Seconds 5'
                 )
+                $beforeLaunchers = @(
+                    Get-Process -Name 'rook-launcher' -ErrorAction SilentlyContinue |
+                        Select-Object -ExpandProperty Id
+                )
                 $update = Start-Process -FilePath $Installer -PassThru -ArgumentList @(
                     '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOICONS', '/NOPATH',
                     "/WAITPID=$($sleeper.Id)", '/RELAUNCH', "/DIR=`"$installDir`""
@@ -330,14 +334,23 @@ try {
                 $sleeper.WaitForExit()
                 Wait-Port $updatePort $false 20
 
+                # The installer may hand the relaunch to the original-user context after its own
+                # process exits; a loaded CI runner can take longer than the old 20-second window.
                 $relaunched = $null
-                $deadline = (Get-Date).AddSeconds(20)
+                $deadline = (Get-Date).AddSeconds(90)
                 $prefix = [IO.Path]::GetFullPath($installDir).TrimEnd('\') + '\'
                 while ((Get-Date) -lt $deadline) {
                     $relaunched = Get-Process -Name 'rook-launcher' -ErrorAction SilentlyContinue |
                         Where-Object {
-                            try { $_.Path -and $_.Path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) }
-                            catch { $false }
+                            if ($beforeLaunchers -contains $_.Id) { return $false }
+                            try {
+                                return -not $_.Path -or
+                                    $_.Path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)
+                            }
+                            catch {
+                                # A process started in another session may hide its image path.
+                                return $true
+                            }
                         } |
                         Select-Object -First 1
                     if ($relaunched) { break }

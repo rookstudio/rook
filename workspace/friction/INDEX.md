@@ -6,21 +6,21 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-75 entries: 71 fixed, 0 open, 4 accepted.
+81 entries: 77 fixed, 0 open, 4 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 75 |
-| Fixed | 71 |
+| Entries | 81 |
+| Fixed | 77 |
 | Open | 0 |
 | Accepted | 4 |
 | Open P0 | 0 |
 | Open P1 | 0 |
-| Guard references | 114 |
-| Distinct guards | 82 |
+| Guard references | 121 |
+| Distinct guards | 86 |
 
 ## Open
 
@@ -42,6 +42,12 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
+| [FR-0081](ledger/FR-0081-a-steam-launch-handoff-was-reported-as-refused.md) | 2026-12-12 | p1 | game/rimworld | A Steam launch handoff was reported as refused |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/rimworld/tests/Re.Eco.RimWorld.Tests/RimWorldWorkspaceTests.cs) |
+| [FR-0080](ledger/FR-0080-a-steam-install-action-used-an-undocumented-client-uri.md) | 2026-12-12 | p2 | launcher/steam | A Valve-documented Steam install deep link was treated as undocumented |  | [`test`](../../tests/Re.Steam.Tests/SteamClientTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/drg/tests/Re.Module.Drg.Tests/DrgModuleHostTests.cs) |
+| [FR-0079](ledger/FR-0079-a-contract-mismatch-was-refused-after-copying-the-module.md) | 2026-12-12 | p1 | module/loader | A contract mismatch was refused only after copying the module |  | [`test`](../../tests/Re.Modules.Tests/ModuleAbiTests.cs) |
+| [FR-0078](ledger/FR-0078-a-corrupt-content-lock-could-unlink-every-managed-mod.md) | 2026-12-12 | p1 | game/hytale | A corrupt content lock could unlink every managed mod |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/Catalog/HytaleModsServiceTests.cs) |
+| [FR-0077](ledger/FR-0077-an-active-dependency-alternative-still-enabled-the-installed.md) | 2026-12-12 | p2 | game/rimworld | An active dependency alternative still enabled the installed primary |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/rimworld/tests/Re.Eco.RimWorld.Tests/RimWorldWorkspaceTests.cs) |
+| [FR-0076](ledger/FR-0076-an-empty-rules-file-broke-every-rimworld-rules-consumer.md) | 2026-12-12 | p1 | game/rimworld | An empty rules file broke every RimWorld rules consumer |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/rimworld/tests/Re.Eco.RimWorld.Tests/RimWorldWorkspaceTests.cs) |
 | [FR-0074](ledger/FR-0074-an-acknowledged-command-had-no-recovery-row.md) | 2026-12-12 | p2 | tooling/daemon | An acknowledged command had no recovery row | [0ac3bdf](https://github.com/rookstudio/rook/commit/0ac3bdf) | [`test`](../../tests/Re.Application.Tests/DaemonCommandTests.cs) |
 | [FR-0073](ledger/FR-0073-pinned-trust-accepted-signatures-that-bound-no-declarations.md) | 2026-12-12 | p2 | module/trust | Pinned trust accepted signatures that bound no declarations | [0ac3bdf](https://github.com/rookstudio/rook/commit/0ac3bdf) | [`test`](../../tests/Re.Modules.Tests/ModuleSignatureVersionTests.cs)<br>[`test`](../../tests/Re.Module.Sdk.Tests/ModuleSignatureVersionTests.cs) |
 | [FR-0072](ledger/FR-0072-a-slow-watcher-held-an-unbounded-event-backlog.md) | 2026-12-12 | p2 | tooling/daemon | A slow watcher held an unbounded event backlog | [0ac3bdf](https://github.com/rookstudio/rook/commit/0ac3bdf) | [`test`](../../tests/Re.Application.Tests/OperationEventHubTests.cs)<br>[`test`](../../tests/Re.Application.Tests/OperationSessionHostTests.cs) |
@@ -119,10 +125,10 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | Root | Entries | Fixed | Open | Accepted |
 |---|---:|---:|---:|---:|
 | sdk | 17 | 16 | 0 | 1 |
-| launcher | 15 | 14 | 0 | 1 |
+| launcher | 16 | 15 | 0 | 1 |
+| game | 15 | 14 | 0 | 1 |
+| module | 14 | 13 | 0 | 1 |
 | tooling | 14 | 14 | 0 | 0 |
-| module | 13 | 12 | 0 | 1 |
-| game | 11 | 10 | 0 | 1 |
 | contracts | 4 | 4 | 0 | 0 |
 | conductor | 1 | 1 | 0 | 0 |
 
@@ -134,6 +140,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Kernel.Tests/ProcessSupervisorTests.cs`](../../tests/Re.Kernel.Tests/ProcessSupervisorTests.cs) | test | [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0048](ledger/FR-0048-process-approval-did-not-bind-the-full-launch.md), [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md), [FR-0056](ledger/FR-0056-an-inherited-output-pipe-could-pin-a-process-step.md) |
 | [`rook/workspace/check-state.sh`](../../workspace/check-state.sh) | check | [FR-0021](ledger/FR-0021-cross-repository-guarantees-lived-in-prose.md), [FR-0023](ledger/FR-0023-base-launcher-had-to-know-every-game.md), [FR-0029](ledger/FR-0029-a-host-api-bump-was-rejected-by-three-registry-builders.md) |
 | [`rook/contracts.lock.json`](../../contracts.lock.json) | contract | [FR-0002](ledger/FR-0002-unsigned-module-could-not-launch.md), [FR-0003](ledger/FR-0003-launch-was-planned-twice.md), [FR-0006](ledger/FR-0006-status-model-was-one-games-model.md) |
+| [`rook-games/games/rimworld/tests/Re.Eco.RimWorld.Tests/RimWorldWorkspaceTests.cs`](https://github.com/rookstudio/rook-games/blob/main/games/rimworld/tests/Re.Eco.RimWorld.Tests/RimWorldWorkspaceTests.cs) | test | [FR-0076](ledger/FR-0076-an-empty-rules-file-broke-every-rimworld-rules-consumer.md), [FR-0077](ledger/FR-0077-an-active-dependency-alternative-still-enabled-the-installed.md), [FR-0081](ledger/FR-0081-a-steam-launch-handoff-was-reported-as-refused.md) |
 | [`rook/tests/Re.GameKit.Tests/ContentDeploymentJournalSecurityTests.cs`](../../tests/Re.GameKit.Tests/ContentDeploymentJournalSecurityTests.cs) | test | [FR-0059](ledger/FR-0059-a-purge-restored-backups-before-its-commit-point.md), [FR-0060](ledger/FR-0060-a-cross-volume-deployment-move-was-not-crash-atomic.md), [FR-0061](ledger/FR-0061-an-empty-deployment-journal-blocked-recovery.md) |
 | [`rook/tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs`](../../tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs) | test | [FR-0002](ledger/FR-0002-unsigned-module-could-not-launch.md), [FR-0027](ledger/FR-0027-account-login-and-session-contracts-assume-one-auth-shape.md), [FR-0045](ledger/FR-0045-schema-bump-silently-disabled-optional-ordering.md) |
 | [`rook/workspace/verify.sh`](../../workspace/verify.sh) | check | [FR-0021](ledger/FR-0021-cross-repository-guarantees-lived-in-prose.md), [FR-0028](ledger/FR-0028-checking-one-game-required-rebuilding-every-game.md) |
@@ -151,10 +158,11 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Module.Sdk.Tests/ModuleUnloadTests.cs`](../../tests/Re.Module.Sdk.Tests/ModuleUnloadTests.cs) | test | [FR-0014](ledger/FR-0014-dynamic-commands-needed-a-live-source.md), [FR-0050](ledger/FR-0050-dynamic-command-roots-lack-host-issued-ownership.md) |
 | [`rook/tests/Re.Module.Testing.Tests/ModuleTestHostTests.cs`](../../tests/Re.Module.Testing.Tests/ModuleTestHostTests.cs) | test | [FR-0002](ledger/FR-0002-unsigned-module-could-not-launch.md), [FR-0026](ledger/FR-0026-every-account-aware-test-rebuilt-the-account-stack.md) |
 | [`rook/tests/Re.Modules.Tests/DynamicCommandOwnershipTests.cs`](../../tests/Re.Modules.Tests/DynamicCommandOwnershipTests.cs) | test | [FR-0050](ledger/FR-0050-dynamic-command-roots-lack-host-issued-ownership.md), [FR-0064](ledger/FR-0064-a-retained-service-bag-exposed-unfiltered-module-settings.md) |
+| [`rook/tests/Re.Modules.Tests/ModuleAbiTests.cs`](../../tests/Re.Modules.Tests/ModuleAbiTests.cs) | test | [FR-0001](ledger/FR-0001-no-pre-load-abi-admission.md), [FR-0079](ledger/FR-0079-a-contract-mismatch-was-refused-after-copying-the-module.md) |
 | [`rook/tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs`](../../tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs) | test | [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-59 guards protect a single entry and are linked from that entry.
+61 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

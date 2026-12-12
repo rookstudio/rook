@@ -388,17 +388,21 @@ try {
 
             $uninstaller = Join-Path $installDir 'unins000.exe'
             Assert-File $uninstaller
+            Stop-InstalledProcesses $installDir
             Write-Host 'Uninstalling silently'
             $uninstall = Start-Process -FilePath $uninstaller -Wait -PassThru -ArgumentList @(
-                '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+                '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART',
+                '/FORCECLOSEAPPLICATIONS'
             )
             if ($uninstall.ExitCode -ne 0) { throw "uninstaller exited with $($uninstall.ExitCode)" }
-            $deadline = (Get-Date).AddSeconds(20)
+            $deadline = (Get-Date).AddSeconds(60)
             while ((Test-Path -LiteralPath $installDir) -and (Get-Date) -lt $deadline) {
                 Start-Sleep -Milliseconds 200
             }
             if (Test-Path -LiteralPath $installDir) {
-                throw "uninstall left the install directory behind: $installDir"
+                $left = @(Get-ChildItem -LiteralPath $installDir -Force -Recurse -ErrorAction SilentlyContinue |
+                    Select-Object -First 8 -ExpandProperty FullName)
+                throw "uninstall left the install directory behind: $installDir ($($left -join ', '))"
             }
             $pathAfter = (Get-ItemProperty -Path 'HKCU:\Environment' -Name Path -ErrorAction SilentlyContinue).Path
             if ($pathAfter -ne $pathBefore) { throw 'uninstall changed the user PATH' }

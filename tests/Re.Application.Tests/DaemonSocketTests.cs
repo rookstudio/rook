@@ -85,6 +85,23 @@ public sealed class DaemonSocketTests
     }
 
     [Fact]
+    public void A_second_startup_lease_is_refused_until_the_first_is_released()
+    {
+        var socket = TempSocketPath();
+
+        using var first = DaemonStartupLock.TryAcquire(socket, out var firstError);
+        first.Should().NotBeNull(firstError);
+
+        var second = DaemonStartupLock.TryAcquire(socket, out var secondError);
+        second.Should().BeNull();
+        secondError.Should().Contain("starting or running");
+
+        first!.Dispose();
+        using var third = DaemonStartupLock.TryAcquire(socket, out var thirdError);
+        third.Should().NotBeNull(thirdError);
+    }
+
+    [Fact]
     public async Task A_second_daemon_refuses_a_live_socket_and_leaves_it_serving()
     {
         var socket = TempSocketPath();

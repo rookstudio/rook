@@ -8,6 +8,79 @@ namespace Re.GameKit.Tests;
 public sealed class ContentDeploymentJournalSecurityTests
 {
     [Fact]
+    public void AnEmptyJournalIsAnInterruptedRunWithNoEffects()
+    {
+        using var tree = new TempTree();
+        var state = Path.Combine(tree.Root, "state");
+        Directory.CreateDirectory(state);
+        File.WriteAllText(
+            Path.Combine(state, ContentDeploymentStore.JournalName),
+            string.Empty);
+
+        var parsed = ContentDeploymentJournal.Read(state);
+
+        parsed.Should().NotBeNull();
+        parsed!.Entries.Should().BeEmpty();
+        parsed.Done.Should().BeEmpty();
+        parsed.Closed.Should().BeFalse();
+    }
+
+    [Fact]
+    public void UndoKeepsAnIdenticalTargetAndDropsTheDuplicateUndoCopy()
+    {
+        using var tree = new TempTree();
+        var game = Path.Combine(tree.Root, "game");
+        var state = Path.Combine(tree.Root, "state");
+        var undo = Path.Combine(state, "backups", "op", "undo-0");
+        var target = Path.Combine(game, "file.bin");
+        Directory.CreateDirectory(Path.GetDirectoryName(undo)!);
+        Directory.CreateDirectory(game);
+        File.WriteAllText(undo, "same bytes");
+        File.WriteAllText(target, "same bytes");
+        var entries = new Dictionary<int, ContentJournalOperation>
+        {
+            [0] = new(
+                ContentDeploymentOperationKinds.Backup,
+                "game",
+                "file.bin",
+                EntryId: "entry",
+                ExpectedSha256: null,
+                UndoPath: "backups/op/undo-0"),
+        };
+
+        ContentDeploymentExecutor.Undo(
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["game"] = game },
+            state,
+            entries,
+            new HashSet<int> { 0 });
+
+        File.ReadAllText(target).Should().Be("same bytes");
+        File.Exists(undo).Should().BeFalse(
+            "the copy-based move already left the target in place");
+    }
+
+    [Fact]
+    public async Task AnEmptyJournalDoesNotBlockTheNextApply()
+    {
+        using var fixture = new DeploymentFixture();
+        Directory.CreateDirectory(fixture.State);
+        var journal = Path.Combine(fixture.State, ContentDeploymentStore.JournalName);
+        File.WriteAllText(journal, string.Empty);
+
+        var recovery = await fixture.Engine().RecoverAsync("instance");
+        recovery.Outcome.Should().Be(ContentDeploymentRecoveryOutcomes.RolledBack);
+        File.Exists(journal).Should().BeFalse();
+
+        var source = fixture.WriteSource("a.bin", "content");
+        var apply = await fixture.Engine().ApplyAsync(
+            "instance",
+            [fixture.Desired("a.bin", source)],
+            DeploymentFixture.Confirmed());
+        apply.Applied.Should().BeTrue();
+        fixture.ReadTarget("a.bin").Should().Be("content");
+    }
+
+    [Fact]
     public void AJournalOperationIdOutsideTheBackupDirectoryIsRefused()
     {
         using var tree = new TempTree();

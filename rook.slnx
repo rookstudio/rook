@@ -22,6 +22,7 @@
     <Project Path="samples/Re.Sample.Backup/Re.Sample.Backup.csproj" />
     <Project Path="samples/Re.Sample.Managed/Re.Sample.Managed.csproj" />
     <Project Path="samples/Re.Sample.ExternalModule/Re.Sample.ExternalModule.csproj" />
+    <Project Path="samples/Re.Sample.DynamicModule/Re.Sample.DynamicModule.csproj" />
     <Project Path="samples/Re.Sample.Game/Re.Sample.Game.csproj" />
     <Project Path="src/Re.Steam/Re.Steam.csproj" />
     <Project Path="src/Re.GameKit/Re.GameKit.csproj" />

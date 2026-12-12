@@ -55,10 +55,40 @@ public sealed class LauncherModuleSet : IDisposable
     private DynamicCommandSourceRegistry? _dynamicSources;
     private readonly List<IDynamicCommandSource> _contributedDynamicSources = [];
     private readonly List<string> _snapshots = [];
+    private readonly Lock _dynamicGrantGate = new();
+    private readonly Dictionary<IDynamicCommandSource, DynamicCommandGrant> _dynamicGrants =
+        new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<string, string> _dynamicRootOwners =
+        new(StringComparer.Ordinal);
 
     /// <summary>True until <see cref="Unload"/> has been called. A set without loaded assemblies
     /// has nothing to unload.</summary>
     public bool IsLoaded => Volatile.Read(ref _context) is not null;
+
+    /// <summary>The dynamic command sources this generation admitted: the loader granted each one
+    /// a command root owned by the verified module that contributed it, and the source still
+    /// reports the identity and root the grant named. A source added outside a module's
+    /// registration window, or one that mutates either value afterwards, is not returned.</summary>
+    public IReadOnlyList<IDynamicCommandSource> AdmittedDynamicSources
+    {
+        get
+        {
+            if (_dynamicSources is not { } registry)
+                return [];
+
+            var live = registry.Sources.ToHashSet(ReferenceEqualityComparer.Instance);
+            lock (_dynamicGrantGate)
+            {
+                return _dynamicGrants
+                    .Where(entry => live.Contains(entry.Key)
+                        && string.Equals(entry.Key.Id, entry.Value.SourceId, StringComparison.Ordinal)
+                        && string.Equals(
+                            entry.Key.CommandRoot, entry.Value.Root, StringComparison.Ordinal))
+                    .Select(entry => entry.Key)
+                    .ToArray();
+            }
+        }
+    }
 
     /// <summary>Modules in their declared dependency order.</summary>
     public List<LoadedModule> Modules { get; } = [];
@@ -140,13 +170,11 @@ public sealed class LauncherModuleSet : IDisposable
         Games.Clear();
         AccountProviders.Clear();
         ShareGames.Clear();
-        if (_dynamicSources is not null)
-        {
-            foreach (var source in _contributedDynamicSources)
-                _dynamicSources.Remove(source);
-            _contributedDynamicSources.Clear();
-            _dynamicSources = null;
-        }
+        IDynamicCommandSource[] contributed;
+        lock (_dynamicGrantGate)
+            contributed = _contributedDynamicSources.ToArray();
+        RemoveDynamicSources(contributed);
+        _dynamicSources = null;
         _pluginVerification.Clear();
         context.Unload();
         foreach (var snapshot in _snapshots)
@@ -175,18 +203,64 @@ public sealed class LauncherModuleSet : IDisposable
     internal void AttachDynamicSourceRegistry(DynamicCommandSourceRegistry? registry) =>
         _dynamicSources = registry;
 
-    internal void RecordDynamicSources(IEnumerable<IDynamicCommandSource> sources) =>
-        _contributedDynamicSources.AddRange(sources);
+    /// <summary>The root a loaded module already owns, or null. The loader grants a root only
+    /// after the contributing source matches one of the module's declared command groups, so a
+    /// second module cannot claim the same root in this generation.</summary>
+    internal string? DynamicRootOwner(string root)
+    {
+        lock (_dynamicGrantGate)
+            return _dynamicRootOwners.TryGetValue(root, out var owner) ? owner : null;
+    }
+
+    /// <summary>Records an admitted source and the root the loader issued to its owner. The
+    /// caller has already verified the root belongs to the module's declared groups.</summary>
+    internal void GrantDynamicSources(string ownerId, IEnumerable<IDynamicCommandSource> sources)
+    {
+        var grant = sources.ToArray();
+        lock (_dynamicGrantGate)
+        {
+            foreach (var source in grant)
+            {
+                var root = source.CommandRoot;
+                _dynamicGrants[source] = new DynamicCommandGrant(ownerId, root, source.Id);
+                _dynamicRootOwners[root] = ownerId;
+                _contributedDynamicSources.Add(source);
+            }
+        }
+    }
 
     internal void RemoveDynamicSources(IEnumerable<IDynamicCommandSource> sources)
     {
         var removed = sources.ToArray();
-        _contributedDynamicSources.RemoveAll(
-            source => removed.Any(item => ReferenceEquals(item, source)));
-        if (_dynamicSources is null)
+        if (removed.Length == 0)
+            return;
+
+        var removedSet = removed.ToHashSet(ReferenceEqualityComparer.Instance);
+        DynamicCommandSourceRegistry? registry;
+        lock (_dynamicGrantGate)
+        {
+            _contributedDynamicSources.RemoveAll(removedSet.Contains);
+            foreach (var source in removed)
+            {
+                if (!_dynamicGrants.Remove(source, out var grant))
+                    continue;
+                if (_dynamicGrants.Values.Any(value =>
+                        string.Equals(value.Root, grant.Root, StringComparison.Ordinal)))
+                {
+                    continue;
+                }
+                if (_dynamicRootOwners.TryGetValue(grant.Root, out var owner)
+                    && string.Equals(owner, grant.OwnerId, StringComparison.Ordinal))
+                {
+                    _dynamicRootOwners.Remove(grant.Root);
+                }
+            }
+            registry = _dynamicSources;
+        }
+        if (registry is null)
             return;
         foreach (var source in removed)
-            _dynamicSources.Remove(source);
+            registry.Remove(source);
     }
 
     /// <inheritdoc />
@@ -197,6 +271,8 @@ public sealed class LauncherModuleSet : IDisposable
 
     internal void RecordPluginVerification(PluginId pluginId, ModuleVerification verification) =>
         _pluginVerification.TryAdd(pluginId, verification);
+
+    private sealed record DynamicCommandGrant(string OwnerId, string Root, string SourceId);
 }
 
 /// <summary>Loads trusted startup modules from a directory of manifests. The platform has no
@@ -545,14 +621,7 @@ public static class LauncherModuleLoader
                     }
                     catch (Exception exception) when (exception is not OperationCanceledException)
                     {
-                        if (dynamicSources is not null)
-                        {
-                            var added = dynamicSources.Sources
-                                .Where(source => sourcesBefore is null
-                                    || !sourcesBefore.Contains(source))
-                                .ToArray();
-                            result.RemoveDynamicSources(added);
-                        }
+                        RestoreDynamicSourcesAfterFailure(dynamicSources, sourcesBefore, result);
                         result.Errors.Add(
                             $"Module '{manifest.Id}' registration failed: {exception.Message}");
                         continue;
@@ -560,7 +629,13 @@ public static class LauncherModuleLoader
                     finally
                     {
                         if (sharedOptions is not null)
+                        {
+                            // The module may retain builder.Services. Do not hand it back the
+                            // unfiltered options; the live bag keeps the host instance for the
+                            // next module's fork.
                             staged.ReplaceForHost(sharedOptions);
+                            staged.RemoveForHost<ModuleOptions>();
+                        }
                     }
                     addedSources = dynamicSources is null
                         ? []
@@ -577,9 +652,12 @@ public static class LauncherModuleLoader
                             .ToArray();
                         if (removedSources.Length > 0)
                         {
+                            // Withdraw the offending additions first: one may reuse the id of a
+                            // source this module removed, and restoring the victim must not race
+                            // that duplicate.
+                            result.RemoveDynamicSources(addedSources);
                             foreach (var source in removedSources)
                                 dynamicSources.Add(source);
-                            result.RemoveDynamicSources(addedSources);
                             result.Errors.Add(
                                 $"Module '{manifest.Id}' removes another module's dynamic command "
                                 + "source during registration; the loader only admits additive "
@@ -748,6 +826,41 @@ public static class LauncherModuleLoader
                         continue;
                     }
 
+                    var unownedDynamicRoots = addedSources
+                        .Where(source => !groupNames.Contains(source.CommandRoot))
+                        .Select(source => $"'{source.Id}' -> '{source.CommandRoot}'")
+                        .ToArray();
+                    if (unownedDynamicRoots.Length > 0)
+                    {
+                        result.RemoveDynamicSources(addedSources);
+                        result.Errors.Add(
+                            $"Module '{manifest.Id}' dynamic command source "
+                            + $"{string.Join(", ", unownedDynamicRoots)} declares a root outside "
+                            + "its command groups; the host issues no root the module did not "
+                            + "declare in Groups.");
+                        continue;
+                    }
+
+                    var conflictingDynamicRoots = addedSources
+                        .Select(source => (
+                            Source: source,
+                            Owner: result.DynamicRootOwner(source.CommandRoot)))
+                        .Where(entry => entry.Owner is not null
+                            && !string.Equals(entry.Owner, manifest.Id, StringComparison.Ordinal))
+                        .Select(entry =>
+                            $"'{entry.Source.Id}' -> '{entry.Source.CommandRoot}' "
+                            + $"(owned by '{entry.Owner}')")
+                        .ToArray();
+                    if (conflictingDynamicRoots.Length > 0)
+                    {
+                        result.RemoveDynamicSources(addedSources);
+                        result.Errors.Add(
+                            $"Module '{manifest.Id}' dynamic command source "
+                            + $"{string.Join(", ", conflictingDynamicRoots)} claims a command root "
+                            + "another loaded module already owns; the first owner stays.");
+                        continue;
+                    }
+
                     if (stagedGames is not null)
                     {
                         try
@@ -764,7 +877,7 @@ public static class LauncherModuleLoader
                         }
                     }
 
-                    result.RecordDynamicSources(addedSources);
+                    result.GrantDynamicSources(manifest.Id, addedSources);
                     var acceptedPlugins = new List<(PluginId Id, IPlugin Plugin)>();
                     foreach (var (pluginId, plugin) in builder.Plugins)
                     {
@@ -888,6 +1001,35 @@ public static class LauncherModuleLoader
         }
 
         return result;
+    }
+
+    /// <summary>Withdraws the sources a failed registration added and restores any it removed.
+    /// Withdrawal must happen first: a failed registration can reuse the id of the source it
+    /// removed, and restoring the victim while the impostor is still registered would throw.</summary>
+    private static void RestoreDynamicSourcesAfterFailure(
+        DynamicCommandSourceRegistry? registry,
+        IReadOnlyList<IDynamicCommandSource>? before,
+        LauncherModuleSet result)
+    {
+        if (registry is null)
+            return;
+
+        var current = registry.Sources.ToHashSet<IDynamicCommandSource>(
+            ReferenceEqualityComparer.Instance);
+        var added = current
+            .Where(source => before is null || !before.Contains(source))
+            .ToArray();
+        result.RemoveDynamicSources(added);
+        if (before is null)
+            return;
+
+        var restored = registry.Sources.ToHashSet<IDynamicCommandSource>(
+            ReferenceEqualityComparer.Instance);
+        foreach (var source in before)
+        {
+            if (!restored.Contains(source))
+                registry.Add(source);
+        }
     }
 
     /// <summary>Withdraws a rejected module's party providers and restores any it replaced.</summary>

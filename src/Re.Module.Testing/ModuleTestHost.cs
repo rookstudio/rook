@@ -518,6 +518,9 @@ public sealed class ModuleTestHost : IAsyncDisposable
         var services = options.Services ?? new ModuleServices();
         if (services.Find<DynamicCommandSourceRegistry>() is null)
             services.Provide(new DynamicCommandSourceRegistry());
+        var dynamicRegistry = services.Find<DynamicCommandSourceRegistry>();
+        var dynamicSourcesBefore = dynamicRegistry?.Sources.ToHashSet<IDynamicCommandSource>(
+            ReferenceEqualityComparer.Instance);
         var store = services.Find<IStore>() ?? new InMemoryStore();
         var events = services.Find<IEvents>() ?? new InMemoryEvents();
         var jobs = services.Find<IJobs>() ?? new InMemoryJobs();
@@ -692,6 +695,8 @@ public sealed class ModuleTestHost : IAsyncDisposable
 
         var builder = new TestModuleBuilder(services);
         module.Register(builder);
+        if (dynamicRegistry is not null)
+            AdmitDynamicSources(module, dynamicRegistry, dynamicSourcesBefore);
         foreach (var provider in builder.AccountProviders)
             accountProviders.Register(provider);
         foreach (var game in builder.ShareGames)
@@ -720,11 +725,7 @@ public sealed class ModuleTestHost : IAsyncDisposable
         var output = new StringWriter();
         var error = new StringWriter();
         IReadOnlyList<IDynamicCommandSource>? dynamicSources =
-            services.Find<DynamicCommandSourceRegistry>() is { Sources.Count: > 0 } dynamicRegistry
-                ? dynamicRegistry.Sources
-                : services.Find<IDynamicCommandSource>() is { } dynamicSource
-                    ? [dynamicSource]
-                    : null;
+            dynamicRegistry is { Sources.Count: > 0 } registry ? registry.Sources : null;
         var application = ReCliApplication.Create(
             host,
             new ApplicationOptions
@@ -806,6 +807,29 @@ public sealed class ModuleTestHost : IAsyncDisposable
             catch (UnauthorizedAccessException)
             {
             }
+        }
+    }
+
+    /// <summary>The test host applies the real loader's ownership rule to sources the module added
+    /// during registration: a source may only use a command root the module declared in its
+    /// groups. A host-seeded source that existed before registration stays trusted.</summary>
+    private static void AdmitDynamicSources(
+        ILauncherModule module,
+        DynamicCommandSourceRegistry registry,
+        IReadOnlySet<IDynamicCommandSource>? before)
+    {
+        var roots = module.Groups
+            .Where(group => !string.IsNullOrWhiteSpace(group.Name))
+            .Select(group => group.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        var unowned = registry.Sources
+            .Where(source => before is null || !before.Contains(source))
+            .FirstOrDefault(source => !roots.Contains(source.CommandRoot));
+        if (unowned is not null)
+        {
+            throw new InvalidOperationException(
+                $"Module '{module.Id}' dynamic command source '{unowned.Id}' declares root "
+                + $"'{unowned.CommandRoot}', which is not one of its command groups.");
         }
     }
 

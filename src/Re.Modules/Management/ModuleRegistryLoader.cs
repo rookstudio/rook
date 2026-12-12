@@ -507,10 +507,19 @@ internal sealed class ModuleRegistryLoader(
                         $"Module registry '{source}' is larger than {MaximumRegistryBytes} bytes.");
                 }
 
+                var declared = response.Content.Headers.ContentLength;
                 await using var stream = await response.Content
                     .ReadAsStreamAsync(timeout.Token)
                     .ConfigureAwait(false);
-                return (await ReadLimitedAsync(stream, timeout.Token).ConfigureAwait(false), null);
+                var (json, bytes) = await ReadLimitedAsync(stream, timeout.Token)
+                    .ConfigureAwait(false);
+                if (declared is { } length && bytes != length)
+                {
+                    return (null,
+                        $"Module registry '{source}' returned a truncated body: "
+                        + $"{bytes} of {length} bytes.");
+                }
+                return (json, null);
             }
         }
         catch (Exception exception) when (exception is HttpRequestException
@@ -576,7 +585,9 @@ internal sealed class ModuleRegistryLoader(
             or System.Net.HttpStatusCode.TemporaryRedirect
             or System.Net.HttpStatusCode.PermanentRedirect;
 
-    private static async Task<string> ReadLimitedAsync(Stream stream, CancellationToken ct)
+    private static async Task<(string Text, long Bytes)> ReadLimitedAsync(
+        Stream stream,
+        CancellationToken ct)
     {
         using var buffer = new MemoryStream();
         var chunk = new byte[81920];
@@ -592,7 +603,9 @@ internal sealed class ModuleRegistryLoader(
             buffer.Write(chunk, 0, read);
         }
 
-        return Encoding.UTF8.GetString(buffer.ToArray());
+        return (
+            Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length),
+            buffer.Length);
     }
 
     private static void TryWriteCache(string cacheFile, string json)

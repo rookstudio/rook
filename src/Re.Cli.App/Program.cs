@@ -348,29 +348,37 @@ if (moduleTrust.RevocationPublicKeyPath is null)
     };
 }
 var registrySource = Setting(ProductSettingKeys.RegistryUrl);
-// Revocation is an admission gate at startup, not only an audit command. Use the last verified
-// document from the cache; never fetch on the hot path. Once a cache exists, a missing, stale or
-// unreadable list refuses modules rather than silently running a withdrawn one.
-ModuleRevocationList? startupRevocations = null;
-string? startupRevocationError = null;
+// Revocation is an admission gate at startup and at every daemon generation reload, not only an
+// audit command. Use the last verified document from the cache; never fetch on the hot path. Once
+// a cache exists, a missing, stale or unreadable list refuses modules rather than silently running
+// a withdrawn one.
 var revocationCache = Path.Combine(paths.Cache, ModuleRevocationFeed.CacheFileName);
-if (File.Exists(revocationCache))
+(ModuleRevocationList? List, string? Error) ReadRevocations()
 {
-    var revocationKeys = moduleTrust.HasSeparateRevocationAnchor
-        ? ModuleTrustVerifier.LoadRevocationKeys(moduleTrust, out var revocationKeyError)
-        : ModuleTrustVerifier.LoadPolicyKeys(moduleTrust, out revocationKeyError);
-    using (revocationKeys)
+    if (!File.Exists(revocationCache))
+        return (null, null);
+
+    ModuleTrustKeySet keys;
+    string? keyError;
+    if (moduleTrust.HasSeparateRevocationAnchor)
+        keys = ModuleTrustVerifier.LoadRevocationKeys(moduleTrust, out keyError);
+    else
+        keys = ModuleTrustVerifier.LoadPolicyKeys(moduleTrust, out keyError);
+    using (keys)
     {
-        startupRevocations = ModuleRevocationList.LoadWithKeys(
+        var list = ModuleRevocationList.LoadWithKeys(
             revocationCache,
-            revocationKeys.Keys,
-            revocationKeys.Error ?? revocationKeyError,
+            keys.Keys,
+            keys.Error ?? keyError,
             TimeSpan.FromDays(moduleTrust.OfflineGraceDays),
             DateTimeOffset.UtcNow,
-            out startupRevocationError);
+            out var error);
+        return (list, error);
     }
-    moduleTrust = moduleTrust with { RequireRevocation = true };
 }
+var (startupRevocations, startupRevocationError) = ReadRevocations();
+if (File.Exists(revocationCache))
+    moduleTrust = moduleTrust with { RequireRevocation = true };
 if (startupRevocationError is not null)
     Console.Error.WriteLine($"module: revocation: {startupRevocationError}");
 
@@ -572,11 +580,9 @@ Add(
     CommandCatalogPlugin.Id,
     new CommandCatalogPlugin(
         host,
-        moduleServices.Find<DynamicCommandSourceRegistry>() is { Sources.Count: > 0 } catalogRegistry
-            ? catalogRegistry.Sources
-            : moduleServices.Find<IDynamicCommandSource>() is { } catalogSource
-                ? [catalogSource]
-                : null),
+        modules.AdmittedDynamicSources is { Count: > 0 } catalogSources
+            ? catalogSources
+            : null),
     TrustLevel.Signed);
 Add(
     ModuleManagementPlugin.Id,
@@ -611,9 +617,10 @@ foreach (var (id, plugin, trust) in deferredModulePlugins)
 await host.BuildAsync();
 moduleServices.Require<ModuleHealthRegistry>().ObserveHost(host, modules);
 
-var groups = modules.Groups
-    .Select(group => new ReCliGroup(group.Name, group.Summary, group.Rank))
-    .Concat(PlatformGroups())
+// Platform groups come first: the surface keeps the first summary and rank for a duplicate
+// name, so a module cannot relabel a host root by declaring the same group.
+var groups = PlatformGroups()
+    .Concat(modules.Groups.Select(group => new ReCliGroup(group.Name, group.Summary, group.Rank)))
     .ToArray();
 // The worker is the same composition with isolation disabled: it must execute locally or it
 // would spawn itself forever. Every other process sends isolated module commands here.
@@ -627,15 +634,10 @@ var isolatedPluginIds = moduleWorker
 var isolatedInvoker = isolatedPluginIds.Count == 0 ? null : CreateIsolatedInvoker();
 
 // A module that owns live items can expose one command per item without regenerating its
-// module. The source is module code, so it is found through the same service bag; the CLI
-// admits its declarations alongside the static ones.
-var dynamicSourceRegistry = moduleServices.Find<DynamicCommandSourceRegistry>();
+// module. Only sources the loader granted to a loaded module's declared command roots reach the
+// CLI; an ungranted or mutated source stays invisible.
 IReadOnlyList<IDynamicCommandSource>? dynamicSources =
-    dynamicSourceRegistry is { Sources.Count: > 0 } registry
-        ? registry.Sources
-        : moduleServices.Find<IDynamicCommandSource>() is { } singleSource
-            ? [singleSource]
-            : null;
+    modules.AdmittedDynamicSources is { Count: > 0 } admitted ? admitted : null;
 
 var app = ReCliApplication.Create(
     host,
@@ -750,6 +752,16 @@ async Task<int> RunDaemonAsync()
     catch (DaemonAlreadyRunningException ex)
     {
         Console.Error.WriteLine(ex.Message);
+        return 1;
+    }
+
+    // Recovery rewrites the shared ledger. Only the process that owns the startup lease may run
+    // it, or a loser's recovery consumes the winner's in-flight rows before both bind the socket.
+    using var startupLock = DaemonStartupLock.TryAcquire(
+        paths.DaemonSocket, out var startupLockError);
+    if (startupLock is null)
+    {
+        Console.Error.WriteLine(startupLockError);
         return 1;
     }
 
@@ -902,17 +914,25 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
         playTracker: playStats,
         managedHost: managedProcesses,
         defaultDetach: true);
+    // A reload is a new admission decision. Re-read the verified revocation cache so a module
+    // withdrawn since startup cannot enter the next generation on the startup snapshot.
+    var (revocations, revocationError) = ReadRevocations();
+    if (revocationError is not null)
+        Console.Error.WriteLine($"module: revocation: {revocationError}");
+    var generationTrust = File.Exists(revocationCache)
+        ? moduleTrust with { RequireRevocation = true }
+        : moduleTrust;
     var services = CreateModuleServices(
         productSettings,
         daemonMode: true,
-        moduleTrust,
-        startupRevocations,
-        startupRevocationError,
+        generationTrust,
+        revocations,
+        revocationError,
         moduleHost: moduleHost,
         moduleReconciliation: moduleReconciliation,
         moduleLaunch: moduleLaunch);
     var loaded = LauncherModuleLoader.Load(
-        moduleDeployment.LoadRoots, services, moduleTrust, revocations: startupRevocations);
+        moduleDeployment.LoadRoots, services, generationTrust, revocations: revocations);
     ReportModuleDiagnostics(loaded);
     try
     {

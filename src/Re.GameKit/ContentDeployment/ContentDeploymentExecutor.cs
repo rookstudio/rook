@@ -480,6 +480,15 @@ internal sealed class ContentDeploymentExecutor
                         var hasTarget = PathExists(target);
                         if (hasUndo && hasTarget)
                         {
+                            if (SameContent(undoFull, target))
+                            {
+                                // A cross-volume move copies first and publishes the destination
+                                // before deleting the source. A crash in that window leaves both
+                                // paths with the same bytes; the effect completed, so only the
+                                // duplicate undo copy is removed.
+                                DeletePath(undoFull);
+                                break;
+                            }
                             throw Conflict(
                                 $"'{target}' exists again; the undo copy '{undoFull}' is kept and "
                                 + "nothing was deleted.");
@@ -562,6 +571,30 @@ internal sealed class ContentDeploymentExecutor
                 }
             default:
                 return false;
+        }
+    }
+
+    /// <summary>True when both paths are regular files with identical bytes. Used only on the
+    /// rollback conflict path, where a matching pair means a copy-based move completed before its
+    /// source was deleted.</summary>
+    private static bool SameContent(string first, string second)
+    {
+        try
+        {
+            var left = new FileInfo(first);
+            var right = new FileInfo(second);
+            if (!left.Exists || !right.Exists || left.Length != right.Length)
+                return false;
+            return string.Equals(
+                AtomicFile.Sha256File(first),
+                AtomicFile.Sha256File(second),
+                StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or ArgumentException)
+        {
+            return false;
         }
     }
 
@@ -715,7 +748,21 @@ internal sealed class ContentDeploymentExecutor
             return;
         }
 
-        File.Copy(source, destination, overwrite: false);
+        // A cross-volume copy must be durable before it is published, and a crash inside it must
+        // not leave a half-written file at the undo path. Copy to a sibling, flush, then rename;
+        // the source is deleted only after the destination exists in full.
+        var partial = destination + ".move-partial";
+        TryDelete(partial);
+        try
+        {
+            ContentDeploymentLinks.Copy(source, partial);
+            File.Move(partial, destination);
+        }
+        catch
+        {
+            TryDelete(partial);
+            throw;
+        }
         File.Delete(source);
     }
 

@@ -250,14 +250,13 @@ public sealed class ContentDownloadQueue
             }
             return null;
         }
-        if (item.Status is not (ContentDownloadStatuses.Queued
-            or ContentDownloadStatuses.Paused))
+        if (item.Status is not ContentDownloadStatuses.Queued)
         {
             if (id is null)
                 return null;
             throw new ContentDownloadException(
                 ContentDownloadErrorCodes.Invalid,
-                $"Download '{id}' is {item.Status}, not queued or paused.");
+                $"Download '{id}' is {item.Status}, not queued. Resume it first.");
         }
 
         var running = item with

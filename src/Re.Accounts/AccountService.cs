@@ -31,6 +31,7 @@ public sealed class AccountService(
                 $"Account provider '{providerId}' returned no account profile.");
         }
         ArgumentException.ThrowIfNullOrWhiteSpace(result.Draft.DisplayName);
+        await DrainPendingCleanupAsync(ct).ConfigureAwait(false);
 
         var existing = await FindByNameAsync(providerId, result.Draft.DisplayName, ct);
         var providerAccountId = string.IsNullOrWhiteSpace(result.Draft.ProviderAccountId)
@@ -91,16 +92,12 @@ public sealed class AccountService(
             throw;
         }
 
-        if (replacedHandle is { } oldHandle)
+        if (replacedHandle is { } oldHandle
+            && !await TryDeleteAsync(new SecretRef(oldHandle), ct).ConfigureAwait(false))
         {
-            try
-            {
-                await vault().DeleteAsync(new SecretRef(oldHandle), ct);
-            }
-            catch
-            {
-                // The published credential is already active; old-secret cleanup is recoverable.
-            }
+            // The published credential is already active; retry the orphaned secret on the next
+            // login or refresh instead of losing its only reference.
+            _pendingCleanup.Enqueue(new SecretRef(oldHandle));
         }
 
         return account;
@@ -213,7 +210,23 @@ public sealed class AccountService(
             return;
 
         if (account.CredentialHandle is { } handle)
-            await vault().DeleteAsync(new SecretRef(handle), ct);
+        {
+            var reference = new SecretRef(handle);
+            try
+            {
+                await vault().DeleteAsync(reference, ct).ConfigureAwait(false);
+            }
+            catch (KeyNotFoundException)
+            {
+                // A keyring reset or a previous partial logout already removed it.
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                // Metadata removal must not depend on credential cleanup: keep the reference for
+                // a later retry instead of making the account permanently undeletable.
+                _pendingCleanup.Enqueue(reference);
+            }
+        }
         await accounts.DeleteAsync(accountId, ct);
     }
 

@@ -1,0 +1,32 @@
+# FR-0068: Concurrent daemon starts recovered before either owned the endpoint
+
+- **Status:** fixed
+- **Severity:** p1
+- **Area:** tooling/daemon
+- **Found:** 2026-12-12
+- **Fixed:** 2026-12-12
+- **Guard:** test: rook/tests/Re.Application.Tests/DaemonSocketTests.cs
+- **Source:** `src/Re.Cli.App/Program.cs`; `src/Re.Application/Operations/DaemonStartupLock.cs`
+
+## Symptom
+
+Two `rl daemon start` processes could both pass the liveness probe and run crash recovery. The
+loser consumed the shared in-flight rows and seeded its own host, then failed the socket bind and
+exited; the winner started with no rows to recover and listed nothing.
+
+## Cause
+
+Recovery ran before any process owned the daemon endpoint. The bind was the only election, and it
+happened after the destructive step.
+
+## Resolution
+
+A non-blocking startup lease beside the socket is acquired before recovery and held for the
+process lifetime. Only the lease holder runs recovery and binds; a second start fails with the
+lease message before touching the ledger. The OS releases the lease on a crash, so a stale lock
+file does not block the next start.
+
+## Prevention
+
+`A_second_startup_lease_is_refused_until_the_first_is_released` holds one lease, requires the
+second acquisition to fail, then releases it and requires a third to succeed.

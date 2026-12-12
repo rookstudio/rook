@@ -953,7 +953,8 @@ public sealed class CommandSessionHost : IAsyncDisposable
         {
             var stdoutTask = ReadTailAsync(_process.StandardOutput.BaseStream, StdoutCapBytes);
             var lines = new BoundedLines(StderrCapBytes);
-            var stderrTask = ReadLinesAsync(_process.StandardError, lines, onLine);
+            var stderrTask = ReadBoundedLinesAsync(
+                _process.StandardError.BaseStream, lines, onLine);
 
             using var timer = new CancellationTokenSource(timeout);
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timer.Token);
@@ -1021,21 +1022,74 @@ public sealed class CommandSessionHost : IAsyncDisposable
             return tail.ToArray();
         }
 
-        private static async Task ReadLinesAsync(
-            StreamReader reader, BoundedLines lines, Action<string>? onLine)
+    }
+
+    /// <summary>Reads stderr lines with a per-line byte bound before decoding. A child that writes
+    /// one multi-gigabyte line without a newline must not force the daemon to materialize it;
+    /// the line is truncated to the cap and the rest of it is discarded until the newline.</summary>
+    internal static async Task ReadBoundedLinesAsync(
+        Stream stream,
+        BoundedLines lines,
+        Action<string>? onLine,
+        int maxLineBytes = StderrCapBytes)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxLineBytes);
+        var buffer = new byte[64 * 1024];
+        var line = new byte[maxLineBytes];
+        var length = 0;
+        var discarding = false;
+        try
         {
-            try
+            int read;
+            while ((read = await stream.ReadAsync(buffer).ConfigureAwait(false)) > 0)
             {
-                while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
+                var span = buffer.AsSpan(0, read);
+                while (true)
                 {
-                    lines.Push(line);
-                    onLine?.Invoke(line);
+                    var newline = span.IndexOf((byte)'\n');
+                    var segment = newline >= 0 ? span[..newline] : span;
+                    if (!discarding)
+                    {
+                        var room = line.Length - length;
+                        if (segment.Length > room)
+                        {
+                            if (room > 0)
+                            {
+                                segment[..room].CopyTo(line.AsSpan(length));
+                                length += room;
+                            }
+                            discarding = true;
+                        }
+                        else
+                        {
+                            segment.CopyTo(line.AsSpan(length));
+                            length += segment.Length;
+                        }
+                    }
+
+                    if (newline < 0)
+                        break;
+
+                    Emit();
+                    span = span[(newline + 1)..];
                 }
             }
-            catch (Exception exception) when (exception is IOException or ObjectDisposedException)
-            {
-                // The pipe closed under us; the lines already read are the captured tail.
-            }
+
+            if (length > 0 || discarding)
+                Emit();
+        }
+        catch (Exception exception) when (exception is IOException or ObjectDisposedException)
+        {
+            // The pipe closed under us; the lines already read are the captured tail.
+        }
+
+        void Emit()
+        {
+            var text = Encoding.UTF8.GetString(line, 0, length).TrimEnd('\r');
+            lines.Push(text);
+            onLine?.Invoke(text);
+            length = 0;
+            discarding = false;
         }
     }
 

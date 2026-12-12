@@ -36,10 +36,32 @@ if (options.Scenario == "same-revision")
     File.WriteAllText(target, "user edit");
 }
 
-if (options.Scenario == "purge")
+if (options.Scenario is "purge" or "purge-restored-backup")
 {
     await engine.ApplyAsync("instance", desired, new ContentDeploymentRequest(
         "instance", Confirmed: true, Method: ContentDeploymentMethods.Copy));
+}
+
+if (options.Scenario == "purge-restored-backup")
+{
+    // A user edit becomes a recorded backup when the next desired set replaces it. Purge then
+    // both removes the owned replacement and restores that backup to the same path.
+    var target = Path.Combine(game, "file-0.bin");
+    File.WriteAllText(target, "user edit");
+    var replacement = Path.Combine(cache, "file-0-v2.bin");
+    File.WriteAllText(replacement, "v2-0");
+    await engine.ApplyAsync(
+        "instance",
+        [
+            new ContentDeploymentFile(
+                "entry-0",
+                new ContentFileTarget("game", "file-0.bin"),
+                replacement,
+                AtomicFile.Sha256File(replacement),
+                new FileInfo(replacement).Length),
+        ],
+        new ContentDeploymentRequest(
+            "instance", Confirmed: true, Method: ContentDeploymentMethods.Copy));
 }
 
 ContentDeploymentFaults.Hit = (point, index) =>
@@ -53,7 +75,7 @@ ContentDeploymentFaults.Hit = (point, index) =>
     Thread.Sleep(Timeout.Infinite);
 };
 
-if (options.Scenario == "purge")
+if (options.Scenario.StartsWith("purge", StringComparison.Ordinal))
 {
     await engine.PurgeAsync(
         "instance", new ContentDeploymentPurgeRequest("instance", Confirmed: true));

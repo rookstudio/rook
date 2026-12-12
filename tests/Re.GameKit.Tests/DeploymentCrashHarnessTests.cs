@@ -17,6 +17,7 @@ public sealed class DeploymentCrashHarnessTests
     [InlineData("same-revision", "link-before-done", 1, "rolled-back")]
     [InlineData("purge", "purge-record-before-close", -1, "rolled-back")]
     [InlineData("purge", "purge-close-before-delete", -1, "committed")]
+    [InlineData("purge-restored-backup", "purge-record-before-close", -1, "rolled-back")]
     public async Task AKilledDeploymentRecoversToADefinedState(
         string scenario,
         string crashAt,
@@ -64,6 +65,8 @@ public sealed class DeploymentCrashHarnessTests
                         File.ReadAllText(target).Should().Be("user edit");
                     else if (scenario == "purge")
                         File.ReadAllText(target).Should().Be("v1-0");
+                    else if (scenario == "purge-restored-backup")
+                        File.ReadAllText(target).Should().Be("v2-0");
                     else
                         File.Exists(target).Should().BeFalse();
                     break;

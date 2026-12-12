@@ -455,6 +455,23 @@ public sealed class DaemonCommandTests
     }
 
     [Fact]
+    public async Task An_oversized_stderr_line_is_truncated_before_decode()
+    {
+        var payload = Encoding.UTF8.GetBytes(new string('x', 200_000) + "\nnext\n");
+        using var stream = new MemoryStream(payload);
+        var lines = new CommandSessionHost.BoundedLines(1024);
+        var seen = new List<string>();
+
+        await CommandSessionHost.ReadBoundedLinesAsync(
+            stream, lines, seen.Add, maxLineBytes: 64);
+
+        seen.Should().HaveCount(2);
+        seen[0].Length.Should().Be(64);
+        seen[1].Should().Be("next");
+        lines.Joined().Should().Contain("next");
+    }
+
+    [Fact]
     public async Task A_reused_kernel_id_reopens_its_event_history_with_monotonic_sequences()
     {
         await using var rig = await Rig.StartAsync("#!/bin/sh\nexit 0\n");

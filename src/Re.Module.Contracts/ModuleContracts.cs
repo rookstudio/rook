@@ -276,6 +276,10 @@ public sealed class ModuleServices
         _services[typeof(T)] = value;
     }
 
+    /// <summary>Removes a host-owned key from a fork so a module that retained the bag cannot
+    /// read the unfiltered instance after registration. The live bag keeps its own key.</summary>
+    internal void RemoveForHost<T>() where T : class => _services.Remove(typeof(T));
+
     private void Set(Type serviceType, object value)
     {
         if (_sealed && _services.ContainsKey(serviceType))

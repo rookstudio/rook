@@ -157,12 +157,15 @@ internal sealed class ContentDeploymentJournal : IDisposable
             throw Invalid(path, exception.Message, exception);
         }
 
+        if (string.IsNullOrWhiteSpace(text))
+            return EmptyInterruptedRun();
+
         var lines = text.Split('\n');
         var length = lines.Length;
         if (length > 0 && lines[^1].Length == 0)
             length--;
         if (length == 0)
-            throw Invalid(path, "The journal is empty.", null);
+            return EmptyInterruptedRun();
 
         var parsed = new List<ContentJournalLine?>(length);
         for (var index = 0; index < length; index++)
@@ -193,6 +196,12 @@ internal sealed class ContentDeploymentJournal : IDisposable
                     $"The journal line {index + 1} is malformed: {exception.Message}",
                     exception);
             }
+        }
+
+        if (parsed.Count == 1 && parsed[0] is null)
+        {
+            // The first line was torn before the header completed. No effect can have run.
+            return EmptyInterruptedRun();
         }
 
         var header = parsed.Count > 0 ? parsed[0] : null;
@@ -271,6 +280,18 @@ internal sealed class ContentDeploymentJournal : IDisposable
         _stream.WriteByte((byte)'\n');
         _stream.Flush(flushToDisk: true);
     }
+
+    /// <summary>A journal that never reached a complete header cannot describe an effect. Recovery
+    /// must delete it and report a rolled-back run instead of blocking every later mutation.</summary>
+    private static ParsedJournal EmptyInterruptedRun() => new(
+        string.Empty,
+        string.Empty,
+        new Dictionary<int, ContentJournalOperation>(),
+        new HashSet<int>(),
+        PhaseApplying,
+        Closed: false,
+        Revision: null,
+        Folders: []);
 
     private static ContentCapabilityException Invalid(
         string path,

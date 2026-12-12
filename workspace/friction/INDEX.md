@@ -6,27 +6,26 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-58 entries: 54 fixed, 1 open, 3 accepted.
+68 entries: 65 fixed, 0 open, 3 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 58 |
-| Fixed | 54 |
-| Open | 1 |
+| Entries | 68 |
+| Fixed | 65 |
+| Open | 0 |
 | Accepted | 3 |
 | Open P0 | 0 |
-| Open P1 | 1 |
-| Guard references | 92 |
-| Distinct guards | 69 |
+| Open P1 | 0 |
+| Guard references | 105 |
+| Distinct guards | 77 |
 
 ## Open
 
 | ID | Severity | Area | Title | Next |
 |---|---|---|---|---|
-| [FR-0050](ledger/FR-0050-dynamic-command-roots-lack-host-issued-ownership.md) | p1 | module/commands | dynamic command roots lack host-issued ownership | Bind source admission to the loader's verified module identity and a unique root grant. |
 
 ## Accepted
 
@@ -42,12 +41,23 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
+| [FR-0068](ledger/FR-0068-concurrent-daemon-starts-recovered-before-either-owned-the-endpoint.md) | 2026-12-12 | p1 | tooling/daemon | Concurrent daemon starts recovered before either owned the endpoint |  | [`test`](../../tests/Re.Application.Tests/DaemonSocketTests.cs) |
+| [FR-0067](ledger/FR-0067-a-copy-deployment-dropped-the-source-file-mode.md) | 2026-12-12 | p2 | game/content | A copy deployment dropped the source file mode |  | [`test`](../../tests/Re.GameKit.Tests/ContentDeploymentEngineTests.cs) |
+| [FR-0066](ledger/FR-0066-logout-could-not-delete-an-account-whose-secret-was-gone.md) | 2026-12-12 | p2 | sdk/accounts | Logout could not delete an account whose secret was gone |  | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Accounts.Tests/AccountCleanupTests.cs) |
+| [FR-0065](ledger/FR-0065-a-paused-download-could-be-started-by-run.md) | 2026-12-12 | p2 | game/content | A paused download could be started by `run` |  | [`test`](../../tests/Re.GameKit.Tests/ContentDownloadQueueTests.cs) |
+| [FR-0064](ledger/FR-0064-a-retained-service-bag-exposed-unfiltered-module-settings.md) | 2026-12-12 | p2 | module/settings | A retained service bag exposed unfiltered module settings |  | [`test`](../../tests/Re.Modules.Tests/DynamicCommandOwnershipTests.cs) |
+| [FR-0063](ledger/FR-0063-one-oversized-stderr-line-bypassed-the-daemon-cap.md) | 2026-12-12 | p1 | tooling/daemon | One oversized stderr line bypassed the daemon output cap |  | [`test`](../../tests/Re.Application.Tests/DaemonCommandTests.cs) |
+| [FR-0062](ledger/FR-0062-a-failed-content-replacement-deleted-the-last-good-destination.md) | 2026-12-12 | p2 | game/content | A failed content replacement deleted the last good destination |  | [`test`](../../tests/Re.GameKit.Tests/ContentFetcherResumeTests.cs) |
+| [FR-0061](ledger/FR-0061-an-empty-deployment-journal-blocked-recovery.md) | 2026-12-12 | p2 | launcher/recovery | An empty deployment journal blocked recovery |  | [`test`](../../tests/Re.GameKit.Tests/ContentDeploymentJournalSecurityTests.cs) |
+| [FR-0060](ledger/FR-0060-a-cross-volume-deployment-move-was-not-crash-atomic.md) | 2026-12-12 | p1 | game/content | A cross-volume deployment move was not crash-atomic |  | [`test`](../../tests/Re.GameKit.Tests/ContentDeploymentJournalSecurityTests.cs) |
+| [FR-0059](ledger/FR-0059-a-purge-restored-backups-before-its-commit-point.md) | 2026-12-12 | p1 | launcher/recovery | A purge restored backups before its commit point |  | [`test`](../../tests/Re.GameKit.Tests/DeploymentCrashHarnessTests.cs)<br>[`test`](../../tests/Re.GameKit.Tests/ContentDeploymentJournalSecurityTests.cs) |
 | [FR-0058](ledger/FR-0058-internal-update-settings-were-absent-from-the-settings-servi.md) | 2026-12-12 | p1 | launcher/settings | Internal update settings were absent from the settings service | [f51d778](https://github.com/rookstudio/rook/commit/f51d778) | [`test`](../../tests/Re.Cli.Tests/SettingsTests.cs) |
 | [FR-0057](ledger/FR-0057-daemon-frame-bound-was-below-a-legitimate-result.md) | 2026-12-12 | p2 | tooling/daemon | Daemon frame bound was below a legitimate result | [f51d778](https://github.com/rookstudio/rook/commit/f51d778) | [`test`](../../daemon/src/tests.rs) |
 | [FR-0056](ledger/FR-0056-an-inherited-output-pipe-could-pin-a-process-step.md) | 2026-12-12 | p1 | launcher/process | An inherited output pipe could pin a process step | [7df02de](https://github.com/rookstudio/rook/commit/7df02de) | [`test`](../../tests/Re.Kernel.Tests/ProcessSupervisorTests.cs) |
 | [FR-0055](ledger/FR-0055-recovery-ran-outside-the-apply-lease.md) | 2026-12-12 | p1 | launcher/recovery | Recovery ran outside the apply lease | [7df02de](https://github.com/rookstudio/rook/commit/7df02de) | [`test`](../../tests/Re.Kernel.Tests/ApplyLeaseTests.cs) |
 | [FR-0054](ledger/FR-0054-absolute-seal-prefixes-did-not-match-realm-relative-targets.md) | 2026-12-12 | p1 | contracts/realm | Absolute seal prefixes did not match realm-relative targets | [7df02de](https://github.com/rookstudio/rook/commit/7df02de) | [`test`](../../tests/Re.Kernel.Tests/RealmSymlinkRedirectTests.cs) |
 | [FR-0051](ledger/FR-0051-ordinary-writes-can-replace-quarantined-components.md) | 2026-12-12 | p1 | contracts/store | ordinary writes can replace quarantined components | [cdd4f6f](https://github.com/rookstudio/rook/commit/cdd4f6f) | [`test`](../../tests/Re.Host.Tests/ComponentStoreTests.cs) |
+| [FR-0050](ledger/FR-0050-dynamic-command-roots-lack-host-issued-ownership.md) | 2026-12-12 | p1 | module/commands | dynamic command roots lack host-issued ownership |  | [`test`](../../tests/Re.Modules.Tests/DynamicCommandOwnershipTests.cs)<br>[`test`](../../tests/Re.Module.Sdk.Tests/ModuleUnloadTests.cs) |
 | [FR-0053](ledger/FR-0053-a-plugin-failure-mapped-to-the-wrong-module.md) | 2026-12-11 | p1 | module | a plugin failure mapped to the wrong module |  | [`test`](../../tests/Re.Modules.Tests/ModuleHealthTests.cs) |
 | [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md) | 2026-12-11 | p1 | launcher/process | output redaction needs to account for overlapping literals |  | [`test`](../../tests/Re.Kernel.Tests/OutputRedactorTests.cs)<br>[`test`](../../tests/Re.Kernel.Tests/ProcessSupervisorTests.cs)<br>[`test`](../../tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs) |
 | [FR-0049](ledger/FR-0049-the-fixture-broker-tolerated-invalid-plugin-behavior.md) | 2026-12-11 | p1 | sdk/conformance | the fixture broker tolerated invalid plugin behavior |  | [`test`](../../tests/Re.Host.Tests/TestHostConformanceTests.cs) |
@@ -101,11 +111,11 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | Root | Entries | Fixed | Open | Accepted |
 |---|---:|---:|---:|---:|
-| sdk | 16 | 15 | 0 | 1 |
-| launcher | 13 | 12 | 0 | 1 |
-| module | 9 | 8 | 1 | 0 |
-| tooling | 8 | 8 | 0 | 0 |
-| game | 7 | 6 | 0 | 1 |
+| sdk | 17 | 16 | 0 | 1 |
+| launcher | 15 | 14 | 0 | 1 |
+| game | 11 | 10 | 0 | 1 |
+| module | 10 | 10 | 0 | 0 |
+| tooling | 10 | 10 | 0 | 0 |
 | contracts | 4 | 4 | 0 | 0 |
 | conductor | 1 | 1 | 0 | 0 |
 
@@ -117,6 +127,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Kernel.Tests/ProcessSupervisorTests.cs`](../../tests/Re.Kernel.Tests/ProcessSupervisorTests.cs) | test | [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0048](ledger/FR-0048-process-approval-did-not-bind-the-full-launch.md), [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md), [FR-0056](ledger/FR-0056-an-inherited-output-pipe-could-pin-a-process-step.md) |
 | [`rook/workspace/check-state.sh`](../../workspace/check-state.sh) | check | [FR-0021](ledger/FR-0021-cross-repository-guarantees-lived-in-prose.md), [FR-0023](ledger/FR-0023-base-launcher-had-to-know-every-game.md), [FR-0029](ledger/FR-0029-a-host-api-bump-was-rejected-by-three-registry-builders.md) |
 | [`rook/contracts.lock.json`](../../contracts.lock.json) | contract | [FR-0002](ledger/FR-0002-unsigned-module-could-not-launch.md), [FR-0003](ledger/FR-0003-launch-was-planned-twice.md), [FR-0006](ledger/FR-0006-status-model-was-one-games-model.md) |
+| [`rook/tests/Re.GameKit.Tests/ContentDeploymentJournalSecurityTests.cs`](../../tests/Re.GameKit.Tests/ContentDeploymentJournalSecurityTests.cs) | test | [FR-0059](ledger/FR-0059-a-purge-restored-backups-before-its-commit-point.md), [FR-0060](ledger/FR-0060-a-cross-volume-deployment-move-was-not-crash-atomic.md), [FR-0061](ledger/FR-0061-an-empty-deployment-journal-blocked-recovery.md) |
 | [`rook/tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs`](../../tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs) | test | [FR-0002](ledger/FR-0002-unsigned-module-could-not-launch.md), [FR-0027](ledger/FR-0027-account-login-and-session-contracts-assume-one-auth-shape.md), [FR-0045](ledger/FR-0045-schema-bump-silently-disabled-optional-ordering.md) |
 | [`rook/workspace/verify.sh`](../../workspace/verify.sh) | check | [FR-0021](ledger/FR-0021-cross-repository-guarantees-lived-in-prose.md), [FR-0028](ledger/FR-0028-checking-one-game-required-rebuilding-every-game.md) |
 | [`rook-games/gate.sh`](https://github.com/rookstudio/rook-games/blob/main/gate.sh) | gate | [FR-0028](ledger/FR-0028-checking-one-game-required-rebuilding-every-game.md), [FR-0029](ledger/FR-0029-a-host-api-bump-was-rejected-by-three-registry-builders.md) |
@@ -125,11 +136,14 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook-modules/tests/Re.Module.Accounts.Tests/AccountMaterialTests.cs`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Accounts.Tests/AccountMaterialTests.cs) | test | [FR-0025](ledger/FR-0025-an-online-game-session-needed-two-secrets-through-a-one-secr.md), [FR-0027](ledger/FR-0027-account-login-and-session-contracts-assume-one-auth-shape.md) |
 | [`rook/tests/Re.Application.Tests/Launching/LaunchWorkflowTests.cs`](../../tests/Re.Application.Tests/Launching/LaunchWorkflowTests.cs) | test | [FR-0003](ledger/FR-0003-launch-was-planned-twice.md), [FR-0048](ledger/FR-0048-process-approval-did-not-bind-the-full-launch.md) |
 | [`rook/tests/Re.Application.Tests/Product/GameStatusRegistryTests.cs`](../../tests/Re.Application.Tests/Product/GameStatusRegistryTests.cs) | test | [FR-0006](ledger/FR-0006-status-model-was-one-games-model.md), [FR-0011](ledger/FR-0011-game-cards-were-a-startup-snapshot.md) |
+| [`rook/tests/Re.GameKit.Tests/DeploymentCrashHarnessTests.cs`](../../tests/Re.GameKit.Tests/DeploymentCrashHarnessTests.cs) | test | [FR-0042](ledger/FR-0042-deployment-recovery-trusted-the-wrong-proof.md), [FR-0059](ledger/FR-0059-a-purge-restored-backups-before-its-commit-point.md) |
+| [`rook/tests/Re.Module.Sdk.Tests/ModuleUnloadTests.cs`](../../tests/Re.Module.Sdk.Tests/ModuleUnloadTests.cs) | test | [FR-0014](ledger/FR-0014-dynamic-commands-needed-a-live-source.md), [FR-0050](ledger/FR-0050-dynamic-command-roots-lack-host-issued-ownership.md) |
 | [`rook/tests/Re.Module.Testing.Tests/ModuleTestHostTests.cs`](../../tests/Re.Module.Testing.Tests/ModuleTestHostTests.cs) | test | [FR-0002](ledger/FR-0002-unsigned-module-could-not-launch.md), [FR-0026](ledger/FR-0026-every-account-aware-test-rebuilt-the-account-stack.md) |
+| [`rook/tests/Re.Modules.Tests/DynamicCommandOwnershipTests.cs`](../../tests/Re.Modules.Tests/DynamicCommandOwnershipTests.cs) | test | [FR-0050](ledger/FR-0050-dynamic-command-roots-lack-host-issued-ownership.md), [FR-0064](ledger/FR-0064-a-retained-service-bag-exposed-unfiltered-module-settings.md) |
 | [`rook/tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs`](../../tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs) | test | [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-54 guards protect a single entry and are linked from that entry.
+58 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

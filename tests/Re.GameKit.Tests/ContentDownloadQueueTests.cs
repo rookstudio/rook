@@ -82,6 +82,24 @@ public sealed class ContentDownloadQueueTests
     }
 
     [Fact]
+    public async Task RunRefusesAPausedItemUntilItIsResumed()
+    {
+        using var tree = new TempTree();
+        using var http = new HttpClient();
+        var queue = new ContentDownloadQueue(tree.PathOf("queue"), http);
+        var item = await queue.EnqueueAsync(new ContentDownloadRequest(
+            new Uri("https://example.invalid/a"), tree.PathOf("dest.bin"), new string('a', 64)));
+        await queue.PauseAsync(item.Id);
+
+        var act = () => queue.RunAsync(item.Id);
+
+        (await act.Should().ThrowAsync<ContentDownloadException>())
+            .Which.Code.Should().Be(ContentDownloadErrorCodes.Invalid);
+        (await queue.ListAsync()).Single().Status.Should().Be(ContentDownloadStatuses.Paused);
+        (await queue.ResumeAsync(item.Id)).Status.Should().Be(ContentDownloadStatuses.Queued);
+    }
+
+    [Fact]
     public async Task RunDownloadsVerifiesAndCompletesTheItem()
     {
         using var tree = new TempTree();

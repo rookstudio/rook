@@ -40,6 +40,27 @@ public sealed class ContentDeploymentEngineTests
     }
 
     [Fact]
+    public async Task CopyDeploymentPreservesTheSourceMode()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+
+        using var fixture = new DeploymentFixture();
+        var source = fixture.WriteSource("tool", "#!/bin/sh\nexit 0\n");
+        var mode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+            | UnixFileMode.GroupRead | UnixFileMode.GroupExecute
+            | UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
+        File.SetUnixFileMode(source, mode);
+
+        await fixture.Engine(defaultMethod: ContentDeploymentMethods.Copy).ApplyAsync(
+            "instance",
+            [fixture.Desired("bin/tool", source)],
+            DeploymentFixture.Confirmed());
+
+        File.GetUnixFileMode(fixture.Target("bin/tool")).Should().Be(mode);
+    }
+
+    [Fact]
     public async Task CancellationDuringApplyRollsBack()
     {
         using var fixture = new DeploymentFixture();

@@ -531,9 +531,26 @@ public sealed class ContentDeploymentEngine
                 .ConfigureAwait(false);
         }
 
-        var (restoreWarnings, remaining) = RestoreBackups(lockfile.Backups);
-        warnings.AddRange(restoreWarnings);
-        var preserved = remaining.Concat(execution.Backups).ToList();
+        // Restoring a previous backup moves bytes back to a path the purge may have just
+        // journaled. If that happens before the commit point, a crash leaves both the undo copy
+        // and the restored target; rollback cannot tell the restored bytes from a foreign edit and
+        // refuses the journal forever. Record every restorable backup first so a post-commit crash
+        // still leaves it discoverable, commit, then restore.
+        var restorable = new List<ContentLockedBackup>();
+        foreach (var backup in lockfile.Backups)
+        {
+            var backupFull = ContentDeploymentStore.BackupFull(_stateDirectory, backup.BackupPath);
+            if (ContentDeploymentExecutor.PathExists(backupFull))
+            {
+                restorable.Add(backup);
+            }
+            else
+            {
+                warnings.Add(
+                    $"The backup '{backup.BackupPath}' for '{backup.RelativePath}' is missing.");
+            }
+        }
+        var preserved = restorable.Concat(execution.Backups).ToList();
         if (preserved.Count > 0)
         {
             WritePurgeManifest(operationId, instanceId, preserved);
@@ -541,7 +558,6 @@ public sealed class ContentDeploymentEngine
                 "Preserved files are recorded at "
                 + $"'{Path.Combine(ContentDeploymentStore.BackupDirectory, operationId, "manifest.json")}'.");
         }
-        RemoveEmptyDirectories(lockfile.Directories);
 
         // Deleting the ownership record is the purge's commit point. The journal must outlive it:
         // recovery compares the journal's empty revision with the record, so a crash before this
@@ -555,6 +571,10 @@ public sealed class ContentDeploymentEngine
             journal.Delete();
             CleanupUndo(operationId);
         }
+
+        var (restoreWarnings, _) = RestoreBackups(restorable);
+        warnings.AddRange(restoreWarnings);
+        RemoveEmptyDirectories(lockfile.Directories);
         return new ContentDeploymentResult(
             true,
             operationId,

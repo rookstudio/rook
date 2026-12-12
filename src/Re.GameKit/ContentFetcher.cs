@@ -80,6 +80,7 @@ public sealed class ContentFetcher(HttpClient http)
 
     private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan MaxRetryAfter = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan ReadIdleTimeout = TimeSpan.FromSeconds(60);
 
     private readonly HttpClient _http = http ?? throw new ArgumentNullException(nameof(http));
 
@@ -155,9 +156,11 @@ public sealed class ContentFetcher(HttpClient http)
         }
     }
 
-    /// <summary>Downloads to an exact destination and verifies it before replacing the file.
-    /// This is for a caller that owns the layout (a Mojang library, an asset object or a JDK)
-    /// rather than a content-addressed cache.</summary>
+    /// <summary>Downloads to an exact destination and verifies it before replacing the file. The
+    /// existing destination stays in place until a verified part is ready to replace it, so a
+    /// failed transfer cannot destroy the last good copy. This is for a caller that owns the
+    /// layout (a Mojang library, an asset object or a JDK) rather than a content-addressed
+    /// cache.</summary>
     public async Task<VerifiedContent> DownloadToAsync(
         ContentRequest request,
         string destination,
@@ -190,7 +193,6 @@ public sealed class ContentFetcher(HttpClient http)
             if (string.Equals(existing, checksum, StringComparison.Ordinal))
                 return new VerifiedContent(
                     destination, new FileInfo(destination).Length, algorithm, existing);
-            File.Delete(destination);
         }
 
         var part = destination + ".part";
@@ -484,6 +486,34 @@ public sealed class ContentFetcher(HttpClient http)
             ct.ThrowIfCancellationRequested();
             throw new ContentException("content.http-failed", failure.Message);
         }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new ContentException(
+                "content.timeout",
+                $"The content server stopped sending bytes for "
+                + $"{ReadIdleTimeout.TotalSeconds:0} seconds.");
+        }
+    }
+
+    /// <summary>Reads one chunk with an idle deadline. A peer that sends headers and then stalls
+    /// must not hold the transfer lock forever; the resulting cancellation is classified as a
+    /// retryable timeout when the caller did not cancel.</summary>
+    private static async ValueTask<int> ReadWithIdleAsync(
+        Stream input,
+        Memory<byte> buffer,
+        CancellationToken ct)
+    {
+        using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        idle.CancelAfter(ReadIdleTimeout);
+        try
+        {
+            return await input.ReadAsync(buffer, idle.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new TaskCanceledException(
+                $"The content server sent no bytes for {ReadIdleTimeout.TotalSeconds:0} seconds.");
+        }
     }
 
     /// <summary>One logical attempt: resume the verified part when the metadata still matches,
@@ -706,7 +736,7 @@ public sealed class ContentFetcher(HttpClient http)
                 .ReadAsStreamAsync(ct).ConfigureAwait(false))
             {
                 int read;
-                while ((read = await input.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+                while ((read = await ReadWithIdleAsync(input, buffer, ct).ConfigureAwait(false)) > 0)
                 {
                     bytes += read;
                     if (request.ExpectedBytes is { } max && bytes > max)

@@ -13,11 +13,14 @@ public static class LogRedactor
 
     private static readonly Regex KeyValue = new(
         @"(?i)\b(identity[-_]?token|session[-_]?token|access[-_]?token|refresh[-_]?token|"
-            + @"authorization|bearer)\b\s*[:=]\s*[^\s,;""']+",
+            + @"accessToken|clientToken|refreshToken|auth_uuid|clientId|authorization|bearer)"
+            + @"\b\s*[:=]\s*(?!Bearer\b)[^\s,;""']+",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private static readonly Regex Argument = new(
-        @"(?i)(--identity-token|--session-token|--access-token|--refresh-token)"
+        @"(?i)(--identity-token|--session-token|--access-token|--refresh-token|"
+            + @"--accessToken|--clientToken|--refreshToken|--auth_uuid|--clientId|"
+            + @"-{0,2}(?:accessToken|clientToken|refreshToken|auth_uuid|clientId))"
             + @"(\s+|=)(?:""[^""]*""|'[^']*'|[^\s,;""']+)",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 

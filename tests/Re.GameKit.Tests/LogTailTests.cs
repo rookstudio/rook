@@ -222,6 +222,8 @@ public sealed class LogTailTests
     [InlineData("identity-token=SECRET123", "identity-token=[redacted]")]
     [InlineData("--session-token CLI456", "--session-token [redacted]")]
     [InlineData("Authorization: Bearer abcdefghij", "Authorization=[redacted]")]
+    [InlineData("accessToken=0abc", "accessToken=[redacted]")]
+    [InlineData("--accessToken 0abc", "--accessToken [redacted]")]
     [InlineData("plain line", "plain line")]
     public void RedactsCredentialShapes(string line, string expected)
     {

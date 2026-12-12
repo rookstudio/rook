@@ -6,7 +6,7 @@
 - **Found:** 2026-12-12
 - **Fixed:** 2026-12-12
 - **Guard:** check: rook/workspace/build-lock-test.sh
-- **Commit:** rook@416396b
+- **Commit:** rook@b8c840a
 - **Source:** `rook/workspace/with-build-lock.sh`
 
 ## Symptom

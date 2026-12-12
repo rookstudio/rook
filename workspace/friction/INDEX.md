@@ -6,21 +6,21 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-82 entries: 78 fixed, 0 open, 4 accepted.
+86 entries: 82 fixed, 0 open, 4 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 82 |
-| Fixed | 78 |
+| Entries | 86 |
+| Fixed | 82 |
 | Open | 0 |
 | Accepted | 4 |
 | Open P0 | 0 |
 | Open P1 | 0 |
-| Guard references | 122 |
-| Distinct guards | 87 |
+| Guard references | 126 |
+| Distinct guards | 90 |
 
 ## Open
 
@@ -42,7 +42,11 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
-| [FR-0082](ledger/FR-0082-the-build-lock-was-inherited-by-a-compiler-server.md) | 2026-12-12 | p1 | tooling/build | The workspace build lock was inherited by a compiler server | [416396b](https://github.com/rookstudio/rook/commit/416396b) | [`check`](../../workspace/build-lock-test.sh) |
+| [FR-0086](ledger/FR-0086-a-hytale-mirror-request-dropped-its-configured-headers.md) | 2026-12-12 | p1 | game/hytale | A Hytale mirror request dropped its configured headers | [6187e04](https://github.com/rookstudio/rook-games/commit/6187e04) | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/HytaleMirrorTests.cs) |
+| [FR-0085](ledger/FR-0085-the-public-api-baseline-missed-an-application-method.md) | 2026-12-12 | p1 | sdk/contracts | The public API baseline missed an application method | [2da8caf](https://github.com/rookstudio/rook/commit/2da8caf) | [`test`](../../tests/Re.Module.Sdk.Tests/BundledContractApiTests.cs) |
+| [FR-0084](ledger/FR-0084-the-generated-dart-payloads-lagged-the-instance-contract.md) | 2026-12-12 | p2 | sdk/presentation | The generated Dart payloads lagged the instance contract | [434f05a](https://github.com/rookstudio/rook/commit/434f05a) | [`check`](../../scripts/check-gui-payloads.sh) |
+| [FR-0083](ledger/FR-0083-a-shared-base-reader-named-a-game.md) | 2026-12-12 | p1 | launcher/architecture | A shared base reader named a game | [5eacb45](https://github.com/rookstudio/rook/commit/5eacb45) | [`check`](../../workspace/check-state.sh) |
+| [FR-0082](ledger/FR-0082-the-build-lock-was-inherited-by-a-compiler-server.md) | 2026-12-12 | p1 | tooling/build | The workspace build lock was inherited by a compiler server | [b8c840a](https://github.com/rookstudio/rook/commit/b8c840a) | [`check`](../../workspace/build-lock-test.sh) |
 | [FR-0081](ledger/FR-0081-a-steam-launch-handoff-was-reported-as-refused.md) | 2026-12-12 | p1 | game/rimworld | A Steam launch handoff was reported as refused |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/rimworld/tests/Re.Eco.RimWorld.Tests/RimWorldWorkspaceTests.cs) |
 | [FR-0080](ledger/FR-0080-a-steam-install-action-used-an-undocumented-client-uri.md) | 2026-12-12 | p2 | launcher/steam | A Valve-documented Steam install deep link was treated as undocumented |  | [`test`](../../tests/Re.Steam.Tests/SteamClientTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/drg/tests/Re.Module.Drg.Tests/DrgModuleHostTests.cs) |
 | [FR-0079](ledger/FR-0079-a-contract-mismatch-was-refused-after-copying-the-module.md) | 2026-12-12 | p1 | module/loader | A contract mismatch was refused only after copying the module |  | [`test`](../../tests/Re.Modules.Tests/ModuleAbiTests.cs) |
@@ -125,9 +129,9 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | Root | Entries | Fixed | Open | Accepted |
 |---|---:|---:|---:|---:|
-| sdk | 17 | 16 | 0 | 1 |
-| launcher | 16 | 15 | 0 | 1 |
-| game | 15 | 14 | 0 | 1 |
+| sdk | 19 | 18 | 0 | 1 |
+| launcher | 17 | 16 | 0 | 1 |
+| game | 16 | 15 | 0 | 1 |
 | tooling | 15 | 15 | 0 | 0 |
 | module | 14 | 13 | 0 | 1 |
 | contracts | 4 | 4 | 0 | 0 |
@@ -138,8 +142,8 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | Guard | Kind | Protects |
 |---|---|---|
 | [`rook-core/contracts.lock.json`](https://github.com/rookstudio/rook-core/blob/main/contracts.lock.json) | contract | [FR-0001](ledger/FR-0001-no-pre-load-abi-admission.md), [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0005](ledger/FR-0005-credentials-travelled-through-the-environment.md), [FR-0007](ledger/FR-0007-module-state-was-process-local.md), [FR-0014](ledger/FR-0014-dynamic-commands-needed-a-live-source.md) |
+| [`rook/workspace/check-state.sh`](../../workspace/check-state.sh) | check | [FR-0021](ledger/FR-0021-cross-repository-guarantees-lived-in-prose.md), [FR-0023](ledger/FR-0023-base-launcher-had-to-know-every-game.md), [FR-0029](ledger/FR-0029-a-host-api-bump-was-rejected-by-three-registry-builders.md), [FR-0083](ledger/FR-0083-a-shared-base-reader-named-a-game.md) |
 | [`rook/tests/Re.Kernel.Tests/ProcessSupervisorTests.cs`](../../tests/Re.Kernel.Tests/ProcessSupervisorTests.cs) | test | [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0048](ledger/FR-0048-process-approval-did-not-bind-the-full-launch.md), [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md), [FR-0056](ledger/FR-0056-an-inherited-output-pipe-could-pin-a-process-step.md) |
-| [`rook/workspace/check-state.sh`](../../workspace/check-state.sh) | check | [FR-0021](ledger/FR-0021-cross-repository-guarantees-lived-in-prose.md), [FR-0023](ledger/FR-0023-base-launcher-had-to-know-every-game.md), [FR-0029](ledger/FR-0029-a-host-api-bump-was-rejected-by-three-registry-builders.md) |
 | [`rook/contracts.lock.json`](../../contracts.lock.json) | contract | [FR-0002](ledger/FR-0002-unsigned-module-could-not-launch.md), [FR-0003](ledger/FR-0003-launch-was-planned-twice.md), [FR-0006](ledger/FR-0006-status-model-was-one-games-model.md) |
 | [`rook-games/games/rimworld/tests/Re.Eco.RimWorld.Tests/RimWorldWorkspaceTests.cs`](https://github.com/rookstudio/rook-games/blob/main/games/rimworld/tests/Re.Eco.RimWorld.Tests/RimWorldWorkspaceTests.cs) | test | [FR-0076](ledger/FR-0076-an-empty-rules-file-broke-every-rimworld-rules-consumer.md), [FR-0077](ledger/FR-0077-an-active-dependency-alternative-still-enabled-the-installed.md), [FR-0081](ledger/FR-0081-a-steam-launch-handoff-was-reported-as-refused.md) |
 | [`rook/tests/Re.GameKit.Tests/ContentDeploymentJournalSecurityTests.cs`](../../tests/Re.GameKit.Tests/ContentDeploymentJournalSecurityTests.cs) | test | [FR-0059](ledger/FR-0059-a-purge-restored-backups-before-its-commit-point.md), [FR-0060](ledger/FR-0060-a-cross-volume-deployment-move-was-not-crash-atomic.md), [FR-0061](ledger/FR-0061-an-empty-deployment-journal-blocked-recovery.md) |
@@ -163,7 +167,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs`](../../tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs) | test | [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-62 guards protect a single entry and are linked from that entry.
+65 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

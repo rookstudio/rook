@@ -6,7 +6,8 @@ the target design.
 
 Implemented in the foundation slice: `rl --profile`/`RL_PROFILE`, propagation to detached daemons
 and isolated command workers, `rookd --port`/`--token-file`, profile-owned daemon socket/token/pid,
-and desktop `ROOKD_PORT` plus profile token discovery. The `dev` module itself is still next.
+desktop `ROOKD_PORT` plus profile token discovery, and `IHostInfo`/`TestHostInfo` so a module can
+re-enter the same launcher and read its active profile. The `dev` module itself is still next.
 
 ## Decision
 

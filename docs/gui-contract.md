@@ -343,6 +343,11 @@ record carries a loopback port and a per-run token. When the endpoint is absent 
   asks a question emits a `prompt` event; the surface answers it with
   `AnswerPrompt(operation_id, prompt_id, ...)`. The daemon forwards that answer
   to the child's stdin and refuses stale ids or finished operations.
+  A stderr line shaped as `{"type":"log","level":"warn","message":"..."}` becomes
+  a log event carrying that level; any other non-progress line remains an `info`
+  log event. `rl hytale logs follow --background` and its Minecraft counterpart
+  use this frame, so `attach --follow` can stream redacted records without
+  reparsing terminal text.
 
   The daemon writes one durable record when a command session reaches any terminal: summary, status,
 error, exit code and its bounded frames. On startup it loads the newest records, lists them beside

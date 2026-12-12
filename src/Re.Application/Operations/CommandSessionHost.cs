@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using Re.GameKit;
 
 namespace Re.Application.Operations;
 
@@ -522,6 +523,18 @@ public sealed class CommandSessionHost : IAsyncDisposable
         }
     }
 
+    /// <summary>Parses one structured log frame from the core's machine stream into the same log
+    /// frame shape a raw stderr line becomes; null for any other line.</summary>
+    internal static DaemonFrame? ParseLog(string line)
+    {
+        if (!LogStream.TryParse(line, out var level, out var message))
+            return null;
+        return new DaemonFrame(
+            DaemonFrame.LogKind,
+            Level: LogStream.Name(level),
+            Message: message);
+    }
+
     /// <summary>Parses one progress frame from the core's machine stream; null for any other
     /// line.</summary>
     internal static DaemonCommandProgress? ParseProgress(string line)
@@ -864,6 +877,11 @@ public sealed class CommandSessionHost : IAsyncDisposable
                         _pendingPrompt = prompt.PromptId;
                 }
                 Publish( new DaemonFrame(DaemonFrame.PromptKind, Prompt: prompt));
+                return;
+            }
+            if (ParseLog(line) is { } log)
+            {
+                Publish(log);
                 return;
             }
             if (ParseProgress(line) is { } progress)

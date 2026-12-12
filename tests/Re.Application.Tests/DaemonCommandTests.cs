@@ -51,6 +51,7 @@ public sealed class DaemonCommandTests
     {
         await using var rig = await Rig.StartAsync(
             "err Open: https://example.invalid and enter FAKE-CODE",
+            "err {\"type\":\"log\",\"level\":\"warn\",\"message\":\"download is slow\"}",
             "err {\"type\":\"progress\",\"stageKey\":\"download\",\"stage\":\"Downloading\","
             + "\"fraction\":0.5,\"completedFiles\":4,\"totalFiles\":10}",
             "out {\"status\":\"Success\",\"exitCode\":0,\"data\":{"
@@ -73,6 +74,10 @@ public sealed class DaemonCommandTests
         events.Select(frame => frame.Sequence).Should().BeInAscendingOrder();
         events.Should().Contain(frame =>
             frame.Type == DaemonFrame.LogKind && frame.Message!.Contains("FAKE-CODE"));
+        events.Should().Contain(frame =>
+            frame.Type == DaemonFrame.LogKind
+            && frame.Level == "warn"
+            && frame.Message == "download is slow");
         var progress = events
             .Where(frame => frame.Type == DaemonFrame.ProgressKind
                 && frame.CommandProgress is not null)
@@ -536,6 +541,14 @@ public sealed class DaemonCommandTests
         progress.Fraction.Should().Be(0.42);
         progress.TotalFiles.Should().Be(10);
         CommandSessionHost.ParseProgress("plain stderr").Should().BeNull();
+
+        var log = CommandSessionHost.ParseLog(
+            """{"type":"log","level":"warn","message":"disk is slow"}""");
+        log.Should().NotBeNull();
+        log!.Type.Should().Be(DaemonFrame.LogKind);
+        log.Level.Should().Be("warn");
+        log.Message.Should().Be("disk is slow");
+        CommandSessionHost.ParseLog("plain stderr").Should().BeNull();
         CommandSessionHost.ParseProgress("""{"type":"other"}""").Should().BeNull();
 
         var prompt = CommandSessionHost.ParsePrompt(

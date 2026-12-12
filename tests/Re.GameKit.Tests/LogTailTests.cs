@@ -243,4 +243,41 @@ public sealed class LogTailTests
         tail.TotalLines.Should().Be(0);
         tail.Truncated.Should().BeFalse();
     }
+
+    [Fact]
+    public void LogStreamFramesRoundTripAndRejectOtherLines()
+    {
+        var record = new LogRecord("[main/WARN]: disk is slow", LogLevel.Warn);
+
+        var frame = LogStream.Format(record);
+
+        frame.Should().Contain("\"type\":\"log\"").And.Contain("\"level\":\"warn\"");
+        LogStream.TryParse(frame, out var level, out var message).Should().BeTrue();
+        level.Should().Be(LogLevel.Warn);
+        message.Should().Be(record.Text);
+
+        LogStream.TryParse("plain stderr", out _, out _).Should().BeFalse();
+        LogStream.TryParse("{\"type\":\"progress\"}", out _, out _).Should().BeFalse();
+        LogStream.TryParse(
+            "{\"type\":\"log\",\"level\":\"custom\",\"message\":\"kept\"}",
+            out var unknown,
+            out var kept).Should().BeTrue();
+        unknown.Should().Be(LogLevel.Unknown);
+        kept.Should().Be("kept");
+    }
+
+    [Fact]
+    public void LogStreamWritesHumanAndMachineForms()
+    {
+        using var machine = new StringWriter();
+        using var human = new StringWriter();
+
+        LogStream.Write(machine, new LogRecord("started", LogLevel.Info), machineReadable: true);
+        LogStream.Write(human, new LogRecord("started", LogLevel.Info), machineReadable: false);
+        LogStream.Write(human, new LogRecord("plain", LogLevel.Unknown), machineReadable: false);
+
+        machine.ToString().Trim().Should().Be(
+            "{\"type\":\"log\",\"level\":\"info\",\"message\":\"started\"}");
+        human.ToString().Should().Be("[info] started\nplain\n");
+    }
 }

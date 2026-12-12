@@ -107,6 +107,57 @@ public sealed class ArtifactSourceResolver
             + string.Join("; ", failures.Select(failure => failure.Message)));
     }
 
+    /// <summary>Probes every enabled source that exposes a speed profile. Resolution supplies the
+    /// optional sample; a source that cannot resolve a build is still pinged. A failed probe is a
+    /// result with its error, not a failure of the whole ranking.</summary>
+    public async Task<IReadOnlyList<ArtifactSpeedTestResult>> SpeedTestAsync(
+        ArtifactSpeedTester tester,
+        bool refresh = false,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(tester);
+        var enabled = _sources.Where(source => source.Enabled).ToArray();
+        var results = new List<ArtifactSpeedTestResult>();
+        foreach (var source in enabled)
+        {
+            if (source is not IArtifactSpeedTestSource { SpeedTest: { } options })
+                continue;
+            Uri? sample = null;
+            try
+            {
+                var build = await source.ResolveAsync(ct: ct).ConfigureAwait(false);
+                sample = build.Download;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch
+            {
+                // Ping is still useful when a build cannot be resolved; the result carries the
+                // probe failure, if any, without hiding the source from the list.
+            }
+
+            try
+            {
+                results.Add(await tester.TestAsync(
+                    source.Id, options, sample, refresh, ct).ConfigureAwait(false));
+            }
+            catch (Exception exception) when (exception is ArtifactSourceException
+                or ArgumentException)
+            {
+                results.Add(new ArtifactSpeedTestResult(
+                    source.Id,
+                    false,
+                    0,
+                    null,
+                    DateTimeOffset.UtcNow,
+                    exception.Message));
+            }
+        }
+        return results;
+    }
+
     /// <summary>Lists every build from every enabled source in priority order. A failing source
     /// fails the listing rather than silently returning an incomplete catalog.</summary>
     public async Task<IReadOnlyList<ArtifactBuild>> ListAsync(CancellationToken ct = default)

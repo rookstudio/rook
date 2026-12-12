@@ -4,6 +4,7 @@ using Re.Application;
 using Re.Application.Operations;
 using Re.Cli;
 using Re.Cli.Commands.Product;
+using Re.GameKit;
 using Re.Product;
 using Re.Vocab.Core;
 
@@ -279,35 +280,62 @@ internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machine
 
         if (machineReadable && !follow)
         {
-            var frame = await daemon.AttachFirstAsync(operationId, ct);
-            if (frame is null)
-                return ProductCommandResult.Failure(
-                    $"No operation '{operationId}' is hosted. See `rl ops list`.");
-            if (frame.Type == DaemonFrame.Error)
-                return ProductCommandResult.Failure(frame.Message ?? "the daemon reported an error");
-            if (frame.Progress is not { } snapshot)
-                return ProductCommandResult.Failure(
-                    $"The daemon sent an unexpected reply while attaching to '{operationId}'.");
-            var fields = new List<ResultField>
+            await foreach (var frame in daemon.SendAsync(
+                new DaemonRequest(DaemonProtocol.Attach, Id: operationId), ct))
             {
-                new("Operation", operationId),
-                new("Status", snapshot.Status.ToString()),
-            };
-            if (snapshot.Stage is { Length: > 0 } stage)
-                fields.Add(new ResultField("Stage", stage));
-            return new ProductCommandResult(true, fields);
+                if (frame.Type == DaemonFrame.Error)
+                    return ProductCommandResult.Failure(
+                        frame.Message ?? "the daemon reported an error");
+                if (frame.Type == DaemonFrame.FinishedKind)
+                {
+                    return new ProductCommandResult(
+                        string.Equals(frame.Status, "succeeded", StringComparison.OrdinalIgnoreCase),
+                        [
+                            new ResultField("Operation", operationId),
+                            new ResultField("Status", frame.Status ?? "finished"),
+                        ]);
+                }
+                if (frame.Progress is not { } snapshot)
+                    continue;
+                var fields = new List<ResultField>
+                {
+                    new("Operation", operationId),
+                    new("Status", snapshot.Status.ToString()),
+                };
+                if (snapshot.Stage is { Length: > 0 } stage)
+                    fields.Add(new ResultField("Stage", stage));
+                return new ProductCommandResult(true, fields);
+            }
+            return ProductCommandResult.Failure(
+                $"No operation '{operationId}' is hosted. See `rl ops list`.");
         }
 
         IProgress<OperationProgress> render = machineReadable
             ? new JsonOperationProgress(Console.Error)
             : new ConsoleOperationProgress(Console.Error);
         OperationProgress? last = null;
+        string? finalStatus = null;
         var any = false;
         await foreach (var frame in daemon.SendAsync(
             new DaemonRequest(DaemonProtocol.Attach, Id: operationId), ct))
         {
             if (frame.Type == DaemonFrame.Error)
                 return ProductCommandResult.Failure(frame.Message ?? "the daemon reported an error");
+            if (frame.Type == DaemonFrame.LogKind && frame.Message is { Length: > 0 } message)
+            {
+                any = true;
+                var level = LogLevelParser.TryParse(frame.Level, out var parsed)
+                    ? parsed
+                    : LogLevel.Unknown;
+                LogStream.Write(Console.Error, new LogRecord(message, level), machineReadable);
+                continue;
+            }
+            if (frame.Type == DaemonFrame.FinishedKind)
+            {
+                any = true;
+                finalStatus = frame.Status;
+                break;
+            }
             if (frame.Progress is not { } snapshot)
                 continue;
             any = true;
@@ -315,14 +343,18 @@ internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machine
             render.Report(snapshot);
         }
 
-        if (!any || last is null)
+        if (!any)
             return ProductCommandResult.Failure(
                 $"No operation '{operationId}' is hosted. See `rl ops list`.");
+        var status = finalStatus
+            ?? last?.Status.ToString()
+            ?? "finished";
         return new ProductCommandResult(
-            last.Status is OperationStatus.Succeeded,
+            finalStatus is null
+                || string.Equals(finalStatus, "succeeded", StringComparison.OrdinalIgnoreCase),
             [
                 new ResultField("Operation", operationId),
-                new ResultField("Status", last.Status.ToString()),
+                new ResultField("Status", status),
             ]);
     }
 }

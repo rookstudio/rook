@@ -70,6 +70,13 @@ type Re.GameKit.ArtifactBuild
   property System.String ProviderDigest
   property System.String Version
   property System.Uri Download
+type Re.GameKit.ArtifactCache
+  ctor(System.TimeProvider)
+  method System.Boolean TryGet<T>(System.String, ref T)
+  method System.Void Clear()
+  method System.Void Remove(System.String)
+  method System.Void RemovePrefix(System.String)
+  method System.Void Set<T>(System.String, T, System.TimeSpan)
 type Re.GameKit.ArtifactPolicy
   method System.Void Validate(Re.GameKit.ArtifactBuild, System.Boolean)
 type Re.GameKit.ArtifactSourceException
@@ -79,6 +86,42 @@ type Re.GameKit.ArtifactSourceResolver
   ctor(System.Collections.Generic.IEnumerable<Re.GameKit.IArtifactSource>)
   method System.Threading.Tasks.Task<Re.GameKit.ArtifactBuild> ResolveAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.GameKit.ArtifactBuild>> ListAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.GameKit.ArtifactSpeedTestResult>> SpeedTestAsync(Re.GameKit.ArtifactSpeedTester, System.Boolean, System.Threading.CancellationToken)
+type Re.GameKit.ArtifactSpeedTestOptions
+  ctor(System.Uri, System.TimeSpan, System.Int64, System.TimeSpan, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  method Re.GameKit.ArtifactSpeedTestOptions <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ArtifactSpeedTestOptions)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ArtifactSpeedTestOptions, Re.GameKit.ArtifactSpeedTestOptions)
+  method System.Boolean op_Inequality(Re.GameKit.ArtifactSpeedTestOptions, Re.GameKit.ArtifactSpeedTestOptions)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Uri, ref System.TimeSpan, ref System.Int64, ref System.TimeSpan, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Headers
+  property System.Int64 SampleBytes
+  property System.TimeSpan CacheLifetime
+  property System.TimeSpan Timeout
+  property System.Uri PingUri
+type Re.GameKit.ArtifactSpeedTestResult
+  ctor(System.String, System.Boolean, System.Int64, System.Nullable<System.Double>, System.DateTimeOffset, System.String)
+  method Re.GameKit.ArtifactSpeedTestResult <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ArtifactSpeedTestResult)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ArtifactSpeedTestResult, Re.GameKit.ArtifactSpeedTestResult)
+  method System.Boolean op_Inequality(Re.GameKit.ArtifactSpeedTestResult, Re.GameKit.ArtifactSpeedTestResult)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Boolean, ref System.Int64, ref System.Nullable<System.Double>, ref System.DateTimeOffset, ref System.String)
+  property System.Boolean Available
+  property System.DateTimeOffset TestedAt
+  property System.Int64 PingMilliseconds
+  property System.Nullable<System.Double> MegabytesPerSecond
+  property System.String Error
+  property System.String SourceId
+type Re.GameKit.ArtifactSpeedTester
+  ctor(System.Net.Http.HttpClient, Re.GameKit.ArtifactCache, System.TimeProvider)
+  method System.Threading.Tasks.Task<Re.GameKit.ArtifactSpeedTestResult> TestAsync(System.String, Re.GameKit.ArtifactSpeedTestOptions, System.Uri, System.Boolean, System.Threading.CancellationToken)
+  method System.Void Invalidate(System.String)
 type Re.GameKit.AtomicFile
   method System.String Sha256(System.ReadOnlySpan<System.Byte>)
   method System.String Sha256File(System.String)
@@ -506,6 +549,8 @@ type Re.GameKit.IArtifactSource
   property System.Boolean Enabled
   property System.Int32 Priority
   property System.String Id
+type Re.GameKit.IArtifactSpeedTestSource
+  property Re.GameKit.ArtifactSpeedTestOptions SpeedTest
 type Re.GameKit.InstallProbe
   field System.Int32 WrapperDepth = 1
   method Re.GameKit.InstallProbeResult Find(System.String, Re.GameKit.InstallProbeLayout)
@@ -817,6 +862,12 @@ type Re.GameKit.LogRecord
   property System.String Text
 type Re.GameKit.LogRedactor
   method System.String Redact(System.String)
+type Re.GameKit.LogStream
+  field System.String FrameType = log
+  method System.Boolean TryParse(System.String, ref Re.GameKit.LogLevel, ref System.String)
+  method System.String Format(Re.GameKit.LogRecord)
+  method System.String Name(Re.GameKit.LogLevel)
+  method System.Void Write(System.IO.TextWriter, Re.GameKit.LogRecord, System.Boolean)
 type Re.GameKit.LogTail
   ctor(System.Collections.Generic.IReadOnlyList<Re.GameKit.LogRecord>, System.Int64, System.Int32, System.Int32, System.Boolean, System.Int32, System.Collections.Generic.IReadOnlyDictionary<Re.GameKit.LogLevel, System.Int32>, System.Int64, System.Boolean, System.Boolean)
   method Re.GameKit.LogTail <Clone>$()

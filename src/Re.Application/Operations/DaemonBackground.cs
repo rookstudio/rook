@@ -23,6 +23,51 @@ public static class DaemonBackground
         return null;
     }
 
+    /// <summary>Starts one ordinary CLI command under the daemon and returns its operation id after
+    /// the acknowledgement. The command runs in its own child, so a caller that must outlive the
+    /// CLI (a log follow, for example) does not have to invent a second daemon protocol. The caller
+    /// is responsible for checking that a daemon is running and for choosing a stable operation id.</summary>
+    public static async Task<ProductCommandResult> SubmitCommandAsync(
+        DaemonGateway daemon,
+        IReadOnlyList<string> argv,
+        string operationId,
+        TimeSpan timeout,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(daemon);
+        ArgumentNullException.ThrowIfNull(argv);
+        ArgumentException.ThrowIfNullOrWhiteSpace(operationId);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(timeout, TimeSpan.Zero);
+
+        var request = new DaemonRequest(
+            DaemonProtocol.Command,
+            OperationId: operationId,
+            Argv: argv,
+            TimeoutSeconds: Math.Clamp(
+                (int)Math.Ceiling(timeout.TotalSeconds),
+                1,
+                24 * 60 * 60));
+        await foreach (var frame in daemon.SendAsync(request, ct).ConfigureAwait(false))
+        {
+            if (frame.Type == DaemonFrame.Error)
+                return ProductCommandResult.Failure(
+                    frame.Message ?? "the daemon refused the command");
+            if (frame.Type == DaemonFrame.Ack)
+            {
+                return new ProductCommandResult(
+                    true,
+                    [
+                        new ResultField("Operation", operationId),
+                        new ResultField("Status", "submitted"),
+                    ],
+                    new LauncherOperationView(operationId, "submitted"));
+            }
+        }
+
+        return ProductCommandResult.Failure(
+            "The daemon ended the request without acknowledging the command.");
+    }
+
     /// <summary>Submits one request and, unless output is machine-readable, tails its live view to the
     /// terminal until the operation is terminal. Under --json it prints the operation id after the ack
     /// and detaches; either way the operation keeps running in the daemon if the CLI exits or is

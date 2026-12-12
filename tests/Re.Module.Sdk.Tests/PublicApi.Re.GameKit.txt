@@ -784,6 +784,52 @@ type Re.GameKit.LogTailOptions
   property System.String Filter
 type Re.GameKit.LogTailReader
   method System.Threading.Tasks.Task<Re.GameKit.LogTail> ReadAsync(System.String, Re.GameKit.LogTailOptions, System.Threading.CancellationToken)
+type Re.GameKit.ModDependency
+  ctor(System.String, System.String, Re.GameKit.ModDependencyKind)
+  method Re.GameKit.ModDependency <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ModDependency)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ModDependency, Re.GameKit.ModDependency)
+  method System.Boolean op_Inequality(Re.GameKit.ModDependency, Re.GameKit.ModDependency)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref Re.GameKit.ModDependencyKind)
+  property Re.GameKit.ModDependencyKind Kind
+  property System.String Id
+  property System.String Range
+type Re.GameKit.ModDependencyKind
+  field Re.GameKit.ModDependencyKind Embedded = 3
+  field Re.GameKit.ModDependencyKind Incompatible = 2
+  field Re.GameKit.ModDependencyKind Optional = 1
+  field Re.GameKit.ModDependencyKind Required = 0
+  field System.Int32 value__
+type Re.GameKit.ModManifest
+  ctor(System.String, System.String, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<Re.GameKit.ModDependency>, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyDictionary<System.String, System.Text.Json.JsonElement>)
+  method Re.GameKit.ModManifest <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ModManifest)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ModManifest, Re.GameKit.ModManifest)
+  method System.Boolean op_Inequality(Re.GameKit.ModManifest, Re.GameKit.ModManifest)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.GameKit.ModDependency>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.Text.Json.JsonElement>)
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.Text.Json.JsonElement> Extra
+  property System.Collections.Generic.IReadOnlyList<Re.GameKit.ModDependency> Dependencies
+  property System.Collections.Generic.IReadOnlyList<System.String> DependencyIds
+  property System.Collections.Generic.IReadOnlyList<System.String> LoadBefore
+  property System.Collections.Generic.IReadOnlyList<System.String> RequiredDependencyIds
+  property System.String Author
+  property System.String Group
+  property System.String Id
+  property System.String Name
+  property System.String ReleaseType
+  property System.String Version
+type Re.GameKit.ModManifestReader
+  field System.Int64 DefaultMaxBytes = 1048576
+  method Re.GameKit.ModManifest TryParse(System.String)
+  method Re.GameKit.ModManifest TryReadArchive(System.String, System.Int64)
+  method Re.GameKit.ModManifest TryReadDirectory(System.String, System.Int64)
+  method System.Boolean HasManifest(System.String)
 type Re.GameKit.ObservedContentRequest
   ctor(System.Uri, System.String, System.Int64, System.Nullable<System.Int64>, System.String, System.String, System.Boolean)
   method Re.GameKit.ObservedContentRequest <Clone>$()

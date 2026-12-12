@@ -148,19 +148,49 @@ public sealed class ProductPathsTests
     }
 
     [Fact]
+    public void WindowsInstallLayoutSeparatesBinariesFromUserData()
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var local = Path.Combine(root, "local");
+        var roaming = Path.Combine(root, "roaming");
+        using var environment = new EnvironmentScope(("ROOK_RL_DAEMON_SOCKET", null));
+
+        var paths = ProductPaths.ForWindows(local, roaming);
+
+        paths.Data.Should().Be(Path.Combine(local, "rook"));
+        paths.Config.Should().Be(Path.Combine(roaming, "rook"));
+        paths.Cache.Should().Be(Path.Combine(local, "rook", "cache"));
+        paths.RuntimeRoot.Should().Be(Path.Combine(local, "rook", "run"));
+        paths.CliRoot.Should().Be(Path.Combine(local, "Programs", "Rook", "bin"));
+        paths.DesktopRoot.Should().Be(Path.Combine(local, "Programs", "Rook", "app"));
+        if (OperatingSystem.IsWindows())
+        {
+            paths.DaemonSocket.Should().Be(
+                Path.Combine(local, "rook", "run", "daemon.endpoint"));
+        }
+    }
+
+    [Fact]
     public void WindowsDefaultsUseApplicationDataAndTheEndpointRecord()
     {
         if (!OperatingSystem.IsWindows())
             return;
 
+        using var environment = new EnvironmentScope(("ROOK_RL_DAEMON_SOCKET", null));
         var paths = ProductPaths.FromEnvironment();
 
         var roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        if (!string.IsNullOrWhiteSpace(roaming))
-            paths.Data.Should().Be(Path.Combine(roaming, "rook"));
         if (!string.IsNullOrWhiteSpace(local))
-            paths.Cache.Should().Be(Path.Combine(local, "rook"));
+        {
+            paths.Data.Should().Be(Path.Combine(local, "rook"));
+            paths.Cache.Should().Be(Path.Combine(local, "rook", "cache"));
+            paths.CliRoot.Should().Be(Path.Combine(local, "Programs", "Rook", "bin"));
+            paths.DaemonSocket.Should().Be(
+                Path.Combine(local, "rook", "run", "daemon.endpoint"));
+        }
+        if (!string.IsNullOrWhiteSpace(roaming))
+            paths.Config.Should().Be(Path.Combine(roaming, "rook"));
         paths.DaemonSocket.Should().EndWith("daemon.endpoint");
     }
 

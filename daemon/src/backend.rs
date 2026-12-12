@@ -798,20 +798,21 @@ pub(crate) fn socket_path_from_environment() -> PathBuf {
     )
 }
 
-/// Windows publishes a loopback endpoint record under the roaming application-data root.
+/// Windows publishes a loopback endpoint record under the local application-data root. The
+/// installer keeps binaries and runtime state there; only small configuration roams.
 #[cfg(windows)]
 pub(crate) fn socket_path_from_environment() -> PathBuf {
     if let Some(value) = non_empty(std::env::var("ROOK_RL_DAEMON_SOCKET").ok()) {
         return PathBuf::from(value);
     }
-    let data = std::env::var("APPDATA")
+    let data = std::env::var("LOCALAPPDATA")
         .ok()
         .filter(|value| !value.trim().is_empty())
         .or_else(|| {
             std::env::var("USERPROFILE")
                 .ok()
                 .filter(|value| !value.trim().is_empty())
-                .map(|home| format!("{home}\\AppData\\Roaming"))
+                .map(|home| format!("{home}\\AppData\\Local"))
         })
         .unwrap_or_else(|| ".".into());
     PathBuf::from(data).join("rook/run/daemon.endpoint")

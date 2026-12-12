@@ -5,6 +5,14 @@ edition = "2021"
 license = "MPL-2.0"
 description = "Local gRPC daemon for Rook desktop surfaces"
 
+[[bin]]
+name = "rookd"
+path = "src/main.rs"
+
+[[bin]]
+name = "rook-launcher"
+path = "src/rook_launcher.rs"
+
 [dependencies]
 futures-util = "0.3"
 getrandom = "0.4"

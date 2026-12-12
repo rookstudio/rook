@@ -620,7 +620,7 @@ internal sealed class LocalProcessSession : IProcessSession
             }
 
             if (_log is not null)
-                await _log.FlushAsync(ct).ConfigureAwait(false);
+                await FlushLogAsync(ct).ConfigureAwait(false);
         }
 
         // The process may have written nothing yet; the captured file is still the durable copy.
@@ -703,14 +703,22 @@ internal sealed class LocalProcessSession : IProcessSession
     {
         if (Interlocked.Exchange(ref _closed, 1) != 0)
             return;
+        _logGate.Wait();
         try
         {
-            _log?.Dispose();
+            try
+            {
+                _log?.Dispose();
+            }
+            catch (IOException)
+            {
+            }
+            _log = null;
         }
-        catch (IOException)
+        finally
         {
+            _logGate.Release();
         }
-        _log = null;
         _process?.Dispose();
         _process = null;
     }
@@ -741,7 +749,7 @@ internal sealed class LocalProcessSession : IProcessSession
             await _stdout.ConfigureAwait(false);
             await _stderr.ConfigureAwait(false);
             if (_log is not null)
-                await _log.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+                await FlushLogAsync(CancellationToken.None).ConfigureAwait(false);
 
             var exitCode = _process.ExitCode;
             var stopped = _stopRequested
@@ -882,6 +890,22 @@ internal sealed class LocalProcessSession : IProcessSession
             {
                 _logGate.Release();
             }
+        }
+    }
+
+    private async Task FlushLogAsync(CancellationToken ct)
+    {
+        if (_log is null)
+            return;
+        await _logGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_log is not null)
+                await _log.FlushAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _logGate.Release();
         }
     }
 

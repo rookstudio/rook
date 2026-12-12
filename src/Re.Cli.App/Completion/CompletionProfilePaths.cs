@@ -59,7 +59,6 @@ internal static partial class CompletionProfilePaths
             throw new InvalidOperationException("The current user's home directory is unavailable.");
         }
 
-        string cache;
         if (windows ?? OperatingSystem.IsWindows())
         {
             var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -67,13 +66,13 @@ internal static partial class CompletionProfilePaths
             {
                 local = Path.Combine(home, "AppData", "Local");
             }
-            cache = local;
-        }
-        else
-        {
-            cache = AbsoluteOrNull(read("XDG_CACHE_HOME")) ?? Path.Combine(home, ".cache");
+
+            // LocalApplicationData is already the per-host state root. The live CLI writes the
+            // snapshot under ProductPaths.Cache, which adds the product's cache directory.
+            return Path.Combine(local, ProductDirectory, "cache", SnapshotFileName);
         }
 
+        var cache = AbsoluteOrNull(read("XDG_CACHE_HOME")) ?? Path.Combine(home, ".cache");
         return Path.Combine(cache, ProductDirectory, SnapshotFileName);
     }
 

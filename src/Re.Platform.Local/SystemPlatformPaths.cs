@@ -62,7 +62,7 @@ public sealed class SystemPlatformPaths : IPlatformPaths
             var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             return new SystemPlatformPaths(
                 home,
-                AbsoluteOr(roaming, Path.Combine(home, "AppData", "Roaming")),
+                AbsoluteOr(local, Path.Combine(home, "AppData", "Local")),
                 AbsoluteOr(roaming, Path.Combine(home, "AppData", "Roaming")),
                 AbsoluteOr(local, Path.Combine(home, "AppData", "Local")));
         }

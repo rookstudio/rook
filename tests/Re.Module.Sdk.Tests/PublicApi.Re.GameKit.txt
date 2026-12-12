@@ -54,6 +54,31 @@ type Re.GameKit.Archives
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.GameKit.ArchiveEntryInfo>> ListAsync(System.String, Re.GameKit.ArchiveLimits, System.Threading.CancellationToken)
   method System.Void Extract(System.String, System.String, Re.GameKit.ArchiveLimits, System.String, System.Threading.CancellationToken)
   method System.Void Extract(System.String, System.String, System.String, Re.GameKit.ArchiveLimits, System.String, System.Threading.CancellationToken)
+type Re.GameKit.ArtifactBuild
+  ctor(System.String, System.Nullable<System.Int32>, System.String, System.Uri, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  method Re.GameKit.ArtifactBuild <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ArtifactBuild)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ArtifactBuild, Re.GameKit.ArtifactBuild)
+  method System.Boolean op_Inequality(Re.GameKit.ArtifactBuild, Re.GameKit.ArtifactBuild)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Nullable<System.Int32>, ref System.String, ref System.Uri, ref System.String, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Headers
+  property System.Nullable<System.Int32> Build
+  property System.String DisplayName
+  property System.String ProviderDigest
+  property System.String Version
+  property System.Uri Download
+type Re.GameKit.ArtifactPolicy
+  method System.Void Validate(Re.GameKit.ArtifactBuild, System.Boolean)
+type Re.GameKit.ArtifactSourceException
+  ctor(System.String)
+  ctor(System.String, System.Exception)
+type Re.GameKit.ArtifactSourceResolver
+  ctor(System.Collections.Generic.IEnumerable<Re.GameKit.IArtifactSource>)
+  method System.Threading.Tasks.Task<Re.GameKit.ArtifactBuild> ResolveAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.GameKit.ArtifactBuild>> ListAsync(System.Threading.CancellationToken)
 type Re.GameKit.AtomicFile
   method System.String Sha256(System.ReadOnlySpan<System.Byte>)
   method System.String Sha256File(System.String)
@@ -475,6 +500,12 @@ type Re.GameKit.GamePackageResult
   method System.Void Deconstruct(ref System.Int32, ref System.Int64)
   property System.Int32 Files
   property System.Int64 Bytes
+type Re.GameKit.IArtifactSource
+  method System.Threading.Tasks.Task<Re.GameKit.ArtifactBuild> ResolveAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.GameKit.ArtifactBuild>> ListAsync(System.Threading.CancellationToken)
+  property System.Boolean Enabled
+  property System.Int32 Priority
+  property System.String Id
 type Re.GameKit.InstallProbe
   field System.Int32 WrapperDepth = 1
   method Re.GameKit.InstallProbeResult Find(System.String, Re.GameKit.InstallProbeLayout)

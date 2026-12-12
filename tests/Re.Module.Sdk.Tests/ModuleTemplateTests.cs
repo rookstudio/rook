@@ -64,7 +64,7 @@ public sealed class ModuleTemplateTests
         finally
         {
             if (Directory.Exists(root))
-                Directory.Delete(root, recursive: true);
+                TestDirectory.Delete(root);
         }
     }
 
@@ -90,7 +90,7 @@ public sealed class ModuleTemplateTests
         finally
         {
             if (Directory.Exists(root))
-                Directory.Delete(root, recursive: true);
+                TestDirectory.Delete(root);
         }
     }
 
@@ -112,7 +112,7 @@ public sealed class ModuleTemplateTests
         finally
         {
             if (Directory.Exists(root))
-                Directory.Delete(root, recursive: true);
+                TestDirectory.Delete(root);
         }
     }
 
@@ -162,7 +162,7 @@ public sealed class ModuleTemplateTests
         finally
         {
             if (Directory.Exists(root))
-                Directory.Delete(root, recursive: true);
+                TestDirectory.Delete(root);
         }
     }
 }

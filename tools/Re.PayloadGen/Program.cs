@@ -271,7 +271,8 @@ static string EmitDart(
     builder.AppendLine("Map<String, dynamic> _object(Object? value) => value is Map<String, dynamic> ? value : value is Map ? Map<String, dynamic>.from(value) : <String, dynamic>{};");
     builder.AppendLine("List<T> _list<T>(Object? value, T Function(Object?) convert) => value is List ? [for (final item in value) convert(item)] : <T>[];");
     builder.AppendLine("Map<String, T> _map<T>(Object? value, T Function(Object?) convert) => value is Map ? {for (final entry in value.entries) entry.key.toString(): convert(entry.value)} : <String, T>{};");
-    return builder.ToString();
+    // A generated contract is committed text: its bytes must not depend on the host's newline.
+    return builder.ToString().Replace("\r\n", "\n", StringComparison.Ordinal);
 }
 
 static string EmitSchema(
@@ -298,7 +299,7 @@ static string EmitSchema(
     return JsonSerializer.Serialize(document, new JsonSerializerOptions
     {
         WriteIndented = true,
-    }) + "\n";
+    }).Replace("\r\n", "\n", StringComparison.Ordinal) + "\n";
 }
 
 static bool Compare(string path, string content)

@@ -23,8 +23,8 @@ public class ContentStoreAuditTests : IDisposable
     {
         Unseal(_root);
         if (Directory.Exists(_root))
-            Directory.Delete(_root, recursive: true);
-        Directory.Delete(_source, recursive: true);
+            TestDirectory.Delete(_root);
+        TestDirectory.Delete(_source);
     }
 
     [Fact]

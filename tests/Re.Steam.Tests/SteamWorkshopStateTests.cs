@@ -14,7 +14,7 @@ public sealed class SteamWorkshopStateTests : IDisposable
         try
         {
             if (Directory.Exists(_root))
-                Directory.Delete(_root, recursive: true);
+                TestDirectory.Delete(_root);
         }
         catch (IOException)
         {

@@ -497,7 +497,7 @@ public sealed class ReconciliationWorkflowTests
         }
         finally
         {
-            Directory.Delete(external, recursive: true);
+            TestDirectory.Delete(external);
         }
     }
 
@@ -541,7 +541,7 @@ public sealed class ReconciliationWorkflowTests
         }
         finally
         {
-            Directory.Delete(external, recursive: true);
+            TestDirectory.Delete(external);
         }
     }
 
@@ -576,9 +576,9 @@ public sealed class ReconciliationWorkflowTests
         finally
         {
             if (Directory.Exists(workspace.Root))
-                Directory.Delete(workspace.Root, recursive: true);
+                TestDirectory.Delete(workspace.Root);
             if (Directory.Exists(store))
-                Directory.Delete(store, recursive: true);
+                TestDirectory.Delete(store);
         }
     }
 

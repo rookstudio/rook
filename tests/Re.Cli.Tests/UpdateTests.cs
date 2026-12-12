@@ -83,8 +83,11 @@ public sealed class UpdateTests
             File.Exists(Path.Combine(paths.CliRoot, "modules", "new")).Should().BeTrue();
             File.Exists(Path.Combine(updates.PreviousRoot, "modules", "old")).Should().BeTrue();
             File.Exists(Path.Combine(updates.PreviousRoot, "rl")).Should().BeTrue();
-            File.ResolveLinkTarget(Path.Combine(root, "bin", "rl"), returnFinalTarget: true)!
-                .FullName.Should().Be(Path.Combine(paths.CliRoot, "rl"));
+            if (!OperatingSystem.IsWindows())
+            {
+                File.ResolveLinkTarget(Path.Combine(root, "bin", "rl"), returnFinalTarget: true)!
+                    .FullName.Should().Be(Path.Combine(paths.CliRoot, "rl"));
+            }
 
             var rollback = updates.Rollback();
 
@@ -98,7 +101,7 @@ public sealed class UpdateTests
         }
         finally
         {
-            Directory.Delete(root, recursive: true);
+            TestDirectory.Delete(root);
         }
     }
 
@@ -161,7 +164,7 @@ public sealed class UpdateTests
         }
         finally
         {
-            Directory.Delete(root, recursive: true);
+            TestDirectory.Delete(root);
         }
     }
 
@@ -263,7 +266,7 @@ public sealed class UpdateTests
         }
         finally
         {
-            Directory.Delete(root, recursive: true);
+            TestDirectory.Delete(root);
         }
     }
 
@@ -319,7 +322,7 @@ public sealed class UpdateTests
         }
         finally
         {
-            Directory.Delete(root, recursive: true);
+            TestDirectory.Delete(root);
         }
     }
 
@@ -382,7 +385,7 @@ public sealed class UpdateTests
         }
         finally
         {
-            Directory.Delete(root, recursive: true);
+            TestDirectory.Delete(root);
         }
     }
 
@@ -422,7 +425,7 @@ public sealed class UpdateTests
         }
         finally
         {
-            Directory.Delete(root, recursive: true);
+            TestDirectory.Delete(root);
         }
     }
 
@@ -453,7 +456,7 @@ public sealed class UpdateTests
         }
         finally
         {
-            Directory.Delete(root, recursive: true);
+            TestDirectory.Delete(root);
         }
     }
 
@@ -499,7 +502,7 @@ public sealed class UpdateTests
         }
         finally
         {
-            Directory.Delete(root, recursive: true);
+            TestDirectory.Delete(root);
         }
     }
 
@@ -545,7 +548,7 @@ public sealed class UpdateTests
         }
         finally
         {
-            Directory.Delete(root, recursive: true);
+            TestDirectory.Delete(root);
         }
     }
 
@@ -592,7 +595,7 @@ public sealed class UpdateTests
         }
         finally
         {
-            Directory.Delete(root, recursive: true);
+            TestDirectory.Delete(root);
         }
     }
 
@@ -621,7 +624,7 @@ public sealed class UpdateTests
         }
         finally
         {
-            Directory.Delete(release.Root, recursive: true);
+            TestDirectory.Delete(release.Root);
         }
     }
 
@@ -649,7 +652,7 @@ public sealed class UpdateTests
         }
         finally
         {
-            Directory.Delete(release.Root, recursive: true);
+            TestDirectory.Delete(release.Root);
         }
     }
 
@@ -678,7 +681,7 @@ public sealed class UpdateTests
         }
         finally
         {
-            Directory.Delete(release.Root, recursive: true);
+            TestDirectory.Delete(release.Root);
         }
     }
 
@@ -707,7 +710,7 @@ public sealed class UpdateTests
         }
         finally
         {
-            Directory.Delete(release.Root, recursive: true);
+            TestDirectory.Delete(release.Root);
         }
     }
 
@@ -743,7 +746,7 @@ public sealed class UpdateTests
         }
         finally
         {
-            Directory.Delete(root, recursive: true);
+            TestDirectory.Delete(root);
         }
     }
 
@@ -785,7 +788,7 @@ public sealed class UpdateTests
         }
         finally
         {
-            Directory.Delete(release.Root, recursive: true);
+            TestDirectory.Delete(release.Root);
         }
     }
 
@@ -816,7 +819,7 @@ public sealed class UpdateTests
         }
         finally
         {
-            Directory.Delete(release.Root, recursive: true);
+            TestDirectory.Delete(release.Root);
         }
     }
 

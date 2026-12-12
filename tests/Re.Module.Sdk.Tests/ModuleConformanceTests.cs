@@ -55,7 +55,7 @@ public sealed class ModuleConformanceTests
         finally
         {
             if (Directory.Exists(root))
-                Directory.Delete(root, recursive: true);
+                TestDirectory.Delete(root);
         }
     }
 
@@ -116,7 +116,7 @@ public sealed class ModuleConformanceTests
         finally
         {
             if (Directory.Exists(root))
-                Directory.Delete(root, recursive: true);
+                TestDirectory.Delete(root);
         }
     }
 

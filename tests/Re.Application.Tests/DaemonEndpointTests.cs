@@ -115,7 +115,7 @@ public sealed class DaemonEndpointTests
         public void Dispose()
         {
             if (Directory.Exists(Path))
-                Directory.Delete(Path, recursive: true);
+                TestDirectory.Delete(Path);
         }
     }
 }

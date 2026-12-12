@@ -13,7 +13,7 @@ public sealed class FileBaselineTests : IDisposable
     {
         try
         {
-            Directory.Delete(_root, recursive: true);
+            TestDirectory.Delete(_root);
         }
         catch (Exception exception) when (
             exception is IOException or UnauthorizedAccessException)

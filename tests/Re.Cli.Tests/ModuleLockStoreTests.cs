@@ -38,7 +38,7 @@ public sealed class ModuleLockStoreTests
         }
         finally
         {
-            Directory.Delete(root, recursive: true);
+            TestDirectory.Delete(root);
         }
     }
 }

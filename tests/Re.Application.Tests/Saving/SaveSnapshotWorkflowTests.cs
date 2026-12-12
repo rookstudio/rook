@@ -215,7 +215,7 @@ public sealed class SaveSnapshotWorkflowTests
         public void Dispose()
         {
             if (Directory.Exists(Root))
-                Directory.Delete(Root, recursive: true);
+                TestDirectory.Delete(Root);
         }
     }
 }

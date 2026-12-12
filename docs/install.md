@@ -23,6 +23,10 @@ cargo build --release --manifest-path daemon/Cargo.toml
 scripts\desktop.ps1
 ```
 
+The native test suite, AOT completion frontend, `cargo test`, desktop analyze/unit tests and the
+real daemon↔edge↔Flutter contract are run by `.github/workflows/windows.yml`. Run the desktop
+contract locally with `powershell -ExecutionPolicy Bypass -File scripts\check-desktop-daemon.ps1`.
+
 The Windows daemon publishes `%APPDATA%\rook\run\daemon.endpoint` (loopback port plus a per-run
 token) instead of a Unix socket; `rookd` consumes that record. `ROOK_RL_DAEMON_SOCKET` overrides the
 record path.

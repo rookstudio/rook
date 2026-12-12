@@ -542,6 +542,12 @@ public sealed class ConfinedFileSet : IDisposable
         {
             throw new IOException($"'{target}' already exists.", exception);
         }
+        catch (UnauthorizedAccessException exception) when (Directory.Exists(target))
+        {
+            // Windows reports a directory collision as access denied; callers and tests treat a
+            // file write over a directory as the same IOException on every platform.
+            throw new IOException($"'{target}' is a directory and cannot be replaced by a file.", exception);
+        }
     }
 
     private static void WritePortableTemp(string path, byte[] bytes, UnixFileMode? mode)

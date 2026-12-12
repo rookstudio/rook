@@ -46,7 +46,7 @@ public sealed class SteamWorkshopSettleTests
             },
             TimeSpan.FromMilliseconds(500),
             "item never stopped growing",
-            delay: (_, _) => Task.Delay(TimeSpan.FromMilliseconds(1)));
+            delay: (_, _) => Task.Delay(TimeSpan.FromMilliseconds(5)));
 
         await act.Should().ThrowAsync<TimeoutException>()
             .WithMessage("item never stopped growing");

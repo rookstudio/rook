@@ -35,7 +35,7 @@ public class RecoveryHarnessTests
         {
             var root = Path.Combine(Path.GetTempPath(), $"re-k2-trial-{trial}");
             if (Directory.Exists(root))
-                Directory.Delete(root, recursive: true);
+                TestDirectory.Delete(root);
 
             var kills = 0;
             while (true)
@@ -76,7 +76,7 @@ public class RecoveryHarnessTests
                 break;
 
             AssertWorldIsExactlyThePlan(root);
-            Directory.Delete(root, recursive: true);
+            TestDirectory.Delete(root);
         }
 
         quarantines.Should().Be(0,
@@ -159,7 +159,7 @@ public class RecoveryHarnessTests
 
         var path = Path.Combine(
             dir!.FullName, "Re.Kernel.CrashHarness", "bin", configuration, framework,
-            "Re.Kernel.CrashHarness");
+            "Re.Kernel.CrashHarness" + (OperatingSystem.IsWindows() ? ".exe" : ""));
 
         File.Exists(path).Should().BeTrue(
             $"crash harness must be built at {path}; it is a project reference of this test project");

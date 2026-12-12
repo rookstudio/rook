@@ -99,7 +99,7 @@ public sealed class ModuleExecutionTests
         public void Dispose()
         {
             if (Directory.Exists(Base))
-                Directory.Delete(Base, recursive: true);
+                TestDirectory.Delete(Base);
         }
     }
 }

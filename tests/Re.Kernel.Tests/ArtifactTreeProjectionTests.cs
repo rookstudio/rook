@@ -644,7 +644,7 @@ public sealed class ArtifactTreeProjectionTests
             await Journal.DisposeAsync();
             try
             {
-                Directory.Delete(Root, recursive: true);
+                TestDirectory.Delete(Root);
             }
             catch (IOException)
             {

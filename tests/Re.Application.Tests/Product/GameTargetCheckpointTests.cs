@@ -75,7 +75,7 @@ public sealed class GameTargetCheckpointTests
         try
         {
             if (Directory.Exists(root))
-                Directory.Delete(root, recursive: true);
+                TestDirectory.Delete(root);
         }
         catch (IOException)
         {

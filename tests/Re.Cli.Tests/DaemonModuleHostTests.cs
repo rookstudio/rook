@@ -125,7 +125,7 @@ public sealed class DaemonModuleHostTests
         {
             try
             {
-                Directory.Delete(path, recursive: true);
+                TestDirectory.Delete(path);
                 return;
             }
             catch (Exception exception) when (attempt < 19

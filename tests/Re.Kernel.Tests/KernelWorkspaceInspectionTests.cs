@@ -15,7 +15,7 @@ public sealed class KernelWorkspaceInspectionTests : IAsyncLifetime
     public Task DisposeAsync()
     {
         if (Directory.Exists(_root))
-            Directory.Delete(_root, recursive: true);
+            TestDirectory.Delete(_root);
         return Task.CompletedTask;
     }
 

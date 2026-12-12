@@ -1,0 +1,15 @@
+<Project>
+  <!-- The repository props stay authoritative for test projects; this file only adds the shared
+       test support sources and the scripted process fixture to the test assemblies. Executable
+       fixtures under tests/ must not compile the helpers into themselves: the test assembly would
+       then import a second copy of the same type from the fixture's assembly. -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)..'))" />
+
+  <ItemGroup Condition="$([System.String]::Copy('$(MSBuildProjectName)').EndsWith('.Tests'))">
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/**/*.cs"
+             Link="Shared/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Using Include="Re.Tests.Support" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)Re.Test.Fixture/Re.Test.Fixture.csproj"
+                      ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>

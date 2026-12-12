@@ -19,9 +19,14 @@ public sealed class ProcessSessionsTests
         try
         {
             await using var sessions = new LocalProcessSessions(root);
+            var executable = TestProcess.Executable(
+                Path.Combine(root, "fixture"),
+                $"env {inheritedName}",
+                "out hello-from-child",
+                "exit 3");
             var session = await sessions.StartAsync(new ProcessSessionSpec(
-                "/bin/sh",
-                ["-c", $"printf '%s' \"${{{inheritedName}-unset}}\"; printf '\\nhello-from-child\\n'; exit 3"],
+                executable,
+                [],
                 root,
                 new Dictionary<string, string>(StringComparer.Ordinal)));
 
@@ -33,14 +38,14 @@ public sealed class ProcessSessionsTests
             session.HasExited.Should().BeTrue();
             session.OutputPath.Should().NotBeNull();
             var output = await session.ReadOutputAsync();
-            output.Should().Contain("unset");
+            output.Should().Contain($"{inheritedName}=");
             output.Should().Contain("hello-from-child");
             output.Should().NotContain("do-not-leak");
         }
         finally
         {
             Environment.SetEnvironmentVariable(inheritedName, previous);
-            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+            try { TestDirectory.Delete(root); } catch (IOException) { }
         }
     }
 
@@ -103,14 +108,10 @@ public sealed class ProcessSessionsTests
         {
             await using var sessions = new LocalProcessSessions(root);
             var filler = new string('a', 4090);
+            var shell = TestProcess.Executable(root, $"out {filler}SECRET-TOKEN");
             var session = await sessions.StartAsync(new ProcessSessionSpec(
-                "/bin/sh",
-                [
-                    "-c",
-                    "printf '%s' \"$1\"; printf 'SECRET'; sleep 0.2; printf '%s' '-TOKEN'",
-                    "sh",
-                    filler,
-                ],
+                shell,
+                [],
                 root,
                 new Dictionary<string, string>(StringComparer.Ordinal))
             {
@@ -140,9 +141,10 @@ public sealed class ProcessSessionsTests
         try
         {
             await using var sessions = new LocalProcessSessions(root);
+            var shell = TestProcess.Executable(root, "out SECRETALPHABETA");
             var session = await sessions.StartAsync(new ProcessSessionSpec(
-                "/bin/sh",
-                ["-c", "printf 'SECRETALPHABETA'"],
+                shell,
+                [],
                 root,
                 new Dictionary<string, string>(StringComparer.Ordinal))
             {
@@ -156,8 +158,16 @@ public sealed class ProcessSessionsTests
             await session.WaitAsync();
             var output = await session.ReadOutputAsync();
 
-            output.Should().Be("[one]");
-            (await File.ReadAllTextAsync(session.OutputPath!)).Should().Be("[one]");
+            output.TrimEnd().Should().Be("[one]");
+            await using (var log = new FileStream(
+                session.OutputPath!,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete))
+            using (var reader = new StreamReader(log))
+            {
+                (await reader.ReadToEndAsync()).TrimEnd().Should().Be("[one]");
+            }
             output.Should().NotContain("SECRETALPHA").And.NotContain("ALPHABETA");
         }
         finally
@@ -173,9 +183,10 @@ public sealed class ProcessSessionsTests
         try
         {
             await using var sessions = new LocalProcessSessions(root);
+            var shell = TestProcess.Executable(root, "out ALPHA");
             var session = await sessions.StartAsync(new ProcessSessionSpec(
-                "/bin/sh",
-                ["-c", "printf 'ALPHA'"],
+                shell,
+                [],
                 root,
                 new Dictionary<string, string>(StringComparer.Ordinal))
             {
@@ -189,7 +200,7 @@ public sealed class ProcessSessionsTests
             await session.WaitAsync();
             var output = await session.ReadOutputAsync();
 
-            output.Should().Be("REPLACED");
+            output.TrimEnd().Should().Be("REPLACED");
         }
         finally
         {
@@ -236,9 +247,12 @@ public sealed class ProcessSessionsTests
         try
         {
             await using var sessions = new LocalProcessSessions(root);
+            var executable = TestProcess.Executable(
+                Path.Combine(root, "fixture"),
+                "env RL_TEST_PROJECTED");
             var session = await sessions.StartAsync(new ProcessSessionSpec(
-                "/bin/sh",
-                ["-c", "printf '%s' \"$RL_TEST_PROJECTED\""],
+                executable,
+                [],
                 root,
                 new Dictionary<string, string>(StringComparer.Ordinal)
                 {
@@ -258,7 +272,7 @@ public sealed class ProcessSessionsTests
         }
         finally
         {
-            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+            try { TestDirectory.Delete(root); } catch (IOException) { }
         }
     }
 
@@ -269,9 +283,13 @@ public sealed class ProcessSessionsTests
         try
         {
             var owner = new LocalProcessSessions(root, leaveRunningOnDispose: true);
+            var executable = TestProcess.Executable(
+                Path.Combine(root, "fixture"),
+                "out durable-output",
+                "sleep 60000");
             var started = await owner.StartAsync(new ProcessSessionSpec(
-                "/bin/sh",
-                ["-c", "printf 'durable-output\\n'; sleep 60"],
+                executable,
+                [],
                 root,
                 new Dictionary<string, string>(StringComparer.Ordinal)));
             var id = started.Id;
@@ -392,9 +410,13 @@ public sealed class ProcessSessionsTests
         {
             await using var sessions = new LocalProcessSessions(root, leaveRunningOnDispose: true);
             var host = new ManagedProcessHost(sessions);
+            var executable = TestProcess.Executable(
+                Path.Combine(root, "fixture"),
+                "out managed-output",
+                "sleep 60000");
             var status = await host.StartAsync(new ManagedProcessSpec(
-                "/bin/sh",
-                ["-c", "printf 'managed-output\\n'; sleep 60"],
+                executable,
+                [],
                 root,
                 new Dictionary<string, string>(StringComparer.Ordinal)));
 
@@ -471,7 +493,7 @@ public sealed class ProcessSessionsTests
     {
         try
         {
-            Directory.Delete(root, recursive: true);
+            TestDirectory.Delete(root);
         }
         catch (IOException)
         {

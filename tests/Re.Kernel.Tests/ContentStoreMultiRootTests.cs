@@ -28,9 +28,9 @@ public class ContentStoreMultiRootTests : IDisposable
     {
         Unseal(_root);
         if (Directory.Exists(_root))
-            Directory.Delete(_root, recursive: true);
+            TestDirectory.Delete(_root);
         if (Directory.Exists(_source))
-            Directory.Delete(_source, recursive: true);
+            TestDirectory.Delete(_source);
     }
 
     [Fact]

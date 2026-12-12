@@ -213,6 +213,10 @@ public class ExitCodeTests
     /// stubbed starter would prove none of that.</summary>
     private sealed class RecordingLaunch(int exitCode) : ILaunchable
     {
+        private string ExecutablePath { get; } = TestProcess.Executable(
+            Path.Combine(Path.GetTempPath(), $"re-exit-{Guid.NewGuid():N}"),
+            $"exit {exitCode}");
+
         /// <summary>How many times the process boundary was reached.</summary>
         public int Starts { get; private set; }
 
@@ -221,8 +225,8 @@ public class ExitCodeTests
             LaunchRequest request,
             CancellationToken ct) =>
             Task.FromResult(new LaunchDescription(
-                Executable: "/bin/sh",
-                Arguments: ["-c", $"exit {exitCode}"],
+                Executable: ExecutablePath,
+                Arguments: [],
                 WorkingArea: subject.Id,
                 Areas: new Dictionary<string, string>(),
                 Secrets: new Dictionary<string, SecretRef>(),
@@ -238,8 +242,8 @@ public class ExitCodeTests
         {
             Starts++;
             return await starter.StartAsync(new ProcessSpec(
-                Executable: "/bin/sh",
-                Arguments: ["-c", $"exit {exitCode}"],
+                Executable: ExecutablePath,
+                Arguments: [],
                 WorkingArea: subject.Id,
                 Areas: new Dictionary<string, string>(),
                 Environment: new Dictionary<string, string>(),

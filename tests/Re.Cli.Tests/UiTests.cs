@@ -46,7 +46,7 @@ public class UiTests
     public void Stack_RendersVertically()
     {
         var written = Capture(() => Ui.Write(Ui.Stack(new Text("a"), new Text("b"))));
-        written.Trim().Should().Be("a\nb");
+        written.Replace("\r\n", "\n").Trim().Should().Be("a\nb");
     }
 
     [Fact]

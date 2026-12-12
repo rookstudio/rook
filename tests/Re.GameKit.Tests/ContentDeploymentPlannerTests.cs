@@ -289,6 +289,11 @@ public sealed class ContentDeploymentPlannerTests
     [Fact]
     public async Task CaseCollisionOnDiskIsReportedByInspection()
     {
+        // NTFS and APFS cannot materialize two names that differ only by case, so the on-disk
+        // collision this case proves cannot exist on those hosts.
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
+            return;
+
         using var fixture = new DeploymentFixture();
         var engine = fixture.Engine(caseInsensitive: true);
         fixture.WriteTarget("A.bin", "one");

@@ -173,7 +173,7 @@ public sealed class ConfinedFileSetTests
         using var source = new MemoryStream([7]);
         set.Write("parent/file.txt", source);
 
-        Directory.Delete(Path.Combine(tree.Root, "parent"), recursive: true);
+        TestDirectory.Delete(Path.Combine(tree.Root, "parent"));
         Directory.CreateSymbolicLink(Path.Combine(tree.Root, "parent"), outside);
 
         var act = () => set.Commit();
@@ -331,7 +331,7 @@ public sealed class ConfinedFileSetTests
         public void Dispose()
         {
             if (Directory.Exists(Root))
-                Directory.Delete(Root, recursive: true);
+                TestDirectory.Delete(Root);
         }
     }
 }

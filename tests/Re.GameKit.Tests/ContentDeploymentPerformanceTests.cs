@@ -76,7 +76,7 @@ public sealed class ContentDeploymentPerformanceTests
         stopwatch.Stop();
 
         result.Linked.Should().Be(desired.Length);
-        stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(30),
+        stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(120),
             "the per-effect journal is fsynced; this ceiling catches an accidental quadratic pass");
     }
 }

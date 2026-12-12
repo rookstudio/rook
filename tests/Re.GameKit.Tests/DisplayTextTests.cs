@@ -7,10 +7,14 @@ public sealed class DisplayTextTests
     [Fact]
     public void ShortensOnlyTheHomePrefix()
     {
-        DisplayText.Home("/home/player/Games", "/home/player").Should().Be("~/Games");
-        DisplayText.Home("/home/player", "/home/player/").Should().Be("~");
-        DisplayText.Home("/home/player2/x", "/home/player").Should().Be("/home/player2/x");
-        DisplayText.Home(null, "/home/player").Should().BeNull();
+        var home = Path.Combine(Path.GetTempPath(), "player");
+        var separator = Path.DirectorySeparatorChar;
+        DisplayText.Home(Path.Combine(home, "Games"), home)
+            .Should().Be("~" + separator + "Games");
+        DisplayText.Home(home, home + separator).Should().Be("~");
+        DisplayText.Home(Path.Combine(home + "2", "x"), home)
+            .Should().Be(Path.Combine(home + "2", "x"));
+        DisplayText.Home(null, home).Should().BeNull();
     }
 
     [Fact]

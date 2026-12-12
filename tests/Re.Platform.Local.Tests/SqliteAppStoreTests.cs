@@ -184,7 +184,7 @@ public sealed class SqliteAppStoreTests : IDisposable
     {
         var path = Path.Combine(_root, "product.db");
         CreateLegacyDatabase(path);
-        var before = File.ReadAllBytes(path);
+        var before = ReadAllBytesShared(path);
 
         var act = () => new SqliteAppStore(path);
 
@@ -192,7 +192,7 @@ public sealed class SqliteAppStoreTests : IDisposable
             .WithMessage("*does not migrate old databases*");
         ReadVersion(path).Should().Be(0);
         RowCount(path).Should().Be(1);
-        File.ReadAllBytes(path).Should().Equal(before);
+        ReadAllBytesShared(path).Should().Equal(before);
     }
 
     [Fact]
@@ -223,7 +223,7 @@ public sealed class SqliteAppStoreTests : IDisposable
             command.ExecuteNonQuery();
         }
         SqliteConnection.ClearAllPools();
-        var before = File.ReadAllBytes(path);
+        var before = ReadAllBytesShared(path);
 
         var act = () => new SqliteAppStore(path);
 
@@ -236,7 +236,7 @@ public sealed class SqliteAppStoreTests : IDisposable
             .And.Contain("was not modified")
             .And.Contain($"mv '{path}'");
         ReadVersion(path).Should().Be(99);
-        File.ReadAllBytes(path).Should().Equal(before);
+        ReadAllBytesShared(path).Should().Equal(before);
     }
 
     [Fact]
@@ -394,7 +394,7 @@ public sealed class SqliteAppStoreTests : IDisposable
         Directory.CreateDirectory(_root);
         var path = Path.Combine(_root, "product.db");
         File.WriteAllText(path, "not a database");
-        var before = File.ReadAllBytes(path);
+        var before = ReadAllBytesShared(path);
 
         var inspection = SqliteAppStore.Inspect(path);
 
@@ -402,7 +402,7 @@ public sealed class SqliteAppStoreTests : IDisposable
         inspection.UserVersion.Should().BeNull();
         inspection.Integrity.Should().Be(ProductStoreIntegrity.Unreadable);
         inspection.Message.Should().Contain("could not be read").And.Contain(path).And.Contain("mv ");
-        File.ReadAllBytes(path).Should().Equal(before);
+        ReadAllBytesShared(path).Should().Equal(before);
     }
 
     [Fact]
@@ -495,7 +495,7 @@ public sealed class SqliteAppStoreTests : IDisposable
     {
         SqliteConnection.ClearAllPools();
         if (Directory.Exists(_root))
-            Directory.Delete(_root, recursive: true);
+            TestDirectory.Delete(_root);
     }
 
     private SqliteAppStore Store() =>
@@ -526,6 +526,17 @@ public sealed class SqliteAppStoreTests : IDisposable
             PRAGMA user_version=0;
             """;
         command.ExecuteNonQuery();
+    }
+
+    private static byte[] ReadAllBytesShared(string path)
+    {
+        // Windows enforces the share mode of every open handle; the store keeps its SQLite
+        // connection open while the test compares the bytes it did not modify.
+        using var stream = new FileStream(
+            path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var memory = new MemoryStream();
+        stream.CopyTo(memory);
+        return memory.ToArray();
     }
 
     private static int ReadVersion(string path)

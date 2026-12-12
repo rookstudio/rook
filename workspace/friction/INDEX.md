@@ -6,20 +6,20 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-87 entries: 83 fixed, 0 open, 4 accepted.
+88 entries: 84 fixed, 0 open, 4 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 87 |
-| Fixed | 83 |
+| Entries | 88 |
+| Fixed | 84 |
 | Open | 0 |
 | Accepted | 4 |
 | Open P0 | 0 |
 | Open P1 | 0 |
-| Guard references | 129 |
+| Guard references | 130 |
 | Distinct guards | 93 |
 
 ## Open
@@ -42,6 +42,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
+| [FR-0088](ledger/FR-0088-two-processes-could-create-instances-with-the-same-name.md) | 2026-12-12 | p1 | game/hytale | Two processes could create instances with the same name |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/HytaleStateTests.cs) |
 | [FR-0087](ledger/FR-0087-a-command-declared-a-payload-type-that-no-game-assembly-cont.md) | 2026-12-12 | p1 | sdk/commands | A command declared a payload type that no game assembly contained |  | [`check`](https://github.com/rookstudio/rook-games/blob/main/gate.sh)<br>[`test`](../../tests/Re.Cli.Tests/CommandPayloadTypeTests.cs)<br>[`test`](../../tests/Re.Module.Sdk.Tests/ModuleConformanceTests.cs) |
 | [FR-0086](ledger/FR-0086-a-hytale-mirror-request-dropped-its-configured-headers.md) | 2026-12-12 | p1 | game/hytale | A Hytale mirror request dropped its configured headers | [6187e04](https://github.com/rookstudio/rook-games/commit/6187e04) | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/HytaleMirrorTests.cs) |
 | [FR-0085](ledger/FR-0085-the-public-api-baseline-missed-an-application-method.md) | 2026-12-12 | p1 | sdk/contracts | The public API baseline missed an application method | [2da8caf](https://github.com/rookstudio/rook/commit/2da8caf) | [`test`](../../tests/Re.Module.Sdk.Tests/BundledContractApiTests.cs) |
@@ -131,8 +132,8 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | Root | Entries | Fixed | Open | Accepted |
 |---|---:|---:|---:|---:|
 | sdk | 20 | 19 | 0 | 1 |
+| game | 17 | 16 | 0 | 1 |
 | launcher | 17 | 16 | 0 | 1 |
-| game | 16 | 15 | 0 | 1 |
 | tooling | 15 | 15 | 0 | 0 |
 | module | 14 | 13 | 0 | 1 |
 | contracts | 4 | 4 | 0 | 0 |
@@ -152,6 +153,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/workspace/verify.sh`](../../workspace/verify.sh) | check | [FR-0021](ledger/FR-0021-cross-repository-guarantees-lived-in-prose.md), [FR-0028](ledger/FR-0028-checking-one-game-required-rebuilding-every-game.md) |
 | [`rook-games/gate.sh`](https://github.com/rookstudio/rook-games/blob/main/gate.sh) | gate | [FR-0028](ledger/FR-0028-checking-one-game-required-rebuilding-every-game.md), [FR-0029](ledger/FR-0029-a-host-api-bump-was-rejected-by-three-registry-builders.md) |
 | [`rook-games/games/hytale/tests/Re.Eco.Hytale.Tests/Accounts/HytaleAccountSessionProviderTests.cs`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/Accounts/HytaleAccountSessionProviderTests.cs) | test | [FR-0025](ledger/FR-0025-an-online-game-session-needed-two-secrets-through-a-one-secr.md), [FR-0027](ledger/FR-0027-account-login-and-session-contracts-assume-one-auth-shape.md) |
+| [`rook-games/games/hytale/tests/Re.Eco.Hytale.Tests/HytaleStateTests.cs`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/HytaleStateTests.cs) | test | [FR-0007](ledger/FR-0007-module-state-was-process-local.md), [FR-0088](ledger/FR-0088-two-processes-could-create-instances-with-the-same-name.md) |
 | [`rook-games/games/terraria/tests/Re.Module.Terraria.Tests/TerrariaContentTests.cs`](https://github.com/rookstudio/rook-games/blob/main/games/terraria/tests/Re.Module.Terraria.Tests/TerrariaContentTests.cs) | test | [FR-0030](ledger/FR-0030-single-install-games-had-no-stable-content-instance-id.md), [FR-0033](ledger/FR-0033-workshop-version-pins-were-advisory.md) |
 | [`rook-modules/tests/Re.Module.Accounts.Tests/AccountMaterialTests.cs`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Accounts.Tests/AccountMaterialTests.cs) | test | [FR-0025](ledger/FR-0025-an-online-game-session-needed-two-secrets-through-a-one-secr.md), [FR-0027](ledger/FR-0027-account-login-and-session-contracts-assume-one-auth-shape.md) |
 | [`rook/daemon/src/tests.rs`](../../daemon/src/tests.rs) | test | [FR-0057](ledger/FR-0057-daemon-frame-bound-was-below-a-legitimate-result.md), [FR-0071](ledger/FR-0071-the-edge-frame-bound-was-below-a-worst-case-result.md) |
@@ -168,7 +170,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs`](../../tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs) | test | [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-68 guards protect a single entry and are linked from that entry.
+67 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

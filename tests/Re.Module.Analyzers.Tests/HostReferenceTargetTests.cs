@@ -47,7 +47,6 @@ public sealed class HostReferenceTargetTests
                 AnalyzerTestHost.RepoRoot(),
                 "src",
                 "Re.Module.Analyzers",
-                "build",
                 "Re.Module.Analyzers.targets");
             File.Exists(targets).Should().BeTrue();
             var project = Path.Combine(root, "probe.proj");

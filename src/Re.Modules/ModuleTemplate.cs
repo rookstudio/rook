@@ -425,7 +425,7 @@ public static partial class ModuleTemplate
 
             var relative = Path.GetRelativePath(relativeTo, path).Replace('\\', '/');
             var targets = Path.GetDirectoryName(relative)!
-                    .Replace('\\', '/') + "/build/Re.Module.Analyzers.targets";
+                    .Replace('\\', '/') + "/Re.Module.Analyzers.targets";
             return $$"""
             <ItemGroup>
               <ProjectReference Include="{{Xml(relative)}}"

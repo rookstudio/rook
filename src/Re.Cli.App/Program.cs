@@ -636,6 +636,7 @@ foreach (var (id, plugin, trust, origin) in deferredModulePlugins)
 
 await host.BuildAsync();
 moduleServices.Require<ModuleHealthRegistry>().ObserveHost(host, modules);
+moduleServices.Require<ModuleHealthRegistry>().ObserveDiagnostics(host, modules);
 
 // Platform groups come first: the surface keeps the first summary and rank for a duplicate
 // name, so a module cannot relabel a host root by declaring the same group.
@@ -1000,6 +1001,8 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
             gameStatuses.Add(game);
 
         await moduleHost.BuildAsync();
+        services.Require<ModuleHealthRegistry>().ObserveHost(moduleHost, loaded);
+        services.Require<ModuleHealthRegistry>().ObserveDiagnostics(moduleHost, loaded);
 
         return new DaemonModuleHost.Generation(loaded, moduleHost, services);
     }

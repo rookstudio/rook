@@ -151,7 +151,9 @@ is required before this becomes a public provider contract.
   entries. Disabling one plugin without unloading its generation remains broker-local; unloading
   the module generation is the supported registry lifecycle.
 - **Diagnostics.** Ring 2 populates module id, manifest version, broker contribution id and
-  stable reason code; `re.import` is the named lifecycle diagnostic.
+  stable reason code; `re.import` is the named lifecycle diagnostic. `rl module list --health`
+  now surfaces refused point verdicts under the contributing module, including trust, conflict,
+  misconfiguration and unknown-point errors. Honored and superseded verdicts stay quiet.
 
 ### P2 — library/packaging, deferred
 

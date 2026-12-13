@@ -20,13 +20,21 @@ public sealed class PluginListCommand : ICommand<PluginListInput, PluginListOutp
         var rows = _host.InstalledPlugins
             .Select(p => new PluginRow(p.Id, p.State, p.Trust))
             .ToList();
-        return Task.FromResult(new PluginListOutput(rows));
+        var diagnostics = input.Diagnostics
+            ? rows.SelectMany(row => _host.Diagnostics(row.Id))
+                .Where(status => status.Verdict is not ContributionVerdict.Honored
+                    and not ContributionVerdict.Superseded)
+                .ToArray()
+            : null;
+        return Task.FromResult(new PluginListOutput(rows, diagnostics));
     }
 }
 
-/// <summary>Input for <see cref="PluginListCommand"/> — deliberately empty: <c>--json</c> is a
-/// global surface flag, not a command parameter.</summary>
-public sealed record PluginListInput();
+/// <summary>Input for <see cref="PluginListCommand"/>.</summary>
+/// <param name="Diagnostics">Include refused extension-point verdicts in the result.</param>
+public sealed record PluginListInput(
+    [property: Flag("--diagnostics", help: "Include refused extension-point verdicts.")]
+    bool Diagnostics = false);
 
 /// <summary>A row of <see cref="PluginListOutput"/>: typed ids and enum values, stringified by
 /// the renderer.</summary>
@@ -38,7 +46,11 @@ public sealed record PluginRow(PluginId Id, PluginState State, TrustLevel Trust)
 /// coloured by tier (a pinned first-party plugin positive, a merely-signed one informational, an
 /// unsigned one an amber caveat). The plain record stays the machine-readable truth under
 /// <c>--json</c>.</summary>
-public sealed record PluginListOutput(IReadOnlyList<PluginRow> Plugins) : IRichlyPresentable
+/// <param name="Plugins">Installed plugins and their lifecycle state.</param>
+/// <param name="Diagnostics">Refused point verdicts when the caller asked for them.</param>
+public sealed record PluginListOutput(
+    IReadOnlyList<PluginRow> Plugins,
+    IReadOnlyList<ContributionStatus>? Diagnostics = null) : IRichlyPresentable
 {
     /// <inheritdoc />
     public PresentationView Present()
@@ -52,8 +64,23 @@ public sealed record PluginListOutput(IReadOnlyList<PluginRow> Plugins) : IRichl
                 new PresentedValue(plugin.Trust.ToString(), TrustEmphasis(plugin.Trust)),
             ])
             .ToList();
-        return new PresentationView(
-            [new TableSection([" ", "Id", "State", "Trust"], rows) { Title = "Plugins" }]);
+        var sections = new List<PresentationSection>
+        {
+            new TableSection([" ", "Id", "State", "Trust"], rows) { Title = "Plugins" },
+        };
+        if (Diagnostics is { Count: > 0 })
+        {
+            sections.Add(new FieldsSection(
+                Diagnostics.Select(status => PresentedField.Of(
+                    $"{status.Source.Value} · {status.Point.Value}",
+                    $"{status.Verdict}: {status.ReasonCode}"
+                    + (string.IsNullOrWhiteSpace(status.Reason) ? string.Empty : $" — {status.Reason}")))
+                    .ToArray())
+            {
+                Title = "Refused contributions",
+            });
+        }
+        return new PresentationView(sections);
     }
 
     private static string StateGlyph(PluginState state) => state switch

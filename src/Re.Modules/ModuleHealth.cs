@@ -63,10 +63,7 @@ public sealed class ModuleHealthRegistry
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(set);
-        var owners = new Dictionary<PluginId, string>();
-        foreach (var module in set.Modules)
-            foreach (var (pluginId, _) in module.Plugins)
-                owners.TryAdd(pluginId, module.Module.Id);
+        var owners = Owners(set);
 
         lock (_gate)
         {
@@ -79,6 +76,48 @@ public sealed class ModuleHealthRegistry
                 entry.Plugins[descriptor.Id.Value] = state;
                 if (state is "failed" or "quarantined")
                     entry.State = state;
+            }
+        }
+    }
+
+    /// <summary>Copies refused extension-point verdicts from the broker onto the module that
+    /// declared the contributing plugin. Honored and superseded verdicts stay quiet; a trust,
+    /// conflict, unknown-point or type error degrades the owning module's health.</summary>
+    public void ObserveDiagnostics(PluginHost host, LauncherModuleSet set)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(set);
+        var owners = Owners(set);
+
+        lock (_gate)
+        {
+            foreach (var descriptor in host.InstalledPlugins)
+            {
+                if (!owners.TryGetValue(descriptor.Id, out var moduleId))
+                    continue;
+                var entry = Get(moduleId);
+                foreach (var status in host.Diagnostics(descriptor.Id))
+                {
+                    if (status.Verdict is ContributionVerdict.Honored
+                        or ContributionVerdict.Superseded)
+                    {
+                        continue;
+                    }
+
+                    var reason = string.IsNullOrWhiteSpace(status.Reason)
+                        ? string.Empty
+                        : $" — {status.Reason}";
+                    var diagnostic = $"Point '{status.Point.Value}' {status.Verdict}"
+                        + (string.IsNullOrWhiteSpace(status.ReasonCode)
+                            ? string.Empty
+                            : $" ({status.ReasonCode})")
+                        + reason;
+                    if (entry.Errors.Contains(diagnostic))
+                        continue;
+                    entry.Errors.Add(diagnostic);
+                    if (entry.State == "loaded")
+                        entry.State = "degraded";
+                }
             }
         }
     }
@@ -119,6 +158,15 @@ public sealed class ModuleHealthRegistry
                     new Dictionary<string, string>(entry.Value.Plugins, StringComparer.Ordinal)))
                 .ToArray();
         }
+    }
+
+    private static Dictionary<PluginId, string> Owners(LauncherModuleSet set)
+    {
+        var owners = new Dictionary<PluginId, string>();
+        foreach (var module in set.Modules)
+            foreach (var (pluginId, _) in module.Plugins)
+                owners.TryAdd(pluginId, module.Module.Id);
+        return owners;
     }
 
     private MutableHealth Get(string id)

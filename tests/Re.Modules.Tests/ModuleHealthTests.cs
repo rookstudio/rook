@@ -87,6 +87,67 @@ public sealed class ModuleHealthTests
         entry.Errors.Single().Should().Contain("already registered");
     }
 
+    [Fact]
+    public async Task ARefusedPointVerdictMapsToTheContributingModule()
+    {
+        var ownerId = new PluginId("test.point-owner");
+        var contributorId = new PluginId("test.point-contributor");
+        var point = new ExtensionPointId("test/signed-point");
+        var host = new PluginHost(
+            new InMemoryStore(),
+            new InMemoryEvents(),
+            new InMemoryJobs(),
+            new InMemorySecretVault());
+        host.AddPlugin(ownerId, new PointOwner(point), TrustLevel.Trusted);
+        host.AddPlugin(contributorId, new PointContributor(point), TrustLevel.Unsigned);
+        await host.BuildAsync();
+
+        var set = new LauncherModuleSet();
+        set.Modules.Add(new LoadedModule(new FakeModule("owner"), [(ownerId, new PointOwner(point))]));
+        set.Modules.Add(new LoadedModule(
+            new FakeModule("contributor"), [(contributorId, new PointContributor(point))]));
+        var health = new ModuleHealthRegistry();
+        health.Observe(set);
+        health.ObserveHost(host, set);
+        health.ObserveDiagnostics(host, set);
+
+        var snapshot = health.Snapshot();
+        snapshot.Should().Contain(entry => entry.ModuleId == "owner"
+            && entry.State == "loaded");
+        snapshot.Should().Contain(entry => entry.ModuleId == "contributor"
+            && entry.State == "degraded"
+            && entry.Errors.Single().Contains("DeniedByTrust", StringComparison.Ordinal)
+            && entry.Errors.Single().Contains(point.Value, StringComparison.Ordinal));
+    }
+
+    private interface IPointValue { }
+
+    private sealed class PointOwner(ExtensionPointId point) : IPlugin
+    {
+        public void Configure(IPluginBuilder builder) =>
+            builder.DefineExtensionPoint<IPointValue>(
+                point,
+                new ExtensionPointPolicy(MinimumTrust: TrustLevel.Signed));
+
+        public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
+            Task.CompletedTask;
+
+        public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class PointContributor(ExtensionPointId point) : IPlugin
+    {
+        public void Configure(IPluginBuilder builder) =>
+            builder.Contribute<IPointValue>(point, new Value());
+
+        public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
+            Task.CompletedTask;
+
+        public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class Value : IPointValue { }
+
     private sealed class FailingPlugin : IPlugin
     {
         public void Configure(IPluginBuilder builder) { }

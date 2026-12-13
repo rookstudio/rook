@@ -51,6 +51,32 @@ public class CliAppTests
     }
 
     [Fact]
+    public async Task PluginList_Diagnostics_ShowsRefusedPointVerdicts()
+    {
+        var harness = await SurfaceFixture.BuildCliAsync(
+            SurfaceFixture.ConfigDir(),
+            (SignedPointOwner.Id, new SignedPointOwner(), TrustLevel.Trusted),
+            (SignedPointContributor.Id, new SignedPointContributor(), TrustLevel.Unsigned));
+        var captured = await harness.RunAsync(["plugin", "list", "--diagnostics"]);
+
+        captured.Exit.Should().Be(0);
+        captured.Written.Should().Contain("test/signed-point").And.Contain("DeniedByTrust")
+            .And.Contain("below the point's minimum");
+
+        var json = await harness.RunAsync(["--json", "plugin", "list", "--diagnostics"]);
+
+        json.Exit.Should().Be(0);
+        using var doc = ParseWholeOutput(json);
+        var diagnostic = Data(doc).GetProperty("diagnostics").EnumerateArray()
+            .Should().ContainSingle().Which;
+        diagnostic.GetProperty("point").GetProperty("value").GetString()
+            .Should().Be(SignedPointOwner.Point.Value);
+        diagnostic.GetProperty("source").GetProperty("value").GetString()
+            .Should().Be(SignedPointContributor.Id.Value);
+        diagnostic.GetProperty("verdict").GetString().Should().Be("DeniedByTrust");
+    }
+
+    [Fact]
     public async Task Json_PluginList_WithTwoPlugins_ThreeRows()
     {
         var harness = await SurfaceFixture.BuildCliAsync(
@@ -154,6 +180,39 @@ public class CliAppTests
         harness.Host.Declarations(SurfaceFixture.TestPlugin.Id)
             .Select(d => d.Id.Value).Should().Contain("test.echo");
     }
+
+    private interface ISignedPointValue { }
+
+    private sealed class SignedPointOwner : IPlugin
+    {
+        public static readonly PluginId Id = new("test.signed-point-owner");
+        public static readonly ExtensionPointId Point = new("test/signed-point");
+
+        public void Configure(IPluginBuilder builder) =>
+            builder.DefineExtensionPoint<ISignedPointValue>(
+                Point,
+                new ExtensionPointPolicy(MinimumTrust: TrustLevel.Signed));
+
+        public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
+            Task.CompletedTask;
+
+        public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class SignedPointContributor : IPlugin
+    {
+        public static readonly PluginId Id = new("test.signed-point-contributor");
+
+        public void Configure(IPluginBuilder builder) =>
+            builder.Contribute<ISignedPointValue>(SignedPointOwner.Point, new SignedPointValue());
+
+        public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
+            Task.CompletedTask;
+
+        public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class SignedPointValue : ISignedPointValue { }
 
     /// <summary>Parses stdout as the whole envelope, so a trailing table fails the parse.</summary>
     /// <remarks>Returns the document because the root borrows its buffer.</remarks>

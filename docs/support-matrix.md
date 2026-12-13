@@ -57,9 +57,9 @@ are catalog-only.** `rl recipe catalog` prints the reason for each.
 
 | Game | Integration | Verification | Notes |
 |---|---|---|---|
-| Valheim | Family (`recipes`, curated pack) | Automated | Fake Steam/Thunderstore path; a live client run is unverified. Steam owns install; BepInEx and packages are pack-owned. Direct or Steam handoff. |
-| R.E.P.O. | Family (`recipes`, curated pack) | Automated | Fake Steam/Thunderstore path; a live client run is unverified. Same runtime as Valheim; direct or Steam handoff. |
-| 314 generated packs | Family (`recipes`) | Unverified | Generated from the pinned ecosystem snapshot. The supply and schema are gated, but no individual game install is live-tested. Closed BepInEx/MelonLoader family only. |
+| Valheim | Family (`recipes`, curated pack) | Automated | Fake Steam/Thunderstore path; a live client run is unverified. Steam owns install; BepInEx and packages are pack-owned. One `install` instance, loader-log diagnostics, file verify/repair, config-aware profile sharing, mod search/update/enable/disable, and direct or Steam handoff. |
+| R.E.P.O. | Family (`recipes`, curated pack) | Automated | Fake Steam/Thunderstore path; a live client run is unverified. Same runtime as Valheim; one `install` instance, loader-log diagnostics, verify/repair, profile sharing and the mod lifecycle. Steam handoff only; the pack has no direct launch mode. |
+| 314 generated packs | Family (`recipes`) | Unverified | Generated from the pinned ecosystem snapshot. The supply and schema are gated, but no individual game install is live-tested. Each has one `install` instance and the same diagnostics/verify/share/mod surface as the curated packs; classic MelonLoader and other loader families remain catalog-only. |
 | 95 catalog-only entries | Catalog only | — | No recipes pack and no compiled module. Another loader family, install rules the closed family cannot express, or no supported store binding. |
 
 Every game in the catalog is listed. A game can be installed and launched only through a pack or a

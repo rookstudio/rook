@@ -375,6 +375,13 @@ supported.
   not separate compiled modules. Their hermetic journeys are in the owning repository gates; live
   JVM/Steam/client checks remain opt-in and are documented in each game's README and in
   [`support-matrix.md`](support-matrix.md).
+- The `recipes` family has deliberate limits. A pack has no `IContentUpdate`/`IContentGame` content
+  object, so the platform content UI cannot see or apply a pack and the private `recipe mods`
+  commands are its lifecycle; data packs cannot express classic MelonLoader install rules or other
+  loader families, which stay catalog-only; there is no netplay, no verified game save or capture
+  root (so no save, capture or backup adapter is invented), and no pack update or rollback beyond
+  replacing the signed module or restart-scoped feed. Friction entries `FR-0114`, `FR-0115` and
+  `FR-0116` track the content contract, loader families and the card merge key.
 - Steam and Library home cards are dynamic: each module registers an `IGameStatusProvider` on the
   shared `IGameStatusRegistry`, and every `rl status`/`rl overview` read re-queries it. Steam
   re-discovers the local library on a 5-second TTL (local file I/O, no network); `library.local`

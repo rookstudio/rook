@@ -6,19 +6,19 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-113 entries: 86 fixed, 23 open, 4 accepted.
+116 entries: 86 fixed, 26 open, 4 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 113 |
+| Entries | 116 |
 | Fixed | 86 |
-| Open | 23 |
+| Open | 26 |
 | Accepted | 4 |
 | Open P0 | 0 |
-| Open P1 | 8 |
+| Open P1 | 9 |
 | Guard references | 132 |
 | Distinct guards | 95 |
 
@@ -34,6 +34,7 @@ Open entries are the live work; fixed entries carry the evidence and the guard.
 | [FR-0111](ledger/FR-0111-a-managed-game-runs-as-dotnet-tmodloader-dll-but-the-process.md) | p1 | sdk/process | A managed game runs as dotnet tModLoader.dll but the process seam matches only a name | Extend the process seam with an executable/main-module or command-line matcher (or let a game register a matcher the platform evaluates), and cover the Terraria `dotnet tModLoader.… |
 | [FR-0112](ledger/FR-0112-a-steam-beta-branch-changes-the-save-root-but-steam-discover.md) | p1 | sdk/steam | A Steam beta branch changes the save root but Steam discovery hides BetaKey | Expose the selected branch from `SteamApp` (a `Branch`/`BetaKey` member read from `UserConfig.BetaKey`), test it against an `.acf` that names a branch, and let Terraria resolve `tM… |
 | [FR-0113](ledger/FR-0113-third-party-catalog-field-names-were-assumed-and-fake-fixtur.md) | p1 | sdk/content | Third-party catalog field names were assumed and fake fixtures cannot catch schema drift | Keep the recorded `/1.4/mod` response under the game's tests and assert the mapped meaning, as Terraria now does. |
+| [FR-0114](ledger/FR-0114-recipe-packs-have-no-platform-content-object.md) | p1 | module/content | Recipe packs have no platform content object | Introduce a pack-aware content contract or an adapter that publishes the `install` instance's profile as a platform content target, then route apply/update/enable/disable through i… |
 | [FR-0091](ledger/FR-0091-module-payloads-never-enter-the-generated-desktop-schema.md) | p2 | game/minecraft | Module payloads never enter the generated desktop schema | Teach `Re.PayloadGen` to read installed module manifests and their assemblies, regenerate `payload-schemas.json` and the Dart models from that union, and add a module-payload confo… |
 | [FR-0093](ledger/FR-0093-the-neutral-server-browser-cannot-join-a-saved-server.md) | p2 | game/minecraft | The neutral server browser cannot join a saved server | Add an optional join request to the browser contract that resolves to the game's launch route; the browser still never starts a process itself. |
 | [FR-0095](ledger/FR-0095-one-externalstore-string-cannot-describe-a-multi-store-title.md) | p2 | game/hoyo | One ExternalStore string cannot describe a multi-store title | Replace or augment the single token with a set of stores and make the install/status result carry the store that actually owns this copy; migrate status, update and backup consumer… |
@@ -49,6 +50,8 @@ Open entries are the live work; fixed entries carry the evidence and the guard.
 | [FR-0107](ledger/FR-0107-account-freshness-and-expiry-have-no-shared-surface.md) | p2 | sdk/accounts | Account freshness and expiry have no shared surface | Add a read-only account-health query to the account contracts (state, expiry, whether refresh is possible) and a next command, then surface it through `IGameStatus.Facts` or a diag… |
 | [FR-0109](ledger/FR-0109-java-runtime-provisioning-is-duplicated-per-game.md) | p2 | sdk/java | Java runtime provisioning is duplicated per game | Move Sunrise onto `JavaRuntimeProvisioner` the way `HytaleRuntimeProvisioner` does, keeping only the pin policy (`research-lock.json`'s `java_major`) and the `--java-home` override… |
 | [FR-0110](ledger/FR-0110-playtime-is-copied-into-game-payloads-instead-of-projected.md) | p2 | sdk/presentation | Playtime is copied into game payloads instead of projected | Project `IPlayStats` into the neutral instance/target views the platform already renders (one read per status call, with a broken-ledger fallback), or add a required stats read sea… |
+| [FR-0115](ledger/FR-0115-data-packs-cannot-express-classic-melonloader-install-rules.md) | p2 | module/content | Data packs cannot express classic MelonLoader install rules or another loader family | Add compiled loader-family primitives for classic MelonLoader and the named families, with exact allowlists, digests and staged commits, then regenerate the affected packs. |
+| [FR-0116](ledger/FR-0116-steam-library-card-and-recipe-card-have-no-merge-key.md) | p2 | sdk/presentation | A Steam library card and a recipe card for the same app have no shared merge key | Add a shared external-identity/merge key to the card or Library contract (for example `steamAppId` with an explicit precedence and source order) and make the Library overlay dedupl… |
 
 ## Accepted
 
@@ -157,10 +160,10 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | Root | Entries | Fixed | Open | Accepted |
 |---|---:|---:|---:|---:|
 | game | 32 | 18 | 13 | 1 |
-| sdk | 30 | 19 | 10 | 1 |
+| sdk | 31 | 19 | 11 | 1 |
 | launcher | 17 | 16 | 0 | 1 |
+| module | 16 | 13 | 2 | 1 |
 | tooling | 15 | 15 | 0 | 0 |
-| module | 14 | 13 | 0 | 1 |
 | contracts | 4 | 4 | 0 | 0 |
 | conductor | 1 | 1 | 0 | 0 |
 

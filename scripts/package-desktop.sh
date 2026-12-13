@@ -53,7 +53,7 @@ if [ -d "$dir.pending" ] && [ -f "$dir.pending/VERSION" ] && [ -x "$dir.pending/
   fi
   exec "$dir/run.sh" "$@"
 fi
-port="47654"
+port="${ROOKD_PORT:-47654}"
 log="${XDG_STATE_HOME:-$HOME/.local/state}/rook/desktop.log"
 mkdir -p "$(dirname "$log")"
 export ROOK_RL="$dir/rl"
@@ -85,6 +85,7 @@ if ! (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
   printf 'rookd did not open 127.0.0.1:%s. Log: %s\n' "$port" "$log" >&2
   exit 1
 fi
+export ROOKD_PORT="$port"
 "$dir/rook_desktop"
 RUN
 chmod +x "$out/run.sh"

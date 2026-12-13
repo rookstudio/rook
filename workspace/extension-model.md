@@ -229,9 +229,11 @@ new `IExtensionPoint<T>` for each would create a sixth convention.
 
 Recipes is the best platform-wide example after DRG:
 
-- `LoaderFamilies.All` is a closed list of BepInEx 5, BepInEx 6 and recursive MelonLoader. The
-  descriptors now live in the shared `Re.GameFamilies.Loaders` assembly, not in the Recipes
-  module, so the runtime and the generator read the same primitive.
+- `LoaderFamilies.All` is the built-in list of BepInEx 5, BepInEx 6 and recursive MelonLoader.
+  The descriptors live in the shared `Re.GameFamilies.Loaders` assembly, not in the Recipes
+  module, so the runtime and the generator read the same primitive. `LoaderFamilyRegistry`
+  provides a keyed compiled-descriptor set for a caller that needs to add a first-party family
+  without changing pack data.
 - `GamePack` keeps its public `bepinex-thunderstore/v1` / `melonloader-thunderstore/v1`
   constants as aliases of the shared descriptor names and a static `knownPrimitives` set including
   the three loader primitives.

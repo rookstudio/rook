@@ -71,5 +71,5 @@ Signatures are admission control, not a sandbox. The authoritative boundary is
 - Module contract and versioning: [`module-sdk.md`](module-sdk.md),
   [`rook-core/docs/versioning.md`](https://github.com/rookstudio/rook-core/blob/main/docs/versioning.md).
 - Game module checklist: [`game-module.md`](game-module.md).
-- Kernel invariants and structural rules: [`canon.md`](canon.md).
+- Kernel invariants and structural rules: [`app-invariants.md`](app-invariants.md).
 - Release and delivery: [`releasing.md`](releasing.md), [`delivery.md`](delivery.md).

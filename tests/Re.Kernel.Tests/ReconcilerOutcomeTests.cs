@@ -5,7 +5,7 @@ using Re.Kernel.Contracts;
 
 namespace Re.Kernel.Tests;
 
-/// <summary>The one-outcome contract (docs/canon.md 7.1): <see cref="OutcomeKind.Refused"/> means
+/// <summary>The one-outcome contract (docs/app-invariants.md 7.1): <see cref="OutcomeKind.Refused"/> means
 /// "before any external effect" - a run whose executor placed bytes that then failed the
 /// post-check is Partial, the one lie the four outcomes exist to prevent.</summary>
 public class ReconcilerOutcomeTests : IAsyncLifetime

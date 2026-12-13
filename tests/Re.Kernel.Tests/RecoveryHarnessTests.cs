@@ -5,7 +5,7 @@ using FluentAssertions;
 
 namespace Re.Kernel.Tests;
 
-/// <summary>Invariants 3, 4 and 7 (docs/canon.md 7.1): a real reconcile is SIGKILLed at an
+/// <summary>Invariants 3, 4 and 7 (docs/app-invariants.md 7.1): a real reconcile is SIGKILLed at an
 /// arbitrary instant and the platform's own recovery must bring the world to a known state
 /// without a human - every trial must converge with zero quarantine, and each retry being a new
 /// process continuing the same operation proves invariant 7.</summary>

@@ -100,10 +100,16 @@ One commit = one logical change; commit or leave working debris alone. Format:
 
 - `README.md`, `CONTRIBUTING.md`, `SECURITY.md` — the human-facing OSS front door; `AGENTS.md`
   stays the working rulebook.
-- `docs/canon.md` — the eleven invariants (1–10 plus 8b) with each proof's location and dated
-  amendments. An invariant is never deleted to make the suite green.
+- `docs/README.md` — the documentation router. Add every new document there in the same change.
+- `docs/app-invariants.md` — the eleven invariants (1–10 plus 8b) with each proof's location and
+  dated amendments. An invariant is never deleted to make the suite green.
 - `docs/known-gaps.md` — what the repo deliberately does not do, with the price of closing
   each. A new deliberate omission goes here in the same commit that makes it.
+
+Docs rules: one fact, one owner; link instead of copying; READMEs describe the present, history goes
+to ADRs, release notes or `workspace/history/`; keep entry docs within the budgets in the root
+`AGENTS.md`. `workspace/check-docs.py` runs in `verify.sh` and fails on broken links, unlisted docs,
+missing ADR links, over-budget entry docs and release archaeology.
 
 The slice narrative is git history, not a file: what survives a slice is a canon amendment, a
 gap entry or a test.

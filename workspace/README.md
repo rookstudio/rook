@@ -16,7 +16,7 @@ Two required checks enforce it in every managed repository:
 | Check | What it proves |
 |---|---|
 | `gate` | The repository's own authority: build, tests, baselines, packaging and its domain rules. |
-| `workspace` | State, frozen contracts, the friction register and the downstream consumer build, run by the conductor from `rook` `main`, not from the pull request under test. |
+| `workspace` | State, frozen contracts, the docs check, the friction register and the downstream consumer build, run by the conductor from `rook` `main`, not from the pull request under test. |
 
 Both run on `pull_request` and `merge_group`; the nightly train covers `main` after the queue. The
 `main-protected` ruleset

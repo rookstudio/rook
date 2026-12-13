@@ -4,7 +4,7 @@ using Re.Testing;
 
 namespace Re.Host.Tests;
 
-/// <summary>The ten kernel invariants (docs/canon.md 7.1) as executable facts: 1, 2, 5 live in
+/// <summary>The ten kernel invariants (docs/app-invariants.md 7.1) as executable facts: 1, 2, 5 live in
 /// <c>Re.Kernel.Tests.EnforcementTests</c>, 3, 4, 7 in <c>Re.Kernel.Tests.RecoveryHarnessTests</c>,
 /// 6, 8 in <c>Re.Kernel.Tests.SurfaceContractTests</c>, 8b in
 /// <c>Re.Cli.Tests.ContributedCodeIsSurfaceAgnosticTests</c>, and 9, 10 and the permission half

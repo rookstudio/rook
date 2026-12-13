@@ -3,7 +3,7 @@ using Re.Kernel.Contracts;
 
 namespace Re.Kernel.Tests;
 
-/// <summary>Invariant 4 (docs/canon.md 7.1): an intent is closed only by an outcome recorded
+/// <summary>Invariant 4 (docs/app-invariants.md 7.1): an intent is closed only by an outcome recorded
 /// after it - same step id, later sequence - otherwise an interrupted re-application of an
 /// already-completed step would be closed by the step's old outcome.</summary>
 public class JournalClosureTests : IAsyncLifetime

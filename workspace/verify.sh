@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# The conductor's quick gate: repository state and frozen contracts, in seconds. Run it before a
-# green claim. The full train (every managed repository gate) is train.sh and runs nightly and before a
+# The conductor's quick gate: repository state, frozen contracts, docs and friction, in seconds.
+# Run it before a green claim. The full train (every managed repository gate) is train.sh and runs nightly and before a
 # release, not on every edit.
 #
 # Scoped forms exist for the multi-agent workspace: --repo scopes one repository, --changed scopes
-# every repository with local work; contracts and friction remain workspace-wide. --allow-dirty
+# every repository with local work; contracts, docs and friction remain workspace-wide. --allow-dirty
 # lets a local check report the other invariants while another agent's changes are still in the
 # tree. Neither is a release claim.
 set -euo pipefail
@@ -42,9 +42,9 @@ while [ $# -gt 0 ]; do
       cat <<'EOF'
 usage: verify.sh [--full] [--root DIR] [--repo NAME|PATH] [--changed] [--allow-dirty] [--ci]
 
-Runs the state check, contract locks and friction register. --repo scopes only check-state;
+Runs the state check, contract locks, docs check and friction register. --repo scopes only check-state;
 --changed runs check-state for every managed repository with a local change, then the same
-workspace-wide contracts and friction checks. --allow-dirty keeps the state check useful while
+workspace-wide contracts, docs and friction checks. --allow-dirty keeps the state check useful while
 another agent's changes are present. --full delegates to train.sh and accepts only --root.
 EOF
       exit 0
@@ -103,3 +103,4 @@ fi
 "$dir/check-contracts.sh" "${common[@]}"
 "$dir/build-lock-test.sh"
 "$dir/friction/friction.py" check "${common[@]}"
+"$dir/check-docs.py" "${common[@]}"

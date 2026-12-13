@@ -6,7 +6,7 @@ using Re.Kernel.Contracts;
 
 namespace Re.Kernel.Tests;
 
-/// <summary>The second effect family (docs/canon.md 7.1, invariants 1 and 5): bytes from outside
+/// <summary>The second effect family (docs/app-invariants.md 7.1, invariants 1 and 5): bytes from outside
 /// the machine are reached for under a handle, at every address the transport ends up at, and land
 /// in the world only once they match what was promised for them.
 ///

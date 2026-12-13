@@ -389,7 +389,7 @@ supported.
   (Terraria, Valheim) is an external handoff. Those effects are not journalled, so kernel recovery
   does not reconcile or replay them; the module or Steam owns cleanup. Minecraft, Terraria's mod
   files, RimWorld and Valheim use the journaled path, including roots outside the kernel workspace.
-  See the 2026-11-29 amendment in [`canon.md`](canon.md).
+  See the 2026-11-29 amendment in [`app-invariants.md`](app-invariants.md).
 - Minecraft's plan and install path is proven against the gate's stub and an opt-in live client; a
   cold live run needs network, a display and a managed Java runtime.
 - Hytale offline launch has no live evidence. The module passes a local name and UUID to the stock

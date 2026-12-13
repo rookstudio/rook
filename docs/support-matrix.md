@@ -28,7 +28,7 @@ assigned a verification level because it has no integration.
 
 ## Official compiled games
 
-These are the nine compiled game modules under `rook-games/games/` on this line (the shared HoYo
+These are the eleven compiled game modules under `rook-games/games/` on this line (the shared HoYo
 family library under `games/hoyo` is not a game). Each game is a startup module; the base launcher
 contains no game name or launch branch.
 

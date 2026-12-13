@@ -68,7 +68,7 @@ module's `minHostApi` by the conductor.
 
 ## Invariants, gaps, and ADRs
 
-The eleven kernel invariants (`docs/canon.md`, "Kernel invariants": 1–10 plus 8b) are enforced by
+The eleven kernel invariants (`docs/app-invariants.md`, "Kernel invariants": 1–10 plus 8b) are enforced by
 tests, not by review. An invariant is **never deleted to make the suite green**: it turns green
 when the mechanism arrives, or is rewritten because the invariant was wrong — which needs a canon
 change first and a dated amendment.

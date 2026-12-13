@@ -1,5 +1,7 @@
 # Release reset runbook
 
+Status: historical · Owner: rook · Read next: ../README.md
+
 This is the deliberate clean-start procedure for the `rook`, `rook-modules` and `rook-registry`
 release lines. It is prepared now and executed only when the platform reset is approved. It never
 runs from CI.

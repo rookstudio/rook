@@ -7,7 +7,7 @@ namespace Re.Cli;
 /// anywhere yet (<see cref="Re.Host.PluginHost.AddPlugin"/> takes the caller's word), so this bounds
 /// the damage of a wrong claim without validating a right one. Deliberately an explicit set, not an
 /// <c>re.*</c> prefix: a prefix becomes a spoofing surface when ids arrive from a manifest, and a set
-/// fails closed. The success sign — no ecosystem ever needs Trusted (<c>docs/canon.md</c>) — is a
+/// fails closed. The success sign — no ecosystem ever needs Trusted (<c>docs/app-invariants.md</c>) — is a
 /// property of this function, checked on every run.</summary>
 public static class PlatformTrust
 {

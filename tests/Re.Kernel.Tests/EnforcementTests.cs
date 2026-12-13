@@ -3,7 +3,7 @@ using Re.Kernel.Contracts;
 
 namespace Re.Kernel.Tests;
 
-/// <summary>Invariants 1 and 5 (docs/canon.md 7.1): an effect is unreachable without a handle,
+/// <summary>Invariants 1 and 5 (docs/app-invariants.md 7.1): an effect is unreachable without a handle,
 /// and a right is revocable, attenuable and derived from nothing but what was granted.</summary>
 public class EnforcementTests
 {

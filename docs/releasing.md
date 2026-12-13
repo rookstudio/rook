@@ -28,7 +28,7 @@ The approval job runs before `publish-sdk.sh`; `scripts/check-nuget-approval.sh`
 fails if the prerelease boundary or either stable variable guard is removed.
 
 A deliberate clean-start reset is a separate, destructive operation. Use the
-[release reset runbook](../workspace/release-reset.md) and its read-only preflight; do not
+[release reset runbook](../workspace/history/release-reset.md) and its read-only preflight; do not
 reuse an already-published NuGet version.
 
 Two independent release lines exist:

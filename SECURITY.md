@@ -20,7 +20,7 @@ We will acknowledge reports within 5 business days and keep you informed of prog
 
 The interesting surface here is the trust model for kernel-mediated effects: declared-effect
 refusal, secrets scoping, and the launch path. The kernel enforces those invariants by test
-(`docs/canon.md`, "Kernel invariants") — a report that an invariant does not hold is a kernel bug
+(`docs/app-invariants.md`, "Kernel invariants") — a report that an invariant does not hold is a kernel bug
 regardless of which plugin exercised it. OS-level confinement is not enforced: a module runs with
 the launcher user's filesystem, network and process privileges.
 
@@ -32,7 +32,6 @@ plugin runtime are about a mechanism that does not exist.
 
 ## Supported versions
 
-Only the latest published release receives security fixes. This tree is the first `1.0.0` release
-line; a later release becomes supported when published. The version is not a claim that the
-platform or its extension contracts are frozen; see
-[`STATUS.md`](STATUS.md) for the current project stage.
+Rook is pre-release and has no supported public release. Security fixes target the current `main`
+source line; a future release becomes supported when published. The version is not a claim that the
+platform or its extension contracts are frozen; see [`STATUS.md`](STATUS.md).

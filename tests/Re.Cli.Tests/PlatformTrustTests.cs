@@ -5,7 +5,7 @@ using Re.Sample.Managed;
 
 namespace Re.Cli.Tests;
 
-/// <summary>The trust ceiling: no ecosystem may ever need <see cref="TrustLevel.Trusted"/> (docs/canon.md).</summary>
+/// <summary>The trust ceiling: no ecosystem may ever need <see cref="TrustLevel.Trusted"/> (docs/app-invariants.md).</summary>
 public class PlatformTrustTests
 {
     [Fact]

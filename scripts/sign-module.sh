@@ -2,23 +2,25 @@
 # Sign one module.json with an ECDSA P-256 key. The private key never enters the
 # launcher; this script is a publisher-side helper.
 #
-# Default is signature version 3: the signature covers every file below the
-# package directory except module.json, plus the manifest declarations the loader
-# acts on (entry point, kind, distribution, execution, dependencies, settings,
-# capabilities and the schema-3 game catalog). Version 2 covers files only; version 1
-# covers the entry assembly digest only. Pass --v2 or --v1 to keep an older payload.
+# Default is signature version 4: the signature covers every file below the
+# package directory except module.json, the manifest declarations the loader acts on
+# (entry point, kind, distribution, execution, settings, capabilities and the game
+# catalog), and the normalized dependency graph. Version 3 binds the declarations but
+# not the graph; version 2 covers files only; version 1 covers the entry assembly digest
+# only. Pass --v3, --v2 or --v1 to emit an older payload.
 set -euo pipefail
 
 usage() {
-  printf 'Usage: %s <package-directory> <ec-private-key.pem> [--v1|--v2]\n' "$0" >&2
+  printf 'Usage: %s <package-directory> <ec-private-key.pem> [--v1|--v2|--v3]\n' "$0" >&2
 }
 
-signature_version=3
+signature_version=4
 positional=()
 for argument in "$@"; do
   case "$argument" in
     --v1) signature_version=1 ;;
     --v2) signature_version=2 ;;
+    --v3) signature_version=3 ;;
     --help|-h) usage; exit 0 ;;
     *) positional+=("$argument") ;;
   esac
@@ -57,7 +59,7 @@ if [ "$signature_version" -eq 1 ]; then
   # Version 1 canonical text: identity, entry digest and sorted permissions only.
   printf '%s\n%s\n%s\n%s\n%s\n' "$id" "$version" "$sha" "$minimum" "$permissions" >"$payload"
 else
-  # Version 2 and 3 cover every file except module.json itself. Paths are relative
+  # Version 2, 3 and 4 cover every file except module.json itself. Paths are relative
   # to the package directory, use forward slashes and are sorted by ordinal path.
   files_tsv="${payload}.files"
   : >"$files_tsv"
@@ -83,7 +85,7 @@ else
   # file in ordinal path order.
   printf '%s\n%s\n%s\n%s\n%s\n%s\n' \
     "$id" "$version" "$sha" "$minimum" "$permissions" "$signature_version" >"$payload"
-  if [ "$signature_version" -eq 3 ]; then
+  if [ "$signature_version" -ge 3 ]; then
     schema=$(jq -r '.schemaVersion // 1' "$package/module.json")
     # Match ModuleTrust.Normalize: surrounding whitespace is not part of the signed value,
     # and the module reader treats a whitespace-only kind/distribution as absent.
@@ -116,6 +118,29 @@ else
         ]
       | join("\t")
     ' "$package/module.json" >>"$payload"
+    if [ "$signature_version" -ge 4 ]; then
+      requires=$(jq -r '
+        (
+          [(.requires // [])[]
+            | {
+                id: .id,
+                range: ((.range // "*") | gsub("^\\s+|\\s+$"; "")
+                  | if . == "" then "*" else . end),
+                optional: (.optional // false)
+              }]
+          + [(.after // [])[] | {id: ., range: "*", optional: false}]
+          + (if (.schemaVersion // 1) >= 2
+             then [(.afterOptional // [])[] | {id: ., range: "*", optional: true}]
+             else [] end)
+        )
+        | sort_by(.id)[]
+        | ["requires", .id, .range, (if .optional then "1" else "0" end)]
+        | join("\t")
+      ' "$package/module.json")
+      if [ -n "$requires" ]; then
+        printf '%s\n' "$requires" >>"$payload"
+      fi
+    fi
   fi
   while IFS=$'\t' read -r relative digest; do
     printf '%s\t%s\n' "$relative" "$digest" >>"$payload"

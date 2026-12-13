@@ -467,7 +467,7 @@ a test project under `tests/<Name>.Tests`. The module project also carries the b
 `Re.Module.Analyzers` reference (a package normally, the sibling project with
 `--contracts-project`), so `ROOK1001`, `ROOK1002`, `ROOK1010` and `ROOK0001` fail the first build.
 
-The manifest is schema 3, claims `kind: "game"`, derives
+The manifest is schema 4, claims `kind: "game"`, derives
 the command root from the module id (so two `Vendor.Game` scaffolds do not both claim `game`), and
 declares `contributes.games` with `eco:<id>` matching `GameStatus.Id`.
 
@@ -516,7 +516,7 @@ rl module verify Acme.Game/artifacts/modules/acme-game-1.0.0.tar.gz \
 ```
 
 `check` is the source gate; `pack` strips host-owned assemblies, writes `provenance.json`, signs
-version 3 and writes the archive; `verify` is the consumer gate.
+version 4 and writes the archive; `verify` is the consumer gate.
 
 ## Manifest
 
@@ -534,7 +534,7 @@ The extended schema is optional; `platforms` restricts the host where the module
 
 ```json
 {
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "kind": "game",
   "distribution": "bundled",
   "execution": "isolated",
@@ -551,7 +551,7 @@ The extended schema is optional; `platforms` restricts the host where the module
   "sha256": "<64 lowercase hex chars>",
   "signature": "<base64 ECDSA signature>",
   "signatureAlgorithm": "ecdsa-p256-sha256",
-  "signatureVersion": 3,
+  "signatureVersion": 4,
   "files": [
     { "path": "Re.Sample.ExternalModule.dll", "sha256": "<64 lowercase hex chars>" }
   ]
@@ -566,8 +566,8 @@ is still "trusted startup code". Do not describe a module as sandboxed.
 `capabilities` is a schema-1 list of up to 32 lowercase `domain:name` tokens (for example
 `minecraft:instances` or `accounts:provider`). It is descriptive metadata for surfaces that must
 describe a module before running it: `module list` and `module audit` read it without loading the
-assembly. It is **not** a permission grant and is not enforced. Signature version 3 binds the
-capability list, so changing it requires re-signing, but it still grants nothing.
+assembly. It is **not** a permission grant and is not enforced. Signature version 3 or later binds
+the capability list, so changing it requires re-signing, but it still grants nothing.
 An invalid or duplicate capability declaration is refused before assembly load.
 
 `execution` is `in-process` (the default) or `isolated`. In `isolated` mode the host still loads
@@ -625,12 +625,16 @@ not a malicious module.
   post-load assembly stamp must equal `ModuleContract.Version` (3) exactly. Either mismatch is
   refused before the module type is constructed; rebuild the module against the current Contracts
   package. There is no binary fallback or negotiation.
-- Manifest schema: this host accepts schema 1, 2 and 3. A missing `schemaVersion` means 1.
-  Schema 2 adds `afterOptional`; schema 3 adds `contributes`. A future format must add a new schema
-  version rather than silently reusing this one.
+- Manifest schema: this host accepts schema 1, 2, 3 and 4. A missing `schemaVersion` means 1.
+  Schema 2 adds `afterOptional`; schema 3 adds `contributes`; schema 4 adds `requires`. A future
+  format must add a new schema version rather than silently reusing this one.
+- Dependency graph: `requires` carries an id, an optional semantic version range and an optional
+  flag. `after` and `afterOptional` remain the legacy spelling and are normalized into the same
+  list. Pinned trust requires signature version 4, which binds that normalized list; versions 1-3
+  are refused because a `requires` range could otherwise change after signing.
 - Host API: `minHostApi` is the minimum assembly API a module needs. Values below 1 or above
   `ModuleContract.Version` (3) are refused with a named diagnostic. Rebuilt in-tree modules declare
-  3; the scaffold writes `minHostApi: 3`, schema 3 with `contributes.games`, and package version
+  3; the scaffold writes `minHostApi: 3`, schema 4 with `contributes.games`, and package version
   `0.1.0-pre` by default. That package version is repo-local until the contract-3 SDK release; see
   [Scaffold](#scaffold).
 - Fields: unknown manifest fields are rejected instead of ignored. Renaming or removing a field is
@@ -685,23 +689,27 @@ ordinal path:
 <id>\n<version>\n<sha256>\n<minHostApi>\n<comma-joined permissions>\n2\n<path>\t<sha256>\n...
 ```
 
-Version 3 appends the declaration lines before the file lines:
+Version 3 appends the declaration lines before the file lines; version 4 adds the normalized
+`requires` lines after the game lines:
 
 ```text
 <id>\n<version>\n<sha256>\n<minHostApi>\n<comma-joined permissions>\n3\n
 <schemaVersion>\n<kind>\n<distribution>\n<assembly>\n<entry>\n<execution>\n
 <contractVersion-or-empty>\n<after-joined>\n<afterOptional-joined>\n<sorted settings>\n<sorted capabilities>\n
 <game>\t<id>\t<name>\t<store-id=value,...>\t<executable>\t<roots-joined>\t<tools-joined>\n (one per game, sorted by id)
+requires\t<id>\t<range>\t<0-or-1>\n (version 4 only, one per requirement, sorted by id)
 <path>\t<sha256>\n...
 ```
 
 Version 3 covers every file and the manifest declarations the loader acts on: schema version,
 kind, distribution, assembly, entry, execution mode, contract version, `after` order, settings and
 capabilities, plus one `game` line per `contributes.games` entry (id, name, store ids sorted by
-key, executable, roots and tools). Changing any of them requires re-signing. Version 3 is the signer
-default; a signed module that declares `contributes` must use version 3.
+key, executable, roots and tools). Version 4 also binds the normalized dependency graph: every
+`requires`, `after` and `afterOptional` entry with its range and optional flag, sorted by id.
+Changing any of them requires re-signing. Version 4 is the signer default; a signed module that
+declares `contributes` must use version 3 or later.
 
-`signatureVersion: 2` and `3` require a non-empty `files` array that includes the entry `assembly`.
+`signatureVersion: 2`, `3` and `4` require a non-empty `files` array that includes the entry `assembly`.
 Every listed path must be relative and contain no `..`, absolute root, backslash, drive/stream
 separator or NUL; it must resolve inside the module directory, name a regular file and match the
 listed SHA-256. The manifest `sha256` stays the entry assembly's digest and must match its `files`
@@ -710,22 +718,23 @@ every regular file under the module directory except `module.json` that `files` 
 symlinks and other reparse points are skipped while enumerating and refused when listed.
 `signatureVersion: 1` (or absent) keeps the entry-only payload, must not declare `files`, and covers
 only `assembly`; it is accepted only outside pinned trust. Permissive trust also accepts version 2
-as whole-file integrity. A pinned host requires version 3, the only version that binds the manifest
-declarations the loader acts on, and refuses versions 1 and 2.
+as whole-file integrity. A pinned host requires version 4, the only version that binds the manifest
+declarations and the normalized dependency graph the loader acts on, and refuses versions 1, 2 and
+3.
 
-Removing `files` or `signatureVersion` from a version-2 or version-3 manifest turns it into a
+Removing `files` or `signatureVersion` from a version-2, 3 or 4 manifest turns it into a
 version-1 manifest whose canonical text cannot reproduce the older signature, so verification
-fails closed. A version-2/3 manifest with a `files` list but no matching signature still has its
+fails closed. A version-2/3/4 manifest with a `files` list but no matching signature still has its
 file list checked under permissive trust, but is reported as digest-only or unsigned, never signed.
 
-The digest covers the entry assembly's file bytes. A version-2 or version-3 signature additionally
+The digest covers the entry assembly's file bytes. A version-2, 3 or 4 signature additionally
 covers every listed sibling: another DLL or a data file that changes no longer loads. A registry
 install also verifies the whole package archive's SHA-256 before extraction; a local directory
 install has no such archive digest, so the manifest check is the only integrity check there. The
 launcher never holds a private key. Once a module
 passes, `LoadedModule.Verification` records `Unsigned`, `DigestOnly`, `SignedEntryOnly` (a valid
 signature-version-1 signature outside pinned trust: the entry assembly only) or `Signed` (a valid
-signature-version-2 or 3 signature: the whole listed directory), and `LoadedModule.Permissions`
+signature-version-2, 3 or 4 signature: the whole listed directory), and `LoadedModule.Permissions`
 preserves the manifest's advisory permission names. That record is derived from verification, not
 from the manifest's claimed fields: an unsigned module is never reported as `Signed`, even if
 `module.json` contains a `signature` string. `rl module list` and `module audit` report the deployment trust mode plus each
@@ -794,8 +803,9 @@ cannot brick an otherwise valid installation.
 ## Publishing checklist
 
 - Build the module against `Re.Module.Sdk` contract version 3; publish the SDK package version
-  and declare `minHostApi: 3` in the manifest (the scaffold does both by default). Use schema 3
-  with `contributes.games` for a game catalog; schema 1 remains valid for a module with no catalog.
+  and declare `minHostApi: 3` in the manifest (the scaffold does both by default). Use schema 4
+  with `contributes.games` for a game catalog and `requires` for typed dependencies; schema 1
+  remains valid for a module with no catalog or dependencies.
 - Run `ModuleConformance.Inspect` in CI and keep the report empty.
 - Add an acceptance journey with fake external services; do not claim an untested real platform.
 - Publish the module folder with `module.json`, its assembly and its private dependencies.
@@ -1002,10 +1012,11 @@ RL_MODULE_TRUST_MODE=pinned RL_MODULE_TRUST_KEY=$PWD/publisher-public.pem \
 
 The script lists every regular file below the package directory except `module.json` itself (all
 DLLs, the entry assembly, PDBs and data files; the strict list, not only `*.dll`), sorts them by
-ordinal path, computes each SHA-256, and signs the version-3 canonical text by default. Version 3
-writes `signatureVersion: 3` and `files` and also binds the manifest declarations above; version 2
-writes `signatureVersion: 2` and the file list only; version 1 writes the legacy
-entry-assembly-only payload (no `files`, no `signatureVersion`). Pass `--v2` or `--v1` to select an
-older payload. Re-sign after changing any identity field, any listed file, the permissions, or a
-version-3 declaration. A checked-in private key is never acceptable; the trust history records
+ordinal path, computes each SHA-256, and signs the version-4 canonical text by default. Version 4
+writes `signatureVersion: 4` and `files` and also binds the manifest declarations and dependency
+graph above; version 3 writes `signatureVersion: 3` and the declarations without the graph; version
+2 writes the file list only; version 1 writes the legacy entry-assembly-only payload (no `files`,
+no `signatureVersion`). Pass `--v3`, `--v2` or `--v1` to select an older payload. Re-sign after
+changing any identity field, any listed file, the permissions, a declaration or a dependency
+range. A checked-in private key is never acceptable; the trust history records
 signer fingerprints so a key change is visible.

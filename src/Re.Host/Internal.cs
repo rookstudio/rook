@@ -14,6 +14,9 @@ internal sealed class RegisteredPlugin
 
     public required TrustLevel Trust { get; init; }
 
+    /// <summary>Loader-assigned module provenance; null for host-registered plugins.</summary>
+    public ModuleOrigin? Origin { get; init; }
+
     public required PluginBuilder Builder { get; set; }
 
     public required PluginEvents Events { get; init; }

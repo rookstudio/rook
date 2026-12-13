@@ -4,14 +4,14 @@ using Re.Module.Sdk;
 
 namespace Re.Modules.Tests;
 
-/// <summary>Signature version 3 binds the manifest declarations the loader acts on, and the file
-/// set is compared ordinally so a case-variant sibling cannot slip past a listed path. Pinned trust
-/// requires version 3; permissive trust keeps version 2 as file integrity without a declaration
-/// binding.</summary>
+/// <summary>Signature version 3 binds the manifest declarations the loader acts on, version 4 adds
+/// the normalized dependency graph, and the file set is compared ordinally so a case-variant sibling
+/// cannot slip past a listed path. Pinned trust requires version 4; permissive trust keeps version 2
+/// as file integrity without a declaration binding.</summary>
 public sealed class ModuleSignatureVersionTests
 {
     [Fact]
-    public void PinnedRefusesVersion2ButAdmitsTheSameManifestUnderVersion3()
+    public void PinnedRefusesVersion2ButAdmitsTheSameManifestUnderVersion4()
     {
         using var tree = new TempTree();
         var directory = tree.PathFor("pinned-version");
@@ -35,24 +35,54 @@ public sealed class ModuleSignatureVersionTests
 
         refused.Verification.Should().Be(ModuleVerification.Unsigned);
         refused.Error.Should().Contain("signature version 2")
-            .And.Contain("requires signature version 3")
-            .And.Contain("declarations");
+            .And.Contain("requires signature version 4")
+            .And.Contain("dependency graph");
 
         var declarations = Declarations("Re.Sample.Entry");
-        var version3 = new ModuleSignaturePayload("pinned", "1.0.0", digest, 2, permissions)
+        var version4 = new ModuleSignaturePayload("pinned", "1.0.0", digest, 2, permissions)
+        {
+            SignatureVersion = ModuleSignaturePayload.DependencyGraphVersion,
+            Files = files,
+            Declarations = declarations,
+        };
+        var admitted = ModuleTrustVerifier.VerifyManifest(
+            "pinned", "1.0.0", "Entry.dll", digest, Sign(key, version4),
+            ModuleTrustVerifier.SignatureAlgorithm, 2, permissions, directory, pinned,
+            key, null, ModuleSignaturePayload.DependencyGraphVersion, files,
+            declarations: declarations);
+
+        admitted.Error.Should().BeNull();
+        admitted.Verification.Should().Be(ModuleVerification.Signed);
+    }
+
+    [Fact]
+    public void PinnedRefusesVersion3BecauseTheDependencyGraphIsUnbound()
+    {
+        using var tree = new TempTree();
+        var directory = tree.PathFor("pinned-v3");
+        Directory.CreateDirectory(directory);
+        File.WriteAllBytes(Path.Combine(directory, "Entry.dll"), [0x4d, 0x5a, 0x09]);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var digest = ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, "Entry.dll"));
+        var files = new[] { new ModuleSignedFile("Entry.dll", digest) };
+        var declarations = Declarations("Re.Sample.Entry");
+        var payload = new ModuleSignaturePayload("pinned-v3", "1.0.0", digest, 2, [])
         {
             SignatureVersion = ModuleSignaturePayload.ManifestAndFilesVersion,
             Files = files,
             Declarations = declarations,
         };
-        var admitted = ModuleTrustVerifier.VerifyManifest(
-            "pinned", "1.0.0", "Entry.dll", digest, Sign(key, version3),
-            ModuleTrustVerifier.SignatureAlgorithm, 2, permissions, directory, pinned,
-            key, null, ModuleSignaturePayload.ManifestAndFilesVersion, files,
+
+        var refused = ModuleTrustVerifier.VerifyManifest(
+            "pinned-v3", "1.0.0", "Entry.dll", digest, Sign(key, payload),
+            ModuleTrustVerifier.SignatureAlgorithm, 2, [], directory,
+            new ModuleTrustPolicy(ModuleTrustMode.Pinned), key, null,
+            ModuleSignaturePayload.ManifestAndFilesVersion, files,
             declarations: declarations);
 
-        admitted.Error.Should().BeNull();
-        admitted.Verification.Should().Be(ModuleVerification.Signed);
+        refused.Verification.Should().Be(ModuleVerification.Unsigned);
+        refused.Error.Should().Contain("requires signature version 4")
+            .And.Contain("dependency graph");
     }
 
     [Fact]
@@ -78,6 +108,50 @@ public sealed class ModuleSignatureVersionTests
 
         accepted.Error.Should().BeNull();
         accepted.Verification.Should().Be(ModuleVerification.Signed);
+    }
+
+    [Fact]
+    public void Version4SignatureBindsTheDependencyGraph()
+    {
+        using var tree = new TempTree();
+        var directory = tree.PathFor("v4-dependencies");
+        Directory.CreateDirectory(directory);
+        File.WriteAllBytes(Path.Combine(directory, "Entry.dll"), [0x4d, 0x5a, 0x08]);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var digest = ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, "Entry.dll"));
+        var files = new[] { new ModuleSignedFile("Entry.dll", digest) };
+        var declarations = Declarations("Re.Sample.Entry") with
+        {
+            Requires = [new ModuleRequirement("dep", "^1.0.0")],
+        };
+        var payload = new ModuleSignaturePayload("v4", "1.0.0", digest, 2, [])
+        {
+            SignatureVersion = ModuleSignaturePayload.DependencyGraphVersion,
+            Files = files,
+            Declarations = declarations,
+        };
+        var signature = Sign(key, payload);
+
+        var accepted = ModuleTrustVerifier.VerifyManifest(
+            "v4", "1.0.0", "Entry.dll", digest, signature,
+            ModuleTrustVerifier.SignatureAlgorithm, 2, [], directory,
+            new ModuleTrustPolicy(), key, null,
+            ModuleSignaturePayload.DependencyGraphVersion, files,
+            declarations: declarations);
+        accepted.Error.Should().BeNull();
+
+        var changed = declarations with
+        {
+            Requires = [new ModuleRequirement("dep", "^2.0.0")],
+        };
+        var refused = ModuleTrustVerifier.VerifyManifest(
+            "v4", "1.0.0", "Entry.dll", digest, signature,
+            ModuleTrustVerifier.SignatureAlgorithm, 2, [], directory,
+            new ModuleTrustPolicy(), key, null,
+            ModuleSignaturePayload.DependencyGraphVersion, files,
+            declarations: changed);
+        refused.Error.Should().Contain("signature");
+        refused.Verification.Should().Be(ModuleVerification.Unsigned);
     }
 
     [Fact]

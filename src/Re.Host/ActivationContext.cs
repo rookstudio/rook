@@ -20,6 +20,8 @@ internal sealed class ActivationContext : IActivationContext
 
     public PluginId Id => _plugin.Id;
 
+    public ModuleOrigin? Origin => _plugin.Origin;
+
     public string Version => _plugin.Version;
 
     public TrustLevel Trust => _plugin.Trust;

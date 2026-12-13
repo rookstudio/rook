@@ -43,7 +43,7 @@ public sealed class ModuleTemplateTests
             manifest.GetProperty("entry").GetString().Should().Be("Acme.Game.GameModule");
             manifest.GetProperty("minHostApi").GetInt32()
                 .Should().Be(ModuleTemplate.MinimumHostApi);
-            manifest.GetProperty("schemaVersion").GetInt32().Should().Be(3);
+            manifest.GetProperty("schemaVersion").GetInt32().Should().Be(4);
             manifest.GetProperty("distribution").GetString().Should().Be("registry");
             manifest.GetProperty("capabilities").EnumerateArray()
                 .Select(item => item.GetString())
@@ -181,7 +181,7 @@ public sealed class ModuleTemplateTests
             project.Should().Contain("analyzers");
             var manifest = System.Text.Json.JsonDocument.Parse(
                 File.ReadAllText(Path.Combine(result.Root, "module.json"))).RootElement;
-            manifest.GetProperty("schemaVersion").GetInt32().Should().Be(3);
+            manifest.GetProperty("schemaVersion").GetInt32().Should().Be(4);
             manifest.GetProperty("contributes").GetProperty("games")
                 .EnumerateArray().Should().ContainSingle();
         }

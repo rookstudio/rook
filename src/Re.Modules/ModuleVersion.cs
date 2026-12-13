@@ -100,9 +100,10 @@ public readonly record struct ModuleVersion(
                 $"{Major}.{Minor}.{Patch}-{PreRelease}");
 }
 
-/// <summary>A small range grammar for index dependencies: exact versions, <c>*</c>, comma/space
-/// separated comparisons, caret and tilde. It deliberately does not try to reimplement every NuGet
-/// interval syntax; the grammar is documented in <c>docs/module-sdk.md</c>.</summary>
+/// <summary>A small range grammar shared by index dependencies and schema-4 manifest
+/// <c>requires</c>: exact versions, <c>*</c>, comma/space separated comparisons, caret and tilde.
+/// It deliberately does not try to reimplement every NuGet interval syntax; the grammar is
+/// documented in <c>docs/module-sdk.md</c>.</summary>
 public sealed record ModuleVersionRange
 {
     private readonly IReadOnlyList<Func<ModuleVersion, bool>> _tests;

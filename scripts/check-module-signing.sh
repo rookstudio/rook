@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Hermetic check of the module signature-v3 payload. The shell signer and the launcher verifier
-# must produce the same canonical text, including the afterOptional and game declaration lines. A
+# Hermetic check of the module signature-v4 payload. The shell signer and the launcher verifier
+# must produce the same canonical text, including the afterOptional, game and requires lines. A
 # missing line signs a different payload than the loader verifies, which only shows up after a real
 # key signs a real package.
 set -euo pipefail
@@ -15,7 +15,7 @@ package="$tmp/package"
 mkdir -p "$package"
 cat >"$package/module.json" <<'JSON'
 {
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "id": "fixture",
   "version": "1.2.3",
   "kind": "Extension",
@@ -25,6 +25,7 @@ cat >"$package/module.json" <<'JSON'
   "execution": "in-process",
   "contractVersion": 3,
   "minHostApi": 3,
+  "requires": [{"id": "core", "range": "^1.0.0"}],
   "after": ["alpha"],
   "afterOptional": ["accounts"],
   "settings": ["z", "a"],
@@ -50,15 +51,15 @@ openssl pkey -in "$tmp/private.pem" -pubout -out "$tmp/public.pem"
 "$root/scripts/sign-module.sh" "$package" "$tmp/private.pem" >/dev/null
 
 manifest="$package/module.json"
-[ "$(jq -r '.signatureVersion' "$manifest")" = 3 ] || {
-  printf 'check-module-signing: signer did not emit signature version 3\n' >&2
+[ "$(jq -r '.signatureVersion' "$manifest")" = 4 ] || {
+  printf 'check-module-signing: signer did not emit signature version 4\n' >&2
   exit 1
 }
 printf '%s' "$(jq -r '.signature' "$manifest")" | base64 -d >"$tmp/signature.der"
 
 canonical() {
   local source=$1 target=$2 id version sha minimum permissions schema kind distribution
-  local assembly entry execution contract after after_optional settings capabilities games
+  local assembly entry execution contract after after_optional settings capabilities games requires
   id=$(jq -r '.id' "$source")
   version=$(jq -r '.version' "$source")
   sha=$(sha256sum "$package/Fixture.dll" | cut -d' ' -f1)
@@ -87,15 +88,36 @@ canonical() {
         ((.tools // []) | join(","))
       ] | join("\t")
   ' "$source")
+  requires=$(jq -r '
+    (
+      [(.requires // [])[]
+        | {
+            id: .id,
+            range: ((.range // "*") | gsub("^\\s+|\\s+$"; "")
+              | if . == "" then "*" else . end),
+            optional: (.optional // false)
+          }]
+      + [(.after // [])[] | {id: ., range: "*", optional: false}]
+      + (if (.schemaVersion // 1) >= 2
+         then [(.afterOptional // [])[] | {id: ., range: "*", optional: true}]
+         else [] end)
+    )
+    | sort_by(.id)[]
+    | ["requires", .id, .range, (if .optional then "1" else "0" end)]
+    | join("\t")
+  ' "$source")
 
   {
     printf '%s\n%s\n%s\n%s\n%s\n%s\n' \
-      "$id" "$version" "$sha" "$minimum" "$permissions" "3"
+      "$id" "$version" "$sha" "$minimum" "$permissions" "4"
     printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' \
       "$schema" "$kind" "$distribution" "$assembly" "$entry" "$execution" \
       "$contract" "$after" "$after_optional" "$settings" "$capabilities"
     if [ -n "$games" ]; then
       printf '%s\n' "$games"
+    fi
+    if [ -n "$requires" ]; then
+      printf '%s\n' "$requires"
     fi
     while IFS= read -r relative; do
       [ -n "$relative" ] || continue
@@ -107,7 +129,7 @@ canonical() {
 canonical "$manifest" "$tmp/payload"
 openssl dgst -sha256 -verify "$tmp/public.pem" \
   -signature "$tmp/signature.der" "$tmp/payload" >/dev/null || {
-  printf 'check-module-signing: signature does not verify over the documented v3 payload\n' >&2
+  printf 'check-module-signing: signature does not verify over the documented v4 payload\n' >&2
   exit 1
 }
 

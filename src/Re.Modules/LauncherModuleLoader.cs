@@ -43,6 +43,27 @@ public sealed record LoadedModule(
     /// <summary>The contract version the manifest optionally claimed, kept only as metadata; the
     /// PE reference above is authoritative.</summary>
     public int? DeclaredContractVersion { get; init; }
+
+    /// <summary>The manifest version that admitted this module.</summary>
+    public string ManifestVersion { get; init; } = "0.0.0";
+
+    /// <summary>The manifest schema version that admitted this module.</summary>
+    public int SchemaVersion { get; init; }
+
+    /// <summary>The generation id shared by every module in one loader result.</summary>
+    public string GenerationId { get; init; } = string.Empty;
+
+    /// <summary>The admitted module directory or package snapshot.</summary>
+    public string? SnapshotPath { get; init; }
+
+    /// <summary>Loader provenance for broker diagnostics and point ownership.</summary>
+    public ModuleOrigin Origin => new(
+        Module.Id,
+        ManifestVersion,
+        SchemaVersion,
+        GenerationId,
+        SnapshotPath,
+        Verification.ToString());
 }
 
 /// <summary>Everything a startup module scan produced. Errors are values, never a reason to keep the
@@ -60,6 +81,10 @@ public sealed class LauncherModuleSet : IDisposable
         new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<string, string> _dynamicRootOwners =
         new(StringComparer.Ordinal);
+
+    /// <summary>Identifies one loader result. A plugin registered from this set carries the same
+    /// id, so a stale object can be told from the current generation.</summary>
+    public string GenerationId { get; init; } = Guid.NewGuid().ToString("n");
 
     /// <summary>True until <see cref="Unload"/> has been called. A set without loaded assemblies
     /// has nothing to unload.</summary>
@@ -138,6 +163,11 @@ public sealed class LauncherModuleSet : IDisposable
         _pluginVerification.TryGetValue(pluginId, out var verification)
             ? verification
             : ModuleVerification.Unsigned;
+
+    /// <summary>The loader origin for the module that contributed <paramref name="pluginId"/>.
+    /// Null when the plugin was not registered by this set.</summary>
+    public ModuleOrigin? OriginOf(PluginId pluginId) =>
+        Modules.FirstOrDefault(module => module.Plugins.Any(plugin => plugin.Id == pluginId))?.Origin;
 
     /// <summary>Maps a contributed plugin to the trust tier the composition should claim:
     /// <see cref="TrustLevel.Signed"/> only when the module's signature covered every listed file.
@@ -312,7 +342,7 @@ public static class LauncherModuleLoader
         if (services.Find<PartyInviteRegistry>() is null)
             services.Provide(new PartyInviteRegistry());
 
-        var result = new LauncherModuleSet();
+        var result = new LauncherModuleSet { GenerationId = Guid.NewGuid().ToString("n") };
         var dynamicSources = services.Find<DynamicCommandSourceRegistry>();
         result.AttachDynamicSourceRegistry(dynamicSources);
         var manifests = new List<ModuleManifest>();
@@ -616,7 +646,15 @@ public static class LauncherModuleLoader
                     continue;
                 }
 
+                var origin = new ModuleOrigin(
+                    manifest.Id,
+                    manifest.Version,
+                    manifest.SchemaVersion,
+                    result.GenerationId,
+                    manifest.Directory,
+                    trust.Verification.ToString());
                 var staged = services.Fork();
+                staged.Origin = origin;
                 var builder = new ModuleBuilder(staged);
                 var liveGames = staged.Find<IGameStatusRegistry>();
                 var stagedGames = liveGames is null
@@ -927,6 +965,10 @@ public static class LauncherModuleLoader
                             ContractAssemblyVersion = abi.ActualVersion?.ToString()
                                 ?? ModuleAbi.HostAssemblyVersion,
                             DeclaredContractVersion = manifest.ContractVersion,
+                            ManifestVersion = manifest.Version,
+                            SchemaVersion = manifest.SchemaVersion,
+                            GenerationId = result.GenerationId,
+                            SnapshotPath = manifest.Directory,
                         });
                     if (liveGames is not null)
                         staged.ReplaceForHost(liveGames);
@@ -1292,8 +1334,9 @@ public static class LauncherModuleLoader
             }
 
             var loadable = true;
-            foreach (var dependency in manifest.After ?? [])
+            foreach (var requirement in manifest.Requirements())
             {
+                var dependency = requirement.Id;
                 if (string.IsNullOrWhiteSpace(dependency))
                 {
                     errors.Add($"Module '{manifest.Id}' has an empty required dependency.");
@@ -1303,7 +1346,7 @@ public static class LauncherModuleLoader
 
                 if (!byId.TryGetValue(dependency, out var before))
                 {
-                    if (availableModuleIds?.Contains(dependency) == true)
+                    if (requirement.Optional || availableModuleIds?.Contains(dependency) == true)
                         continue;
                     errors.Add(
                         $"Module '{manifest.Id}' requires '{dependency}', which is not installed.");
@@ -1313,28 +1356,33 @@ public static class LauncherModuleLoader
 
                 if (!Visit(before))
                 {
+                    if (requirement.Optional)
+                    {
+                        if (cycleNodes.Contains(manifest.Id))
+                        {
+                            loadable = false;
+                            break;
+                        }
+                        continue;
+                    }
+
                     errors.Add(
                         $"Module '{manifest.Id}' requires '{dependency}', which could not be loaded.");
                     loadable = false;
                     break;
                 }
-            }
 
-            if (loadable && manifest.SchemaVersion >= ModuleManifest.OptionalOrderingSchemaVersion)
-            {
-                foreach (var dependency in manifest.AfterOptional ?? [])
+                if (requirement.Range is { } rangeText
+                    && rangeText != "*"
+                    && !RangeContains(rangeText, before.Version, out var rangeError))
                 {
-                    if (string.IsNullOrWhiteSpace(dependency))
+                    if (requirement.Optional)
                         continue;
-                    if (!byId.TryGetValue(dependency, out var before))
-                        continue;
-
-                    Visit(before);
-                    if (cycleNodes.Contains(manifest.Id))
-                    {
-                        loadable = false;
-                        break;
-                    }
+                    errors.Add(
+                        $"Module '{manifest.Id}' requires '{dependency}' matching '{rangeText}', but "
+                        + rangeError);
+                    loadable = false;
+                    break;
                 }
             }
 
@@ -1354,6 +1402,31 @@ public static class LauncherModuleLoader
             Visit(manifest);
 
         return ordered;
+    }
+
+    private static bool RangeContains(
+        string rangeText, string versionText, out string error)
+    {
+        if (!ModuleVersionRange.TryParse(rangeText, out var range, out var rangeError))
+        {
+            error = $"its range is invalid: {rangeError}";
+            return false;
+        }
+
+        if (!ModuleVersion.TryParse(versionText, out var version, out var versionError))
+        {
+            error = $"installed version '{versionText}' is not a semantic version: {versionError}";
+            return false;
+        }
+
+        if (range!.Contains(version))
+        {
+            error = string.Empty;
+            return true;
+        }
+
+        error = $"installed version '{versionText}' is outside that range.";
+        return false;
     }
 
 

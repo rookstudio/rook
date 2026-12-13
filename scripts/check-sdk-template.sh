@@ -165,10 +165,10 @@ env -u RL_MODULES NUGET_PACKAGES="$root/packages" \
     printf 'package scaffold publish is missing its manifest or assembly\n' >&2
     exit 1
 }
-jq -e '.schemaVersion == 3
+jq -e '.schemaVersion == 4
     and (.contributes.games | length) == 1
     and .contributes.games[0].id == ("eco:" + .id)' "$publish/module.json" >/dev/null || {
-    printf 'package scaffold did not publish a schema-3 game catalog\n' >&2
+    printf 'package scaffold did not publish a schema-4 game catalog\n' >&2
     cat "$publish/module.json" >&2
     exit 1
 }

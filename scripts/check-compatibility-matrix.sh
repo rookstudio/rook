@@ -95,6 +95,9 @@ expected: dict[str, str | None] = {
     "signature.manifest-and-files": constant(
         trust, r"public const int ManifestAndFilesVersion = (\d+);",
         "ModuleSignaturePayload.ManifestAndFilesVersion"),
+    "signature.dependency-graph": constant(
+        trust, r"public const int DependencyGraphVersion = (\d+);",
+        "ModuleSignaturePayload.DependencyGraphVersion"),
     "execution.modes": ",".join(filter(None, [
         constant(manifest, r'public const string InProcess = "([^"]+)";',
                  "ModuleExecution.InProcess"),
@@ -197,12 +200,13 @@ if all(expected[key] is not None for key in
         fail("source: ModuleManifest.MinimumSchemaVersion exceeds CurrentSchemaVersion")
 signature_numbers = [
     int(expected[key]) for key in
-    ("signature.entry-only", "signature.all-files", "signature.manifest-and-files")
+    ("signature.entry-only", "signature.all-files", "signature.manifest-and-files",
+     "signature.dependency-graph")
     if expected[key] is not None]
-if len(signature_numbers) == 3 and (
+if len(signature_numbers) == 4 and (
         signature_numbers != sorted(signature_numbers)
-        or len(set(signature_numbers)) != 3):
-    fail(f"source: signature versions are not three increasing values: {signature_numbers}")
+        or len(set(signature_numbers)) != 4):
+    fail(f"source: signature versions are not four increasing values: {signature_numbers}")
 
 # The "what a module must declare" table must cover every host API from 1 through the generated
 # module default, so a contract bump cannot leave a stale row set behind.
@@ -234,7 +238,8 @@ distribution_tokens = set(normalize("distribution.values", expected["distributio
 execution_tokens = set(normalize("execution.modes", expected["execution.modes"] or ""))
 signature_tokens = {
     int(expected[key]) for key in
-    ("signature.entry-only", "signature.all-files", "signature.manifest-and-files")
+    ("signature.entry-only", "signature.all-files", "signature.manifest-and-files",
+     "signature.dependency-graph")
     if expected[key]
 }
 
@@ -294,10 +299,13 @@ for path in manifest_paths:
     if data.get("contributes") is not None and isinstance(schema, int) and schema < 3:
         fail(f"{label}: contributes requires schemaVersion 3")
 
+    if data.get("requires") is not None and isinstance(schema, int) and schema < 4:
+        fail(f"{label}: requires requires schemaVersion 4")
+
     if str(kind).lower() == "game" and isinstance(schema, int) and schema >= 3:
         games = (data.get("contributes") or {}).get("games") or []
         if not games:
-            fail(f"{label}: a schema-3 game must declare contributes.games")
+            fail(f"{label}: a schema-3+ game must declare contributes.games")
 
 # The negative probe mutates only temporary copies; the checked-in documents are never written.
 if not failures:

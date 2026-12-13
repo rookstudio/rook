@@ -43,6 +43,43 @@ public sealed class ModuleSignatureVersionTests
     }
 
     [Fact]
+    public void CanonicalV4_AddsOneNormalizedRequiresLinePerDependency()
+    {
+        var payload = new ModuleSignaturePayload("fake", "1.0.0", "abc", 1, [])
+        {
+            SignatureVersion = ModuleSignaturePayload.DependencyGraphVersion,
+            Files = [new ModuleSignedFile("fake.dll", "abc")],
+            Declarations = new ModuleSignatureDeclarations(
+                SchemaVersion: 4,
+                Kind: "extension",
+                Distribution: "registry",
+                Assembly: "fake.dll",
+                Entry: "Fake.Module",
+                Execution: "in-process",
+                ContractVersion: 3,
+                After: [],
+                AfterOptional: [],
+                Settings: [],
+                Capabilities: [])
+            {
+                Requires =
+                [
+                    new ModuleRequirement("z", "^2.0.0", Optional: true),
+                    new ModuleRequirement("a", "*"),
+                ],
+            },
+        };
+
+        var canonical = payload.Canonical();
+
+        canonical.Should().Contain("4\n")
+            .And.Contain("requires\ta\t*\t0\n")
+            .And.Contain("requires\tz\t^2.0.0\t1\n");
+        canonical.IndexOf("requires\ta\t", StringComparison.Ordinal)
+            .Should().BeLessThan(canonical.IndexOf("requires\tz\t", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void V2SignedModulePassesPermissiveVerificationAndLoads()
     {
         var root = TempRoot();
@@ -231,7 +268,7 @@ public sealed class ModuleSignatureVersionTests
     }
 
     [Fact]
-    public void PinnedRefusesAV1PackageAndNamesSignatureVersionThree()
+    public void PinnedRefusesAV1PackageAndNamesSignatureVersionFour()
     {
         using var package = new FakePackage(TempRoot(), "v1-pinned");
         try
@@ -244,7 +281,7 @@ public sealed class ModuleSignatureVersionTests
             verification.Valid.Should().BeFalse();
             verification.Verification.Should().Be(ModuleVerification.Unsigned);
             verification.Error.Should().Contain("signature version 1")
-                .And.Contain("requires signature version 3")
+                .And.Contain("requires signature version 4")
                 .And.Contain("only the entry assembly");
         }
         finally
@@ -333,7 +370,7 @@ public sealed class ModuleSignatureVersionTests
             package.RemoveManifestFields("signatureVersion");
             var withoutVersionAndFiles = package.Verify(ModuleTrustMode.Pinned);
             withoutVersionAndFiles.Valid.Should().BeFalse();
-            withoutVersionAndFiles.Error.Should().Contain("requires signature version 3");
+            withoutVersionAndFiles.Error.Should().Contain("requires signature version 4");
         }
         finally
         {

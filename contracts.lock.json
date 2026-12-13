@@ -5,10 +5,10 @@
       "state": "unstable",
       "version": 17,
       "file": "tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Contracts.txt",
-      "sha256": "9b5f665f1c99aed3be35dabd48f67a4286f3003194fcadb37f9fb797613122b5",
+      "sha256": "7e7cb27c120807947439e373691c7df8f4338f126751c6aa7a27e9db823159f3",
       "lastDecision": {
-        "date": "2026-12-12",
-        "reason": "Add IHostInfo so modules can locate the running launcher and active profile",
+        "date": "2026-12-13",
+        "reason": "expose loader-assigned module origin on ModuleServices",
         "adr": "",
         "version": 17
       }

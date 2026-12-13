@@ -151,12 +151,14 @@ supported.
 - A scaffold still gets conformance only by default; `--testing-version` selects the packaged test
   host, while a local `--contracts-project` infers the sibling project.
 - A `signatureVersion: 2` signature covers every regular file in the module directory except
-  `module.json`, and the loader refuses any unlisted regular file. `signatureVersion: 3` also binds
-  the manifest declarations the loader acts on (entry point, kind, distribution, execution,
-  `after` ordering, settings and capabilities), so changing one requires re-signing. Version 1 is
-  `signed-entry-only` and is accepted only outside pinned trust; permissive trust accepts version
-  2 as file integrity, while a pinned host requires version 3 and refuses versions 1 and 2. Registry installs verify a whole-archive SHA-256 before extraction; a
-  local directory install has no archive digest, so versions 2 and 3 bind sibling files.
+  `module.json`, and the loader refuses any unlisted regular file. Versions 3 and 4 also bind the
+  manifest declarations the loader acts on (entry point, kind, distribution, execution, `after`
+  ordering, settings and capabilities), and version 4 binds the normalized dependency graph, so
+  changing either requires re-signing. Version 1 is `signed-entry-only` and is accepted only
+  outside pinned trust; permissive trust accepts version 2 as file integrity, while a pinned host
+  requires version 4 and refuses versions 1, 2 and 3. Registry installs verify a whole-archive
+  SHA-256 before extraction; a local directory install has no archive digest, so versions 2, 3
+  and 4 bind sibling files.
 - `rl module verify` is trust-only by default: it checks manifest, compatibility, digest, signature,
   revocation and declared dependencies without loading the assembly. `--load` is the explicit
   opt-in that stages the package in a temporary root and runs the production loader; it executes

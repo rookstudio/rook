@@ -24,6 +24,13 @@ public sealed class LauncherModuleLoaderTests
         loaded.Modules[0].ContractVersion.Should().Be(Re.Module.Sdk.ModuleContract.Version);
         loaded.Modules[0].ContractAssemblyVersion.Should().Be(
             $"{ModuleContract.Version}.0.0.0");
+        var origin = loaded.Modules[0].Origin;
+        origin.ModuleId.Should().Be("external-sample");
+        origin.ManifestVersion.Should().Be("1.0.0");
+        origin.SchemaVersion.Should().Be(1);
+        origin.GenerationId.Should().Be(loaded.GenerationId);
+        origin.SnapshotPath.Should().Be(moduleDirectory);
+        origin.Verification.Should().Be(nameof(ModuleVerification.Unsigned));
     }
 
     [Fact]
@@ -92,6 +99,67 @@ public sealed class LauncherModuleLoaderTests
 
         errors.Should().BeEmpty();
         ordered.Should().ContainSingle(manifest => manifest.Id == "only");
+    }
+
+    [Fact]
+    public void RequiredVersionRangeRefusesAnInstalledVersionOutsideIt()
+    {
+        var errors = new List<string>();
+
+        var ordered = LauncherModuleLoader.Order(
+            [
+                new ModuleManifest
+                {
+                    Id = "dependent",
+                    Assembly = "dependent.dll",
+                    Entry = "dependent",
+                    SchemaVersion = 4,
+                    Requires = [new ModuleRequirement("core", "^1.0.0")],
+                },
+                new ModuleManifest
+                {
+                    Id = "core",
+                    Assembly = "core.dll",
+                    Entry = "core",
+                    SchemaVersion = 1,
+                    Version = "2.0.0",
+                },
+            ],
+            errors);
+
+        errors.Should().Contain(error => error.Contains("matching '^1.0.0'", StringComparison.Ordinal)
+            && error.Contains("2.0.0", StringComparison.Ordinal));
+        ordered.Select(manifest => manifest.Id).Should().Equal("core");
+    }
+
+    [Fact]
+    public void OptionalRequirementOutsideRangeDoesNotSkipTheDependent()
+    {
+        var errors = new List<string>();
+
+        var ordered = LauncherModuleLoader.Order(
+            [
+                new ModuleManifest
+                {
+                    Id = "dependent",
+                    Assembly = "dependent.dll",
+                    Entry = "dependent",
+                    SchemaVersion = 4,
+                    Requires = [new ModuleRequirement("core", "^1.0.0", Optional: true)],
+                },
+                new ModuleManifest
+                {
+                    Id = "core",
+                    Assembly = "core.dll",
+                    Entry = "core",
+                    SchemaVersion = 1,
+                    Version = "2.0.0",
+                },
+            ],
+            errors);
+
+        errors.Should().BeEmpty();
+        ordered.Select(manifest => manifest.Id).Should().Equal("core", "dependent");
     }
 
     [Fact]

@@ -17,8 +17,9 @@ broker pilot are.
 | Ring 0 — fix the DRG/DrgMint handoff | **done** | `DrgCrossModuleLoaderTests`, `ModuleTestHostTests` fork tests, `ModsApplyWithAProviderInstallsItsRuntimeFile` |
 | Ring 1 — `drg/integration@1` pilot | **done for DRG** | `DrgMintModuleTests`, `TwoProvidersRefuseApplyInsteadOfBuildingAPlainPak`, `DrgProviderSecurityTests` |
 | Host point status / optional lookup | **done** | `ExtensionPointStatus`, `IExtensionPoint.Verdicts`, `IActivationContext.TryExtensionPoint`; `Re.Abi` approval + contract lock |
-| Ring 2 — `ModuleOrigin`, contribution ids, lifecycle-aware exports | **not started** | see §7 |
-| Ring 3 — schema 4 `requires`, signature v4 | **deferred** | see §8 and the stop/go gates |
+| Ring 2 — `ModuleOrigin`, contribution ids | **done** | see §7; `ModuleOrigin`, `ContributionStatus` provenance and host tests |
+| Ring 3 — schema 4 `requires`, signature v4 | **done for the dependency path** | see §8; `requires`, normalized ordering, signature v4, pinned tests |
+| `kind: library`, `provides`, `sharedAssemblies` | **still cut** | no consumer; see §3 and §9 |
 
 ## Verdict
 
@@ -37,9 +38,10 @@ broker pilot are.
      detection, provider snapshotting and lifecycle. Still no schema bump; the additive ABI members
      are approved. **Done for DRG.**
   3. **Ring 2** — additive host API (`ModuleOrigin`, contribution status), with approval baselines
-     only. Keep `ModuleContract.Version` at 3 if the changes are additive. **Next.**
-  4. **Ring 3** — schema 4 `requires` and signature v4, only after a real consumer and the stop/go
-     gates below. Defer `provides`, shared-assembly declarations and `kind: library`.
+     only. Keep `ModuleContract.Version` at 3 if the changes are additive. **Done.**
+  4. **Ring 3** — schema 4 `requires` and signature v4. **Done for the manifest/dependency path.**
+     `provides`, shared-assembly declarations and `kind: library` remain cut until a real consumer
+     and a host/registry-owned policy exist.
 
 ## 1. What exists, and the split that matters
 
@@ -314,7 +316,7 @@ Host additions (additive, not a `ModuleContract.Version` bump; implemented):
 - dynamic contributions to `Cardinality.One` are refused with a `Conflicted` verdict.
 
 `ContributionStatus` metadata (module id, manifest version, broker-assigned contribution id,
-reason code) remains Ring 2 because the broker does not yet receive a module origin.
+reason code) is implemented in Ring 2: the broker now receives `ModuleOrigin` at registration.
 
 DRG-specific correctness (implemented):
 
@@ -341,33 +343,34 @@ State table:
 | Provider throws | snapshot `Misconfigured` | fail before commit | refuse | warning, no throw | unchanged |
 | Owner inactive | point may exist | refuse "owner inactive" | refuse | warning | unchanged |
 
-## 7. Ring 2 — additive host API (baselines, no contract bump)
+## 7. Ring 2 — additive host API (baselines, no contract bump) — done
 
 - `ModuleOrigin` on `PluginHost.AddPlugin`: module id, manifest version, schema, generation id,
-  snapshot path, verification. Expose it on `IActivationContext`; record it in `ModuleServices`.
-- `ModuleOrigin` fixes diagnostics, point ownership and generation-stale services. The loader
-  already has the data (`LoadedModule`); do not derive it from the plugin assembly.
-- `TryExtensionPoint` and point metadata/status are already approved and shipped. Add
-  broker-assigned contribution ids and populate `ContributionStatus` with module/version/reason
-  code once `ModuleOrigin` exists. Keep `ModuleContract.Version` at 3: adding members to
-  `IActivationContext`/`IPluginBuilder` is a source-compatible additive change for consumers, but
-  interface implementers must be updated; use init properties or secondary constructors, never new
-  positional record parameters.
-- Regenerate the approval baselines and `contracts.lock.json` deliberately; do not hand-edit.
+  snapshot path, verification. Exposed on `IActivationContext` and recorded on the per-module
+  `ModuleServices` fork. The loader supplies it from `LoadedModule`; the assembly is never asked
+  to declare its own origin.
+- `ContributionStatus` now carries `ModuleId`, `ModuleVersion`, a broker-assigned `ContributionId`
+  and a stable `ReasonCode`; the host fills them from the registered origin and every refusal path
+  uses one helper.
+- `LoadedModule.Origin` and `LauncherModuleSet.OriginOf(plugin)` expose the same provenance to
+  composition roots; `ModuleTestHost` passes a synthetic test origin.
+- `ModuleContract.Version` stays 3. The `Re.Abi` approval and both `contracts.lock.json` records
+  were regenerated deliberately.
 
-## 8. Ring 3 — schema 4 `requires` and signature v4 (deferred)
+## 8. Ring 3 — schema 4 `requires` and signature v4 — dependency path done
 
-Only after Ring 0/1 pass and a real second consumer exists.
-
-- Add `requires: [{ id, range, optional }]`, normalized with `after`/`afterOptional` into one
-  dependency list used by `Order`, `ModuleTrustAudit`, `ModuleRegistryChecker` and
-  `SignatureDeclarations`.
-- Add signature version 4 covering `requires`; otherwise a signed manifest can be altered to change
-  the dependency graph. Pinned trust requires v4.
-- Keep `ModuleContract.Version` at 3. Manifest schema 4 is separate from the assembly contract.
-- Do not add `provides`, `sharedAssemblies` or `kind: library` without a consumer and a
-  host/registry-owned policy. If shared identity is needed, use the host allowlist plus a digest
-  check over admitted directories; do not let a module self-declare it.
+- `requires: [{ id, range, optional }]` is schema 4. `ModuleManifest.Requirements()` normalizes it
+  with legacy `after`/`afterOptional` into one sorted dependency list. The loader's `Order` checks
+  an installed version against the range, refuses a required mismatch, and lets an optional mismatch
+  order without skipping the dependent. `ModuleTrustAudit`, `ModuleRegistryChecker`, removal checks
+  and `SignatureDeclarations` use the same list.
+- Signature version 4 appends one `requires` line per normalized dependency after the game lines;
+  pinned trust requires v4. A v3 signature is refused because a `requires` range could otherwise be
+  changed after signing. The package writer now signs v4.
+- `ModuleContract.Version` stays 3. Manifest schema 4 is separate from the assembly contract.
+- `provides`, `sharedAssemblies` and `kind: library` remain cut: no consumer and no host/registry
+  policy. Do not let a module self-declare shared identity; the host allowlist and file digests
+  remain authoritative.
 - Do not convert `library.metadata`/`library.import`/`library.install` internals into public
   points until each has a real second implementer; the interfaces do not exist and
   `known-gaps.md` says the contracts are absent.
@@ -393,9 +396,10 @@ cover both outputs; `ModuleTestHostTests` proves the per-module fork.
 single-slot refusal; `TwoProvidersRefuseApplyInsteadOfBuildingAPlainPak` proves no plain-pak
 fallback; `DrgProviderSecurityTests` covers the runtime/pak/launch guards.
 
-**Stop schema 4 / kind / shared declarations** until: the export/command lifecycle is sound; a
-real second consumer exists; the SDK is published; signature v4 exists; and the approval/lock
-migration is scheduled as one coordinated change.
+**Ring 3 dependency gate: met.** `requires` is parsed, normalized, order-checked and bound by
+signature v4; pinned tests refuse v3 and a changed range. **Stop `kind: library`, `provides` and
+`sharedAssemblies`** until a real second consumer exists and a host/registry-owned policy plus
+approval/lock migration is scheduled as one coordinated change.
 
 ## 11. Open decisions
 
@@ -406,7 +410,8 @@ migration is scheduled as one coordinated change.
 3. **Open:** keep `Action<string>` for the trusted first-party provider, or replace it with a
    declarative edit DTO before publishing the contract? Recommendation: declarative for anything
    published.
-4. **Open, deferred:** `requires` schema 4 now or after a second consumer? Recommendation: after.
+4. **Resolved:** schema 4 `requires` and signature v4 are implemented; the narrower dependency
+   path does not need `kind: library` or `provides`.
 5. **Open, deferred:** NuGet contract pack or loader-owned shared allowlist? Recommendation:
    loader-owned allowlist plus signed file digests; no manifest self-declaration.
 6. **Resolved:** stay at `ModuleContract.Version` 3; only a breaking positional contract change

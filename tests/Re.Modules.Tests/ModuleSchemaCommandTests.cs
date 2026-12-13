@@ -49,7 +49,7 @@ public sealed class ModuleSchemaCommandTests
             .Select(property => property.Name).ToArray();
         properties.Should().Contain(
         [
-            "id", "assembly", "entry", "after", "afterOptional", "schemaVersion", "kind",
+            "id", "assembly", "entry", "after", "afterOptional", "requires", "schemaVersion", "kind",
             "distribution", "execution", "version", "minHostApi", "contractVersion",
             "permissions", "settings", "platforms", "capabilities", "contributes", "sha256",
             "signature", "signatureAlgorithm", "signatureVersion", "files",

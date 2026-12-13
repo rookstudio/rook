@@ -257,7 +257,7 @@ public sealed class ModuleTrustMultiKeyTests
             ModuleContract.Version,
             [])
         {
-            SignatureVersion = ModuleSignaturePayload.ManifestAndFilesVersion,
+            SignatureVersion = ModuleSignaturePayload.DependencyGraphVersion,
             Files = files,
             Declarations = new ModuleSignatureDeclarations(
                 1,
@@ -291,7 +291,7 @@ public sealed class ModuleTrustMultiKeyTests
                 sha256 = digest,
                 signature,
                 signatureAlgorithm = ModuleTrustVerifier.SignatureAlgorithm,
-                signatureVersion = ModuleSignaturePayload.ManifestAndFilesVersion,
+                signatureVersion = ModuleSignaturePayload.DependencyGraphVersion,
                 files,
             }));
     }

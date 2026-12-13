@@ -333,7 +333,10 @@ internal static class ModuleRegistryChecker
                     + "the bundled copy.");
             }
 
-            var declared = (manifest.After ?? [])
+            var requirements = manifest.Requirements();
+            var declared = requirements
+                .Where(requirement => !requirement.Optional)
+                .Select(requirement => requirement.Id)
                 .ToHashSet(StringComparer.Ordinal);
             var offered = (entry.Dependencies ?? [])
                 .Select(dependency => dependency.Id)
@@ -341,8 +344,8 @@ internal static class ModuleRegistryChecker
             foreach (var dependency in declared.Where(id => !offered.Contains(id)))
             {
                 errors.Add(
-                    $"manifest requires '{dependency}' in after, but the registry entry does not "
-                    + "offer a dependency range for it.");
+                    $"manifest requires '{dependency}', but the registry entry does not offer a "
+                    + "dependency range for it.");
             }
 
             var assemblyPath = Path.Combine(moduleRoot, manifest.Assembly);
@@ -387,7 +390,7 @@ internal static class ModuleRegistryChecker
             var available = new HashSet<string>(StringComparer.Ordinal);
             available.UnionWith(entryIds);
             available.UnionWith(installedIds ?? new HashSet<string>());
-            available.UnionWith(manifest.After ?? []);
+            available.UnionWith(declared);
             var verification = ModuleTrustAudit.VerifyPackage(
                 moduleRoot,
                 policy,
@@ -403,7 +406,7 @@ internal static class ModuleRegistryChecker
             {
                 errors.Add(
                     $"package is {verification.Verification.ToString().ToLowerInvariant()}; "
-                    + "the official registry requires a version-3 signature.");
+                    + "the official registry requires a version-4 signature.");
             }
         }
         catch (Exception exception) when (exception is InvalidDataException

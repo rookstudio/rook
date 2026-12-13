@@ -47,7 +47,7 @@ if required != ["id", "assembly", "entry"]:
 
 properties = schema.get("properties", {})
 fields = [
-    "id", "assembly", "entry", "after", "afterOptional", "schemaVersion", "kind",
+    "id", "assembly", "entry", "after", "afterOptional", "requires", "schemaVersion", "kind",
     "distribution", "execution", "version", "minHostApi", "contractVersion", "permissions",
     "settings", "platforms", "capabilities", "contributes", "sha256", "signature",
     "signatureAlgorithm", "signatureVersion", "files",
@@ -60,7 +60,7 @@ if extra:
     fail(f"{schema_path}: properties carry undocumented fields {', '.join(extra)}")
 
 defs = schema.get("$defs", {})
-for name in ("dependency", "settingName", "signedFile", "game", "catalogPath"):
+for name in ("dependency", "requirement", "settingName", "signedFile", "game", "catalogPath"):
     if name not in defs:
         fail(f"{schema_path}: $defs.{name} is missing")
 

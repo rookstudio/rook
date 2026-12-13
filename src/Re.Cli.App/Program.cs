@@ -223,8 +223,8 @@ static string? TakeValueOption(
     return value;
 }
 
-void Add(PluginId id, IPlugin plugin, TrustLevel claimed)
-    => host.AddPlugin(id, plugin, PlatformTrust.Clamp(id, claimed));
+void Add(PluginId id, IPlugin plugin, TrustLevel claimed, ModuleOrigin? origin = null)
+    => host.AddPlugin(id, plugin, PlatformTrust.Clamp(id, claimed), origin);
 
 Add(PlatformVocabularyPlugin.PluginId, new PlatformVocabularyPlugin(), TrustLevel.Trusted);
 Add(
@@ -453,9 +453,10 @@ foreach (var error in ModuleContributionApplication.ApplyShareGames(
 {
     Console.Error.WriteLine($"module: {error}");
 }
-var deferredModulePlugins = new List<(PluginId Id, IPlugin Plugin, TrustLevel Trust)>();
+var deferredModulePlugins =
+    new List<(PluginId Id, IPlugin Plugin, TrustLevel Trust, ModuleOrigin? Origin)>();
 foreach (var (id, plugin) in modules.Plugins)
-    deferredModulePlugins.Add((id, plugin, modules.TrustLevelOf(id)));
+    deferredModulePlugins.Add((id, plugin, modules.TrustLevelOf(id), modules.OriginOf(id)));
 
 // A game module still declares one static contribution through AddGame; extension modules add
 // providers that re-read their own source on every surface read. Both land in the same registry.
@@ -618,11 +619,11 @@ Add(
 
 // Core plugins are registered first; a module that claims one of their ids is rejected by the
 // same module health path as any other duplicate instead of aborting composition.
-foreach (var (id, plugin, trust) in deferredModulePlugins)
+foreach (var (id, plugin, trust, origin) in deferredModulePlugins)
 {
     try
     {
-        Add(id, plugin, trust);
+        Add(id, plugin, trust, origin);
     }
     catch (Exception exception) when (exception is InvalidOperationException
         or ArgumentException)
@@ -980,7 +981,7 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
         {
             try
             {
-                moduleHost.AddPlugin(id, plugin, loaded.TrustLevelOf(id));
+                moduleHost.AddPlugin(id, plugin, loaded.TrustLevelOf(id), loaded.OriginOf(id));
             }
             catch (Exception exception) when (exception is InvalidOperationException
                 or ArgumentException)

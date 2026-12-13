@@ -730,7 +730,7 @@ public sealed class ModuleTestHost : IAsyncDisposable
             new PlatformVocabularyPlugin(),
             TrustLevel.Trusted);
 
-        var plugins = new List<(PluginId Id, IPlugin Plugin)>();
+        var plugins = new List<(PluginId Id, IPlugin Plugin, ModuleOrigin Origin)>();
         var doctorProbes = new List<IDoctorProbe>();
         var games = new List<IGameStatus>();
         var accountProvidersContributed = new List<IAccountProvider>();
@@ -741,7 +741,15 @@ public sealed class ModuleTestHost : IAsyncDisposable
         foreach (var module in modules)
         {
             ArgumentNullException.ThrowIfNull(module);
+            var origin = new ModuleOrigin(
+                module.Id,
+                "test",
+                0,
+                "test-generation",
+                null,
+                options.TrustLevel.ToString());
             var staged = services.Fork();
+            staged.Origin = origin;
             var builder = new TestModuleBuilder(staged);
             var sourcesBefore = dynamicRegistry?.Sources.ToHashSet<IDynamicCommandSource>(
                 ReferenceEqualityComparer.Instance);
@@ -751,7 +759,7 @@ public sealed class ModuleTestHost : IAsyncDisposable
             // Production absorbs only after a module registered successfully; a later module's
             // fork sees the services this one provided.
             services.AbsorbFrom(staged);
-            plugins.AddRange(builder.Plugins);
+            plugins.AddRange(builder.Plugins.Select(plugin => (plugin.Id, plugin.Plugin, origin)));
             doctorProbes.AddRange(builder.DoctorProbes);
             games.AddRange(builder.Games);
             accountProvidersContributed.AddRange(builder.AccountProviders);
@@ -769,8 +777,8 @@ public sealed class ModuleTestHost : IAsyncDisposable
         foreach (var game in games)
             gameStatuses.Add(game);
 
-        foreach (var (id, plugin) in plugins)
-            host.AddPlugin(id, plugin, options.TrustLevel);
+        foreach (var (id, plugin, origin) in plugins)
+            host.AddPlugin(id, plugin, options.TrustLevel, origin);
         await host.BuildAsync(ct);
 
         var commands = host.InstalledPlugins

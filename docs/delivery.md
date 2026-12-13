@@ -207,7 +207,7 @@ not turn a completed on-disk install into a failed one.
 | Launcher version | `Directory.Build.props` / release tag | `update.json` version; `rl --version` |
 | Module contract | `Re.Module.Contracts` assembly | A module built against another contract is refused before load |
 | Manifest schema | `module.json` `schemaVersion` | Unknown version refused by every surface |
-| Signature version | `module.json` `signatureVersion` | 1 = entry only (permissive only), 2 = every regular file (permissive only), 3 = every regular file + declarations (required by pinned) |
+| Signature version | `module.json` `signatureVersion` | 1 = entry only (permissive only), 2 = every regular file (permissive only), 3 = every regular file + declarations, 4 = declarations + dependency graph (required by pinned) |
 | Registry schema | signed registry `schemaVersion` | Unknown version refuses the whole document |
 | Daemon protocol | `DaemonProtocol.CurrentVersion` | Reported in the status handshake |
 | Desktop bundle | `VERSION` + `rookd --version` | `run.sh` refuses a mismatched pair |

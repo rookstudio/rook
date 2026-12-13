@@ -277,7 +277,7 @@ public static partial class ModuleTemplate
           account persistence, content deployment or game UI inside this module.
         - Do not add a game name to shared platform code, `rook/`, `rook-core/` or
           `Re.Module.Sdk`. A base change is a separate reviewed change.
-        - Keep `distribution: "registry"`, schema 3 and `minHostApi: {{MinimumHostApi}}`.
+        - Keep `distribution: "registry"`, schema 4 and `minHostApi: {{MinimumHostApi}}`.
         - Register commands only under `{{group}}`; do not claim another module's root.
         - A test must prove the conformance surface and at least one host journey. A refusal path
           is part of the behavior, not an afterthought.
@@ -735,7 +735,7 @@ public static partial class ModuleTemplate
 
         Generated external module for Rook. The module id is `{{id}}` and the command root is
         `{{group}}`. It implements `ILauncherModule`, contributes game status and one example product
-        command, and has no reference to the launcher app or GUI. The manifest uses schema 3 and
+        command, and has no reference to the launcher app or GUI. The manifest uses schema 4 and
         declares the game catalog entry `eco:{{id}}`; keep those aligned with `GameStatus.Id`.
 
         ## Build and test
@@ -786,7 +786,7 @@ public static partial class ModuleTemplate
 
         Generated external extension for Rook. The module id is `{{id}}` and the command root is
         `{{group}}`. It implements `ILauncherModule`, contributes one example product command and
-        no game card, and has no reference to the launcher app or GUI. The manifest uses schema 3,
+        no game card, and has no reference to the launcher app or GUI. The manifest uses schema 4,
         `kind: "extension"` and no `contributes.games` block.
 
         ## Build and test

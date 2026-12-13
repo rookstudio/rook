@@ -43,11 +43,12 @@ Private-key custody and CI-only release signing are covered in [key-custody.md](
   That is an intentional part of installation, not a verification-only step; `module verify` is the
   trust-only path that never loads the assembly. Accepted digests are recorded in a local trust
   history, which is audit evidence, not an execution grant.
-- A pinned host requires `signatureVersion: 3` and refuses versions 1 and 2. Versions 2 and 3 cover
+- A pinned host requires `signatureVersion: 4` and refuses versions 1, 2 and 3. Versions 2, 3 and 4 cover
   the manifest identity, the entry digest and every regular file in the module directory; the loader
-  refuses a file that is not listed and refuses a listed file whose digest changed. Version 3 also
-  binds the manifest declarations the loader acts on (entry point, kind, distribution, execution,
-  `after` ordering, settings and capabilities), so changing one requires re-signing. Version 2 is
+  refuses a file that is not listed and refuses a listed file whose digest changed. Versions 3 and
+  4 bind the manifest declarations the loader acts on (entry point, kind, distribution, execution,
+  `after` ordering, settings and capabilities); version 4 also binds the normalized dependency
+  graph, so changing either requires re-signing. Version 2 is
   accepted outside pinned trust as whole-file integrity; version 1 (or absent) covers only the entry
   assembly, is accepted only outside pinned trust and is reported as `signed-entry-only`. Registry
   installs also verify a whole-archive SHA-256; a local directory install has no archive digest, so

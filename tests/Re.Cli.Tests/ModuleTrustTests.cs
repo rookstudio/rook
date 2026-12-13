@@ -379,13 +379,13 @@ public sealed class ModuleTrustTests
                     id = "fake",
                     assembly = "Fake.dll",
                     entry = "Fake.Module",
-                    schemaVersion = 4,
+                    schemaVersion = 5,
                 });
 
             var loaded = LauncherModuleLoader.Load(root, new ModuleServices());
 
             loaded.Modules.Should().BeEmpty();
-            loaded.Errors.Should().Contain(error => error.Contains("manifest schema 4"));
+            loaded.Errors.Should().Contain(error => error.Contains("manifest schema 5"));
         }
         finally
         {
@@ -1230,7 +1230,7 @@ public sealed class ModuleTrustTests
             "external-sample", "1.0.0", digest, ModuleContract.Version, permissions)
         {
             SignatureVersion = signed
-                ? ModuleSignaturePayload.ManifestAndFilesVersion
+                ? ModuleSignaturePayload.DependencyGraphVersion
                 : ModuleSignaturePayload.EntryOnlyVersion,
             Files = signed ? files : [],
             Declarations = signed ? declarations : null,
@@ -1258,7 +1258,7 @@ public sealed class ModuleTrustTests
                 signature,
                 signatureAlgorithm = signed ? ModuleTrustVerifier.SignatureAlgorithm : null,
                 signatureVersion = signed
-                    ? ModuleSignaturePayload.ManifestAndFilesVersion
+                    ? ModuleSignaturePayload.DependencyGraphVersion
                     : ModuleSignaturePayload.EntryOnlyVersion,
                 files = signed ? files : null,
             }));

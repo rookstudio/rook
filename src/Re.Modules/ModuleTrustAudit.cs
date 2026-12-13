@@ -352,7 +352,10 @@ public static class ModuleTrustAudit
         }
 
         var permissions = manifest.Permissions ?? [];
-        var dependencies = manifest.After ?? [];
+        var dependencies = manifest.Requirements()
+            .Where(requirement => !requirement.Optional)
+            .Select(requirement => requirement.Id)
+            .ToArray();
         var trust = ModuleTrustVerifier.VerifyManifest(
             manifest.Id,
             manifest.Version,
@@ -424,16 +427,19 @@ public static class ModuleTrustAudit
                 manifest?.Directory ?? string.Empty,
                 manifest?.Permissions?.ToArray() ?? [],
                 manifest?.Capabilities?.ToArray() ?? [],
-                manifest?.After?.ToArray() ?? [],
+                manifest?.Requirements()
+                    .Where(requirement => !requirement.Optional)
+                    .Select(requirement => requirement.Id)
+                    .ToArray() ?? [],
                 ModuleVerification.Unsigned,
                 string.Empty,
                 trustMode);
         }
     }
 
-    /// <summary>Ids of installed modules whose manifest lists <paramref name="moduleId"/> in
-    /// <c>after</c>, read from every supplied root. Used to refuse removing a module that another
-    /// installed module still declares as a prerequisite.</summary>
+    /// <summary>Ids of installed modules whose manifest lists <paramref name="moduleId"/> as a
+    /// required dependency, read from every supplied root. Used to refuse removing a module that
+    /// another installed module still declares as a prerequisite.</summary>
     public static IReadOnlyList<string> Dependents(
         string moduleId,
         IReadOnlyList<string> roots)
@@ -463,8 +469,12 @@ public static class ModuleTrustAudit
                 if (string.Equals(manifest.Id, moduleId, StringComparison.Ordinal))
                     continue;
 
-                if (manifest.After?.Contains(moduleId, StringComparer.Ordinal) == true)
+                if (manifest.Requirements().Any(requirement =>
+                        !requirement.Optional
+                        && string.Equals(requirement.Id, moduleId, StringComparison.Ordinal)))
+                {
                     dependents.Add(manifest.Id);
+                }
             }
         }
 

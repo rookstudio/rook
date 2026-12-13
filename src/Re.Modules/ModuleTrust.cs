@@ -19,8 +19,8 @@ public enum ModuleVerification
     DigestOnly,
 
     /// <summary>A declared digest matched and the manifest signature verified against a trusted key
-    /// over a signature-version-2 or 3 payload, so every listed file matched too. Pinned trust
-    /// admits only version 3; permissive trust also accepts version 2 as file integrity without a
+    /// over a signature-version-2, 3 or 4 payload, so every listed file matched too. Pinned trust
+    /// admits only version 4; permissive trust also accepts version 2 as file integrity without a
     /// declaration binding.</summary>
     Signed,
 
@@ -42,11 +42,11 @@ public enum ModuleTrustMode
     /// tampered or unverifiable claim fails closed.</summary>
     Permissive,
 
-    /// <summary>Every module must carry a matching assembly digest and a signature version 3 from
-    /// the configured public key. An unsigned module is refused, and so is a version-2 signature:
-    /// it binds every file but not the manifest declarations the loader acts on, so the entry
-    /// point, kind, distribution, execution mode, settings, capabilities, dependencies or games
-    /// could be changed after signing.</summary>
+    /// <summary>Every module must carry a matching assembly digest and a signature version 4 from
+    /// the configured public key. An unsigned module is refused, and so is a version-3 signature:
+    /// it binds the declarations but not the normalized dependency graph, so an entry point, kind,
+    /// execution mode, settings, capability, game or requires range could be changed after
+    /// signing.</summary>
     Pinned,
 }
 
@@ -371,11 +371,11 @@ public sealed record ModuleTrustPolicy(
 /// directory. The writer sorts a package's files by ordinal path.</summary>
 public sealed record ModuleSignedFile(string Path, string Sha256);
 
-/// <summary>The manifest declarations a signature-version-3 signature covers. They are the fields
-/// the loader acts on but that the file digests cannot bind: entry point, module kind, distribution,
-/// execution mode, host API choices, dependencies and the settings/capabilities a module may read or
-/// advertise. Normalization matches the host's own comparison rules so a signature can never accept
-/// a declaration the loader would interpret differently.</summary>
+/// <summary>The manifest declarations a signature-version-3-or-later signature covers. They are the
+/// fields the loader acts on but that the file digests cannot bind: entry point, module kind,
+/// distribution, execution mode, host API choices, dependencies and the settings/capabilities a
+/// module may read or advertise. Normalization matches the host's own comparison rules so a
+/// signature can never accept a declaration the loader would interpret differently.</summary>
 public sealed record ModuleSignatureDeclarations(
     int SchemaVersion,
     string? Kind,
@@ -392,13 +392,17 @@ public sealed record ModuleSignatureDeclarations(
     /// <summary>The declarative games the manifest contributes, ordered by id in the canonical
     /// text. Absent on manifests without a schema-3 catalog.</summary>
     public IReadOnlyList<ModuleGameContribution> Games { get; init; } = [];
+
+    /// <summary>The normalized dependency graph, ordered by id in the canonical text. Signature
+    /// version 4 binds this; earlier versions leave it unbound.</summary>
+    public IReadOnlyList<ModuleRequirement> Requires { get; init; } = [];
 }
 
 /// <summary>The exact text a module signature covers. The canonical form is the manifest identity
-/// and host metadata plus, for version 2, every covered file digest, and for version 3 the
-/// declaration set as well; never the assembly bytes: the digests bind the bytes to the signed
-/// text. Pinned trust admits only version 3, so a pinned signature always binds the declarations
-/// the loader acts on.</summary>
+/// and host metadata plus, for version 2, every covered file digest, for version 3 the declaration
+/// set, and for version 4 the normalized dependency graph as well; never the assembly bytes: the
+/// digests bind the bytes to the signed text. Pinned trust admits only version 4, so a pinned
+/// signature always binds the declarations and the dependency graph the loader acts on.</summary>
 public sealed record ModuleSignaturePayload(
     string Id,
     string Version,
@@ -411,13 +415,18 @@ public sealed record ModuleSignaturePayload(
 
     /// <summary>The signature version that covers every file in <see cref="Files"/> but not the
     /// manifest declarations. Permissive trust accepts it as file integrity; pinned trust refuses
-    /// it and requires <see cref="ManifestAndFilesVersion"/>.</summary>
+    /// it and requires <see cref="DependencyGraphVersion"/>.</summary>
     public const int AllFilesVersion = 2;
 
     /// <summary>The signature version that covers every file and the manifest declarations in
     /// <see cref="Declarations"/>, so changing the entry point, kind, execution mode or settings
-    /// without re-signing is refused. Pinned trust admits only this version.</summary>
+    /// without re-signing is refused.</summary>
     public const int ManifestAndFilesVersion = 3;
+
+    /// <summary>The signature version that also covers the normalized dependency graph
+    /// (<see cref="ModuleSignatureDeclarations.Requires"/>). Pinned trust admits only this
+    /// version.</summary>
+    public const int DependencyGraphVersion = 4;
 
     /// <summary>Which canonical text this payload signs. Defaults to the entry-only version so
     /// callers that predate whole-directory signing keep their exact bytes.</summary>
@@ -427,8 +436,8 @@ public sealed record ModuleSignaturePayload(
     /// 1.</summary>
     public IReadOnlyList<ModuleSignedFile> Files { get; init; } = [];
 
-    /// <summary>The covered declarations for <see cref="ManifestAndFilesVersion"/>. Null for
-    /// versions 1 and 2.</summary>
+    /// <summary>The covered declarations for <see cref="ManifestAndFilesVersion"/> and later.
+    /// Null for versions 1 and 2.</summary>
     public ModuleSignatureDeclarations? Declarations { get; init; }
 
     /// <summary>True when the version binds every file in the module directory.</summary>
@@ -441,8 +450,10 @@ public sealed record ModuleSignaturePayload(
     /// schemaVersion, normalized kind, normalized distribution, assembly, entry, normalized
     /// execution, contractVersion (or empty), declared-after order, declared-optional order, sorted
     /// settings and sorted capabilities, then one `game` line per contributed game (id, name,
-    /// sorted store ids, executable, roots, tools). Permissions, capability and store lists are
-    /// sorted ordinally and joined with commas; an empty set leaves an empty line.</summary>
+    /// sorted store ids, executable, roots, tools). Version 4 adds one `requires` line per
+    /// normalized dependency (id, range, optional flag) in ordinal id order. Permissions,
+    /// capability and store lists are sorted ordinally and joined with commas; an empty set leaves
+    /// an empty line.</summary>
     public string Canonical()
     {
         var permissions = JoinSorted(Permissions);
@@ -454,11 +465,11 @@ public sealed record ModuleSignaturePayload(
 
         var builder = new StringBuilder(identity);
         builder.Append(CultureInfo.InvariantCulture, $"{SignatureVersion}\n");
-        if (SignatureVersion == ManifestAndFilesVersion)
+        if (SignatureVersion >= ManifestAndFilesVersion)
         {
             var declarations = Declarations
                 ?? throw new InvalidOperationException(
-                    "A signature-version-3 payload requires its manifest declarations.");
+                    $"A signature-version-{SignatureVersion} payload requires its manifest declarations.");
             builder.Append(CultureInfo.InvariantCulture, $"{declarations.SchemaVersion}\n")
                 .Append(Normalize(declarations.Kind)).Append('\n')
                 .Append(Normalize(declarations.Distribution)).Append('\n')
@@ -492,6 +503,22 @@ public sealed record ModuleSignaturePayload(
                     .Append(game.Executable ?? string.Empty).Append('\t')
                     .Append(string.Join(",", game.Roots ?? [])).Append('\t')
                     .Append(string.Join(",", game.Tools ?? [])).Append('\n');
+            }
+
+            if (SignatureVersion >= DependencyGraphVersion)
+            {
+                foreach (var requirement in (declarations.Requires ?? [])
+                             .OrderBy(requirement => requirement.Id, StringComparer.Ordinal))
+                {
+                    builder.Append("requires\t")
+                        .Append(requirement.Id).Append('\t')
+                        .Append(string.IsNullOrWhiteSpace(requirement.Range)
+                            ? "*"
+                            : requirement.Range.Trim())
+                        .Append('\t')
+                        .Append(requirement.Optional ? "1" : "0")
+                        .Append('\n');
+                }
             }
         }
 
@@ -805,9 +832,9 @@ public static class ModuleTrustVerifier
     /// The loader and the installed-module audit share this check so a signature cannot pass one
     /// surface and fail the other. <paramref name="moduleDirectory"/> is the module's own directory:
     /// signature version 2 verifies every listed file and refuses any unlisted regular file there.
-    /// Pinned trust admits only signature version 3, which additionally binds
-    /// <paramref name="declarations"/>; a version-2 signature under pinned trust is refused even
-    /// when its files are intact.</summary>
+    /// Pinned trust admits only signature version 4, which additionally binds
+    /// <paramref name="declarations"/> and their normalized dependency graph; a version-3
+    /// signature under pinned trust is refused even when its files and declarations are intact.</summary>
     public static ModuleTrustCheck VerifyManifest(
         string id,
         string version,
@@ -830,15 +857,13 @@ public static class ModuleTrustVerifier
         using var keyScope = ResolveVerificationKeys(policy, key, keys, keyError);
         string? signerId = null;
         string? signerSha256 = null;
-        if (signatureVersion is not (ModuleSignaturePayload.EntryOnlyVersion
-            or ModuleSignaturePayload.AllFilesVersion
-            or ModuleSignaturePayload.ManifestAndFilesVersion))
+        if (signatureVersion is < ModuleSignaturePayload.EntryOnlyVersion
+            or > ModuleSignaturePayload.DependencyGraphVersion)
         {
             return new ModuleTrustCheck(
                 $"Module '{id}' declares signature version {signatureVersion}; supported versions are "
-                + $"{ModuleSignaturePayload.EntryOnlyVersion}, "
-                + $"{ModuleSignaturePayload.AllFilesVersion} and "
-                + $"{ModuleSignaturePayload.ManifestAndFilesVersion}.",
+                + $"{ModuleSignaturePayload.EntryOnlyVersion} through "
+                + $"{ModuleSignaturePayload.DependencyGraphVersion}.",
                 ModuleVerification.Unsigned);
         }
 
@@ -867,12 +892,12 @@ public static class ModuleTrustVerifier
                 ModuleVerification.Unsigned);
         }
 
-        if (signatureVersion == ModuleSignaturePayload.ManifestAndFilesVersion
+        if (signatureVersion >= ModuleSignaturePayload.ManifestAndFilesVersion
             && declarations is null)
         {
             return new ModuleTrustCheck(
-                $"Module '{id}' declares signature version "
-                + $"{ModuleSignaturePayload.ManifestAndFilesVersion} but no manifest declarations.",
+                $"Module '{id}' declares signature version {signatureVersion} but no manifest "
+                + "declarations.",
                 ModuleVerification.Unsigned);
         }
 
@@ -899,21 +924,26 @@ public static class ModuleTrustVerifier
                 ModuleVerification.Unsigned);
 
         if (policy.Mode == ModuleTrustMode.Pinned
-            && signatureVersion < ModuleSignaturePayload.ManifestAndFilesVersion)
+            && signatureVersion < ModuleSignaturePayload.DependencyGraphVersion)
         {
             var missingBinding = signatureVersion == ModuleSignaturePayload.EntryOnlyVersion
                 ? $"version {ModuleSignaturePayload.EntryOnlyVersion} signs only the entry assembly "
                     + "and cannot bind sibling files."
-                : $"version {ModuleSignaturePayload.AllFilesVersion} signs every file but not the "
-                    + "manifest declarations the loader acts on (entry, kind, distribution, "
-                    + "execution, settings, capabilities, dependencies and contributed games), so "
-                    + "those declarations could be edited without invalidating the signature.";
+                : signatureVersion == ModuleSignaturePayload.AllFilesVersion
+                    ? $"version {ModuleSignaturePayload.AllFilesVersion} signs every file but not the "
+                        + "manifest declarations or dependency graph the loader acts on (entry, kind, "
+                        + "distribution, execution, settings, capabilities, dependencies and "
+                        + "contributed games), so those declarations could be edited without "
+                        + "invalidating the signature."
+                    : $"version {ModuleSignaturePayload.ManifestAndFilesVersion} binds the declarations "
+                        + "but not the normalized dependency graph, so a requires range could be "
+                        + "edited without invalidating the signature.";
             return new ModuleTrustCheck(
                 $"Module '{id}' declares signature version {signatureVersion}; pinned trust requires "
-                + $"signature version {ModuleSignaturePayload.ManifestAndFilesVersion}. "
+                + $"signature version {ModuleSignaturePayload.DependencyGraphVersion}. "
                 + missingBinding
                 + $" Re-sign the manifest with signatureVersion "
-                + $"{ModuleSignaturePayload.ManifestAndFilesVersion}.",
+                + $"{ModuleSignaturePayload.DependencyGraphVersion}.",
                 ModuleVerification.Unsigned);
         }
 
@@ -943,7 +973,7 @@ public static class ModuleTrustVerifier
             {
                 SignatureVersion = signatureVersion,
                 Files = allFiles ? [.. signedFiles] : [],
-                Declarations = signatureVersion == ModuleSignaturePayload.ManifestAndFilesVersion
+                Declarations = signatureVersion >= ModuleSignaturePayload.ManifestAndFilesVersion
                     ? declarations
                     : null,
             };

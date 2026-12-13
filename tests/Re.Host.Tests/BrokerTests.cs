@@ -19,6 +19,7 @@ public class BrokerTests
     {
         public static readonly PluginId Id = new("test.contributes-foo");
         public bool Activated;
+        public ModuleOrigin? Origin;
 
         public override void Configure(IPluginBuilder builder)
             => builder.Contribute<IFoo>(Points.Foo, new Foo());
@@ -26,6 +27,7 @@ public class BrokerTests
         public override Task ActivateAsync(IActivationContext context, CancellationToken ct)
         {
             Activated = true;
+            Origin = context.Origin;
             return Task.CompletedTask;
         }
     }
@@ -67,6 +69,28 @@ public class BrokerTests
 
         host.Diagnostics(ContributesFoo.Id)
             .Should().Contain(s => s.Verdict == ContributionVerdict.Honored && s.Point == Points.Foo);
+    }
+
+    [Fact]
+    public async Task ModuleOrigin_IsVisibleAtActivationAndInDiagnostics()
+    {
+        var origin = new ModuleOrigin(
+            "sample-module", "1.2.3", 3, "generation-7", "/modules/sample", "Signed");
+        var contributor = new ContributesFoo();
+        var host = new Re.Host.PluginHost(
+            new InMemoryStore(), new InMemoryEvents(), new InMemoryJobs(), new InMemorySecretVault());
+        host.AddPlugin(DeclaresFoo.Id, new DeclaresFoo(), TrustLevel.Trusted, origin);
+        host.AddPlugin(ContributesFoo.Id, contributor, TrustLevel.Trusted, origin);
+
+        await host.BuildAsync();
+
+        contributor.Origin.Should().Be(origin);
+        var status = host.Diagnostics(ContributesFoo.Id)
+            .Single(s => s.Verdict == ContributionVerdict.Honored);
+        status.ModuleId.Should().Be("sample-module");
+        status.ModuleVersion.Should().Be("1.2.3");
+        status.ContributionId.Should().NotBeNullOrEmpty();
+        status.ReasonCode.Should().Be("honored");
     }
 
     private sealed class ContributorLow : TestPlugin

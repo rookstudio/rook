@@ -35,6 +35,7 @@ public sealed class PluginHost
     private readonly Dictionary<PluginId, int> _activationFailures = new();
     private bool _configured;
     private int _order;
+    private long _contributionSequence;
 
     internal IStore Store => _store;
     internal IEvents Events => _events;
@@ -66,8 +67,10 @@ public sealed class PluginHost
     }
 
     /// <summary>Registers a plugin under an explicit caller-provided identity and trust tier; the
-    /// id is the source of store keys, secret scope and permissions, never derived.</summary>
-    public void AddPlugin(PluginId id, IPlugin plugin, TrustLevel trust)
+    /// id is the source of store keys, secret scope and permissions, never derived. A loader passes
+    /// the module origin so diagnostics and point ownership name the manifest, not the assembly.</summary>
+    public void AddPlugin(
+        PluginId id, IPlugin plugin, TrustLevel trust, ModuleOrigin? origin = null)
     {
         ArgumentNullException.ThrowIfNull(plugin);
         ArgumentException.ThrowIfNullOrWhiteSpace(id.Value);
@@ -84,6 +87,7 @@ public sealed class PluginHost
             Id = id,
             Version = version,
             Trust = trust,
+            Origin = origin,
             State = PluginState.Discovered,
             Builder = new PluginBuilder(id),
             Events = new PluginEvents(this, id),
@@ -280,38 +284,41 @@ public sealed class PluginHost
     {
         if (!_extensionPoints.TryGetValue(id, out var state))
         {
-            _diagnostics[source].Add(new(id, source, ContributionVerdict.UnknownToHost,
-                "no extension point is declared for this id"));
+            _diagnostics[source].Add(Status(source, id, ContributionVerdict.UnknownToHost,
+                "no extension point is declared for this id", "unknown-point"));
             return NoopDisposable.Instance;
         }
 
         if (state.ContributionType != typeof(TContribution))
         {
-            RefuseRuntime(state, new ContributionStatus(
-                id,
+            RefuseRuntime(state, Status(
                 source,
+                id,
                 ContributionVerdict.Misconfigured,
-                $"contribution type {typeof(TContribution).Name} != declared {state.ContributionType.Name}"));
+                $"contribution type {typeof(TContribution).Name} != declared {state.ContributionType.Name}",
+                "type-mismatch"));
             return NoopDisposable.Instance;
         }
 
         var sourcePlugin = _plugins.First(p => p.Id == source);
         if (!IsActivationLive(sourcePlugin))
         {
-            RefuseRuntime(state, new ContributionStatus(
-                id,
+            RefuseRuntime(state, Status(
                 source,
+                id,
                 ContributionVerdict.Misconfigured,
-                "the plugin is not active; a contribution after deactivation is ignored"));
+                "the plugin is not active; a contribution after deactivation is ignored",
+                "inactive-source"));
             return NoopDisposable.Instance;
         }
         if (state.Policy.MinimumTrust > sourcePlugin.Trust)
         {
-            RefuseRuntime(state, new ContributionStatus(
-                id,
+            RefuseRuntime(state, Status(
                 source,
+                id,
                 ContributionVerdict.DeniedByTrust,
-                $"trust {sourcePlugin.Trust} is below the point's minimum {state.Policy.MinimumTrust}"));
+                $"trust {sourcePlugin.Trust} is below the point's minimum {state.Policy.MinimumTrust}",
+                "trust"));
             return NoopDisposable.Instance;
         }
 
@@ -320,12 +327,13 @@ public sealed class PluginHost
         // fail the composition; refuse it where the caller can see the verdict instead.
         if (state.Policy.Cardinality == Cardinality.One)
         {
-            RefuseRuntime(state, new ContributionStatus(
-                id,
+            RefuseRuntime(state, Status(
                 source,
+                id,
                 ContributionVerdict.Conflicted,
                 "dynamic contributions are not accepted on a single-slot extension point; "
-                + "contribute during Configure"));
+                + "contribute during Configure",
+                "dynamic-single"));
             return NoopDisposable.Instance;
         }
 
@@ -528,8 +536,9 @@ public sealed class PluginHost
                 }
                 else
                 {
-                    _diagnostics[plugin.Id].Add(new(id, plugin.Id, ContributionVerdict.UnknownToHost,
-                        "no extension point is declared for this id"));
+                    _diagnostics[plugin.Id].Add(Status(plugin.Id, id,
+                        ContributionVerdict.UnknownToHost,
+                        "no extension point is declared for this id", "unknown-point"));
                 }
             }
         }
@@ -553,7 +562,8 @@ public sealed class PluginHost
         plugin.Container = null;
         foreach (var import in plugin.Builder.Imports)
             import.SetResolver(() => null);
-        _diagnostics[plugin.Id].Add(new(point, plugin.Id, ContributionVerdict.Misconfigured, reason));
+        _diagnostics[plugin.Id].Add(Status(
+            plugin.Id, point, ContributionVerdict.Misconfigured, reason, "resolve-failed"));
         if (exception is not null)
             _logger.LogError(exception, "Plugin {Id} failed to resolve", plugin.Id.Value);
     }
@@ -677,9 +687,10 @@ public sealed class PluginHost
             var sourcePlugin = _plugins.First(p => p.Id == pending.Source);
             if (state.Policy.MinimumTrust > sourcePlugin.Trust)
             {
-                _diagnostics[pending.Source].Add(new(state.Id, pending.Source,
-                    ContributionVerdict.DeniedByTrust,
-                    $"trust {sourcePlugin.Trust} is below the point's minimum {state.Policy.MinimumTrust}"));
+                _diagnostics[pending.Source].Add(Status(
+                    pending.Source, state.Id, ContributionVerdict.DeniedByTrust,
+                    $"trust {sourcePlugin.Trust} is below the point's minimum {state.Policy.MinimumTrust}",
+                    "trust"));
                 continue;
             }
 
@@ -699,7 +710,8 @@ public sealed class PluginHost
         {
             honored = sequence;
             foreach (var pending in honored)
-                _diagnostics[pending.Source].Add(new(state.Id, pending.Source, ContributionVerdict.Honored, null));
+                _diagnostics[pending.Source].Add(Status(
+                    pending.Source, state.Id, ContributionVerdict.Honored, null, "honored"));
         }
         else
         {
@@ -707,19 +719,21 @@ public sealed class PluginHost
             {
                 honored = sequence;
                 foreach (var pending in honored)
-                    _diagnostics[pending.Source].Add(new(state.Id, pending.Source, ContributionVerdict.Honored, null));
+                    _diagnostics[pending.Source].Add(Status(
+                    pending.Source, state.Id, ContributionVerdict.Honored, null, "honored"));
             }
             else
             {
                 if (state.Policy.Conflict == OnConflict.AllHonored)
                 {
                     honored = new List<PendingContribution> { sequence[0] };
-                    _diagnostics[sequence[0].Source].Add(
-                        new(state.Id, sequence[0].Source, ContributionVerdict.Honored, null));
+                    _diagnostics[sequence[0].Source].Add(Status(
+                        sequence[0].Source, state.Id, ContributionVerdict.Honored, null, "honored"));
                     foreach (var pending in sequence.Skip(1))
-                        _diagnostics[pending.Source].Add(
-                            new(state.Id, pending.Source, ContributionVerdict.Superseded,
-                                "superseded by a higher-priority winner on a single slot"));
+                        _diagnostics[pending.Source].Add(Status(
+                            pending.Source, state.Id, ContributionVerdict.Superseded,
+                            "superseded by a higher-priority winner on a single slot",
+                            "superseded"));
                 }
                 else if (state.Policy.Conflict == OnConflict.AskUser && _conflictDemand is not null)
                 {
@@ -736,21 +750,23 @@ public sealed class PluginHost
                     if (picked is not null)
                     {
                         honored = new List<PendingContribution> { picked };
-                        _diagnostics[picked.Source].Add(
-                            new(state.Id, picked.Source, ContributionVerdict.Honored,
-                                "the user chose this contribution for the single slot"));
+                        _diagnostics[picked.Source].Add(Status(
+                            picked.Source, state.Id, ContributionVerdict.Honored,
+                            "the user chose this contribution for the single slot", "user-chosen"));
                         foreach (var pending in sequence.Where(p => p != picked))
-                            _diagnostics[pending.Source].Add(
-                                new(state.Id, pending.Source, ContributionVerdict.Superseded,
-                                    $"superseded: the user chose {picked.Source.Value} for this slot"));
+                            _diagnostics[pending.Source].Add(Status(
+                                pending.Source, state.Id, ContributionVerdict.Superseded,
+                                $"superseded: the user chose {picked.Source.Value} for this slot",
+                                "superseded"));
                     }
                     else
                     {
                         honored = new List<PendingContribution>();
                         foreach (var pending in sequence)
-                            _diagnostics[pending.Source].Add(new(state.Id, pending.Source,
-                                ContributionVerdict.Conflicted,
-                                "the choice question went unanswered, so the slot yields nothing"));
+                            _diagnostics[pending.Source].Add(Status(
+                                pending.Source, state.Id, ContributionVerdict.Conflicted,
+                                "the choice question went unanswered, so the slot yields nothing",
+                                "unanswered"));
                     }
                 }
                 else
@@ -759,9 +775,9 @@ public sealed class PluginHost
                     // question nobody can hear.
                     honored = new List<PendingContribution>();
                     foreach (var pending in sequence)
-                        _diagnostics[pending.Source].Add(new(state.Id, pending.Source,
-                            ContributionVerdict.Conflicted,
-                            "several contributions compete for a single slot"));
+                        _diagnostics[pending.Source].Add(Status(
+                            pending.Source, state.Id, ContributionVerdict.Conflicted,
+                            "several contributions compete for a single slot", "conflict"));
                 }
             }
         }
@@ -790,6 +806,27 @@ public sealed class PluginHost
             state.Verdicts.AddRange(
                 _diagnostics[plugin.Id].Where(status => status.Point == state.Id));
         state.Status = StatusOf(state.Verdicts);
+    }
+
+    /// <summary>Builds one verdict with loader provenance and a broker-assigned id. The id is for
+    /// diagnostics only: it identifies the recorded verdict, not a durable contribution.</summary>
+    private ContributionStatus Status(
+        PluginId source,
+        ExtensionPointId point,
+        ContributionVerdict verdict,
+        string? reason,
+        string reasonCode)
+    {
+        var origin = _plugins.FirstOrDefault(plugin => plugin.Id == source)?.Origin;
+        return new ContributionStatus(point, source, verdict, reason)
+        {
+            ModuleId = origin?.ModuleId,
+            ModuleVersion = origin?.ManifestVersion,
+            ContributionId = string.Create(
+                System.Globalization.CultureInfo.InvariantCulture,
+                $"c{Interlocked.Increment(ref _contributionSequence):x}"),
+            ReasonCode = reasonCode,
+        };
     }
 
     private void RefuseRuntime(ExtensionPointState state, ContributionStatus status)

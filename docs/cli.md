@@ -91,7 +91,7 @@ rl module registry check registries/acme --trust-key keys/acme-public.pem
 ```
 
 It hashes each archive, extracts it with the confined archive policy, and checks the manifest,
-host API, entry and dependency ABI, provenance, host-owned assemblies and version-3 signature. It
+host API, entry and dependency ABI, provenance, host-owned assemblies and version-4 signature. It
 never loads package code. `--allow-unsigned` is only for a local draft and is refused by the
 official release path.
 

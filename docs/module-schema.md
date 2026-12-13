@@ -4,7 +4,7 @@ Status: current · Owner: rook · Read next: [`module-sdk.md`](module-sdk.md)
 
 [`../protocol/module.schema.json`](../protocol/module.schema.json) is the JSON Schema (draft
 2020-12) for a module's `module.json`. It mirrors `src/Re.Modules/ModuleManifest.cs` for manifest
-schema versions 1 through 3, so an editor, an agent or a registry can validate a manifest before
+schema versions 1 through 4, so an editor, an agent or a registry can validate a manifest before
 the launcher reads it.
 
 The schema is a pre-flight check. The host reader remains authoritative: it also refuses duplicate
@@ -38,9 +38,10 @@ missing means 1, `kind` missing means an extension, `distribution` missing means
 | `id` | Stable module identity and ordering token, at most 64 characters. |
 | `assembly` | Entry assembly file name below the module directory. |
 | `entry` | Full `ILauncherModule` type name in that assembly. |
-| `after` | Hard ordering dependencies; each id must already be installed. |
-| `afterOptional` | Schema 2+. Ordering hints; an absent id is ignored. |
-| `schemaVersion` | 1, 2 or 3; defaults to 1. |
+| `after` | Legacy hard ordering dependencies; each id must already be installed. |
+| `afterOptional` | Schema 2+. Legacy ordering hints; an absent id is ignored. |
+| `requires` | Schema 4. Typed dependencies: `id`, optional semantic `range` (default `*`) and `optional`. |
+| `schemaVersion` | 1 through 4; defaults to 1. |
 | `kind` | `game` or `extension`; defaults to extension. |
 | `distribution` | `bundled` or `registry`; defaults to bundled. |
 | `execution` | `in-process` or `isolated`; defaults to in-process. |
@@ -54,7 +55,16 @@ missing means 1, `kind` missing means an extension, `distribution` missing means
 | `contributes` | Schema 3. Games a surface can show without loading the assembly. |
 | `sha256` | Entry assembly digest, 64 hexadecimal characters. |
 | `signature`, `signatureAlgorithm`, `signatureVersion` | Admission signature and the canonical text it covers. |
-| `files` | Files covered by signature version 2 or 3, each with its SHA-256. |
+| `files` | Files covered by signature version 2, 3 or 4, each with its SHA-256. |
+
+`requires[]` entries require `id`; `range` is a semantic version range using the same grammar as
+the signed index (exact, `*`, comparisons, caret and tilde), and `optional` defaults to false. The
+loader normalizes `requires`, `after` and `afterOptional` into one dependency list: ids must be
+unique across all three, and a required dependency must be installed inside its range. An optional
+dependency is ordered when present but never skips its dependent.
 
 `contributes.games[]` entries require `id` and `name`; `storeIds`, `executable`, `roots` and
 `tools` are optional and bounded exactly as the host validates them.
+
+Pinned trust requires signature version 4: versions 1-3 do not bind the normalized dependency
+graph, so a signature could be carried over to a different `requires` range.

@@ -34,7 +34,7 @@ Add `module.json` next to the project and copy it to the output:
 
 ```json
 {
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "kind": "game",
   "id": "terraria",
   "version": "0.1.0-pre",
@@ -151,7 +151,7 @@ rl module new Acme.Game --output ~/src
 ```
 
 The generated tree has the project, `module.json`, a game-status contribution, one example product
-command and `tests/Acme.Game.Tests`. The manifest is schema 3 with `contributes.games`, and the
+command and `tests/Acme.Game.Tests`. The manifest is schema 4 with `contributes.games`, and the
 command root defaults to the module id so two game scaffolds do not collide. The default test
 project runs `ModuleConformance.Inspect`; `--testing-version` adds the packaged
 `Re.Module.Testing` suite through load, command listing, game status and a command run, while

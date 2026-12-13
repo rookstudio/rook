@@ -651,6 +651,7 @@ type Re.Module.Sdk.ModuleServices
   method System.Void Provide<T>(T)
   method T Find<T>()
   method T Require<T>()
+  property Re.Abi.ModuleOrigin Origin
 type Re.Module.Sdk.NetplayGameRegistry
   ctor()
   method Re.Module.Sdk.INetplayGame Find(System.String)

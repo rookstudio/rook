@@ -28,6 +28,89 @@ public sealed class ModuleManifestValidationTests
     }
 
     [Fact]
+    public void SchemaFourRequiresAreReadAndNormalized()
+    {
+        using var tree = new TempTree();
+        var directory = tree.PathFor("module");
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(
+            Path.Combine(directory, "module.json"),
+            """
+            {
+              "schemaVersion": 4,
+              "id": "test-module",
+              "version": "1.0.0",
+              "assembly": "Test.dll",
+              "entry": "Test.Module",
+              "minHostApi": 1,
+              "requires": [
+                { "id": "core", "range": "^1.0.0" },
+                { "id": "optional", "optional": true }
+              ]
+            }
+            """);
+
+        ModuleManifestReader.TryRead(directory, out var manifest, out var error)
+            .Should().BeTrue(error);
+        manifest.Requirements().Should().BeEquivalentTo(
+        [
+            new ModuleRequirement("core", "^1.0.0", Optional: false),
+            new ModuleRequirement("optional", "*", Optional: true),
+        ]);
+        manifest.SignatureDeclarations().Requires.Should().BeEquivalentTo(
+            manifest.Requirements());
+    }
+
+    [Fact]
+    public void RequiresBeforeSchemaFourIsRefused()
+    {
+        using var tree = new TempTree();
+        var directory = tree.PathFor("module");
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(
+            Path.Combine(directory, "module.json"),
+            """
+            {
+              "schemaVersion": 3,
+              "id": "test-module",
+              "version": "1.0.0",
+              "assembly": "Test.dll",
+              "entry": "Test.Module",
+              "minHostApi": 1,
+              "requires": [{ "id": "core" }]
+            }
+            """);
+
+        ModuleManifestReader.TryRead(directory, out _, out var error).Should().BeFalse();
+        error.Should().Contain("requires requires schema 4");
+    }
+
+    [Fact]
+    public void DuplicateDependencyAcrossLegacyAndRequiresIsRefused()
+    {
+        using var tree = new TempTree();
+        var directory = tree.PathFor("module");
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(
+            Path.Combine(directory, "module.json"),
+            """
+            {
+              "schemaVersion": 4,
+              "id": "test-module",
+              "version": "1.0.0",
+              "assembly": "Test.dll",
+              "entry": "Test.Module",
+              "minHostApi": 1,
+              "after": ["core"],
+              "requires": [{ "id": "core", "range": "^1.0.0" }]
+            }
+            """);
+
+        ModuleManifestReader.TryRead(directory, out _, out var error).Should().BeFalse();
+        error.Should().Contain("more than once");
+    }
+
+    [Fact]
     public void ControlCharactersInSignedFilePathsAreRefused()
     {
         using var tree = new TempTree();

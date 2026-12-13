@@ -216,6 +216,10 @@ public sealed class ModuleServices
     private readonly Dictionary<Type, object> _services = new();
     private bool _sealed;
 
+    /// <summary>The loader-assigned origin for the module that owns this bag. The live bag is
+    /// unowned; each per-module fork names its module.</summary>
+    public ModuleOrigin? Origin { get; internal set; }
+
     /// <summary>Seeds the game-adapter registry every composition gets, even when neither the
     /// netplay provider nor a game adapter is installed. The optional modules register into it.</summary>
     public ModuleServices()
@@ -252,7 +256,7 @@ public sealed class ModuleServices
     /// stay sealed and shared by reference.</summary>
     internal ModuleServices Fork()
     {
-        var clone = new ModuleServices { _sealed = _sealed };
+        var clone = new ModuleServices { _sealed = _sealed, Origin = Origin };
         foreach (var (type, value) in _services)
             clone._services[type] = value;
         return clone;

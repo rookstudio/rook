@@ -15,14 +15,17 @@ internal sealed record ModuleManifest
 
     /// <summary>The newest manifest schema this host understands. Schema 3 adds
     /// <see cref="Contributes"/>, the declarative catalog a surface reads without loading the
-    /// assembly.</summary>
-    public const int CurrentSchemaVersion = 3;
+    /// assembly; schema 4 adds typed, versioned <see cref="Requires"/> dependencies.</summary>
+    public const int CurrentSchemaVersion = 4;
 
     /// <summary>The oldest manifest schema this host still understands.</summary>
     public const int MinimumSchemaVersion = 1;
 
     /// <summary>The schema that introduced optional ordering.</summary>
     public const int OptionalOrderingSchemaVersion = 2;
+
+    /// <summary>The schema that introduced typed, versioned requirements.</summary>
+    public const int RequirementsSchemaVersion = 4;
 
     public string Id { get; init; } = string.Empty;
 
@@ -35,6 +38,11 @@ internal sealed record ModuleManifest
     /// <summary>Ordering hints, not dependencies. Schema 2 only: each id that is present is ordered
     /// before this module, while an absent id is ignored and never skips this module.</summary>
     public IReadOnlyList<string>? AfterOptional { get; init; }
+
+    /// <summary>Typed dependencies introduced by schema 4. <see cref="After"/> and
+    /// <see cref="AfterOptional"/> remain the legacy spelling; the loader normalizes all three
+    /// through <see cref="Requirements"/>.</summary>
+    public IReadOnlyList<ModuleRequirement>? Requires { get; init; }
 
     public int SchemaVersion { get; init; } = MinimumSchemaVersion;
 
@@ -109,23 +117,23 @@ internal sealed record ModuleManifest
 
     /// <summary>Which canonical text the signature covers: 1 (or absent) signs the identity and the
     /// entry assembly digest only; 2 additionally signs every file named in <see cref="Files"/>; 3
-    /// also signs the manifest declarations the loader acts on (entry, kind, distribution,
-    /// execution, dependencies, settings and capabilities). Pinned trust admits only version 3;
-    /// version 2 remains file integrity under permissive trust.</summary>
+    /// also signs the manifest declarations the loader acts on; 4 also signs the normalized
+    /// dependency graph. Pinned trust admits only version 4; version 2 remains file integrity under
+    /// permissive trust.</summary>
     public int SignatureVersion { get; init; } = ModuleSignaturePayload.EntryOnlyVersion;
 
-    /// <summary>Every file a signature-version-2 or 3 signature covers, with its declared SHA-256.
-    /// Absent or empty for signature version 1. Sorted by ordinal path when the publisher writes
-    /// it.</summary>
+    /// <summary>Every file a signature-version-2, 3 or 4 signature covers, with its declared
+    /// SHA-256. Absent or empty for signature version 1. Sorted by ordinal path when the publisher
+    /// writes it.</summary>
     public IReadOnlyList<ModuleSignedFile>? Files { get; init; }
 
     /// <summary>The directory the manifest was read from. Never accepted from the manifest file.</summary>
     [JsonIgnore]
     public string Directory { get; init; } = string.Empty;
 
-    /// <summary>The declarations a signature-version-3 signature binds. They are derived only from
-    /// manifest fields, never from the filesystem, so the loader and verifier construct the exact
-    /// same canonical text.</summary>
+    /// <summary>The declarations a signature binds. They are derived only from manifest fields,
+    /// never from the filesystem, so the loader and verifier construct the exact same canonical
+    /// text.</summary>
     public ModuleSignatureDeclarations SignatureDeclarations() => new(
         SchemaVersion,
         Kind,
@@ -140,8 +148,46 @@ internal sealed record ModuleManifest
         Capabilities?.ToArray() ?? [])
     {
         Games = Contributes?.Games?.ToArray() ?? [],
+        Requires = Requirements(),
     };
+
+    /// <summary>Every dependency in one normalized, de-duplicated form. A schema-4
+    /// <see cref="Requires"/> entry carries its range; legacy <see cref="After"/> and
+    /// <see cref="AfterOptional"/> entries become required or optional <c>*</c> requirements.</summary>
+    public IReadOnlyList<ModuleRequirement> Requirements()
+    {
+        var requirements = new List<ModuleRequirement>();
+        foreach (var requirement in Requires ?? [])
+        {
+            if (requirement is null)
+                continue;
+            requirements.Add(requirement with
+            {
+                Range = string.IsNullOrWhiteSpace(requirement.Range) ? "*" : requirement.Range.Trim(),
+            });
+        }
+        foreach (var id in After ?? [])
+        {
+            if (!string.IsNullOrWhiteSpace(id))
+                requirements.Add(new ModuleRequirement(id, "*", Optional: false));
+        }
+        if (SchemaVersion >= OptionalOrderingSchemaVersion)
+        {
+            foreach (var id in AfterOptional ?? [])
+            {
+                if (!string.IsNullOrWhiteSpace(id))
+                    requirements.Add(new ModuleRequirement(id, "*", Optional: true));
+            }
+        }
+        return requirements
+            .OrderBy(requirement => requirement.Id, StringComparer.Ordinal)
+            .ToArray();
+    }
 }
+
+/// <summary>One typed module dependency. A null or empty range means <c>*</c>; optional
+/// requirements order a present module but never skip the dependent when it is absent.</summary>
+public sealed record ModuleRequirement(string Id, string? Range, bool Optional = false);
 
 /// <summary>Reads one <c>module.json</c> with the shared completeness, schema, host-API and
 /// capability rules. Every surface uses this reader, so install cannot accept a manifest that the
@@ -298,14 +344,12 @@ internal static class ModuleCompatibility
                 + $"{ModuleManifest.CurrentSchemaVersion}.";
         }
 
-        if (manifest.SignatureVersion is not (ModuleSignaturePayload.EntryOnlyVersion
-            or ModuleSignaturePayload.AllFilesVersion
-            or ModuleSignaturePayload.ManifestAndFilesVersion))
+        if (manifest.SignatureVersion is < ModuleSignaturePayload.EntryOnlyVersion
+            or > ModuleSignaturePayload.DependencyGraphVersion)
         {
             return $"Module '{manifest.Id}' declares signature version {manifest.SignatureVersion}; "
-                + $"supported versions are {ModuleSignaturePayload.EntryOnlyVersion}, "
-                + $"{ModuleSignaturePayload.AllFilesVersion} and "
-                + $"{ModuleSignaturePayload.ManifestAndFilesVersion}.";
+                + $"supported versions are {ModuleSignaturePayload.EntryOnlyVersion} through "
+                + $"{ModuleSignaturePayload.DependencyGraphVersion}.";
         }
 
         if (ModuleSignaturePayload.CoversFiles(manifest.SignatureVersion))
@@ -388,6 +432,13 @@ internal static class ModuleCompatibility
                 + $"{ModuleSignaturePayload.ManifestAndFilesVersion}.";
         }
 
+        if (manifest.Requires is not null && manifest.SchemaVersion < ModuleManifest.RequirementsSchemaVersion)
+        {
+            return $"Module '{manifest.Id}' declares requires but uses schema "
+                + $"{manifest.SchemaVersion}; requires requires schema "
+                + $"{ModuleManifest.RequirementsSchemaVersion}.";
+        }
+
         if (manifest.Contributes is not null && manifest.SchemaVersion < 3)
         {
             return $"Module '{manifest.Id}' declares contributes but uses schema "
@@ -401,8 +452,8 @@ internal static class ModuleCompatibility
         if (manifest.IsGame && manifest.SchemaVersion >= 3
             && (manifest.Contributes?.Games is not { Count: > 0 }))
         {
-            return $"Game module '{manifest.Id}' uses schema 3 without contributes.games; "
-                + "a schema-3 game must declare its catalog entry.";
+            return $"Game module '{manifest.Id}' uses schema 3 or later without contributes.games; "
+                + "a schema-3+ game must declare its catalog entry.";
         }
 
         if (!string.IsNullOrWhiteSpace(manifest.Distribution)
@@ -471,6 +522,8 @@ internal static class ModuleCompatibility
 
     private static string? ValidateDependencies(ModuleManifest manifest)
     {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var total = 0;
         foreach (var (label, dependencies) in new[]
         {
             ("after", manifest.After),
@@ -479,9 +532,7 @@ internal static class ModuleCompatibility
         {
             if (dependencies is null)
                 continue;
-            if (dependencies.Count > 64)
-                return $"Module '{manifest.Id}' declares more than 64 {label} entries.";
-            var seen = new HashSet<string>(StringComparer.Ordinal);
+            total += dependencies.Count;
             foreach (var dependency in dependencies)
             {
                 if (!IsContributionToken(dependency))
@@ -489,11 +540,33 @@ internal static class ModuleCompatibility
                 if (string.Equals(dependency, manifest.Id, StringComparison.Ordinal))
                     return $"Module '{manifest.Id}' cannot depend on itself.";
                 if (!seen.Add(dependency))
-                    return $"Module '{manifest.Id}' declares '{dependency}' twice in {label}.";
+                    return $"Module '{manifest.Id}' declares '{dependency}' more than once across its "
+                        + "dependency lists.";
             }
         }
 
-        return null;
+        foreach (var requirement in manifest.Requires ?? [])
+        {
+            total++;
+            if (requirement is null || !IsContributionToken(requirement.Id))
+            {
+                return $"Module '{manifest.Id}' has an invalid requires id '{requirement?.Id}'.";
+            }
+            if (string.Equals(requirement.Id, manifest.Id, StringComparison.Ordinal))
+                return $"Module '{manifest.Id}' cannot depend on itself.";
+            if (!seen.Add(requirement.Id))
+                return $"Module '{manifest.Id}' declares '{requirement.Id}' more than once across its "
+                    + "dependency lists.";
+            if (!ModuleVersionRange.TryParse(requirement.Range, out _, out var rangeError))
+            {
+                return $"Module '{manifest.Id}' dependency '{requirement.Id}' has an invalid range: "
+                    + rangeError;
+            }
+        }
+
+        return total <= 64
+            ? null
+            : $"Module '{manifest.Id}' declares more than 64 dependency entries.";
     }
 
     private static bool HasCanonicalDelimiter(string? value) =>

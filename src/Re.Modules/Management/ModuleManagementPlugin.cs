@@ -172,7 +172,7 @@ internal sealed record ModuleNewInput(
     Execution = CommandExecution.ReadOnly,
     Description =
         "Print the embedded module.json JSON Schema (draft 2020-12) to stdout, or write the same "
-        + "bytes with --output. The document describes manifest schema versions 1 through 3, "
+        + "bytes with --output. The document describes manifest schema versions 1 through 4, "
         + "including fields, required-versus-optional behavior, enums and token patterns. Use "
         + "--json for the typed payload carrying the manifest schema versions, dialect and path.",
     Examples = new[]
@@ -334,7 +334,7 @@ internal sealed record ModuleCheckInput(
     Execution = CommandExecution.LongRunning,
     Description =
         "Publish a module project for a runtime identifier, strip host-owned assemblies, write "
-        + "provenance.json, optionally sign the manifest with a version-3 ECDSA signature, and "
+        + "provenance.json, optionally sign the manifest with a version-4 ECDSA signature, and "
         + "write a deterministic module archive. This is the authoring path: it invokes dotnet "
         + "publish, but never loads the module or installs the package.",
     Examples = new[]
@@ -460,7 +460,7 @@ internal sealed record ModuleRegistryVerifyInput(
     Description =
         "Validate one child registry source before signing or publishing it: every modules/*.json "
         + "entry must have a local package archive whose sha256, manifest id/version/kind, host API, "
-        + "dependencies, ABI, provenance and version-3 signature agree. Host-owned assemblies, PDBs, "
+        + "dependencies, ABI, provenance and version-4 signature agree. Host-owned assemblies, PDBs, "
         + "XML files and unlisted archives are refused. No package code is loaded.",
     Examples = new[]
     {

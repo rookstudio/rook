@@ -382,8 +382,9 @@ supported.
   launcher layout and `ICaptureSource` covers Steam's screenshot folder; there is still no verified
   game save root or netplay endpoint, so `ISaveGame`/`INetplayGame` are not claimed. Data packs
   cannot express classic MelonLoader install rules or other loader families, which stay
-  catalog-only; there is no pack update or rollback beyond replacing the signed module or
-  restart-scoped feed. Friction entries `FR-0114` (fixed), `FR-0115`, `FR-0116` and the newer
+  catalog-only. A separately shipped signed feed is managed as immutable generations with
+  `rl recipe packs check/update/rollback`; activation is restart-scoped because cards are composed
+  at module load. Friction entries `FR-0114` (fixed), `FR-0115`, `FR-0116` and the newer
   content-identity records track the remaining limits.
 - Steam and Library home cards are dynamic: each module registers an `IGameStatusProvider` on the
   shared `IGameStatusRegistry`, and every `rl status`/`rl overview` read re-queries it. Steam

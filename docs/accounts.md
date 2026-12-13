@@ -182,18 +182,26 @@ Account { provider = offline, username = "Steve" }
 
 The account core stores only the name. Each game derives its own local identity:
 
-- Minecraft derives the version-3 offline UUID from `OfflinePlayer:NAME`;
-- Sunrise passes `SUNRISE_PLAYER_NAME`;
+- an offline account is a platform identity and remains useful for games that accept one;
+- Minecraft refuses an offline account for a download and for a launch; `--offline` there still
+  needs a selected Microsoft account that owns the game and derives the version-3 UUID from its
+  name;
+- Sunrise passes `SUNRISE_PLAYER_NAME` for `--offline`, but only after the selected Microsoft
+  account proves the Minecraft licence;
 - a future game may derive a different local id.
 
 ## Acceptance
 
-- Core `rl` starts without any online provider module and still offers offline accounts.
-- Removing `Re.Module.Accounts.Microsoft` does not break offline Minecraft, offline Sunrise or
-  Ely.by login.
-- Removing `Re.Module.Minecraft` still allows account login and offline Sunrise; online Sunrise
-  reports a capability refusal rather than referencing a Minecraft plugin.
-- An Ely.by account is refused for online Sunrise, while it remains usable by Minecraft.
+- Core `rl` starts without any online provider module and still offers offline accounts for games
+  that accept them.
+- Removing `Re.Module.Accounts.Microsoft` does not break offline account management or Ely.by
+  login, but Minecraft and Sunrise refuse downloads and Play without the Microsoft ownership
+  proof.
+- Removing `Re.Module.Minecraft` still allows account login and local account management; Sunrise
+  needs the Microsoft provider and reports a capability refusal rather than referencing a
+  Minecraft plugin.
+- An Ely.by account is refused for online Sunrise and for Minecraft downloads, while it can still
+  launch an installed Minecraft instance online.
 - Selecting a Steam account for Minecraft reports a capability mismatch before launch.
 - Tokens are absent from product state, command lines, logs, journals and JSON output.
 

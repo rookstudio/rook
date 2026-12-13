@@ -339,16 +339,25 @@ installed; `rl module list --details` shows the manifest and file locations.
 For Minecraft the shortest path is:
 
 ```bash
+rl account login microsoft
 rl minecraft play
 ```
 
-It asks for the missing pieces (offline player name, Minecraft version and loader), shows the
-hosts and size before downloading, and asks before starting the game. Flags answer the same
-questions without a prompt; `--yes` takes the recommended release and vanilla. Non-interactive
-scripts use explicit consent:
+Minecraft game files may only be downloaded for a Microsoft account that owns Minecraft: Java
+Edition; the guided run never creates an offline account. Without a licensed account the official
+demo is the account-free path:
 
 ```bash
-rl minecraft play Main --offline-name Steve --yes
+rl minecraft play --demo
+```
+
+The guided run asks for the missing pieces (Minecraft version and loader), shows the hosts and size
+before downloading, and asks before starting the game. Flags answer the same questions without a
+prompt; `--yes` takes the recommended release and vanilla. Non-interactive scripts use explicit
+consent:
+
+```bash
+rl minecraft play Main --yes
 ```
 
 `--yes` consents to the declared download sources and to starting the game. To keep the two
@@ -361,7 +370,8 @@ rl minecraft play --allow-sources all --allow-launch
 The equivalent explicit path remains available:
 
 ```bash
-rl account login offline --name Steve
+rl account login microsoft
+rl account use NAME --for minecraft
 rl minecraft instance create Main --game-version 1.21.1
 rl minecraft instance install main --allow-sources all
 rl minecraft instance launch main --allow-launch

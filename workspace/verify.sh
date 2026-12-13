@@ -102,5 +102,6 @@ else
 fi
 "$dir/check-contracts.sh" "${common[@]}"
 "$dir/build-lock-test.sh"
+"$dir/check-unofficial-boundary.sh" "${common[@]}"
 "$dir/friction/friction.py" check "${common[@]}"
 "$dir/check-docs.py" "${common[@]}"

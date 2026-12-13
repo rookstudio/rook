@@ -4,7 +4,7 @@
 - **Severity:** p1
 - **Area:** game/hytale
 - **Found:** 2026-12-10
-- **Guard:** test: rook-games/unofficial/hytale-offline/tests/Re.Module.HytaleOffline.Tests/HytaleOfflineTokensTests.cs
+- **Guard:** check: rook/workspace/check-unofficial-boundary.sh
 - **Source:** `rook-games/games/hytale/src/Re.Eco.Hytale/HytaleLaunch.cs`
 
 ## Symptom

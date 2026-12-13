@@ -5,7 +5,7 @@
 - **Area:** game/hytale-offline
 - **Found:** 2026-12-13
 - **Fixed:** 2026-12-13
-- **Guard:** test: rook-games/unofficial/hytale-offline/tests/Re.Module.HytaleOffline.Tests/HytaleOfflineCertificatesTests.cs
+- **Guard:** check: rook/workspace/check-unofficial-boundary.sh
 - **Source:** `rook-games/unofficial/hytale-offline/modules/Re.Module.HytaleOffline/HytaleOfflineCertificates.cs`
 
 ## Symptom

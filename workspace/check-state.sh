@@ -333,7 +333,7 @@ while IFS= read -r module; do
   case "$min" in ''|*[!0-9]*) ws_fail "$module: minHostApi is not an integer" ;; esac
   [ "$min" -le "$host_version" ] || ws_fail \
     "$module requires minHostApi $min, host contract is $host_version"
-done < <(find "$workspace_root/rook-games/games" "$workspace_root/rook-games/unofficial" \
+done < <(find "$workspace_root/rook-games/games" \
   "$workspace_root/rook-modules/modules" "$workspace_root/rook/modules" \
   -name module.json -not -path '*/bin/*' -not -path '*/obj/*' \
   -not -path '*/artifacts/*' -not -path '*/samples/*' 2>/dev/null)

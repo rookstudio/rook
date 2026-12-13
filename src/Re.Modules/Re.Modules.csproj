@@ -15,6 +15,10 @@
     <ProjectReference Include="..\Re.Platform.Local\Re.Platform.Local.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="..\..\protocol\module.schema.json"
+                      LogicalName="Re.Modules.module.schema.json" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="Re.Cli.Tests" />
     <InternalsVisibleTo Include="rl" />
     <InternalsVisibleTo Include="Re.Acceptance.Tests" />

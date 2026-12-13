@@ -2388,6 +2388,31 @@
         }
       }
     },
+    "ModuleSchemaView": {
+      "schemaVersion": 2,
+      "properties": {
+        "manifestSchemaVersion": {
+          "type": "integer",
+          "nullable": false
+        },
+        "minimumManifestSchemaVersion": {
+          "type": "integer",
+          "nullable": false
+        },
+        "dialect": {
+          "type": "string",
+          "nullable": false
+        },
+        "path": {
+          "type": "string",
+          "nullable": false
+        },
+        "schema": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
     "ModuleShowView": {
       "schemaVersion": 2,
       "properties": {

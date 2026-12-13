@@ -45,7 +45,7 @@ internal sealed partial class ModuleManagementOperations(
         {
             ct.ThrowIfCancellationRequested();
             if (operation is not "module.new" and not "module.cache.prune"
-                and not "module.pack" and not "module.check")
+                and not "module.pack" and not "module.check" and not "module.schema")
             {
                 try
                 {
@@ -69,6 +69,7 @@ internal sealed partial class ModuleManagementOperations(
                 "module.show" when input is ModuleShowInput show => Show(show),
                 "module.audit" => await AuditAsync(ct).ConfigureAwait(false),
                 "module.new" when input is ModuleNewInput create => New(create),
+                "module.schema" when input is ModuleSchemaInput schema => Schema(schema),
                 "module.install" when input is ModuleInstallInput install =>
                     await InstallAsync(install, ct).ConfigureAwait(false),
                 "module.update" when input is ModuleUpdateInput update =>

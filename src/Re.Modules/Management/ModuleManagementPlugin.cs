@@ -34,6 +34,7 @@ public sealed class ModuleManagementPlugin(ModuleDeployment deployment, ModuleSe
         builder.AddCommand<ModuleShowCommand, ModuleShowInput, ProductCommandResult>();
         builder.AddCommand<ModuleAuditCommand, ModuleAuditInput, ProductCommandResult>();
         builder.AddCommand<ModuleNewCommand, ModuleNewInput, ProductCommandResult>();
+        builder.AddCommand<ModuleSchemaCommand, ModuleSchemaInput, ProductCommandResult>();
         builder.AddCommand<ModuleInstallCommand, ModuleInstallInput, ProductCommandResult>();
         builder.AddCommand<ModuleUpdateCommand, ModuleUpdateInput, ProductCommandResult>();
         builder.AddCommand<ModuleRollbackCommand, ModuleRollbackInput, ProductCommandResult>();
@@ -163,6 +164,31 @@ internal sealed record ModuleNewInput(
     string? Template = null,
     [property: Option("--sdk-feed", help: "Local NuGet feed containing the Rook SDK packages.")]
     string? SdkFeed = null);
+
+/// <summary>Prints the embedded module.json JSON Schema so an editor or agent can validate a
+/// manifest without the launcher or a hand-maintained copy of the contract.</summary>
+[Payload(typeof(ModuleSchemaView))]
+[Command("re.modules/module.schema", Summary = "Print the module.json JSON Schema",
+    Execution = CommandExecution.ReadOnly,
+    Description =
+        "Print the embedded module.json JSON Schema (draft 2020-12) to stdout, or write the same "
+        + "bytes with --output. The document describes manifest schema versions 1 through 3, "
+        + "including fields, required-versus-optional behavior, enums and token patterns. Use "
+        + "--json for the typed payload carrying the manifest schema versions, dialect and path.",
+    Examples = new[]
+    {
+        "rl module schema",
+        "rl module schema --output module.schema.json",
+        "rl --json module schema",
+    })]
+internal sealed class ModuleSchemaCommand(IModuleManagement service)
+    : ProductCommand<IModuleManagement, ModuleSchemaInput>(service, "module.schema");
+
+/// <summary>Input for <see cref="ModuleSchemaCommand"/>.</summary>
+internal sealed record ModuleSchemaInput(
+    [property: Option("--output", help: "Write the schema document to this file instead of stdout.",
+        Effect = ParamEffect.Write)]
+    string? Output = null);
 
 /// <summary>Installs a module package from a directory and validates it with the startup loader.</summary>
 [Command("re.modules/module.install", Summary = "Install a module package",

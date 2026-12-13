@@ -14,6 +14,12 @@ contracts_project=src/Re.Module.Contracts/Re.Module.Contracts.csproj
 testing_project=src/Re.Module.Testing/Re.Module.Testing.csproj
 analyzers_project=src/Re.Module.Analyzers/Re.Module.Analyzers.csproj
 feed="${RL_SDK_FEED:-$PWD/artifacts/sdk-feed}"
+schema_file=protocol/module.schema.json
+
+[ -s "$schema_file" ] || {
+    printf 'pack-sdk: %s is missing; the SDK would ship without the module schema\n' "$schema_file" >&2
+    exit 1
+}
 
 if [ -z "$version" ]; then
     version=$(sed -n 's:.*<Version>\([^<]*\)</Version>.*:\1:p' "$sdk_project" | head -1)
@@ -57,6 +63,22 @@ dotnet pack "$analyzers_project" \
     -p:PackageVersion="$version" \
     -p:ContinuousIntegrationBuild=true \
     --nologo >/dev/null
+
+cp "$schema_file" "$feed/module.schema.json"
+[ -s "$feed/module.schema.json" ] || {
+    printf 'pack-sdk: schema copy was not written: %s\n' "$feed/module.schema.json" >&2
+    exit 1
+}
+python3 - "$feed/Re.Module.Sdk.$version.nupkg" <<'PY'
+import sys, zipfile
+
+path = sys.argv[1]
+with zipfile.ZipFile(path) as archive:
+    names = archive.namelist()
+if "contentFiles/any/any/module.schema.json" not in names:
+    print(f"pack-sdk: {path} is missing contentFiles/any/any/module.schema.json", file=sys.stderr)
+    raise SystemExit(1)
+PY
 
 for package in "Re.Module.Sdk.$version.nupkg" "Re.Module.Contracts.$version.nupkg" \
     "Re.Module.Testing.$version.nupkg" "Re.Module.Analyzers.$version.nupkg"; do

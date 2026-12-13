@@ -147,6 +147,8 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
       return ModuleRegistryUpdateView.fromJson(json);
     case 'ModuleRegistryView':
       return ModuleRegistryView.fromJson(json);
+    case 'ModuleSchemaView':
+      return ModuleSchemaView.fromJson(json);
     case 'ModuleShowView':
       return ModuleShowView.fromJson(json);
     case 'PackFeedInstall':
@@ -241,6 +243,7 @@ const Map<String, int> payloadSchemaVersions = {
   'ModuleRegistryInstallView': 2,
   'ModuleRegistryUpdateView': 2,
   'ModuleRegistryView': 2,
+  'ModuleSchemaView': 2,
   'ModuleShowView': 2,
   'PackFeedInstall': 2,
   'PlaySessionList': 2,
@@ -4840,6 +4843,38 @@ class ModuleRegistryView {
         'warning': warning,
         'modules': [for (final item in modules) item.toJson()],
         'sources': [for (final item in sources) item.toJson()],
+      };
+}
+
+class ModuleSchemaView {
+  const ModuleSchemaView({
+    this.manifestSchemaVersion = 0,
+    this.minimumManifestSchemaVersion = 0,
+    this.dialect = '',
+    this.path = '',
+    this.schema = '',
+  });
+  final int manifestSchemaVersion;
+  final int minimumManifestSchemaVersion;
+  final String dialect;
+  final String path;
+  final String schema;
+
+  factory ModuleSchemaView.fromJson(Map<String, dynamic> json) =>
+      ModuleSchemaView(
+        manifestSchemaVersion: _int(json['manifestSchemaVersion']),
+        minimumManifestSchemaVersion: _int(json['minimumManifestSchemaVersion']),
+        dialect: _string(json['dialect']),
+        path: _string(json['path']),
+        schema: _string(json['schema']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'manifestSchemaVersion': manifestSchemaVersion,
+        'minimumManifestSchemaVersion': minimumManifestSchemaVersion,
+        'dialect': dialect,
+        'path': path,
+        'schema': schema,
       };
 }
 

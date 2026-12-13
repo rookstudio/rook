@@ -34,6 +34,8 @@ One map. Pick one route and stop when the task is clear.
 Open by section, not end to end:
 
 - SDK: [`module-sdk.md`](module-sdk.md)
+- Analyzers: [`module-analyzers.md`](module-analyzers.md)
+- Manifest schema: [`module-schema.md`](module-schema.md)
 - Game tutorial: [`game-module.md`](game-module.md)
 - GUI: [`gui-contract.md`](gui-contract.md)
 - Accounts: [`accounts.md`](accounts.md)

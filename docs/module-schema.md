@@ -1,0 +1,60 @@
+# Module manifest schema
+
+Status: current · Owner: rook · Read next: [`module-sdk.md`](module-sdk.md)
+
+[`../protocol/module.schema.json`](../protocol/module.schema.json) is the JSON Schema (draft
+2020-12) for a module's `module.json`. It mirrors `src/Re.Modules/ModuleManifest.cs` for manifest
+schema versions 1 through 3, so an editor, an agent or a registry can validate a manifest before
+the launcher reads it.
+
+The schema is a pre-flight check. The host reader remains authoritative: it also refuses duplicate
+ids, self-dependencies, unknown kinds, unknown execution modes and unsupported platform tokens, and
+it verifies signatures and assembly digests.
+
+## Obtain the schema
+
+```bash
+rl module schema                                  # show the embedded document
+rl module schema --output module.schema.json      # write the exact bytes to a file
+rl --json module schema                           # typed payload: versions, dialect, path, schema
+```
+
+`--output` writes the document byte-for-byte; use it for editors and pipes because the plain
+terminal surface adds a route header. The SDK package also ships it at
+`contentFiles/any/any/module.schema.json`, and `scripts/pack-sdk.sh` copies it to
+`artifacts/sdk-feed/module.schema.json`. The source of truth is the checked-in protocol file;
+`scripts/check-module-schema.sh` fails when it is absent, misdeclares the dialect or field set, or
+stops accepting the checked-in sample manifests.
+
+## Required and optional fields
+
+Only `id`, `assembly` and `entry` are required. Every other field is optional and keeps the default
+documented in the schema description. Schema-1 manifests therefore stay valid: `schemaVersion`
+missing means 1, `kind` missing means an extension, `distribution` missing means bundled and
+`execution` missing or empty means in-process.
+
+| Field | Meaning |
+|---|---|
+| `id` | Stable module identity and ordering token, at most 64 characters. |
+| `assembly` | Entry assembly file name below the module directory. |
+| `entry` | Full `ILauncherModule` type name in that assembly. |
+| `after` | Hard ordering dependencies; each id must already be installed. |
+| `afterOptional` | Schema 2+. Ordering hints; an absent id is ignored. |
+| `schemaVersion` | 1, 2 or 3; defaults to 1. |
+| `kind` | `game` or `extension`; defaults to extension. |
+| `distribution` | `bundled` or `registry`; defaults to bundled. |
+| `execution` | `in-process` or `isolated`; defaults to in-process. |
+| `version` | Module version string, default `1.0.0`. |
+| `minHostApi` | Minimum host API, default 1. |
+| `contractVersion` | Descriptive claim only; PE metadata is authoritative. |
+| `permissions` | Declared permissions; admission metadata, not a sandbox. |
+| `settings` | Deployment setting names the module may read. |
+| `platforms` | Supported operating systems; empty means all. |
+| `capabilities` | Lowercase `domain:name` names, descriptive only. |
+| `contributes` | Schema 3. Games a surface can show without loading the assembly. |
+| `sha256` | Entry assembly digest, 64 hexadecimal characters. |
+| `signature`, `signatureAlgorithm`, `signatureVersion` | Admission signature and the canonical text it covers. |
+| `files` | Files covered by signature version 2 or 3, each with its SHA-256. |
+
+`contributes.games[]` entries require `id` and `name`; `storeIds`, `executable`, `roots` and
+`tools` are optional and bounded exactly as the host validates them.

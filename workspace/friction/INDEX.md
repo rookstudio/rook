@@ -6,21 +6,21 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-116 entries: 86 fixed, 26 open, 4 accepted.
+117 entries: 87 fixed, 26 open, 4 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 116 |
-| Fixed | 86 |
+| Entries | 117 |
+| Fixed | 87 |
 | Open | 26 |
 | Accepted | 4 |
 | Open P0 | 0 |
 | Open P1 | 9 |
-| Guard references | 132 |
-| Distinct guards | 95 |
+| Guard references | 133 |
+| Distinct guards | 96 |
 
 ## Open
 
@@ -68,6 +68,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
+| [FR-0117](ledger/FR-0117-library-default-roots-used-xdg-on-all-hosts.md) | 2026-12-13 | p1 | module/library | Library defaults used XDG roots on Windows and macOS | [5c860d5](https://github.com/rookstudio/rook-modules/commit/5c860d5) | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Library.Tests/LibraryPathsTests.cs) |
 | [FR-0090](ledger/FR-0090-every-launcher-process-regenerated-the-offline-certificates.md) | 2026-12-13 | p1 | game/hytale-offline | Every launcher process regenerated the offline certificates |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/unofficial/hytale-offline/tests/Re.Module.HytaleOffline.Tests/HytaleOfflineCertificatesTests.cs) |
 | [FR-0089](ledger/FR-0089-parallel-drg-tests-truncated-the-native-repak-extraction.md) | 2026-12-12 | p2 | game/drg | Parallel DRG tests truncated the native repak extraction | [73be3a0](https://github.com/rookstudio/rook-games/commit/73be3a0) | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/drg/tests/Re.Eco.Drg.Tests/DrgTestAssembly.cs) |
 | [FR-0088](ledger/FR-0088-two-processes-could-create-instances-with-the-same-name.md) | 2026-12-12 | p1 | game/hytale | Two processes could create instances with the same name |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/HytaleStateTests.cs) |
@@ -162,7 +163,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | game | 32 | 18 | 13 | 1 |
 | sdk | 31 | 19 | 11 | 1 |
 | launcher | 17 | 16 | 0 | 1 |
-| module | 16 | 13 | 2 | 1 |
+| module | 17 | 14 | 2 | 1 |
 | tooling | 15 | 15 | 0 | 0 |
 | contracts | 4 | 4 | 0 | 0 |
 | conductor | 1 | 1 | 0 | 0 |
@@ -198,7 +199,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs`](../../tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs) | test | [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-69 guards protect a single entry and are linked from that entry.
+70 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

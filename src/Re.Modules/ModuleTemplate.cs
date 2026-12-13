@@ -187,13 +187,14 @@ public static partial class ModuleTemplate
         }
         var includeHostTests = !string.IsNullOrWhiteSpace(testingProject)
             || !string.IsNullOrWhiteSpace(request.TestingVersion);
+        var testRoot = Path.Combine(root, "tests", $"{name}.Tests");
         var testingReference = includeHostTests
-            ? Reference(
-                "Re.Module.Testing",
-                testingProject,
-                request.TestingVersion!,
-                Path.Combine(root, "tests", $"{name}.Tests"))
+            ? Reference("Re.Module.Testing", testingProject, request.TestingVersion!, testRoot)
             : string.Empty;
+        var hostProject = testingProject is null ? null : SiblingProject(testingProject, "Re.Host");
+        var hostReference = hostProject is null
+            ? string.Empty
+            : Reference("Re.Host", hostProject, string.Empty, testRoot);
 
         var analyzersBlock = AnalyzersBlock(
             request.AnalyzersProject,
@@ -219,7 +220,8 @@ public static partial class ModuleTemplate
                 TestProjectFile(
                     name,
                     Path.Combine("..", "..", $"{name}.csproj"),
-                    testingReference),
+                    testingReference,
+                    hostReference),
             [Path.Combine(root, "tests", $"{name}.Tests", "ModuleTests.cs")] = game
                 ? GameTestSource(name, className, id, group)
                 : ExtensionTestSource(name, className, id, group),
@@ -480,7 +482,11 @@ public static partial class ModuleTemplate
         </Project>
         """;
 
-    private static string TestProjectFile(string name, string moduleReference, string testingReference) =>
+    private static string TestProjectFile(
+        string name,
+        string moduleReference,
+        string testingReference,
+        string hostReference) =>
         $$"""
         <Project Sdk="Microsoft.NET.Sdk">
           <PropertyGroup>
@@ -494,6 +500,7 @@ public static partial class ModuleTemplate
           <ItemGroup>
             <ProjectReference Include="{{moduleReference}}" />
             {{testingReference}}
+            {{hostReference}}
           </ItemGroup>
           <ItemGroup>
             <PackageReference Include="xunit" Version="2.4.2" />

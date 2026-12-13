@@ -6,19 +6,19 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-90 entries: 86 fixed, 0 open, 4 accepted.
+113 entries: 86 fixed, 23 open, 4 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 90 |
+| Entries | 113 |
 | Fixed | 86 |
-| Open | 0 |
+| Open | 23 |
 | Accepted | 4 |
 | Open P0 | 0 |
-| Open P1 | 0 |
+| Open P1 | 8 |
 | Guard references | 132 |
 | Distinct guards | 95 |
 
@@ -26,6 +26,29 @@ Open entries are the live work; fixed entries carry the evidence and the guard.
 
 | ID | Severity | Area | Title | Next |
 |---|---|---|---|---|
+| [FR-0092](ledger/FR-0092-pack-updates-and-rollback-have-no-platform-lifecycle.md) | p1 | game/minecraft | Pack updates and rollback have no platform lifecycle | Add a platform pack-generation seam with pin, check, apply and rollback, or extend `IContentUpdate` to address a pack object rather than a single item. |
+| [FR-0094](ledger/FR-0094-manageslaunch-conflates-launching-with-supervising-a-handed.md) | p1 | game/hoyo | ManagesLaunch conflates launching with supervising a handed-off process | Split the concept (for example `CanLaunch` plus `SupervisesProcess`), or define hand-off semantics for `ManagesLaunch` with a contract test and a capability caveat. |
+| [FR-0097](ledger/FR-0097-diagnostics-cannot-read-supervised-session-output.md) | p1 | sdk/diagnostics | Diagnostics cannot read supervised session output | Add a session-output diagnostic source (or a platform-owned per-session log path a game can declare) to the diagnostics contract, and have the launch supervisor publish the output… |
+| [FR-0105](ledger/FR-0105-deployment-plan-identity-is-not-enforced-by-the-platform.md) | p1 | game/drg | Deployment plan identity is not enforced by the platform | Require plan identity at the seam: let the platform workflow carry the approved `PlanHash` into `ApplyAsync` (or add an apply token derived from a plan), refuse a mismatch by contr… |
+| [FR-0108](ledger/FR-0108-published-checksums-are-verified-but-not-authenticated.md) | p1 | sdk/artifacts | Published checksums are verified but not authenticated | Add a signed-manifest verifier to `Re.GameKit` (minisign for Sunrise-style `SHA256SUMS.sig`, then a Sigstore attestation seam for registry packages) and make a game's installer pas… |
+| [FR-0111](ledger/FR-0111-a-managed-game-runs-as-dotnet-tmodloader-dll-but-the-process.md) | p1 | sdk/process | A managed game runs as dotnet tModLoader.dll but the process seam matches only a name | Extend the process seam with an executable/main-module or command-line matcher (or let a game register a matcher the platform evaluates), and cover the Terraria `dotnet tModLoader.… |
+| [FR-0112](ledger/FR-0112-a-steam-beta-branch-changes-the-save-root-but-steam-discover.md) | p1 | sdk/steam | A Steam beta branch changes the save root but Steam discovery hides BetaKey | Expose the selected branch from `SteamApp` (a `Branch`/`BetaKey` member read from `UserConfig.BetaKey`), test it against an `.acf` that names a branch, and let Terraria resolve `tM… |
+| [FR-0113](ledger/FR-0113-third-party-catalog-field-names-were-assumed-and-fake-fixtur.md) | p1 | sdk/content | Third-party catalog field names were assumed and fake fixtures cannot catch schema drift | Keep the recorded `/1.4/mod` response under the game's tests and assert the mapped meaning, as Terraria now does. |
+| [FR-0091](ledger/FR-0091-module-payloads-never-enter-the-generated-desktop-schema.md) | p2 | game/minecraft | Module payloads never enter the generated desktop schema | Teach `Re.PayloadGen` to read installed module manifests and their assemblies, regenerate `payload-schemas.json` and the Dart models from that union, and add a module-payload confo… |
+| [FR-0093](ledger/FR-0093-the-neutral-server-browser-cannot-join-a-saved-server.md) | p2 | game/minecraft | The neutral server browser cannot join a saved server | Add an optional join request to the browser contract that resolves to the game's launch route; the browser still never starts a process itself. |
+| [FR-0095](ledger/FR-0095-one-externalstore-string-cannot-describe-a-multi-store-title.md) | p2 | game/hoyo | One ExternalStore string cannot describe a multi-store title | Replace or augment the single token with a set of stores and make the install/status result carry the store that actually owns this copy; migrate status, update and backup consumer… |
+| [FR-0096](ledger/FR-0096-diagnostics-and-captures-need-a-default-instance-for-a-singl.md) | p2 | game/hoyo | Diagnostics and captures need a default instance for a single-install game | Define one default-target convention shared by diagnostics, captures and content (for example let a `--instance` default to the single published instance when the game contributes… |
+| [FR-0098](ledger/FR-0098-capture-roots-require-an-instance.md) | p2 | sdk/captures | Capture roots require an instance | Allow a null/global instance binding on `CaptureRoot` plus an explicit "global" view in `CaptureList`, and keep per-instance roots unchanged. |
+| [FR-0099](ledger/FR-0099-artifact-sources-cannot-express-patch-chains.md) | p2 | sdk/artifacts | Artifact sources cannot express patch chains | Add a patch-plan contract (baseline build, ordered step URLs and digests, final target digest) or an `IArtifactPatchSource` beside `IArtifactSource`, with the same HTTPS and digest… |
+| [FR-0100](ledger/FR-0100-the-neutral-sort-contract-cannot-express-tiers-forced-edges.md) | p2 | game/rimworld | The neutral sort contract cannot express tiers, forced edges or incompatibilities and has no registration seam | Either extend `ContentSortEntry`/`ContentSortPlan` with tiers, forced edges, incompatibilities and a conflict-kind vocabulary, or retire the interface. |
+| [FR-0101](ledger/FR-0101-game-conflict-codes-reach-neutral-content-plans-without-a-sh.md) | p2 | game/rimworld | Game conflict codes reach neutral content plans without a shared kind mapper or validation | Add a shared mapper/validation from game codes to `ContentSortConflictKinds` (or a richer kind record) and assert it in module conformance. |
+| [FR-0102](ledger/FR-0102-shared-profiles-carry-opaque-game-json-with-no-normalized-co.md) | p2 | game/rimworld | Shared profiles carry opaque game JSON with no normalized content references or install hints | Add optional normalized content references (provider id, version, digest, install hint) or a resolver callback to the sharing contract, then make RimWorld's payload v2 while keepin… |
+| [FR-0103](ledger/FR-0103-an-external-hand-off-has-no-play-session-owner.md) | p2 | game/drg | An external hand-off has no play-session owner | Add a platform-owned external session runner: begin an `External` session when the hand-off is accepted, watch the configured process/library evidence (or an explicit stop), finish… |
+| [FR-0104](ledger/FR-0104-an-external-store-install-cannot-compose-with-a-launcher-own.md) | p2 | game/drg | An external store install cannot compose with a launcher-owned backup set | Give a backup entry or set an owner (`launcher`, `store:<id>`, `game`) instead of making the interface mutually exclusive, and let a store-owned game keep its launcher-owned sets w… |
+| [FR-0106](ledger/FR-0106-verified-download-primitive-cannot-express-a-blob-manifest-p.md) | p2 | game/ss14 | Verified download primitive cannot express a blob manifest protocol | Add a digest delegate (at least Blake2b-256) and a blob-store seam to the verified download primitive: the caller supplies the expected digest per blob and a destination sink keyed… |
+| [FR-0107](ledger/FR-0107-account-freshness-and-expiry-have-no-shared-surface.md) | p2 | sdk/accounts | Account freshness and expiry have no shared surface | Add a read-only account-health query to the account contracts (state, expiry, whether refresh is possible) and a next command, then surface it through `IGameStatus.Facts` or a diag… |
+| [FR-0109](ledger/FR-0109-java-runtime-provisioning-is-duplicated-per-game.md) | p2 | sdk/java | Java runtime provisioning is duplicated per game | Move Sunrise onto `JavaRuntimeProvisioner` the way `HytaleRuntimeProvisioner` does, keeping only the pin policy (`research-lock.json`'s `java_major`) and the `--java-home` override… |
+| [FR-0110](ledger/FR-0110-playtime-is-copied-into-game-payloads-instead-of-projected.md) | p2 | sdk/presentation | Playtime is copied into game payloads instead of projected | Project `IPlayStats` into the neutral instance/target views the platform already renders (one read per status call, with a broken-ledger fallback), or add a required stats read sea… |
 
 ## Accepted
 
@@ -133,8 +156,8 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | Root | Entries | Fixed | Open | Accepted |
 |---|---:|---:|---:|---:|
-| sdk | 20 | 19 | 0 | 1 |
-| game | 19 | 18 | 0 | 1 |
+| game | 32 | 18 | 13 | 1 |
+| sdk | 30 | 19 | 10 | 1 |
 | launcher | 17 | 16 | 0 | 1 |
 | tooling | 15 | 15 | 0 | 0 |
 | module | 14 | 13 | 0 | 1 |

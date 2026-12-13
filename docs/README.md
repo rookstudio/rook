@@ -48,6 +48,7 @@ Open by section, not end to end:
 - Distribution and packaging: [`delivery.md`](delivery.md), [`packaging.md`](packaging.md)
 - Registry install proof: [`cli.md`](cli.md#registry-install-proof)
 - Integration evidence: [`integration-matrix.md`](integration-matrix.md)
+- Provider continuation roadmap: [`../workspace/provider-roadmap.md`](../workspace/provider-roadmap.md)
 
 ## Skeptic route
 

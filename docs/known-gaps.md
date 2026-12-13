@@ -203,6 +203,13 @@ supported.
   offer. The lockfile is an explicit restore snapshot, not a general-purpose package manager.
 - The account provider modules declare game-session capabilities; Microsoft advertises the Minecraft
   Java session flavor. A different game needs its own capability/provider contract.
+- Recipes is provider-driven for loader families and package sources, but the generator still
+  compiles against internal `GamePack`/`PackVocabulary` types through `InternalsVisibleTo`; the
+  shared loader engine still carries BepInEx-shaped defaults; and the signed registry has not been
+  rebuilt and installed with the new `loaders`/`thunderstore` namespaces. Plugin attachments are
+  host-supported but the module boundary does not yet reject an attachment owned by a plugin in a
+  different module. The continuation criteria are in
+  [`../workspace/provider-roadmap.md`](../workspace/provider-roadmap.md).
 
 ## Product behavior
 

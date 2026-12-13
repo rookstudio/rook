@@ -4,6 +4,7 @@ Status: **implemented for the first-party provider seams**. Builder, loader, bro
 the first production points are in the tree; the broad library-packaging contract remains cut.
 Owner: workspace. Read next: [`README.md`](README.md),
 [`../docs/module-sdk.md`](../docs/module-sdk.md),
+[`provider-roadmap.md`](provider-roadmap.md),
 [`../../rook-games/games/drg/README.md`](../../rook-games/games/drg/README.md).
 
 This is the validated direction plus the implemented slice. It was reviewed against the loader,

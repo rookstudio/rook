@@ -1,3 +1,4 @@
+Re.Module.Analyzers.Tests=55+0
 Re.Cli.Tests=556+0
 Re.Platform.Local.Tests=90+0
 Re.Module.Testing.Tests=16+0

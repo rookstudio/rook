@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <AssemblyName>Re.Module.Analyzers</AssemblyName>
+    <RootNamespace>Re.Module.Analyzers</RootNamespace>
+    <IsPackable>true</IsPackable>
+    <PackageId>Re.Module.Analyzers</PackageId>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <Version>0.1.0-pre</Version>
+    <AssemblyVersion>3.0.0.0</AssemblyVersion>
+    <FileVersion>0.1.0.0</FileVersion>
+    <PackageDescription>Compile-time Roslyn analyzers and MSBuild reference checks for Rook modules. Opt-in: it validates command declarations and the module contract stamp, and rejects direct launcher host references. It does not replace the manifest or conformance checks.</PackageDescription>
+    <DevelopmentDependency>true</DevelopmentDependency>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <AdditionalFiles Include="AnalyzerReleases.Shipped.md" />
+    <AdditionalFiles Include="AnalyzerReleases.Unshipped.md" />
+    <InternalsVisibleTo Include="Re.Module.Analyzers.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="$(OutputPath)$(AssemblyName).dll" Pack="true"
+          PackagePath="analyzers/dotnet/cs" Visible="false" />
+    <None Include="build\Re.Module.Analyzers.targets" Pack="true"
+          PackagePath="build" Visible="false" />
+  </ItemGroup>
+</Project>

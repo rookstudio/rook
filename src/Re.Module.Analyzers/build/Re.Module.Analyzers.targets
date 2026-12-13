@@ -1,0 +1,30 @@
+<Project>
+  <!-- ROOK0001: a module compiles against the contract packages (Re.Module.Contracts or
+       Re.Module.Sdk), never the launcher's own implementation assemblies. Matching is exact on
+       the item name, so Re.Kernel.Contracts stays allowed while Re.Kernel does not. A project
+       reference is compared by its file stem; a package id and a bare assembly reference keep
+       their dots, which is why they are not run through Path.GetFileNameWithoutExtension.
+       The DevAuditPolicy in rook-modules repeats this for source trees without the package; this
+       target moves the same refusal to the first build. -->
+  <PropertyGroup>
+    <RookForbiddenHostReferenceNames>;Re.Cli;Re.Host;Re.Modules;Re.Application;Re.Product;Re.Platform.Local;Re.Kernel;</RookForbiddenHostReferenceNames>
+    <RookAnalyzerHelpLink>https://github.com/rookstudio/rook/blob/main/docs/module-analyzers.md#rook0001</RookAnalyzerHelpLink>
+  </PropertyGroup>
+
+  <Target Name="RookCheckForbiddenHostReferences"
+          BeforeTargets="PrepareForBuild"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <Error Condition="$([System.String]::Copy('$(RookForbiddenHostReferenceNames)').Contains($([System.String]::Concat(';', $([System.IO.Path]::GetFileNameWithoutExtension('%(ProjectReference.Identity)')), ';'))))"
+           Code="ROOK0001"
+           Text="Module project '$(MSBuildProjectName)' references host project '$([System.IO.Path]::GetFileNameWithoutExtension('%(ProjectReference.Identity)'))' directly. Compile against Re.Module.Contracts or Re.Module.Sdk instead. See $(RookAnalyzerHelpLink)" />
+    <Error Condition="$([System.String]::Copy('$(RookForbiddenHostReferenceNames)').Contains($([System.String]::Concat(';', '%(PackageReference.Identity)', ';'))))"
+           Code="ROOK0001"
+           Text="Module project '$(MSBuildProjectName)' references host package '%(PackageReference.Identity)' directly. Compile against Re.Module.Contracts or Re.Module.Sdk instead. See $(RookAnalyzerHelpLink)" />
+    <Error Condition="$([System.String]::Copy('%(Reference.Identity)').EndsWith('.dll')) and $([System.String]::Copy('$(RookForbiddenHostReferenceNames)').Contains($([System.String]::Concat(';', $([System.IO.Path]::GetFileNameWithoutExtension('%(Reference.Identity)')), ';'))))"
+           Code="ROOK0001"
+           Text="Module project '$(MSBuildProjectName)' references host assembly '%(Reference.Identity)' directly. Compile against Re.Module.Contracts or Re.Module.Sdk instead. See $(RookAnalyzerHelpLink)" />
+    <Error Condition="!$([System.String]::Copy('%(Reference.Identity)').EndsWith('.dll')) and $([System.String]::Copy('$(RookForbiddenHostReferenceNames)').Contains($([System.String]::Concat(';', '%(Reference.Identity)', ';'))))"
+           Code="ROOK0001"
+           Text="Module project '$(MSBuildProjectName)' references host assembly '%(Reference.Identity)' directly. Compile against Re.Module.Contracts or Re.Module.Sdk instead. See $(RookAnalyzerHelpLink)" />
+  </Target>
+</Project>

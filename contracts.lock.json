@@ -3,14 +3,14 @@
   "contracts": {
     "Re.Module.Contracts": {
       "state": "unstable",
-      "version": 17,
+      "version": 18,
       "file": "tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Contracts.txt",
-      "sha256": "7e7cb27c120807947439e373691c7df8f4338f126751c6aa7a27e9db823159f3",
+      "sha256": "27b197e421d0515d78b620d3c5e79745580e223cd0eba6e40860ebdc477f6368",
       "lastDecision": {
         "date": "2026-12-13",
-        "reason": "expose loader-assigned module origin on ModuleServices",
+        "reason": "add generic keyed provider registries, lifecycle handles and owner-scoped removal",
         "adr": "",
-        "version": 17
+        "version": 18
       }
     }
   }

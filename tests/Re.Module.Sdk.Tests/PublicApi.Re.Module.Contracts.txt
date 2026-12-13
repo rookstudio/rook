@@ -655,9 +655,13 @@ type Re.Module.Sdk.ModuleServices
 type Re.Module.Sdk.NetplayGameRegistry
   ctor()
   method Re.Module.Sdk.INetplayGame Find(System.String)
+  method Re.Product.ProviderRegistration<System.String, Re.Module.Sdk.INetplayGame> RegisterWithOwner(Re.Module.Sdk.INetplayGame, System.String)
   method System.Boolean Remove(System.String)
+  method System.Boolean Remove(System.String, Re.Module.Sdk.INetplayGame)
+  method System.Int32 RemoveOwner(System.String)
   method System.Void Register(Re.Module.Sdk.INetplayGame)
   property System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.INetplayGame> Games
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ProviderConflict<System.String>> Conflicts
 type Re.Module.Sdk.NetplayHostEndpoint
   ctor(System.Int32, System.String)
   method Re.Module.Sdk.NetplayHostEndpoint <Clone>$()
@@ -3493,12 +3497,20 @@ type Re.Product.LauncherWindowView
   property System.Int32 Width
 type Re.Product.PartyInviteRegistry
   ctor(System.TimeProvider)
+  method Re.Product.ProviderRegistration<System.String, Re.Product.IPartyInviteSource> AddSourceWithOwner(Re.Product.IPartyInviteSource, System.String)
+  method Re.Product.ProviderRegistration<System.String, Re.Product.IPartyJoinService> AddJoinerWithOwner(Re.Product.IPartyJoinService, System.String)
   method System.Boolean RemoveJoiner(System.String)
+  method System.Boolean RemoveJoiner(System.String, Re.Product.IPartyJoinService)
   method System.Boolean RemoveSource(System.String)
+  method System.Boolean RemoveSource(System.String, Re.Product.IPartyInviteSource)
+  method System.Int32 RemoveOwner(System.String)
   method System.Threading.Tasks.Task<Re.Product.ActivePartyInvite> CurrentAsync(System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.ProductCommandResult> JoinAsync(System.String, System.Boolean, System.String, System.Boolean, Re.Abi.IExecutionContext, System.Threading.CancellationToken)
   method System.Void AddJoiner(Re.Product.IPartyJoinService)
   method System.Void AddSource(Re.Product.IPartyInviteSource)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ProviderConflict<System.String>> Conflicts
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ProviderConflict<System.String>> JoinerConflicts
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ProviderConflict<System.String>> SourceConflicts
 type Re.Product.PlayInstanceStats
   ctor(System.String, System.String, System.Int64, System.Int32, System.Nullable<System.DateTimeOffset>)
   method Re.Product.PlayInstanceStats <Clone>$()
@@ -3713,6 +3725,74 @@ type Re.Product.ProductPresentation
   method Re.Vocab.Core.PresentationView Table(System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IEnumerable<System.Collections.Generic.IReadOnlyList<Re.Vocab.Core.PresentedValue>>)
   method Re.Vocab.Core.PresentedValue Cell(System.String, Re.Vocab.Core.Emphasis)
   method Re.Vocab.Core.PresentedValue ImageCell(Re.Vocab.Core.ImageRef, System.String)
+type Re.Product.ProviderConflict<TKey>
+  ctor(TKey, System.String, System.String, System.String, System.String)
+  method Re.Product.ProviderConflict<TKey> <Clone>$()
+  method System.Boolean Equals(Re.Product.ProviderConflict<TKey>)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ProviderConflict<TKey>, Re.Product.ProviderConflict<TKey>)
+  method System.Boolean op_Inequality(Re.Product.ProviderConflict<TKey>, Re.Product.ProviderConflict<TKey>)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref TKey, ref System.String, ref System.String, ref System.String, ref System.String)
+  property System.String ExistingOwner
+  property System.String IncomingOwner
+  property System.String Policy
+  property System.String Reason
+  property TKey Key
+type Re.Product.ProviderConflictPolicy
+  field Re.Product.ProviderConflictPolicy FirstWins = 1
+  field Re.Product.ProviderConflictPolicy Reject = 0
+  field Re.Product.ProviderConflictPolicy Replace = 2
+  field System.Int32 value__
+type Re.Product.ProviderEntry<TKey, TProvider>
+  ctor(TKey, TProvider, Re.Product.ProviderMetadata, System.String, System.Int64)
+  method Re.Product.ProviderEntry<TKey, TProvider> <Clone>$()
+  method System.Boolean Equals(Re.Product.ProviderEntry<TKey, TProvider>)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ProviderEntry<TKey, TProvider>, Re.Product.ProviderEntry<TKey, TProvider>)
+  method System.Boolean op_Inequality(Re.Product.ProviderEntry<TKey, TProvider>, Re.Product.ProviderEntry<TKey, TProvider>)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref TKey, ref TProvider, ref Re.Product.ProviderMetadata, ref System.String, ref System.Int64)
+  property Re.Product.ProviderMetadata Metadata
+  property System.Int64 Sequence
+  property System.String Owner
+  property TKey Key
+  property TProvider Provider
+type Re.Product.ProviderMetadata
+  ctor(System.Int32, System.String, System.Int32, System.String)
+  method Re.Product.ProviderMetadata <Clone>$()
+  method System.Boolean Equals(Re.Product.ProviderMetadata)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ProviderMetadata, Re.Product.ProviderMetadata)
+  method System.Boolean op_Inequality(Re.Product.ProviderMetadata, Re.Product.ProviderMetadata)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Int32, ref System.String, ref System.Int32, ref System.String)
+  property System.Int32 ContractVersion
+  property System.Int32 Priority
+  property System.String Contract
+  property System.String Description
+type Re.Product.ProviderRegistration<TKey, TProvider>
+  method System.Void Dispose()
+  property Re.Product.ProviderMetadata Metadata
+  property System.Boolean IsActive
+  property System.String Owner
+  property TKey Key
+  property TProvider Provider
+type Re.Product.ProviderRegistry<TKey, TProvider>
+  ctor(System.Collections.Generic.IEqualityComparer<TKey>, Re.Product.ProviderConflictPolicy)
+  event System.EventHandler Changed
+  method Re.Product.ProviderRegistration<TKey, TProvider> Register(TKey, TProvider, Re.Product.ProviderMetadata, System.String)
+  method System.Boolean Remove(TKey)
+  method System.Boolean TryGet(TKey, ref TProvider)
+  method System.Collections.Generic.IReadOnlyList<Re.Product.ProviderEntry<TKey, TProvider>> Entries()
+  method System.Int32 RemoveOwner(System.String)
+  method TProvider Find(TKey)
+  property Re.Product.ProviderConflictPolicy ConflictPolicy
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ProviderConflict<TKey>> Conflicts
+  property System.Int64 Revision
 type Re.Product.ReadinessStep
   ctor(System.String, System.Boolean, System.String)
   method Re.Product.ReadinessStep <Clone>$()
@@ -3868,9 +3948,14 @@ type Re.Product.ServerBrowserQuery
   property System.String Search
 type Re.Product.ServerBrowserRegistry
   ctor()
+  method Re.Product.IServerBrowser Find(System.String)
+  method Re.Product.ProviderRegistration<System.String, Re.Product.IServerBrowser> AddWithOwner(Re.Product.IServerBrowser, System.String)
   method System.Boolean Remove(System.String)
+  method System.Boolean Remove(System.String, Re.Product.IServerBrowser)
   method System.Collections.Generic.IReadOnlyList<Re.Product.IServerBrowser> List()
+  method System.Int32 RemoveOwner(System.String)
   method System.Void Add(Re.Product.IServerBrowser)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ProviderConflict<System.String>> Conflicts
 type Re.Product.Sharing.IShareGame
   method System.Threading.Tasks.Task<Re.Product.Sharing.ShareApplyResult> ApplyAsync(Re.Product.Sharing.ShareApplyRequest, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Sharing.ShareCapture> CaptureAsync(Re.Product.Sharing.ShareCaptureRequest, System.Threading.CancellationToken)
@@ -4059,10 +4144,13 @@ type Re.Product.Sharing.ShareGamePayload
   property System.String Kind
 type Re.Product.Sharing.ShareGameRegistry
   ctor()
+  method Re.Product.ProviderRegistration<System.String, Re.Product.Sharing.IShareGame> AddWithOwner(Re.Product.Sharing.IShareGame, System.String)
   method Re.Product.Sharing.IShareGame Find(System.String)
   method System.Boolean Remove(System.String)
+  method System.Int32 RemoveOwner(System.String)
   method System.Threading.Tasks.Task<Re.Product.Sharing.IShareGame> FindByTargetAsync(System.String, System.Threading.CancellationToken)
   method System.Void Add(Re.Product.Sharing.IShareGame)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ProviderConflict<System.String>> Conflicts
   property System.Collections.Generic.IReadOnlyList<Re.Product.Sharing.IShareGame> Games
 type Re.Product.Sharing.ShareLocalTarget
   ctor(System.String, System.String, System.String, System.String, System.String, System.String, System.Int32)

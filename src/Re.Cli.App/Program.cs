@@ -443,13 +443,13 @@ moduleServices.Require<ModuleHealthRegistry>().Observe(modules);
 ReportModuleDiagnostics(modules);
 var accountProviders = moduleServices.Require<AccountProviderRegistry>();
 foreach (var error in ModuleContributionApplication.ApplyAccountProviders(
-    accountProviders, modules.AccountProviders))
+    accountProviders, modules.AccountProviders, modules.Track))
 {
     Console.Error.WriteLine($"module: {error}");
 }
 var shareGames = moduleServices.Require<ShareGameRegistry>();
 foreach (var error in ModuleContributionApplication.ApplyShareGames(
-    shareGames, modules.ShareGames))
+    shareGames, modules.ShareGames, modules.Track))
 {
     Console.Error.WriteLine($"module: {error}");
 }
@@ -966,13 +966,13 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
     {
         var accountProviders = services.Require<AccountProviderRegistry>();
         foreach (var error in ModuleContributionApplication.ApplyAccountProviders(
-            accountProviders, loaded.AccountProviders))
+            accountProviders, loaded.AccountProviders, loaded.Track))
         {
             Console.Error.WriteLine($"module: {error}");
         }
         var shareGames = services.Require<ShareGameRegistry>();
         foreach (var error in ModuleContributionApplication.ApplyShareGames(
-            shareGames, loaded.ShareGames))
+            shareGames, loaded.ShareGames, loaded.Track))
         {
             Console.Error.WriteLine($"module: {error}");
         }

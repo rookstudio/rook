@@ -282,41 +282,44 @@ public interface IShareGame
 /// matter. A game id may have exactly one adapter.</summary>
 public sealed class ShareGameRegistry
 {
-    private readonly List<IShareGame> _games = [];
+    private readonly ProviderRegistry<string, IShareGame> _games =
+        new(StringComparer.Ordinal, ProviderConflictPolicy.Reject);
 
-    /// <summary>Registers one adapter; a duplicate game id is a composition error.</summary>
-    public void Add(IShareGame game)
+    /// <summary>Registers one adapter; a duplicate game id is a composition error. The handle
+    /// removes exactly this registration and an owner lets a module generation withdraw its set.</summary>
+    public void Add(IShareGame game) => AddWithOwner(game);
+
+    /// <summary>Registers one adapter and returns its lifecycle handle.</summary>
+    public ProviderRegistration<string, IShareGame> AddWithOwner(
+        IShareGame game, string? owner = null)
     {
         ArgumentNullException.ThrowIfNull(game);
         ArgumentException.ThrowIfNullOrWhiteSpace(game.GameId);
-        if (_games.Any(existing => string.Equals(
-                existing.GameId, game.GameId, StringComparison.Ordinal)))
-        {
-            throw new InvalidOperationException(
-                $"A share adapter for game '{game.GameId}' is already registered.");
-        }
-        _games.Add(game);
+        return _games.Register(game.GameId, game, owner: owner);
     }
 
     /// <summary>Removes one adapter by game id. Returns false when no adapter owns it.</summary>
-    public bool Remove(string gameId) =>
-        _games.RemoveAll(game => string.Equals(
-            game.GameId, gameId, StringComparison.Ordinal)) > 0;
+    public bool Remove(string gameId) => _games.Remove(gameId);
+
+    /// <summary>Removes every adapter registered under one owner.</summary>
+    public int RemoveOwner(string owner) => _games.RemoveOwner(owner);
+
+    /// <summary>Duplicate decisions recorded by the underlying registry.</summary>
+    public IReadOnlyList<ProviderConflict<string>> Conflicts => _games.Conflicts;
 
     /// <summary>Every registered adapter, in load order.</summary>
-    public IReadOnlyList<IShareGame> Games => _games;
+    public IReadOnlyList<IShareGame> Games =>
+        [.. _games.Entries().Select(entry => entry.Provider)];
 
     /// <summary>Finds one adapter by its stable game id.</summary>
-    public IShareGame? Find(string gameId) =>
-        _games.FirstOrDefault(game => string.Equals(
-            game.GameId, gameId, StringComparison.Ordinal));
+    public IShareGame? Find(string gameId) => _games.Find(gameId);
 
     /// <summary>Finds the adapter that owns a local target id, or null when none or several do.</summary>
     public async Task<IShareGame?> FindByTargetAsync(
         string targetId, CancellationToken ct = default)
     {
         var matches = new List<IShareGame>();
-        foreach (var game in _games)
+        foreach (var game in Games)
         {
             var targets = await game.ListTargetsAsync(ct).ConfigureAwait(false) ?? [];
             if (targets.Any(target => target is not null && string.Equals(

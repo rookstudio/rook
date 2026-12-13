@@ -6,21 +6,21 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-129 entries: 96 fixed, 27 open, 6 accepted.
+132 entries: 99 fixed, 27 open, 6 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 129 |
-| Fixed | 96 |
+| Entries | 132 |
+| Fixed | 99 |
 | Open | 27 |
 | Accepted | 6 |
 | Open P0 | 0 |
 | Open P1 | 8 |
-| Guard references | 148 |
-| Distinct guards | 107 |
+| Guard references | 154 |
+| Distinct guards | 113 |
 
 ## Open
 
@@ -71,6 +71,9 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
+| [FR-0132](ledger/FR-0132-capture-list-hid-identifiers-and-scan-warnings.md) | 2026-12-13 | p2 | launcher/cli | Capture list hid identifiers and scan warnings |  | [`test`](../../tests/Re.Cli.Tests/CaptureCommandTests.cs) |
+| [FR-0131](ledger/FR-0131-provider-registries-had-no-common-lifecycle-or-policy.md) | 2026-12-13 | p1 | module/registry | Provider registries had no common lifecycle or policy |  | [`test`](../../tests/Re.Module.Sdk.Tests/ProviderRegistryTests.cs)<br>[`test`](../../tests/Re.Modules.Tests/ProviderLifecycleTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Netplay.Tests/ProviderRegistryMigrationTests.cs) |
+| [FR-0130](ledger/FR-0130-terminal-output-could-change-a-quoted-command.md) | 2026-12-13 | p2 | launcher/cli | Terminal output could change a quoted command |  | [`test`](../../tests/Re.Cli.Tests/RichRendererTests.cs)<br>[`test`](../../tests/Re.Cli.Tests/LauncherHomeBrandTests.cs) |
 | [FR-0129](ledger/FR-0129-dev-tooling-rejected-the-schema-the-host-and-template.md) | 2026-12-13 | p2 | tooling/dev | Dev tooling rejected the schema the host and template accepted |  | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Dev.Tests/DevAuditPolicyTests.cs) |
 | [FR-0128](ledger/FR-0128-an-install-recipe-could-silently-bind-an-unrelated-libr.md) | 2026-12-13 | p1 | module/install | An install recipe could silently bind an unrelated library entry |  | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Library.Tests/LibraryInstallConflictTests.cs) |
 | [FR-0127](ledger/FR-0127-library-cached-a-snapshot-while-the-game-registry-ch.md) | 2026-12-13 | p2 | module/library | Library cached a snapshot while the game registry changed underneath it |  | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Library.Tests/LibraryCatalogCacheTests.cs) |
@@ -174,8 +177,8 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 |---|---:|---:|---:|---:|
 | game | 32 | 18 | 13 | 1 |
 | sdk | 31 | 19 | 11 | 1 |
-| module | 27 | 21 | 3 | 3 |
-| launcher | 17 | 16 | 0 | 1 |
+| module | 28 | 22 | 3 | 3 |
+| launcher | 19 | 18 | 0 | 1 |
 | tooling | 17 | 17 | 0 | 0 |
 | contracts | 4 | 4 | 0 | 0 |
 | conductor | 1 | 1 | 0 | 0 |
@@ -213,7 +216,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs`](../../tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs) | test | [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-79 guards protect a single entry and are linked from that entry.
+85 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

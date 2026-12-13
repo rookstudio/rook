@@ -46,62 +46,118 @@ public interface IPartyJoinService
 /// does not matter because both sides meet here.</summary>
 public sealed class PartyInviteRegistry
 {
-    private readonly List<IPartyInviteSource> _sources = [];
-    private readonly List<IPartyJoinService> _joiners = [];
+    private readonly ProviderRegistry<string, IPartyInviteSource> _sources =
+        new(StringComparer.Ordinal, ProviderConflictPolicy.Reject);
+    private readonly ProviderRegistry<string, IPartyJoinService> _joiners =
+        new(StringComparer.Ordinal, ProviderConflictPolicy.Reject);
     private readonly TimeProvider _time;
 
     /// <summary>Creates a registry over the system clock, or a supplied clock for tests.</summary>
     public PartyInviteRegistry(TimeProvider? time = null) =>
         _time = time ?? TimeProvider.System;
 
-    internal IReadOnlyList<IPartyInviteSource> SourcesSnapshot => _sources.ToArray();
+    internal IReadOnlyList<IPartyInviteSource> SourcesSnapshot => SourceProviders;
 
-    internal IReadOnlyList<IPartyJoinService> JoinersSnapshot => _joiners.ToArray();
+    internal IReadOnlyList<IPartyJoinService> JoinersSnapshot => JoinerProviders;
+
+    private IReadOnlyList<IPartyInviteSource> SourceProviders =>
+        [.. _sources.Entries().Select(entry => entry.Provider)];
+
+    private IReadOnlyList<IPartyJoinService> JoinerProviders =>
+        [.. _joiners.Entries().Select(entry => entry.Provider)];
 
     /// <summary>Registers one invite source; a duplicate provider id is a composition error.</summary>
-    public void AddSource(IPartyInviteSource source)
+    public void AddSource(IPartyInviteSource source) => AddSourceWithOwner(source);
+
+    /// <summary>Registers one invite source and returns its lifecycle handle.</summary>
+    public ProviderRegistration<string, IPartyInviteSource> AddSourceWithOwner(
+        IPartyInviteSource source,
+        string? owner = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentException.ThrowIfNullOrWhiteSpace(source.SourceId);
-        if (_sources.Any(existing => string.Equals(
-                existing.SourceId, source.SourceId, StringComparison.Ordinal)))
-        {
-            throw new InvalidOperationException(
-                $"A party invite source '{source.SourceId}' is already registered.");
-        }
-        _sources.Add(source);
+        return _sources.Register(source.SourceId, source, owner: owner);
     }
 
     /// <summary>Registers one joiner; a duplicate provider id is a composition error.</summary>
-    public void AddJoiner(IPartyJoinService joiner)
+    public void AddJoiner(IPartyJoinService joiner) => AddJoinerWithOwner(joiner);
+
+    /// <summary>Registers one joiner and returns its lifecycle handle.</summary>
+    public ProviderRegistration<string, IPartyJoinService> AddJoinerWithOwner(
+        IPartyJoinService joiner,
+        string? owner = null)
     {
         ArgumentNullException.ThrowIfNull(joiner);
         ArgumentException.ThrowIfNullOrWhiteSpace(joiner.SourceId);
-        if (_joiners.Any(existing => string.Equals(
-                existing.SourceId, joiner.SourceId, StringComparison.Ordinal)))
-        {
-            throw new InvalidOperationException(
-                $"A party joiner '{joiner.SourceId}' is already registered.");
-        }
-        _joiners.Add(joiner);
+        return _joiners.Register(joiner.SourceId, joiner, owner: owner);
     }
 
     /// <summary>Removes one invite source by provider id. Returns false when none owns it.</summary>
-    public bool RemoveSource(string sourceId) =>
-        _sources.RemoveAll(source => string.Equals(
-            source.SourceId, sourceId, StringComparison.Ordinal)) > 0;
+    public bool RemoveSource(string? sourceId)
+    {
+        if (string.IsNullOrWhiteSpace(sourceId))
+            return false;
+        return _sources.Remove(sourceId);
+    }
+
+    /// <summary>Removes one invite source only when the id still names
+    /// <paramref name="source"/>, so a stale generation cannot withdraw its replacement.</summary>
+    public bool RemoveSource(string? sourceId, IPartyInviteSource source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (string.IsNullOrWhiteSpace(sourceId)
+            || !_sources.TryGet(sourceId, out var current)
+            || !ReferenceEquals(current, source))
+        {
+            return false;
+        }
+
+        return _sources.Remove(sourceId);
+    }
 
     /// <summary>Removes one joiner by provider id. Returns false when none owns it.</summary>
-    public bool RemoveJoiner(string sourceId) =>
-        _joiners.RemoveAll(joiner => string.Equals(
-            joiner.SourceId, sourceId, StringComparison.Ordinal)) > 0;
+    public bool RemoveJoiner(string? sourceId)
+    {
+        if (string.IsNullOrWhiteSpace(sourceId))
+            return false;
+        return _joiners.Remove(sourceId);
+    }
+
+    /// <summary>Removes one joiner only when the id still names <paramref name="joiner"/>, so a
+    /// stale generation cannot withdraw its replacement.</summary>
+    public bool RemoveJoiner(string? sourceId, IPartyJoinService joiner)
+    {
+        ArgumentNullException.ThrowIfNull(joiner);
+        if (string.IsNullOrWhiteSpace(sourceId)
+            || !_joiners.TryGet(sourceId, out var current)
+            || !ReferenceEquals(current, joiner))
+        {
+            return false;
+        }
+
+        return _joiners.Remove(sourceId);
+    }
+
+    /// <summary>Removes every source and joiner registered under one owner.</summary>
+    public int RemoveOwner(string owner) =>
+        _sources.RemoveOwner(owner) + _joiners.RemoveOwner(owner);
+
+    /// <summary>Duplicate decisions recorded by both provider sets.</summary>
+    public IReadOnlyList<ProviderConflict<string>> Conflicts =>
+        [.. _sources.Conflicts, .. _joiners.Conflicts];
+
+    /// <summary>Duplicate decisions recorded by the invite-source set.</summary>
+    public IReadOnlyList<ProviderConflict<string>> SourceConflicts => _sources.Conflicts;
+
+    /// <summary>Duplicate decisions recorded by the joiner set.</summary>
+    public IReadOnlyList<ProviderConflict<string>> JoinerConflicts => _joiners.Conflicts;
 
     /// <summary>The newest unexpired invite any provider reports, or null.</summary>
     public async Task<ActivePartyInvite?> CurrentAsync(CancellationToken ct = default)
     {
         var now = _time.GetUtcNow();
         ActivePartyInvite? newest = null;
-        foreach (var source in _sources)
+        foreach (var source in SourceProviders)
         {
             ct.ThrowIfCancellationRequested();
             ActivePartyInvite? invite;
@@ -138,7 +194,8 @@ public sealed class PartyInviteRegistry
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(code);
         ArgumentNullException.ThrowIfNull(context);
-        if (_joiners.Count == 0)
+        var joiners = JoinerProviders;
+        if (joiners.Count == 0)
         {
             return ProductCommandResult.Refusal(
                 "party.join-unavailable",
@@ -146,7 +203,7 @@ public sealed class PartyInviteRegistry
         }
 
         ProductCommandResult? refusal = null;
-        foreach (var joiner in _joiners)
+        foreach (var joiner in joiners)
         {
             ProductCommandResult? result;
             try

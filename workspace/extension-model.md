@@ -145,9 +145,11 @@ is required before this becomes a public provider contract.
 - **Runtime disable cascade.** `ApplyAsync` is serialized, so overlapping callers cannot activate
   the same plugin twice. Disabling a provider also disables active importers that lose their only
   required source; re-applying the provider and importer reactivates them. `ApplyAsync` still
-  has no production caller, and module-level registry contributions (accounts, share, games,
-  netplay, browsers, party, dynamic commands) remain restart-scoped: only a new module generation
-  removes them. Treat runtime disable as broker-local until registry removal exists.
+  has no production caller. Registry contributions are now generation-owned: the loader tracks
+  identity-checked cleanups and account/share handles, so `LauncherModuleSet.Unload` withdraws
+  netplay adapters, server browsers, party providers, game cards/providers and account/share
+  entries. Disabling one plugin without unloading its generation remains broker-local; unloading
+  the module generation is the supported registry lifecycle.
 - **Diagnostics.** Ring 2 populates module id, manifest version, broker contribution id and
   stable reason code; `re.import` is the named lifecycle diagnostic.
 
@@ -409,6 +411,26 @@ Rules from this map:
 - A point lives next to the code that consumes it. The contract and id live in `Re.Product`, so a
   provider never references the owner module.
 
+
+## 8.2 Keyed provider registries and lifecycle
+
+`Re.Product.ProviderRegistry<TKey,TProvider>` is the one keyed set behind the host registries:
+
+- duplicate policy (`Reject`, `FirstWins`, `Replace`) with `ProviderConflict` diagnostics;
+- stable priority/declaration order and a monotonic revision/change event;
+- `ProviderRegistration` handles that remove exactly their own entry;
+- owner-scoped removal and identity-checked removal for stale generations.
+
+Migrated registries: `AccountProviderRegistry`, `ShareGameRegistry`, `NetplayGameRegistry`,
+`ServerBrowserRegistry`, `PartyInviteRegistry`, and the internals of `GameStatusRegistry`.
+The legacy `Register`/`Add`/`AddSource`/`AddJoiner` methods remain void for source and binary
+compatibility; `RegisterWithOwner`, `AddWithOwner`, `AddSourceWithOwner` and `AddJoinerWithOwner`
+return the handles the composition tracks.
+
+`LauncherModuleSet.Track` runs cleanups in reverse order when a generation unloads. The loader
+tracks netplay/server/party additions and game-status additions by reference; the composition
+tracks account/share handles after the load succeeds. A stale handle or an old generation cannot
+remove a replacement provider with the same id.
 
 ## 9. Cut list
 

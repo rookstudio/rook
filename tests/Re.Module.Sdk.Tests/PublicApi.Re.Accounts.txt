@@ -2,8 +2,12 @@ type Re.Accounts.AccountProviderRegistry
   ctor()
   method Re.Accounts.IAccountProvider Find(System.String)
   method Re.Accounts.IAccountProvider Require(System.String)
+  method Re.Product.ProviderRegistration<System.String, Re.Accounts.IAccountProvider> RegisterWithOwner(Re.Accounts.IAccountProvider, System.String)
+  method System.Boolean Remove(System.String)
   method System.Collections.Generic.IReadOnlyList<Re.Accounts.IAccountProvider> List()
+  method System.Int32 RemoveOwner(System.String)
   method System.Void Register(Re.Accounts.IAccountProvider)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ProviderConflict<System.String>> Conflicts
 type Re.Accounts.AccountRepository
   ctor(Re.Abi.IStore)
   method System.Threading.Tasks.Task SaveAsync(Re.Accounts.Account, System.Threading.CancellationToken)

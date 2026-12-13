@@ -6,9 +6,10 @@ namespace Re.Product;
 public sealed class GameStatusRegistry : IGameStatusRegistry
 {
     private readonly Lock _gate = new();
-    private readonly List<IGameStatus> _games = [];
-    private readonly HashSet<string> _ids = new(StringComparer.Ordinal);
-    private readonly List<IGameStatusProvider> _providers = [];
+    private readonly ProviderRegistry<string, IGameStatus> _games =
+        new(StringComparer.Ordinal, ProviderConflictPolicy.FirstWins);
+    private readonly ProviderRegistry<IGameStatusProvider, IGameStatusProvider> _providers =
+        new(ReferenceEqualityComparer.Instance, ProviderConflictPolicy.FirstWins);
     private IReadOnlyList<GameStatusConflict> _conflicts = [];
     private long _revision;
 
@@ -34,15 +35,14 @@ public sealed class GameStatusRegistry : IGameStatusRegistry
         EventHandler? changed;
         lock (_gate)
         {
-            // First registration wins: a provider later returning the same id must not duplicate a
-            // card, and a redundant static registration is not a mutation. The collision remains
-            // visible through ListConflicts so a composition fault is never silent.
-            if (!_ids.Add(game.Id))
+            // FirstWins keeps the first registration and returns an inactive handle for a duplicate.
+            // That is not a mutation: the revision stays put, but the collision remains visible
+            // through ListConflicts so a composition fault is never silent.
+            if (!_games.Register(game.Id, game).IsActive)
             {
                 _conflicts = [.. _conflicts, new GameStatusConflict(game.Id, "static", "static")];
                 return;
             }
-            _games.Add(game);
             _revision++;
             changed = Changed;
         }
@@ -58,9 +58,10 @@ public sealed class GameStatusRegistry : IGameStatusRegistry
         EventHandler? changed;
         lock (_gate)
         {
-            if (_providers.Contains(provider))
+            // Providers are keyed by reference identity, so registering the same instance twice is
+            // a no-op and the first registration keeps its position.
+            if (!_providers.Register(provider, provider).IsActive)
                 return;
-            _providers.Add(provider);
             _revision++;
             changed = Changed;
         }
@@ -77,9 +78,8 @@ public sealed class GameStatusRegistry : IGameStatusRegistry
         EventHandler? changed;
         lock (_gate)
         {
-            if (!_ids.Remove(gameId))
+            if (!_games.Remove(gameId))
                 return false;
-            _games.RemoveAll(game => string.Equals(game.Id, gameId, StringComparison.Ordinal));
             _revision++;
             changed = Changed;
         }
@@ -114,9 +114,10 @@ public sealed class GameStatusRegistry : IGameStatusRegistry
         lock (_gate)
         {
             // A snapshot keeps a provider added during the read from changing the enumeration, and
-            // puts every provider query on the same revision as the static copy.
-            games = [.. _games];
-            providers = [.. _providers];
+            // puts every provider query on the same revision as the static copy. Both keyed sets
+            // preserve registration order because every entry carries the same priority.
+            games = _games.Entries().Select(entry => entry.Provider).ToArray();
+            providers = _providers.Entries().Select(entry => entry.Provider).ToArray();
         }
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -176,7 +177,7 @@ public sealed class GameStatusRegistry : IGameStatusRegistry
         get
         {
             lock (_gate)
-                return _games.Select(game => game.Id).ToArray();
+                return _games.Entries().Select(entry => entry.Key).ToArray();
         }
     }
 

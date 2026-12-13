@@ -1,4 +1,5 @@
 using Re.Accounts;
+using Re.Product;
 using Re.Product.Sharing;
 
 namespace Re.Modules;
@@ -8,48 +9,60 @@ namespace Re.Modules;
 /// so the caller gets one diagnostic per refusal and keeps applying the rest.</summary>
 public static class ModuleContributionApplication
 {
-    /// <summary>Registers every account provider, returning one message per refusal.</summary>
+    /// <summary>Registers every account provider, returning one message per refusal. Each accepted
+    /// registration is handed to <paramref name="track"/>, so the caller can withdraw exactly the
+    /// entries one module generation owns.</summary>
     public static IReadOnlyList<string> ApplyAccountProviders(
         AccountProviderRegistry registry,
-        IEnumerable<IAccountProvider> providers)
+        IEnumerable<IAccountProvider> providers,
+        Action<IDisposable>? track = null)
     {
         ArgumentNullException.ThrowIfNull(registry);
         ArgumentNullException.ThrowIfNull(providers);
         var errors = new List<string>();
         foreach (var provider in providers)
         {
+            ProviderRegistration<string, IAccountProvider> registration;
             try
             {
-                registry.Register(provider);
+                registration = registry.RegisterWithOwner(provider);
             }
             catch (Exception exception) when (exception is InvalidOperationException
                 or ArgumentException)
             {
                 errors.Add($"account provider '{provider.Id}' rejected: {exception.Message}");
+                continue;
             }
+            track?.Invoke(registration);
         }
         return errors;
     }
 
-    /// <summary>Registers every share adapter, returning one message per refusal.</summary>
+    /// <summary>Registers every share adapter, returning one message per refusal. Each accepted
+    /// registration is handed to <paramref name="track"/>, so the caller can withdraw exactly the
+    /// entries one module generation owns.</summary>
     public static IReadOnlyList<string> ApplyShareGames(
         ShareGameRegistry registry,
-        IEnumerable<IShareGame> games)
+        IEnumerable<IShareGame> games,
+        Action<IDisposable>? track = null)
     {
         ArgumentNullException.ThrowIfNull(registry);
         ArgumentNullException.ThrowIfNull(games);
         var errors = new List<string>();
         foreach (var game in games)
         {
+            ProviderRegistration<string, IShareGame> registration;
             try
             {
-                registry.Add(game);
+                registration = registry.AddWithOwner(game);
             }
             catch (Exception exception) when (exception is InvalidOperationException
                 or ArgumentException)
             {
                 errors.Add($"share adapter '{game.GameId}' rejected: {exception.Message}");
+                continue;
             }
+            track?.Invoke(registration);
         }
         return errors;
     }

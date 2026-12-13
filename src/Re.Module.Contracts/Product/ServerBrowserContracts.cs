@@ -54,35 +54,62 @@ public interface IServerBrowser
 /// mutable during module loading and read-only once commands execute.</summary>
 public sealed class ServerBrowserRegistry
 {
-    private readonly Lock _gate = new();
-    private readonly Dictionary<string, IServerBrowser> _browsers = new(StringComparer.Ordinal);
+    private readonly ProviderRegistry<string, IServerBrowser> _browsers =
+        new(StringComparer.Ordinal, ProviderConflictPolicy.Reject);
 
     /// <summary>Adds one browser; a duplicate game id is a module composition error.</summary>
-    public void Add(IServerBrowser browser)
+    public void Add(IServerBrowser browser) => AddWithOwner(browser);
+
+    /// <summary>Adds one browser and returns its lifecycle handle.</summary>
+    public ProviderRegistration<string, IServerBrowser> AddWithOwner(
+        IServerBrowser browser,
+        string? owner = null)
     {
         ArgumentNullException.ThrowIfNull(browser);
         ArgumentException.ThrowIfNullOrWhiteSpace(browser.GameId);
-        lock (_gate)
-        {
-            if (!_browsers.TryAdd(browser.GameId, browser))
-                throw new InvalidOperationException(
-                    $"Server browser for game '{browser.GameId}' is registered twice.");
-        }
+        return _browsers.Register(browser.GameId, browser, owner: owner);
     }
 
     /// <summary>Removes one browser by game id. Returns false when no browser owns it.</summary>
-    public bool Remove(string gameId)
+    public bool Remove(string? gameId)
     {
         if (string.IsNullOrWhiteSpace(gameId))
             return false;
-        lock (_gate)
-            return _browsers.Remove(gameId);
+        return _browsers.Remove(gameId);
+    }
+
+    /// <summary>Removes one browser only when the id still names <paramref name="browser"/>, so a
+    /// stale generation cannot withdraw its replacement.</summary>
+    public bool Remove(string? gameId, IServerBrowser browser)
+    {
+        ArgumentNullException.ThrowIfNull(browser);
+        if (string.IsNullOrWhiteSpace(gameId)
+            || !_browsers.TryGet(gameId, out var current)
+            || !ReferenceEquals(current, browser))
+        {
+            return false;
+        }
+
+        return _browsers.Remove(gameId);
+    }
+
+    /// <summary>Removes every browser registered under one owner.</summary>
+    public int RemoveOwner(string owner) => _browsers.RemoveOwner(owner);
+
+    /// <summary>Duplicate decisions recorded by the underlying registry.</summary>
+    public IReadOnlyList<ProviderConflict<string>> Conflicts => _browsers.Conflicts;
+
+    /// <summary>Finds one browser by its stable game id, or null.</summary>
+    public IServerBrowser? Find(string? gameId)
+    {
+        if (string.IsNullOrWhiteSpace(gameId))
+            return null;
+        return _browsers.Find(gameId);
     }
 
     /// <summary>Lists browsers in stable game-id order.</summary>
-    public IReadOnlyList<IServerBrowser> List()
-    {
-        lock (_gate)
-            return [.. _browsers.Values.OrderBy(browser => browser.GameId, StringComparer.Ordinal)];
-    }
+    public IReadOnlyList<IServerBrowser> List() =>
+        [.. _browsers.Entries()
+            .OrderBy(entry => entry.Key, StringComparer.Ordinal)
+            .Select(entry => entry.Provider)];
 }

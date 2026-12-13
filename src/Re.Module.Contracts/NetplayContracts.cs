@@ -1,4 +1,5 @@
 using Re.Abi;
+using Re.Product;
 
 namespace Re.Module.Sdk;
 
@@ -36,48 +37,61 @@ public sealed record NetplayJoinResult(bool Started, string? Error = null, strin
 /// between the game and netplay provider does not matter.</summary>
 public sealed class NetplayGameRegistry
 {
-    private readonly Dictionary<string, INetplayGame> _games =
-        new(StringComparer.OrdinalIgnoreCase);
+    private readonly ProviderRegistry<string, INetplayGame> _games =
+        new(StringComparer.OrdinalIgnoreCase, ProviderConflictPolicy.Reject);
 
     /// <summary>Registers one game adapter. A duplicate id is a module composition error, not a
     /// silent replacement of another game's behavior.</summary>
-    public void Register(INetplayGame game)
+    public void Register(INetplayGame game) => RegisterWithOwner(game);
+
+    /// <summary>Registers one game adapter and returns its lifecycle handle.</summary>
+    public ProviderRegistration<string, INetplayGame> RegisterWithOwner(
+        INetplayGame game,
+        string? owner = null)
     {
         ArgumentNullException.ThrowIfNull(game);
         ArgumentException.ThrowIfNullOrWhiteSpace(game.GameId);
-        lock (_games)
-        {
-            if (!_games.TryAdd(game.GameId, game))
-                throw new InvalidOperationException(
-                    $"A netplay adapter for game '{game.GameId}' is already registered.");
-        }
+        return _games.Register(game.GameId, game, owner: owner);
     }
 
     /// <summary>Removes one adapter by game id. Returns false when no adapter owns it.</summary>
-    public bool Remove(string gameId)
+    public bool Remove(string? gameId)
     {
         if (string.IsNullOrWhiteSpace(gameId))
             return false;
-        lock (_games)
-            return _games.Remove(gameId);
+        return _games.Remove(gameId);
     }
+
+    /// <summary>Removes one adapter only when the id still names <paramref name="game"/>, so a
+    /// stale generation cannot withdraw its replacement.</summary>
+    public bool Remove(string? gameId, INetplayGame game)
+    {
+        ArgumentNullException.ThrowIfNull(game);
+        if (string.IsNullOrWhiteSpace(gameId)
+            || !_games.TryGet(gameId, out var current)
+            || !ReferenceEquals(current, game))
+        {
+            return false;
+        }
+
+        return _games.Remove(gameId);
+    }
+
+    /// <summary>Removes every adapter registered under one owner.</summary>
+    public int RemoveOwner(string owner) => _games.RemoveOwner(owner);
+
+    /// <summary>Duplicate decisions recorded by the underlying registry.</summary>
+    public IReadOnlyList<ProviderConflict<string>> Conflicts => _games.Conflicts;
 
     /// <summary>Finds the adapter for a game id, case-insensitively, or null.</summary>
     public INetplayGame? Find(string? gameId)
     {
         if (string.IsNullOrWhiteSpace(gameId))
             return null;
-        lock (_games)
-            return _games.GetValueOrDefault(gameId);
+        return _games.Find(gameId);
     }
 
     /// <summary>A snapshot of the registered adapters, in registration order.</summary>
-    public IReadOnlyList<INetplayGame> Games
-    {
-        get
-        {
-            lock (_games)
-                return _games.Values.ToArray();
-        }
-    }
+    public IReadOnlyList<INetplayGame> Games =>
+        [.. _games.Entries().Select(entry => entry.Provider)];
 }

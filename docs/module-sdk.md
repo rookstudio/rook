@@ -214,6 +214,13 @@ Account and share contributions are collected during registration, then applied 
 install validation therefore never mutates the live composition. Duplicate provider or game ids are
 reported by the loader and by conformance.
 
+Host-owned provider registries use `ProviderRegistry<TKey,TProvider>`. A direct registration
+(`Register`/`Add`/`AddSource`/`AddJoiner`) stays void for compatibility; the `*WithOwner` forms
+return a `ProviderRegistration` handle. A module generation can track the handle and remove exactly
+its entry on unload; an old handle never removes a later replacement with the same id. Duplicate
+policy, priority order, revision/change events and `ProviderConflict` diagnostics are part of the
+same type.
+
 ### Content and save capabilities
 
 A game's one `IGameStatus` contribution may also implement `IContentGame`, `IContentApply` and/or
@@ -375,7 +382,7 @@ forward a code to the shared joiner only after the caller confirms it.
 ### Netplay adapters
 
 A game module can contribute an `INetplayGame` to the host-seeded `NetplayGameRegistry` during
-`Register`:
+`Register`; the loader withdraws it when that module generation unloads:
 
 ```csharp
 services.Require<NetplayGameRegistry>()

@@ -81,6 +81,9 @@ public sealed class LauncherModuleSet : IDisposable
         new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<string, string> _dynamicRootOwners =
         new(StringComparer.Ordinal);
+    private readonly List<Action> _cleanups = [];
+    private readonly Lock _cleanupGate = new();
+    private int _unloaded;
 
     /// <summary>Identifies one loader result. A plugin registered from this set carries the same
     /// id, so a stale object can be told from the current generation.</summary>
@@ -181,12 +184,42 @@ public sealed class LauncherModuleSet : IDisposable
             ? TrustLevel.Signed
             : TrustLevel.Unsigned;
 
+    /// <summary>Registers a cleanup the loader runs once when this generation unloads. Cleanups run
+    /// in reverse registration order, so a provider contributed early is withdrawn after the
+    /// objects that depend on it. A cleanup registered after the generation already unloaded runs
+    /// immediately: a stale generation must not leak a registration into the next one.</summary>
+    public void Track(Action cleanup)
+    {
+        ArgumentNullException.ThrowIfNull(cleanup);
+        lock (_cleanupGate)
+        {
+            if (Volatile.Read(ref _unloaded) == 0)
+            {
+                _cleanups.Add(cleanup);
+                return;
+            }
+        }
+
+        cleanup();
+    }
+
+    /// <summary>Registers a disposable whose lifetime is bounded by this generation.</summary>
+    public void Track(IDisposable disposable)
+    {
+        ArgumentNullException.ThrowIfNull(disposable);
+        Track(disposable.Dispose);
+    }
+
     /// <summary>Unloads the generation's assembly context and drops every module-owned object the
     /// set holds. This is terminal: the lists are cleared, so a caller that keeps the set cannot
     /// inspect the old generation after the swap. The runtime defers actual collection until
     /// running handlers have returned.</summary>
     public bool Unload()
     {
+        if (Interlocked.Exchange(ref _unloaded, 1) != 0)
+            return false;
+
+        RunCleanups();
         var context = Interlocked.Exchange(ref _context, null);
         if (context is null)
             return false;
@@ -214,6 +247,29 @@ public sealed class LauncherModuleSet : IDisposable
     }
 
     internal void RecordSnapshot(string path) => _snapshots.Add(path);
+
+    private void RunCleanups()
+    {
+        Action[] cleanups;
+        lock (_cleanupGate)
+        {
+            cleanups = [.. _cleanups];
+            _cleanups.Clear();
+        }
+
+        // A failing cleanup must not keep the rest of the generation, or its assembly context,
+        // alive. Provider handles in particular are no-ops once their entry is already gone.
+        for (var index = cleanups.Length - 1; index >= 0; index--)
+        {
+            try
+            {
+                cleanups[index]();
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+            }
+        }
+    }
 
     internal static void TryDeleteDirectory(string path)
     {
@@ -956,6 +1012,7 @@ public static class LauncherModuleLoader
                         continue;
                     }
 
+                    var contributedProviders = stagedGames?.PendingProviders.ToArray() ?? [];
                     if (stagedGames is not null)
                     {
                         try
@@ -1008,6 +1065,10 @@ public static class LauncherModuleLoader
                     services.AbsorbFrom(staged);
                     moduleAdmitted = true;
                     loadedModuleIds.Add(manifest.Id);
+                    TrackProviderAdditions(result, netplay, netplayBefore);
+                    TrackServerBrowserAdditions(result, serverBrowsers, serverBrowsersBefore);
+                    TrackPartyAdditions(
+                        result, parties, partySourcesBefore, partyJoinersBefore);
                     result.Groups.AddRange(commandGroups);
                     if (manifest.IsGame)
                         result.GameCommandRoots.UnionWith(commandGroups.Select(group => group.Name));
@@ -1022,6 +1083,7 @@ public static class LauncherModuleLoader
                         }
                         result.DoctorProbes.Add(probe);
                     }
+                    var contributedGames = new List<IGameStatus>();
                     foreach (var game in builder.Games)
                     {
                         if (string.IsNullOrWhiteSpace(game.Id))
@@ -1038,7 +1100,11 @@ public static class LauncherModuleLoader
                             continue;
                         }
                         result.Games.Add(game);
+                        contributedGames.Add(game);
                     }
+                    TrackGameStatusAdditions(result, liveGames, contributedGames);
+                    TrackGameStatusProviderAdditions(
+                        result, liveGames, contributedProviders);
                     foreach (var provider in builder.AccountProviders)
                     {
                         if (string.IsNullOrWhiteSpace(provider.Id))
@@ -1101,6 +1167,143 @@ public static class LauncherModuleLoader
         }
 
         return result;
+    }
+
+    /// <summary>Withdraws the netplay adapters this module added when the generation unloads. The
+    /// cleanup names the instance it registered: an adapter another generation installed under the
+    /// same id afterwards stays.</summary>
+    internal static void TrackProviderAdditions(
+        LauncherModuleSet result,
+        NetplayGameRegistry? registry,
+        IReadOnlyList<INetplayGame> before)
+    {
+        if (registry is null)
+            return;
+        var previous = before.ToHashSet(ReferenceEqualityComparer.Instance);
+        var added = registry.Games
+            .Where(game => !previous.Contains(game))
+            .Select(game => (game.GameId, Game: game))
+            .ToArray();
+        if (added.Length == 0)
+            return;
+        result.Track(() =>
+        {
+            foreach (var (gameId, game) in added)
+                registry.Remove(gameId, game);
+        });
+    }
+
+    /// <summary>Withdraws the server browsers this module added when the generation unloads.</summary>
+    internal static void TrackServerBrowserAdditions(
+        LauncherModuleSet result,
+        ServerBrowserRegistry? registry,
+        IReadOnlyList<IServerBrowser> before)
+    {
+        if (registry is null)
+            return;
+        var previous = before.ToHashSet(ReferenceEqualityComparer.Instance);
+        var added = registry.List()
+            .Where(browser => !previous.Contains(browser))
+            .Select(browser => (browser.GameId, Browser: browser))
+            .ToArray();
+        if (added.Length == 0)
+            return;
+        result.Track(() =>
+        {
+            foreach (var (gameId, browser) in added)
+                registry.Remove(gameId, browser);
+        });
+    }
+
+    /// <summary>Withdraws the party invite sources and joiners this module added when the
+    /// generation unloads.</summary>
+    internal static void TrackPartyAdditions(
+        LauncherModuleSet result,
+        PartyInviteRegistry? registry,
+        IReadOnlyList<IPartyInviteSource> sourcesBefore,
+        IReadOnlyList<IPartyJoinService> joinersBefore)
+    {
+        if (registry is null)
+            return;
+
+        var previousSources = sourcesBefore.ToHashSet(ReferenceEqualityComparer.Instance);
+        var addedSources = registry.SourcesSnapshot
+            .Where(source => !previousSources.Contains(source))
+            .Select(source => (source.SourceId, Source: source))
+            .ToArray();
+        var previousJoiners = joinersBefore.ToHashSet(ReferenceEqualityComparer.Instance);
+        var addedJoiners = registry.JoinersSnapshot
+            .Where(joiner => !previousJoiners.Contains(joiner))
+            .Select(joiner => (joiner.SourceId, Joiner: joiner))
+            .ToArray();
+        if (addedSources.Length == 0 && addedJoiners.Length == 0)
+            return;
+        result.Track(() =>
+        {
+            foreach (var (sourceId, source) in addedSources)
+                registry.RemoveSource(sourceId, source);
+            foreach (var (sourceId, joiner) in addedJoiners)
+                registry.RemoveJoiner(sourceId, joiner);
+        });
+    }
+
+    /// <summary>Withdraws the static game statuses this module added. The interface only removes
+    /// by id, so the cleanup reads the live contribution first and removes it only when the id
+    /// still names the same instance; a later replacement is never withdrawn.</summary>
+    internal static void TrackGameStatusAdditions(
+        LauncherModuleSet result,
+        IGameStatusRegistry? registry,
+        IReadOnlyList<IGameStatus> added)
+    {
+        if (registry is null || added.Count == 0)
+            return;
+        var owned = added
+            .Where(game => !string.IsNullOrWhiteSpace(game.Id))
+            .Select(game => (game.Id, Game: game))
+            .ToArray();
+        if (owned.Length == 0)
+            return;
+        result.Track(() =>
+        {
+            var current = StaticGameSnapshot(registry);
+            foreach (var (gameId, game) in owned)
+            {
+                if (current.TryGetValue(gameId, out var installed)
+                    && ReferenceEquals(installed, game))
+                {
+                    registry.Remove(gameId);
+                }
+            }
+        });
+    }
+
+    /// <summary>Withdraws the dynamic game-status providers this module committed when the
+    /// generation unloads. Providers are reference-keyed, so a replacement generation's provider
+    /// stays.</summary>
+    internal static void TrackGameStatusProviderAdditions(
+        LauncherModuleSet result,
+        IGameStatusRegistry? registry,
+        IReadOnlyList<IGameStatusProvider> added)
+    {
+        if (registry is null || added.Count == 0)
+            return;
+        var owned = added.ToArray();
+        result.Track(() =>
+        {
+            foreach (var provider in owned)
+                registry.RemoveProvider(provider);
+        });
+    }
+
+    private static Dictionary<string, IGameStatus> StaticGameSnapshot(IGameStatusRegistry registry)
+    {
+        var snapshot = new Dictionary<string, IGameStatus>(StringComparer.Ordinal);
+        foreach (var game in registry.ListAsync().GetAwaiter().GetResult())
+        {
+            if (game is not null && !snapshot.ContainsKey(game.Id))
+                snapshot[game.Id] = game;
+        }
+        return snapshot;
     }
 
     /// <summary>Withdraws the sources a failed registration added and restores any it removed.

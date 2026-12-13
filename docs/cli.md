@@ -38,6 +38,19 @@ Lists switch to labelled records when columns would crowd a narrow terminal.
 Use `--no-color` for unstyled text without artwork and `--json` for the structured result. No
 alternate screen, pager or icon font is required.
 
+## Checking the launcher
+
+- `rl doctor` groups findings by severity, with errors first. A warning can appear on a healthy
+  report. The exit code indicates failure when a check reports an error.
+- `rl plugin list --diagnostics` adds refused extension-point verdicts (trust, conflict,
+  misconfiguration or an unknown point) to the plugin inventory; honored and superseded
+  contributions stay quiet. `rl module list --health` attributes the same verdicts to the
+  module that contributed the plugin.
+- `rl settings list` groups effective values by source. Use `rl settings get <key>` to see the
+  description and any allowed values. An environment override takes precedence over a saved value.
+- `rl daemon status` shows the socket and suggests starting a stopped daemon or listing operations
+  on a running one. A version or protocol mismatch gets its own warning.
+
 ## Version and snapshots
 
 `rl --version` prints the launcher version, the module contract version (`3`) and the bundled

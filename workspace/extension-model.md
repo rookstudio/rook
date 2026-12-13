@@ -209,7 +209,7 @@ seam, and only one of them is missing:
 | Kind | Examples | Today | What is missing | Verdict |
 |---|---|---|---|---|
 | Value contribution | game cards, subject kinds, sources, account/share/netplay/server/party providers | registries + two `re.vocab` points | common lifecycle/version/diagnostics; some registries are invisible to the loader | Standardize, do not replace |
-| Behavior provider | recipes loader families, library metadata/import/install, Proton compatibility, DRG integration | hardcoded switches, one `Export`, service bag | typed contract, keyed registry, ordering/eligibility, versions, conflict/absence, lifecycle | This is the real gap |
+| Behavior provider | recipes loader/package providers, library metadata/import/install, Proton compatibility, DRG integration | typed points or keyed registries; recipes is provider-driven | shared ordering/eligibility/version/conflict rules for the remaining families | Standardized where a second implementer exists; no generic hook |
 | Policy/observer | launch gates, content plan gates, diagnostics, presence | host-owned workflows, unused `IEvents` | no public seam; high abuse potential | Add only with an owner and consent |
 
 The platform should not grow one generic hook API. It should grow **two reusable provider shapes**:
@@ -270,10 +270,10 @@ does not need a new Recipes branch; it needs a provider module and a pack using 
 | Launch/content gates, observers | no owner yet | gate/observer per owner | defer; no generic API |
 | Library runtime packaging | no external consumer | contract pack + host allowlist | defer |
 
-The key platform conclusion: **recipes does not need “an EP” in the abstract; it needs a compiled
-primitive SDK plus a generator that can see it.** Metadata/import need a much smaller keyed provider
-chain. DRG needs a single-slot point and lifecycle. Treating all three as one `IExtensionPoint<T>`
-would hide the real cost and produce dead points.
+The key platform conclusion stands: **recipes needed compiled provider contracts plus a generator
+that can see them**, not an `IExtensionPoint<T>` in the abstract. That path now exists; metadata/
+import use a smaller keyed chain, and DRG uses a single-slot point. Treating all three as one
+`IExtensionPoint<T>` would still hide the real cost and produce dead points.
 
 ## 5. Ring 0 — composition fidelity (done)
 
@@ -401,7 +401,7 @@ host registry, or it has no multiple-implementation seam and deliberately has no
 | `library.install` | typed installer engine over `ILibraryRecipeAuthority` | no point; single engine | install lifecycle and game-conflict tests |
 | `netplay` | consumes `NetplayGameRegistry`; contributes party source/joiner live | registries sufficient | `NetplayPartyRegistrationTests` |
 | `proton` | contributes `library/compatibility@1` | point provider | `LibraryCompatibilityPointTests` |
-| `recipes` | compiled loader-family descriptors; no generic point | no point; generator is outside the broker | `LoaderFamilyTests` |
+| `recipes` | resolves `LoaderFamilyRegistry` and `PackageSourceRegistry`; `loaders`/`thunderstore` publish them; generator selects providers | provider modules + keyed registries; no broker point | `ProviderContractTests` |
 | `steam` | `IGameStatusProvider` registry; one live catalog source | registry sufficient | `SteamLiveCatalogTests` |
 | DRG / DrgMint | owns/contributes `drg/integration@1` | point owner + provider | DRG cross-module tests |
 

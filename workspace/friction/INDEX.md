@@ -6,21 +6,21 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-132 entries: 99 fixed, 27 open, 6 accepted.
+133 entries: 100 fixed, 27 open, 6 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 132 |
-| Fixed | 99 |
+| Entries | 133 |
+| Fixed | 100 |
 | Open | 27 |
 | Accepted | 6 |
 | Open P0 | 0 |
 | Open P1 | 8 |
-| Guard references | 154 |
-| Distinct guards | 113 |
+| Guard references | 156 |
+| Distinct guards | 114 |
 
 ## Open
 
@@ -71,6 +71,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
+| [FR-0133](ledger/FR-0133-refused-point-verdicts-were-visible-only-inside-the-plugin.md) | 2026-12-13 | p1 | module/extension | Refused point verdicts were visible only inside the plugin |  | [`test`](../../tests/Re.Modules.Tests/ModuleHealthTests.cs)<br>[`test`](../../tests/Re.Cli.Tests/CliAppTests.cs) |
 | [FR-0132](ledger/FR-0132-capture-list-hid-identifiers-and-scan-warnings.md) | 2026-12-13 | p2 | launcher/cli | Capture list hid identifiers and scan warnings |  | [`test`](../../tests/Re.Cli.Tests/CaptureCommandTests.cs) |
 | [FR-0131](ledger/FR-0131-provider-registries-had-no-common-lifecycle-or-policy.md) | 2026-12-13 | p1 | module/registry | Provider registries had no common lifecycle or policy |  | [`test`](../../tests/Re.Module.Sdk.Tests/ProviderRegistryTests.cs)<br>[`test`](../../tests/Re.Modules.Tests/ProviderLifecycleTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Netplay.Tests/ProviderRegistryMigrationTests.cs) |
 | [FR-0130](ledger/FR-0130-terminal-output-could-change-a-quoted-command.md) | 2026-12-13 | p2 | launcher/cli | Terminal output could change a quoted command |  | [`test`](../../tests/Re.Cli.Tests/RichRendererTests.cs)<br>[`test`](../../tests/Re.Cli.Tests/LauncherHomeBrandTests.cs) |
@@ -177,7 +178,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 |---|---:|---:|---:|---:|
 | game | 32 | 18 | 13 | 1 |
 | sdk | 31 | 19 | 11 | 1 |
-| module | 28 | 22 | 3 | 3 |
+| module | 29 | 23 | 3 | 3 |
 | launcher | 19 | 18 | 0 | 1 |
 | tooling | 17 | 17 | 0 | 0 |
 | contracts | 4 | 4 | 0 | 0 |
@@ -213,6 +214,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Module.Sdk.Tests/ModuleUnloadTests.cs`](../../tests/Re.Module.Sdk.Tests/ModuleUnloadTests.cs) | test | [FR-0014](ledger/FR-0014-dynamic-commands-needed-a-live-source.md), [FR-0050](ledger/FR-0050-dynamic-command-roots-lack-host-issued-ownership.md) |
 | [`rook/tests/Re.Modules.Tests/DynamicCommandOwnershipTests.cs`](../../tests/Re.Modules.Tests/DynamicCommandOwnershipTests.cs) | test | [FR-0050](ledger/FR-0050-dynamic-command-roots-lack-host-issued-ownership.md), [FR-0064](ledger/FR-0064-a-retained-service-bag-exposed-unfiltered-module-settings.md) |
 | [`rook/tests/Re.Modules.Tests/ModuleAbiTests.cs`](../../tests/Re.Modules.Tests/ModuleAbiTests.cs) | test | [FR-0001](ledger/FR-0001-no-pre-load-abi-admission.md), [FR-0079](ledger/FR-0079-a-contract-mismatch-was-refused-after-copying-the-module.md) |
+| [`rook/tests/Re.Modules.Tests/ModuleHealthTests.cs`](../../tests/Re.Modules.Tests/ModuleHealthTests.cs) | test | [FR-0053](ledger/FR-0053-a-plugin-failure-mapped-to-the-wrong-module.md), [FR-0133](ledger/FR-0133-refused-point-verdicts-were-visible-only-inside-the-plugin.md) |
 | [`rook/tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs`](../../tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs) | test | [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 

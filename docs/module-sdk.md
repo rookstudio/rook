@@ -221,6 +221,13 @@ its entry on unload; an old handle never removes a later replacement with the sa
 policy, priority order, revision/change events and `ProviderConflict` diagnostics are part of the
 same type.
 
+A plugin declares an extension point with `DefineExtensionPoint` and contributes statically during
+`Configure`. A `WireMode.Serializable` point may only be resolved from those static declarations,
+and a runtime `IActivationContext.Contribute` call on it is refused with a `wire-runtime` verdict;
+a point that accepts runtime values declares `WireMode.InProcessOnly`. `OnConflict.AskUser` asks through the active
+prompt in an interactive CLI/daemon run; a non-interactive run answers nothing, so the slot yields
+no candidate rather than choosing one on the user's behalf.
+
 ### Content and save capabilities
 
 A game's one `IGameStatus` contribution may also implement `IContentGame`, `IContentApply` and/or

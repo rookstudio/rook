@@ -183,7 +183,8 @@ public class BrokerGuaranteesTests
 
         public override void Configure(IPluginBuilder builder)
             => builder.DefineExtensionPoint<IFoo>(Slot, new ExtensionPointPolicy(
-                Cardinality.One, Ordering.Priority, OnConflict.AskUser));
+                Cardinality.One, Ordering.Priority, OnConflict.AskUser,
+                Wire: WireMode.InProcessOnly));
     }
 
     private sealed class SlotContributor : TestPlugin

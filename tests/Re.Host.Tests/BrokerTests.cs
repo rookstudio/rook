@@ -12,7 +12,7 @@ public class BrokerTests
         public static readonly PluginId Id = new("test.declares-foo");
 
         public override void Configure(IPluginBuilder builder)
-            => builder.DefineExtensionPoint<IFoo>(Points.Foo, new ExtensionPointPolicy());
+            => builder.DefineExtensionPoint<IFoo>(Points.Foo, new ExtensionPointPolicy(Wire: WireMode.InProcessOnly));
     }
 
     private sealed class ContributesFoo : TestPlugin
@@ -37,7 +37,7 @@ public class BrokerTests
         public static readonly PluginId Id = new("test.declares-foo-again");
 
         public override void Configure(IPluginBuilder builder)
-            => builder.DefineExtensionPoint<IFoo>(Points.Foo, new ExtensionPointPolicy());
+            => builder.DefineExtensionPoint<IFoo>(Points.Foo, new ExtensionPointPolicy(Wire: WireMode.InProcessOnly));
     }
 
     [Fact]
@@ -130,7 +130,7 @@ public class BrokerTests
 
         public override void Configure(IPluginBuilder builder)
             => builder.DefineExtensionPoint<IFoo>(Points.Foo,
-                new ExtensionPointPolicy(Cardinality: Cardinality.One, Conflict: OnConflict.Fail));
+                new ExtensionPointPolicy(Cardinality: Cardinality.One, Conflict: OnConflict.Fail, Wire: WireMode.InProcessOnly));
     }
 
     private sealed class ContributorA : TestPlugin
@@ -175,7 +175,7 @@ public class BrokerTests
 
         public override void Configure(IPluginBuilder builder)
             => builder.DefineExtensionPoint<IFoo>(Points.Foo,
-                new ExtensionPointPolicy(Cardinality: Cardinality.One, Conflict: OnConflict.AllHonored));
+                new ExtensionPointPolicy(Cardinality: Cardinality.One, Conflict: OnConflict.AllHonored, Wire: WireMode.InProcessOnly));
     }
 
     private sealed class TopPriority : TestPlugin
@@ -512,6 +512,46 @@ public class BrokerTests
 
         contributor.Deactivated.Should().BeTrue();
         host.ExtensionPoint<IFoo>(Points.Foo).Contributions.Should().BeEmpty();
+    }
+
+    private sealed class WireDeclarer : TestPlugin
+    {
+        public static readonly PluginId Id = new("test.wire-declarer");
+        public static readonly ExtensionPointId Point = new("test/wire-point");
+
+        public override void Configure(IPluginBuilder builder)
+            => builder.DefineExtensionPoint<IFoo>(
+                Point,
+                new ExtensionPointPolicy(Wire: WireMode.Serializable));
+    }
+
+    private sealed class WireDynamicContributor : TestPlugin
+    {
+        public static readonly PluginId Id = new("test.wire-dynamic");
+
+        public override void Configure(IPluginBuilder builder) { }
+
+        public override Task ActivateAsync(IActivationContext context, CancellationToken ct)
+        {
+            context.Contribute<IFoo>(WireDeclarer.Point, new Foo());
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public async Task WireSerializablePointRefusesRuntimeContribution()
+    {
+        var host = await HostWith(
+            (WireDeclarer.Id, new WireDeclarer(), TrustLevel.Trusted),
+            (WireDynamicContributor.Id, new WireDynamicContributor(), TrustLevel.Trusted));
+
+        var point = host.ExtensionPoint<IFoo>(WireDeclarer.Point);
+
+        point.Contributions.Should().BeEmpty();
+        point.Status.Should().Be(ExtensionPointStatus.Misconfigured);
+        host.Diagnostics(WireDynamicContributor.Id)
+            .Should().Contain(status => status.ReasonCode == "wire-runtime"
+                && status.Verdict == ContributionVerdict.Misconfigured);
     }
 
     private sealed class DynamicContributor : TestPlugin

@@ -18,7 +18,7 @@ public class TransactionalResolutionTests
 
         public override void Configure(IPluginBuilder builder)
         {
-            builder.DefineExtensionPoint<IFoo>(Points.Foo, new ExtensionPointPolicy());
+            builder.DefineExtensionPoint<IFoo>(Points.Foo, new ExtensionPointPolicy(Wire: WireMode.InProcessOnly));
             builder.Contribute<IFoo>(Points.Foo, new Foo());
             throw new InvalidOperationException("configure exploded");
         }
@@ -30,7 +30,7 @@ public class TransactionalResolutionTests
 
         public override void Configure(IPluginBuilder builder)
         {
-            builder.DefineExtensionPoint<IFoo>(Points.Foo, new ExtensionPointPolicy());
+            builder.DefineExtensionPoint<IFoo>(Points.Foo, new ExtensionPointPolicy(Wire: WireMode.InProcessOnly));
             throw new InvalidOperationException("declaration only");
         }
     }
@@ -41,7 +41,7 @@ public class TransactionalResolutionTests
 
         public override void Configure(IPluginBuilder builder)
         {
-            builder.DefineExtensionPoint<IFoo>(Points.Foo, new ExtensionPointPolicy());
+            builder.DefineExtensionPoint<IFoo>(Points.Foo, new ExtensionPointPolicy(Wire: WireMode.InProcessOnly));
             builder.Contribute<IFoo>(Points.Foo, new Foo());
         }
     }

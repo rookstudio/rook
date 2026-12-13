@@ -23,7 +23,8 @@ public sealed class ExtensionPointTypeTests
                 Points.Foo,
                 new ExtensionPointPolicy(
                     Cardinality.Many,
-                    MinimumTrust: TrustLevel.Signed));
+                    MinimumTrust: TrustLevel.Signed,
+                    Wire: WireMode.InProcessOnly));
     }
 
     private sealed class WrongType : TestPlugin

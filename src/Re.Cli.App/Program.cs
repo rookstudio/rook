@@ -105,14 +105,16 @@ var jobs = new LocalJobs();
 var secrets = new SecretServiceVault();
 var promptBridge = HasFlag(args, "--json")
     && Environment.GetEnvironmentVariable("RL_PROMPT_STREAM") == "1";
+var prompt = promptBridge
+    ? (IPrompt)new JsonPrompt(Console.In, Console.Error)
+    : TerminalPrompt.OnStandardError(args.TakeWhile(arg => arg != "--").Contains("--no-color"));
 var host = new PluginHost(
     store,
     new AppEvents(),
     jobs,
     secrets,
-    prompt: promptBridge
-        ? new JsonPrompt(Console.In, Console.Error)
-        : TerminalPrompt.OnStandardError(args.TakeWhile(arg => arg != "--").Contains("--no-color")));
+    conflictDemand: new PromptConflictDemand(prompt),
+    prompt: prompt);
 using var fetcher = new HttpFetcher();
 var reconciliation = new ReconciliationWorkflow(host, workspace, fetcher);
 var playStats = new PlayStatsService(store);
@@ -922,7 +924,13 @@ async Task RunScheduledUpdatesAsync(ModuleServices services, CancellationToken c
 
 async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
 {
-    var moduleHost = new PluginHost(store, new AppEvents(), jobs, secrets);
+    var moduleHost = new PluginHost(
+        store,
+        new AppEvents(),
+        jobs,
+        secrets,
+        conflictDemand: new PromptConflictDemand(prompt),
+        prompt: prompt);
     // Every host gets the vocabulary points before module plugins: a daemon handler routes
     // launch and reconciliation through SubjectRouter, which asks for these extension points
     // unconditionally. Core plugins are registered first so a module that claims a core id is

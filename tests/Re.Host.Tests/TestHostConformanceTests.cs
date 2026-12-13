@@ -20,7 +20,7 @@ public sealed class TestHostConformanceTests
     {
         var plugin = new Fixture(builder =>
         {
-            builder.DefineExtensionPoint<int>(Point, new ExtensionPointPolicy(Ordering: ordering));
+            builder.DefineExtensionPoint<int>(Point, new ExtensionPointPolicy(Ordering: ordering, Wire: WireMode.InProcessOnly));
             for (var index = 0; index < 32; index++)
                 builder.Contribute(Point, index, new ContributionMeta(Priority: 3));
         });
@@ -37,7 +37,7 @@ public sealed class TestHostConformanceTests
     {
         var owner = new Fixture(
             builder => builder.DefineExtensionPoint<int>(Point,
-                new ExtensionPointPolicy(MinimumTrust: TrustLevel.Trusted)),
+                new ExtensionPointPolicy(MinimumTrust: TrustLevel.Trusted, Wire: WireMode.InProcessOnly)),
             context => context.Contribute(Point, "wrong type"));
         var other = new Fixture(activate: context => context.Contribute(Point, 42));
         var view = await BuildAsync(stub, owner, other);
@@ -54,7 +54,7 @@ public sealed class TestHostConformanceTests
     public async Task TeardownWithdrawsContributionsEvenIfAPluginThrows(bool stub)
     {
         var owner = new Fixture(
-            builder => builder.DefineExtensionPoint<int>(Point, new ExtensionPointPolicy()),
+            builder => builder.DefineExtensionPoint<int>(Point, new ExtensionPointPolicy(Wire: WireMode.InProcessOnly)),
             context => context.Contribute(Point, 1), stop: () => throw new InvalidOperationException("fixture"));
         var other = new Fixture(activate: context => context.Contribute(Point, 2));
         var view = await BuildAsync(stub, owner, other);

@@ -21,7 +21,7 @@ public static class SurfaceFixture
     {
         public void Configure(IPluginBuilder builder)
         {
-            builder.DefineExtensionPoint<GameDefinition>(GameExtensionPoints.Definitions, new ExtensionPointPolicy());
+            builder.DefineExtensionPoint<GameDefinition>(GameExtensionPoints.Definitions, new ExtensionPointPolicy(Wire: WireMode.InProcessOnly));
             builder.Contribute<GameDefinition>(GameExtensionPoints.Definitions, new GameDefinition(id, displayName));
         }
 

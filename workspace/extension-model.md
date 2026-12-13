@@ -71,8 +71,11 @@ Production facts:
   package can extend; there is no second built-in-only switch;
 - there is no production publisher/subscriber on `IEvents`;
 - `PluginHost.ApplyAsync` has no production caller; `Seed`/`BuildAsync` activates all plugins;
-- `WireMode` is never read, including the DRG point's `InProcessOnly`;
-- `OnConflict.AskUser` has no production `IConflictDemand`, so it degrades to `Fail`;
+- `WireMode` is enforced: `Serializable` (the default) refuses runtime contributions with a
+  `wire-runtime` verdict because they have no wire representation; a point that accepts runtime
+  values must declare `InProcessOnly`;
+- `OnConflict.AskUser` is wired to `PromptConflictDemand` in the CLI and daemon; a non-interactive
+  run still yields no candidate instead of choosing one;
 - `ModuleTestHost` uses the real `PluginHost` and now forks services per module; the divergent
   second resolver is the legacy `Re.Testing.TestHost` and the capturing `ModuleConformance` builder.
 
@@ -442,8 +445,8 @@ remove a replacement provider with the same id.
 
 - `kind: library`.
 - `provides` and `sharedAssemblies` as manifest fields.
-- `ContributionMeta.ContractVersion`, `Policy.Owner`, `Policy.Stability`, `WireMode` (dead), and a
-  point change signal with no consumer.
+- `ContributionMeta.ContractVersion`, `Policy.Owner`, `Policy.Stability`, and a point change
+  signal with no consumer.
 - Generic gate/observer/decorator APIs; keep the table as design guidance only.
 - Runtime hot-reload/disable UI; restart is honest until registry removal and cascade exist.
 - `Re.Module.Library.Runtime` split and `Re.GameFamilies.*` packaging.

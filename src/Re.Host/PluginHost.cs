@@ -544,6 +544,17 @@ public sealed class PluginHost
                 "trust"));
             return NoopDisposable.Instance;
         }
+        if (state.Policy.Wire == WireMode.Serializable)
+        {
+            RefuseRuntime(state, Status(
+                source,
+                id,
+                ContributionVerdict.Misconfigured,
+                "runtime contributions are not accepted on a wire-serializable point; "
+                + "contribute during Configure",
+                "wire-runtime"));
+            return NoopDisposable.Instance;
+        }
 
         // A single slot is resolved from static declarations. Accepting a runtime contribution
         // would create a second candidate after activation, when conflict policy can no longer

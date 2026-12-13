@@ -6,7 +6,7 @@
 - **Found:** 2026-12-13
 - **Fixed:** 2026-12-13
 - **Guard:** check: rook/workspace/check-unofficial-boundary.sh
-- **Source:** `rook-games/unofficial/hytale-offline/modules/Re.Module.HytaleOffline/HytaleOfflineCertificates.cs`
+- **Source:** no public issue (the module moved outside the managed repositories)
 
 ## Symptom
 
@@ -32,7 +32,6 @@ across processes.
 
 ## Prevention
 
-`HytaleOfflineCertificatesTests.ReusesMatchingCertificateMaterialAcrossProcessLifetimes` constructs
-the certificates twice and requires the same server thumbprint. The package smoke starts
-`hytale-offline node run`, reads status from a second process, and stops through the control secret;
-the full offline suite must stay green.
+The module's own suite constructs the certificates twice and requires the same server thumbprint.
+The boundary check prevents the Hytale patching module from returning to `rook-games`; its package
+smoke and full suite stay outside the official gates.

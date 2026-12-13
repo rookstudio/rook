@@ -95,6 +95,25 @@ host API, entry and dependency ABI, provenance, host-owned assemblies and versio
 never loads package code. `--allow-unsigned` is only for a local draft and is refused by the
 official release path.
 
+### Registry install proof
+
+`scripts/check-registry-install.sh` proves consumption, not just verification: it creates and packs
+a module, signs it and a one-entry child registry with ephemeral ECDSA P-256 keys, installs the
+package with `rl module registry install --registry <registry.json>` into a temporary user module
+root under pinned trust, runs the generated command, checks the installed manifest and
+`.receipts/<id>.json`, then corrupts the package and asserts the digest refusal leaves no module.
+
+```bash
+scripts/check-registry-install.sh
+RL_BINARY=artifacts/rl-publish/rl RookRegistryRoot=../rook-registry \
+  scripts/check-registry-install.sh
+```
+
+It uses a temporary `HOME`/`XDG` profile, a local `rook-registry` checkout and no network. A missing
+`rl`, builder, SDK feed or `openssl`/`python3`/`jq`/`dotnet` prints a named `SKIP`; a real install or
+command failure exits nonzero. The registry format and signing stay owned by
+[`rook-registry/docs/registry.md`](../../rook-registry/docs/registry.md).
+
 The default index is a static file from
 `https://raw.githubusercontent.com/rookstudio/rook-registry/registry/index.json`, with a jsDelivr
 mirror and no GitHub REST API use; pass `--registry <index.json|URL>` or set `RL_REGISTRY` for a

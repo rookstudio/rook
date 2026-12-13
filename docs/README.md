@@ -14,6 +14,7 @@ One map. Pick one route and stop when the task is clear.
 | Add a module or provider | [`../../rook-devkit/docs/ONBOARDING.md`](../../rook-devkit/docs/ONBOARDING.md) | [`module-sdk.md`](module-sdk.md) |
 | Work on the platform | [`architecture.md`](architecture.md), [`app-invariants.md`](app-invariants.md) | [`../workspace/README.md`](../workspace/README.md) |
 | Change a contract | [`../../rook-core/docs/canon.md`](../../rook-core/docs/canon.md) | [`../../rook-core/docs/versioning.md`](../../rook-core/docs/versioning.md), [`../../rook-core/docs/adr/`](../../rook-core/docs/adr/) |
+| Check host/module compatibility | [`compatibility-matrix.md`](compatibility-matrix.md) | [`COMPATIBILITY.md`](COMPATIBILITY.md), [`module-schema.md`](module-schema.md), [`../../rook-core/docs/versioning.md`](../../rook-core/docs/versioning.md) |
 | Cut a release | [`releasing.md`](releasing.md) | [`delivery.md`](delivery.md), [`packaging.md`](packaging.md), [`key-custody.md`](key-custody.md), [`runbook.md`](runbook.md) |
 | Debug a gap | [`known-gaps.md`](known-gaps.md) | [`support-matrix.md`](support-matrix.md), [`../workspace/friction/INDEX.md`](../workspace/friction/INDEX.md) |
 
@@ -36,6 +37,7 @@ Open by section, not end to end:
 - SDK: [`module-sdk.md`](module-sdk.md)
 - Analyzers: [`module-analyzers.md`](module-analyzers.md)
 - Manifest schema: [`module-schema.md`](module-schema.md)
+- Compatibility: [`COMPATIBILITY.md`](COMPATIBILITY.md), matrix owner [`compatibility-matrix.md`](compatibility-matrix.md)
 - Game tutorial: [`game-module.md`](game-module.md)
 - GUI: [`gui-contract.md`](gui-contract.md)
 - Accounts: [`accounts.md`](accounts.md)
@@ -44,6 +46,7 @@ Open by section, not end to end:
 - Data-only packages: [`asset-packages.md`](asset-packages.md)
 - Portable root: [`portable.md`](portable.md)
 - Distribution and packaging: [`delivery.md`](delivery.md), [`packaging.md`](packaging.md)
+- Registry install proof: [`cli.md`](cli.md#registry-install-proof)
 - Integration evidence: [`integration-matrix.md`](integration-matrix.md)
 
 ## Skeptic route

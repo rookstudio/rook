@@ -27,19 +27,16 @@ the correct boundary, but the client contract behind it was never verified.
 ## Decision
 
 The official Hytale module keeps the stock local-identity path for older clients, but no longer
-claims it is playable. The caveat, README and known gaps say the path is unverified, that current
-clients may require an offline token, and that local testing without an account belongs to the
-separate unofficial `hytale-offline` module. That module mints a local session, patches the client
-and is explicitly outside the registry; it is not an official account path.
+claims it is playable. The caveat, README and known gaps say the path is unverified and that current
+clients may require an offline token. Client-patching local tests are outside the official
+repository and outside the registry; they are not an official account path.
 
 The official module does not fake a token, run a local auth server or patch the client. The accepted
 cost is that `rl hytale play` can still start a client that refuses a world join; the user is told
-before the launch and pointed at the test module. Exit condition: a recorded live run proves the
-current client's offline contract, or an official offline-token flow is implemented through the
-account/session seam.
+before the launch. Exit condition: a recorded live run proves the current client's offline
+contract, or an official offline-token flow is implemented through the account/session seam.
 
 ## Guard
 
-`HytaleOfflineTokensTests` locks the local test module's token shape and signature; the official
-module's caveat is the user-facing boundary. No test can prove a live client accepts an offline
-identity.
+The boundary check keeps the Hytale client-patching companion out of `rook-games`; the official
+module's caveat is the user-facing boundary. No test can prove a live client accepts an offline identity.

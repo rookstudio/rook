@@ -6,20 +6,20 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-120 entries: 88 fixed, 27 open, 5 accepted.
+121 entries: 88 fixed, 27 open, 6 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 120 |
+| Entries | 121 |
 | Fixed | 88 |
 | Open | 27 |
-| Accepted | 5 |
+| Accepted | 6 |
 | Open P0 | 0 |
 | Open P1 | 8 |
-| Guard references | 135 |
+| Guard references | 136 |
 | Distinct guards | 98 |
 
 ## Open
@@ -59,10 +59,11 @@ Open entries are the live work; fixed entries carry the evidence and the guard.
 | ID | Severity | Area | Title | Decision |
 |---|---|---|---|---|
 | [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) | p1 | launcher/install | The old install root was abandoned without migration | Rook does not scan for or silently migrate an old root. `--root`, `RL_PORTABLE_ROOT` or a `rook.portable` marker select a profile explicitly, and schema 0 is refused rather than migrated. `--root` selects a profile layout; it does not reinterpret a legacy one. The old directory is left untouched. The accepted cost is that old data is not usable until a user-requested importer exists. A first-run warning for a detected legacy root is not implemented. Exit condition: a one-time importer that writes a verified backup before touching the old tree. |
-| [FR-0035](ledger/FR-0035-hytale-offline-launch-assumed-local-identity.md) | p1 | game/hytale | Hytale offline launch assumed a local identity | The official Hytale module keeps the stock local-identity path for older clients, but no longer claims it is playable. The caveat, README and known gaps say the path is unverified, that current clients may require an offline token, and that local testing without an account belongs to the separate unofficial `hytale-offline` module. That module mints a local session, patches the client and is explicitly outside the registry; it is not an official account path. The official module does not fake a token, run a local auth server or patch the client. The accepted cost is that `rl hytale play` can still start a client that refuses a world join; the user is told before the launch and pointed at the test module. Exit condition: a recorded live run proves the current client's offline contract, or an official offline-token flow is implemented through the account/session seam. |
+| [FR-0035](ledger/FR-0035-hytale-offline-launch-assumed-local-identity.md) | p1 | game/hytale | Hytale offline launch assumed a local identity | The official Hytale module keeps the stock local-identity path for older clients, but no longer claims it is playable. The caveat, README and known gaps say the path is unverified and that current clients may require an offline token. Client-patching local tests are outside the official repository and outside the registry; they are not an official account path. The official module does not fake a token, run a local auth server or patch the client. The accepted cost is that `rl hytale play` can still start a client that refuses a world join; the user is told before the launch. Exit condition: a recorded live run proves the current client's offline contract, or an official offline-token flow is implemented through the account/session seam. |
 | [FR-0018](ledger/FR-0018-consent-was-descriptive-metadata.md) | p2 | sdk/consent | Consent is descriptive metadata | `OptionAttribute.Requires` and `FlagAttribute.Requires` are no longer descriptive. The command adapter maps them to Respect `DependsOn`, so supplying an option without its required sibling is refused before the handler runs; `CommandBindingTests.RequiresIsEnforcedBeforeTheHandlerRuns` locks the refusal and the evidence that the handler did not run. `ParamEffect` remains a surface warning, not an automatic transaction scope. A standalone effect flag still requires the handler to refuse without it; an automatic proof would need effect-scoped transactions or a per-handler declaration of every possible mutation, and the platform does not have that shape. The accepted cost is that a new handler can still forget a standalone `--allow-write` or `--yes` check. The guard is the central dependency test plus command review; adding `IConsentGate` without a transaction boundary would move the same manual call into another type. Exit condition for full enforcement: a command that performs a declared effect without the corresponding effect flag is refused by the adapter, not by the handler. |
 | [FR-0075](ledger/FR-0075-a-dynamic-route-could-share-a-static-cli-path.md) | p2 | module/commands | A dynamic route could share a static CLI path | The loader grant is an id-namespace ownership boundary: a module can only declare commands under a root it declared in `Groups`, and no second module can own that root. It is not a CLI-path reservation. Rejecting every cross-namespace path collision would break the supported dynamic surface (the existing fixture intentionally exposes a dynamic command at the same mount as a static one) and would duplicate a catalog decision Respect already owns. The accepted cost is that a help-visible path can be ambiguous between a host command and a module command, with one reachable qualified by Respect. The guard is the existing dynamic-surface suite; a future path-reservation design would need a host-owned root list and a catalog-level duplicate policy, not a per-source check. |
 | [FR-0120](ledger/FR-0120-data-packs-cannot-truthfully-expose-save-or-netplay-capabili.md) | p2 | module/content | Data packs cannot truthfully expose save or netplay capabilities | No `ISaveGame` or `INetplayGame` adapter is registered for a data pack. The absence is visible in the support matrix and in the platform capability list. The accepted cost is that `rl saves` and netplay cannot use these packs until a reviewed primitive exists. Exit condition: a verified save-root primitive and a typed netplay primitive with tested facts for at least three games, generated from reviewed pack fields. A generic save directory or a port heuristic is not a valid fallback. |
+| [FR-0121](ledger/FR-0121-pack-feed-activation-is-restart-scoped.md) | p2 | module/content | Pack feed activation is restart-scoped | Activation is restart-scoped. The state pointer and immutable generation are durable, so the next start loads exactly the selected signed generation; check/update/rollback all return `RestartRequired` when the pointer changes. The accepted cost is that a running process cannot show new pack versions or remove a retired pack without a restart. Exit condition: a live catalog swap that replaces one provider generation atomically, removes the old cards and commands, and keeps the same pack identity without a duplicate registration. |
 
 ## Fixed
 
@@ -72,7 +73,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 |---|---|---|---|---|---|---|
 | [FR-0117](ledger/FR-0117-library-default-roots-used-xdg-on-all-hosts.md) | 2026-12-13 | p1 | module/library | Library defaults used XDG roots on Windows and macOS | [5c860d5](https://github.com/rookstudio/rook-modules/commit/5c860d5) | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Library.Tests/LibraryPathsTests.cs) |
 | [FR-0114](ledger/FR-0114-recipe-packs-have-no-platform-content-object.md) | 2026-12-13 | p1 | module/content | Recipe packs have no platform content object |  | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/RecipeContentTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/RecipePackageServiceTests.cs) |
-| [FR-0090](ledger/FR-0090-every-launcher-process-regenerated-the-offline-certificates.md) | 2026-12-13 | p1 | game/hytale-offline | Every launcher process regenerated the offline certificates |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/unofficial/hytale-offline/tests/Re.Module.HytaleOffline.Tests/HytaleOfflineCertificatesTests.cs) |
+| [FR-0090](ledger/FR-0090-every-launcher-process-regenerated-the-offline-certificates.md) | 2026-12-13 | p1 | game/hytale-offline | Every launcher process regenerated the offline certificates |  | [`check`](../../workspace/check-unofficial-boundary.sh) |
 | [FR-0089](ledger/FR-0089-parallel-drg-tests-truncated-the-native-repak-extraction.md) | 2026-12-12 | p2 | game/drg | Parallel DRG tests truncated the native repak extraction | [73be3a0](https://github.com/rookstudio/rook-games/commit/73be3a0) | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/drg/tests/Re.Eco.Drg.Tests/DrgTestAssembly.cs) |
 | [FR-0088](ledger/FR-0088-two-processes-could-create-instances-with-the-same-name.md) | 2026-12-12 | p1 | game/hytale | Two processes could create instances with the same name |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/HytaleStateTests.cs) |
 | [FR-0087](ledger/FR-0087-a-command-declared-a-payload-type-that-no-game-assembly-cont.md) | 2026-12-12 | p1 | sdk/commands | A command declared a payload type that no game assembly contained |  | [`check`](https://github.com/rookstudio/rook-games/blob/main/gate.sh)<br>[`test`](../../tests/Re.Cli.Tests/CommandPayloadTypeTests.cs)<br>[`test`](../../tests/Re.Module.Sdk.Tests/ModuleConformanceTests.cs) |
@@ -165,7 +166,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 |---|---:|---:|---:|---:|
 | game | 32 | 18 | 13 | 1 |
 | sdk | 31 | 19 | 11 | 1 |
-| module | 20 | 15 | 3 | 2 |
+| module | 21 | 15 | 3 | 3 |
 | launcher | 17 | 16 | 0 | 1 |
 | tooling | 15 | 15 | 0 | 0 |
 | contracts | 4 | 4 | 0 | 0 |
@@ -182,6 +183,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook-games/games/rimworld/tests/Re.Eco.RimWorld.Tests/RimWorldWorkspaceTests.cs`](https://github.com/rookstudio/rook-games/blob/main/games/rimworld/tests/Re.Eco.RimWorld.Tests/RimWorldWorkspaceTests.cs) | test | [FR-0076](ledger/FR-0076-an-empty-rules-file-broke-every-rimworld-rules-consumer.md), [FR-0077](ledger/FR-0077-an-active-dependency-alternative-still-enabled-the-installed.md), [FR-0081](ledger/FR-0081-a-steam-launch-handoff-was-reported-as-refused.md) |
 | [`rook/tests/Re.GameKit.Tests/ContentDeploymentJournalSecurityTests.cs`](../../tests/Re.GameKit.Tests/ContentDeploymentJournalSecurityTests.cs) | test | [FR-0059](ledger/FR-0059-a-purge-restored-backups-before-its-commit-point.md), [FR-0060](ledger/FR-0060-a-cross-volume-deployment-move-was-not-crash-atomic.md), [FR-0061](ledger/FR-0061-an-empty-deployment-journal-blocked-recovery.md) |
 | [`rook/tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs`](../../tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs) | test | [FR-0002](ledger/FR-0002-unsigned-module-could-not-launch.md), [FR-0027](ledger/FR-0027-account-login-and-session-contracts-assume-one-auth-shape.md), [FR-0045](ledger/FR-0045-schema-bump-silently-disabled-optional-ordering.md) |
+| [`rook/workspace/check-unofficial-boundary.sh`](../../workspace/check-unofficial-boundary.sh) | check | [FR-0035](ledger/FR-0035-hytale-offline-launch-assumed-local-identity.md), [FR-0090](ledger/FR-0090-every-launcher-process-regenerated-the-offline-certificates.md) |
 | [`rook/workspace/verify.sh`](../../workspace/verify.sh) | check | [FR-0021](ledger/FR-0021-cross-repository-guarantees-lived-in-prose.md), [FR-0028](ledger/FR-0028-checking-one-game-required-rebuilding-every-game.md) |
 | [`rook-games/gate.sh`](https://github.com/rookstudio/rook-games/blob/main/gate.sh) | gate | [FR-0028](ledger/FR-0028-checking-one-game-required-rebuilding-every-game.md), [FR-0029](ledger/FR-0029-a-host-api-bump-was-rejected-by-three-registry-builders.md) |
 | [`rook-games/games/hytale/tests/Re.Eco.Hytale.Tests/Accounts/HytaleAccountSessionProviderTests.cs`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/Accounts/HytaleAccountSessionProviderTests.cs) | test | [FR-0025](ledger/FR-0025-an-online-game-session-needed-two-secrets-through-a-one-secr.md), [FR-0027](ledger/FR-0027-account-login-and-session-contracts-assume-one-auth-shape.md) |
@@ -202,7 +204,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs`](../../tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs) | test | [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-72 guards protect a single entry and are linked from that entry.
+71 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

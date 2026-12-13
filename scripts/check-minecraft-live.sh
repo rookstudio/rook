@@ -58,10 +58,10 @@ else
   "$BIN" --no-color module registry install minecraft --replace >/dev/null
 fi
 
-"$BIN" --no-color account login offline --name LiveUser >/dev/null
+# The official demo is the account-free path; it needs no Microsoft sign-in.
 "$BIN" --no-color minecraft instance create live --game-version 1.20.1 >/dev/null
 "$BIN" --no-color minecraft instance use live >/dev/null
-"$BIN" --no-color minecraft instance install live --allow-sources all >/dev/null
+"$BIN" --no-color minecraft instance install live --demo --allow-sources all >/dev/null
 "$BIN" --no-color minecraft java install 17 --allow-sources all >/dev/null
 JAVA="$(find "$XDG_DATA_HOME" -type f -path '*/runtime/*/bin/java' -print -quit)"
 [[ -x "$JAVA" ]] || { echo "minecraft live: no projected runtime" >&2; exit 1; }
@@ -72,7 +72,7 @@ JAVA="$(find "$XDG_DATA_HOME" -type f -path '*/runtime/*/bin/java' -print -quit)
 
 OUT="$TMP/launch.out"
 EXITFILE="$TMP/launch.exit"
-("$BIN" --no-color minecraft instance launch live --allow-launch >"$OUT" 2>&1
+("$BIN" --no-color minecraft instance launch live --demo --allow-launch >"$OUT" 2>&1
  echo $? >"$EXITFILE") &
 LAUNCHER=$!
 WINDOW=""
@@ -95,7 +95,7 @@ for _ in $(seq 1 60); do
 done
 CODE="$(cat "$EXITFILE" 2>/dev/null || echo missing)"
 LOG="$XDG_DATA_HOME/rook/kernel/world/eco.minecraft/instance/live/logs/latest.log"
-grep -q 'Setting user: LiveUser' "$LOG" || { echo "minecraft live: client did not authenticate the offline user" >&2; exit 1; }
+grep -q 'Setting user: Player' "$LOG" || { echo "minecraft live: demo client did not set its local player" >&2; exit 1; }
 grep -q 'Backend library: LWJGL' "$LOG" || { echo "minecraft live: client did not reach LWJGL" >&2; exit 1; }
 [[ "$CODE" == 0 ]] || { echo "minecraft live: close exited $CODE" >&2; tail -30 "$OUT" >&2; exit 1; }
 echo "minecraft live OK: real JVM $( "$JAVA" -version 2>&1 | head -1 ); client reached LWJGL and closed with exit 0"

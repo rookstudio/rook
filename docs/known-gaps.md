@@ -293,11 +293,11 @@ supported.
   platform's neutral ownership/plan/journal/backup engine; games without it are unchanged. Search
   accepts a source token, a one-based page and the instance's game version; a game that publishes no
   digest uses the observed-integrity cache and records the observed SHA-256, which is corruption
-  evidence, not provider verification. Hytale, Minecraft, RimWorld, Terraria and DRG implement
-  apply; SS14 and Sunrise expose no user-content mutation path because their content is
-  server/runtime state, not a user-owned mod profile. DRG apply writes the active profile and
-  content-addressed library, then rebuilds the integration pak; a failed deployment restores the
-  profile document. Terraria verifies a pinned `ContentSelection.Version` against the current
+  evidence, not provider verification. Minecraft, RimWorld and Terraria implement apply; SS14 and
+  Sunrise expose no user-content mutation path because their content is server/runtime state, not
+  a user-owned mod profile. DRG manages the active profile, the content-addressed library and a plain
+  `mods_P.pak` build. The optional `drg-mint` module, packaged separately from `drg`, supplies
+  cooked-asset patches and the runtime file; the official package does not ship that plan or file. Terraria verifies a pinned `ContentSelection.Version` against the current
   Workshop catalog and refuses a mismatch instead of silently installing the current item.
 - P2 content planning is additive and read-only: schema-3 collections expose ordered phases,
   optional choices, dependencies/conflicts and patch targets through

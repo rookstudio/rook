@@ -2,6 +2,7 @@ using System.Formats.Tar;
 using System.Globalization;
 using System.IO.Compression;
 using Re.Abi;
+using Re.Accounts;
 using Re.GameKit;
 using Re.Application.Operations;
 using Re.Contracts.Commands;
@@ -11,6 +12,7 @@ using Re.Module.Sdk;
 using Re.Platform.Local;
 using Re.Vocab.Core;
 using Re.Product;
+using Re.Product.Sharing;
 
 namespace Re.Modules.Management;
 /// <summary>Implements module installation operations over one deployment root.</summary>
@@ -563,6 +565,7 @@ internal sealed partial class ModuleManagementOperations(
                 if (snapshot.Count == 0)
                     healthFields.Add(new ResultField("Health", "no module load state observed"));
             }
+            AppendProviderConflicts(healthFields);
             fields.AddRange(healthFields);
         }
 
@@ -2695,6 +2698,37 @@ internal sealed partial class ModuleManagementOperations(
 
         throw new InvalidDataException(
             "the archive must contain module.json at its root or inside one top-level directory.");
+    }
+
+    private void AppendProviderConflicts(List<ResultField> fields)
+    {
+        AddConflicts("Account provider", services.Find<AccountProviderRegistry>()?.Conflicts);
+        AddConflicts("Share adapter", services.Find<ShareGameRegistry>()?.Conflicts);
+        AddConflicts("Netplay adapter", services.Find<NetplayGameRegistry>()?.Conflicts);
+        AddConflicts("Server browser", services.Find<ServerBrowserRegistry>()?.Conflicts);
+        AddConflicts("Party provider", services.Find<PartyInviteRegistry>()?.Conflicts);
+        if (services.Find<GameStatusRegistry>() is { } games)
+        {
+            foreach (var conflict in games.ListConflicts())
+            {
+                fields.Add(new ResultField(
+                    "Game card conflict",
+                    $"{conflict.Id}: {conflict.Winner} -> {conflict.Loser}"));
+            }
+        }
+
+        void AddConflicts(string source, IReadOnlyList<ProviderConflict<string>>? conflicts)
+        {
+            if (conflicts is null)
+                return;
+            foreach (var conflict in conflicts)
+            {
+                fields.Add(new ResultField(
+                    source + " conflict",
+                    $"{conflict.Key}: {conflict.Policy}; "
+                    + $"{conflict.ExistingOwner ?? "host"} -> {conflict.IncomingOwner ?? "host"}"));
+            }
+        }
     }
 
 }

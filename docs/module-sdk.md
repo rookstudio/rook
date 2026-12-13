@@ -448,7 +448,9 @@ kinds and exercise a launch, which is the permissive-trust packaging case.
 without loading the assembly. `rl module list --health` adds the load state and every plugin's
 activation state observed by the current process, attributed to the module that registered it.
 It also reports refused extension-point verdicts (trust, conflict, misconfiguration or an unknown
-point) under the contributing module; honored and superseded contributions stay quiet.
+point) under the contributing module; honored and superseded contributions stay quiet. Provider
+registries contribute their duplicate decisions as named conflict rows, so a first-wins collision
+is visible instead of silently leaving the first provider in place.
 
 Use the host for the module's own acceptance suite as well as the generated happy path: it exposes
 the live `Host`, command declarations, `Games`, doctor probes, claimed daemon kinds, and the seeded

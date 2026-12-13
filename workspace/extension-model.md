@@ -156,7 +156,8 @@ is required before this becomes a public provider contract.
 - **Diagnostics.** Ring 2 populates module id, manifest version, broker contribution id and
   stable reason code; `re.import` is the named lifecycle diagnostic. `rl module list --health`
   now surfaces refused point verdicts under the contributing module, including trust, conflict,
-  misconfiguration and unknown-point errors. Honored and superseded verdicts stay quiet.
+  misconfiguration and unknown-point errors. Honored and superseded verdicts stay quiet. The same
+  health view lists duplicate decisions from the provider registries.
 
 ### P2 — library/packaging, deferred
 

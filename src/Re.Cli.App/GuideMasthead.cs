@@ -4,22 +4,24 @@ using Spectre.Console.Rendering;
 
 namespace Re.Cli.App;
 
-/// <summary>The front page pairs the launcher's own sprite with live catalog facts. The directory
+/// <summary>The front page pairs a foreground-only monogram with live catalog facts. The directory
 /// stays a compact index and never repeats the artwork.</summary>
 internal static class GuideMasthead
 {
     private const int Gap = 3;
+    private const int MarkWidth = 14;
 
     internal static IRenderable Home(IAnsiConsole console, bool interactive, string version, int? modules,
         (string Command, string Cue)? next, IReadOnlyList<DirectoryLayout.Entry> games,
-        IReadOnlyList<DirectoryLayout.Entry> launcher)
+        IReadOnlyList<DirectoryLayout.Entry> launcher, IReadOnlyList<DirectoryLayout.Entry> setup)
     {
         var width = console.Profile.Width;
-        var longest = games.Concat(launcher).Select(e => e.Term.GetCellWidth()).DefaultIfEmpty(0).Max();
-        var required = Math.Max(36, Math.Max(longest + 2, next?.Command.GetCellWidth() ?? 0));
-        var mark = !interactive || !PageChrome.HasInk(console) || !console.Profile.Capabilities.Unicode ? 0
-            : width - 32 - Gap >= required ? 32 : width - 16 - Gap >= required ? 16 : 0;
-        var bodyWidth = mark == 0 ? width : width - mark - Gap;
+        var available = width - MarkWidth - Gap;
+        var longest = games.Select(e => e.Term.GetCellWidth()).DefaultIfEmpty(0).Max();
+        var illustrate = interactive && PageChrome.HasInk(console) && console.Profile.Capabilities.Unicode
+            && available >= Math.Max(36, Math.Max(longest + 2, next?.Command.GetCellWidth() ?? 0));
+        var bodyWidth = illustrate ? available : width;
+        var title = Title(console, version, bodyWidth);
         var facts = new List<(string Label, IRenderable Value)>
         {
             ("Library", new Text(games.Count switch
@@ -31,16 +33,35 @@ internal static class GuideMasthead
         };
         if (modules is { } count)
             facts.Add(("Modules", new Text($"{count} loaded")));
-        var parts = new List<IRenderable> { new Rows(Title(console, version, bodyWidth),
-            ResultLayout.Pairs(bodyWidth, facts)) };
+        var intro = new List<IRenderable> { new Rows(title, ResultLayout.Pairs(bodyWidth, facts)) };
         if (next is { } action)
-            parts.Add(new Rows(PageChrome.Ink(action.Cue, Tone.Muted), PageChrome.Next(action.Command, bodyWidth)));
+            intro.Add(new Rows(PageChrome.Ink(action.Cue, Tone.Muted), PageChrome.Next(action.Command, bodyWidth)));
+        var header = ResultLayout.Blocks(intro);
+        var parts = new List<IRenderable> { illustrate ? PageChrome.Columns(MarkWidth, Gap, width)
+            .AddRow(Artwork(), header) : header };
         if (games.Count > 0)
-            parts.Add(mark == 0 ? Section(console, bodyWidth, "Installed games", games) : GameShelf(console, bodyWidth, games));
+            parts.Add(illustrate ? GameShelf(console, width, games) : Section(console, width, "Installed games", games));
+        var tab = DirectoryLayout.Tab(width - PageChrome.Gutter(width), launcher.Concat(setup));
         if (launcher.Count > 0)
-            parts.Add(Section(console, bodyWidth, "Launcher commands", launcher));
-        var body = ResultLayout.Blocks(parts);
-        return mark == 0 ? body : PageChrome.Columns(mark, Gap, width).AddRow(Artwork(console, mark), body);
+            parts.Add(Section(console, width, "Launcher commands", launcher, tab));
+        if (setup.Count > 0)
+            parts.Add(Section(console, width, "Accounts & modules", setup, tab));
+        parts.Add(DirectoryLayout.Rows(width, [new("rl --help", "Browse the command directory")], parent: "rl"));
+        return ResultLayout.Blocks(parts);
+    }
+
+    // The desktop icon's rounded tile is deliberately absent. Full and half blocks use
+    // only the terminal foreground, including on light themes and 16-colour terminals.
+    private static IRenderable Artwork()
+    {
+        var orange = new Style(new Color(255, 106, 0));
+        return new Rows(
+            new Text("  ██  ██  ██▄"),
+            new Text("  ████████████"),
+            new Text("  ▀▀▀▀▀▀▀▀  ██"),
+            new Paragraph().Append("   ▄", orange).Append("  ▀█████▀"),
+            new Paragraph().Append("  ███▄", orange).Append("  ▀██▄"),
+            new Paragraph().Append(" ▀▀▀", orange).Append("      ▀██▄"));
     }
 
     private static IRenderable GameShelf(IAnsiConsole console, int width, IReadOnlyList<DirectoryLayout.Entry> games)
@@ -64,18 +85,23 @@ internal static class GuideMasthead
         return Section(console, width, heading, games);
     }
 
-    internal static IRenderable Section(IAnsiConsole console, int width, string heading,
-        IReadOnlyList<DirectoryLayout.Entry> entries)
+    private static IRenderable Section(IAnsiConsole console, int width, string heading,
+        IReadOnlyList<DirectoryLayout.Entry> entries, int? tab = null)
     {
         // Indentation must not be what breaks a route that fits on the page.
         var gutter = entries.Any(e => e.Term.GetCellWidth() > width - 2) ? 0 : PageChrome.Gutter(width);
         return new Rows(PageChrome.Heading(console, heading),
-            PageChrome.Inset(DirectoryLayout.Rows(width - gutter, entries, parent: "rl"), gutter));
+            PageChrome.Inset(DirectoryLayout.Rows(width - gutter, entries, tab, "rl"), gutter));
     }
 
     private static IRenderable Title(IAnsiConsole console, string version, int width)
     {
         const string name = "Rook Launcher";
+        // Preserve the release identity in plain output when it fits. The compact
+        // interactive header leaves the contract versions to --version.
+        var stamp = version.IndexOf(" (module contract ", StringComparison.Ordinal);
+        if (stamp >= 0 && (PageChrome.HasInk(console) || name.GetCellWidth() + 2 + version.GetCellWidth() > width))
+            version = version[..stamp];
         var gap = width - name.GetCellWidth() - version.GetCellWidth();
         if (gap < 2)
             return new Rows(PageChrome.Ink(name, bold: true), PageChrome.Ink(version, Tone.Muted));
@@ -85,18 +111,6 @@ internal static class GuideMasthead
         else
             title.Append("  ");
         return title.Append(version, new Style(Theme.Current.MutedColor));
-    }
-
-    private static IRenderable Artwork(IAnsiConsole console, int width)
-    {
-        // Embedded rather than adjacent to the binary: moving a published rl must not lose its mark.
-        using var reader = new StreamReader(typeof(GuideMasthead).Assembly.GetManifestResourceStream("rl.sprite")!);
-        var palette = reader.ReadLine()!.Split(' ');
-        var pixels = new List<string>();
-        while (reader.ReadLine() is { } row)
-            pixels.Add(row);
-        var art = FetchArt.FromPixels(palette, [.. pixels], halfSize: width == 16);
-        return new Rows(art.Lines.Select(line => FetchRenderer.ArtLine(console, line)));
     }
 
     internal static IRenderable Directory(IAnsiConsole console, int roots) => new Rows(

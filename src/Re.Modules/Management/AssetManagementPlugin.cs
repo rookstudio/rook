@@ -46,9 +46,21 @@ internal sealed class AssetListCommand(AssetPackageInstaller installer)
     {
         var assets = installer.List();
         var current = installer.Current();
-        return Task.FromResult(new ProductCommandResult(
+        var view = assets.Count == 0
+            ? PresentationView.Detail("Themes and locales", [
+                PresentedField.Of("", "No themes or locales installed."),
+                PresentedField.Of("Next", "rl asset install --help"),
+            ])
+            : ProductPresentation.Table($"Themes and locales ({assets.Count})",
+                ["Name", "ID", "Kind", "Version", "Selection"], assets.Select(package => new PresentedValue[]
+                {
+                    new(package.DisplayName), new(package.Id, Emphasis.Accent), new(package.Kind),
+                    new(package.Version), new(current?.Id == package.Id ? "active" : null, Emphasis.Positive),
+                }));
+        return Task.FromResult<ProductCommandResult>(new RichProductResult(
             true,
             [new ResultField("Assets", assets.Count == 0 ? "none" : assets.Count.ToString())],
+            view,
             new
             {
                 assets = assets.Select(AssetView).ToArray(),

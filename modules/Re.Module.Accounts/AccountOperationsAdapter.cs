@@ -116,7 +116,7 @@ internal sealed class AccountOperationsAdapter(
         if (selected)
             await accounts.SelectAsync(account.Id, "default", ct);
 
-        return new ProductCommandResult(
+        return new RichProductResult(
             true,
             [
                 new ResultField("Account", account.Id),
@@ -126,7 +126,7 @@ internal sealed class AccountOperationsAdapter(
                 new ResultField("Expiry", account.ExpiryUtc?.ToString("O") ?? "unknown"),
                 new ResultField("Selected", selected ? "yes" : "no"),
             ],
-            View(account, selected));
+            AccountDetail(account, selected), View(account, selected));
     }
 
     private static Task ShowChallengeAsync(
@@ -236,21 +236,14 @@ internal sealed class AccountOperationsAdapter(
                 $"{account.Username} — {account.Provider}"
                 + (account.Id == selected ? " (selected)" : string.Empty))).ToArray();
         var view = found.Count == 0
-            ? PresentationView.Detail("Accounts", provider is null
-                ? [
-                    PresentedField.Of("Accounts", "No accounts yet."),
-                    PresentedField.Of("Next", offlineLogin, Emphasis.Accent),
-                ]
-                : [
-                    PresentedField.Of("Accounts", "No accounts yet."),
-                    PresentedField.Of("Next", offlineLogin, Emphasis.Accent),
-                    PresentedField.Of(
-                        "Advice",
-                        $"A provider account can sign in with 'rl account login {provider.Id}'.",
-                        Emphasis.Muted),
-                ])
-            : ProductPresentation.Table("Accounts", ["Name", "Provider", "Selection", "Account ID"],
-                data.Accounts.Select(account => (IReadOnlyList<PresentedValue>)[
+            ? PresentationView.Detail("Accounts", [
+                PresentedField.Of("", "No accounts yet."),
+                PresentedField.Of("Next", offlineLogin),
+                .. providers.List().Where(item => !string.Equals(item.Id, AccountProviders.Offline, StringComparison.Ordinal))
+                    .Select(item => PresentedField.Of(item.DisplayName, $"rl account login {item.Id}", Emphasis.Accent)),
+            ])
+            : ProductPresentation.Table($"Accounts ({found.Count})", ["Name", "Provider", "Selection", "Account ID"],
+                data.Accounts.OrderByDescending(account => account.Selected).Select(account => (IReadOnlyList<PresentedValue>)[
                     new(account.Username, Emphasis.Accent), new(account.Provider),
                     new(account.Selected ? "selected" : null, Emphasis.Positive),
                     new(account.Id, Emphasis.Muted),
@@ -347,18 +340,19 @@ internal sealed class AccountOperationsAdapter(
                 binding.ConsumerId,
                 binding.AccountId)).ToArray());
         if (bindings.Count == 0)
-        {
-            return new ProductCommandResult(
-                true,
-                [new ResultField("Bindings", "none")],
-                payload);
-        }
+            return new RichProductResult(true, [new("Bindings", "none")],
+                PresentationView.Detail("Account bindings", [
+                    PresentedField.Of("", "No account has been selected for a game or the launcher."),
+                    PresentedField.Of("Next", "rl account list"),
+                ]), payload);
 
-        return new ProductCommandResult(
+        return new RichProductResult(
             true,
             bindings.Select(binding => new ResultField(
                 binding.ConsumerId,
                 binding.AccountId ?? "none")).ToArray(),
+            ProductPresentation.Table("Account bindings", ["Consumer", "Account ID"],
+                bindings.Select(binding => new PresentedValue[] { new(binding.ConsumerId), new(binding.AccountId, Emphasis.Accent) })),
             payload);
     }
 
@@ -367,7 +361,7 @@ internal sealed class AccountOperationsAdapter(
             provider.Id, id, StringComparison.OrdinalIgnoreCase));
 
     private static ProductCommandResult AccountResult(Account account, bool selected) =>
-        new(
+        new RichProductResult(
             true,
             [
                 new ResultField("Account", account.Id),
@@ -376,7 +370,17 @@ internal sealed class AccountOperationsAdapter(
                 new ResultField("Username", account.Username),
                 new ResultField("Selected", selected ? "yes" : "no"),
             ],
-            View(account, selected));
+            AccountDetail(account, selected), View(account, selected));
+
+    private static PresentationView AccountDetail(Account account, bool selected) =>
+        PresentationView.Detail(account.Username, [
+            PresentedField.Of("Account", account.Id),
+            PresentedField.Of("Provider", account.Provider, Emphasis.Accent),
+            PresentedField.Of("Profile", account.ProfileId ?? "unknown"),
+            PresentedField.Of("Selected", selected ? "yes" : "no", selected ? Emphasis.Positive : Emphasis.Muted),
+            .. account.IsOffline ? Array.Empty<PresentedField>() : [PresentedField.Of("Expiry", account.ExpiryUtc?.ToString("O") ?? "unknown")],
+            PresentedField.Of("Next", selected ? "rl account bindings" : "rl account use --help"),
+        ]);
 
     /// <summary>The account fields a picker or detail pane reads; credentials never enter this shape.</summary>
     private static LauncherAccountView View(Account account, bool selected) =>

@@ -48,17 +48,19 @@ internal static class LauncherGuide
                 Group.Extensions => "Extensions",
                 _ => "Inspection & diagnostics",
             };
-            sections.Add((heading, Ordered(group).Select(command => Entry(command)).ToArray()));
+            sections.Add((heading, Ordered(group).Select(command => Entry(command, showInput: true)).ToArray()));
         }
 
         sections.Add(("Usage", [
             new("rl <command> --help", "Arguments, options and examples"),
             new("rl --json <command>", "Machine-readable output"),
             new("rl --no-color <command>", "Disable colors"),
-            new("rl --version", "Launcher, module contract and contracts-assembly versions"),
-            new("exit 0", "The requested state is in place (an already-stopped daemon counts)"),
+            new("rl --version", "Show launcher and contract versions"),
+        ]));
+        sections.Add(("Exit codes", [
+            new("exit 0", "The requested state is in place"),
             new("exit 1", "The operation failed"),
-            new("exit 2", "The command line was misused"),
+            new("exit 2", "Check the command and its arguments"),
         ]));
 
         // All descriptions start on the same tab stop. An unusually long module name goes on
@@ -68,7 +70,7 @@ internal static class LauncherGuide
         var tab = DirectoryLayout.Tab(width, sections.SelectMany(section => section.Entries));
         foreach (var (title, entries) in sections)
         {
-            var body = PageChrome.Inset(DirectoryLayout.Rows(width, entries, tab), gutter);
+            var body = PageChrome.Inset(DirectoryLayout.Rows(width, entries, tab, "rl"), gutter);
             page.Add(title.Length == 0 ? body : new Rows(PageChrome.Heading(console, title), body));
         }
         ResultLayout.Write(console, ResultLayout.Blocks(page));
@@ -101,6 +103,9 @@ internal static class LauncherGuide
             next = ("rl status", "Check setup before launching.");
         var launcher = groups[Group.Launcher].Select(root =>
         {
+            if (root.Name == "library" && root.Descriptor.Visibility == CommandVisibility.Normal
+                && VisibleChild(root, "list") is { } list)
+                return Entry(list);
             var entry = Entry(root);
             // Short captions belong to these two platform actions, never to an extension which
             // happens to use the same verb. The full directory keeps the registered summary.
@@ -112,19 +117,29 @@ internal static class LauncherGuide
             };
         }).Where(e => e.Term != next?.Command).ToArray();
         var setup = groups[Group.Setup].Select(root => Entry(LandingCommand(root, Group.Setup))).ToArray();
-        var page = new List<IRenderable> { GuideMasthead.Home(console, interactive, version, loadedModules, next, games, launcher) };
-        if (setup.Length > 0)
-            page.Add(GuideMasthead.Section(console, console.Profile.Width, "Accounts & modules", setup));
-        page.Add(DirectoryLayout.Rows(console.Profile.Width, [new("rl --help", "Browse the command directory")], parent: "rl"));
-        ResultLayout.Write(console, ResultLayout.Blocks(page));
+        ResultLayout.Write(console, GuideMasthead.Home(console, interactive, version, loadedModules,
+            next, games, launcher, setup));
     }
 
     private static IOrderedEnumerable<CatalogCommand> Ordered(IEnumerable<CatalogCommand> commands) =>
         commands.OrderBy(root => root.Name == "status" ? 0 : 1).ThenBy(root => root.Name, StringComparer.Ordinal);
 
-    private static DirectoryLayout.Entry Entry(CatalogCommand command) => new(
-        "rl " + string.Join(' ', command.Path) + (command.Children.Any(c => c.Descriptor.Visibility != CommandVisibility.Hidden) ? " --help" : ""),
-        (command.Descriptor.Summary ?? string.Empty) + (command.Descriptor.Visibility == CommandVisibility.Deprecated ? " (deprecated)" : ""));
+    private static DirectoryLayout.Entry Entry(CatalogCommand command, bool showInput = false)
+    {
+        var path = "rl " + string.Join(' ', command.Path);
+        var children = command.Children.Select(c => c.Descriptor)
+            .Where(c => c.Visibility != CommandVisibility.Hidden).ToArray();
+        var summary = command.Descriptor.Summary;
+        if (children.Length > 0)
+        {
+            path += " --help";
+            summary = CommandManual.MenuSummary(command.Name, summary, children);
+        }
+        else if (showInput)
+            path = CommandManual.ActionForm(["rl", .. command.Path], command.Descriptor);
+        return new(path, summary,
+            command.Descriptor.Visibility == CommandVisibility.Deprecated ? "deprecated" : null);
+    }
 
     private static CatalogCommand LandingCommand(CatalogCommand root, Group group)
     {
@@ -141,10 +156,11 @@ internal static class LauncherGuide
     {
         "status" or "overview" or "doctor" => Group.Launcher,
         _ when games.Contains(name) => Group.Games,
+        "library" => Group.Launcher,
         "account" or "share" or "module" => Group.Setup,
         "daemon" or "ops" or "attach" or "session" => Group.Operations,
-        "launch" or "snapshot" or "stats" or "saves" or "content" or "captures" or "servers" or "diagnose" => Group.GameTools,
-        "settings" or "update" or "trust" or "storage" or "backup" => Group.Maintenance,
+        "game" or "targets" or "updates" or "launch" or "snapshot" or "stats" or "saves" or "content" or "captures" or "servers" or "diagnose" => Group.GameTools,
+        "feed" or "cache" or "asset" or "settings" or "update" or "trust" or "storage" or "backup" => Group.Maintenance,
         "commands" or "completion" => Group.Tools,
         "plan" or "plugin" or "journal" or "kernel"
             or "present" or "list" or "contain" or "kinds" => Group.Diagnostics,

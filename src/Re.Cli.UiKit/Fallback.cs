@@ -55,14 +55,17 @@ public static class Fallback
         => RenderFields(AnsiConsole.Console, fields, succeeded);
 
     internal static void RenderFields(IAnsiConsole console,
-        IReadOnlyList<(string Label, string? Value)> fields, bool succeeded = true)
+        IReadOnlyList<(string Label, string? Value)> fields, bool succeeded = true, string? title = null)
     {
         var width = console.Profile.Width;
-        var body = !succeeded && fields is [("Error", var message)] ? new Text(message ?? "—")
-            : ResultLayout.Facts(width - (succeeded ? 0 : PageChrome.Gutter(width)),
-                fields.Select(field => (field.Label, field.Value, Tone.Neutral)));
-        ResultLayout.Write(console, succeeded ? new Rows(body) : new Rows(PageChrome.Heading(console, "Error", Tone.Negative),
-            PageChrome.Inset(body, PageChrome.Gutter(width))));
+        var heading = succeeded ? title : "Error";
+        var inset = string.IsNullOrEmpty(heading) ? 0 : PageChrome.Gutter(width);
+        var body = ResultLayout.Facts(width - inset, fields.Select(field =>
+            (!succeeded && field.Label == "Error" ? "" : field.Label, field.Value, Tone.Neutral)));
+        if (!string.IsNullOrEmpty(heading))
+            body = new Rows(PageChrome.Heading(console, heading, succeeded ? Tone.Neutral : Tone.Negative),
+                PageChrome.Inset(body, inset));
+        ResultLayout.Write(console, new Rows(body));
     }
 
     private static IRenderable RenderItems(IAnsiConsole console, int width, object?[] items)

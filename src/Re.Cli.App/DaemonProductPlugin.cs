@@ -157,9 +157,20 @@ internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machine
         }
         // Asking whether the daemon runs is a successful read in both states: exit 0 lets a
         // script branch on the field instead of treating "not running" as an operation failure.
-        return new ProductCommandResult(
+        var details = fields.Where(field => field.Label != "Running").Select(field =>
+            PresentedField.Of(field.Label, field.Value, field.Label switch
+            {
+                "Daemon" => status.Listening ? Emphasis.Positive : Emphasis.Muted,
+                "Skew" => Emphasis.Warning,
+                "Pid" when !status.PidAlive => Emphasis.Warning,
+                _ => Emphasis.Neutral,
+            })).ToList();
+        if (!details.Any(field => field.Label == "Skew"))
+            details.Add(PresentedField.Of("Next", status.Listening ? "rl ops list" : "rl daemon start"));
+        return new RichProductResult(
             true,
             fields,
+            PresentationView.Detail("Background service", details),
             new LauncherDaemonStatusView(
                 status.Listening,
                 status.SocketPath,
@@ -177,23 +188,19 @@ internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machine
         return ProductCommandResult.Success("Operation", $"{operation}: cancellation requested");
     }
 
+    private static ProductCommandResult EmptyOperations(bool running) =>
+        new RichProductResult(true, [new("Running", running ? "true" : "false"), new("Operations", "none")],
+            PresentationView.Detail("Background operations", running
+                ? [PresentedField.Of("", "The daemon is running. No operations are active.")]
+                : [
+                    PresentedField.Of("", "The daemon is stopped. No operations are active."),
+                    PresentedField.Of("Next", "rl daemon start"),
+                ]), new LauncherOperationListView([]));
+
     private async Task<ProductCommandResult> ListAsync(CancellationToken ct)
     {
         if (!await daemon.IsRunningAsync(ct))
-        {
-            // An absent daemon hosts no operations: the read is still successful and the empty
-            // list is the answer, not an operation failure.
-            return ProductCommandResult.Success("Operations", "none")
-                with
-                {
-                    Fields =
-                    [
-                        new ResultField("Running", "false"),
-                        new ResultField("Operations", "none"),
-                    ],
-                    Payload = new LauncherOperationListView([]),
-                };
-        }
+            return EmptyOperations(running: false);
 
         var ops = new List<DaemonOpSummary>();
         await foreach (var frame in daemon.SendAsync(new DaemonRequest(DaemonProtocol.List), ct))
@@ -205,13 +212,7 @@ internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machine
         }
 
         if (ops.Count == 0)
-            return new ProductCommandResult(
-                true,
-                [
-                    new ResultField("Running", "true"),
-                    new ResultField("Operations", "none"),
-                ],
-                Payload: new LauncherOperationListView([]));
+            return EmptyOperations(running: true);
 
         var ordered = ops.OrderByDescending(op => op.StartedAt).ToList();
         // The flat fields stay the machine-readable and plain-text truth; the table below only adds
@@ -223,7 +224,7 @@ internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machine
                     + (op.Stage is { Length: > 0 } stage ? $" — {stage}" : string.Empty)))
             .ToList();
         var view = ProductPresentation.Table(
-            "Operations in the daemon",
+            $"Background operations ({ordered.Count})",
             [" ", "Operation", "Status", "Progress", "Stage"],
             ordered.Select(op =>
             {

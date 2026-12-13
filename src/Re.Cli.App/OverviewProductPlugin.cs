@@ -102,7 +102,10 @@ internal sealed class OverviewCommand(OverviewSource source)
                 }
                 if (!string.IsNullOrWhiteSpace(game.Next) && game.Next != GameStatusProjection.Ready)
                     details.Add(PresentedField.Of("Next", game.Next, Emphasis.Accent));
-                return new PresentedCard(game.DisplayName, game.Image, details);
+                return new PresentedCard(game.DisplayName, game.Image, details)
+                {
+                    TitleEmphasis = game.Ready ? Emphasis.Positive : Emphasis.Warning,
+                };
             }).ToArray();
             sections.Add(new CardsSection(cards) { Title = $"Game library ({cards.Length})" });
         }

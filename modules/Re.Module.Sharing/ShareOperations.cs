@@ -190,15 +190,19 @@ internal sealed class ShareOperations(
             true,
             fields,
             records.Count == 0
-                ? ProductPresentation.Panel("Shared profiles", fields)
+                ? PresentationView.Detail("Shared profiles", [
+                    PresentedField.Of("", "No shared profiles yet. Choose a local target to share."),
+                    PresentedField.Of("Next", "rl share targets"),
+                ])
                 : ProductPresentation.Table(
                     "Shared profiles",
-                    ["Name", "Game", "Revision", "Policy", "Local target", "Feed"],
+                    ["Name", "Game", "Revision", "Role", "Policy", "Local target", "Feed"],
                     records.Select(record => new[]
                     {
                         ProductPresentation.Cell(record.Name, Emphasis.Accent),
                         ProductPresentation.Cell(record.Document.GameName),
                         ProductPresentation.Cell($"r{record.Document.Revision}"),
+                        ProductPresentation.Cell(record.Role == ShareRole.Owned ? "owned" : "followed"),
                         ProductPresentation.Cell(Policy(record)),
                         ProductPresentation.Cell(record.LocalTarget ?? "—", Emphasis.Muted),
                         ProductPresentation.Cell(
@@ -227,22 +231,35 @@ internal sealed class ShareOperations(
         foreach (var error in listing.Errors)
             fields.Add(new ResultField("Adapter error", error));
         fields.Add(new ResultField("Next", "rl share create <target> --name <profile>"));
-        return new RichProductResult(
-            true,
-            fields,
-            ProductPresentation.Table(
-                "Exportable local targets",
-                ["Game", "Target", "Id", "Kind", "Isolation", "Version", "Detail"],
+        var sections = new List<PresentationSection>();
+        const string title = "Exportable local targets";
+        if (listing.Targets.Count > 0)
+        {
+            sections.AddRange(ProductPresentation.Table(
+                title,
+                ["Game", "Target", "ID", "Kind", "Isolation", "Version", "Detail"],
                 listing.Targets.Select(target => new[]
                 {
                     ProductPresentation.Cell(target.GameName),
-                    ProductPresentation.Cell(target.Name, Emphasis.Accent),
-                    ProductPresentation.Cell(target.Id, Emphasis.Muted),
+                    ProductPresentation.Cell(target.Name),
+                    ProductPresentation.Cell(target.Id, Emphasis.Accent),
                     ProductPresentation.Cell(GameTargetTokens.Kind(target.Kind)),
                     ProductPresentation.Cell(GameTargetTokens.Isolation(target.Isolation)),
                     ProductPresentation.Cell(target.Version ?? "—"),
                     ProductPresentation.Cell(target.Detail ?? "—", Emphasis.Muted),
-                })),
+                })).Sections);
+        }
+        var notes = new List<PresentedField>();
+        if (listing.Targets.Count == 0)
+            notes.Add(PresentedField.Of("", "No game profiles are available to share."));
+        notes.AddRange(listing.Errors.Select(error => PresentedField.Of("Warning", error)));
+        notes.Add(PresentedField.Of("Next", listing.Targets.Count == 0
+            ? "rl module list" : "rl share create <target> --name <profile>"));
+        sections.Add(new FieldsSection(notes) { Title = listing.Targets.Count == 0 ? title : null });
+        return new RichProductResult(
+            true,
+            fields,
+            new PresentationView(sections),
             new LauncherShareTargetList(
                 listing.Targets.Select(target => new LauncherShareTargetView(
                     target.GameId,

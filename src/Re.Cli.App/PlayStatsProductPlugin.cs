@@ -120,6 +120,9 @@ internal sealed class StatsSummaryCommand(PlayStatsCommandSource source)
             new("Games", summary.GameCount.ToString(CultureInfo.InvariantCulture)),
             new("Sessions", summary.SessionCount.ToString(CultureInfo.InvariantCulture)),
         };
+        var totals = new TableSection(fields.Select(field => field.Label).ToArray(),
+            [fields.Select(field => new PresentedValue(field.Value,
+                field.Label == "Total" ? Emphasis.Accent : Emphasis.Neutral)).ToArray()]) { Title = "Play time" };
         if (summary.Running.Count > 0)
         {
             fields.Add(new ResultField("Running", string.Join(
@@ -137,26 +140,7 @@ internal sealed class StatsSummaryCommand(PlayStatsCommandSource source)
                 new(game.LastPlayedAt is { } last ? PlayText.When(last) : "never", Emphasis.Muted),
             ])
             .ToList();
-        var sections = new List<PresentationSection>
-        {
-            new FieldsSection(fields.Select(field => PresentedField.Of(field.Label, field.Value)).ToArray())
-            {
-                Title = "Summary",
-            },
-        };
-        if (rows.Count > 0)
-        {
-            sections.Add(new TableSection(["Game", "Playtime", "Sessions", "Last played"], rows)
-            {
-                Title = "Play time",
-            });
-        }
-        else
-        {
-            sections.Add(new FieldsSection([
-                PresentedField.Of("Games", "No play time recorded yet.", Emphasis.Muted),
-            ]) { Title = "Play time" });
-        }
+        var sections = new List<PresentationSection> { totals };
         if (summary.Running.Count > 0)
         {
             sections.Add(new FieldsSection(summary.Running.Select(session =>
@@ -167,6 +151,20 @@ internal sealed class StatsSummaryCommand(PlayStatsCommandSource source)
             {
                 Title = "Running now",
             });
+        }
+
+        if (rows.Count > 0)
+        {
+            sections.Add(new TableSection(["Game", "Playtime", "Sessions", "Last played"], rows)
+            {
+                Title = "By game",
+            });
+        }
+        else
+        {
+            sections.Add(new FieldsSection([
+                PresentedField.Of("", "No play time recorded yet.", Emphasis.Muted),
+            ]));
         }
 
         return new RichProductResult(true, fields, new PresentationView(sections), summary);

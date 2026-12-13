@@ -12,7 +12,6 @@
     <InternalsVisibleTo Include="Re.Acceptance.Tests" />
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="Brand/rl.sprite" LogicalName="rl.sprite" />
     <Using Include="Re.Product" />
   </ItemGroup>
   <ItemGroup>

@@ -44,17 +44,7 @@ internal sealed class CompletionStatusCommand(CompletionCache cache)
         CompletionStatusInput input, IExecutionContext context, CancellationToken ct)
     {
         var status = cache.Inspect();
-        return Task.FromResult(new ProductCommandResult(
-            true,
-            [
-                new ResultField("Frontend", status.FrontendOnPath ? "rl-complete" : "missing from PATH"),
-                new ResultField("Snapshot", status.SnapshotPath),
-                new ResultField("State", status.State),
-                new ResultField("Bytes", status.Bytes.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-                new ResultField("Modified", status.ModifiedText),
-                new ResultField("Revision", status.Revision ?? "none"),
-            ],
-            status));
+        return Task.FromResult(CompletionDisplay.Result(status, true));
     }
 }
 
@@ -75,17 +65,39 @@ internal sealed class CompletionRefreshCommand(CompletionCache cache)
             ? await cache.RefreshAsync(ct).ConfigureAwait(false)
             : await cache.RefreshIfStaleAsync(ct).ConfigureAwait(false);
         var status = cache.Inspect();
-        return new ProductCommandResult(
-            refreshed || status.Fresh,
-            [
-                new ResultField("Frontend", status.FrontendOnPath ? "rl-complete" : "missing from PATH"),
-                new ResultField("Snapshot", status.SnapshotPath),
-                new ResultField("State", status.State),
-                new ResultField("Bytes", status.Bytes.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-                new ResultField("Modified", status.ModifiedText),
-                new ResultField("Revision", status.Revision ?? "none"),
-            ],
-            status);
+        return CompletionDisplay.Result(status, refreshed || status.Fresh);
+    }
+}
+
+internal static class CompletionDisplay
+{
+    internal static ProductCommandResult Result(CompletionCacheStatus status, bool succeeded)
+    {
+        var frontend = status.FrontendOnPath ? "rl-complete" : "missing from PATH";
+        var details = new List<PresentedField>
+        {
+            PresentedField.Of("State", status.State, status.Fresh ? Emphasis.Positive : Emphasis.Warning),
+            PresentedField.Of("Frontend", frontend, status.FrontendOnPath ? Emphasis.Neutral : Emphasis.Warning),
+            PresentedField.Of("Snapshot", status.SnapshotPath),
+        };
+        if (status.Exists)
+        {
+            details.Add(PresentedField.Of("Size", StorageText.Bytes(status.Bytes)));
+            details.Add(PresentedField.Of("Modified", status.ModifiedText));
+            details.Add(PresentedField.Of("Revision", status.Revision, Emphasis.Muted));
+        }
+        if (!status.Fresh)
+            details.Add(PresentedField.Of("Next", "rl cache refresh"));
+        else if (!status.FrontendOnPath)
+            details.Add(PresentedField.Of("Next", "rl completion --help"));
+        return new RichProductResult(succeeded, [
+            new("Frontend", frontend),
+            new("Snapshot", status.SnapshotPath),
+            new("State", status.State),
+            new("Bytes", status.Bytes.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+            new("Modified", status.ModifiedText),
+            new("Revision", status.Revision ?? "none"),
+        ], PresentationView.Detail("Shell completion", details), status);
     }
 }
 

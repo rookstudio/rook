@@ -40,10 +40,20 @@ public sealed class DaemonStatusPayloadTests
     }
 
     [Fact]
+    public async Task StoppedDaemonOffersTheStartCommand()
+    {
+        var result = await (await BuildAsync()).RunAsync("daemon", "status");
+        result.Exit.Should().Be(0);
+        result.Written.Should().Contain("not running").And.Contain("rl daemon start").And.NotContain("rl ops list");
+    }
+
+    [Fact]
     public async Task OpsListWithoutADaemonIsAnEmptySuccessfulRead()
     {
         var rl = await BuildAsync();
 
+        var human = await rl.RunAsync("ops", "list");
+        human.Written.Should().Contain("daemon is stopped").And.Contain("rl daemon start");
         var captured = await rl.RunAsync("--json", "ops", "list");
 
         captured.Exit.Should().Be(0, "an absent daemon hosts no operations, which is an empty list");

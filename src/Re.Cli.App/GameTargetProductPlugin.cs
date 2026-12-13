@@ -78,23 +78,21 @@ internal sealed class GameTargetListCommand(GameTargetSource source)
         if (targets.Count == 0)
             fields.Add(new ResultField("Targets", "none"));
         fields.Add(new ResultField("Next", "rl targets use <game> <target> --yes"));
-        return new RichProductResult(
-            true,
-            fields,
-            ProductPresentation.Table(
-                "Game targets",
-                ["Game", "Target", "Kind", "Isolation", "Content", "State"],
-                targets.Select(target => new[]
-                {
-                    ProductPresentation.Cell(target.GameName, Emphasis.Accent),
-                    ProductPresentation.Cell(target.Name, Emphasis.Info),
-                    ProductPresentation.Cell(GameTargetTokens.Kind(target.Kind)),
-                    ProductPresentation.Cell(GameTargetTokens.Isolation(target.Isolation)),
-                    ProductPresentation.Cell(target.ContentCount.ToString(CultureInfo.InvariantCulture)),
-                    ProductPresentation.Cell(
-                        target.Active ? "active" : target.Installed ? "ready" : "not installed",
-                        target.Active ? Emphasis.Positive : Emphasis.Muted),
-                })),
+        var view = targets.Count == 0 ? PresentationView.Detail("Game targets", [
+            PresentedField.Of("", "No profiles or installations match this selection."),
+            PresentedField.Of("Next", "rl status"),
+        ]) : new PresentationView(targets.GroupBy(target => (target.GameId, target.GameName))
+            .Select(group => (PresentationSection)new TableSection(
+                ["Target", "ID", "Kind", "Isolation", "Content", "State"],
+                group.Select(target => (IReadOnlyList<PresentedValue>)[
+                    new(target.Name), new(target.Id, Emphasis.Accent),
+                    new(GameTargetTokens.Kind(target.Kind)),
+                    new(GameTargetTokens.Isolation(target.Isolation), Emphasis.Muted),
+                    new(target.ContentCount.ToString(CultureInfo.InvariantCulture)),
+                    new(target.Active ? "active" : target.Installed ? "ready" : "not installed",
+                        target.Active ? Emphasis.Positive : target.Installed ? Emphasis.Neutral : Emphasis.Warning),
+                ]).ToArray()) { Title = $"{group.Key.GameName} ({group.Key.GameId})" }).ToArray());
+        return new RichProductResult(true, fields, view,
             new LauncherGameTargetList(targets.Select(GameTargetTokens.View).ToArray()));
     }
 }

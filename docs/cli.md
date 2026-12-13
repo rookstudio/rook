@@ -1,3 +1,7 @@
+Status: Current
+Owner: Launcher CLI
+Read next: [Installation](install.md)
+
 # CLI guide
 
 `rl` is the primary and supported interface. The desktop shell is an early test surface over the
@@ -6,9 +10,9 @@ same daemon, product store and module loader.
 ## First screen
 
 Run `rl` to see the version, loaded-module count and a shortcut to each available game's status or
-menu. On a colour terminal the [Rook mark](../src/Re.Cli.App/Brand/rl.svg) sits beside the library
-(embedded in `rl`, no icon font or side file) and shrinks or drops out before it would break a
-command. With an empty library the page points to the package install command when available.
+menu. The six-line Rook mark uses the terminal foreground and an orange accent. It appears on
+interactive colour terminals with Unicode and enough room. An empty library points to the module
+registry when available, then falls back to local package installation.
 
 `rl status` puts games needing attention first, with setup progress and the next action for each.
 `rl overview` keeps installation, selection and the next action together; `rl module list` shows the
@@ -26,9 +30,11 @@ uploaded.
 
 ## Help and routing
 
-`rl --help` opens the command directory. In a group such as `rl module --help`, **Commands** shows
-full invocations and **Explore** links to nested menus, while a leaf such as
-`rl module install --help` puts the invocation and examples first. A bare group shows its menu on
+`rl --help` lists command groups and shows required inputs for individual commands.
+In a group such as `rl module --help`, **Commands** shows full invocations and **Explore**
+links to nested menus, while a leaf such as
+`rl module install --help` puts the invocation and examples first. Commands with required options
+list them before the other switches. A bare group shows its menu on
 stderr and exits 2.
 
 The route at the top identifies each result in scrollback. Prompts stay inline, a live operation

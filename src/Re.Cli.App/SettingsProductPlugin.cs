@@ -64,7 +64,20 @@ internal sealed class SettingsListCommand(ISettingsService settings)
             .Select(item => new ResultField(
                 item.Key, $"{item.Value} ({item.Source})"))
             .ToArray();
-        return new ProductCommandResult(true, fields, list);
+        var sections = list.Settings.GroupBy(item => item.Source)
+            .OrderBy(group => group.Key switch { "environment" => 0, "store" => 1, _ => 2 })
+            .Select(group => (PresentationSection)new FieldsSection(group.Select(item =>
+                PresentedField.Of(item.Key, SettingDisplay.Value(item.Value))).ToArray())
+            {
+                Title = group.Key switch
+                {
+                    "environment" => "Environment overrides",
+                    "store" => "Saved settings",
+                    "default" => "Defaults",
+                    _ => group.Key,
+                },
+            }).ToArray();
+        return new RichProductResult(true, fields, new PresentationView(sections), list);
     }
 }
 
@@ -83,10 +96,7 @@ internal sealed class SettingsGetCommand(ISettingsService settings)
         try
         {
             var value = await settings.GetAsync(input.Key, ct);
-            return new ProductCommandResult(
-                true,
-                [new ResultField(value.Key, value.Value), new ResultField("Source", value.Source)],
-                value);
+            return SettingDisplay.Detail(value, saved: false);
         }
         catch (ProductSettingException exception)
         {
@@ -112,14 +122,37 @@ internal sealed class SettingsSetCommand(ISettingsService settings)
         try
         {
             var value = await settings.SetAsync(input.Key, input.Value, ct);
-            return new ProductCommandResult(
-                true,
-                [new ResultField(value.Key, value.Value), new ResultField("Source", value.Source)],
-                value);
+            return SettingDisplay.Detail(value, saved: true);
         }
         catch (ProductSettingException exception)
         {
             return ProductCommandResult.Refusal(exception.Code, exception.Message);
         }
+    }
+}
+
+internal static class SettingDisplay
+{
+    internal static string Value(string text) => text.Length == 0 ? "(empty)" : text;
+
+    internal static ProductCommandResult Detail(LauncherSettingView item, bool saved)
+    {
+        var overridden = item.Source == "environment";
+        var details = new List<PresentedField>
+        {
+            PresentedField.Of("Effective", Value(item.Value), Emphasis.Accent),
+            PresentedField.Of("Source", item.Source, overridden ? Emphasis.Warning : Emphasis.Neutral),
+        };
+        if (item.Source != "default")
+            details.Add(PresentedField.Of("Default", Value(item.Default), Emphasis.Muted));
+        if (item.Allowed.Count > 0)
+            details.Add(PresentedField.Of("Allowed", string.Join(", ", item.Allowed)));
+        if (!string.IsNullOrWhiteSpace(item.Description))
+            details.Add(PresentedField.Of("", item.Description));
+        if (saved && overridden)
+            details.Add(PresentedField.Of("", "Saved. The environment still takes precedence.", Emphasis.Warning));
+        return new RichProductResult(true,
+            [new ResultField(item.Key, item.Value), new ResultField("Source", item.Source)],
+            PresentationView.Detail(item.Key, details), item);
     }
 }

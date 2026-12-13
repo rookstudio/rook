@@ -45,16 +45,7 @@ internal sealed class CommandsCommand(CommandCatalogSource source)
         foreach (var command in commands)
             fields.Add(new ResultField(string.Join(' ', command.Path), command.Summary));
 
-        var sections = commands.GroupBy(command => command.Path[0]).Select(group =>
-            (PresentationSection)new TableSection(["Command", "Description"],
-                group.Select(command => (IReadOnlyList<PresentedValue>)[
-                    new("rl " + string.Join(' ', command.Path), Emphasis.Accent), new(command.Summary),
-                ]).ToArray())
-            {
-                Title = group.Key,
-            }).ToArray();
-        return Task.FromResult<ProductCommandResult>(new RichProductResult(
-            true, fields, new PresentationView(sections), new LauncherCommandCatalog(commands)));
+        return Task.FromResult(new ProductCommandResult(true, fields, new LauncherCommandCatalog(commands)));
     }
 
     private static LauncherCommandView View(

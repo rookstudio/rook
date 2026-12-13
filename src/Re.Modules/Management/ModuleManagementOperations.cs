@@ -442,7 +442,35 @@ internal sealed partial class ModuleManagementOperations(
             fields.Add(new ResultField("Permissions", string.Join(", ", entry.Permissions)));
         if (entry.Settings.Count > 0)
             fields.Add(new ResultField("Settings", string.Join(", ", entry.Settings)));
-        return new ProductCommandResult(true, fields, new ModuleShowView(entry, games));
+        var summary = new FieldsSection([
+            PresentedField.Of("Version", entry.Version, Emphasis.Accent),
+            PresentedField.Of("Origin", entry.Origin),
+            PresentedField.Of("Verification", entry.Verification, entry.Signed ? Emphasis.Positive : Emphasis.Warning),
+            .. games.Select(game => PresentedField.Of("Game", $"{game.Name} ({game.Id})")),
+        ]) { Title = entry.Id };
+        return new RichProductResult(true, fields, new PresentationView([
+            summary, new FieldsSection(ManifestFields(entry)) { Title = "Manifest" },
+            new FieldsSection([PresentedField.Of("Directory", entry.Directory)]),
+        ]), new ModuleShowView(entry, games));
+    }
+
+    private static IReadOnlyList<PresentedField> ManifestFields(ModuleListEntry entry)
+    {
+        var fields = new List<PresentedField>
+        {
+            PresentedField.Of("Kind", entry.Kind),
+            PresentedField.Of("Distribution", entry.Distribution),
+            PresentedField.Of("Execution", entry.Execution),
+            PresentedField.Of("Assembly", entry.Assembly),
+            PresentedField.Of("Entry", entry.Entry),
+        };
+        if (entry.Capabilities.Count > 0)
+            fields.Add(PresentedField.Of("Capabilities", string.Join(", ", entry.Capabilities)));
+        if (entry.Permissions.Count > 0)
+            fields.Add(PresentedField.Of("Permissions", string.Join(", ", entry.Permissions), Emphasis.Warning));
+        if (entry.Settings.Count > 0)
+            fields.Add(PresentedField.Of("Settings", string.Join(", ", entry.Settings)));
+        return fields;
     }
 
     private ProductCommandResult List(bool details, bool health)
@@ -576,25 +604,11 @@ internal sealed partial class ModuleManagementOperations(
             ]));
         if (details && entries.Count > 0)
         {
-            var manifests = entries.Select(entry =>
+            var manifests = entries.Select(entry => new PresentedCard(entry.Id, null, ManifestFields(entry))
             {
-                var detail = new List<string>
-                {
-                    entry.Entry,
-                    entry.Assembly,
-                    "Kind: " + entry.Kind,
-                    "Distribution: " + entry.Distribution,
-                    "Execution: " + entry.Execution,
-                };
-                if (entry.Capabilities.Count > 0)
-                    detail.Add("Capabilities: " + string.Join(", ", entry.Capabilities));
-                if (entry.Permissions.Count > 0)
-                    detail.Add("Permissions: " + string.Join(", ", entry.Permissions));
-                if (entry.Settings.Count > 0)
-                    detail.Add("Settings: " + string.Join(", ", entry.Settings));
-                return PresentedField.Of(entry.Id, string.Join('\n', detail));
+                TitleEmphasis = Emphasis.Accent,
             }).ToArray();
-            sections.Add(new FieldsSection(manifests) { Title = "Manifest details" });
+            sections.Add(new CardsSection(manifests) { Title = "Manifest details" });
         }
         return new RichProductResult(true, fields, new PresentationView(sections),
             new ModuleListView(entries, primary.TrustMode, root, diagnostics, TrustWarning)
@@ -712,9 +726,38 @@ internal sealed partial class ModuleManagementOperations(
         foreach (var error in errors)
             fields.Add(new ResultField("Finding", error));
 
-        return new ProductCommandResult(
+        var sections = new List<PresentationSection>
+        {
+            new FieldsSection([
+                PresentedField.Of("Healthy", errors.Length == 0 ? "yes" : "no",
+                    errors.Length == 0 ? Emphasis.Positive : Emphasis.Negative),
+                PresentedField.Of("Trust", primary.TrustMode),
+                PresentedField.Of("Revocation", revocationState),
+                PresentedField.Of("TrustStore", $"{primary.TrustStore} ({primary.TrustRecords} records) {primary.TrustStorePath}"),
+                .. (deployment.BundledRoots ?? []).Select(path => PresentedField.Of("Bundled", path)),
+            ]) { Title = $"Module audit ({modules.Length})" },
+        };
+        if (errors.Length > 0)
+            sections.Add(new FieldsSection(errors.Select(message =>
+                PresentedField.Of("", message, Emphasis.Negative)).ToArray()) { Title = $"Findings ({errors.Length})" });
+        var notes = receiptFindings.Where(item => !item.IsError).Select(item => PresentedField.Of("Dependency", item.Message))
+            .Concat(lockFindings.Where(item => !item.IsError).Select(item => PresentedField.Of("Lock", item.Message))).ToList();
+        if (feed.Warning is not null)
+            notes.Add(PresentedField.Of("Warning", feed.Warning));
+        notes.Add(PresentedField.Of("Warning", TrustWarning));
+        sections.Add(new FieldsSection(notes));
+        if (modules.Length > 0)
+            sections.Add(new CardsSection(modules.Select(module => new PresentedCard(module.Id, null, [
+                PresentedField.Of("Signature", module.Verification,
+                    module.Verification == "signed" ? Emphasis.Positive : Emphasis.Warning),
+                PresentedField.Of("Package", $"{module.Kind} · {module.Origin} · {module.Distribution} · {module.Execution}"),
+                PresentedField.Of("Permissions", module.Permissions.Count == 0 ? "none declared" : string.Join(", ", module.Permissions)),
+                PresentedField.Of("Declared capabilities", module.Capabilities.Count == 0 ? "none" : string.Join(", ", module.Capabilities)),
+            ]) { TitleEmphasis = Emphasis.Accent }).ToArray()) { Title = "Access by module" });
+        return new RichProductResult(
             errors.Length == 0,
             fields,
+            new PresentationView(sections),
             new ModuleAuditView(
                 primary.TrustMode, errors.Length == 0, modules, errors,
                 revocationState, primary.TrustStore, primary.TrustStorePath,

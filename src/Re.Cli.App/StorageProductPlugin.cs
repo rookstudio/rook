@@ -100,8 +100,30 @@ internal sealed class StorageUsageCommand(StorageCommandSource source)
         if (store.Roots.All(root => !Directory.Exists(root)))
             fields.Add(new ResultField("Store", "absent"));
 
+        var sections = new List<PresentationSection>
+        {
+            new FieldsSection([
+                PresentedField.Of("Size", StorageText.Bytes(usage.TotalBytes), Emphasis.Accent),
+                PresentedField.Of("Bytes", usage.TotalBytes.ToString(CultureInfo.InvariantCulture)),
+                PresentedField.Of("Blobs", usage.BlobCount.ToString(CultureInfo.InvariantCulture)),
+                .. fields.Where(field => field.Label == "Store").Select(field => PresentedField.Of("Store", field.Value)),
+            ]) { Title = "Content store" },
+        };
+        if (usage.Algorithms.Count > 0)
+            sections.Add(new TableSection(["Algorithm", "Blobs", "Size"], usage.Algorithms.Select(item =>
+                (IReadOnlyList<PresentedValue>)[new(item.Algorithm), new(item.BlobCount.ToString()),
+                    new(StorageText.Bytes(item.TotalBytes))]).ToArray()) { Title = "By digest" });
+        sections.Add(new CardsSection(usage.Roots.Select(root =>
+        {
+            var capacity = root.CapacityBytes is { } limit ? $"target {StorageText.Bytes(limit)}" : "no target";
+            var free = root.FreeBytes is { } available ? $" · {StorageText.Bytes(available)} free" : "";
+            return new PresentedCard(root.Root, null, [
+                PresentedField.Of("", $"{StorageText.Bytes(root.Bytes)} used · {capacity}{free}",
+                    root.Bytes > root.CapacityBytes ? Emphasis.Warning : Emphasis.Muted),
+            ]);
+        }).ToArray()) { Title = "Roots" });
         return Task.FromResult<ProductCommandResult>(
-            new ProductCommandResult(true, fields, usage));
+            new RichProductResult(true, fields, new PresentationView(sections), usage));
     }
 }
 
@@ -146,10 +168,26 @@ internal sealed class StorageVerifyCommand(StorageCommandSource source)
         if (store.Roots.All(root => !Directory.Exists(root)))
             fields.Add(new ResultField("Store", "absent"));
 
-        if (verification.Corrupt.Count == 0)
-            return new ProductCommandResult(true, fields, verification);
+        var clean = verification.Corrupt.Count == 0;
+        var summary = fields.Where(field => field.Label is not ("Corrupt blob" or "Stray"))
+            .Select(field => PresentedField.Of(field.Label,
+                field.Label == "Strays" && !input.Strays ? "not checked" : field.Value,
+                field.Label == "Corrupt" ? clean ? Emphasis.Positive : Emphasis.Negative : Emphasis.Neutral)).ToArray();
+        var sections = new List<PresentationSection> { new FieldsSection(summary) { Title = "Store verification" } };
+        void Findings(string label, string title, int count, Emphasis emphasis)
+        {
+            if (count > 0)
+                sections.Add(new FieldsSection(fields.Where(field => field.Label == label)
+                    .Select(field => PresentedField.Of("", field.Value, emphasis)).ToArray())
+                    { Title = $"{title} ({Math.Min(ShownEntries, count)} of {count})" });
+        }
+        Findings("Corrupt blob", "Corrupt blobs", verification.Corrupt.Count, Emphasis.Negative);
+        Findings("Stray", "Stray files", verification.Strays.Count, Emphasis.Warning);
+        if (clean)
+            return new RichProductResult(true, fields, new PresentationView(sections), verification);
 
-        return new ProductCommandResult(false, fields, verification)
+        sections.Add(new FieldsSection([PresentedField.Of("Advice", StorageText.Next)]));
+        return new RichProductResult(false, fields, new PresentationView(sections), verification)
         {
             Error = new ProductError(
                 "storage.corrupt",

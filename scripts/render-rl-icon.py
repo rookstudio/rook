@@ -1,32 +1,17 @@
 #!/usr/bin/env python3
-"""Refresh the checked-in terminal sprite and application icons after editing the brand SVG.
-Requires rsvg-convert and Pillow only on the artwork author's machine.
+"""Refresh the checked-in application icons after editing the brand SVG.
+Requires rsvg-convert only on the artwork author's machine.
 """
-from io import BytesIO
 from pathlib import Path
-import re
 import struct
 import subprocess
-from xml.etree import ElementTree
-
-from PIL import Image
 
 root = Path(__file__).resolve().parents[1]
 brand = root / 'src/Re.Cli.App/Brand'
 svg = (brand / 'rl.svg').read_bytes()
-hex_color = re.compile(r'^#[0-9A-Fa-f]{6}$')
-colors = []
-for element in ElementTree.fromstring(svg).iter():
-    for attribute in ('fill', 'stop-color'):
-        color = element.attrib.get(attribute)
-        if color and hex_color.match(color) and color not in colors:
-            colors.append(color)
-inks = [bytes.fromhex(color[1:]) for color in colors]
 
 
-def raster(size, source=svg, *, snap=False):
-    if snap:
-        source = source.replace(b'<svg ', b'<svg shape-rendering="crispEdges" ', 1)
+def raster(size, source):
     return subprocess.check_output(['rsvg-convert', '-w', str(size), '-h', str(size)], input=source)
 
 
@@ -40,17 +25,6 @@ def write_ico(path, source, sizes):
         offset += len(frame)
     path.write_bytes(header + b''.join(frames))
 
-
-def index(pixel):
-    if pixel[3] < 128:
-        return '.'
-    closest = min(range(len(inks)), key=lambda i: sum((a - b) ** 2 for a, b in zip(pixel[:3], inks[i])))
-    return chr(ord('A') + closest)
-
-
-image = Image.open(BytesIO(raster(32, snap=True))).convert('RGBA')
-rows = [''.join(index(image.getpixel((x, y))) for x in range(32)) for y in range(32)]
-(brand / 'rl.sprite').write_text('\n'.join([' '.join(colors), *rows]) + '\n', encoding='ascii')
 
 write_ico(brand / 'rl.ico', svg, (16, 24, 32, 48, 64, 128, 256))
 

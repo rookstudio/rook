@@ -2,6 +2,7 @@ using FluentAssertions;
 using Re.Cli.App;
 using Re.Platform.Local;
 using Re.Product;
+using Re.Vocab.Core;
 
 namespace Re.Cli.Tests;
 
@@ -9,6 +10,19 @@ namespace Re.Cli.Tests;
 /// the environment still wins, and an invalid or unknown key is refused with a stable code.</summary>
 public sealed class SettingsTests
 {
+    [Fact]
+    public void SavedSettingExplainsAnEnvironmentOverrideWithoutChangingTheWireFields()
+    {
+        var item = new LauncherSettingView("channel", "beta", "environment", "stable",
+            "Update channel.", ["stable", "beta"]);
+        var result = SettingDisplay.Detail(item, saved: true);
+        result.Fields.Select(field => field.Value).Should().Equal("beta", "environment");
+        result.Payload.Should().BeSameAs(item);
+        var section = ((IRichlyPresentable)result).Present().Sections.Single().Should().BeOfType<FieldsSection>().Subject;
+        section.Fields.Select(field => field.Value.Text).Should().Contain("stable, beta")
+            .And.Contain("Saved. The environment still takes precedence.");
+    }
+
     [Fact]
     public async Task Settings_round_trip_and_report_their_source()
     {

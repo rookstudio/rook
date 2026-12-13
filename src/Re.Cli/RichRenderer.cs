@@ -49,7 +49,7 @@ internal static class RichRenderer
         {
             var value = i < row.Count ? row[i] : new PresentedValue(null);
             cells[i] = value.Image is { } image && CanIllustrate(console, width) && RenderImage(image) is { } drawn
-                ? drawn : value.Text is { } text ? PageChrome.Ink(text, ToneOf(value.Emphasis))
+                ? drawn : value.Text is { } text ? PageChrome.Ink(text, ToneOf(value.Emphasis), bold: i == 0 && columns > 1)
                 : ResultLayout.Empty(value.Image?.Caption ?? "—");
         }
 

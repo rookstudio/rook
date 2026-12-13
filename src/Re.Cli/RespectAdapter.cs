@@ -278,21 +278,48 @@ internal static class RespectAdapter
         WriteMachineFailure(result, output);
     }
 
-    private static Task RenderHumanResultAsync(
-        IAnsiConsole console, object result, CancellationToken ct)
+    private static async Task RenderResultAsync(CommandContext context, ApplicationOptions options,
+        CommandDeclaration declaration, object result, CancellationToken ct)
     {
+        if (context.Output.IsMachineReadable)
+        {
+            RenderMachineResult(result, declaration, context.Output);
+            return;
+        }
+
+        var console = PageChrome.ConsoleFor(options.StandardOutput ?? Console.Out, context.Output.Width,
+            context.Output.SupportsColor);
+        var path = string.Join(' ', new[] { options.Name }.Concat(context.CommandPath));
         var succeeded = result is not ICommandOutcome { Succeeded: false };
-        if (result is IRichlyPresentable rich)
+        ResultLayout.Write(console, new Rows(PageChrome.Route(console, path, failed: !succeeded), Text.Empty));
+        switch (result)
         {
-            RichRenderer.Render(console, rich.Present());
+            case IFetchPresentable fetch:
+                FetchRenderer.Render(console, fetch.Fetch());
+                break;
+            case ProductCommandResult { Succeeded: true, Payload: LauncherCommandCatalog catalog }:
+                CommandManual.Catalog(console, catalog, options.Name);
+                break;
+            case IRichlyPresentable rich:
+                RichRenderer.Render(console, rich.Present());
+                break;
+            case IPresentableResult presentable:
+                var fields = presentable.Describe().Select(f => (f.Label, f.Value)).ToArray();
+                var title = fields.Any(f => f.Label == "Consent") ? "Preview" : declaration.Summary;
+                Fallback.RenderFields(console, fields, succeeded, title);
+                if (!succeeded && !fields.Any(f => f.Label is "Next" or "Advice"))
+                {
+                    var next = (result as ProductCommandResult)?.Error?.Next;
+                    if (string.IsNullOrWhiteSpace(next) && !fields.Any(f => f.Value?.Contains("rl ", StringComparison.Ordinal) == true))
+                        next = path + " --help";
+                    if (!string.IsNullOrWhiteSpace(next))
+                        ResultLayout.Write(console, new Rows(Text.Empty, PageChrome.Next(next, console.Profile.Width)));
+                }
+                break;
+            default:
+                await Fallback.RenderAsync(console, result, ct);
+                break;
         }
-        else
-        {
-            if (result is not IPresentableResult presentable)
-                return Fallback.RenderAsync(console, result, ct);
-            Fallback.RenderFields(console, presentable.Describe().Select(f => (f.Label, f.Value)).ToArray(), succeeded);
-        }
-        return Task.CompletedTask;
     }
 
     /// <summary>Machine-readable stdout is the envelope; a failed outcome still needs one
@@ -352,26 +379,7 @@ internal static class RespectAdapter
             var result = await _source.ExecuteAsync(invocation, cancellationToken);
 
             if (result is not null)
-            {
-                if (context.Output.IsMachineReadable)
-                {
-                    RenderMachineResult(result, _declaration, context.Output);
-                }
-                else
-                {
-                    var console = PageChrome.ConsoleFor(
-                        _options.StandardOutput ?? Console.Out, context.Output.Width,
-                        context.Output.SupportsColor);
-                    var path = string.Join(' ', new[] { _options.Name }.Concat(context.CommandPath));
-                    ResultLayout.Write(console, new Rows(
-                        PageChrome.Route(console, path, failed: result is ICommandOutcome { Succeeded: false }),
-                        Text.Empty));
-                    if (result is IFetchPresentable fetch)
-                        FetchRenderer.Render(console, fetch.Fetch());
-                    else
-                        await RenderHumanResultAsync(console, result, cancellationToken);
-                }
-            }
+                await RenderResultAsync(context, _options, _declaration, result, cancellationToken);
 
             return result is ICommandOutcome { Succeeded: false }
                 ? CommandResult.FromExitCode(ExitCodes.Failure)
@@ -449,22 +457,7 @@ internal static class RespectAdapter
                 _pluginId, _commandId, input, cancellationToken);
 
             if (result is not null)
-            {
-                if (context.Output.IsMachineReadable)
-                {
-                    RenderMachineResult(result, _declaration, context.Output);
-                }
-                else
-                {
-                    var console = PageChrome.ConsoleFor(_options.StandardOutput ?? Console.Out, context.Output.Width, context.Output.SupportsColor);
-                    var path = string.Join(' ', new[] { _options.Name }.Concat(context.CommandPath));
-                    ResultLayout.Write(console, new Rows(PageChrome.Route(console, path, failed: result is ICommandOutcome { Succeeded: false }), Text.Empty));
-                    if (result is IFetchPresentable fetch)
-                        FetchRenderer.Render(console, fetch.Fetch());
-                    else
-                        await RenderHumanResultAsync(console, result, cancellationToken);
-                }
-            }
+                await RenderResultAsync(context, _options, _declaration, result, cancellationToken);
 
             // Rendered first, decided second. A caller has to be able to read why something failed,
             // so the exit code is the last thing this handler does and never a reason to skip the

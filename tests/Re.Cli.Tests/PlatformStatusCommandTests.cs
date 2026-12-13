@@ -45,6 +45,7 @@ public sealed class PlatformStatusCommandTests
                 "Ocean",
                 ready: false,
                 "account still missing",
+                new ReadinessStep("Files", true, null),
                 new ReadinessStep("Account", false, "rl account login")),
         ]);
 
@@ -52,7 +53,7 @@ public sealed class PlatformStatusCommandTests
 
         run.Exit.Should().Be(0);
         run.Written.Should().Contain("Forest")
-            .And.Contain("Ocean")
+            .And.Contain("Ocean").And.Contain("1/2 steps complete")
             .And.Contain("all set")
             .And.Contain("account still missing")
             .And.Contain("rl account login")

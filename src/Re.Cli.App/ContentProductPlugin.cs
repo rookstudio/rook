@@ -298,14 +298,18 @@ internal sealed partial class ContentOperationsAdapter(
                 $"{profile.DisplayName} — {profile.Entries.Count} entr(y/ies)"
                 + (profile.HasPack ? " — pack-owned" : string.Empty))).ToArray();
         var view = profiles.Count == 0
-            ? ProductPresentation.Panel("Content profiles", fields)
+            ? PresentationView.Detail("Content profiles", [
+                PresentedField.Of("", "No content profiles match this selection."),
+                PresentedField.Of("Next", "rl targets list"),
+            ])
             : ProductPresentation.Table(
-                "Content profiles",
-                ["Game", "Instance", "Entries", "Policy"],
+                $"Content profiles ({profiles.Count})",
+                ["Game", "Instance", "ID", "Entries", "Policy"],
                 profiles.Select(profile => new[]
                 {
                     ProductPresentation.Cell(profile.GameId, Emphasis.Muted),
-                    ProductPresentation.Cell(profile.DisplayName, Emphasis.Accent),
+                    ProductPresentation.Cell(profile.DisplayName),
+                    ProductPresentation.Cell(profile.InstanceId, Emphasis.Accent),
                     ProductPresentation.Cell(profile.Entries.Count.ToString()),
                     ProductPresentation.Cell(
                         $"{profile.Policy.Install}/{profile.Policy.Pack}", Emphasis.Muted),
@@ -343,15 +347,20 @@ internal sealed partial class ContentOperationsAdapter(
                 + (package.Version is null ? string.Empty : $" — {package.Version}")
                 + (package.Summary is null ? string.Empty : $" — {package.Summary}")))
                 .ToArray();
-        var view = ProductPresentation.Table(
-            $"Content matching \"{input.Query}\"",
-            ["Package", "Name", "Version"],
-            packages.Select(package => new[]
-            {
-                ProductPresentation.Cell(package.Id, Emphasis.Muted),
-                ProductPresentation.Cell(package.Name, Emphasis.Accent),
-                ProductPresentation.Cell(package.Version),
-            }));
+        var view = packages.Length == 0
+            ? PresentationView.Detail("Content search", [
+                PresentedField.Of("", $"No matches for “{input.Query}”. Try a shorter search term."),
+                PresentedField.Of("Next", "rl content search --help"),
+            ])
+            : ProductPresentation.Table(
+                $"Content matching \"{input.Query}\"",
+                ["Package", "Name", "Version"],
+                packages.Select(package => new[]
+                {
+                    ProductPresentation.Cell(package.Id, Emphasis.Muted),
+                    ProductPresentation.Cell(package.Name, Emphasis.Accent),
+                    ProductPresentation.Cell(package.Version),
+                }));
         return new RichProductResult(
             true, fields, view, new LauncherContentPackageList(packages));
     }

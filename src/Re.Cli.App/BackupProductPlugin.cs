@@ -478,7 +478,29 @@ internal sealed class BackupCreateCommand(ProductBackupService service)
                 "Omissions",
                 view.OmissionCount.ToString(CultureInfo.InvariantCulture)));
         fields.AddRange(extra);
-        return new ProductCommandResult(true, fields);
+        var overview = new FieldsSection([
+            PresentedField.Of("Archive", view.Archive, Emphasis.Accent),
+            PresentedField.Of("Mode", view.Mode),
+            PresentedField.Of("Files", view.Files.ToString(CultureInfo.InvariantCulture)),
+            PresentedField.Of("Size", StorageText.Bytes(view.Bytes)),
+            PresentedField.Of("Roots", string.Join(", ", view.Roots)),
+            PresentedField.Of("Complete", view.Complete ? "yes" : "no",
+                view.Complete ? Emphasis.Positive : Emphasis.Warning),
+        ]) { Title = extra.Any(field => field.Label == "Consent") ? "Backup preview" : "Backup created" };
+        var sections = new List<PresentationSection> { overview };
+        if (view.Games.Any())
+            sections.Add(new TableSection(["Game", "Sets", "Packaged", "Remote", "Excluded"],
+                view.Games.Select(game => (IReadOnlyList<PresentedValue>)[
+                    new(game.GameId), new(game.Sets.ToString()), new(game.BundledFiles.ToString()),
+                    new(game.RemoteFiles.ToString()), new(game.OmittedFiles.ToString(),
+                        game.OmittedFiles > 0 ? Emphasis.Warning : Emphasis.Muted),
+                ]).ToArray()) { Title = "Game data" });
+        var notes = extra.Select(field => PresentedField.Of(field.Label, field.Value)).ToList();
+        if (view.OmissionCount > 0)
+            notes.Insert(0, PresentedField.Of("Omissions", view.OmissionCount.ToString(), Emphasis.Warning));
+        if (notes.Count > 0)
+            sections.Add(new FieldsSection(notes));
+        return new RichProductResult(true, fields, new PresentationView(sections));
     }
 }
 
@@ -573,7 +595,7 @@ internal sealed class BackupRestoreCommand(ProductBackupService service)
             fields.Add(new ResultField(
                 "MoreWarnings",
                 (preview.Warnings.Count - 10).ToString(CultureInfo.InvariantCulture)));
-        return new ProductCommandResult(true, fields);
+        return new RichProductResult(true, fields, ProductPresentation.Panel("Restore preview", fields));
     }
 }
 
@@ -595,7 +617,20 @@ internal sealed class BackupListCommand(ProductBackupService service)
         fields.AddRange(entries.Select(entry => new ResultField(
             Path.GetFileName(entry.Archive),
             $"{entry.Bytes.ToString(CultureInfo.InvariantCulture)} bytes · {entry.CreatedAt:u}")));
-        return Task.FromResult(new ProductCommandResult(true, fields));
+        var view = entries.Count == 0
+            ? PresentationView.Detail("Backups", [
+                PresentedField.Of("", "No backup archives found in this directory."),
+                PresentedField.Of("Advice", "Preview the files and size before writing an archive."),
+                PresentedField.Of("Next", "rl backup create"),
+            ])
+            : ProductPresentation.Table($"Backups ({entries.Count})", ["Archive", "Size", "Created (UTC)"],
+                entries.Select(entry => new PresentedValue[]
+                {
+                    new(Path.GetFileName(entry.Archive), Emphasis.Accent),
+                    new(StorageText.Bytes(entry.Bytes)),
+                    new($"{entry.CreatedAt:u}", Emphasis.Muted),
+                }));
+        return Task.FromResult<ProductCommandResult>(new RichProductResult(true, fields, view));
     }
 }
 

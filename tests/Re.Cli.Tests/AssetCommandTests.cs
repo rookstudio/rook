@@ -8,6 +8,7 @@ using Re.Modules;
 using Re.Modules.Management;
 using Re.Product;
 using Re.Testing;
+using Re.Vocab.Core;
 
 namespace Re.Cli.Tests;
 
@@ -50,6 +51,10 @@ public sealed class AssetCommandTests
             var applied = await Dispatch<AssetApplyInput>(
                 host, "re.modules/asset.apply", new AssetApplyInput("theme.night"));
             applied.Succeeded.Should().BeTrue(applied.Error?.Message);
+
+            var inventory = await Dispatch<AssetListInput>(host, "re.modules/asset.list", new AssetListInput());
+            var table = ((IRichlyPresentable)inventory).Present().Sections.OfType<TableSection>().Single();
+            table.Rows.Single().Select(cell => cell.Text).Should().Equal("Night", "theme.night", "theme", "1.0.0", "active");
 
             var current = await Dispatch<AssetCurrentInput>(
                 host, "re.modules/asset.current", new AssetCurrentInput());

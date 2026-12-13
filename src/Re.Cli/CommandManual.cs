@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Re.Cli.UiKit;
+using Re.Product;
 using Respect.CommandLine;
 using Spectre.Console;
 using Spectre.Console.Rendering;
@@ -67,6 +68,9 @@ internal static class CommandManual
         page.Add(new Rows(lead));
         void Block(string title, IRenderable body) => page.Add(ResultLayout.Section(console, title, body));
 
+        if (!menuOnly && sections.TryGetValue(HelpSectionId.Usage, out var usage))
+            Block("Usage", new Rows(usage.Paragraphs.Select(line => PageChrome.Ink(line, Tone.Accent, bold: true))));
+
         if (sections.TryGetValue(HelpSectionId.Commands, out var commands))
         {
             var actions = new List<DirectoryLayout.Entry>();
@@ -76,10 +80,7 @@ internal static class CommandManual
                 var child = command.Subcommands.FirstOrDefault(c => c.Name == entry.Term);
                 var children = child?.Subcommands.Where(c => c.Visibility != CommandVisibility.Hidden).ToArray() ?? [];
                 var submenu = children.Length > 0;
-                var summary = entry.Summary;
-                if (submenu && (string.IsNullOrWhiteSpace(summary) || summary == ReCliApplication.GroupSummary(child!.Name)))
-                    summary = string.Join(", ", children.Take(4).Select(c => c.Name))
-                        + (children.Length > 4 ? $", +{children.Length - 4} more" : "");
+                var summary = submenu ? MenuSummary(child!.Name, entry.Summary, children) : entry.Summary;
                 var path = model.Path.Add(entry.Term);
                 var term = submenu ? string.Join(' ', path) + " --help" : ActionForm(path, child);
                 (submenu ? menus : actions).Add(new(term, summary, Notes(entry)));
@@ -95,8 +96,6 @@ internal static class CommandManual
             page.Add(PageChrome.Next(model.InvocationName + " --help", console.Profile.Width));
         else
         {
-            if (sections.TryGetValue(HelpSectionId.Usage, out var usage))
-                Block("Usage", new Rows(usage.Paragraphs.Select(line => PageChrome.Ink(line, Tone.Accent, bold: true))));
             foreach (var id in new[] { HelpSectionId.Examples, HelpSectionId.Arguments, HelpSectionId.Options,
                          HelpSectionId.Description, HelpSectionId.GlobalOptions, HelpSectionId.Environment,
                          HelpSectionId.ExitStatus, HelpSectionId.SeeAlso })
@@ -106,9 +105,18 @@ internal static class CommandManual
                 var title = char.ToUpperInvariant(section.Heading[0]) + section.Heading[1..].ToLowerInvariant();
                 if (section.Kind == HelpSectionKind.Definitions)
                 {
-                    var entries = section.Entries.Select(entry => new DirectoryLayout.Entry(
-                        entry.ShortForm is null ? entry.Term : entry.ShortForm + ", " + entry.Term,
-                        entry.Summary, Notes(entry))).ToArray();
+                    var definitions = section.Entries;
+                    if (id == HelpSectionId.Options && definitions.Any(IsRequired))
+                    {
+                        var required = definitions.Where(IsRequired).Select(entry =>
+                            Definition(entry with { Annotations = entry.Annotations.Remove("required") })).ToArray();
+                        Block("Required options", DirectoryLayout.Rows(width, required));
+                        definitions = [.. definitions.Where(entry => !IsRequired(entry))];
+                        if (definitions.IsEmpty)
+                            continue;
+                        title = "Other options";
+                    }
+                    var entries = definitions.Select(Definition).ToArray();
                     // A wrapped example needs a visible beginning: otherwise its final operand
                     // looks like a separate command. Never insert a shell-specific continuation.
                     if (id == HelpSectionId.Examples && width >= 12)
@@ -132,7 +140,36 @@ internal static class CommandManual
         ResultLayout.Write(console, ResultLayout.Blocks(page));
     }
 
-    private static string ActionForm(ImmutableArray<string> path, CommandDescriptor? command)
+    internal static void Catalog(IAnsiConsole console, LauncherCommandCatalog catalog, string name)
+    {
+        var groups = catalog.Commands.GroupBy(command => command.Path[0]).Select(group => (
+            Root: group.Key,
+            Entries: group.Select(command => new DirectoryLayout.Entry(
+                name + " " + string.Join(' ', command.Path), command.Summary)).ToArray())).ToArray();
+        var width = console.Profile.Width - PageChrome.Gutter(console.Profile.Width);
+        var tab = DirectoryLayout.Tab(width, groups.SelectMany(group => group.Entries));
+        var blocks = new List<IRenderable>
+        {
+            PageChrome.Ink($"{catalog.Commands.Count} commands in {groups.Length} groups", Tone.Info, bold: true),
+        };
+        foreach (var group in groups)
+            blocks.Add(ResultLayout.Section(console, group.Root,
+                DirectoryLayout.Rows(width, group.Entries, tab, name + " " + group.Root)));
+        ResultLayout.Write(console, ResultLayout.Blocks(blocks));
+    }
+
+    internal static string MenuSummary(string name, string? summary, IReadOnlyList<CommandDescriptor> children) =>
+        !string.IsNullOrWhiteSpace(summary) && summary != ReCliApplication.GroupSummary(name)
+            ? summary : string.Join(", ", children.Take(4).Select(c => c.Name))
+                + (children.Count > 4 ? $", +{children.Count - 4} more" : "");
+
+    private static bool IsRequired(HelpEntry entry) => entry.Annotations.Contains("required");
+
+    private static DirectoryLayout.Entry Definition(HelpEntry entry) => new(
+        entry.ShortForm is null ? entry.Term : entry.ShortForm + ", " + entry.Term,
+        entry.Summary, Notes(entry));
+
+    internal static string ActionForm(ImmutableArray<string> path, CommandDescriptor? command)
     {
         if (command is null || !command.Arguments.Any(arg => arg.IsRequired) && !command.Options.Any(opt => opt.Required))
             return string.Join(' ', path);

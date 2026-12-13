@@ -1,4 +1,6 @@
 using FluentAssertions;
+using Re.Application.Doctor;
+using Re.Cli.Commands.Product;
 using Re.Vocab.Core;
 using Spectre.Console;
 
@@ -223,6 +225,51 @@ public class RichRendererTests
             .ToArray();
         string.Concat(pieces).Should().Be(type);
         pieces.Take(pieces.Length - 1).Should().OnlyContain(piece => piece.EndsWith('.'));
+    }
+
+    [Fact]
+    public void NextKeepsLiteralSpacesAndLongTokensKeepUnicodeTextElements()
+    {
+        const string command = "rl demo launch \"a  b\"";
+        RenderField("Next", command, 32).Should().Contain(command);
+        const string token = "12345678901🚀abcde\u0301fghijklmnop";
+        var text = RenderField("Long field name", token, 12);
+        text.Replace("\n", "").Replace("\r", "").Should().Contain(token);
+        text.Should().NotContain("\n\u0301");
+    }
+
+    [Fact]
+    public void DescriptionsCanWrapBesideCommandsWithoutRepeatingTheHeaders()
+    {
+        var view = new PresentationView([
+            new TableSection(["Command", "Description"], [
+                [new("rl shelf show"), new("Inspect the selected entry and its current status")],
+                [new("rl shelf get"), new("Look up an entry")],
+            ]),
+        ]);
+        var output = Capture(() => RichRenderer.Render(view), width: 48, color: false);
+        output.Should().Contain("rl shelf show").And.Contain("rl shelf get").And.Contain("current status");
+        output.Split("Description").Length.Should().Be(2);
+        output.Split('\n').Should().OnlyContain(line => line.GetCellWidth() <= 48);
+    }
+
+    [Fact]
+    public void DoctorPutsActionsBeforeInformationWithoutChangingTheReport()
+    {
+        var report = new DoctorResult(false, false, true, [
+            new(DoctorArea.EffectJournal, "journal", "journal-ok", DoctorSeverity.Information,
+                null, DoctorRepairDisposition.None),
+            new(DoctorArea.Ecosystem, "sample", "check-failed", DoctorSeverity.Error,
+                "rl sample check", DoctorRepairDisposition.ExplicitRecovery) { Message = "Check [local] data." },
+            new(DoctorArea.ProductState, "state", "unreadable", DoctorSeverity.Warning,
+                "inspect-state", DoctorRepairDisposition.None),
+        ]);
+        var text = Capture(() => RichRenderer.Render(report.Present()), width: 44, color: false);
+        text.Should().Contain("Errors (1)").And.Contain("Warnings (1)").And.Contain("Information (1)")
+            .And.Contain("explicit-recovery").And.Contain("Check [local] data.").And.Contain("Truncated")
+            .And.Contain("rl sample check").And.Contain("inspect-state").And.Contain("journal-ok");
+        text.IndexOf("check-failed", StringComparison.Ordinal).Should().BeLessThan(text.IndexOf("journal-ok", StringComparison.Ordinal));
+        report.Diagnostics[0].Code.Should().Be("journal-ok");
     }
 
     private static string RenderField(string label, string value, int width)

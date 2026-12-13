@@ -7,6 +7,7 @@ using Re.Cli.App;
 using Re.Kernel;
 using Re.Product;
 using Re.Testing;
+using Re.Vocab.Core;
 
 namespace Re.Cli.Tests;
 
@@ -66,6 +67,26 @@ public sealed class CaptureCommandTests
 
         result.Succeeded.Should().BeFalse();
         result.Error!.Code.Should().Be(CaptureErrorCodes.InvalidSource);
+    }
+
+    [Fact]
+    public async Task LimitedListingShowsTheUsableIdAndThePartialScanNotice()
+    {
+        using var temp = new TempDir();
+        temp.Write("captures/first.png", "one");
+        temp.Write("captures/second.png", "two");
+        var registry = new GameStatusRegistry();
+        registry.Add(new FakeGame(temp));
+        var adapter = new CaptureOperationsAdapter(new CaptureWorkflow(registry));
+        var result = await adapter.ExecuteAsync("captures.list", new CaptureListInput(Limit: 1),
+            new NoContext(), CancellationToken.None);
+        var id = ((LauncherCaptureList)result.Payload!).Captures.Single().CaptureId;
+        var sections = ((IRichlyPresentable)result).Present().Sections;
+        var table = sections.OfType<TableSection>().Single();
+        table.Rows.Single().Select(cell => cell.Text).Should().Contain(id);
+        var notes = sections.OfType<FieldsSection>().Single().Fields;
+        notes.Should().Contain(field => field.Value.Text!.Contains("Partial list"));
+        notes.Should().Contain(field => field.Value.Text == $"rl captures open {id} --path");
     }
 
     private sealed class FakeGame(TempDir temp) : IGameStatus, ICaptureSource

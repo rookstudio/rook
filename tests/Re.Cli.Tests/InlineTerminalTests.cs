@@ -21,6 +21,17 @@ public sealed class InlineTerminalTests
     }
 
     [Fact]
+    public void TransferTotalsSurviveLongStagesAndFileNames()
+    {
+        using var writer = new StringWriter();
+        var view = new ConsoleOperationProgress(writer, null, true, () => 68);
+        view.Report(new OperationProgress("op", OperationStatus.Running, null, new string('x', 100),
+            .5, 0, 0, 1024, 2048, new string('y', 80)));
+        writer.ToString().Should().Contain("50%").And.Contain("1.0 KiB/2.0 KiB");
+        writer.ToString().TrimStart('\r').GetCellWidth().Should().BeLessThan(68);
+    }
+
+    [Fact]
     public void LiveProgressReservesTheLastCellAndSurvivesAShrinkingTerminal()
     {
         using var writer = new StringWriter();

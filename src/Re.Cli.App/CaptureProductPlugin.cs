@@ -148,22 +148,40 @@ internal sealed class CaptureOperationsAdapter(CaptureWorkflow workflow) : ICapt
             fields.Add(new ResultField("Truncated", "yes"));
         fields.AddRange(listing.Warnings.Select(warning => new ResultField("Warning", warning)));
 
+        var notes = listing.Warnings.Select(message => PresentedField.Of("Warning", message)).ToList();
+        if (listing.Truncated)
+            notes.Add(PresentedField.Of("Advice", "Partial list. Narrow the filters or adjust --limit."));
         if (rows.Length == 0)
-            return new RichProductResult(true, fields, ProductPresentation.Panel("Captures", fields), payload);
+        {
+            notes.Insert(0, PresentedField.Of("", "No captures match this selection."));
+            notes.Add(PresentedField.Of("Next", "rl captures list --help"));
+            return new RichProductResult(true, fields, PresentationView.Detail("Captures", notes), payload);
+        }
 
-        var table = ProductPresentation.Table(
-            "Captures",
-            ["Modified", "Game", "Instance", "Source", "File", "Size"],
-            listing.Captures.Select(capture => new[]
+        // A single source needs one caption. Mixed results keep their chronological order.
+        var first = rows[0];
+        var sameSource = rows.All(row => row.GameId == first.GameId && row.InstanceId == first.InstanceId
+            && row.SourceId == first.SourceId);
+        var title = $"Captures ({rows.Length})";
+        if (sameSource)
+            title += $" · {first.GameId} / {first.InstanceId} / {first.SourceId}";
+        var columns = new List<string> { "File", "Capture ID", "Modified", "Size" };
+        if (!sameSource)
+            columns.AddRange(["Game", "Instance", "Source"]);
+        var table = ProductPresentation.Table(title, columns, listing.Captures.Select(capture =>
+        {
+            var cells = new List<PresentedValue>
             {
-                ProductPresentation.Cell(DisplayModified(capture.ModifiedUtc), Emphasis.Muted),
-                ProductPresentation.Cell(capture.GameId, Emphasis.Muted),
-                ProductPresentation.Cell(capture.InstanceId),
-                ProductPresentation.Cell(capture.SourceId, Emphasis.Muted),
-                ProductPresentation.Cell(capture.FileName, Emphasis.Accent),
-                ProductPresentation.Cell(FormatSize(capture.Size), Emphasis.Muted),
-            }));
-        return new RichProductResult(true, fields, table, payload);
+                new(capture.FileName), new(capture.CaptureId, Emphasis.Accent),
+                new(DisplayModified(capture.ModifiedUtc), Emphasis.Muted), new(FormatSize(capture.Size)),
+            };
+            if (!sameSource)
+                cells.AddRange([new(capture.GameId), new(capture.InstanceId), new(capture.SourceId)]);
+            return cells;
+        }));
+        notes.Add(PresentedField.Of("Next", $"rl captures open {first.CaptureId} --path"));
+        var view = new PresentationView([.. table.Sections, new FieldsSection(notes)]);
+        return new RichProductResult(true, fields, view, payload);
     }
 
     private async Task<ProductCommandResult> OpenAsync(

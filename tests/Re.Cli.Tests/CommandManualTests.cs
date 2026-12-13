@@ -152,6 +152,25 @@ public sealed class CommandManualTests
         output.ToString().Should().Contain("USAGE").And.NotContain("Explore");
     }
 
+    [Fact]
+    public async Task RequiredInputsAreVisibleInTheRootDirectoryAndLeadTheOptionList()
+    {
+        using var output = new StringWriter();
+        var app = Catalog(output, 80);
+        app.Registry.Register(new CommandContribution { SourceId = "fixture", Descriptor = new()
+        {
+            Name = "inspect", Id = new("inspect"), Arguments = [new() { Name = "item" }],
+            Options = [new() { Name = "verbose" }, new() { Name = "source", Arity = Arity.ExactlyOne, ValueName = "PATH", Required = true }],
+        } });
+        (await App.LauncherGuide.ShowAsync(app, ["--help"], new HashSet<string>())).Should().Be(0);
+        output.ToString().Should().Contain("rl inspect --source=<PATH> <ITEM>").And.NotContain("--verbose");
+        output.GetStringBuilder().Clear();
+        (await CommandManual.RunAsync(app, ["inspect", "--help"])).Should().Be(0);
+        var text = output.ToString();
+        text.Should().Contain("Required options").And.Contain("Other options").And.Contain("--verbose");
+        text.IndexOf("Required options", StringComparison.Ordinal).Should().BeLessThan(text.IndexOf("--verbose", StringComparison.Ordinal));
+    }
+
     private static CommandLineApplication Catalog(
         TextWriter writer, int width,
         ConflictPolicy policy = ConflictPolicy.PriorityThenQualify,

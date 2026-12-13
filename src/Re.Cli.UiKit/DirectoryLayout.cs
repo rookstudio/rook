@@ -9,9 +9,13 @@ internal static class DirectoryLayout
 {
     internal readonly record struct Entry(string Term, string? Description = null, string? Note = null);
 
-    internal static int Tab(int width, IEnumerable<Entry> entries) => entries
-        .Select(entry => entry.Term.GetCellWidth())
-        .Where(cells => cells <= Math.Min(36, width - 24)).DefaultIfEmpty(0).Max();
+    internal static int Tab(int width, IEnumerable<Entry> entries)
+    {
+        // If most terms need a full line, use one consistent stacked layout for the menu.
+        var lengths = entries.Select(entry => entry.Term.GetCellWidth()).ToArray();
+        var fits = lengths.Where(cells => cells <= Math.Min(36, width - 24)).ToArray();
+        return fits.Length * 2 < lengths.Length ? 0 : fits.DefaultIfEmpty().Max();
+    }
 
     internal static IRenderable Rows(int width, IReadOnlyList<Entry> entries, int? commonTab = null, string? parent = null)
     {
@@ -29,7 +33,7 @@ internal static class DirectoryLayout
             if (!string.IsNullOrEmpty(entry.Description))
                 copy.Append(entry.Description);
             if (!string.IsNullOrEmpty(entry.Note))
-                copy.Append((string.IsNullOrEmpty(entry.Description) ? "" : "  ") + entry.Note,
+                copy.Append((string.IsNullOrEmpty(entry.Description) ? "" : "  ") + $"({entry.Note})",
                     new Style(Theme.Current.MutedColor));
             if (entry.Term.GetCellWidth() <= tab)
                 rows.Add(PageChrome.Columns(tab, 2, width).AddRow(term, copy));

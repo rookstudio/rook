@@ -176,7 +176,12 @@ public sealed class PlatformStatusCommand(PlatformStatusSource source)
                 fields.Add(PresentedField.Of(string.Empty, summary));
             if (!string.IsNullOrWhiteSpace(next))
                 fields.Add(PresentedField.Of("Next", next));
-            return new PresentedCard(game.DisplayName + playtime, null, fields);
+            var progress = !game.Ready && game.Steps.Count > 1
+                ? $"  {game.Steps.Count(step => step.Done)}/{game.Steps.Count} steps complete" : "";
+            return new PresentedCard(game.DisplayName + playtime + progress, null, fields)
+            {
+                TitleEmphasis = game.Ready ? Emphasis.Positive : Emphasis.Warning,
+            };
         }).ToArray();
         return new CardsSection(cards) { Title = $"{title} ({cards.Length})" };
     }

@@ -178,16 +178,20 @@ internal sealed class SaveOperationsAdapter(
         }
 
         if (rows.Count == 0)
-            return ProductCommandResult.Success("Save sets", "none")
-                with { Payload = new LauncherSaveSetList([]) };
+            return new RichProductResult(true, [new("Save sets", "none")],
+                PresentationView.Detail("Save sets", [
+                    PresentedField.Of("", "No save sets match this selection."),
+                    PresentedField.Of("Next", "rl saves list --help"),
+                ]), new LauncherSaveSetList([]));
 
         var view = ProductPresentation.Table(
-            "Save sets",
-            ["Game", "Instance", "Roots", "Snapshots", "Latest"],
+            $"Save sets ({rows.Count})",
+            ["Game", "Instance", "ID", "Roots", "Snapshots", "Latest"],
             rows.Select(row => new[]
             {
                 ProductPresentation.Cell(row.GameId, Emphasis.Muted),
-                ProductPresentation.Cell(row.DisplayName, Emphasis.Accent),
+                ProductPresentation.Cell(row.DisplayName),
+                ProductPresentation.Cell(row.InstanceId, Emphasis.Accent),
                 ProductPresentation.Cell(row.Roots.ToString()),
                 ProductPresentation.Cell(row.Snapshots.ToString()),
                 ProductPresentation.Cell(row.LastSnapshotAt, Emphasis.Muted),

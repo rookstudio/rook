@@ -29,7 +29,8 @@ internal static class PageChrome
     {
         var line = new Paragraph();
         if (HasInk(console) && console.Profile.Capabilities.Unicode && console.Profile.Width >= 32)
-            line.Append("━╸ ", new Style(tone == Tone.Neutral ? Theme.Current.EmphasisColor : Theme.Current.ColorOf(tone)));
+            line.Append(tone == Tone.Negative ? "× " : "╸ ",
+                new Style(tone == Tone.Neutral ? Theme.Current.AccentColor : Theme.Current.ColorOf(tone)));
         return line.Append(title, new Style(Theme.Current.ColorOf(tone), decoration: Decoration.Bold));
     }
 

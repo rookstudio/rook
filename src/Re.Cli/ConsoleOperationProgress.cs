@@ -59,7 +59,7 @@ public sealed class ConsoleOperationProgress : IProgress<OperationProgress>
             if (_live)
             {
                 var width = Math.Max(1, _width() - 1); // Never trigger autowrap on the last cell.
-                var line = Format(value, throughput, showBar: width >= 44);
+                var line = Format(value, throughput, showBar: width >= 44, width);
                 Draw(Fit(line, width), width);
                 if (finished)
                 {
@@ -128,7 +128,8 @@ public sealed class ConsoleOperationProgress : IProgress<OperationProgress>
     public static string Format(OperationProgress progress, OperationThroughput throughput) =>
         Format(progress, throughput, showBar: true);
 
-    private static string Format(OperationProgress progress, OperationThroughput throughput, bool showBar)
+    private static string Format(OperationProgress progress, OperationThroughput throughput, bool showBar,
+        int? width = null)
     {
         ArgumentNullException.ThrowIfNull(progress);
         ArgumentNullException.ThrowIfNull(throughput);
@@ -166,8 +167,19 @@ public sealed class ConsoleOperationProgress : IProgress<OperationProgress>
         if (progress.Status == OperationStatus.Running && throughput.Remaining is { } remaining)
             parts.Add($"ETA {Duration(remaining)}");
 
+        // Preserve transfer totals and ETA ahead of a long stage or file name.
+        if (showBar && width is { } cells && progress.Status == OperationStatus.Running)
+        {
+            const int stageIndex = 2;
+            var stageWidth = cells - 2 * (parts.Count - 1)
+                - parts.Where((_, i) => i != stageIndex).Sum(part => part.GetCellWidth());
+            if (stageWidth >= 12)
+                parts[stageIndex] = Fit(parts[stageIndex], stageWidth);
+        }
+
         var item = progress.CurrentItem;
-        if (!string.IsNullOrWhiteSpace(item) && progress.Status == OperationStatus.Running)
+        if (!string.IsNullOrWhiteSpace(item) && progress.Status == OperationStatus.Running
+            && (width is null || parts.Sum(part => part.GetCellWidth() + 2) + 6 <= width))
             parts.Add(OneLine(item));
 
         return string.Join("  ", parts);

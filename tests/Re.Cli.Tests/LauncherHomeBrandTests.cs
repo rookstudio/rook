@@ -9,8 +9,8 @@ namespace Re.Cli.Tests;
 public sealed class LauncherHomeBrandTests
 {
     [Theory]
-    [InlineData(88, true, true, true, 32)]
-    [InlineData(60, true, true, true, 16)]
+    [InlineData(88, true, true, true, 14)]
+    [InlineData(60, true, true, true, 14)]
     [InlineData(44, true, true, true, 0)]
     [InlineData(88, false, true, true, 0)]
     [InlineData(88, true, false, true, 0)]
@@ -22,10 +22,24 @@ public sealed class LauncherHomeBrandTests
         var text = WithoutStyles(output);
         text.IndexOf("Rook Launcher", StringComparison.Ordinal).Should().Be(mark == 0 ? 0 : mark + 3);
         text.Should().Contain("2.7.1").And.Contain("No game shortcuts").And.Contain("3 loaded").And.Contain("rl --help");
+        if (!color && width >= 80)
+            text.Should().StartWith("Rook Launcher  " + Version);
+        else if (color)
+            text.Should().NotContain("module contract");
         text.Any(IsPixel).Should().Be(mark != 0);
         text.Split('\n').Should().OnlyContain(line => line.GetCellWidth() <= width);
         if (!color)
             output.Should().NotContain("\u001b");
+    }
+
+    [Fact]
+    public void TheMarkUsesForegroundOnlyAndEndsBeforeTheMenu()
+    {
+        var output = Home(80, true, true, true, [], []);
+        output.Should().Contain("38;2;255;106;0").And.NotContain("48;2;").And.NotContain("48;5;");
+        var lines = WithoutStyles(output).Split('\n');
+        lines.Count(line => line.Any(IsPixel)).Should().Be(6);
+        lines.Skip(6).Should().OnlyContain(line => !line.Any(IsPixel));
     }
 
     [Fact]
@@ -63,6 +77,8 @@ public sealed class LauncherHomeBrandTests
         return [.. (await registry.GetCatalogAsync()).Roots];
     }
 
+    private const string Version = "2.7.1 (module contract 3; contracts 3.0.0)";
+
     private static string Home(int width, bool interactive, bool unicode, bool color, CatalogCommand[] roots, string[] games)
     {
         using var writer = new StringWriter { NewLine = "\n" };
@@ -73,7 +89,7 @@ public sealed class LauncherHomeBrandTests
         });
         console.Profile.Width = width;
         console.Profile.Capabilities.Unicode = unicode;
-        LauncherGuide.Home(console, interactive, "2.7.1", 3, roots, games.ToHashSet(StringComparer.Ordinal));
+        LauncherGuide.Home(console, interactive, Version, 3, roots, games.ToHashSet(StringComparer.Ordinal));
         return writer.ToString();
     }
 

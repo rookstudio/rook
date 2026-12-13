@@ -6,21 +6,21 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-133 entries: 100 fixed, 27 open, 6 accepted.
+134 entries: 101 fixed, 27 open, 6 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 133 |
-| Fixed | 100 |
+| Entries | 134 |
+| Fixed | 101 |
 | Open | 27 |
 | Accepted | 6 |
 | Open P0 | 0 |
 | Open P1 | 8 |
-| Guard references | 156 |
-| Distinct guards | 114 |
+| Guard references | 158 |
+| Distinct guards | 115 |
 
 ## Open
 
@@ -71,6 +71,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
+| [FR-0134](ledger/FR-0134-policy-fields-had-no-runtime-behavior.md) | 2026-12-13 | p1 | module/extension | Wire and conflict policy fields had no runtime behavior |  | [`test`](../../tests/Re.Host.Tests/BrokerTests.cs)<br>[`test`](../../tests/Re.Cli.Tests/PromptConflictDemandTests.cs) |
 | [FR-0133](ledger/FR-0133-refused-point-verdicts-were-visible-only-inside-the-plugin.md) | 2026-12-13 | p1 | module/extension | Refused point verdicts were visible only inside the plugin |  | [`test`](../../tests/Re.Modules.Tests/ModuleHealthTests.cs)<br>[`test`](../../tests/Re.Cli.Tests/CliAppTests.cs) |
 | [FR-0132](ledger/FR-0132-capture-list-hid-identifiers-and-scan-warnings.md) | 2026-12-13 | p2 | launcher/cli | Capture list hid identifiers and scan warnings |  | [`test`](../../tests/Re.Cli.Tests/CaptureCommandTests.cs) |
 | [FR-0131](ledger/FR-0131-provider-registries-had-no-common-lifecycle-or-policy.md) | 2026-12-13 | p1 | module/registry | Provider registries had no common lifecycle or policy |  | [`test`](../../tests/Re.Module.Sdk.Tests/ProviderRegistryTests.cs)<br>[`test`](../../tests/Re.Modules.Tests/ProviderLifecycleTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Netplay.Tests/ProviderRegistryMigrationTests.cs) |
@@ -178,7 +179,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 |---|---:|---:|---:|---:|
 | game | 32 | 18 | 13 | 1 |
 | sdk | 31 | 19 | 11 | 1 |
-| module | 29 | 23 | 3 | 3 |
+| module | 30 | 24 | 3 | 3 |
 | launcher | 19 | 18 | 0 | 1 |
 | tooling | 17 | 17 | 0 | 0 |
 | contracts | 4 | 4 | 0 | 0 |
@@ -211,6 +212,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Application.Tests/Product/GameStatusRegistryTests.cs`](../../tests/Re.Application.Tests/Product/GameStatusRegistryTests.cs) | test | [FR-0006](ledger/FR-0006-status-model-was-one-games-model.md), [FR-0011](ledger/FR-0011-game-cards-were-a-startup-snapshot.md) |
 | [`rook/tests/Re.Cli.Tests/DynamicCommandTests.cs`](../../tests/Re.Cli.Tests/DynamicCommandTests.cs) | test | [FR-0014](ledger/FR-0014-dynamic-commands-needed-a-live-source.md), [FR-0075](ledger/FR-0075-a-dynamic-route-could-share-a-static-cli-path.md) |
 | [`rook/tests/Re.GameKit.Tests/DeploymentCrashHarnessTests.cs`](../../tests/Re.GameKit.Tests/DeploymentCrashHarnessTests.cs) | test | [FR-0042](ledger/FR-0042-deployment-recovery-trusted-the-wrong-proof.md), [FR-0059](ledger/FR-0059-a-purge-restored-backups-before-its-commit-point.md) |
+| [`rook/tests/Re.Host.Tests/BrokerTests.cs`](../../tests/Re.Host.Tests/BrokerTests.cs) | test | [FR-0122](ledger/FR-0122-an-extension-module-s-provider-was-invisible-to-the-module-i.md), [FR-0134](ledger/FR-0134-policy-fields-had-no-runtime-behavior.md) |
 | [`rook/tests/Re.Module.Sdk.Tests/ModuleUnloadTests.cs`](../../tests/Re.Module.Sdk.Tests/ModuleUnloadTests.cs) | test | [FR-0014](ledger/FR-0014-dynamic-commands-needed-a-live-source.md), [FR-0050](ledger/FR-0050-dynamic-command-roots-lack-host-issued-ownership.md) |
 | [`rook/tests/Re.Modules.Tests/DynamicCommandOwnershipTests.cs`](../../tests/Re.Modules.Tests/DynamicCommandOwnershipTests.cs) | test | [FR-0050](ledger/FR-0050-dynamic-command-roots-lack-host-issued-ownership.md), [FR-0064](ledger/FR-0064-a-retained-service-bag-exposed-unfiltered-module-settings.md) |
 | [`rook/tests/Re.Modules.Tests/ModuleAbiTests.cs`](../../tests/Re.Modules.Tests/ModuleAbiTests.cs) | test | [FR-0001](ledger/FR-0001-no-pre-load-abi-admission.md), [FR-0079](ledger/FR-0079-a-contract-mismatch-was-refused-after-copying-the-module.md) |

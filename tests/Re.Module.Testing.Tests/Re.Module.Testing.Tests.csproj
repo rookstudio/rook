@@ -11,7 +11,12 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Re.Module.Testing\Re.Module.Testing.csproj" />
     <ProjectReference Include="..\..\src\Re.Module.Sdk\Re.Module.Sdk.csproj" />
+    <ProjectReference Include="..\..\src\Re.Accounts\Re.Accounts.csproj" />
+    <ProjectReference Include="..\..\src\Re.Application\Re.Application.csproj" />
+    <ProjectReference Include="..\..\src\Re.Host\Re.Host.csproj" />
+    <ProjectReference Include="..\..\src\Re.Platform.Local\Re.Platform.Local.csproj" />
     <ProjectReference Include="..\..\src\Re.Product\Re.Product.csproj" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Testing\Re.Testing.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="xunit" />

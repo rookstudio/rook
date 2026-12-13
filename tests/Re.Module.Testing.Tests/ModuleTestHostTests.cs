@@ -211,6 +211,53 @@ public sealed class ModuleTestHostTests
         report.Commands.Should().ContainSingle();
     }
 
+    [Fact]
+    public async Task ForksServicesPerModuleInRegistrationOrder()
+    {
+        var consumer = new ConsumerModule();
+        await using var host = await ModuleTestHost.StartAsync(
+            new ILauncherModule[] { new ProviderModule(), consumer });
+
+        consumer.Seen.Should().BeSameAs(host.Services.Find<Marker>());
+        consumer.Seen.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task DoesNotBackfillAnEarlierModulesCapturedFork()
+    {
+        var consumer = new ConsumerModule();
+        await using var host = await ModuleTestHost.StartAsync(
+            new ILauncherModule[] { consumer, new ProviderModule() });
+
+        consumer.Seen.Should().BeNull(
+            "production gives each module its own fork and never backfills an earlier one");
+        host.Services.Find<Marker>().Should().NotBeNull();
+    }
+
+    private sealed record Marker(string Value);
+
+    private sealed class ProviderModule : ILauncherModule
+    {
+        public string Id => "provider-module";
+
+        public IReadOnlyList<ModuleCommandGroup> Groups => [];
+
+        public void Register(IModuleBuilder builder) =>
+            builder.Services.Provide(new Marker("provided"));
+    }
+
+    private sealed class ConsumerModule : ILauncherModule
+    {
+        public string Id => "consumer-module";
+
+        public IReadOnlyList<ModuleCommandGroup> Groups => [];
+
+        public Marker? Seen { get; private set; }
+
+        public void Register(IModuleBuilder builder) =>
+            Seen = builder.Services.Find<Marker>();
+    }
+
     private sealed class ContributionModule : ILauncherModule
     {
         public string Id => "contribution-module";

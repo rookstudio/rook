@@ -64,6 +64,17 @@ internal sealed class ExtensionPointState
     /// <summary>Runtime contributions added via <c>Contribute</c> during activation; kept across
     /// reconciliations and revoked per plugin on deactivation.</summary>
     public List<ContributionEntry> DynamicEntries { get; } = new();
+
+    /// <summary>The point-level outcome from the latest resolution.</summary>
+    public ExtensionPointStatus Status { get; set; } = ExtensionPointStatus.Ready;
+
+    /// <summary>Verdicts recorded for this point in the latest resolution.</summary>
+    public List<ContributionStatus> Verdicts { get; } = new();
+
+    /// <summary>Refusals produced by runtime contributions. They survive static reconciliation
+    /// until the source plugin is deactivated, so a refused dynamic contribution is not erased by
+    /// the next activation pass.</summary>
+    public List<ContributionStatus> RuntimeVerdicts { get; } = new();
 }
 
 /// <summary>A contribution awaiting resolve; either a value or a lazy factory.</summary>
@@ -100,6 +111,10 @@ internal sealed class LiveExtensionPoint<TContribution> : IExtensionPoint<TContr
     public IReadOnlyList<Contribution<TContribution>> Contributions =>
         _state.StaticEntries.Concat(_state.DynamicEntries)
             .Select(e => (Contribution<TContribution>)e.Boxed).ToList();
+
+    public ExtensionPointStatus Status => _state.Status;
+
+    public IReadOnlyList<ContributionStatus> Verdicts => _state.Verdicts;
 
     public bool TryGetSingle(out Contribution<TContribution>? only)
     {

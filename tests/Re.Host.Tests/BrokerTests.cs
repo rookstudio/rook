@@ -30,6 +30,28 @@ public class BrokerTests
         }
     }
 
+    private sealed class DeclaresFooAgain : TestPlugin
+    {
+        public static readonly PluginId Id = new("test.declares-foo-again");
+
+        public override void Configure(IPluginBuilder builder)
+            => builder.DefineExtensionPoint<IFoo>(Points.Foo, new ExtensionPointPolicy());
+    }
+
+    [Fact]
+    public async Task DuplicatePointDeclaration_FailsTheLaterOwner()
+    {
+        var host = await HostWith(
+            (DeclaresFoo.Id, new DeclaresFoo(), TrustLevel.Trusted),
+            (DeclaresFooAgain.Id, new DeclaresFooAgain(), TrustLevel.Trusted));
+
+        host.State(DeclaresFoo.Id).Should().Be(PluginState.Active);
+        host.State(DeclaresFooAgain.Id).Should().Be(PluginState.Failed);
+        host.Diagnostics(DeclaresFooAgain.Id)
+            .Should().Contain(status => status.Reason != null
+                && status.Reason.Contains("already declared", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task Contribution_IsHonored_AndVisibleInPoint()
     {
@@ -114,6 +136,8 @@ public class BrokerTests
         var point = host.ExtensionPoint<IFoo>(Points.Foo);
         point.Contributions.Should().BeEmpty();
         point.TryGetSingle(out _).Should().BeFalse();
+        point.Status.Should().Be(ExtensionPointStatus.Conflicted);
+        point.Verdicts.Should().Contain(s => s.Verdict == ContributionVerdict.Conflicted);
 
         host.Diagnostics(ContributorA.Id)
             .Should().Contain(s => s.Verdict == ContributionVerdict.Conflicted);
@@ -194,6 +218,8 @@ public class BrokerTests
         var point = host.ExtensionPoint<IFoo>(Points.Foo);
         point.Contributions.Should().HaveCount(1);
         point.Contributions[0].Source.Should().Be(ContributesFoo.Id);
+        point.Status.Should().Be(ExtensionPointStatus.DeniedByTrust);
+        point.Verdicts.Should().Contain(s => s.Verdict == ContributionVerdict.DeniedByTrust);
 
         host.Diagnostics(UnsignedContributor.Id)
             .Should().Contain(s => s.Verdict == ContributionVerdict.DeniedByTrust && s.Point == Points.Foo);
@@ -389,6 +415,35 @@ public class BrokerTests
         contributor.Activated.Should().BeTrue();
         host.State(FailingActivator.Id).Should().Be(PluginState.Failed);
         host.ExtensionPoint<IFoo>(Points.Foo).Contributions.Should().HaveCount(1);
+    }
+
+    private sealed class DynamicSingleSlotContributor : TestPlugin
+    {
+        public static readonly PluginId Id = new("test.dynamic-single-slot");
+
+        public override void Configure(IPluginBuilder builder)
+        {
+        }
+
+        public override Task ActivateAsync(IActivationContext context, CancellationToken ct)
+        {
+            context.Contribute<IFoo>(Points.Foo, new Foo());
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public async Task DynamicContribution_ToSingleSlot_IsRefused()
+    {
+        var host = await HostWith(
+            (DeclaresSingletonFail.Id, new DeclaresSingletonFail(), TrustLevel.Trusted),
+            (DynamicSingleSlotContributor.Id, new DynamicSingleSlotContributor(), TrustLevel.Trusted));
+
+        var point = host.ExtensionPoint<IFoo>(Points.Foo);
+        point.Contributions.Should().BeEmpty();
+        point.Status.Should().Be(ExtensionPointStatus.Conflicted);
+        host.Diagnostics(DynamicSingleSlotContributor.Id)
+            .Should().Contain(s => s.Verdict == ContributionVerdict.Conflicted);
     }
 
     private sealed class DynamicUnknownContributor : TestPlugin

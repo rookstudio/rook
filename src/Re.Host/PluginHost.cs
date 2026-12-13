@@ -287,7 +287,10 @@ public sealed class PluginHost
 
         if (state.ContributionType != typeof(TContribution))
         {
-            _diagnostics[source].Add(new(id, source, ContributionVerdict.Misconfigured,
+            RefuseRuntime(state, new ContributionStatus(
+                id,
+                source,
+                ContributionVerdict.Misconfigured,
                 $"contribution type {typeof(TContribution).Name} != declared {state.ContributionType.Name}"));
             return NoopDisposable.Instance;
         }
@@ -295,14 +298,34 @@ public sealed class PluginHost
         var sourcePlugin = _plugins.First(p => p.Id == source);
         if (!IsActivationLive(sourcePlugin))
         {
-            _diagnostics[source].Add(new(id, source, ContributionVerdict.Misconfigured,
+            RefuseRuntime(state, new ContributionStatus(
+                id,
+                source,
+                ContributionVerdict.Misconfigured,
                 "the plugin is not active; a contribution after deactivation is ignored"));
             return NoopDisposable.Instance;
         }
         if (state.Policy.MinimumTrust > sourcePlugin.Trust)
         {
-            _diagnostics[source].Add(new(id, source, ContributionVerdict.DeniedByTrust,
+            RefuseRuntime(state, new ContributionStatus(
+                id,
+                source,
+                ContributionVerdict.DeniedByTrust,
                 $"trust {sourcePlugin.Trust} is below the point's minimum {state.Policy.MinimumTrust}"));
+            return NoopDisposable.Instance;
+        }
+
+        // A single slot is resolved from static declarations. Accepting a runtime contribution
+        // would create a second candidate after activation, when conflict policy can no longer
+        // fail the composition; refuse it where the caller can see the verdict instead.
+        if (state.Policy.Cardinality == Cardinality.One)
+        {
+            RefuseRuntime(state, new ContributionStatus(
+                id,
+                source,
+                ContributionVerdict.Conflicted,
+                "dynamic contributions are not accepted on a single-slot extension point; "
+                + "contribute during Configure"));
             return NoopDisposable.Instance;
         }
 
@@ -427,6 +450,28 @@ public sealed class PluginHost
                 new ExtensionPointId("re.component"),
                 $"component '{conflict.Id}' is already registered by '{owner.Value}'");
             failed.Add(plugin.Id);
+        }
+
+        // A point id has one owner. The later declaration is failed instead of silently losing
+        // its policy, so a module can tell its point was refused rather than merely unused.
+        var pointOwners = new Dictionary<ExtensionPointId, PluginId>();
+        foreach (var (plugin, _) in staged)
+        {
+            if (failed.Contains(plugin.Id))
+                continue;
+            foreach (var (id, _, _) in plugin.Builder.DeclaredExtensionPoints)
+            {
+                if (pointOwners.TryGetValue(id, out var owner))
+                {
+                    FailResolution(
+                        plugin,
+                        new ExtensionPointId("re.extension-point"),
+                        $"extension point '{id.Value}' is already declared by '{owner.Value}'");
+                    failed.Add(plugin.Id);
+                    break;
+                }
+                pointOwners[id] = plugin.Id;
+            }
         }
 
         // Phase 3 — commit survivors in the same order the host has always applied them:
@@ -598,9 +643,16 @@ public sealed class PluginHost
             subscription.Dispose();
         plugin.Subscriptions.Clear();
 
-        // Drop the plugin's runtime contributions; static ones are rebuilt by reconciliation.
+        // Drop the plugin's runtime contributions and their refusals; static ones are rebuilt by
+        // reconciliation.
         foreach (var state in _extensionPoints.Values)
+        {
             state.DynamicEntries.RemoveAll(e => e.Source == plugin.Id);
+            state.Verdicts.RemoveAll(v => v.Source == plugin.Id
+                && state.RuntimeVerdicts.Any(runtime => ReferenceEquals(runtime, v)));
+            state.RuntimeVerdicts.RemoveAll(v => v.Source == plugin.Id);
+            state.Status = StatusOf(state.Verdicts);
+        }
     }
 
     /// <summary>Rebuilds every point's static contributions from the enabled set, regenerating
@@ -727,7 +779,36 @@ public sealed class PluginHost
                 Source = pending.Source,
             });
         }
+
+        foreach (var runtime in state.RuntimeVerdicts)
+        {
+            if (!_diagnostics[runtime.Source].Any(status => ReferenceEquals(status, runtime)))
+                _diagnostics[runtime.Source].Add(runtime);
+        }
+        state.Verdicts.Clear();
+        foreach (var plugin in _plugins)
+            state.Verdicts.AddRange(
+                _diagnostics[plugin.Id].Where(status => status.Point == state.Id));
+        state.Status = StatusOf(state.Verdicts);
     }
+
+    private void RefuseRuntime(ExtensionPointState state, ContributionStatus status)
+    {
+        _diagnostics[status.Source].Add(status);
+        state.RuntimeVerdicts.Add(status);
+        state.Verdicts.Add(status);
+        state.Status = StatusOf(state.Verdicts);
+    }
+
+    private static ExtensionPointStatus StatusOf(
+        IReadOnlyList<ContributionStatus> verdicts) =>
+        verdicts.Any(status => status.Verdict == ContributionVerdict.Conflicted)
+            ? ExtensionPointStatus.Conflicted
+            : verdicts.Any(status => status.Verdict == ContributionVerdict.DeniedByTrust)
+                ? ExtensionPointStatus.DeniedByTrust
+                : verdicts.Any(status => status.Verdict == ContributionVerdict.Misconfigured)
+                    ? ExtensionPointStatus.Misconfigured
+                    : ExtensionPointStatus.Ready;
 
     private IServiceProvider Container(PluginId id) => _plugins.First(p => p.Id == id).Container!;
 

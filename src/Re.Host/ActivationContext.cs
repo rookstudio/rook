@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Logging;
 using Re.Abi;
 
@@ -42,6 +43,10 @@ internal sealed class ActivationContext : IActivationContext
 
     public IExtensionPoint<TContribution> ExtensionPoint<TContribution>(ExtensionPointId id)
         => _host.ExtensionPoint<TContribution>(id);
+
+    public bool TryExtensionPoint<TContribution>(
+        ExtensionPointId id, [NotNullWhen(true)] out IExtensionPoint<TContribution>? point)
+        => _host.TryExtensionPoint(id, out point);
 
     public IDisposable Contribute<TContribution>(ExtensionPointId id, TContribution contribution, ContributionMeta? meta = null)
         => _host.Contribute(_plugin.Id, id, contribution, meta);

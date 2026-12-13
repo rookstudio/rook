@@ -26,6 +26,7 @@
     <InternalsVisibleTo Include="rl" />
     <InternalsVisibleTo Include="Re.Modules" />
     <InternalsVisibleTo Include="Re.Module.Sdk.Tests" />
+    <InternalsVisibleTo Include="Re.Module.Testing" />
     <InternalsVisibleTo Include="Re.Modules.Tests" />
   </ItemGroup>
   <ItemGroup>

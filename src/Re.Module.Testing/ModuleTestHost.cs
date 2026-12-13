@@ -530,20 +530,32 @@ public sealed class ModuleTestHost : IAsyncDisposable
     public ShareGameRegistry ShareGames { get; }
 
     /// <summary>Loads one module through the real host and builds the real CLI surface.</summary>
-    public static async Task<ModuleTestHost> StartAsync(
+    public static Task<ModuleTestHost> StartAsync(
         ILauncherModule module,
         ModuleTestHostOptions? options = null,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(module);
+        return StartAsync(new[] { module }, options, ct);
+    }
+
+    /// <summary>Loads several modules through the real host, forking the service bag per module
+    /// exactly as <c>LauncherModuleLoader</c> does. Registration order matters for services one
+    /// module provides to a later module; plugin imports resolve after every module registered.</summary>
+    public static async Task<ModuleTestHost> StartAsync(
+        IReadOnlyList<ILauncherModule> modules,
+        ModuleTestHostOptions? options = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(modules);
+        if (modules.Count == 0)
+            throw new ArgumentException("At least one module is required.", nameof(modules));
         options ??= new ModuleTestHostOptions();
 
         var services = options.Services ?? new ModuleServices();
         if (services.Find<DynamicCommandSourceRegistry>() is null)
             services.Provide(new DynamicCommandSourceRegistry());
         var dynamicRegistry = services.Find<DynamicCommandSourceRegistry>();
-        var dynamicSourcesBefore = dynamicRegistry?.Sources.ToHashSet<IDynamicCommandSource>(
-            ReferenceEqualityComparer.Instance);
         var store = services.Find<IStore>() ?? new InMemoryStore();
         var events = services.Find<IEvents>() ?? new InMemoryEvents();
         var jobs = services.Find<IJobs>() ?? new InMemoryJobs();
@@ -718,20 +730,46 @@ public sealed class ModuleTestHost : IAsyncDisposable
             new PlatformVocabularyPlugin(),
             TrustLevel.Trusted);
 
-        var builder = new TestModuleBuilder(services);
-        module.Register(builder);
-        if (dynamicRegistry is not null)
-            AdmitDynamicSources(module, dynamicRegistry, dynamicSourcesBefore);
-        foreach (var provider in builder.AccountProviders)
+        var plugins = new List<(PluginId Id, IPlugin Plugin)>();
+        var doctorProbes = new List<IDoctorProbe>();
+        var games = new List<IGameStatus>();
+        var accountProvidersContributed = new List<IAccountProvider>();
+        var shareGamesContributed = new List<IShareGame>();
+        var daemonKinds = new List<string>();
+        var moduleGroups = new List<ModuleCommandGroup>();
+
+        foreach (var module in modules)
+        {
+            ArgumentNullException.ThrowIfNull(module);
+            var staged = services.Fork();
+            var builder = new TestModuleBuilder(staged);
+            var sourcesBefore = dynamicRegistry?.Sources.ToHashSet<IDynamicCommandSource>(
+                ReferenceEqualityComparer.Instance);
+            module.Register(builder);
+            if (dynamicRegistry is not null)
+                AdmitDynamicSources(module, dynamicRegistry, sourcesBefore);
+            // Production absorbs only after a module registered successfully; a later module's
+            // fork sees the services this one provided.
+            services.AbsorbFrom(staged);
+            plugins.AddRange(builder.Plugins);
+            doctorProbes.AddRange(builder.DoctorProbes);
+            games.AddRange(builder.Games);
+            accountProvidersContributed.AddRange(builder.AccountProviders);
+            shareGamesContributed.AddRange(builder.ShareGames);
+            daemonKinds.AddRange(builder.DaemonKinds);
+            moduleGroups.AddRange(module.Groups);
+        }
+
+        foreach (var provider in accountProvidersContributed)
             accountProviders.Register(provider);
-        foreach (var game in builder.ShareGames)
+        foreach (var game in shareGamesContributed)
             shareGames.Add(game);
         // Static AddGame contributions seed the same registry a module's provider targets, so a
         // test reads both through one snapshot.
-        foreach (var game in builder.Games)
+        foreach (var game in games)
             gameStatuses.Add(game);
 
-        foreach (var (id, plugin) in builder.Plugins)
+        foreach (var (id, plugin) in plugins)
             host.AddPlugin(id, plugin, options.TrustLevel);
         await host.BuildAsync(ct);
 
@@ -744,7 +782,7 @@ public sealed class ModuleTestHost : IAsyncDisposable
                     declaration)))
             .ToArray();
 
-        var groups = module.Groups
+        var groups = moduleGroups
             .Where(group => !string.IsNullOrWhiteSpace(group.Name))
             .Select(group => new ReCliGroup(group.Name, group.Summary, group.Rank));
         var output = new StringWriter();
@@ -782,9 +820,9 @@ public sealed class ModuleTestHost : IAsyncDisposable
             launch,
             time,
             commands,
-            builder.Games,
-            builder.DoctorProbes,
-            builder.DaemonKinds,
+            games,
+            doctorProbes,
+            daemonKinds,
             accountProviders,
             shareGames,
             gameStatuses);

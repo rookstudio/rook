@@ -6,21 +6,21 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-121 entries: 88 fixed, 27 open, 6 accepted.
+122 entries: 89 fixed, 27 open, 6 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 121 |
-| Fixed | 88 |
+| Entries | 122 |
+| Fixed | 89 |
 | Open | 27 |
 | Accepted | 6 |
 | Open P0 | 0 |
 | Open P1 | 8 |
-| Guard references | 136 |
-| Distinct guards | 98 |
+| Guard references | 140 |
+| Distinct guards | 100 |
 
 ## Open
 
@@ -71,6 +71,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
+| [FR-0122](ledger/FR-0122-an-extension-module-s-provider-was-invisible-to-the-module-i.md) | 2026-12-13 | p1 | module/services | An extension module's provider was invisible to the module it extended |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/drg/tests/Re.Module.Drg.Tests/DrgCrossModuleLoaderTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/drg/tests/Re.Module.Drg.Tests/DrgModuleHostTests.cs)<br>[`test`](../../tests/Re.Module.Testing.Tests/ModuleTestHostTests.cs)<br>[`test`](../../tests/Re.Host.Tests/BrokerTests.cs) |
 | [FR-0117](ledger/FR-0117-library-default-roots-used-xdg-on-all-hosts.md) | 2026-12-13 | p1 | module/library | Library defaults used XDG roots on Windows and macOS | [5c860d5](https://github.com/rookstudio/rook-modules/commit/5c860d5) | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Library.Tests/LibraryPathsTests.cs) |
 | [FR-0114](ledger/FR-0114-recipe-packs-have-no-platform-content-object.md) | 2026-12-13 | p1 | module/content | Recipe packs have no platform content object |  | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/RecipeContentTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/RecipePackageServiceTests.cs) |
 | [FR-0090](ledger/FR-0090-every-launcher-process-regenerated-the-offline-certificates.md) | 2026-12-13 | p1 | game/hytale-offline | Every launcher process regenerated the offline certificates |  | [`check`](../../workspace/check-unofficial-boundary.sh) |
@@ -166,7 +167,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 |---|---:|---:|---:|---:|
 | game | 32 | 18 | 13 | 1 |
 | sdk | 31 | 19 | 11 | 1 |
-| module | 21 | 15 | 3 | 3 |
+| module | 22 | 16 | 3 | 3 |
 | launcher | 17 | 16 | 0 | 1 |
 | tooling | 15 | 15 | 0 | 0 |
 | contracts | 4 | 4 | 0 | 0 |
@@ -182,10 +183,12 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/contracts.lock.json`](../../contracts.lock.json) | contract | [FR-0002](ledger/FR-0002-unsigned-module-could-not-launch.md), [FR-0003](ledger/FR-0003-launch-was-planned-twice.md), [FR-0006](ledger/FR-0006-status-model-was-one-games-model.md) |
 | [`rook-games/games/rimworld/tests/Re.Eco.RimWorld.Tests/RimWorldWorkspaceTests.cs`](https://github.com/rookstudio/rook-games/blob/main/games/rimworld/tests/Re.Eco.RimWorld.Tests/RimWorldWorkspaceTests.cs) | test | [FR-0076](ledger/FR-0076-an-empty-rules-file-broke-every-rimworld-rules-consumer.md), [FR-0077](ledger/FR-0077-an-active-dependency-alternative-still-enabled-the-installed.md), [FR-0081](ledger/FR-0081-a-steam-launch-handoff-was-reported-as-refused.md) |
 | [`rook/tests/Re.GameKit.Tests/ContentDeploymentJournalSecurityTests.cs`](../../tests/Re.GameKit.Tests/ContentDeploymentJournalSecurityTests.cs) | test | [FR-0059](ledger/FR-0059-a-purge-restored-backups-before-its-commit-point.md), [FR-0060](ledger/FR-0060-a-cross-volume-deployment-move-was-not-crash-atomic.md), [FR-0061](ledger/FR-0061-an-empty-deployment-journal-blocked-recovery.md) |
+| [`rook/tests/Re.Module.Testing.Tests/ModuleTestHostTests.cs`](../../tests/Re.Module.Testing.Tests/ModuleTestHostTests.cs) | test | [FR-0002](ledger/FR-0002-unsigned-module-could-not-launch.md), [FR-0026](ledger/FR-0026-every-account-aware-test-rebuilt-the-account-stack.md), [FR-0122](ledger/FR-0122-an-extension-module-s-provider-was-invisible-to-the-module-i.md) |
 | [`rook/tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs`](../../tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs) | test | [FR-0002](ledger/FR-0002-unsigned-module-could-not-launch.md), [FR-0027](ledger/FR-0027-account-login-and-session-contracts-assume-one-auth-shape.md), [FR-0045](ledger/FR-0045-schema-bump-silently-disabled-optional-ordering.md) |
 | [`rook/workspace/check-unofficial-boundary.sh`](../../workspace/check-unofficial-boundary.sh) | check | [FR-0035](ledger/FR-0035-hytale-offline-launch-assumed-local-identity.md), [FR-0090](ledger/FR-0090-every-launcher-process-regenerated-the-offline-certificates.md) |
 | [`rook/workspace/verify.sh`](../../workspace/verify.sh) | check | [FR-0021](ledger/FR-0021-cross-repository-guarantees-lived-in-prose.md), [FR-0028](ledger/FR-0028-checking-one-game-required-rebuilding-every-game.md) |
 | [`rook-games/gate.sh`](https://github.com/rookstudio/rook-games/blob/main/gate.sh) | gate | [FR-0028](ledger/FR-0028-checking-one-game-required-rebuilding-every-game.md), [FR-0029](ledger/FR-0029-a-host-api-bump-was-rejected-by-three-registry-builders.md) |
+| [`rook-games/games/drg/tests/Re.Module.Drg.Tests/DrgModuleHostTests.cs`](https://github.com/rookstudio/rook-games/blob/main/games/drg/tests/Re.Module.Drg.Tests/DrgModuleHostTests.cs) | test | [FR-0080](ledger/FR-0080-a-steam-install-action-used-an-undocumented-client-uri.md), [FR-0122](ledger/FR-0122-an-extension-module-s-provider-was-invisible-to-the-module-i.md) |
 | [`rook-games/games/hytale/tests/Re.Eco.Hytale.Tests/Accounts/HytaleAccountSessionProviderTests.cs`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/Accounts/HytaleAccountSessionProviderTests.cs) | test | [FR-0025](ledger/FR-0025-an-online-game-session-needed-two-secrets-through-a-one-secr.md), [FR-0027](ledger/FR-0027-account-login-and-session-contracts-assume-one-auth-shape.md) |
 | [`rook-games/games/hytale/tests/Re.Eco.Hytale.Tests/HytaleStateTests.cs`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/HytaleStateTests.cs) | test | [FR-0007](ledger/FR-0007-module-state-was-process-local.md), [FR-0088](ledger/FR-0088-two-processes-could-create-instances-with-the-same-name.md) |
 | [`rook-games/games/terraria/tests/Re.Module.Terraria.Tests/TerrariaContentTests.cs`](https://github.com/rookstudio/rook-games/blob/main/games/terraria/tests/Re.Module.Terraria.Tests/TerrariaContentTests.cs) | test | [FR-0030](ledger/FR-0030-single-install-games-had-no-stable-content-instance-id.md), [FR-0033](ledger/FR-0033-workshop-version-pins-were-advisory.md) |
@@ -198,13 +201,12 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Cli.Tests/DynamicCommandTests.cs`](../../tests/Re.Cli.Tests/DynamicCommandTests.cs) | test | [FR-0014](ledger/FR-0014-dynamic-commands-needed-a-live-source.md), [FR-0075](ledger/FR-0075-a-dynamic-route-could-share-a-static-cli-path.md) |
 | [`rook/tests/Re.GameKit.Tests/DeploymentCrashHarnessTests.cs`](../../tests/Re.GameKit.Tests/DeploymentCrashHarnessTests.cs) | test | [FR-0042](ledger/FR-0042-deployment-recovery-trusted-the-wrong-proof.md), [FR-0059](ledger/FR-0059-a-purge-restored-backups-before-its-commit-point.md) |
 | [`rook/tests/Re.Module.Sdk.Tests/ModuleUnloadTests.cs`](../../tests/Re.Module.Sdk.Tests/ModuleUnloadTests.cs) | test | [FR-0014](ledger/FR-0014-dynamic-commands-needed-a-live-source.md), [FR-0050](ledger/FR-0050-dynamic-command-roots-lack-host-issued-ownership.md) |
-| [`rook/tests/Re.Module.Testing.Tests/ModuleTestHostTests.cs`](../../tests/Re.Module.Testing.Tests/ModuleTestHostTests.cs) | test | [FR-0002](ledger/FR-0002-unsigned-module-could-not-launch.md), [FR-0026](ledger/FR-0026-every-account-aware-test-rebuilt-the-account-stack.md) |
 | [`rook/tests/Re.Modules.Tests/DynamicCommandOwnershipTests.cs`](../../tests/Re.Modules.Tests/DynamicCommandOwnershipTests.cs) | test | [FR-0050](ledger/FR-0050-dynamic-command-roots-lack-host-issued-ownership.md), [FR-0064](ledger/FR-0064-a-retained-service-bag-exposed-unfiltered-module-settings.md) |
 | [`rook/tests/Re.Modules.Tests/ModuleAbiTests.cs`](../../tests/Re.Modules.Tests/ModuleAbiTests.cs) | test | [FR-0001](ledger/FR-0001-no-pre-load-abi-admission.md), [FR-0079](ledger/FR-0079-a-contract-mismatch-was-refused-after-copying-the-module.md) |
 | [`rook/tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs`](../../tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs) | test | [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-71 guards protect a single entry and are linked from that entry.
+72 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

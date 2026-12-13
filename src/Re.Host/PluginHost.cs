@@ -33,6 +33,7 @@ public sealed class PluginHost
     // Consecutive activation failures per plugin. Failed stays retryable; Quarantined stops
     // retrying and only a person undoes it.
     private readonly Dictionary<PluginId, int> _activationFailures = new();
+    private readonly SemaphoreSlim _applyGate = new(1, 1);
     private bool _configured;
     private int _order;
     private long _contributionSequence;
@@ -101,22 +102,229 @@ public sealed class PluginHost
         _plugins.Select(p => p.Id).ToList(), ct);
 
     /// <summary>Idempotent reconciliation to a desired set of enabled plugin ids — the runtime
-    /// enable/disable seam (hot-reload without ALC unloading).</summary>
+    /// enable/disable seam (hot-reload without ALC unloading). Serialized so overlapping callers
+    /// cannot activate the same plugin twice.</summary>
     public async Task ApplyAsync(IReadOnlyCollection<PluginId> desired, CancellationToken ct = default)
+    {
+        await _applyGate.WaitAsync(ct);
+        try
+        {
+            await ApplyCoreAsync(desired, ct);
+        }
+        finally
+        {
+            _applyGate.Release();
+        }
+    }
+
+    private async Task ApplyCoreAsync(
+        IReadOnlyCollection<PluginId> desired,
+        CancellationToken ct)
     {
         await EnsureResolvedAsync(ct);
 
         var desiredSet = desired.ToHashSet();
 
-        foreach (var plugin in _plugins.Where(p => _enabled.Contains(p.Id) && !desiredSet.Contains(p.Id)).ToList())
+        // Disabling a provider must disable the plugins whose required imports lose their only
+        // live source. The registry contributions a module made during Register are not owned by a
+        // plugin and remain restart-scoped; this cascade covers the broker surface.
+        var toDisable = _enabled
+            .Where(id => !desiredSet.Contains(id))
+            .ToHashSet();
+        var cascaded = new HashSet<PluginId>();
+        bool cascadedDependency;
+        do
+        {
+            cascadedDependency = false;
+            foreach (var plugin in _plugins.Where(
+                plugin => _enabled.Contains(plugin.Id) && !toDisable.Contains(plugin.Id)))
+            {
+                if (!HasRequiredImportsOutside(plugin, toDisable, desiredSet))
+                {
+                    toDisable.Add(plugin.Id);
+                    cascaded.Add(plugin.Id);
+                    cascadedDependency = true;
+                }
+            }
+        }
+        while (cascadedDependency);
+
+        var active = _plugins.Where(plugin => _enabled.Contains(plugin.Id)).ToList();
+        var (deactivationOrder, deactivationCycles) = RequiredImportOrder(active);
+        deactivationOrder.AddRange(deactivationCycles);
+        foreach (var plugin in deactivationOrder.AsEnumerable().Reverse()
+                     .Where(plugin => toDisable.Contains(plugin.Id)))
             await DeactivatePluginAsync(plugin, ct);
 
-        foreach (var plugin in _plugins.Where(
-            p => desiredSet.Contains(p.Id)
-                 && !_enabled.Contains(p.Id)
-                 && p.State != PluginState.Failed
-                 && p.State != PluginState.Quarantined).ToList())
+        var toActivate = _plugins.Where(
+            plugin => desiredSet.Contains(plugin.Id)
+                && !_enabled.Contains(plugin.Id)
+                && !cascaded.Contains(plugin.Id)
+                && plugin.State != PluginState.Failed
+                && plugin.State != PluginState.Quarantined).ToList();
+        var liveFailure = false;
+        var (activationOrder, activationCycles) = RequiredImportOrder(toActivate);
+        foreach (var plugin in activationCycles)
+        {
+            FailLiveImport(
+                plugin,
+                $"required import cycle reaches '{plugin.Id.Value}'",
+                "import-cycle");
+            liveFailure = true;
+        }
+        foreach (var plugin in activationOrder)
+        {
+            if (!HasRequiredImportsLive(plugin, out var missing))
+            {
+                FailLiveImport(
+                    plugin,
+                    $"required import of {missing!.FullName} is unavailable at activation",
+                    "import-unavailable");
+                liveFailure = true;
+                continue;
+            }
+
             await ActivatePluginAsync(plugin, ct);
+        }
+
+        // A provider may have failed activation after an importer was already active. Re-check
+        // every enabled plugin against the live exports and retire any importer left without its
+        // only required source.
+        foreach (var plugin in _plugins.Where(plugin => _enabled.Contains(plugin.Id)).ToList())
+        {
+            if (HasRequiredImportsLive(plugin, out var missing))
+                continue;
+            FailLiveImport(
+                plugin,
+                $"required import of {missing!.FullName} is unavailable after reconciliation",
+                "import-unavailable");
+            liveFailure = true;
+        }
+
+        if (liveFailure)
+            await ReconcilePointsAsync(ct);
+    }
+
+    /// <summary>Topological order over required import providers among <paramref name="plugins"/>,
+    /// preserving registration order for ties. Nodes left in a cycle are returned separately.</summary>
+    private (List<RegisteredPlugin> Ordered, List<RegisteredPlugin> Cycles) RequiredImportOrder(
+        IReadOnlyList<RegisteredPlugin> plugins)
+    {
+        var orderIndex = _plugins
+            .Select((plugin, index) => (plugin.Id, index))
+            .ToDictionary(entry => entry.Id, entry => entry.index);
+        var nodes = plugins
+            .GroupBy(plugin => plugin.Id)
+            .Select(group => group.First())
+            .ToDictionary(plugin => plugin.Id);
+        var dependencies = nodes.Keys.ToDictionary(id => id, _ => new HashSet<PluginId>());
+        var dependents = nodes.Keys.ToDictionary(id => id, _ => new List<PluginId>());
+
+        foreach (var plugin in nodes.Values)
+        {
+            foreach (var import in plugin.Builder.Imports
+                         .Where(import => import.Policy == ImportPolicy.Required))
+            {
+                foreach (var provider in nodes.Values.Where(provider =>
+                             provider.Id != plugin.Id
+                             && provider.Builder.Exports.Any(export =>
+                                 export.Type == import.ServiceType)))
+                {
+                    if (dependencies[plugin.Id].Add(provider.Id))
+                        dependents[provider.Id].Add(plugin.Id);
+                }
+            }
+        }
+
+        var ready = nodes.Values
+            .Where(plugin => dependencies[plugin.Id].Count == 0)
+            .OrderBy(plugin => orderIndex[plugin.Id])
+            .ToList();
+        var ordered = new List<RegisteredPlugin>(nodes.Count);
+        while (ready.Count > 0)
+        {
+            var plugin = ready[0];
+            ready.RemoveAt(0);
+            ordered.Add(plugin);
+
+            foreach (var dependent in dependents[plugin.Id])
+            {
+                dependencies[dependent].Remove(plugin.Id);
+                if (dependencies[dependent].Count == 0)
+                {
+                    ready.Add(nodes[dependent]);
+                    ready.Sort((left, right) => orderIndex[left.Id].CompareTo(orderIndex[right.Id]));
+                }
+            }
+        }
+
+        var cycles = nodes.Values
+            .Where(plugin => !ordered.Contains(plugin))
+            .OrderBy(plugin => orderIndex[plugin.Id])
+            .ToList();
+        return (ordered, cycles);
+    }
+
+    private bool HasRequiredImportsLive(RegisteredPlugin plugin, out Type? missing)
+    {
+        if (plugin.Container is null)
+        {
+            missing = null;
+            return true;
+        }
+
+        foreach (var import in plugin.Builder.Imports
+                     .Where(import => import.Policy == ImportPolicy.Required))
+        {
+            if (ResolveService(import.ServiceType, plugin.Container) is null)
+            {
+                missing = import.ServiceType;
+                return false;
+            }
+        }
+
+        missing = null;
+        return true;
+    }
+
+    private bool HasRequiredImportsOutside(
+        RegisteredPlugin plugin,
+        IReadOnlySet<PluginId> disabled,
+        IReadOnlySet<PluginId> desired)
+    {
+        if (plugin.Container is null)
+            return true;
+
+        foreach (var import in plugin.Builder.Imports
+                     .Where(import => import.Policy == ImportPolicy.Required))
+        {
+            if (plugin.Container.GetService(import.ServiceType) is not null)
+                continue;
+
+            var available = _exports.TryGetValue(import.ServiceType, out var entries)
+                && entries.Any(entry =>
+                    !disabled.Contains(entry.Source)
+                    && (IsActivationLive(_plugins.First(plugin => plugin.Id == entry.Source))
+                        || desired.Contains(entry.Source)));
+            if (!available)
+                return false;
+        }
+
+        return true;
+    }
+
+    private void FailLiveImport(RegisteredPlugin plugin, string reason, string reasonCode)
+    {
+        plugin.State = PluginState.Failed;
+        _enabled.Remove(plugin.Id);
+        _diagnostics[plugin.Id].Add(Status(
+            plugin.Id,
+            new ExtensionPointId("re.import"),
+            ContributionVerdict.Misconfigured,
+            reason,
+            reasonCode));
+        WithdrawRuntimeState(plugin);
+        _logger.LogError("Plugin {Id} failed activation: {Reason}", plugin.Id.Value, reason);
     }
 
     /// <summary>Deactivates every enabled plugin and withdraws their contributions.</summary>
@@ -172,19 +380,34 @@ public sealed class PluginHost
 
     /// <summary>Ids of the commands a plugin registered via
     /// <see cref="IPluginBuilder.AddCommand{TCommand,TIn,TOut}"/>.</summary>
-    public IReadOnlyList<CommandId> CommandIds(PluginId id) =>
-        _plugins.First(p => p.Id == id).Builder.Commands.Keys.ToList();
+    public IReadOnlyList<CommandId> CommandIds(PluginId id)
+    {
+        var plugin = _plugins.First(p => p.Id == id);
+        return plugin.State == PluginState.Active
+            ? plugin.Builder.Commands.Keys.ToList()
+            : [];
+    }
 
     /// <summary>The derived declaration of every command a plugin registered — the data the
     /// surface parses and renders from.</summary>
-    public IReadOnlyList<CommandDeclaration> Declarations(PluginId id) =>
-        _plugins.First(p => p.Id == id).Builder.Commands.Values.Select(r => r.Declaration).ToList();
+    public IReadOnlyList<CommandDeclaration> Declarations(PluginId id)
+    {
+        var plugin = _plugins.First(p => p.Id == id);
+        return plugin.State == PluginState.Active
+            ? plugin.Builder.Commands.Values.Select(r => r.Declaration).ToList()
+            : [];
+    }
 
     /// <summary>The declaration and strong input/output types of one command; throws
     /// <see cref="CommandResolutionException"/> when the plugin registered no such command.</summary>
     public CommandDescriptor CommandDescriptor(PluginId id, CommandId commandId)
     {
         var plugin = _plugins.First(p => p.Id == id);
+        if (plugin.State != PluginState.Active)
+            throw new CommandResolutionException(
+                commandId,
+                plugin.Builder.Commands.Keys,
+                $"plugin '{plugin.Id.Value}' is {plugin.State}; a command only routes while active.");
         if (!plugin.Builder.Commands.TryGetValue(commandId, out var registration))
             throw new CommandResolutionException(commandId, plugin.Builder.Commands.Keys);
         return new CommandDescriptor(registration.Declaration, registration.TIn, registration.TOut);
@@ -399,7 +622,8 @@ public sealed class PluginHost
             }
 
             var exports = builder.Exports
-                .Select(export => new ExportEntry(export.Type, export.Factory, plugin.Id))
+                .Select(export => new ExportEntry(
+                    export.Type, export.Factory, plugin.Id, plugin.Container))
                 .ToList();
             staged.Add((plugin, exports));
 
@@ -579,7 +803,7 @@ public sealed class PluginHost
 
         if (stagedExports.TryGetValue(serviceType, out var entries))
             foreach (var entry in entries)
-                if (!failed.Contains(entry.Source) && entry.Factory(container) is { } value)
+                if (!failed.Contains(entry.Source) && entry.Factory(entry.Owner) is { } value)
                     return value;
 
         return null;
@@ -591,6 +815,7 @@ public sealed class PluginHost
         plugin.Context = context;
         plugin.State = PluginState.Activating;
         plugin.RenewLifetime();
+        AddExports(plugin);
         try
         {
             await plugin.Plugin.ActivateAsync(context, ct);
@@ -652,6 +877,7 @@ public sealed class PluginHost
         foreach (var subscription in plugin.Subscriptions.ToList())
             subscription.Dispose();
         plugin.Subscriptions.Clear();
+        RemoveExports(plugin.Id);
 
         // Drop the plugin's runtime contributions and their refusals; static ones are rebuilt by
         // reconciliation.
@@ -860,10 +1086,41 @@ public sealed class PluginHost
 
         if (_exports.TryGetValue(serviceType, out var entries))
             foreach (var entry in entries)
-                if (entry.Factory(container) is { } value)
+                if (IsActivationLive(_plugins.First(plugin => plugin.Id == entry.Source))
+                    && entry.Factory(entry.Owner) is { } value)
+                {
                     return value;
+                }
 
         return null;
+    }
+
+    private void AddExports(RegisteredPlugin plugin)
+    {
+        // Re-adding is idempotent: a retry must not duplicate the same export entry, and a
+        // deactivated plugin's entries are removed before its next activation.
+        RemoveExports(plugin.Id);
+        if (plugin.Container is null)
+            return;
+
+        foreach (var export in plugin.Builder.Exports)
+        {
+            if (!_exports.TryGetValue(export.Type, out var entries))
+                _exports[export.Type] = entries = new List<ExportEntry>();
+            entries.Add(new ExportEntry(
+                export.Type, export.Factory, plugin.Id, plugin.Container));
+        }
+    }
+
+    private void RemoveExports(PluginId id)
+    {
+        foreach (var type in _exports.Keys.ToList())
+        {
+            var entries = _exports[type];
+            entries.RemoveAll(entry => entry.Source == id);
+            if (entries.Count == 0)
+                _exports.Remove(type);
+        }
     }
 
     private static object Box(Type contributionType, object value, PluginId source, ContributionMeta meta)
@@ -872,7 +1129,11 @@ public sealed class PluginHost
         return ctor.Invoke(new[] { value!, source, meta })!;
     }
 
-    private sealed record ExportEntry(Type Type, Func<IServiceProvider, object> Factory, PluginId Source);
+    private sealed record ExportEntry(
+        Type Type,
+        Func<IServiceProvider, object> Factory,
+        PluginId Source,
+        IServiceProvider Owner);
 
     private sealed class NoopDisposable : IDisposable
     {

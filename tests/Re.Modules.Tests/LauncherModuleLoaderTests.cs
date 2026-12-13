@@ -102,6 +102,77 @@ public sealed class LauncherModuleLoaderTests
     }
 
     [Fact]
+    public void ConflictingAssemblyBytesRejectTheLaterModule()
+    {
+        using var tree = new TempTree();
+        var first = tree.PathFor("first");
+        var second = tree.PathFor("second");
+        Directory.CreateDirectory(first);
+        Directory.CreateDirectory(second);
+        File.WriteAllBytes(Path.Combine(first, "same.dll"), [0x01]);
+        File.WriteAllBytes(Path.Combine(second, "same.dll"), [0x02]);
+        var errors = new List<string>();
+
+        var rejected = LauncherModuleLoader.ConflictingAssemblyModules(
+            [("first", first), ("second", second)],
+            errors);
+
+        rejected.Should().Equal("second");
+        errors.Should().ContainSingle().Which
+            .Should().Contain("first").And.Contain("second").And.Contain("same.dll");
+    }
+
+    [Fact]
+    public void IdenticalAssemblyBytesAreSharedWithoutAConflict()
+    {
+        using var tree = new TempTree();
+        var first = tree.PathFor("first");
+        var second = tree.PathFor("second");
+        Directory.CreateDirectory(first);
+        Directory.CreateDirectory(second);
+        File.WriteAllBytes(Path.Combine(first, "same.dll"), [0x01]);
+        File.WriteAllBytes(Path.Combine(second, "same.dll"), [0x01]);
+        var errors = new List<string>();
+
+        var rejected = LauncherModuleLoader.ConflictingAssemblyModules(
+            [("first", first), ("second", second)],
+            errors);
+
+        rejected.Should().BeEmpty();
+        errors.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void AdmissionDependencySkipsOnlyARequiredMissingModule()
+    {
+        var required = new ModuleManifest
+        {
+            Id = "dependent",
+            Assembly = "dependent.dll",
+            Entry = "dependent",
+            SchemaVersion = 4,
+            Requires = [new ModuleRequirement("core", "*")],
+        };
+        var optional = required with
+        {
+            Requires = [new ModuleRequirement("core", "*", Optional: true)],
+        };
+
+        LauncherModuleLoader.MissingAdmissionDependency(
+                required, new HashSet<string>(), null)!
+            .Id.Should().Be("core");
+        LauncherModuleLoader.MissingAdmissionDependency(
+                required, new HashSet<string> { "core" }, null)
+            .Should().BeNull();
+        LauncherModuleLoader.MissingAdmissionDependency(
+                required, new HashSet<string>(), new HashSet<string> { "core" })
+            .Should().BeNull();
+        LauncherModuleLoader.MissingAdmissionDependency(
+                optional, new HashSet<string>(), null)
+            .Should().BeNull();
+    }
+
+    [Fact]
     public void RequiredVersionRangeRefusesAnInstalledVersionOutsideIt()
     {
         var errors = new List<string>();

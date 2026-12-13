@@ -603,18 +603,51 @@ public static class LauncherModuleLoader
             admitted.Add((manifest, snapshotPath, snapshotTrust, abi));
         }
 
+        // One name in the module load context resolves to one first-loaded assembly. Two
+        // admitted modules carrying different bytes for the same assembly would silently bind
+        // one of them; refuse the later module before the context exists so the conflict names
+        // both owners instead of surfacing as an arbitrary type identity.
+        var conflicting = ConflictingAssemblyModules(
+            admitted.Select(admission => (
+                admission.Manifest.Id,
+                Path.GetDirectoryName(admission.Path)!)).ToList(),
+            result.Errors);
+        if (conflicting.Count > 0)
+        {
+            foreach (var admission in admitted
+                         .Where(admission => conflicting.Contains(admission.Manifest.Id))
+                         .ToList())
+            {
+                LauncherModuleSet.TryDeleteDirectory(Path.GetDirectoryName(admission.Path)!);
+            }
+            admitted = admitted
+                .Where(admission => !conflicting.Contains(admission.Manifest.Id))
+                .ToList();
+        }
+
         var context = new ModuleLoadContext([.. admitted.Select(item => item.Path)]);
         if (admitted.Count > 0)
             result.AttachContext(context);
         else
             context.Unload(); // No manifest reached an assembly; nothing can own the context.
 
+        var loadedModuleIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var admission in admitted)
         {
             var manifest = admission.Manifest;
             var path = admission.Path;
             var trust = admission.Trust;
             var abi = admission.Abi;
+            var missingDependency = MissingAdmissionDependency(
+                manifest, loadedModuleIds, availableModuleIds);
+            if (missingDependency is not null)
+            {
+                result.Errors.Add(
+                    $"Module '{manifest.Id}' requires '{missingDependency.Id}', which could not be "
+                    + "admitted; the dependent module is skipped.");
+                continue;
+            }
+
             try
             {
                 var assembly = context.LoadFromAssemblyPath(path);
@@ -974,6 +1007,7 @@ public static class LauncherModuleLoader
                         staged.ReplaceForHost(liveGames);
                     services.AbsorbFrom(staged);
                     moduleAdmitted = true;
+                    loadedModuleIds.Add(manifest.Id);
                     result.Groups.AddRange(commandGroups);
                     if (manifest.IsGame)
                         result.GameCommandRoots.UnionWith(commandGroups.Select(group => group.Name));
@@ -1302,6 +1336,78 @@ public static class LauncherModuleLoader
             return null;
         }
         return path;
+    }
+
+    /// <summary>The first required dependency the admission loop has not loaded and the caller
+    /// did not declare available outside the module set. Optional requirements never skip.</summary>
+    internal static ModuleRequirement? MissingAdmissionDependency(
+        ModuleManifest manifest,
+        IReadOnlySet<string> loadedModuleIds,
+        IReadOnlySet<string>? availableModuleIds) =>
+        manifest.Requirements().FirstOrDefault(requirement =>
+            !requirement.Optional
+            && !loadedModuleIds.Contains(requirement.Id)
+            && availableModuleIds?.Contains(requirement.Id) != true);
+
+    /// <summary>Finds later modules whose DLL bytes differ from an earlier module's copy of the
+    /// same file name. The module load context resolves a shared name to the first assembly, so a
+    /// differing later copy would be silently invisible; the caller rejects it.</summary>
+    internal static HashSet<string> ConflictingAssemblyModules(
+        IReadOnlyList<(string ModuleId, string Directory)> modules,
+        List<string> errors)
+    {
+        var owners = new Dictionary<string, (string ModuleId, string Digest)>(StringComparer.Ordinal);
+        var rejected = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var module in modules)
+        {
+            foreach (var file in Directory.EnumerateFiles(
+                         module.Directory, "*.dll", SearchOption.AllDirectories))
+            {
+                var name = Path.GetFileName(file);
+                var simpleName = Path.GetFileNameWithoutExtension(name);
+                if (ModuleAssemblySharing.ShouldShare(simpleName)
+                    || simpleName.StartsWith("System.", StringComparison.Ordinal)
+                    || simpleName.StartsWith("Microsoft.", StringComparison.Ordinal)
+                    || simpleName.StartsWith("SQLitePCLRaw.", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                string digest;
+                try
+                {
+                    digest = ModuleTrustVerifier.ComputeSha256(file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    errors.Add(
+                        $"Module '{module.ModuleId}' assembly '{name}' could not be read: "
+                        + exception.Message);
+                    rejected.Add(module.ModuleId);
+                    break;
+                }
+
+                if (!owners.TryGetValue(name, out var owner))
+                {
+                    owners[name] = (module.ModuleId, digest);
+                    continue;
+                }
+
+                if (string.Equals(owner.ModuleId, module.ModuleId, StringComparison.Ordinal)
+                    || string.Equals(owner.Digest, digest, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                errors.Add(
+                    $"Modules '{owner.ModuleId}' and '{module.ModuleId}' carry different bytes "
+                    + $"for assembly '{name}'; the load context would expose only the first copy.");
+                rejected.Add(module.ModuleId);
+                break;
+            }
+        }
+
+        return rejected;
     }
 
     /// <summary>Topologically sorts modules by their <c>after</c> declarations, preserving manifest

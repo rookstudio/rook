@@ -109,44 +109,40 @@ is required before this becomes a public provider contract.
 
 ## 3. Corrected gap list
 
-### P0 — correctness, no new public contract
+### P0 — correctness, no new public contract — done
 
-- **Admission does not cascade.** `Order` runs before trust/ABI/Register
-  (`LauncherModuleLoader.cs:434`, admission `:451-950`). Skip a module only when a transitive
-  **required** `after` edge is refused; never skip an `afterOptional` dependent. Cover `Register`
-  failures, not only manifest-stage failures.
-- **Same-name assemblies first-load silently.** `_loadedModules[name]` (`:1458-1471`) has no
-  version/digest check. This is the real risk for the DRG contract copy. Check it after admission
-  and before the ALC is created, over the admitted directories, and name both module ids.
-- **Export factory gets the importer's container.** `entry.Factory(container)` (`:738-749`) is a
-  latent public-ABI bug; fix it, but it is not today's failure path because production factories
-  are `_ => ...`.
+- **Admission cascades.** `Order` still reports missing required manifests; the admission loop
+  now also skips a module when a required dependency was refused by trust/ABI/Register or by the
+  same-name assembly check. Optional requirements never skip. `MissingAdmissionDependency` is the
+  single decision and has a loader test.
+- **Same-name assemblies are checked.** `ConflictingAssemblyModules` hashes every non-platform
+  DLL over the admitted snapshots before the ALC is created. A later module with different bytes
+  for the same file name is rejected with both module ids and its snapshot removed; identical
+  bytes still share one ALC copy.
+- **Export factories run in the owner container.** `ExportEntry` carries the owner
+  `IServiceProvider`; `ResolveStaged` and the live resolver both call the factory with that
+  container, never the importer's.
 
-Fixed in this slice: early-bound service handoff (the DRG slot and loader-level test),
-dynamic single-slot contributions (refused with a `Conflicted` verdict), duplicate point
-declarations (later owner fails), and the test-host composition divergence (`ModuleTestHost` forks
-per module). `FR-0122` records the escaped bug and its guards.
+### P1 — broker lifecycle, no schema bump — done where the broker owns the surface
 
-### P1 — broker lifecycle, no schema bump
-
-- **Exports/commands survive disable/failure.** `WithdrawRuntimeState` prunes only subscriptions
-  and dynamic entries (`:593-605`); `_exports` is never pruned and `CommandDispatcher` does not
-  check `PluginState`. Do **not** prune component definitions: they are durable store schema
-  (`ComponentStore.cs:110-115`).
-- **Export availability has two meanings.** Required imports are resolved before any plugin is
-  active (`:387-410`). Keep structural availability (`Resolved` provider) for the resolve fixpoint
-  and add live availability (`Active`) for runtime `IImport`. Land it with topological activation,
-  not before.
-- **Activation order.** `ApplyAsync` activates in registration order (`:101-116`). Sort by required
-  import edges (Kahn, min-heap on registration index), fail SCCs with a named `re.import`
-  diagnostic, keep registration order for ties.
-- **Runtime disable.** `ApplyAsync` has no production caller and is not safe as-is: overlapping
-  reconciliations can re-enter `ActivatePluginAsync`; disabling a provider does not cascade to
-  importers; registry contributions (accounts, share, games, netplay, browsers, party, dynamic
-  commands) cannot be removed. Treat disable as restart-scoped until those are fixed.
-- **Diagnostics.** `ContributionStatus` has point/source/verdict/reason only (`Trust.cs:40-41`);
-  no production surface reads it. Add module id, manifest version, broker-assigned contribution id
-  and stable reason code; redact exception text; include signer/digest evidence in the detail.
+- **Exports and commands leave with the plugin.** `WithdrawRuntimeState` removes the plugin's
+  `_exports`; activation re-adds them idempotently. `CommandIds`/`Declarations` return nothing for
+  an inactive plugin, and dispatch/completion refuse an inactive source. Component definitions
+  remain durable store schema and are never pruned.
+- **Structural vs live availability.** Required imports are still resolved over the staged
+  exports before activation. After commit, `ResolveService` only accepts an export whose source is
+  `Activating` or `Active`, so `IImport.IsAvailable` reflects a live provider.
+- **Topological activation.** `ApplyAsync` orders activation by required import edges with
+  registration order as the tie-breaker. A cycle fails its nodes with a `re.import` diagnostic
+  (`import-cycle`); a missing live provider fails the importer with `import-unavailable`.
+- **Runtime disable cascade.** `ApplyAsync` is serialized, so overlapping callers cannot activate
+  the same plugin twice. Disabling a provider also disables active importers that lose their only
+  required source; re-applying the provider and importer reactivates them. `ApplyAsync` still
+  has no production caller, and module-level registry contributions (accounts, share, games,
+  netplay, browsers, party, dynamic commands) remain restart-scoped: only a new module generation
+  removes them. Treat runtime disable as broker-local until registry removal exists.
+- **Diagnostics.** Ring 2 populates module id, manifest version, broker contribution id and
+  stable reason code; `re.import` is the named lifecycle diagnostic.
 
 ### P2 — library/packaging, deferred
 
@@ -285,8 +281,8 @@ The test host now reproduces production:
   is not backfilled.
 
 Acceptance is covered by `ModsApplyWithAProviderInstallsItsRuntimeFile` and
-`ModsApplyWithoutProviderBuildsAPlainPak`. This is still a composition fix, not a claim that exports
-survive disable.
+`ModsApplyWithoutProviderBuildsAPlainPak`. The P1 lifecycle work below now also withdraws exports
+and command declarations when the plugin leaves the active set.
 
 ## 6. Ring 1 — one extension point pilot on DRG (done)
 

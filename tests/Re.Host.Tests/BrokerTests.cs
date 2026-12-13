@@ -321,6 +321,162 @@ public class BrokerTests
         paired.Import.Value.Should().BeOfType<Service>();
     }
 
+    public interface IOwnerMarker
+    {
+    }
+
+    private sealed class OwnerMarker : IOwnerMarker
+    {
+    }
+
+    public sealed class OwnedService
+    {
+        public OwnedService(bool fromOwner) => FromOwner = fromOwner;
+
+        public bool FromOwner { get; }
+    }
+
+    private sealed class OwnerExportingPlugin : TestPlugin
+    {
+        public static readonly PluginId Id = new("test.owner-exporter");
+
+        public override void Configure(IPluginBuilder builder)
+        {
+            builder.Export<IOwnerMarker>(_ => new OwnerMarker());
+            builder.Export<OwnedService>(services =>
+                new OwnedService(services.GetService(typeof(IOwnerMarker)) is not null));
+        }
+    }
+
+    private sealed class OwnedImportingPlugin : TestPlugin
+    {
+        public static readonly PluginId Id = new("test.owner-importer");
+        public IImport<OwnedService>? Import;
+
+        public override void Configure(IPluginBuilder builder)
+            => Import = builder.Import<OwnedService>(ImportPolicy.Required);
+    }
+
+    [Fact]
+    public async Task ExportFactoryRunsInOwnerContainer_AndDisableCascades()
+    {
+        var importer = new OwnedImportingPlugin();
+        var host = await HostWith(
+            (OwnedImportingPlugin.Id, importer, TrustLevel.Trusted),
+            (OwnerExportingPlugin.Id, new OwnerExportingPlugin(), TrustLevel.Trusted));
+
+        host.State(OwnerExportingPlugin.Id).Should().Be(PluginState.Active);
+        host.State(OwnedImportingPlugin.Id).Should().Be(PluginState.Active);
+        importer.Import!.IsAvailable.Should().BeTrue();
+        importer.Import.Value.FromOwner.Should().BeTrue(
+            "the export factory closes over the owner's container, not the importer's");
+
+        await host.ApplyAsync([OwnedImportingPlugin.Id]);
+
+        host.State(OwnerExportingPlugin.Id).Should().Be(PluginState.Disabled);
+        host.State(OwnedImportingPlugin.Id).Should().Be(
+            PluginState.Disabled,
+            "a required importer cannot stay active when its only provider is disabled");
+        importer.Import.IsAvailable.Should().BeFalse();
+
+        await host.ApplyAsync([OwnerExportingPlugin.Id, OwnedImportingPlugin.Id]);
+
+        host.State(OwnerExportingPlugin.Id).Should().Be(PluginState.Active);
+        host.State(OwnedImportingPlugin.Id).Should().Be(PluginState.Active);
+        importer.Import.IsAvailable.Should().BeTrue();
+        importer.Import.Value.FromOwner.Should().BeTrue();
+    }
+
+    private sealed class InactiveCommandPlugin : TestPlugin
+    {
+        public static readonly PluginId Id = new("test.inactive-command");
+
+        public override void Configure(IPluginBuilder builder)
+            => builder.AddCommand<InactiveCommand, string, int>();
+
+        public override Task ActivateAsync(IActivationContext context, CancellationToken ct)
+            => throw new InvalidOperationException("inactive");
+    }
+
+    [Command("test.inactive/run", Summary = "A command that must not route.")]
+    private sealed class InactiveCommand : ICommand<string, int>
+    {
+        public Task<int> HandleAsync(
+            string input, IExecutionContext context, CancellationToken ct) =>
+            Task.FromResult(1);
+    }
+
+    [Fact]
+    public async Task InactivePluginCommand_IsNotAdvertisedOrDispatched()
+    {
+        var host = await HostWith(
+            (InactiveCommandPlugin.Id, new InactiveCommandPlugin(), TrustLevel.Trusted));
+
+        host.State(InactiveCommandPlugin.Id).Should().Be(PluginState.Failed);
+        host.CommandIds(InactiveCommandPlugin.Id).Should().BeEmpty();
+        host.Declarations(InactiveCommandPlugin.Id).Should().BeEmpty();
+        var dispatch = () => host.DispatchObjectAsync(
+            InactiveCommandPlugin.Id,
+            new CommandId("test.inactive/run"),
+            "input");
+        await dispatch.Should().ThrowAsync<KeyNotFoundException>();
+    }
+
+    public interface ICycleA
+    {
+    }
+
+    public interface ICycleB
+    {
+    }
+
+    private sealed class CycleAPlugin : TestPlugin
+    {
+        public static readonly PluginId Id = new("test.cycle-a");
+
+        public override void Configure(IPluginBuilder builder)
+        {
+            builder.Import<ICycleB>(ImportPolicy.Required);
+            builder.Export<ICycleA>(_ => new CycleA());
+        }
+    }
+
+    private sealed class CycleBPlugin : TestPlugin
+    {
+        public static readonly PluginId Id = new("test.cycle-b");
+
+        public override void Configure(IPluginBuilder builder)
+        {
+            builder.Import<ICycleA>(ImportPolicy.Required);
+            builder.Export<ICycleB>(_ => new CycleB());
+        }
+    }
+
+    private sealed class CycleA : ICycleA
+    {
+    }
+
+    private sealed class CycleB : ICycleB
+    {
+    }
+
+    [Fact]
+    public async Task RequiredImportCycle_FailsBothPluginsWithReImport()
+    {
+        var host = await HostWith(
+            (CycleAPlugin.Id, new CycleAPlugin(), TrustLevel.Trusted),
+            (CycleBPlugin.Id, new CycleBPlugin(), TrustLevel.Trusted));
+
+        host.State(CycleAPlugin.Id).Should().Be(PluginState.Failed);
+        host.State(CycleBPlugin.Id).Should().Be(PluginState.Failed);
+        host.Diagnostics(CycleAPlugin.Id)
+            .Should().Contain(status => status.Point == new ExtensionPointId("re.import")
+                && status.Verdict == ContributionVerdict.Misconfigured
+                && status.Reason!.Contains("cycle", StringComparison.Ordinal));
+        host.Diagnostics(CycleBPlugin.Id)
+            .Should().Contain(status => status.Point == new ExtensionPointId("re.import"));
+    }
+
     private sealed class StaticAndDynamicContributor : TestPlugin
     {
         public static readonly PluginId Id = new("test.sd-contrib");

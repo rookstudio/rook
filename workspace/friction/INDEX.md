@@ -6,21 +6,21 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-122 entries: 89 fixed, 27 open, 6 accepted.
+123 entries: 90 fixed, 27 open, 6 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 122 |
-| Fixed | 89 |
+| Entries | 123 |
+| Fixed | 90 |
 | Open | 27 |
 | Accepted | 6 |
 | Open P0 | 0 |
 | Open P1 | 8 |
-| Guard references | 140 |
-| Distinct guards | 100 |
+| Guard references | 142 |
+| Distinct guards | 101 |
 
 ## Open
 
@@ -71,6 +71,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
+| [FR-0123](ledger/FR-0123-a-source-msbuild-target-lived-under-a-generated-output-dire.md) | 2026-12-13 | p2 | tooling/conductor | A source MSBuild target lived under a generated-output directory | [6c1871b](https://github.com/rookstudio/rook/commit/6c1871b) | [`check`](../../workspace/check-state.sh)<br>[`check`](../../scripts/check-analyzer-package.sh) |
 | [FR-0122](ledger/FR-0122-an-extension-module-s-provider-was-invisible-to-the-module-i.md) | 2026-12-13 | p1 | module/services | An extension module's provider was invisible to the module it extended |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/drg/tests/Re.Module.Drg.Tests/DrgCrossModuleLoaderTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/drg/tests/Re.Module.Drg.Tests/DrgModuleHostTests.cs)<br>[`test`](../../tests/Re.Module.Testing.Tests/ModuleTestHostTests.cs)<br>[`test`](../../tests/Re.Host.Tests/BrokerTests.cs) |
 | [FR-0117](ledger/FR-0117-library-default-roots-used-xdg-on-all-hosts.md) | 2026-12-13 | p1 | module/library | Library defaults used XDG roots on Windows and macOS | [5c860d5](https://github.com/rookstudio/rook-modules/commit/5c860d5) | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Library.Tests/LibraryPathsTests.cs) |
 | [FR-0114](ledger/FR-0114-recipe-packs-have-no-platform-content-object.md) | 2026-12-13 | p1 | module/content | Recipe packs have no platform content object |  | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/RecipeContentTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/RecipePackageServiceTests.cs) |
@@ -169,7 +170,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | sdk | 31 | 19 | 11 | 1 |
 | module | 22 | 16 | 3 | 3 |
 | launcher | 17 | 16 | 0 | 1 |
-| tooling | 15 | 15 | 0 | 0 |
+| tooling | 16 | 16 | 0 | 0 |
 | contracts | 4 | 4 | 0 | 0 |
 | conductor | 1 | 1 | 0 | 0 |
 
@@ -177,8 +178,8 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | Guard | Kind | Protects |
 |---|---|---|
+| [`rook/workspace/check-state.sh`](../../workspace/check-state.sh) | check | [FR-0021](ledger/FR-0021-cross-repository-guarantees-lived-in-prose.md), [FR-0023](ledger/FR-0023-base-launcher-had-to-know-every-game.md), [FR-0029](ledger/FR-0029-a-host-api-bump-was-rejected-by-three-registry-builders.md), [FR-0083](ledger/FR-0083-a-shared-base-reader-named-a-game.md), [FR-0123](ledger/FR-0123-a-source-msbuild-target-lived-under-a-generated-output-dire.md) |
 | [`rook-core/contracts.lock.json`](https://github.com/rookstudio/rook-core/blob/main/contracts.lock.json) | contract | [FR-0001](ledger/FR-0001-no-pre-load-abi-admission.md), [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0005](ledger/FR-0005-credentials-travelled-through-the-environment.md), [FR-0007](ledger/FR-0007-module-state-was-process-local.md), [FR-0014](ledger/FR-0014-dynamic-commands-needed-a-live-source.md) |
-| [`rook/workspace/check-state.sh`](../../workspace/check-state.sh) | check | [FR-0021](ledger/FR-0021-cross-repository-guarantees-lived-in-prose.md), [FR-0023](ledger/FR-0023-base-launcher-had-to-know-every-game.md), [FR-0029](ledger/FR-0029-a-host-api-bump-was-rejected-by-three-registry-builders.md), [FR-0083](ledger/FR-0083-a-shared-base-reader-named-a-game.md) |
 | [`rook/tests/Re.Kernel.Tests/ProcessSupervisorTests.cs`](../../tests/Re.Kernel.Tests/ProcessSupervisorTests.cs) | test | [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0048](ledger/FR-0048-process-approval-did-not-bind-the-full-launch.md), [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md), [FR-0056](ledger/FR-0056-an-inherited-output-pipe-could-pin-a-process-step.md) |
 | [`rook/contracts.lock.json`](../../contracts.lock.json) | contract | [FR-0002](ledger/FR-0002-unsigned-module-could-not-launch.md), [FR-0003](ledger/FR-0003-launch-was-planned-twice.md), [FR-0006](ledger/FR-0006-status-model-was-one-games-model.md) |
 | [`rook-games/games/rimworld/tests/Re.Eco.RimWorld.Tests/RimWorldWorkspaceTests.cs`](https://github.com/rookstudio/rook-games/blob/main/games/rimworld/tests/Re.Eco.RimWorld.Tests/RimWorldWorkspaceTests.cs) | test | [FR-0076](ledger/FR-0076-an-empty-rules-file-broke-every-rimworld-rules-consumer.md), [FR-0077](ledger/FR-0077-an-active-dependency-alternative-still-enabled-the-installed.md), [FR-0081](ledger/FR-0081-a-steam-launch-handoff-was-reported-as-refused.md) |
@@ -206,7 +207,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs`](../../tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs) | test | [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-72 guards protect a single entry and are linked from that entry.
+73 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

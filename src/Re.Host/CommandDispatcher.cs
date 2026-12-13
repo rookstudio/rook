@@ -23,6 +23,7 @@ internal sealed class CommandDispatcher
         PluginId source, CommandId id, TIn input, CancellationToken ct)
     {
         var plugin = _host.Plugin(source);
+        EnsureActive(plugin, id);
         if (!plugin.Builder.Commands.TryGetValue(id, out var registration))
             throw new CommandResolutionException(id, plugin.Builder.Commands.Keys);
 
@@ -42,6 +43,7 @@ internal sealed class CommandDispatcher
         PluginId source, CommandId id, object input, CancellationToken ct)
     {
         var plugin = _host.Plugin(source);
+        EnsureActive(plugin, id);
         if (!plugin.Builder.Commands.TryGetValue(id, out var registration))
             throw new CommandResolutionException(id, plugin.Builder.Commands.Keys);
 
@@ -87,6 +89,8 @@ internal sealed class CommandDispatcher
         IReadOnlyDictionary<string, object?>? typed, CancellationToken ct)
     {
         var plugin = _host.Plugin(source);
+        if (plugin.State != PluginState.Active)
+            return Array.Empty<CompletionCandidate>();
         if (!plugin.Builder.Commands.TryGetValue(id, out var registration))
             return Array.Empty<CompletionCandidate>();
 
@@ -128,6 +132,17 @@ internal sealed class CommandDispatcher
                 values[dependency] = typed?.GetValueOrDefault(dependency);
 
         return values;
+    }
+
+    private static void EnsureActive(RegisteredPlugin plugin, CommandId id)
+    {
+        if (plugin.State != PluginState.Active)
+        {
+            throw new CommandResolutionException(
+                id,
+                plugin.Builder.Commands.Keys,
+                $"plugin '{plugin.Id.Value}' is {plugin.State}; a command only routes while active.");
+        }
     }
 
     private object? ActivateService(RegisteredPlugin plugin, Type type)

@@ -53,12 +53,12 @@ The code has two composition layers with different semantics:
 | Layer | Mechanism | Binding | What it supports | What it cannot do |
 |---|---|---|---|---|
 | Module registration | `IModuleBuilder`, `ModuleServices` | **Early**: each module gets a forked bag; `AbsorbFrom` updates only the live bag | Host services, one-way base→dependent services | A base module cannot see a provider that registers later; no versions, no verdicts |
-| Plugin broker | `IPluginBuilder`, `IActivationContext`, `Export`/`Import`, extension points | **Late**: all `Configure` calls finish before imports/contributions commit | Cross-module imports, typed contributions, point policy, trust, statuses/verdicts | No lifecycle-aware exports yet; no `ModuleOrigin`; dynamic single-slot contributions are refused |
+| Plugin broker | `IPluginBuilder`, `IActivationContext`, `Export`/`Import`, extension points | **Late**: all `Configure` calls finish before imports/contributions commit | Cross-module imports, typed contributions, point policy, trust, statuses/verdicts, live export/command withdrawal | Registry contributions made during module registration remain restart-scoped; dynamic single-slot contributions are refused |
 
-The distinction is load-bearing. `library.local` imports `ICompatibilityRuntime` from `proton`
-optional (`LocalLibraryPlugin.cs:19`) and that works because `Import` is late-bound. DRG now uses
-the same principle through `drg/integration@1`: `DrgProductPlugin` declares the point and binds a
-slot during activation, while `DrgMint` contributes statically.
+The distinction is load-bearing. `library.local` owns `library/compatibility@1` and binds its slot
+during activation; `proton` contributes `ICompatibilityRuntime` statically. DRG uses the same
+principle through `drg/integration@1`: `DrgProductPlugin` declares the point and binds a slot
+during activation, while `DrgMint` contributes statically.
 
 Production facts:
 

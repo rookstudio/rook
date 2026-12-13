@@ -223,19 +223,23 @@ new `IExtensionPoint<T>` for each would create a sixth convention.
 
 Recipes is the best platform-wide example after DRG:
 
-- `LoaderFamilies.All` is a closed list of BepInEx 5, BepInEx 6 and recursive MelonLoader
-  (`LoaderFamilies.cs:63-64`).
-- `GamePack` has closed constants `bepinex-thunderstore/v1` / `melonloader-thunderstore/v1`
-  (`GamePack.cs:14-15`) and a static `knownPrimitives` set including the three loader primitives.
-- `Re.Tool.EcosystemSync` references `LoaderFamilies` directly (`Gateway.cs:235-261`,
+- `LoaderFamilies.All` is a closed list of BepInEx 5, BepInEx 6 and recursive MelonLoader. The
+  descriptors now live in the shared `Re.GameFamilies.Loaders` assembly, not in the Recipes
+  module, so the runtime and the generator read the same primitive.
+- `GamePack` keeps its public `bepinex-thunderstore/v1` / `melonloader-thunderstore/v1`
+  constants as aliases of the shared descriptor names and a static `knownPrimitives` set including
+  the three loader primitives.
+- `Re.Tool.EcosystemSync` references the shared `LoaderFamilies` directly (`Gateway.cs:235-261`,
   `PackBuilder.cs:105`), so the **generator** is closed too.
 - FR-0115: 96 of 412 Thunderstore games are catalog-only; classic MelonLoader and other families
   cannot become packs by adding data. The friction entry explicitly says: add compiled
   loader-family primitives with exact allowlists, digests and staged commits; **do not widen the
   pack schema into an install-rule language**.
 
-So an extension point is necessary but not sufficient. The correct shape is a **compiled
-loader-family primitive SDK**:
+So an extension point is necessary but not sufficient. The descriptor extraction is the first
+step; the remaining compiler-visible provider contract is still cut because no second implementer
+with real installation rules exists. The correct shape is a **compiled loader-family primitive
+SDK**:
 
 - a public `LoaderFamilyProvider` contract (primitive id, family, profile primitive/variant, label,
   preloader, base roots, log paths, config roots, archive mapper, install/allowlist rules);

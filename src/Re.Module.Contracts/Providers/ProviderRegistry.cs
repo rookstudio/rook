@@ -1,3 +1,5 @@
+using Re.Abi;
+
 namespace Re.Product;
 
 /// <summary>What to do when two providers claim one key.</summary>
@@ -40,13 +42,19 @@ public sealed record ProviderConflict<TKey>(
 
 /// <summary>A registration handle. Disposing it removes exactly the entry it created; a handle
 /// whose entry was replaced or removed earlier is a no-op. Owner strings let a module generation
-/// withdraw every entry it registered without relying on reference snapshots.</summary>
-public sealed class ProviderRegistration<TKey, TProvider> : IDisposable
+/// withdraw every entry it registered without relying on reference snapshots. A handle can also be
+/// suspended and resumed with its owning plugin: suspension hides the provider without removing
+/// it, so a later resume restores the same instance.</summary>
+public sealed class ProviderRegistration<TKey, TProvider> : IPluginAttachment
     where TKey : notnull
     where TProvider : class
 {
+    internal const int StateStale = 0;
+    internal const int StateActive = 1;
+    internal const int StateSuspended = 2;
+
     private readonly ProviderRegistry<TKey, TProvider> _registry;
-    private int _active = 1;
+    private int _state = StateActive;
 
     internal ProviderRegistration(
         ProviderRegistry<TKey, TProvider> registry,
@@ -74,17 +82,30 @@ public sealed class ProviderRegistration<TKey, TProvider> : IDisposable
     /// <summary>The host-assigned owner, such as a module id; null for a host/test entry.</summary>
     public string? Owner { get; }
 
-    /// <summary>False after disposal or after a replacing registration deactivated this handle.</summary>
-    public bool IsActive => Volatile.Read(ref _active) == 1;
+    /// <summary>False while suspended, after disposal, or after a replacing registration
+    /// deactivated this handle.</summary>
+    public bool IsActive => Volatile.Read(ref _state) == StateActive;
+
+    /// <summary>True while the entry is suspended; false when active or stale.</summary>
+    public bool IsSuspended => Volatile.Read(ref _state) == StateSuspended;
+
+    internal int State => Volatile.Read(ref _state);
+
+    /// <summary>Hides the entry without removing it. Idempotent; a stale or disposed handle no-ops.</summary>
+    public void Suspend() => _registry.Suspend(this);
+
+    /// <summary>Restores a suspended entry. Idempotent; a stale or disposed handle no-ops, and a
+    /// key registered by another handle in the meantime stays with that owner.</summary>
+    public void Resume() => _registry.Resume(this);
 
     /// <summary>Removes the entry this handle owns; a stale or already-disposed handle is a no-op.</summary>
-    public void Dispose()
-    {
-        if (Interlocked.Exchange(ref _active, 0) == 1)
-            _registry.Unregister(this);
-    }
+    public void Dispose() => _registry.Unregister(this);
 
-    internal void Deactivate() => Interlocked.Exchange(ref _active, 0);
+    internal void MarkSuspended() => Volatile.Write(ref _state, StateSuspended);
+
+    internal void MarkActive() => Volatile.Write(ref _state, StateActive);
+
+    internal void Deactivate() => Volatile.Write(ref _state, StateStale);
 }
 
 /// <summary>The one keyed provider set the host uses for accounts, share adapters, netplay,
@@ -102,7 +123,8 @@ public sealed class ProviderRegistry<TKey, TProvider>
         ProviderMetadata Metadata,
         string? Owner,
         long Sequence,
-        ProviderRegistration<TKey, TProvider> Handle);
+        ProviderRegistration<TKey, TProvider> Handle,
+        bool Suspended = false);
 
     private readonly Lock _gate = new();
     private readonly Dictionary<TKey, Entry> _entries;
@@ -135,12 +157,14 @@ public sealed class ProviderRegistry<TKey, TProvider>
     /// <summary>Raised after a real add or removal, outside the registry lock.</summary>
     public event EventHandler? Changed;
 
-    /// <summary>The active entries, ordered by descending priority and then declaration order.</summary>
+    /// <summary>The active entries, ordered by descending priority and then declaration order.
+    /// Suspended entries are retained for resume but omitted from this view.</summary>
     public IReadOnlyList<ProviderEntry<TKey, TProvider>> Entries()
     {
         lock (_gate)
         {
             return _entries.Values
+                .Where(entry => !entry.Suspended)
                 .OrderByDescending(entry => entry.Metadata.Priority)
                 .ThenBy(entry => entry.Sequence)
                 .Select(ToPublic)
@@ -159,12 +183,12 @@ public sealed class ProviderRegistry<TKey, TProvider>
         }
     }
 
-    /// <summary>Resolves one active provider by key.</summary>
+    /// <summary>Resolves one active provider by key; a suspended entry resolves as absent.</summary>
     public bool TryGet(TKey key, out TProvider? provider)
     {
         lock (_gate)
         {
-            if (_entries.TryGetValue(key, out var entry))
+            if (_entries.TryGetValue(key, out var entry) && !entry.Suspended)
             {
                 provider = entry.Provider;
                 return true;
@@ -180,7 +204,8 @@ public sealed class ProviderRegistry<TKey, TProvider>
 
     /// <summary>Registers one provider and returns its lifecycle handle. A duplicate under
     /// <see cref="ProviderConflictPolicy.Reject"/> throws; FirstWins returns an inactive handle;
-    /// Replace deactivates the previous handle and installs this one.</summary>
+    /// Replace deactivates the previous handle and installs this one. A suspended entry keeps its
+    /// key free: the new registration displaces it and the old handle becomes stale.</summary>
     public ProviderRegistration<TKey, TProvider> Register(
         TKey key,
         TProvider provider,
@@ -195,24 +220,32 @@ public sealed class ProviderRegistry<TKey, TProvider>
         {
             if (_entries.TryGetValue(key, out var existing))
             {
-                var conflict = new ProviderConflict<TKey>(
-                    key, ConflictPolicy.ToString(), existing.Owner, owner);
-                _conflicts.Add(conflict);
-                switch (ConflictPolicy)
+                if (existing.Suspended)
                 {
-                    case ProviderConflictPolicy.FirstWins:
-                        handle = new ProviderRegistration<TKey, TProvider>(
-                            this, key, provider, meta, owner);
-                        handle.Deactivate();
-                        return handle;
-                    case ProviderConflictPolicy.Replace:
-                        existing.Handle.Deactivate();
-                        _entries.Remove(key);
-                        break;
-                    default:
-                        throw new InvalidOperationException(
-                            $"Provider key '{key}' is already registered by "
-                            + $"'{existing.Owner ?? "the host"}'.");
+                    existing.Handle.Deactivate();
+                    _entries.Remove(key);
+                }
+                else
+                {
+                    var conflict = new ProviderConflict<TKey>(
+                        key, ConflictPolicy.ToString(), existing.Owner, owner);
+                    _conflicts.Add(conflict);
+                    switch (ConflictPolicy)
+                    {
+                        case ProviderConflictPolicy.FirstWins:
+                            handle = new ProviderRegistration<TKey, TProvider>(
+                                this, key, provider, meta, owner);
+                            handle.Deactivate();
+                            return handle;
+                        case ProviderConflictPolicy.Replace:
+                            existing.Handle.Deactivate();
+                            _entries.Remove(key);
+                            break;
+                        default:
+                            throw new InvalidOperationException(
+                                $"Provider key '{key}' is already registered by "
+                                + $"'{existing.Owner ?? "the host"}'.");
+                    }
                 }
             }
 
@@ -278,9 +311,13 @@ public sealed class ProviderRegistry<TKey, TProvider>
 
     internal void Unregister(ProviderRegistration<TKey, TProvider> handle)
     {
-        EventHandler? changed;
+        EventHandler? changed = null;
         lock (_gate)
         {
+            if (handle.State == ProviderRegistration<TKey, TProvider>.StateStale)
+                return;
+
+            handle.Deactivate();
             if (!_entries.TryGetValue(handle.Key, out var entry)
                 || !ReferenceEquals(entry.Handle, handle))
             {
@@ -288,6 +325,60 @@ public sealed class ProviderRegistry<TKey, TProvider>
             }
 
             _entries.Remove(handle.Key);
+            _revision++;
+            changed = Changed;
+        }
+
+        changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    internal void Suspend(ProviderRegistration<TKey, TProvider> handle)
+    {
+        EventHandler? changed = null;
+        lock (_gate)
+        {
+            if (handle.State != ProviderRegistration<TKey, TProvider>.StateActive)
+                return;
+
+            if (!_entries.TryGetValue(handle.Key, out var entry)
+                || !ReferenceEquals(entry.Handle, handle))
+            {
+                handle.Deactivate();
+                return;
+            }
+
+            handle.MarkSuspended();
+            if (entry.Suspended)
+                return;
+
+            _entries[handle.Key] = entry with { Suspended = true };
+            _revision++;
+            changed = Changed;
+        }
+
+        changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    internal void Resume(ProviderRegistration<TKey, TProvider> handle)
+    {
+        EventHandler? changed = null;
+        lock (_gate)
+        {
+            if (handle.State != ProviderRegistration<TKey, TProvider>.StateSuspended)
+                return;
+
+            if (!_entries.TryGetValue(handle.Key, out var entry)
+                || !ReferenceEquals(entry.Handle, handle))
+            {
+                handle.Deactivate();
+                return;
+            }
+
+            handle.MarkActive();
+            if (!entry.Suspended)
+                return;
+
+            _entries[handle.Key] = entry with { Suspended = false };
             _revision++;
             changed = Changed;
         }

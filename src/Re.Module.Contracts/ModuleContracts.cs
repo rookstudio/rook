@@ -184,6 +184,24 @@ public interface IModuleBuilder
     /// with no instance model returns an empty list and declares capabilities accordingly.</summary>
     void AddGame(IGameStatus game);
 
+    /// <summary>Contributes one game status and names the plugin whose activation owns it. The
+    /// card is hidden while that plugin is disabled and returns on re-enable. A host that predates
+    /// attachment keeps the contribution for the whole module generation.</summary>
+    void AddGame(IGameStatus game, PluginId owner)
+    {
+        _ = owner;
+        AddGame(game);
+    }
+
+    /// <summary>Attaches a module-registered lifecycle handle to a plugin's activation. The host
+    /// suspends it on deactivation or failed activation and resumes it on the next success. The
+    /// module still owns disposal when the generation unloads.</summary>
+    void Attach(PluginId plugin, IPluginAttachment attachment)
+    {
+        _ = plugin;
+        _ = attachment;
+    }
+
     /// <summary>Registers one account provider. The loader seeds the account provider registry
     /// before modules register and applies accepted contributions after the whole load succeeds; a
     /// provider manifest declares

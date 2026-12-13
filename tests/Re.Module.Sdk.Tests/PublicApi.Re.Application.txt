@@ -1068,6 +1068,7 @@ type Re.Application.Trust.TrustRotationPlanner
 type Re.Product.GameStatusRegistry
   ctor()
   event System.EventHandler Changed
+  method Re.Abi.IPluginAttachment Register(Re.Product.IGameStatus)
   method System.Boolean Remove(System.String)
   method System.Boolean RemoveProvider(Re.Product.IGameStatusProvider)
   method System.Collections.Generic.IReadOnlyList<Re.Product.GameStatusConflict> ListConflicts()

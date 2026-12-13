@@ -20,6 +20,31 @@ public sealed class GameStatusRegistryTests
     }
 
     [Fact]
+    public async Task ScopedRegistrationHidesAndRestoresTheCard()
+    {
+        var registry = new GameStatusRegistry();
+        var game = new FakeGame("eco:scoped");
+
+        var handle = registry.Register(game);
+        (await registry.ListAsync()).Should().ContainSingle().Which.Should().BeSameAs(game);
+
+        handle.Suspend();
+        handle.IsSuspended.Should().BeTrue();
+        (await registry.ListAsync()).Should().BeEmpty();
+        registry.StaticIds.Should().BeEmpty();
+
+        handle.Resume();
+        handle.IsSuspended.Should().BeFalse();
+        (await registry.ListAsync()).Should().ContainSingle().Which.Should().BeSameAs(game);
+
+        handle.Dispose();
+        (await registry.ListAsync()).Should().BeEmpty();
+        handle.Suspend();
+        handle.Resume();
+        handle.IsSuspended.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task ProviderIsRequeriedOnEveryRead()
     {
         var reads = 0;

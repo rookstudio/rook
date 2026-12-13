@@ -6,21 +6,21 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-134 entries: 101 fixed, 27 open, 6 accepted.
+135 entries: 102 fixed, 27 open, 6 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 134 |
-| Fixed | 101 |
+| Entries | 135 |
+| Fixed | 102 |
 | Open | 27 |
 | Accepted | 6 |
 | Open P0 | 0 |
 | Open P1 | 8 |
-| Guard references | 158 |
-| Distinct guards | 115 |
+| Guard references | 161 |
+| Distinct guards | 117 |
 
 ## Open
 
@@ -71,6 +71,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
+| [FR-0135](ledger/FR-0135-recipes-embedded-providers.md) | 2026-12-14 | p1 | module/recipes | Recipes embedded its loader families and package source |  | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/ProviderContractTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/RecipeModuleTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/MelonLoaderTests.cs) |
 | [FR-0134](ledger/FR-0134-policy-fields-had-no-runtime-behavior.md) | 2026-12-13 | p1 | module/extension | Wire and conflict policy fields had no runtime behavior |  | [`test`](../../tests/Re.Host.Tests/BrokerTests.cs)<br>[`test`](../../tests/Re.Cli.Tests/PromptConflictDemandTests.cs) |
 | [FR-0133](ledger/FR-0133-refused-point-verdicts-were-visible-only-inside-the-plugin.md) | 2026-12-13 | p1 | module/extension | Refused point verdicts were visible only inside the plugin |  | [`test`](../../tests/Re.Modules.Tests/ModuleHealthTests.cs)<br>[`test`](../../tests/Re.Cli.Tests/CliAppTests.cs) |
 | [FR-0132](ledger/FR-0132-capture-list-hid-identifiers-and-scan-warnings.md) | 2026-12-13 | p2 | launcher/cli | Capture list hid identifiers and scan warnings |  | [`test`](../../tests/Re.Cli.Tests/CaptureCommandTests.cs) |
@@ -178,8 +179,8 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | Root | Entries | Fixed | Open | Accepted |
 |---|---:|---:|---:|---:|
 | game | 32 | 18 | 13 | 1 |
+| module | 31 | 25 | 3 | 3 |
 | sdk | 31 | 19 | 11 | 1 |
-| module | 30 | 24 | 3 | 3 |
 | launcher | 19 | 18 | 0 | 1 |
 | tooling | 17 | 17 | 0 | 0 |
 | contracts | 4 | 4 | 0 | 0 |
@@ -205,6 +206,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook-games/games/hytale/tests/Re.Eco.Hytale.Tests/HytaleStateTests.cs`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/HytaleStateTests.cs) | test | [FR-0007](ledger/FR-0007-module-state-was-process-local.md), [FR-0088](ledger/FR-0088-two-processes-could-create-instances-with-the-same-name.md) |
 | [`rook-games/games/terraria/tests/Re.Module.Terraria.Tests/TerrariaContentTests.cs`](https://github.com/rookstudio/rook-games/blob/main/games/terraria/tests/Re.Module.Terraria.Tests/TerrariaContentTests.cs) | test | [FR-0030](ledger/FR-0030-single-install-games-had-no-stable-content-instance-id.md), [FR-0033](ledger/FR-0033-workshop-version-pins-were-advisory.md) |
 | [`rook-modules/tests/Re.Module.Accounts.Tests/AccountMaterialTests.cs`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Accounts.Tests/AccountMaterialTests.cs) | test | [FR-0025](ledger/FR-0025-an-online-game-session-needed-two-secrets-through-a-one-secr.md), [FR-0027](ledger/FR-0027-account-login-and-session-contracts-assume-one-auth-shape.md) |
+| [`rook-modules/tests/Re.Module.Recipes.Tests/RecipeModuleTests.cs`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/RecipeModuleTests.cs) | test | [FR-0020](ledger/FR-0020-status-materialized-the-whole-storefront.md), [FR-0135](ledger/FR-0135-recipes-embedded-providers.md) |
 | [`rook/daemon/src/tests.rs`](../../daemon/src/tests.rs) | test | [FR-0057](ledger/FR-0057-daemon-frame-bound-was-below-a-legitimate-result.md), [FR-0071](ledger/FR-0071-the-edge-frame-bound-was-below-a-worst-case-result.md) |
 | [`rook/tests/Re.Application.Tests/DaemonCommandTests.cs`](../../tests/Re.Application.Tests/DaemonCommandTests.cs) | test | [FR-0063](ledger/FR-0063-one-oversized-stderr-line-bypassed-the-daemon-cap.md), [FR-0074](ledger/FR-0074-an-acknowledged-command-had-no-recovery-row.md) |
 | [`rook/tests/Re.Application.Tests/DaemonSocketTests.cs`](../../tests/Re.Application.Tests/DaemonSocketTests.cs) | test | [FR-0068](ledger/FR-0068-concurrent-daemon-starts-recovered-before-either-owned-the-endpoint.md), [FR-0069](ledger/FR-0069-daemon-handshake-and-request-lines-were-unbounded.md) |
@@ -220,7 +222,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs`](../../tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs) | test | [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-85 guards protect a single entry and are linked from that entry.
+86 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

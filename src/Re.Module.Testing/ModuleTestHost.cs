@@ -733,6 +733,8 @@ public sealed class ModuleTestHost : IAsyncDisposable
         var plugins = new List<(PluginId Id, IPlugin Plugin, ModuleOrigin Origin)>();
         var doctorProbes = new List<IDoctorProbe>();
         var games = new List<IGameStatus>();
+        var gameOwners = new Dictionary<IGameStatus, PluginId>(ReferenceEqualityComparer.Instance);
+        var attachments = new List<(PluginId Plugin, IPluginAttachment Attachment)>();
         var accountProvidersContributed = new List<IAccountProvider>();
         var shareGamesContributed = new List<IShareGame>();
         var daemonKinds = new List<string>();
@@ -762,6 +764,9 @@ public sealed class ModuleTestHost : IAsyncDisposable
             plugins.AddRange(builder.Plugins.Select(plugin => (plugin.Id, plugin.Plugin, origin)));
             doctorProbes.AddRange(builder.DoctorProbes);
             games.AddRange(builder.Games);
+            foreach (var (game, owner) in builder.GameOwners)
+                gameOwners[game] = owner;
+            attachments.AddRange(builder.Attachments);
             accountProvidersContributed.AddRange(builder.AccountProviders);
             shareGamesContributed.AddRange(builder.ShareGames);
             daemonKinds.AddRange(builder.DaemonKinds);
@@ -773,12 +778,22 @@ public sealed class ModuleTestHost : IAsyncDisposable
         foreach (var game in shareGamesContributed)
             shareGames.Add(game);
         // Static AddGame contributions seed the same registry a module's provider targets, so a
-        // test reads both through one snapshot.
+        // test reads both through one snapshot. A named owner attaches after the plugin exists,
+        // matching the production composition.
+        var gameRegistrations = new List<(PluginId Owner, IPluginAttachment Handle)>();
         foreach (var game in games)
-            gameStatuses.Add(game);
+        {
+            var handle = gameStatuses.Register(game);
+            if (gameOwners.TryGetValue(game, out var owner))
+                gameRegistrations.Add((owner, handle));
+        }
 
         foreach (var (id, plugin, origin) in plugins)
             host.AddPlugin(id, plugin, options.TrustLevel, origin);
+        foreach (var (owner, handle) in gameRegistrations)
+            host.Attach(owner, handle);
+        foreach (var (plugin, attachment) in attachments)
+            host.Attach(plugin, attachment);
         await host.BuildAsync(ct);
 
         var commands = host.InstalledPlugins
@@ -940,6 +955,9 @@ public sealed class ModuleTestHost : IAsyncDisposable
         public List<(PluginId Id, IPlugin Plugin)> Plugins { get; } = [];
         public List<IDoctorProbe> DoctorProbes { get; } = [];
         public List<IGameStatus> Games { get; } = [];
+        public Dictionary<IGameStatus, PluginId> GameOwners { get; } =
+            new(ReferenceEqualityComparer.Instance);
+        public List<(PluginId Plugin, IPluginAttachment Attachment)> Attachments { get; } = [];
         public List<IAccountProvider> AccountProviders { get; } = [];
         public List<IShareGame> ShareGames { get; } = [];
         public List<string> DaemonKinds { get; } = [];
@@ -960,6 +978,18 @@ public sealed class ModuleTestHost : IAsyncDisposable
         {
             ArgumentNullException.ThrowIfNull(game);
             Games.Add(game);
+        }
+
+        public void AddGame(IGameStatus game, PluginId owner)
+        {
+            AddGame(game);
+            GameOwners[game] = owner;
+        }
+
+        public void Attach(PluginId plugin, IPluginAttachment attachment)
+        {
+            ArgumentNullException.ThrowIfNull(attachment);
+            Attachments.Add((plugin, attachment));
         }
 
         public void AddAccountProvider(IAccountProvider provider)

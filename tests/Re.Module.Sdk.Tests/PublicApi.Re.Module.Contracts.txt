@@ -534,8 +534,10 @@ type Re.Module.Sdk.IModuleBuilder
   method System.Void AddDaemonHandler(System.String, System.Func<Re.Application.Operations.DaemonRequest, System.Threading.CancellationToken, System.Threading.Tasks.Task<Re.Application.Operations.SubmitResolution>>)
   method System.Void AddDoctorProbe(Re.Application.Doctor.IDoctorProbe)
   method System.Void AddGame(Re.Product.IGameStatus)
+  method System.Void AddGame(Re.Product.IGameStatus, Re.Abi.PluginId)
   method System.Void AddPlugin(Re.Abi.PluginId, Re.Abi.IPlugin)
   method System.Void AddShareGame(Re.Product.Sharing.IShareGame)
+  method System.Void Attach(Re.Abi.PluginId, Re.Abi.IPluginAttachment)
   property Re.Module.Sdk.ModuleServices Services
 type Re.Module.Sdk.INetplayGame
   method System.Threading.Tasks.Task<Re.Module.Sdk.NetplayHostEndpoint> DiscoverHostAsync(System.Threading.CancellationToken)
@@ -2653,6 +2655,7 @@ type Re.Product.IGameStatusProvider
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.IGameStatus>> ListAsync(System.Threading.CancellationToken)
 type Re.Product.IGameStatusRegistry
   event System.EventHandler Changed
+  method Re.Abi.IPluginAttachment Register(Re.Product.IGameStatus)
   method System.Boolean Remove(System.String)
   method System.Boolean RemoveProvider(Re.Product.IGameStatusProvider)
   method System.Collections.Generic.IReadOnlyList<Re.Product.GameStatusConflict> ListConflicts()
@@ -3495,6 +3498,12 @@ type Re.Product.LauncherWindowView
   property System.Boolean Fullscreen
   property System.Int32 Height
   property System.Int32 Width
+type Re.Product.NullPluginAttachment
+  field Re.Product.NullPluginAttachment Instance
+  method System.Void Dispose()
+  method System.Void Resume()
+  method System.Void Suspend()
+  property System.Boolean IsSuspended
 type Re.Product.PartyInviteRegistry
   ctor(System.TimeProvider)
   method Re.Product.ProviderRegistration<System.String, Re.Product.IPartyInviteSource> AddSourceWithOwner(Re.Product.IPartyInviteSource, System.String)
@@ -3776,8 +3785,11 @@ type Re.Product.ProviderMetadata
   property System.String Description
 type Re.Product.ProviderRegistration<TKey, TProvider>
   method System.Void Dispose()
+  method System.Void Resume()
+  method System.Void Suspend()
   property Re.Product.ProviderMetadata Metadata
   property System.Boolean IsActive
+  property System.Boolean IsSuspended
   property System.String Owner
   property TKey Key
   property TProvider Provider

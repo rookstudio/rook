@@ -142,6 +142,17 @@ public sealed class LauncherModuleSet : IDisposable
     /// game.</summary>
     public List<IGameStatus> Games { get; } = [];
 
+    /// <summary>The plugin that owns a game contribution's activation, when the module named one.
+    /// The composition registers the card with the registry and attaches the returned handle to
+    /// this plugin.</summary>
+    public Dictionary<IGameStatus, PluginId> GameOwners { get; } =
+        new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>Module-registered provider handles whose visibility follows a plugin's activation.
+    /// The composition attaches them after the plugin exists; the provider remains generation-owned
+    /// for disposal.</summary>
+    public List<(PluginId Plugin, IPluginAttachment Attachment)> Attachments { get; } = [];
+
     /// <summary>Account providers contributed by modules, in load order. The composition applies
     /// them to the seeded registry after the load succeeds; validation loads never mutate it.</summary>
     public List<IAccountProvider> AccountProviders { get; } = [];
@@ -231,6 +242,8 @@ public sealed class LauncherModuleSet : IDisposable
         DoctorProbes.Clear();
         DaemonHandlers.Clear();
         Games.Clear();
+        GameOwners.Clear();
+        Attachments.Clear();
         AccountProviders.Clear();
         ShareGames.Clear();
         IDynamicCommandSource[] contributed;
@@ -1100,11 +1113,14 @@ public static class LauncherModuleLoader
                             continue;
                         }
                         result.Games.Add(game);
+                        if (builder.GameOwners.TryGetValue(game, out var owner))
+                            result.GameOwners[game] = owner;
                         contributedGames.Add(game);
                     }
                     TrackGameStatusAdditions(result, liveGames, contributedGames);
                     TrackGameStatusProviderAdditions(
                         result, liveGames, contributedProviders);
+                    result.Attachments.AddRange(builder.Attachments);
                     foreach (var provider in builder.AccountProviders)
                     {
                         if (string.IsNullOrWhiteSpace(provider.Id))
@@ -1749,6 +1765,11 @@ public static class LauncherModuleLoader
 
         public List<IGameStatus> Games { get; } = [];
 
+        public Dictionary<IGameStatus, PluginId> GameOwners { get; } =
+            new(ReferenceEqualityComparer.Instance);
+
+        public List<(PluginId Plugin, IPluginAttachment Attachment)> Attachments { get; } = [];
+
         public List<IAccountProvider> AccountProviders { get; } = [];
 
         public List<IShareGame> ShareGames { get; } = [];
@@ -1775,6 +1796,21 @@ public static class LauncherModuleLoader
             ArgumentNullException.ThrowIfNull(game);
             ArgumentException.ThrowIfNullOrWhiteSpace(game.Id);
             Games.Add(game);
+        }
+
+        public void AddGame(IGameStatus game, PluginId owner)
+        {
+            ArgumentNullException.ThrowIfNull(game);
+            ArgumentException.ThrowIfNullOrWhiteSpace(owner.Value);
+            AddGame(game);
+            GameOwners[game] = owner;
+        }
+
+        public void Attach(PluginId plugin, IPluginAttachment attachment)
+        {
+            ArgumentNullException.ThrowIfNull(attachment);
+            ArgumentException.ThrowIfNullOrWhiteSpace(plugin.Value);
+            Attachments.Add((plugin, attachment));
         }
 
         public void AddAccountProvider(IAccountProvider provider)

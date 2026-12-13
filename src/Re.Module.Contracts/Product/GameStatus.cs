@@ -1,3 +1,5 @@
+using Re.Abi;
+
 using Re.Vocab.Core;
 
 namespace Re.Product;
@@ -52,6 +54,16 @@ public interface IGameStatusRegistry
     /// <summary>Registers one static contribution. A duplicate id keeps the first registration and
     /// does not change the revision.</summary>
     void Add(IGameStatus game);
+
+    /// <summary>Registers one static contribution and returns its lifecycle handle. A plugin can
+    /// attach the handle to its activation so disabling the plugin hides the card without
+    /// unregistering the module. The default keeps older registries source-compatible: it adds the
+    /// game and returns a no-op handle.</summary>
+    IPluginAttachment Register(IGameStatus game)
+    {
+        Add(game);
+        return NullPluginAttachment.Instance;
+    }
 
     /// <summary>Registers a dynamic source. The same provider instance registered twice keeps one;
     /// the first registration wins.</summary>
@@ -155,3 +167,33 @@ public sealed record GameSubjectRef(string Kind, string Id, string? DisplayName 
 
 /// <summary>One first-run step. <see cref="Command"/> is null for an informational step.</summary>
 public sealed record ReadinessStep(string Label, bool Done, string? Command);
+
+/// <summary>The no-op attachment an older registry returns when it cannot expose a lifecycle
+/// handle. It keeps the game registered for the whole module generation.</summary>
+public sealed class NullPluginAttachment : IPluginAttachment
+{
+    /// <summary>The shared no-op handle.</summary>
+    public static readonly NullPluginAttachment Instance = new();
+
+    private NullPluginAttachment()
+    {
+    }
+
+    /// <summary>Always false: the contribution never hides.</summary>
+    public bool IsSuspended => false;
+
+    /// <summary>No-op.</summary>
+    public void Suspend()
+    {
+    }
+
+    /// <summary>No-op.</summary>
+    public void Resume()
+    {
+    }
+
+    /// <summary>No-op: a generation-owned registration is not removed here.</summary>
+    public void Dispose()
+    {
+    }
+}

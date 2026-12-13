@@ -53,7 +53,7 @@ The code has two composition layers with different semantics:
 | Layer | Mechanism | Binding | What it supports | What it cannot do |
 |---|---|---|---|---|
 | Module registration | `IModuleBuilder`, `ModuleServices` | **Early**: each module gets a forked bag; `AbsorbFrom` updates only the live bag | Host services, one-way base→dependent services | A base module cannot see a provider that registers later; no versions, no verdicts |
-| Plugin broker | `IPluginBuilder`, `IActivationContext`, `Export`/`Import`, extension points | **Late**: all `Configure` calls finish before imports/contributions commit | Cross-module imports, typed contributions, point policy, trust, statuses/verdicts, live export/command withdrawal | Registry contributions made during module registration remain restart-scoped; dynamic single-slot contributions are refused |
+| Plugin broker | `IPluginBuilder`, `IActivationContext`, `Export`/`Import`, extension points, plugin attachments | **Late**: all `Configure` calls finish before imports/contributions commit | Cross-module imports, typed contributions, point policy, trust, statuses/verdicts, live export/command withdrawal, suspend/resume of attached provider handles | A registry contribution no plugin attaches remains generation-owned for the whole generation; dynamic single-slot contributions are refused |
 
 The distinction is load-bearing. `library.local` owns `library/compatibility@1` and binds its slot
 during activation; `proton` contributes `ICompatibilityRuntime` statically. DRG uses the same
@@ -151,8 +151,10 @@ is required before this becomes a public provider contract.
   has no production caller. Registry contributions are now generation-owned: the loader tracks
   identity-checked cleanups and account/share handles, so `LauncherModuleSet.Unload` withdraws
   netplay adapters, server browsers, party providers, game cards/providers and account/share
-  entries. Disabling one plugin without unloading its generation remains broker-local; unloading
-  the module generation is the supported registry lifecycle.
+  entries. A provider registration can also be attached with `IActivationContext.Attach`; the
+  broker then suspends it on disable or failed activation and resumes the same handle on re-enable,
+  while unloading the module generation still disposes it. A registry contribution no plugin
+  attached remains generation-owned for the whole generation.
 - **Diagnostics.** Ring 2 populates module id, manifest version, broker contribution id and
   stable reason code; `re.import` is the named lifecycle diagnostic. `rl module list --health`
   now surfaces refused point verdicts under the contributing module, including trust, conflict,
@@ -225,52 +227,41 @@ game-status providers) should converge on the same keyed-provider contract or at
 rules: first/priority winner, duplicate verdict, eligibility, remove/disable, diagnostics. Adding a
 new `IExtensionPoint<T>` for each would create a sixth convention.
 
-### Recipes: loader families are compiled primitives, not pack fields
+### Recipes: providers own families and package sources
 
-Recipes is the best platform-wide example after DRG:
+Recipes is now the platform-wide provider example, not an exception:
 
-- `LoaderFamilies.All` is the built-in list of BepInEx 5, BepInEx 6 and recursive MelonLoader.
-  The descriptors live in the shared `Re.GameFamilies.Loaders` assembly, not in the Recipes
-  module, so the runtime and the generator read the same primitive. `LoaderFamilyRegistry`
-  provides a keyed compiled-descriptor set for a caller that needs to add a first-party family
-  without changing pack data.
-- `GamePack` keeps its public `bepinex-thunderstore/v1` / `melonloader-thunderstore/v1`
-  constants as aliases of the shared descriptor names and a static `knownPrimitives` set including
-  the three loader primitives.
-- `Re.Tool.EcosystemSync` references the shared `LoaderFamilies` directly (`Gateway.cs:235-261`,
-  `PackBuilder.cs:105`), so the **generator** is closed too.
-- FR-0115: 96 of 412 Thunderstore games are catalog-only; classic MelonLoader and other families
-  cannot become packs by adding data. The friction entry explicitly says: add compiled
-  loader-family primitives with exact allowlists, digests and staged commits; **do not widen the
-  pack schema into an install-rule language**.
+- `Re.GameFamilies.Loaders` defines `LoaderFamily` and `ILoaderFamilyProvider`; the first-party
+  providers live in `Re.Module.Loaders` (BepInEx 5, BepInEx 6, recursive MelonLoader). A descriptor
+  owns the primitive, family, profile shape, preloader, roots, log/config facts, config seed and
+  archive mapper. A consumer never switches on the family name.
+- `Re.GameFamilies.Content` defines `IPackageSourceProvider`, `IPackageSource` and
+  `PackageSourceRegistry`; the Thunderstore implementation lives in `Re.Module.Thunderstore`.
+  Search, exact versions, dependency resolution, verified downloads, catalog and the content-id
+  prefix are descriptor/source facts, not Recipes constants.
+- `RecipesModule` resolves both registries from `ModuleServices` and builds a `PackVocabulary`.
+  Pack validation, runtime, diagnostics, verify, content, share and commands read the vocabulary.
+  A missing provider produces a diagnostic; effectful operations are refused while cards remain
+  inspectable. The pack format still carries only data and stable strings
+  (`bepinex-thunderstore/v1`, `thunderstore.source`, `thunderstore:Namespace/Name`), never an
+  install-rule language.
+- `Re.Tool.EcosystemSync` constructs the first-party providers explicitly
+  (`FirstPartyLoaderFamilies`, the Thunderstore descriptor) and uses the same registry/descriptor
+  types. It no longer imports Recipes internals or a closed static family list.
+- A first-party provider module is an ordinary extension module: `loaders` and `thunderstore`
+  publish their registries, and `recipes` declares `after: ["loaders", "thunderstore"]`. A pack
+  whose source or family is not registered stays visible and gets a provider-specific reason.
 
-So an extension point is necessary but not sufficient. The descriptor extraction is the first
-step; the remaining compiler-visible provider contract is still cut because no second implementer
-with real installation rules exists. The correct shape is a **compiled loader-family primitive
-SDK**:
-
-- a public `LoaderFamilyProvider` contract (primitive id, family, profile primitive/variant, label,
-  preloader, base roots, log paths, config roots, archive mapper, install/allowlist rules);
-- a registry keyed by primitive/family, owned by Recipes;
-- `GamePack.Validate` and `requires.primitives` consult installed providers, not a static set;
-- the pack admission/index records the provider id, contract version and primitive;
-- `Re.Tool.EcosystemSync` reads provider descriptors so generated packs and catalog reasons stay
-  truthful;
-- `LoaderInstaller`/`LoaderArchive` remain generic; the provider supplies family-specific mapping
-  and rules;
-- the pack schema stays data-only: no scripts, paths or install-rule language.
-
-The first implementation should be first-party (classic MelonLoader, then a named family such as
-Northstar/Shimloader) and should ship exact allowlists, digests and staged commits. Only after that
-does a third-party provider point make sense. Opening the runtime point without the generator and
-pack descriptor path would create another `re.games/definitions`: declared, never contributed.
+The remaining boundary is deliberate: a new family still supplies compiled install/allowlist
+rules, and the pack schema is not widened into scripts or install-rule JSON. A third-party family
+does not need a new Recipes branch; it needs a provider module and a pack using its primitive.
 
 ### Other platform candidates, ranked
 
 | Candidate | Second implementer exists? | Shape | When |
 |---|---|---|---|
 | DRG integration | yes (`drg-mint`); currently broken | single-slot | Ring 0/1 now |
-| Recipes loader families | yes (classic MelonLoader, other families; FR-0115) | keyed provider + generator descriptor | after broker lifecycle; medium/large |
+| Recipes loader families | done: BepInEx/MelonLoader providers, Thunderstore source provider | compiled descriptor + keyed package source | implemented; FR-0135 |
 | Library metadata providers | yes (steam/igdb/steamgriddb already switch) | keyed/ordered chain | after Ring 1; small contract |
 | Library import scanners | yes (8 scanners in one array) | keyed/ordered chain | after Ring 1; medium |
 | Proton compatibility | yes (one provider; possible third-party runtimes) | single-slot owned by the consumer (`library.local`) | with broker lifecycle |

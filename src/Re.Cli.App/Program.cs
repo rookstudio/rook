@@ -462,9 +462,16 @@ foreach (var (id, plugin) in modules.Plugins)
 
 // A game module still declares one static contribution through AddGame; extension modules add
 // providers that re-read their own source on every surface read. Both land in the same registry.
+// A module may name the plugin that owns a card: the registration is attached after the plugin
+// exists, so disabling that plugin hides the card without unloading the module.
 var gameStatuses = moduleServices.Require<IGameStatusRegistry>();
+var gameRegistrations = new List<(PluginId Owner, IPluginAttachment Handle)>();
 foreach (var game in modules.Games)
-    gameStatuses.Add(game);
+{
+    var handle = gameStatuses.Register(game);
+    if (modules.GameOwners.TryGetValue(game, out var owner))
+        gameRegistrations.Add((owner, handle));
+}
 
 // The platform-wide first-run surface: it reads every game status the modules contributed, so its
 // table can tell a newcomer what to run next without the core naming a game.
@@ -633,6 +640,33 @@ foreach (var (id, plugin, trust, origin) in deferredModulePlugins)
         moduleServices.Require<ModuleHealthRegistry>()
             .RecordPluginRejection(modules, id, exception.Message);
         Console.Error.WriteLine($"module: plugin '{id.Value}' rejected: {exception.Message}");
+    }
+}
+
+foreach (var (owner, handle) in gameRegistrations)
+{
+    try
+    {
+        host.Attach(owner, handle);
+    }
+    catch (Exception exception) when (exception is InvalidOperationException
+        or ArgumentException)
+    {
+        Console.Error.WriteLine(
+            $"module: game status owner '{owner.Value}' rejected: {exception.Message}");
+    }
+}
+foreach (var (plugin, attachment) in modules.Attachments)
+{
+    try
+    {
+        host.Attach(plugin, attachment);
+    }
+    catch (Exception exception) when (exception is InvalidOperationException
+        or ArgumentException)
+    {
+        Console.Error.WriteLine(
+            $"module: contribution owner '{plugin.Value}' rejected: {exception.Message}");
     }
 }
 
@@ -1005,8 +1039,40 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
         // Each daemon generation owns a fresh registry; a static game module contribution is
         // seeded alongside the providers its modules registered during Register.
         var gameStatuses = services.Require<IGameStatusRegistry>();
+        var gameRegistrations = new List<(PluginId Owner, IPluginAttachment Handle)>();
         foreach (var game in loaded.Games)
-            gameStatuses.Add(game);
+        {
+            var handle = gameStatuses.Register(game);
+            if (loaded.GameOwners.TryGetValue(game, out var owner))
+                gameRegistrations.Add((owner, handle));
+        }
+
+        foreach (var (owner, handle) in gameRegistrations)
+        {
+            try
+            {
+                moduleHost.Attach(owner, handle);
+            }
+            catch (Exception exception) when (exception is InvalidOperationException
+                or ArgumentException)
+            {
+                Console.Error.WriteLine(
+                    $"module: game status owner '{owner.Value}' rejected: {exception.Message}");
+            }
+        }
+        foreach (var (plugin, attachment) in loaded.Attachments)
+        {
+            try
+            {
+                moduleHost.Attach(plugin, attachment);
+            }
+            catch (Exception exception) when (exception is InvalidOperationException
+                or ArgumentException)
+            {
+                Console.Error.WriteLine(
+                    $"module: contribution owner '{plugin.Value}' rejected: {exception.Message}");
+            }
+        }
 
         await moduleHost.BuildAsync();
         services.Require<ModuleHealthRegistry>().ObserveHost(moduleHost, loaded);

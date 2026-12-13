@@ -53,6 +53,8 @@ internal sealed class ActivationContext : IActivationContext
     public IDisposable Contribute<TContribution>(ExtensionPointId id, TContribution contribution, ContributionMeta? meta = null)
         => _host.Contribute(_plugin.Id, id, contribution, meta);
 
+    public void Attach(IPluginAttachment attachment) => _host.Attach(_plugin.Id, attachment);
+
     // Deny by default: only permissions the user actually granted pass.
     public bool HasPermission(PermissionId permission) => _host.IsGranted(_plugin.Id, permission);
 

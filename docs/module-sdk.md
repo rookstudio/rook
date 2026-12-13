@@ -198,9 +198,11 @@ the shape check.
   remains the only path for a consented game launch.
 
 A game module must call `AddGame`; the loader refuses a `kind: "game"` manifest that contributes
-no game status, and conformance reports `game.no-presence`. `GameStatus` is the contribution
-record; the platform projects it to `LauncherGameView` for a surface, so a GUI never binds to a
-game's internal naming. The platform vocabulary (subject kinds) is host-owned and stays trusted
+no game status, and conformance reports `game.no-presence`. Passing the owning plugin id
+(`AddGame(status, MyProductPlugin.Id)`) hides the card while that plugin is disabled and restores
+the same registration when it is re-enabled; without an owner the card stays module-generation
+scoped. `GameStatus` is the contribution record; the platform projects it to `LauncherGameView`
+for a surface, so a GUI never binds to a game's internal naming. The platform vocabulary (subject kinds) is host-owned and stays trusted
 even when the module's plugins are admitted at `Unsigned` under permissive trust.
 
 `GameStatus.SelectedIdentity` names the selected account or game-owned offline profile with a
@@ -219,7 +221,10 @@ Host-owned provider registries use `ProviderRegistry<TKey,TProvider>`. A direct 
 return a `ProviderRegistration` handle. A module generation can track the handle and remove exactly
 its entry on unload; an old handle never removes a later replacement with the same id. Duplicate
 policy, priority order, revision/change events and `ProviderConflict` diagnostics are part of the
-same type.
+same type. A registration also implements `IPluginAttachment`, so a plugin can attach it with
+`IActivationContext.Attach`: deactivation or a failed activation suspends the entry (readers see no
+provider) and the next successful activation resumes the same instance. The host never disposes an
+attachment; generation unload remains the disposal path, and a stale handle ignores both calls.
 
 A plugin declares an extension point with `DefineExtensionPoint` and contributes statically during
 `Configure`. A `WireMode.Serializable` point may only be resolved from those static declarations,
@@ -389,11 +394,13 @@ forward a code to the shared joiner only after the caller confirms it.
 ### Netplay adapters
 
 A game module can contribute an `INetplayGame` to the host-seeded `NetplayGameRegistry` during
-`Register`; the loader withdraws it when that module generation unloads:
+`Register`; the loader withdraws it when that module generation unloads. Naming the owning plugin
+makes the adapter disappear while that plugin is disabled and return on re-enable:
 
 ```csharp
-services.Require<NetplayGameRegistry>()
-    .Register(new MyGameNetplayAdapter(/* game services */));
+var adapter = services.Require<NetplayGameRegistry>()
+    .RegisterWithOwner(new MyGameNetplayAdapter(/* game services */));
+builder.Attach(MyProductPlugin.Id, adapter);
 ```
 
 The optional `netplay` provider consumes the registry at command time, so either module may load

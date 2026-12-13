@@ -31,6 +31,11 @@ internal sealed class RegisteredPlugin
     /// cleared on deactivation.</summary>
     public List<IDisposable> Subscriptions { get; } = new();
 
+    /// <summary>Provider-style handles attached to this plugin's lifecycle. The host suspends
+    /// them on deactivation or failed activation and resumes them on the next success; it never
+    /// disposes them, so an unloaded generation keeps its own cleanup path.</summary>
+    public List<IPluginAttachment> Attachments { get; } = new();
+
     private CancellationTokenSource _lifecycleCts = new();
 
     public CancellationToken Lifetime => _lifecycleCts.Token;

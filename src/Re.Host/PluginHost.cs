@@ -27,6 +27,8 @@ public sealed class PluginHost
     // implicitly.
     private readonly Dictionary<PluginId, HashSet<PermissionId>> _granted = new();
     private readonly Dictionary<Type, List<ExportEntry>> _exports = new();
+    private readonly Dictionary<IPluginAttachment, AttachmentState> _attachments =
+        new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<PluginId> _enabled = new();
     private readonly CommandDispatcher _dispatcher;
 
@@ -580,6 +582,89 @@ public sealed class PluginHost
         return new RevokeHandle(state, entry);
     }
 
+    /// <summary>Attaches a provider-style handle to a plugin's activation lifecycle. A handle may
+    /// be shared by several plugins: it stays live while at least one attached plugin is active and
+    /// is suspended only when the last live owner deactivates or fails. The host never disposes an
+    /// attachment; a stale handle ignores suspend/resume, so a generation unload stays the owner's
+    /// cleanup path.</summary>
+    public void Attach(PluginId source, IPluginAttachment attachment)
+    {
+        ArgumentNullException.ThrowIfNull(attachment);
+        var plugin = _plugins.First(p => p.Id == source);
+        if (!plugin.Attachments.Any(existing => ReferenceEquals(existing, attachment)))
+            plugin.Attachments.Add(attachment);
+
+        if (!_attachments.TryGetValue(attachment, out var state))
+            _attachments[attachment] = state = new AttachmentState(attachment);
+
+        if (IsActivationLive(plugin))
+        {
+            state.LiveOwners.Add(source);
+            if (state.Suspended && plugin.State == PluginState.Active)
+                ResumeAttachment(state);
+        }
+        else if (state.LiveOwners.Count == 0 && !state.Suspended)
+        {
+            SuspendAttachment(state);
+        }
+    }
+
+    private void SuspendAttachments(RegisteredPlugin plugin)
+    {
+        foreach (var attachment in plugin.Attachments)
+        {
+            if (!_attachments.TryGetValue(attachment, out var state)
+                || !state.LiveOwners.Remove(plugin.Id))
+            {
+                continue;
+            }
+
+            if (state.LiveOwners.Count == 0 && !state.Suspended)
+                SuspendAttachment(state);
+        }
+    }
+
+    private void ResumeAttachments(RegisteredPlugin plugin)
+    {
+        foreach (var attachment in plugin.Attachments)
+        {
+            if (!_attachments.TryGetValue(attachment, out var state))
+                _attachments[attachment] = state = new AttachmentState(attachment);
+
+            state.LiveOwners.Add(plugin.Id);
+            if (state.Suspended)
+                ResumeAttachment(state);
+        }
+    }
+
+    private void SuspendAttachment(AttachmentState state)
+    {
+        try
+        {
+            state.Attachment.Suspend();
+            state.Suspended = state.Attachment.IsSuspended;
+        }
+        catch (Exception ex)
+        {
+            state.Suspended = false;
+            _logger.LogError(ex, "An attached contribution failed to suspend");
+        }
+    }
+
+    private void ResumeAttachment(AttachmentState state)
+    {
+        try
+        {
+            state.Attachment.Resume();
+            state.Suspended = state.Attachment.IsSuspended;
+        }
+        catch (Exception ex)
+        {
+            state.Suspended = state.Attachment.IsSuspended;
+            _logger.LogError(ex, "An attached contribution failed to resume");
+        }
+    }
+
     internal Task Publish<TEvent>(PluginId plugin, TEvent evt, CancellationToken ct) where TEvent : class
         => _events.PublishAsync(evt, ct);
 
@@ -844,6 +929,7 @@ public sealed class PluginHost
             plugin.State = PluginState.Active;
             _enabled.Add(plugin.Id);
             _activationFailures.Remove(plugin.Id);
+            ResumeAttachments(plugin);
             await ReconcilePointsAsync(ct);
         }
         catch (Exception ex)
@@ -900,6 +986,7 @@ public sealed class PluginHost
             subscription.Dispose();
         plugin.Subscriptions.Clear();
         RemoveExports(plugin.Id);
+        SuspendAttachments(plugin);
 
         // Drop the plugin's runtime contributions and their refusals; static ones are rebuilt by
         // reconciliation.
@@ -1158,6 +1245,17 @@ public sealed class PluginHost
         Func<IServiceProvider, object> Factory,
         PluginId Source,
         IServiceProvider Owner);
+
+    /// <summary>Live-owner accounting for one attached handle, so a handle shared by two plugins
+    /// is suspended only when every owner has deactivated.</summary>
+    private sealed class AttachmentState(IPluginAttachment attachment)
+    {
+        public IPluginAttachment Attachment { get; } = attachment;
+
+        public HashSet<PluginId> LiveOwners { get; } = new();
+
+        public bool Suspended { get; set; }
+    }
 
     private sealed class NoopDisposable : IDisposable
     {

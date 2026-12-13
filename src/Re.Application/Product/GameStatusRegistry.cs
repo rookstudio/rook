@@ -1,3 +1,5 @@
+using Re.Abi;
+
 namespace Re.Product;
 
 /// <summary>The live registry a composition seeds before modules load. Static contributions and
@@ -27,27 +29,32 @@ public sealed class GameStatusRegistry : IGameStatusRegistry
     public event EventHandler? Changed;
 
     /// <inheritdoc />
-    public void Add(IGameStatus game)
+    public void Add(IGameStatus game) => Register(game);
+
+    /// <inheritdoc />
+    public IPluginAttachment Register(IGameStatus game)
     {
         ArgumentNullException.ThrowIfNull(game);
         ArgumentException.ThrowIfNullOrWhiteSpace(game.Id);
 
+        var handle = _games.Register(game.Id, game);
         EventHandler? changed;
         lock (_gate)
         {
             // FirstWins keeps the first registration and returns an inactive handle for a duplicate.
             // That is not a mutation: the revision stays put, but the collision remains visible
             // through ListConflicts so a composition fault is never silent.
-            if (!_games.Register(game.Id, game).IsActive)
+            if (!handle.IsActive)
             {
                 _conflicts = [.. _conflicts, new GameStatusConflict(game.Id, "static", "static")];
-                return;
+                return handle;
             }
             _revision++;
             changed = Changed;
         }
 
         changed?.Invoke(this, EventArgs.Empty);
+        return handle;
     }
 
     /// <inheritdoc />

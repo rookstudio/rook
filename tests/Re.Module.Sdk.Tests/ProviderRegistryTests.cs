@@ -75,6 +75,93 @@ public sealed class ProviderRegistryTests
     }
 
     [Fact]
+    public void SuspendingHidesTheEntryAndResumingRestoresTheSameInstance()
+    {
+        var registry = new ProviderRegistry<string, Provider>();
+        var provider = new Provider("one");
+        var changes = 0;
+        registry.Changed += (_, _) => changes++;
+        var handle = registry.Register("one", provider);
+
+        handle.Suspend();
+
+        handle.IsActive.Should().BeFalse();
+        handle.IsSuspended.Should().BeTrue();
+        registry.Find("one").Should().BeNull();
+        registry.TryGet("one", out _).Should().BeFalse();
+        registry.Entries().Should().BeEmpty();
+        registry.Revision.Should().Be(2);
+        changes.Should().Be(2, "the registration and the suspension each fired once");
+
+        handle.Suspend();
+        registry.Revision.Should().Be(2, "suspending twice is one mutation");
+        changes.Should().Be(2);
+
+        handle.Resume();
+
+        handle.IsActive.Should().BeTrue();
+        handle.IsSuspended.Should().BeFalse();
+        registry.Find("one").Should().BeSameAs(provider, "the retained entry is restored, not rebuilt");
+        registry.Revision.Should().Be(3);
+        changes.Should().Be(3);
+
+        handle.Resume();
+        registry.Revision.Should().Be(3, "resuming twice is one mutation");
+    }
+
+    [Fact]
+    public void RegisteringUnderASuspendedKeyDisplacesTheOldHandleAndItsResumeIsANoOp()
+    {
+        var registry = new ProviderRegistry<string, Provider>();
+        var first = registry.Register("one", new Provider("first"));
+        first.Suspend();
+
+        var second = registry.Register("one", new Provider("second"));
+
+        first.IsActive.Should().BeFalse();
+        first.IsSuspended.Should().BeFalse("displacement discards the suspended handle");
+        second.IsActive.Should().BeTrue();
+        registry.Find("one")!.Id.Should().Be("second");
+
+        first.Resume();
+        first.Dispose();
+        registry.Find("one")!.Id.Should().Be("second", "a stale handle never withdraws the replacement");
+        registry.Conflicts.Should().BeEmpty("a suspended key was free, so this was not a duplicate");
+    }
+
+    [Fact]
+    public void StaleHandlesIgnoreSuspendResumeAndDispose()
+    {
+        var registry = new ProviderRegistry<string, Provider>();
+        var handle = registry.Register("one", new Provider("one"));
+        handle.Dispose();
+
+        handle.Suspend();
+        handle.Resume();
+        handle.Dispose();
+
+        handle.IsActive.Should().BeFalse();
+        handle.IsSuspended.Should().BeFalse();
+        registry.Find("one").Should().BeNull();
+        registry.Revision.Should().Be(2, "register and dispose were the only real mutations");
+    }
+
+    [Fact]
+    public void RemoveOwnerWithdrawsSuspendedEntriesToo()
+    {
+        var registry = new ProviderRegistry<string, Provider>();
+        var handle = registry.Register("one", new Provider("one"), owner: "module.a");
+        handle.Suspend();
+
+        registry.RemoveOwner("module.a").Should().Be(1);
+
+        handle.IsSuspended.Should().BeFalse("owner removal discards the entry outright");
+        handle.Resume();
+        registry.Find("one").Should().BeNull();
+        registry.Revision.Should().Be(3);
+    }
+
+    [Fact]
     public void RevisionAndChangedFireOnlyForRealMutations()
     {
         var registry = new ProviderRegistry<string, Provider>();

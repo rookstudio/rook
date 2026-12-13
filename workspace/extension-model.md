@@ -1,7 +1,8 @@
 # Extension modules and shared libraries — validated direction
 
-Status: **implemented in part**. Ring 0 and the DRG extension-point pilot are in the tree; the
-broad contract remains deferred. Owner: workspace. Read next: [`README.md`](README.md),
+Status: **implemented for the first-party provider seams**. Builder, loader, broker lifecycle and
+the first production points are in the tree; the broad library-packaging contract remains cut.
+Owner: workspace. Read next: [`README.md`](README.md),
 [`../docs/module-sdk.md`](../docs/module-sdk.md),
 [`../../rook-games/games/drg/README.md`](../../rook-games/games/drg/README.md).
 
@@ -19,15 +20,17 @@ broker pilot are.
 | Host point status / optional lookup | **done** | `ExtensionPointStatus`, `IExtensionPoint.Verdicts`, `IActivationContext.TryExtensionPoint`; `Re.Abi` approval + contract lock |
 | Ring 2 — `ModuleOrigin`, contribution ids | **done** | see §7; `ModuleOrigin`, `ContributionStatus` provenance and host tests |
 | Ring 3 — schema 4 `requires`, signature v4 | **done for the dependency path** | see §8; `requires`, normalized ordering, signature v4, pinned tests |
+| Library provider points | **done** | `library/compatibility@1`, `library/metadata@1`, `library/import@1`; owner/provider tests |
 | `kind: library`, `provides`, `sharedAssemblies` | **still cut** | no consumer; see §3 and §9 |
 
 ## Verdict
 
 - The direction is sound: typed, owned, late-bound extension points are the right cross-module
   mechanism for an ecosystem.
-- The broad roadmap is **no-go now**: schema 4, `kind: library`, `provides`, `sharedAssemblies`,
-  a `ModuleContract.Version` bump and runtime disable are premature. They have no consumer, add a
-  fourth dependency representation, and would ship before the existing broker is sound.
+- The broad package contract is **still no-go**: `kind: library`, `provides`, `sharedAssemblies`
+  and runtime registry removal have no consumer and would add a fourth dependency representation.
+  The three library behavior points now ship because each replaces a real closed switch and is
+  consumed by the same module that owns it.
 - The concrete "reality" failure was DRG/DrgMint: the provider handoff through `ModuleServices`
   **did not work in production**, and the tests could not see it. The fix and its guard are now in
   the tree (`FR-0122`).
@@ -60,8 +63,12 @@ slot during activation, while `DrgMint` contributes statically.
 Production facts:
 
 - `PlatformVocabularyPlugin` declares the two `re.vocab/*` points; `DrgProductPlugin` declares
-  `drg/integration@1`; `re.games/definitions` is still defined but never declared;
-- the only production `Import` remains `library.local` ← `ICompatibilityRuntime` ← `proton`;
+  `drg/integration@1`; `LocalLibraryPlugin`, `MetadataLibraryPlugin` and `ImportLibraryPlugin`
+  declare `library/compatibility@1`, `library/metadata@1` and `library/import@1`;
+- `ProtonCompatibilityPlugin` is the first production provider on a point; the former
+  `library.local` → `ICompatibilityRuntime` import is gone;
+- metadata and import built-ins are ordinary contributions, so the owner consumes the same point a
+  package can extend; there is no second built-in-only switch;
 - there is no production publisher/subscriber on `IEvents`;
 - `PluginHost.ApplyAsync` has no production caller; `Seed`/`BuildAsync` activates all plugins;
 - `WireMode` is never read, including the DRG point's `InProcessOnly`;
@@ -367,9 +374,41 @@ State table:
 - `provides`, `sharedAssemblies` and `kind: library` remain cut: no consumer and no host/registry
   policy. Do not let a module self-declare shared identity; the host allowlist and file digests
   remain authoritative.
-- Do not convert `library.metadata`/`library.import`/`library.install` internals into public
-  points until each has a real second implementer; the interfaces do not exist and
-  `known-gaps.md` says the contracts are absent.
+- `library.metadata` and `library.import` now expose ordered points because their built-ins were
+  already multiple implementations behind a closed switch. `library.install` remains closed: its
+  typed recipe steps are data/effects with one engine, not a provider set, and no second engine
+  exists. Do not add a point for it merely to make every module symmetric.
+
+## 8.1 Production seam map after this slice
+
+Every first-party non-game module has one of three states: it owns a typed point, it consumes a
+host registry, or it has no multiple-implementation seam and deliberately has no point.
+
+| Module | Seam | State | Guard |
+|---|---|---|---|
+| `accounts.microsoft`, `accounts.elyby` | `AddAccountProvider` → host `AccountProviderRegistry` | registry sufficient | loader dedupe/apply; account tests |
+| `dev` | product commands and static module inspection | no point | schema 1–4 compatibility, audit policy tests |
+| `discord` | observer over `IPlayStats` and `PartyInviteRegistry` | no point; observer is deferred | service tests |
+| `library` | `IGameStatusRegistry` consumer, one read model | registry sufficient | catalog cache revision test |
+| `library.local` | owns `library/compatibility@1`; exports `ILibraryRecipeAuthority` | point owner | `LibraryCompatibilityPointTests` |
+| `library.metadata` | owns `library/metadata@1`; built-ins are contributions | point owner + consumer | `LibraryMetadataPointTests` |
+| `library.import` | owns `library/import@1`; nine built-ins are contributions | point owner + consumer | `LibraryImportPointTests` |
+| `library.install` | typed installer engine over `ILibraryRecipeAuthority` | no point; single engine | install lifecycle and game-conflict tests |
+| `netplay` | consumes `NetplayGameRegistry`; contributes party source/joiner live | registries sufficient | `NetplayPartyRegistrationTests` |
+| `proton` | contributes `library/compatibility@1` | point provider | `LibraryCompatibilityPointTests` |
+| `recipes` | compiled loader-family descriptors; no generic point | no point; generator is outside the broker | `LoaderFamilyTests` |
+| `steam` | `IGameStatusProvider` registry; one live catalog source | registry sufficient | `SteamLiveCatalogTests` |
+| DRG / DrgMint | owns/contributes `drg/integration@1` | point owner + provider | DRG cross-module tests |
+
+Rules from this map:
+
+- A module that owns a command surface but has one implementation (dev, discord) does not get a
+  point. A provider contract needs a second implementer and a consumer, not symmetry.
+- Host registries remain the right seam for value contributions (accounts, game cards, netplay,
+  party). They already carry key lookup, duplicate handling, ordering and removal.
+- A point lives next to the code that consumes it. The contract and id live in `Re.Product`, so a
+  provider never references the owner module.
+
 
 ## 9. Cut list
 

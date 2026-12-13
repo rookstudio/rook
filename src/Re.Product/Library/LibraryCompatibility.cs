@@ -9,8 +9,9 @@ public sealed record CompatibilityRunner(
     string Version,
     string Executable);
 
-/// <summary>The narrow seam between the local recipe module and the optional compatibility
-/// module. It is a product-internal contract, not a public module ABI.</summary>
+/// <summary>The narrow seam between the local recipe module and an optional compatibility
+/// provider. The owner declares <c>library/compatibility@1</c>; a provider contributes an
+/// implementation without referencing the owner module.</summary>
 public interface ICompatibilityRuntime
 {
     /// <summary>Finds one installed managed runner, or null when the id is unknown.</summary>
@@ -30,6 +31,10 @@ public static class ManagedRunnerErrors
     public const string ExecutableMissing = "runner.executable-missing";
     public const string InstallFailed = "runner.install-failed";
     public const string CatalogEntryNotFound = "runner.catalog-missing";
+    public const string ProviderConflict = "runner.provider-conflict";
+    public const string ProviderDenied = "runner.provider-denied";
+    public const string ProviderMisconfigured = "runner.provider-misconfigured";
+    public const string ProviderFailed = "runner.provider-failed";
     public const string RemoveConfirmation = "runner.remove-confirmation";
     public const string InUse = "runner.in-use";
     public const string RemoveFailed = "runner.remove-failed";

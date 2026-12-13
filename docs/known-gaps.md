@@ -80,8 +80,10 @@ supported.
   recipes only through `ILibraryRecipeAuthority`, which `library.local` owns and implements over
   its internal `LibraryRecipeStore`. That keeps profile validation, duplicate handling and the
   manual-metadata precedence in one module; the raw store is not a cross-module contract.
-  `proton` also exports the narrow `ICompatibilityRuntime`; `library.local` imports it
-  optionally and falls back to system Wine/Proton when it is absent. Store kinds are unchanged,
+  `proton` contributes the narrow `ICompatibilityRuntime` to `library/compatibility@1`, owned by
+  `library.local`; absence falls back to system Wine/Proton. `library.import` and
+  `library.metadata` own ordered provider points whose built-in scanners/providers are ordinary
+  contributions, so a package can join the same chain. Store kinds are unchanged,
   but in the pre-split line the stored CLR type names moved (`Re.Module.Library.LocalGame` to
   `Re.Product.LocalGame`, the overlay entry to
   `Re.Module.Library.Runtime.LibraryOverlayEntry`, and the runner/component/install records into
@@ -139,10 +141,10 @@ supported.
   switch remain catalog/presentation metadata; a separate effect flag such as `--allow-write` still
   has to be checked by the handler. A third-party command that ignores its own effect flag is a
   module bug, not a platform rejection.
-- There is no public contract for a third-party install or import provider: the local library's
-  Lutris/Steam/Heroic/GOG/Bottles/RetroArch importers and installer engine live inside that module,
-  and the host's `IImport<T>` binding is an internal plugin seam. A new provider ships in its own
-  module rather than plugging into a shared provider registry.
+- Third-party import and metadata providers use `ILibraryImportSource` and
+  `ILibraryMetadataProvider` on `library/import@1` and `library/metadata@1`; the owner resolves
+  them from the broker. The installer engine has no provider point: its typed recipe steps are a
+  closed data/effect vocabulary with one engine, not a family of implementations.
 - `Re.Module.Sdk` bundles `Re.Cli.UiKit`, `Re.GameKit` and `Re.Steam`, and the Minecraft module
   references the UI surface assembly directly. Progress rendering lives in `Re.Cli`; `Re.Product`
   carries only the progress contract and an injected `IProgress` seam. GameKit and Steam are

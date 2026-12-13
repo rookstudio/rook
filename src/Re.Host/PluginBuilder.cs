@@ -16,7 +16,7 @@ internal sealed class PluginBuilder : IPluginBuilder
 
     internal List<(ExtensionPointId Id, ExtensionPointPolicy Policy, Type ContributionType)> DeclaredExtensionPoints { get; } = new();
 
-    internal List<(ExtensionPointId Id, PendingContribution Pending)> StaticContributions { get; } = new();
+    internal List<(ExtensionPointId Id, Type ContributionType, PendingContribution Pending)> StaticContributions { get; } = new();
 
     internal List<(Type Type, Func<IServiceProvider, object> Factory)> Exports { get; } = new();
 
@@ -32,7 +32,7 @@ internal sealed class PluginBuilder : IPluginBuilder
         => DeclaredExtensionPoints.Add((id, policy, typeof(TContribution)));
 
     public void Contribute<TContribution>(ExtensionPointId id, TContribution contribution, ContributionMeta? meta = null)
-        => StaticContributions.Add((id, new PendingContribution
+        => StaticContributions.Add((id, typeof(TContribution), new PendingContribution
         {
             Source = Id,
             Meta = meta ?? new ContributionMeta(),
@@ -40,7 +40,7 @@ internal sealed class PluginBuilder : IPluginBuilder
         }));
 
     public void Contribute<TContribution>(ExtensionPointId id, Func<IServiceProvider, TContribution> factory, ContributionMeta? meta = null)
-        => StaticContributions.Add((id, new PendingContribution
+        => StaticContributions.Add((id, typeof(TContribution), new PendingContribution
         {
             Source = Id,
             Meta = meta ?? new ContributionMeta(),

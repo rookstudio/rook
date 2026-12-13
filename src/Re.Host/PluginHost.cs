@@ -751,19 +751,30 @@ public sealed class PluginHost
         {
             if (failed.Contains(plugin.Id))
                 continue;
-            foreach (var (id, pending) in plugin.Builder.StaticContributions)
+            foreach (var (id, contributionType, pending) in plugin.Builder.StaticContributions)
             {
-                if (_extensionPoints.TryGetValue(id, out var state))
-                {
-                    pending.Order = ++_order;
-                    state.Pending.Add(pending);
-                }
-                else
+                if (!_extensionPoints.TryGetValue(id, out var state))
                 {
                     _diagnostics[plugin.Id].Add(Status(plugin.Id, id,
                         ContributionVerdict.UnknownToHost,
                         "no extension point is declared for this id", "unknown-point"));
+                    continue;
                 }
+
+                if (contributionType != state.ContributionType)
+                {
+                    var mismatch = Status(plugin.Id, id,
+                        ContributionVerdict.Misconfigured,
+                        $"contribution type {contributionType.Name} != declared "
+                        + $"{state.ContributionType.Name}",
+                        "type-mismatch");
+                    state.StaticVerdicts.Add(mismatch);
+                    _diagnostics[plugin.Id].Add(mismatch);
+                    continue;
+                }
+
+                pending.Order = ++_order;
+                state.Pending.Add(pending);
             }
         }
 
@@ -900,6 +911,8 @@ public sealed class PluginHost
         {
             foreach (var plug in _plugins)
                 _diagnostics[plug.Id].RemoveAll(s => s.Point == state.Id);
+            foreach (var verdict in state.StaticVerdicts)
+                _diagnostics[verdict.Source].Add(verdict);
             await ResolveExtensionPointAsync(state, ct);
         }
     }

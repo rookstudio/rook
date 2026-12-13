@@ -1,3 +1,12 @@
+type Re.Module.Sdk.ExtensionPointSlot<TContribution>
+  ctor()
+  method System.Boolean TryGetSingle(ref Re.Abi.Contribution<TContribution>)
+  method System.Boolean TryGetSingle(ref TContribution)
+  method System.Void Bind(Re.Abi.IExtensionPoint<TContribution>)
+  method System.Void Unbind()
+  property Re.Abi.ExtensionPointStatus Status
+  property System.Collections.Generic.IReadOnlyList<Re.Abi.Contribution<TContribution>> Contributions
+  property System.Collections.Generic.IReadOnlyList<Re.Abi.ContributionStatus> Verdicts
 type Re.Product.AccountCompleter
   ctor(Re.Product.IAccountListing)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.CompletionCandidate>> CompleteAsync(Re.Contracts.Commands.CompletionRequest, System.Threading.CancellationToken)
@@ -19,6 +28,16 @@ type Re.Product.IAccountListing
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.CompletionCandidate>> ListAsync(System.Threading.CancellationToken)
 type Re.Product.ICompatibilityRuntime
   method System.Threading.Tasks.Task<Re.Product.CompatibilityRunner> FindRunnerAsync(System.String, System.Threading.CancellationToken)
+type Re.Product.ILibraryImportSource
+  method System.Collections.Generic.IReadOnlyList<Re.Product.LibraryImportCandidate> Discover(Re.Product.LibraryImportRequest)
+  property System.Boolean IsSupportedOnCurrentHost
+  property System.String EmptyResultDetail
+  property System.String Id
+type Re.Product.ILibraryMetadataProvider
+  method System.Boolean AppliesTo(Re.Product.LocalGame)
+  method System.Boolean IsConfigured(System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  method System.Threading.Tasks.Task<Re.Product.LibraryMetadataProviderResult> FetchAsync(Re.Product.LibraryMetadataRequest, System.Threading.CancellationToken)
+  property System.String Id
 type Re.Product.ILibraryRecipeAuthority
   method System.Threading.Tasks.Task<Re.Product.LibraryAddResult> AddAsync(Re.Product.LocalGame, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.LocalGame> GetAsync(System.String, System.Threading.CancellationToken)
@@ -835,6 +854,25 @@ type Re.Product.LibraryExport
   method System.Void Deconstruct(ref System.Int32, ref System.Collections.Generic.IReadOnlyList<Re.Product.LocalGame>)
   property System.Collections.Generic.IReadOnlyList<Re.Product.LocalGame> Games
   property System.Int32 SchemaVersion
+type Re.Product.LibraryExtensionException
+  ctor(System.String, System.String)
+  property System.String Code
+type Re.Product.LibraryExtensionPoints
+  field Re.Abi.ExtensionPointId Compatibility
+  field Re.Abi.ExtensionPointId Import
+  field Re.Abi.ExtensionPointId Metadata
+type Re.Product.LibraryImportCandidate
+  ctor(Re.Product.LocalGame, System.String)
+  method Re.Product.LibraryImportCandidate <Clone>$()
+  method System.Boolean Equals(Re.Product.LibraryImportCandidate)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LibraryImportCandidate, Re.Product.LibraryImportCandidate)
+  method System.Boolean op_Inequality(Re.Product.LibraryImportCandidate, Re.Product.LibraryImportCandidate)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Product.LocalGame, ref System.String)
+  property Re.Product.LocalGame Game
+  property System.String Detail
 type Re.Product.LibraryImportEntry
   ctor(System.String, System.String, System.String, System.String, System.String)
   method Re.Product.LibraryImportEntry <Clone>$()
@@ -850,6 +888,19 @@ type Re.Product.LibraryImportEntry
   property System.String Name
   property System.String Source
   property System.String Status
+type Re.Product.LibraryImportRequest
+  ctor(System.String, Re.Module.Sdk.ModuleOptions, System.String)
+  method Re.Product.LibraryImportRequest <Clone>$()
+  method System.Boolean Equals(Re.Product.LibraryImportRequest)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LibraryImportRequest, Re.Product.LibraryImportRequest)
+  method System.Boolean op_Inequality(Re.Product.LibraryImportRequest, Re.Product.LibraryImportRequest)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref Re.Module.Sdk.ModuleOptions, ref System.String)
+  property Re.Module.Sdk.ModuleOptions Options
+  property System.String File
+  property System.String Source
 type Re.Product.LibraryImportResult
   ctor(System.String, System.Int32, System.Int32, System.Int32, System.Collections.Generic.IReadOnlyList<Re.Product.LibraryImportEntry>, System.String)
   method Re.Product.LibraryImportResult <Clone>$()
@@ -883,6 +934,32 @@ type Re.Product.LibraryMetadataPatch
   property System.String Developer
   property System.String Platform
   property System.String Publisher
+type Re.Product.LibraryMetadataProviderResult
+  ctor(Re.Product.LibraryMetadataPatch, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.LibraryMetadataProviderResult <Clone>$()
+  method System.Boolean Equals(Re.Product.LibraryMetadataProviderResult)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LibraryMetadataProviderResult, Re.Product.LibraryMetadataProviderResult)
+  method System.Boolean op_Inequality(Re.Product.LibraryMetadataProviderResult, Re.Product.LibraryMetadataProviderResult)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Product.LibraryMetadataPatch, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property Re.Product.LibraryMetadataPatch Metadata
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> ArtworkUrls
+  property System.Collections.Generic.IReadOnlyList<System.String> Fields
+type Re.Product.LibraryMetadataRequest
+  ctor(Re.Product.LocalGame, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, System.Net.Http.HttpClient)
+  method Re.Product.LibraryMetadataRequest <Clone>$()
+  method System.Boolean Equals(Re.Product.LibraryMetadataRequest)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LibraryMetadataRequest, Re.Product.LibraryMetadataRequest)
+  method System.Boolean op_Inequality(Re.Product.LibraryMetadataRequest, Re.Product.LibraryMetadataRequest)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Product.LocalGame, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, ref System.Net.Http.HttpClient)
+  property Re.Product.LocalGame Game
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Settings
+  property System.Net.Http.HttpClient HttpClient
 type Re.Product.LocalGame
   ctor(System.String, System.String, System.String, Re.Product.LocalGameMetadata, Re.Product.LocalGameArtwork, System.Collections.Generic.IReadOnlyList<Re.Product.LocalLaunchProfile>, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>, System.Boolean, System.Boolean, System.String, System.Nullable<System.DateTimeOffset>, System.Nullable<System.DateTimeOffset>, System.Int64, System.Int32)
   method Re.Product.LocalGame <Clone>$()
@@ -1170,6 +1247,10 @@ type Re.Product.ManagedRunnerErrors
   field System.String InstallFailed = runner.install-failed
   field System.String Invalid = runner.invalid
   field System.String NotFound = runner.not-found
+  field System.String ProviderConflict = runner.provider-conflict
+  field System.String ProviderDenied = runner.provider-denied
+  field System.String ProviderFailed = runner.provider-failed
+  field System.String ProviderMisconfigured = runner.provider-misconfigured
   field System.String RemoveConfirmation = runner.remove-confirmation
   field System.String RemoveFailed = runner.remove-failed
 type Re.Product.PrefixToolResult

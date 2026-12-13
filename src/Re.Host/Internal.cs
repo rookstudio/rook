@@ -78,6 +78,11 @@ internal sealed class ExtensionPointState
     /// until the source plugin is deactivated, so a refused dynamic contribution is not erased by
     /// the next activation pass.</summary>
     public List<ContributionStatus> RuntimeVerdicts { get; } = new();
+
+    /// <summary>Verdicts for static declarations that never entered <see cref="Pending"/> (for
+    /// example a wrong contribution type). They are re-added on every reconciliation because the
+    /// diagnostics list is rebuilt per point.</summary>
+    public List<ContributionStatus> StaticVerdicts { get; } = new();
 }
 
 /// <summary>A contribution awaiting resolve; either a value or a lazy factory.</summary>

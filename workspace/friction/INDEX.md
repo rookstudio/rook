@@ -6,21 +6,21 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-123 entries: 90 fixed, 27 open, 6 accepted.
+129 entries: 96 fixed, 27 open, 6 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 123 |
-| Fixed | 90 |
+| Entries | 129 |
+| Fixed | 96 |
 | Open | 27 |
 | Accepted | 6 |
 | Open P0 | 0 |
 | Open P1 | 8 |
-| Guard references | 142 |
-| Distinct guards | 101 |
+| Guard references | 148 |
+| Distinct guards | 107 |
 
 ## Open
 
@@ -71,6 +71,12 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
+| [FR-0129](ledger/FR-0129-dev-tooling-rejected-the-schema-the-host-and-template.md) | 2026-12-13 | p2 | tooling/dev | Dev tooling rejected the schema the host and template accepted |  | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Dev.Tests/DevAuditPolicyTests.cs) |
+| [FR-0128](ledger/FR-0128-an-install-recipe-could-silently-bind-an-unrelated-libr.md) | 2026-12-13 | p1 | module/install | An install recipe could silently bind an unrelated library entry |  | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Library.Tests/LibraryInstallConflictTests.cs) |
+| [FR-0127](ledger/FR-0127-library-cached-a-snapshot-while-the-game-registry-ch.md) | 2026-12-13 | p2 | module/library | Library cached a snapshot while the game registry changed underneath it |  | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Library.Tests/LibraryCatalogCacheTests.cs) |
+| [FR-0126](ledger/FR-0126-steam-commands-and-cards-had-two-independent-library.md) | 2026-12-13 | p1 | module/steam | Steam commands and cards had two independent library clocks |  | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Steam.Tests/SteamLiveCatalogTests.cs) |
+| [FR-0125](ledger/FR-0125-netplay-registered-party-providers-during-package-validatio.md) | 2026-12-13 | p1 | module/netplay | Netplay registered party providers during package validation |  | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Netplay.Tests/NetplayPartyRegistrationTests.cs) |
+| [FR-0124](ledger/FR-0124-a-static-contribution-s-generic-type-was-never-checked.md) | 2026-12-13 | p1 | module/broker | A static contribution's generic type was never checked |  | [`test`](../../tests/Re.Host.Tests/ExtensionPointTypeTests.cs) |
 | [FR-0123](ledger/FR-0123-a-source-msbuild-target-lived-under-a-generated-output-dire.md) | 2026-12-13 | p2 | tooling/conductor | A source MSBuild target lived under a generated-output directory | [6c1871b](https://github.com/rookstudio/rook/commit/6c1871b) | [`check`](../../workspace/check-state.sh)<br>[`check`](../../scripts/check-analyzer-package.sh) |
 | [FR-0122](ledger/FR-0122-an-extension-module-s-provider-was-invisible-to-the-module-i.md) | 2026-12-13 | p1 | module/services | An extension module's provider was invisible to the module it extended |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/drg/tests/Re.Module.Drg.Tests/DrgCrossModuleLoaderTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/drg/tests/Re.Module.Drg.Tests/DrgModuleHostTests.cs)<br>[`test`](../../tests/Re.Module.Testing.Tests/ModuleTestHostTests.cs)<br>[`test`](../../tests/Re.Host.Tests/BrokerTests.cs) |
 | [FR-0117](ledger/FR-0117-library-default-roots-used-xdg-on-all-hosts.md) | 2026-12-13 | p1 | module/library | Library defaults used XDG roots on Windows and macOS | [5c860d5](https://github.com/rookstudio/rook-modules/commit/5c860d5) | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Library.Tests/LibraryPathsTests.cs) |
@@ -168,9 +174,9 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 |---|---:|---:|---:|---:|
 | game | 32 | 18 | 13 | 1 |
 | sdk | 31 | 19 | 11 | 1 |
-| module | 22 | 16 | 3 | 3 |
+| module | 27 | 21 | 3 | 3 |
 | launcher | 17 | 16 | 0 | 1 |
-| tooling | 16 | 16 | 0 | 0 |
+| tooling | 17 | 17 | 0 | 0 |
 | contracts | 4 | 4 | 0 | 0 |
 | conductor | 1 | 1 | 0 | 0 |
 
@@ -207,7 +213,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs`](../../tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs) | test | [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-73 guards protect a single entry and are linked from that entry.
+79 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

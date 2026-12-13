@@ -59,6 +59,9 @@ public sealed class ModuleTemplateTests
             project.Should().Contain("Re.Contracts.Commands.csproj");
             project.Should().NotContain("Re.Product.csproj");
             project.Should().Contain("<Compile Remove=\"tests/**/*.cs\" />");
+            project.Should().Contain("Re.Module.Analyzers.csproj");
+            project.Should().Contain("OutputItemType=\"Analyzer\"");
+            project.Should().Contain("ReferenceOutputAssembly=\"false\"");
             File.ReadAllText(result.TestProject)
                 .Should().Contain("Re.Module.Testing.csproj");
 
@@ -91,6 +94,7 @@ public sealed class ModuleTemplateTests
 
             result.Files.Should().NotContain(path => path.EndsWith("ModuleHostTests.cs", StringComparison.Ordinal));
             File.ReadAllText(result.TestProject).Should().NotContain("Re.Module.Testing");
+            File.ReadAllText(result.Project).Should().Contain("Re.Module.Analyzers.csproj");
             File.ReadAllText(Path.Combine(result.Root, "tests", "Acme.Game.Tests", "ModuleTests.cs"))
                 .Should().Contain("ModuleConformance.Inspect");
         }
@@ -126,11 +130,21 @@ public sealed class ModuleTemplateTests
         }
     }
 
-    private static string CreateSdkWorkspace(string root, bool includeTesting)
+    private static string CreateSdkWorkspace(
+        string root,
+        bool includeTesting,
+        bool includeAnalyzers = true)
     {
         var contracts = Path.Combine(root, "sdk", "src", "Re.Module.Contracts");
         Directory.CreateDirectory(contracts);
         File.WriteAllText(Path.Combine(contracts, "Re.Module.Contracts.csproj"), "<Project />");
+        if (includeAnalyzers)
+        {
+            var analyzers = Path.Combine(root, "sdk", "src", "Re.Module.Analyzers");
+            Directory.CreateDirectory(analyzers);
+            File.WriteAllText(
+                Path.Combine(analyzers, "Re.Module.Analyzers.csproj"), "<Project />");
+        }
         foreach (var id in new[] { "Re.Abi", "Re.Contracts.Commands" })
         {
             var directory = Path.Combine(root, "rook-core", "src", id);
@@ -158,8 +172,13 @@ public sealed class ModuleTemplateTests
                 "Acme.Game",
                 OutputDirectory: root));
 
-            File.ReadAllText(result.Project).Should().Contain(
+            var project = File.ReadAllText(result.Project);
+            project.Should().Contain(
                 $"<PackageReference Include=\"Re.Module.Contracts\" Version=\"{ModuleTemplate.DefaultContractsVersion}\" />");
+            project.Should().Contain(
+                $"<PackageReference Include=\"Re.Module.Analyzers\" Version=\"{ModuleTemplate.DefaultContractsVersion}\"");
+            project.Should().Contain("PrivateAssets=\"all\"");
+            project.Should().Contain("analyzers");
             var manifest = System.Text.Json.JsonDocument.Parse(
                 File.ReadAllText(Path.Combine(result.Root, "module.json"))).RootElement;
             manifest.GetProperty("schemaVersion").GetInt32().Should().Be(3);
@@ -288,6 +307,53 @@ public sealed class ModuleTemplateTests
             ContractsProject: Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("n"))));
 
         create.Should().Throw<FileNotFoundException>();
+    }
+
+    [Fact]
+    public void AnOlderContractsCheckoutWithoutTheAnalyzerProjectOmitsTheReference()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(), "re-module-template-tests", Guid.NewGuid().ToString("n"));
+        try
+        {
+            var contracts = CreateSdkWorkspace(root, includeTesting: false, includeAnalyzers: false);
+            var result = ModuleTemplate.Create(new ModuleTemplateRequest(
+                "Acme.Game",
+                OutputDirectory: root,
+                ContractsProject: contracts));
+
+            File.ReadAllText(result.Project).Should().NotContain("Re.Module.Analyzers");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                TestDirectory.Delete(root);
+        }
+    }
+
+    [Fact]
+    public void PinsTheAnalyzerPackageToTheContractsVersion()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(), "re-module-template-tests", Guid.NewGuid().ToString("n"));
+        try
+        {
+            var result = ModuleTemplate.Create(new ModuleTemplateRequest(
+                "Acme.Game",
+                OutputDirectory: root,
+                ContractsVersion: "9.9.9"));
+
+            var project = File.ReadAllText(result.Project);
+            project.Should().Contain(
+                "<PackageReference Include=\"Re.Module.Analyzers\" Version=\"9.9.9\"");
+            project.Should().Contain("PrivateAssets=\"all\"");
+            project.Should().NotContain("Re.Module.Analyzers.csproj");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                TestDirectory.Delete(root);
+        }
     }
 
     [Fact]

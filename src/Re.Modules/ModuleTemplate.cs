@@ -16,7 +16,9 @@ public sealed record ModuleTemplateRequest(
     string? TestingProject = null,
     string? TestingVersion = null,
     ModuleTemplateKind Template = ModuleTemplateKind.Game,
-    string? SdkFeed = null);
+    string? SdkFeed = null,
+    string? AnalyzersProject = null,
+    string? AnalyzersVersion = null);
 
 /// <summary>The module shapes the scaffold understands. A game owns one catalog card; an extension
 /// contributes commands, providers or another shared capability without inventing a game.</summary>
@@ -193,11 +195,16 @@ public static partial class ModuleTemplate
                 Path.Combine(root, "tests", $"{name}.Tests"))
             : string.Empty;
 
+        var analyzersBlock = AnalyzersBlock(
+            request.AnalyzersProject,
+            request.ContractsProject,
+            request.AnalyzersVersion ?? request.ContractsVersion ?? DefaultContractsVersion,
+            root);
         var game = request.Template == ModuleTemplateKind.Game;
         var files = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             [Path.Combine(root, $"{name}.csproj")] =
-                ProjectFile(name, contractsReference, contractReferences),
+                ProjectFile(name, contractsReference, contractReferences, analyzersBlock),
             [Path.Combine(root, "module.json")] = game
                 ? GameManifest(name, id, entryType)
                 : ExtensionManifest(name, id, entryType),
@@ -274,6 +281,9 @@ public static partial class ModuleTemplate
           is part of the behavior, not an afterthought.
         - Never commit a secret or a machine path. A generated `nuget.config` points at the
           local SDK feed for development; replace or exclude it before publishing the source.
+        - Keep the build-only `Re.Module.Analyzers` reference. Fix `ROOK1001`, `ROOK1002`,
+          `ROOK1010` and the `ROOK0001` host-reference check instead of disabling analyzers; a
+          deliberate single-rule suppression belongs in `.editorconfig`.
         - If a seam is missing, record it in `ROOK-FRICTION.md`; do not copy platform code here.
 
         ## Workflow
@@ -382,6 +392,60 @@ public static partial class ModuleTemplate
             : null;
     }
 
+    /// <summary>The opt-in analyzer is build-only. A source checkout uses the sibling project so
+    /// the scaffold needs no feed; a package consumer gets one <c>PackageReference</c> whose
+    /// assets are analyzers and build only. A contracts project without the analyzer sibling
+    /// (an older checkout) omits the reference rather than emitting a package restore that has no
+    /// configured feed.</summary>
+    private static string AnalyzersBlock(
+        string? project,
+        string? contractsProject,
+        string analyzerVersion,
+        string relativeTo)
+    {
+        var analyzerProject = project;
+        if (string.IsNullOrWhiteSpace(analyzerProject)
+            && !string.IsNullOrWhiteSpace(contractsProject))
+        {
+            analyzerProject = SiblingProject(contractsProject, "Re.Module.Analyzers");
+        }
+
+        if (!string.IsNullOrWhiteSpace(analyzerProject))
+        {
+            var path = Path.GetFullPath(analyzerProject);
+            if (Directory.Exists(path))
+                path = Path.Combine(path, "Re.Module.Analyzers.csproj");
+            if (!File.Exists(path))
+            {
+                throw new FileNotFoundException(
+                    "Project reference for Re.Module.Analyzers was not found.", path);
+            }
+
+            var relative = Path.GetRelativePath(relativeTo, path).Replace('\\', '/');
+            var targets = Path.GetDirectoryName(relative)!
+                    .Replace('\\', '/') + "/build/Re.Module.Analyzers.targets";
+            return $$"""
+            <ItemGroup>
+              <ProjectReference Include="{{Xml(relative)}}"
+                                OutputItemType="Analyzer"
+                                ReferenceOutputAssembly="false" />
+            </ItemGroup>
+            <Import Project="{{Xml(targets)}}" Condition="Exists('{{Xml(targets)}}')" />
+            """;
+        }
+
+        if (!string.IsNullOrWhiteSpace(contractsProject))
+            return string.Empty;
+
+        return $$"""
+        <ItemGroup>
+          <PackageReference Include="Re.Module.Analyzers" Version="{{Xml(analyzerVersion)}}"
+                            PrivateAssets="all"
+                            IncludeAssets="runtime; build; native; contentfiles; analyzers" />
+        </ItemGroup>
+        """;
+    }
+
     private static string ClassName(string lastSegment) =>
         lastSegment.EndsWith("Module", StringComparison.Ordinal)
             ? lastSegment
@@ -390,7 +454,8 @@ public static partial class ModuleTemplate
     private static string ProjectFile(
         string name,
         string contractsReference,
-        string contractReferences) =>
+        string contractReferences,
+        string analyzersBlock) =>
         $$"""
         <Project Sdk="Microsoft.NET.Sdk">
           <PropertyGroup>
@@ -407,6 +472,7 @@ public static partial class ModuleTemplate
             {{contractsReference}}
             {{contractReferences}}
           </ItemGroup>
+          {{analyzersBlock}}
           <ItemGroup>
             <Compile Remove="tests/**/*.cs" />
             <None Include="module.json" CopyToOutputDirectory="PreserveNewest" />
@@ -676,6 +742,13 @@ public static partial class ModuleTemplate
         supplied, or inferred beside a local `Re.Module.Contracts` project, it also adds a host test
         that loads the module, lists commands and runs the example end to end.
 
+        The module project carries the opt-in `Re.Module.Analyzers` reference as a build-only
+        analyzer. `ROOK1001` (a registered command without `[Command]`), `ROOK1002` (a malformed
+        command id) and `ROOK1010` (a missing or mismatched module contract stamp) are compile
+        errors; `ROOK0001` rejects a direct reference to a launcher host assembly. Fix the
+        declaration instead of disabling analyzers; a deliberate single-rule suppression belongs
+        in `.editorconfig` as `dotnet_diagnostic.ROOK1001.severity = none`.
+
         ## Publish and install
 
         ```bash
@@ -719,6 +792,13 @@ public static partial class ModuleTemplate
         The test project starts with `ModuleConformance.Inspect`. When `Re.Module.Testing` is
         supplied, or inferred beside a local `Re.Module.Contracts` project, it also adds a host test
         that loads the module, lists commands and runs the example end to end.
+
+        The module project carries the opt-in `Re.Module.Analyzers` reference as a build-only
+        analyzer. `ROOK1001` (a registered command without `[Command]`), `ROOK1002` (a malformed
+        command id) and `ROOK1010` (a missing or mismatched module contract stamp) are compile
+        errors; `ROOK0001` rejects a direct reference to a launcher host assembly. Fix the
+        declaration instead of disabling analyzers; a deliberate single-rule suppression belongs
+        in `.editorconfig` as `dotnet_diagnostic.ROOK1001.severity = none`.
 
         ## Publish and install
 

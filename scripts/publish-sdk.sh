@@ -24,7 +24,7 @@ fi
 [ -n "$version" ] || { printf 'publish-sdk: Re.Module.Sdk has no Version\n' >&2; exit 1; }
 
 for package in "Re.Module.Sdk.$version.nupkg" "Re.Module.Contracts.$version.nupkg" \
-    "Re.Module.Testing.$version.nupkg"; do
+    "Re.Module.Testing.$version.nupkg" "Re.Module.Analyzers.$version.nupkg"; do
     [ -s "$feed/$package" ] || {
         printf 'publish-sdk: missing %s; run scripts/pack-sdk.sh %s first\n' \
             "$feed/$package" "$version" >&2
@@ -44,5 +44,9 @@ dotnet nuget push "$feed/Re.Module.Testing.$version.nupkg" \
     --source "$source" \
     --api-key "$key" \
     --skip-duplicate
-printf 'published Re.Module.Sdk, Re.Module.Contracts and Re.Module.Testing %s to %s\n' \
+dotnet nuget push "$feed/Re.Module.Analyzers.$version.nupkg" \
+    --source "$source" \
+    --api-key "$key" \
+    --skip-duplicate
+printf 'published Re.Module.Sdk, Re.Module.Contracts, Re.Module.Testing and Re.Module.Analyzers %s to %s\n' \
     "$version" "$source"

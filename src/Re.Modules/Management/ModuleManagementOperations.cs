@@ -824,6 +824,20 @@ internal sealed partial class ModuleManagementOperations(
             return ProductCommandResult.Failure($"SDK feed '{sdkFeed}' does not exist.");
         }
 
+        var analyzersVersion = input.ContractsVersion ?? ModuleTemplate.DefaultContractsVersion;
+        if (!localProjects && !string.IsNullOrWhiteSpace(sdkFeed))
+        {
+            var analyzerPackage = Path.Combine(
+                sdkFeed, $"Re.Module.Analyzers.{analyzersVersion}.nupkg");
+            if (!File.Exists(analyzerPackage))
+            {
+                return ProductCommandResult.Failure(
+                    $"SDK feed '{sdkFeed}' is missing Re.Module.Analyzers {analyzersVersion}. "
+                    + "Run rook/scripts/pack-sdk.sh or install a launcher release that carries "
+                    + "the analyzer package, then retry.");
+            }
+        }
+
         var result = ModuleTemplate.Create(new ModuleTemplateRequest(
             input.Name,
             input.Id,
@@ -834,7 +848,8 @@ internal sealed partial class ModuleManagementOperations(
             input.TestingProject,
             input.TestingVersion,
             template.Value,
-            sdkFeed));
+            sdkFeed,
+            AnalyzersVersion: analyzersVersion));
         return new ProductCommandResult(
             true,
             [

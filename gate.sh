@@ -343,11 +343,12 @@ step 'module provenance'
 step 'public SDK package build'
 ./scripts/pack-sdk.sh || fail 'public SDK packages did not build'
 ./scripts/check-testing-package.sh || fail 'the module test-host package did not work outside the checkout'
+./scripts/check-analyzer-package.sh || fail 'the module analyzer package did not work outside the checkout'
 sdk_version=$(sed -n 's:.*<Version>\([^<]*\)</Version>.*:\1:p' \
   src/Re.Module.Sdk/Re.Module.Sdk.csproj | head -1)
 [ -n "$sdk_version" ] || fail 'Re.Module.Sdk has no version'
 mkdir -p "$publish_dir/sdk-feed"
-for package in Re.Module.Contracts Re.Module.Sdk Re.Module.Testing; do
+for package in Re.Module.Contracts Re.Module.Sdk Re.Module.Testing Re.Module.Analyzers; do
   cp "artifacts/sdk-feed/$package.$sdk_version.nupkg" "$publish_dir/sdk-feed/" || \
     fail "release sdk-feed is missing $package.$sdk_version"
 done
@@ -381,6 +382,8 @@ tar -C "$smoke_root/artifact" -xzf "$archive" || fail 'extract rl artifact'
   fail 'the archive must contain rl, rl-complete, modules/ and sdk-feed/'
 [ -s "$smoke_root/artifact/sdk-feed/Re.Module.Contracts.$sdk_version.nupkg" ] || \
   fail 'the archive is missing its bundled SDK feed'
+[ -s "$smoke_root/artifact/sdk-feed/Re.Module.Analyzers.$sdk_version.nupkg" ] || \
+  fail 'the archive is missing the bundled module analyzer package'
 [ -f "$smoke_root/artifact/modules/accounts/module.json" ] || \
   fail 'the archive is missing the accounts module manifest'
 [ ! -e "$smoke_root/artifact/modules/accounts.microsoft" ] || \

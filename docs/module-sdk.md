@@ -69,7 +69,17 @@ the assembly check if it was built against the old contract.
 
 <!-- game module: also opens kernel sessions, renders terminal UI, uses GameKit/Steam helpers -->
 <PackageReference Include="Re.Module.Sdk" Version="0.1.0-pre" />
+
+<!-- opt-in compile-time checks; build-only, never flows to consumers -->
+<PackageReference Include="Re.Module.Analyzers" Version="0.1.0-pre"
+                  PrivateAssets="all"
+                  IncludeAssets="runtime; build; native; contentfiles; analyzers" />
 ```
+
+The analyzer package is independent of the three contract packages: it validates `[Command]`
+declarations, the module contract stamp and direct host references without adding a dependency or
+changing the compile surface. See [`module-analyzers.md`](module-analyzers.md) for the rule IDs,
+the MSBuild `ROOK0001` check and suppression guidance.
 
 Pin the version you tested. The current source line is `0.1.0-pre` with assembly version `3.0.0.0` and
 host contract 3. `dotnet add package` resolves the newest published version, which may not be this
@@ -80,8 +90,8 @@ line; use an explicit version in the project file.
 `Re.GameKit` and `Re.Steam` are compile surfaces shipped in `Re.Module.Sdk`; at runtime the loader
 treats them as module-owned, so a package carries the copy it was built against.
 
-The release line publishes `Re.Module.Contracts`, `Re.Module.Sdk` and `Re.Module.Testing` at the
-same version through
+The release line publishes `Re.Module.Contracts`, `Re.Module.Sdk`, `Re.Module.Testing` and the
+opt-in `Re.Module.Analyzers` at the same version through
 `.github/workflows/sdk-release.yml` (tagged `sdk-vX.Y.Z`). The workflow uses NuGet
 Trusted Publishing: configure the repository policy on nuget.org and set the NuGet profile name in
 the `NUGET_USER` secret; no long-lived API key is stored in GitHub. Inside this checkout, build the
@@ -453,7 +463,11 @@ rl module new Acme.Game --output ~/src
 ```
 
 The default `--template game` writes `<Name>.csproj`, `module.json`, the module class, a README and
-a test project under `tests/<Name>.Tests`. The manifest is schema 3, claims `kind: "game"`, derives
+a test project under `tests/<Name>.Tests`. The module project also carries the build-only
+`Re.Module.Analyzers` reference (a package normally, the sibling project with
+`--contracts-project`), so `ROOK1001`, `ROOK1002`, `ROOK1010` and `ROOK0001` fail the first build.
+
+The manifest is schema 3, claims `kind: "game"`, derives
 the command root from the module id (so two `Vendor.Game` scaffolds do not both claim `game`), and
 declares `contributes.games` with `eco:<id>` matching `GameStatus.Id`.
 
@@ -626,9 +640,10 @@ not a malicious module.
 
 ## Release and support
 
-- `Re.Module.Contracts`, `Re.Module.Sdk` and `Re.Module.Testing` are released together at the SDK
-  package version; `ModuleContract.Version` is `3`.
-- `.github/workflows/sdk-release.yml` runs the gate, packs all three packages and publishes them from an
+- `Re.Module.Contracts`, `Re.Module.Sdk`, `Re.Module.Testing` and the opt-in
+  `Re.Module.Analyzers` are released together at the SDK package version;
+  `ModuleContract.Version` is `3`.
+- `.github/workflows/sdk-release.yml` runs the gate, packs all four packages and publishes them from an
   `sdk-vX.Y.Z` tag. It uses NuGet Trusted Publishing with the `NUGET_USER` secret and a policy for
   `rookstudio/rook` + `sdk-release.yml`; `NUGET_SOURCE` can point at a mirror or a staging feed.
 - A module built against contract 3 may run on any host that still speaks contract 3 and satisfies

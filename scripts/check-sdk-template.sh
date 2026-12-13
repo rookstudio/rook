@@ -17,6 +17,10 @@ feed="${RL_SDK_FEED:-$PWD/artifacts/sdk-feed}"
     printf 'SDK feed is missing Re.Module.Contracts %s; run scripts/pack-sdk.sh first\n' "$version" >&2
     exit 1
 }
+[ -s "$feed/Re.Module.Analyzers.$version.nupkg" ] || {
+    printf 'SDK feed is missing Re.Module.Analyzers %s; run scripts/pack-sdk.sh first\n' "$version" >&2
+    exit 1
+}
 
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
@@ -50,6 +54,16 @@ grep -q "<PackageReference Include=\"Re.Module.Contracts\" Version=\"$version\""
 grep -q "<PackageReference Include=\"Re.Module.Testing\" Version=\"$version\"" "$tests" || {
     printf 'scaffold did not use the packaged test host\n' >&2
     cat "$tests" >&2
+    exit 1
+}
+grep -q "<PackageReference Include=\"Re.Module.Analyzers\" Version=\"$version\"" "$root_project" || {
+    printf 'scaffold did not add the build-only analyzer package\n' >&2
+    cat "$root_project" >&2
+    exit 1
+}
+grep -q 'PrivateAssets="all"' "$root_project" || {
+    printf 'scaffold did not keep the analyzer package private\n' >&2
+    cat "$root_project" >&2
     exit 1
 }
 grep -q 'ProjectReference' "$root_project" && {
@@ -88,6 +102,52 @@ grep -q 'Passed:' "$root/test.log" || {
     cat "$root/test.log" >&2
     exit 1
 }
+
+# The analyzer must load from the scaffold's package restore. Inject a registration whose command
+# has no [Command]; compiling the real generated project must fail with ROOK1001. Remove the probe
+# before publishing so the remaining flow still proves the clean scaffold.
+probe="$root/output/$module/AnalyzerProbe.cs"
+cat >"$probe" <<'EOF'
+using Re.Abi;
+using Re.Contracts.Commands;
+using Re.Product;
+
+namespace AnalyzerProbe;
+
+internal sealed class ProbePlugin : IPlugin
+{
+    public void Configure(IPluginBuilder builder) =>
+        builder.AddCommand<ProbeCommand, ProbeInput, ProductCommandResult>();
+
+    public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
+        Task.CompletedTask;
+
+    public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+}
+
+internal sealed class ProbeCommand : ICommand<ProbeInput, ProductCommandResult>
+{
+    public Task<ProductCommandResult> HandleAsync(
+        ProbeInput input, IExecutionContext context, CancellationToken ct) =>
+        Task.FromResult(ProductCommandResult.Success("Probe", "probe"));
+}
+
+internal sealed record ProbeInput(
+    [property: Argument("value", help: "Probe value.")] string Value);
+EOF
+if env -u RL_MODULES NUGET_PACKAGES="$root/packages" \
+    dotnet build "$root_project" --configuration Release --nologo \
+    >"$root/analyzer.log" 2>&1; then
+    printf 'scaffold built a command without [Command]; the analyzer did not run\n' >&2
+    cat "$root/analyzer.log" >&2
+    exit 1
+fi
+grep -q 'ROOK1001' "$root/analyzer.log" || {
+    printf 'the failing scaffold build did not report ROOK1001\n' >&2
+    cat "$root/analyzer.log" >&2
+    exit 1
+}
+rm -f "$probe"
 
 publish="$root/output/$module/publish"
 rid=${RID:-linux-x64}

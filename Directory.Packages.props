@@ -19,6 +19,9 @@
     <PackageVersion Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.153.1" />
     <PackageVersion Include="SharpCompress" Version="0.50.12" />
     <PackageVersion Include="System.IO.Hashing" Version="10.0.0" />
+    <!-- The opt-in module analyzers compile against the Roslyn API the installed .NET 10 SDK
+         (csc 5.0.0) loads. A newer reference would not bind inside the compiler. -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
   </ItemGroup>
   <ItemGroup>
     <PackageVersion Include="xunit" Version="2.4.2" />

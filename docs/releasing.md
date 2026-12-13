@@ -142,8 +142,9 @@ one-hour key immediately before the push. `NUGET_SOURCE` defaults to NuGet.org. 
 `scripts/publish-sdk.sh` invocation still accepts `NUGET_API_KEY`; that key is not used by the
 GitHub workflow.
 
-`.github/workflows/sdk-release.yml` runs the gate, packs all three packages and publishes them.
-`Re.Module.Contracts`, `Re.Module.Sdk` and `Re.Module.Testing` must carry the same released version.
+`.github/workflows/sdk-release.yml` runs the gate, packs all four packages and publishes them.
+`Re.Module.Contracts`, `Re.Module.Sdk`, `Re.Module.Testing` and `Re.Module.Analyzers` must carry the
+same released version.
 The testing package carries the CLI/test-host closure the SDK does not bundle, so external authors
 can use `ModuleConformance` and the real `ModuleTestHost` without a source checkout.
 

@@ -4,6 +4,7 @@
     <Project Path="modules/Re.Module.Sharing/Re.Module.Sharing.csproj" />
   </Folder>
   <Folder Name="/Launcher/">
+    <Project Path="src/Re.Module.Analyzers/Re.Module.Analyzers.csproj" />
     <Project Path="src/Re.Host/Re.Host.csproj" />
     <Project Path="src/Re.Kernel/Re.Kernel.csproj" />
     <Project Path="src/Re.Cli.UiKit/Re.Cli.UiKit.csproj" />
@@ -44,6 +45,7 @@
     <Project Path="tests/Re.Platform.Local.Tests/Re.Platform.Local.Tests.csproj" />
     <Project Path="tests/Re.Acceptance.Tests/Re.Acceptance.Tests.csproj" />
     <Project Path="tests/Re.Module.Sdk.Tests/Re.Module.Sdk.Tests.csproj" />
+    <Project Path="tests/Re.Module.Analyzers.Tests/Re.Module.Analyzers.Tests.csproj" />
     <Project Path="tests/Re.Modules.Tests/Re.Modules.Tests.csproj" />
     <Project Path="tests/Re.Sharing.Tests/Re.Sharing.Tests.csproj" />
     <Project Path="tests/Re.Module.Testing.Tests/Re.Module.Testing.Tests.csproj" />

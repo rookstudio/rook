@@ -1,9 +1,12 @@
 # FR-0114: Recipe packs have no platform content object
 
-- **Status:** open
+- **Status:** fixed
 - **Severity:** p1
 - **Area:** module/content
 - **Found:** 2026-12-13
+- **Fixed:** 2026-12-13
+- **Guard:** test: rook-modules/tests/Re.Module.Recipes.Tests/RecipeContentTests.cs
+- **Guard:** test: rook-modules/tests/Re.Module.Recipes.Tests/RecipePackageServiceTests.cs
 - **Source:** `rook-modules/modules/Re.Module.Recipes/RecipeCommands.cs`; `rook/src/Re.Module.Contracts/Product/ContentContracts.cs`; `rook/src/Re.Module.Contracts/Product/ContentUpdateContracts.cs`
 
 ## Symptom
@@ -22,9 +25,19 @@ sharing), but the content contract was designed around a compiled game adapter o
 generated data with no compiled adapter to implement `IContentUpdate`/`IContentGame`, and the
 contract does not address a data pack or its `install` instance.
 
-## Next
+## Resolution
 
-Introduce a pack-aware content contract or an adapter that publishes the `install` instance's
-profile as a platform content target, then route apply/update/enable/disable through it. Until
-that seam exists, document the private command surface as the limitation (G18) rather than
-pretending the platform content UI covers packs.
+`RecipeGameStatus` now implements `IContentGame`, `IContentEdit`, `IContentApply` and
+`IContentUpdate` over the active profile. The adapter publishes stable
+`thunderstore:Namespace/Name` entries, resolves exact closures through the shared
+`ThunderstoreResolver`, applies through the same journaled profile writer as the commands, and
+keeps `IBackupGame`/`ICaptureSource` on the same card. `rl content ...` and `rl updates ...` reach
+every pack without a pack-specific command tree; the private `rl recipe ...` surface remains for
+loader, profile and pack operations that the platform does not model.
+
+## Prevention
+
+`RecipeContentTests` covers profile listing, search, dependency resolution, loader-requirement
+refusal, consented apply, enable/disable, update with a new required dependency, backup and
+capture roots. `RecipePackageServiceTests` keeps the exact resolver and journaled apply path
+covered, so a future capability cannot silently fall back to the private commands.

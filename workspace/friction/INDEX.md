@@ -6,21 +6,21 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-117 entries: 87 fixed, 26 open, 4 accepted.
+120 entries: 88 fixed, 27 open, 5 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 117 |
-| Fixed | 87 |
-| Open | 26 |
-| Accepted | 4 |
+| Entries | 120 |
+| Fixed | 88 |
+| Open | 27 |
+| Accepted | 5 |
 | Open P0 | 0 |
-| Open P1 | 9 |
-| Guard references | 133 |
-| Distinct guards | 96 |
+| Open P1 | 8 |
+| Guard references | 135 |
+| Distinct guards | 98 |
 
 ## Open
 
@@ -34,7 +34,6 @@ Open entries are the live work; fixed entries carry the evidence and the guard.
 | [FR-0111](ledger/FR-0111-a-managed-game-runs-as-dotnet-tmodloader-dll-but-the-process.md) | p1 | sdk/process | A managed game runs as dotnet tModLoader.dll but the process seam matches only a name | Extend the process seam with an executable/main-module or command-line matcher (or let a game register a matcher the platform evaluates), and cover the Terraria `dotnet tModLoader.… |
 | [FR-0112](ledger/FR-0112-a-steam-beta-branch-changes-the-save-root-but-steam-discover.md) | p1 | sdk/steam | A Steam beta branch changes the save root but Steam discovery hides BetaKey | Expose the selected branch from `SteamApp` (a `Branch`/`BetaKey` member read from `UserConfig.BetaKey`), test it against an `.acf` that names a branch, and let Terraria resolve `tM… |
 | [FR-0113](ledger/FR-0113-third-party-catalog-field-names-were-assumed-and-fake-fixtur.md) | p1 | sdk/content | Third-party catalog field names were assumed and fake fixtures cannot catch schema drift | Keep the recorded `/1.4/mod` response under the game's tests and assert the mapped meaning, as Terraria now does. |
-| [FR-0114](ledger/FR-0114-recipe-packs-have-no-platform-content-object.md) | p1 | module/content | Recipe packs have no platform content object | Introduce a pack-aware content contract or an adapter that publishes the `install` instance's profile as a platform content target, then route apply/update/enable/disable through i… |
 | [FR-0091](ledger/FR-0091-module-payloads-never-enter-the-generated-desktop-schema.md) | p2 | game/minecraft | Module payloads never enter the generated desktop schema | Teach `Re.PayloadGen` to read installed module manifests and their assemblies, regenerate `payload-schemas.json` and the Dart models from that union, and add a module-payload confo… |
 | [FR-0093](ledger/FR-0093-the-neutral-server-browser-cannot-join-a-saved-server.md) | p2 | game/minecraft | The neutral server browser cannot join a saved server | Add an optional join request to the browser contract that resolves to the game's launch route; the browser still never starts a process itself. |
 | [FR-0095](ledger/FR-0095-one-externalstore-string-cannot-describe-a-multi-store-title.md) | p2 | game/hoyo | One ExternalStore string cannot describe a multi-store title | Replace or augment the single token with a set of stores and make the install/status result carry the store that actually owns this copy; migrate status, update and backup consumer… |
@@ -52,6 +51,8 @@ Open entries are the live work; fixed entries carry the evidence and the guard.
 | [FR-0110](ledger/FR-0110-playtime-is-copied-into-game-payloads-instead-of-projected.md) | p2 | sdk/presentation | Playtime is copied into game payloads instead of projected | Project `IPlayStats` into the neutral instance/target views the platform already renders (one read per status call, with a broken-ledger fallback), or add a required stats read sea… |
 | [FR-0115](ledger/FR-0115-data-packs-cannot-express-classic-melonloader-install-rules.md) | p2 | module/content | Data packs cannot express classic MelonLoader install rules or another loader family | Add compiled loader-family primitives for classic MelonLoader and the named families, with exact allowlists, digests and staged commits, then regenerate the affected packs. |
 | [FR-0116](ledger/FR-0116-steam-library-card-and-recipe-card-have-no-merge-key.md) | p2 | sdk/presentation | A Steam library card and a recipe card for the same app have no shared merge key | Add a shared external-identity/merge key to the card or Library contract (for example `steamAppId` with an explicit precedence and source order) and make the Library overlay dedupl… |
+| [FR-0118](ledger/FR-0118-recipe-content-exposes-only-the-active-profile.md) | p2 | module/content | Recipe content exposes only the active profile | Add profile-scoped content instances with a stable id such as `<pack>/<profile>`, keep `install` as the active-profile alias, and return one `ContentProfile` per profile. |
+| [FR-0119](ledger/FR-0119-thunderstore-has-no-game-version-compatibility-metadata.md) | p2 | module/content | Thunderstore has no game-version compatibility metadata | Add a compatibility fact only from a family source that has been tested against real releases (for example a curated offline range or a provider that publishes it), then make `Late… |
 
 ## Accepted
 
@@ -61,6 +62,7 @@ Open entries are the live work; fixed entries carry the evidence and the guard.
 | [FR-0035](ledger/FR-0035-hytale-offline-launch-assumed-local-identity.md) | p1 | game/hytale | Hytale offline launch assumed a local identity | The official Hytale module keeps the stock local-identity path for older clients, but no longer claims it is playable. The caveat, README and known gaps say the path is unverified, that current clients may require an offline token, and that local testing without an account belongs to the separate unofficial `hytale-offline` module. That module mints a local session, patches the client and is explicitly outside the registry; it is not an official account path. The official module does not fake a token, run a local auth server or patch the client. The accepted cost is that `rl hytale play` can still start a client that refuses a world join; the user is told before the launch and pointed at the test module. Exit condition: a recorded live run proves the current client's offline contract, or an official offline-token flow is implemented through the account/session seam. |
 | [FR-0018](ledger/FR-0018-consent-was-descriptive-metadata.md) | p2 | sdk/consent | Consent is descriptive metadata | `OptionAttribute.Requires` and `FlagAttribute.Requires` are no longer descriptive. The command adapter maps them to Respect `DependsOn`, so supplying an option without its required sibling is refused before the handler runs; `CommandBindingTests.RequiresIsEnforcedBeforeTheHandlerRuns` locks the refusal and the evidence that the handler did not run. `ParamEffect` remains a surface warning, not an automatic transaction scope. A standalone effect flag still requires the handler to refuse without it; an automatic proof would need effect-scoped transactions or a per-handler declaration of every possible mutation, and the platform does not have that shape. The accepted cost is that a new handler can still forget a standalone `--allow-write` or `--yes` check. The guard is the central dependency test plus command review; adding `IConsentGate` without a transaction boundary would move the same manual call into another type. Exit condition for full enforcement: a command that performs a declared effect without the corresponding effect flag is refused by the adapter, not by the handler. |
 | [FR-0075](ledger/FR-0075-a-dynamic-route-could-share-a-static-cli-path.md) | p2 | module/commands | A dynamic route could share a static CLI path | The loader grant is an id-namespace ownership boundary: a module can only declare commands under a root it declared in `Groups`, and no second module can own that root. It is not a CLI-path reservation. Rejecting every cross-namespace path collision would break the supported dynamic surface (the existing fixture intentionally exposes a dynamic command at the same mount as a static one) and would duplicate a catalog decision Respect already owns. The accepted cost is that a help-visible path can be ambiguous between a host command and a module command, with one reachable qualified by Respect. The guard is the existing dynamic-surface suite; a future path-reservation design would need a host-owned root list and a catalog-level duplicate policy, not a per-source check. |
+| [FR-0120](ledger/FR-0120-data-packs-cannot-truthfully-expose-save-or-netplay-capabili.md) | p2 | module/content | Data packs cannot truthfully expose save or netplay capabilities | No `ISaveGame` or `INetplayGame` adapter is registered for a data pack. The absence is visible in the support matrix and in the platform capability list. The accepted cost is that `rl saves` and netplay cannot use these packs until a reviewed primitive exists. Exit condition: a verified save-root primitive and a typed netplay primitive with tested facts for at least three games, generated from reviewed pack fields. A generic save directory or a port heuristic is not a valid fallback. |
 
 ## Fixed
 
@@ -69,6 +71,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
 | [FR-0117](ledger/FR-0117-library-default-roots-used-xdg-on-all-hosts.md) | 2026-12-13 | p1 | module/library | Library defaults used XDG roots on Windows and macOS | [5c860d5](https://github.com/rookstudio/rook-modules/commit/5c860d5) | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Library.Tests/LibraryPathsTests.cs) |
+| [FR-0114](ledger/FR-0114-recipe-packs-have-no-platform-content-object.md) | 2026-12-13 | p1 | module/content | Recipe packs have no platform content object |  | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/RecipeContentTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/RecipePackageServiceTests.cs) |
 | [FR-0090](ledger/FR-0090-every-launcher-process-regenerated-the-offline-certificates.md) | 2026-12-13 | p1 | game/hytale-offline | Every launcher process regenerated the offline certificates |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/unofficial/hytale-offline/tests/Re.Module.HytaleOffline.Tests/HytaleOfflineCertificatesTests.cs) |
 | [FR-0089](ledger/FR-0089-parallel-drg-tests-truncated-the-native-repak-extraction.md) | 2026-12-12 | p2 | game/drg | Parallel DRG tests truncated the native repak extraction | [73be3a0](https://github.com/rookstudio/rook-games/commit/73be3a0) | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/drg/tests/Re.Eco.Drg.Tests/DrgTestAssembly.cs) |
 | [FR-0088](ledger/FR-0088-two-processes-could-create-instances-with-the-same-name.md) | 2026-12-12 | p1 | game/hytale | Two processes could create instances with the same name |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/HytaleStateTests.cs) |
@@ -162,8 +165,8 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 |---|---:|---:|---:|---:|
 | game | 32 | 18 | 13 | 1 |
 | sdk | 31 | 19 | 11 | 1 |
+| module | 20 | 15 | 3 | 2 |
 | launcher | 17 | 16 | 0 | 1 |
-| module | 17 | 14 | 2 | 1 |
 | tooling | 15 | 15 | 0 | 0 |
 | contracts | 4 | 4 | 0 | 0 |
 | conductor | 1 | 1 | 0 | 0 |
@@ -199,7 +202,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs`](../../tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs) | test | [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-70 guards protect a single entry and are linked from that entry.
+72 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

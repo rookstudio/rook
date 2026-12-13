@@ -375,13 +375,16 @@ supported.
   not separate compiled modules. Their hermetic journeys are in the owning repository gates; live
   JVM/Steam/client checks remain opt-in and are documented in each game's README and in
   [`support-matrix.md`](support-matrix.md).
-- The `recipes` family has deliberate limits. A pack has no `IContentUpdate`/`IContentGame` content
-  object, so the platform content UI cannot see or apply a pack and the private `recipe mods`
-  commands are its lifecycle; data packs cannot express classic MelonLoader install rules or other
-  loader families, which stay catalog-only; there is no netplay, no verified game save or capture
-  root (so no save, capture or backup adapter is invented), and no pack update or rollback beyond
-  replacing the signed module or restart-scoped feed. Friction entries `FR-0114`, `FR-0115` and
-  `FR-0116` track the content contract, loader families and the card merge key.
+- The `recipes` family has deliberate limits. Each card maps its active profile onto
+  `IContentGame`, `IContentEdit`, `IContentApply` and `IContentUpdate`, so `rl content ...` and
+  `rl updates ...` reach a pack through the same resolver and profile writer as `recipe mods`.
+  Only enabled state is editable; Thunderstore has no active order. `IBackupGame` covers the local
+  launcher layout and `ICaptureSource` covers Steam's screenshot folder; there is still no verified
+  game save root or netplay endpoint, so `ISaveGame`/`INetplayGame` are not claimed. Data packs
+  cannot express classic MelonLoader install rules or other loader families, which stay
+  catalog-only; there is no pack update or rollback beyond replacing the signed module or
+  restart-scoped feed. Friction entries `FR-0114` (fixed), `FR-0115`, `FR-0116` and the newer
+  content-identity records track the remaining limits.
 - Steam and Library home cards are dynamic: each module registers an `IGameStatusProvider` on the
   shared `IGameStatusRegistry`, and every `rl status`/`rl overview` read re-queries it. Steam
   re-discovers the local library on a 5-second TTL (local file I/O, no network); `library.local`

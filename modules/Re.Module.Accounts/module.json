@@ -8,6 +8,7 @@
   "entry": "Re.Module.Accounts.AccountsModule",
   "minHostApi": 3,
   "capabilities": [
-    "accounts:registry"
+    "accounts:registry",
+    "command:library"
   ]
 }

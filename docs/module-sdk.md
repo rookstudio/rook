@@ -601,6 +601,12 @@ assembly. It is **not** a permission grant and is not enforced. Signature versio
 the capability list, so changing it requires re-signing, but it still grants nothing.
 An invalid or duplicate capability declaration is refused before assembly load.
 
+The reserved `command:<root>` capability namespace is the one routing exception: it tells the
+loader that this module must participate when `rl <root> ...` is invoked, so unrelated modules can
+stay unloaded. The capability selects composition only; the command root still has to be registered
+as a `ModuleCommandGroup`. Routing honors unsigned modules and signature-version-3+ modules only;
+platform roots always compose the full module set.
+
 `execution` is `in-process` (the default) or `isolated`. In `isolated` mode the host still loads
 the module to own its command declarations, help and completion, then runs each command in a child
 of the same launcher with `RL_MODULE_WORKER=1`; the worker loads modules normally and routes the

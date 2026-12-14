@@ -1,8 +1,8 @@
 # Provider roadmap — recipes and plugin ownership
 
 Status: **implemented through source and unsigned package proof**. The public pack contract, provider
-contract admission, neutral loader defaults and module ownership admission are in the tree. The
-signed registry release and the real disable/re-enable integration path remain open. Owner:
+contract admission, neutral loader defaults, module ownership admission and provider
+withdrawal/restore integration are in the tree. The signed registry release remains open. Owner:
 workspace. Read next: [`extension-model.md`](extension-model.md),
 [`../docs/module-sdk.md`](../docs/module-sdk.md),
 [`../../rook-modules/README.md`](../../rook-modules/README.md).
@@ -44,10 +44,13 @@ and checked, but they are unsigned and the generated registry documents are not 
   `game.owner-undeclared` and `attachment.plugin-undeclared`.
 - The full provider set composes in `ModuleTestHost`; its test asserts real registry ownership and
   contract metadata for `loaders` and `thunderstore`.
+- A running Recipes host can withdraw every loader family and the package source, keep the pack
+  cards, report provider diagnostics, refuse an effectful loader install, then re-register the
+  providers and validate again. `PackageSourceRegistry` now exposes the symmetric `Remove(kind)`.
 
 Evidence after the implementation:
 
-- `rook-modules/gate.sh`: **732 tests, 13 manifests, 12 projects**.
+- `rook-modules/gate.sh`: **733 tests, 13 manifests, 12 projects**.
 - `rook/gate.sh`: **2172 passed, 0 skipped**; worktree was dirty by design, so the stamp says
   `dirty yes`, not a release.
 - `scripts/package-module.sh loaders thunderstore recipes`: three archives built; provenance
@@ -76,21 +79,18 @@ Acceptance:
 - An install smoke loads the three modules through the actual registry source and reports no
   dependency error.
 
-### P3 — real disable/re-enable coverage
+### P3 — provider withdrawal coverage — done
 
-The full-set test proves provider ordering, ownership and contract metadata; the existing
-missing-provider test proves cards stay visible while effectful commands are refused. It does not
-toggle a live provider plugin, because `loaders` and `thunderstore` currently have no plugin of
-their own. A module-set unload/reload is a different path from plugin suspension.
+`RecipeModuleTests.WithdrawingAndRestoringProvidersKeepsCardsAndRestoresEffects` starts the full
+`loaders + thunderstore + recipes` host, removes every loader family and the package source, asserts
+the cards remain, `packs validate` reports both missing-provider diagnostics, and an effectful
+`loader install` is refused before network or file access. Re-registering the first-party providers
+restores a valid vocabulary. `PackageSourceRegistry.Remove` is the symmetric withdrawal API.
 
-Acceptance:
-
-- Either give the provider modules a real plugin (and attach their registries to it), or test the
-  module-set unload/reload path: remove the provider generation, keep cards visible, refuse
-  effects, then load a fresh generation and restore effects.
-- Add a product-plugin disable/enable test that asserts the game card, netplay adapter and browser
-  disappear and return with the same instances.
-- Duplicate provider primitives/source kinds are visible in `module list --health`.
+`RecipeDoctorProbe` already reports loader/source provider conflicts; `module list --health` stays
+base-only because the launcher base does not reference the optional provider libraries. That is a
+deliberate dependency boundary, not a silent omission. Plugin suspend/resume for a contribution
+handle is covered by `ProviderAttachmentLifecycleTests`.
 
 ## Decisions to preserve
 

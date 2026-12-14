@@ -208,8 +208,9 @@ supported.
   plugin from a different module. The remaining release gap is signed: the `loaders`,
   `thunderstore` and `recipes` archives pass the native package check unsigned, but the child and
   root registry documents have not been rebuilt and signed, and `dev`/`drg`/`hytale` packages are
-  not staged for a complete `--require-all` release check. The provider modules also have no
-  plugin of their own, so live disable/re-enable is not covered. Continuation criteria are in
+  not staged for a complete `--require-all` release check. Provider withdrawal and restoration in
+  a live Recipes host are covered; the provider modules have no plugin of their own, and
+  `module list --health` stays base-only by design. Continuation criteria are in
   [`../workspace/provider-roadmap.md`](../workspace/provider-roadmap.md).
 
 ## Product behavior

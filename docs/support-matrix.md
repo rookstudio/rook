@@ -49,16 +49,18 @@ contains no game name or launch branch.
 ## Official family packs
 
 Rook's `recipes` module ships the data-driven family support. The current generated supply is
-**316 packs**: 314 generated packs plus the curated Valheim and R.E.P.O. packs. Of the generated
-packs, 278 target BepInEx 5/6 and 36 target recursive MelonLoader. The catalog lists **412
-Thunderstore games** at the pinned 2026-12-08 schema revision, including games the family cannot
-express. **96 entries have no recipes pack; Hytale is the compiled module above, and the other 95 are catalog-only.** `rl recipe catalog` prints the
+**321 packs**: 314 generated packs plus seven curated packs. Of the generated packs, 278 target
+BepInEx 5/6 and 36 target recursive MelonLoader. The catalog lists **412 Thunderstore games** at
+the pinned 2026-12-08 schema revision, including games the family cannot express. **91 entries
+have no recipes pack; Hytale is the compiled module above, and the other 90 are catalog-only.** `rl recipe catalog` prints the
 reason for each.
 
 | Game | Integration | Verification | Notes |
 |---|---|---|---|
 | Valheim | Family (`recipes`, curated pack) | Automated | Fake Steam/Thunderstore path; a live client run is unverified. Steam owns install; BepInEx and packages are pack-owned. One `install` instance, loader-log diagnostics, file verify/repair, config-aware profile sharing, platform content/update/backup, Steam screenshot captures, signed feed generations with check/update/rollback, mod search/update/enable/disable, and direct or Steam handoff. |
 | R.E.P.O. | Family (`recipes`, curated pack) | Automated | Fake Steam/Thunderstore path; a live client run is unverified. Same runtime as Valheim; one `install` instance, loader-log diagnostics, verify/repair, profile sharing, platform content/update/backup, Steam screenshot captures, signed feed generations with check/update/rollback and the mod lifecycle. Steam handoff only; the pack has no direct launch mode. |
+| Titanfall 2 (Northstar) | Family (`recipes`, curated pack) | Automated | Fake Steam/Thunderstore path; live Steam discovery found the library but the game is not installed, and no Windows client run is recorded. Northstar 1.31.16 is a reviewed pin; the loader owns `Northstar/NorthstarLauncher.exe`, `launch.default` is `loader`, and mods/plugins map under `Northstar/R2Northstar`. |
+| WEBFISHING (GDWeave) | Family (`recipes`, curated pack) | Automated | Fake Steam/Thunderstore path; live Steam discovery found the library but the game is not installed, and no client run is recorded. GDWeave 2.0.14 is a reviewed pin; `winmm.dll` is the top-level proxy and mods map under `GDWeave/mods`. |
 | 314 generated packs | Family (`recipes`) | Unverified | Generated from the pinned ecosystem snapshot. The supply and schema are gated, but no individual game install is live-tested. Each has one `install` instance and the same diagnostics/verify/share/mod, platform content/update/backup, Steam-capture and signed-feed check/update/rollback surface as the curated packs; classic MelonLoader and other loader families remain catalog-only, and no game save or netplay adapter is claimed. |
 | 95 catalog-only entries | Catalog only | — | No recipes pack and no compiled module. Another loader family, install rules the closed family cannot express, or no supported store binding. |
 

@@ -209,12 +209,11 @@ supported.
   choices, mod types and activation/order files; profile schema 2 records the rule, type, answers,
   plan hash and explicit load order. FOMOD and manual mapping are compiled provider helpers over
   the neutral `Re.GameKit` planner, so a provider adds either without a Recipes change. The
-  published registry set is signed and a fresh-root install resolves `loaders 0.3.2-pre` +
-  `thunderstore 0.1.0-pre` + `recipes 0.6.2-pre` with no dependency error. Classic MelonLoader,
+  published registry set is signed and a fresh-root install resolves `loaders 0.4.1-pre` +
+  `thunderstore 0.1.0-pre` + `recipes 0.7.1-pre` with no dependency error. Classic MelonLoader,
   UnityModManager, Northstar, GDWeave and Shimloader now have first-party descriptors and install
   rules, and curated packs cover Backpack Hero (classic MelonLoader), A Dance of Fire and Ice
-  (UMM) and Palworld (Shimloader); Northstar still needs the launcher/exe contract and GDWeave
-  has no curated pack yet. The generic deployment engine has an opt-in per-file winner policy; Recipes
+  (UMM), Palworld (Shimloader), Titanfall 2 (Northstar) and WEBFISHING (GDWeave). The generic deployment engine has an opt-in per-file winner policy; Recipes
   package bytes are shadowed per owner, not overwritten. Provider
   withdrawal and restoration in a live Recipes host are covered; the provider modules have no
   plugin of their own, and `module list --health` stays base-only by design. Continuation criteria
@@ -412,7 +411,7 @@ supported.
   covers Steam's screenshot folder; there is still no verified game save root or netplay endpoint,
   so `ISaveGame`/`INetplayGame` are not claimed. Classic MelonLoader, UnityModManager, Northstar,
   GDWeave and Shimloader descriptors and rules ship; curated packs cover Backpack Hero, A Dance
-  of Fire and Ice and Palworld, while Northstar and GDWeave still need their own pack work.
+  of Fire and Ice, Palworld, Titanfall 2 and WEBFISHING.
   Compiled deployment callers can opt into the engine's per-file winner policy, and Recipes
   materializes the profile winner and shadows the losers. A separately
   shipped signed feed is managed as immutable generations with

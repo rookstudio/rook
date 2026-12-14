@@ -66,6 +66,8 @@ snapshot untouched. `chmod` runs only when a mode is wrong, not on every healthy
 - **Persistent, fingerprinted module snapshots.** The source tree is still fingerprinted every
   command, and the snapshot's trust/ABI/dependency checks still run every command. Only the copy is
   reused. A source edit with unchanged size and mtime remains the documented fast-path risk.
+  Ephemeral snapshots used by tests or a one-shot command are deleted on unload and again at process
+  exit, so a set that is never disposed does not seed `/tmp`.
 - **Memoize read-only evidence, never admission decisions.** Steam VDF trees, process names,
   deployment proofs and recipes caches are display/planning inputs. Signature, revocation, ABI and
   deep-verify paths are not cached this way.

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
@@ -74,6 +75,27 @@ public sealed record LoadedModule(
 /// context, so a daemon can swap generations without leaving the old assemblies mapped.</summary>
 public sealed class LauncherModuleSet : IDisposable
 {
+    private static readonly ConcurrentDictionary<string, byte> EphemeralSnapshots =
+        new(StringComparer.Ordinal);
+
+    // A test host or a command that exits without disposing its set must not leave a private
+    // snapshot in /tmp. The hook deletes only paths this process created; a disposed set removes
+    // its own path first.
+    static LauncherModuleSet()
+    {
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            foreach (var path in EphemeralSnapshots.Keys)
+                TryDeleteDirectory(path);
+        };
+    }
+
+    internal static void TrackEphemeralSnapshot(string path) =>
+        EphemeralSnapshots.TryAdd(path, 0);
+
+    private static void ForgetEphemeralSnapshot(string path) =>
+        EphemeralSnapshots.TryRemove(path, out _);
+
     private AssemblyLoadContext? _context;
     private DynamicCommandSourceRegistry? _dynamicSources;
     private readonly List<IDynamicCommandSource> _contributedDynamicSources = [];
@@ -256,7 +278,10 @@ public sealed class LauncherModuleSet : IDisposable
         _pluginVerification.Clear();
         context.Unload();
         foreach (var snapshot in _snapshots)
+        {
             LauncherModuleSet.TryDeleteDirectory(snapshot);
+            LauncherModuleSet.ForgetEphemeralSnapshot(snapshot);
+        }
         _snapshots.Clear();
         return true;
     }
@@ -1644,6 +1669,7 @@ public static class LauncherModuleLoader
         {
             CopySnapshot(manifest.Directory, snapshot);
             RestrictDirectory(snapshot);
+            LauncherModuleSet.TrackEphemeralSnapshot(snapshot);
             return snapshot;
         }
         catch (Exception exception) when (exception is IOException

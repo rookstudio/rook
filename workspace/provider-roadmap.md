@@ -3,7 +3,7 @@
 Status: **published through the signed `registry` branch**. The public pack contract, provider
 contract admission, neutral loader defaults, module ownership admission, provider
 withdrawal/restore integration and the signed child/root set are published as
-`registry-v2026-12-14.3`. New public installs resolve the provider set from that branch. Owner:
+`registry-v2026-12-14.4`. New public installs resolve the provider set from that branch. Owner:
 workspace. Read next: [`extension-model.md`](extension-model.md),
 [`../docs/module-sdk.md`](../docs/module-sdk.md),
 [`../../rook-modules/README.md`](../../rook-modules/README.md).
@@ -25,7 +25,7 @@ install evidence below is the release proof.
 
 ## 2026-12-14 loader-provider slice
 
-This layer is now built, signed and published as `loaders` 0.3.1-pre and `recipes` 0.6.0-pre:
+This layer is now built, signed and published as `loaders` 0.3.2-pre and `recipes` 0.6.1-pre:
 
 - `LoaderFamily` carries a compiled `InstallRules` chain, a `SupportsLoadOrder` capability and an
   `ActivationWrites` callback. The legacy `Map` stays as a fallback for an older provider.
@@ -42,10 +42,12 @@ This layer is now built, signed and published as `loaders` 0.3.1-pre and `recipe
 - `CustomLoaderProviderTests` proves a non-BepInEx provider, a choice-required plan, an answered
   install, persisted metadata and an activation order file through the real package service.
 - Classic MelonLoader, UnityModManager, Northstar, GDWeave and Shimloader have first-party
-  descriptors and install rules. They intentionally have no game pins or packs; real support
-  starts when a verified pin and pack are added.
+  descriptors and install rules. Curated packs now cover Backpack Hero (classic MelonLoader),
+  A Dance of Fire and Ice (UMM) and Palworld (Shimloader); Northstar and GDWeave still need
+  their own pack contract work.
 - The generic deployment engine has an opt-in highest-priority-wins policy with a journaled
-  backup when the winner changes. Recipes profiles still refuse two owners for one path.
+  backup when the winner changes. Recipes profiles shadow the loser and restore it when the
+  winner is disabled or removed.
 - The provider guide is [`rook-modules/docs/loader-provider.md`](../../rook-modules/docs/loader-provider.md).
 
 The pack schema is unchanged. FOMOD/manual source selection is provider code; a generic GUI that
@@ -91,10 +93,10 @@ Evidence after the implementation:
 
 ### P0 — signed registry release — done
 
-**Published on 2026-12-14 as `registry-v2026-12-14.3`.** All 17 enabled registries have staged
+**Published on 2026-12-14 as `registry-v2026-12-14.4`.** All 17 enabled registries have staged
 signed archives, including `dev`, `drg`, `hytale`, `loaders`, `thunderstore` and `recipes`.
 The public branch carries the signed root index, every child registry, the relay documents and the
-signed recipe-pack feed. The new feed release is `feed-v2026-12-14.1`; the previous branch is
+signed recipe-pack feed. The new feed release is `feed-v2026-12-14.2`; the previous branch is
 preserved as `registry-backup-2026-12-14` before the clean-line cutover.
 
 Acceptance evidence:
@@ -105,7 +107,7 @@ Acceptance evidence:
   20 modules, 0 errors, 0 warnings.
 - `rl --root <fresh> module registry install recipes --registry
   https://raw.githubusercontent.com/rookstudio/rook-registry/registry/index.json`: installed
-  `loaders 0.3.1-pre`, `thunderstore 0.1.0-pre` and `recipes 0.6.0-pre`; freshness and revocation
+  `loaders 0.3.2-pre`, `thunderstore 0.1.0-pre` and `recipes 0.6.1-pre`; freshness and revocation
   both `fresh`.
 - `rl --root <fresh> recipe packs validate`: every published pack valid.
 - `recipe mods order repo`: `RECIPE_EDIT_UNSUPPORTED`, because BepInEx does not consume explicit

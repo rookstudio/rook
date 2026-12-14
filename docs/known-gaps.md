@@ -209,12 +209,13 @@ supported.
   choices, mod types and activation/order files; profile schema 2 records the rule, type, answers,
   plan hash and explicit load order. FOMOD and manual mapping are compiled provider helpers over
   the neutral `Re.GameKit` planner, so a provider adds either without a Recipes change. The
-  published registry set is signed and a fresh-root install resolves `loaders 0.3.1-pre` +
-  `thunderstore 0.1.0-pre` + `recipes 0.6.0-pre` with no dependency error. Classic MelonLoader,
+  published registry set is signed and a fresh-root install resolves `loaders 0.3.2-pre` +
+  `thunderstore 0.1.0-pre` + `recipes 0.6.1-pre` with no dependency error. Classic MelonLoader,
   UnityModManager, Northstar, GDWeave and Shimloader now have first-party descriptors and install
-  rules, but they have no real game pins or packs; the named catalog-only families remain
-  catalog-only. The generic deployment engine has an opt-in per-file winner policy; Recipes
-  profiles still refuse cross-package file ownership rather than write a second owner. Provider
+  rules, and curated packs cover Backpack Hero (classic MelonLoader), A Dance of Fire and Ice
+  (UMM) and Palworld (Shimloader); Northstar still needs the launcher/exe contract and GDWeave
+  has no curated pack yet. The generic deployment engine has an opt-in per-file winner policy; Recipes
+  package bytes are shadowed per owner, not overwritten. Provider
   withdrawal and restoration in a live Recipes host are covered; the provider modules have no
   plugin of their own, and `module list --health` stays base-only by design. Continuation criteria
   are in [`../workspace/provider-roadmap.md`](../workspace/provider-roadmap.md).
@@ -410,9 +411,10 @@ supported.
   rebuilding those parsers. `IBackupGame` covers the local launcher layout and `ICaptureSource`
   covers Steam's screenshot folder; there is still no verified game save root or netplay endpoint,
   so `ISaveGame`/`INetplayGame` are not claimed. Classic MelonLoader, UnityModManager, Northstar,
-  GDWeave and Shimloader descriptors and rules ship, but no game pins or packs use them yet;
-  compiled deployment callers can opt into the engine's per-file winner policy, while profile
-  packages still refuse two owners for one path instead of silently overwriting. A separately
+  GDWeave and Shimloader descriptors and rules ship; curated packs cover Backpack Hero, A Dance
+  of Fire and Ice and Palworld, while Northstar and GDWeave still need their own pack work.
+  Compiled deployment callers can opt into the engine's per-file winner policy, and Recipes
+  materializes the profile winner and shadows the losers. A separately
   shipped signed feed is managed as immutable generations with
   `rl recipe packs check/update/rollback`; activation is restart-scoped because cards are composed
   at module load. Friction entries `FR-0114` (fixed), `FR-0115`, `FR-0116` and the newer

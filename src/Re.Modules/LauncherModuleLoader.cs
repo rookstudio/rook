@@ -1557,12 +1557,11 @@ public static class LauncherModuleLoader
             }
 
             RegularFile.EnsureRegular(entry);
-            using var input = RegularFile.OpenRead(entry);
-            using var output = new FileStream(
-                target, FileMode.CreateNew, FileAccess.Write, FileShare.None,
-                128 * 1024, FileOptions.WriteThrough);
-            input.CopyTo(output);
-            output.Flush(flushToDisk: true);
+            // The snapshot is an ephemeral admission copy, deleted when the process exits; its
+            // durability is irrelevant. File.Copy uses the runtime's native copy path (and can use
+            // copy_file_range), avoiding a user-space buffer plus a per-file fsync. That fsync was
+            // the dominant startup cost for modules carrying native assets.
+            File.Copy(entry, target, overwrite: false);
         }
     }
 
@@ -1596,14 +1595,17 @@ public static class LauncherModuleLoader
             && !loadedModuleIds.Contains(requirement.Id)
             && availableModuleIds?.Contains(requirement.Id) != true);
 
-    /// <summary>Finds later modules whose DLL bytes differ from an earlier module's copy of the
-    /// same file name. The module load context resolves a shared name to the first assembly, so a
-    /// differing later copy would be silently invisible; the caller rejects it.</summary>
+    /// <summary>Finds later modules whose copy of the same assembly is not interchangeable with an
+    /// earlier module's copy. The module load context resolves a shared name to the first assembly,
+    /// so two different versions of a module-owned family library would be silently invisible; the
+    /// caller rejects the later module. A module-owned library is identified by its assembly
+    /// version, not by raw bytes: the same version built in two checkouts can differ in PE build
+    /// metadata while its IL is identical. Third-party dependencies still compare bytes.</summary>
     internal static HashSet<string> ConflictingAssemblyModules(
         IReadOnlyList<(string ModuleId, string Directory)> modules,
         List<string> errors)
     {
-        var owners = new Dictionary<string, (string ModuleId, string Digest)>(StringComparer.Ordinal);
+        var owners = new Dictionary<string, (string ModuleId, string Identity)>(StringComparer.Ordinal);
         var rejected = new HashSet<string>(StringComparer.Ordinal);
         foreach (var module in modules)
         {
@@ -1620,12 +1622,17 @@ public static class LauncherModuleLoader
                     continue;
                 }
 
-                string digest;
+                var owned = ModuleAssemblySharing.IsModuleOwned(simpleName);
+                string identity;
                 try
                 {
-                    digest = ModuleTrustVerifier.ComputeSha256(file);
+                    identity = owned
+                        ? OwnedAssemblyIdentity(file)
+                        : ModuleTrustVerifier.ComputeSha256(file);
                 }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                catch (Exception exception) when (exception is IOException
+                    or UnauthorizedAccessException
+                    or BadImageFormatException)
                 {
                     errors.Add(
                         $"Module '{module.ModuleId}' assembly '{name}' could not be read: "
@@ -1636,25 +1643,36 @@ public static class LauncherModuleLoader
 
                 if (!owners.TryGetValue(name, out var owner))
                 {
-                    owners[name] = (module.ModuleId, digest);
+                    owners[name] = (module.ModuleId, identity);
                     continue;
                 }
 
                 if (string.Equals(owner.ModuleId, module.ModuleId, StringComparison.Ordinal)
-                    || string.Equals(owner.Digest, digest, StringComparison.OrdinalIgnoreCase))
+                    || string.Equals(owner.Identity, identity, StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
 
-                errors.Add(
-                    $"Modules '{owner.ModuleId}' and '{module.ModuleId}' carry different bytes "
-                    + $"for assembly '{name}'; the load context would expose only the first copy.");
+                errors.Add(owned
+                    ? $"Modules '{owner.ModuleId}' and '{module.ModuleId}' carry different versions "
+                        + $"of assembly '{name}'; the load context would expose only the first copy."
+                    : $"Modules '{owner.ModuleId}' and '{module.ModuleId}' carry different bytes "
+                        + $"for assembly '{name}'; the load context would expose only the first copy.");
                 rejected.Add(module.ModuleId);
                 break;
             }
         }
 
         return rejected;
+    }
+
+    /// <summary>The interchangeability key for a module-owned library: its simple name and version.
+    /// Build metadata that does not change the assembly identity is deliberately ignored.</summary>
+    private static string OwnedAssemblyIdentity(string path)
+    {
+        var name = AssemblyName.GetAssemblyName(path);
+        return (name.Name ?? Path.GetFileNameWithoutExtension(path))
+            + " " + (name.Version?.ToString() ?? "0.0.0.0");
     }
 
     /// <summary>Topologically sorts modules by their <c>after</c> declarations, preserving manifest
@@ -1977,7 +1995,9 @@ internal static class ModuleAssemblySharing
     {
         "Re.Accounts.ElyBy",
         "Re.Accounts.Microsoft",
+        "Re.GameFamilies.Content",
         "Re.GameFamilies.Loaders",
+        "Re.GameFamilies.Recipes",
         "Re.GameFamilies.Thunderstore",
         "Re.GameKit",
         "Re.Sharing",

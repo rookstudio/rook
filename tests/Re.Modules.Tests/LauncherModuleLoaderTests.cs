@@ -143,6 +143,54 @@ public sealed class LauncherModuleLoaderTests
     }
 
     [Fact]
+    public void ModuleOwnedAssemblyBuildDriftWithTheSameIdentityIsShared()
+    {
+        using var tree = new TempTree();
+        var first = tree.PathFor("first");
+        var second = tree.PathFor("second");
+        Directory.CreateDirectory(first);
+        Directory.CreateDirectory(second);
+        var source = Path.Combine(AppContext.BaseDirectory, "Re.GameKit.dll");
+        File.Copy(source, Path.Combine(first, "Re.GameKit.dll"));
+        File.WriteAllBytes(
+            Path.Combine(second, "Re.GameKit.dll"),
+            [.. File.ReadAllBytes(source), 0]);
+        var errors = new List<string>();
+
+        var rejected = LauncherModuleLoader.ConflictingAssemblyModules(
+            [("first", first), ("second", second)],
+            errors);
+
+        rejected.Should().BeEmpty();
+        errors.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ModuleOwnedAssemblyIdentityChangeRejectsTheLaterModule()
+    {
+        using var tree = new TempTree();
+        var first = tree.PathFor("first");
+        var second = tree.PathFor("second");
+        Directory.CreateDirectory(first);
+        Directory.CreateDirectory(second);
+        File.Copy(
+            Path.Combine(AppContext.BaseDirectory, "Re.GameKit.dll"),
+            Path.Combine(first, "Re.GameKit.dll"));
+        File.Copy(
+            Path.Combine(AppContext.BaseDirectory, "Re.Module.Contracts.dll"),
+            Path.Combine(second, "Re.GameKit.dll"));
+        var errors = new List<string>();
+
+        var rejected = LauncherModuleLoader.ConflictingAssemblyModules(
+            [("first", first), ("second", second)],
+            errors);
+
+        rejected.Should().Equal("second");
+        errors.Should().ContainSingle().Which
+            .Should().Contain("different versions").And.Contain("Re.GameKit.dll");
+    }
+
+    [Fact]
     public void AdmissionDependencySkipsOnlyARequiredMissingModule()
     {
         var required = new ModuleManifest

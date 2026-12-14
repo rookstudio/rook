@@ -10,6 +10,7 @@ One map. Pick one route and stop when the task is clear.
 |---|---|---|
 | Evaluate Rook | [`../STATUS.md`](../STATUS.md), [`vision.md`](vision.md) | [`support-matrix.md`](support-matrix.md), [`install.md`](install.md) |
 | Install and use the CLI | [`install.md`](install.md), [`cli.md`](cli.md) | [`accounts.md`](accounts.md), [`sharing.md`](sharing.md), [`netplay.md`](netplay.md) |
+| Understand identity and accounts | [`identity.md`](identity.md) | [`accounts.md`](accounts.md), [`adr/0001-local-first-identity.md`](adr/0001-local-first-identity.md) |
 | Add a game module | [`../../rook-games/docs/adding-a-game.md`](../../rook-games/docs/adding-a-game.md) | [`game-module.md`](game-module.md), [`module-sdk.md`](module-sdk.md) |
 | Add a module or provider | [`../../rook-devkit/docs/ONBOARDING.md`](../../rook-devkit/docs/ONBOARDING.md) | [`module-sdk.md`](module-sdk.md), [`../../rook-modules/docs/loader-provider.md`](../../rook-modules/docs/loader-provider.md) |
 | Work on the platform | [`architecture.md`](architecture.md), [`app-invariants.md`](app-invariants.md) | [`../workspace/README.md`](../workspace/README.md) |
@@ -23,8 +24,8 @@ One map. Pick one route and stop when the task is clear.
 
 | Repository | Owns |
 |---|---|
-| `rook-core` | Contracts, ABI, canon, ADRs |
-| `rook` | Host, kernel, runtime, CLI, desktop |
+| `rook-core` | Contracts, ABI, canon, SDK ADRs |
+| `rook` | Host, kernel, runtime, CLI, desktop, product ADRs |
 | `rook-games` | Compiled game modules |
 | `rook-modules` | Optional providers and family data packs |
 | `rook-registry` | Discovery index and signing |

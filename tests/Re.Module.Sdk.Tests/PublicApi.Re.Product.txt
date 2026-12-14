@@ -45,6 +45,10 @@ type Re.Product.ILibraryRecipeAuthority
   method System.Threading.Tasks.Task<Re.Product.LocalGame> UpdateMetadataAsync(System.String, Re.Product.LibraryMetadataPatch, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.LocalGame> UpdateProfileOverridesAsync(System.String, System.String, System.Func<System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.LocalGame>> ListAsync(System.Threading.CancellationToken)
+type Re.Product.ILocalIdentities
+  method System.Threading.Tasks.Task<Re.Product.LocalIdentity> CurrentAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.LocalIdentity> EnsureAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.LocalIdentity> RenameAsync(System.String, System.Threading.CancellationToken)
 type Re.Product.ISettingsService
   method System.Threading.Tasks.Task<Re.Product.LauncherSettingView> GetAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.LauncherSettingView> SetAsync(System.String, System.String, System.Threading.CancellationToken)
@@ -1177,6 +1181,20 @@ type Re.Product.LocalGameView
   property System.String RunnerKind
   property System.String SortName
   property System.String Summary
+type Re.Product.LocalIdentity
+  ctor(System.String, System.String, System.DateTimeOffset, System.DateTimeOffset)
+  method Re.Product.LocalIdentity <Clone>$()
+  method System.Boolean Equals(Re.Product.LocalIdentity)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LocalIdentity, Re.Product.LocalIdentity)
+  method System.Boolean op_Inequality(Re.Product.LocalIdentity, Re.Product.LocalIdentity)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.DateTimeOffset, ref System.DateTimeOffset)
+  property System.DateTimeOffset CreatedAt
+  property System.DateTimeOffset UpdatedAt
+  property System.String DisplayName
+  property System.String Id
 type Re.Product.LocalLaunchProfile
   ctor(System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, System.Boolean, System.String, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, System.Collections.Generic.IReadOnlyList<System.String>, System.String)
   method Re.Product.LocalLaunchProfile <Clone>$()

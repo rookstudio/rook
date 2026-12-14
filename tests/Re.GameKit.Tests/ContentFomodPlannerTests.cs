@@ -113,6 +113,90 @@ public sealed class ContentFomodPlannerTests
     }
 
     [Fact]
+    public void AnInMemoryPlanListsEveryChoiceGroupAndMatchesTheFilePlan()
+    {
+        var bytes = ZipBytes(
+            ("fomod/ModuleConfig.xml", """
+                <config>
+                  <moduleName>In memory</moduleName>
+                  <installSteps>
+                    <installStep name="Main">
+                      <optionalFileGroups>
+                        <group name="Variant" type="SelectExactlyOne">
+                          <plugins>
+                            <plugin name="A">
+                              <files><file source="A/a.esp" destination="a.esp" /></files>
+                              <conditionFlags><flag>A</flag></conditionFlags>
+                            </plugin>
+                            <plugin name="B">
+                              <files><file source="B/b.esp" destination="b.esp" /></files>
+                            </plugin>
+                          </plugins>
+                        </group>
+                      </optionalFileGroups>
+                    </installStep>
+                  </installSteps>
+                  <conditionalFileInstalls>
+                    <patterns>
+                      <pattern>
+                        <dependencies><flagDependency flag="A" value="true" /></dependencies>
+                        <files><file source="A/extra.esp" destination="extra.esp" /></files>
+                      </pattern>
+                    </patterns>
+                  </conditionalFileInstalls>
+                </config>
+                """),
+            ("A/a.esp", "a"),
+            ("B/b.esp", "b"),
+            ("A/extra.esp", "extra"));
+
+        var blocked = ContentFomodPlanner.Plan(
+            bytes, "1.0", new ContentInstallChoices());
+
+        blocked.CanApply.Should().BeFalse();
+        var group = blocked.ChoiceGroups.Should().ContainSingle().Which;
+        group.Id.Should().Be("Variant");
+        group.Label.Should().Be("Variant");
+        group.Multiple.Should().BeFalse();
+        group.Options.Select(option => option.Id).Should().Equal("A", "B");
+
+        var choices = new ContentInstallChoices(
+            new Dictionary<string, string> { ["Variant"] = "A" });
+        var chosen = ContentFomodPlanner.Plan(bytes, "1.0", choices);
+        chosen.CanApply.Should().BeTrue();
+        chosen.ChoiceGroups.Should().ContainSingle();
+        chosen.Files.Select(file => file.Destination)
+            .Should().BeEquivalentTo(["a.esp", "extra.esp"]);
+
+        using var tree = new TempTree();
+        var archive = tree.PathOf("memory.zip");
+        File.WriteAllBytes(archive, bytes);
+        var fromFile = ContentFomodPlanner.PlanAsync(archive, "1.0", choices)
+            .GetAwaiter().GetResult();
+        fromFile.PlanHash.Should().Be(chosen.PlanHash);
+        fromFile.Files.Should().Equal(chosen.Files);
+    }
+
+    [Fact]
+    public void ThePositionalPlanConstructorKeepsChoiceGroupsEmpty()
+    {
+        var plan = new ContentFomodPlan(
+            "Module",
+            "archive.zip",
+            "sha",
+            "plan",
+            true,
+            [],
+            [],
+            [],
+            [],
+            [],
+            new Dictionary<string, string>());
+
+        plan.ChoiceGroups.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task MissingConfigIsATypedRefusal()
     {
         using var tree = new TempTree();
@@ -129,15 +213,21 @@ public sealed class ContentFomodPlannerTests
     private static void CreateFomod(string path, string xml) =>
         CreateZip(path, ("fomod/ModuleConfig.xml", xml));
 
-    private static void CreateZip(string path, params (string Name, string Content)[] entries)
+    private static void CreateZip(string path, params (string Name, string Content)[] entries) =>
+        File.WriteAllBytes(path, ZipBytes(entries));
+
+    private static byte[] ZipBytes(params (string Name, string Content)[] entries)
     {
-        using var stream = File.Create(path);
-        using var zip = new ZipArchive(stream, ZipArchiveMode.Create);
-        foreach (var (name, content) in entries)
+        using var buffer = new MemoryStream();
+        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
         {
-            var entry = zip.CreateEntry(name);
-            using var writer = new StreamWriter(entry.Open());
-            writer.Write(content);
+            foreach (var (name, content) in entries)
+            {
+                var entry = zip.CreateEntry(name);
+                using var writer = new StreamWriter(entry.Open());
+                writer.Write(content);
+            }
         }
+        return buffer.ToArray();
     }
 }

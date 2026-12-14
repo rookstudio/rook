@@ -153,6 +153,20 @@ public static class ContentDeploymentErrorCodes
     public const string OriginInvalid = "content.deployment.origin-invalid";
 }
 
+/// <summary>How a deployment treats several desired entries that claim the same target.
+/// <see cref="Strict"/> refuses the plan, which is the default. <see cref="HighestPriorityWins"/>
+/// keeps exactly one entry deterministically and reports the rest as a non-blocking conflict.</summary>
+public static class ContentDeploymentConflictPolicies
+{
+    /// <summary>Any duplicate target is a blocking conflict; nothing is applied.</summary>
+    public const string Strict = "strict";
+
+    /// <summary>Keep one entry by priority, then owner, entry id and source path, highest or
+    /// earliest first respectively; the other candidates are reported but do not block. Two
+    /// candidates that agree on all four keys are still a blocking, ambiguous conflict.</summary>
+    public const string HighestPriorityWins = "highest-priority-wins";
+}
+
 /// <summary>A declared root a deployment may write below. <see cref="Path"/> is absolute; the
 /// engine normalizes it and never accepts a target that resolves outside it.</summary>
 public sealed record ContentRoot(string Id, string Path);
@@ -170,17 +184,33 @@ public sealed record ContentDeploymentFile(
     string SourcePath,
     string Sha256,
     long Size,
-    string Origin = "content");
+    string Origin = "content")
+{
+    /// <summary>Ordering hint for <see cref="ContentDeploymentConflictPolicies.HighestPriorityWins"/>:
+    /// a higher value wins a duplicate target. Defaults to zero, which is the lowest priority.</summary>
+    public int Priority { get; init; }
+
+    /// <summary>Optional owner label, compared as an ordinal string after priority. A null owner
+    /// sorts before any non-empty owner, so an unnamed entry never outranks a named one.</summary>
+    public string? Owner { get; init; }
+}
 
 /// <summary>A target claimed more than once, or a path the engine refuses to plan. <see
 /// cref="Kind"/> is a <see cref="ContentDeploymentErrorCodes"/> value; <see cref="WinnerEntryId"/>
-/// names the entry the engine would keep when it has an opinion.</summary>
+/// names the entry the engine would keep when it has an opinion. <see cref="Blocking"/> is true
+/// unless the layout opted into a policy that resolves the conflict deterministically; a
+/// non-blocking conflict is reported but does not prevent an apply.</summary>
 public sealed record ContentFileConflict(
     ContentFileTarget Target,
     IReadOnlyList<string> EntryIds,
     string Kind,
     string Message,
-    string? WinnerEntryId = null);
+    string? WinnerEntryId = null)
+{
+    /// <summary>True when the conflict prevents an apply. Defaults to true so a conflict a caller
+    /// cannot interpret still fails closed.</summary>
+    public bool Blocking { get; init; } = true;
+}
 
 /// <summary>Evidence about one target. <see cref="Sha256"/> is the bytes found on disk and
 /// <see cref="PreviousSha256"/> the deployed digest; either is null when the budget skipped it or
@@ -205,7 +235,7 @@ public sealed record ContentOperation(
 
 /// <summary>A preview of one apply. <see cref="PlanHash"/> identifies the exact operations, so an
 /// apply can refuse a plan the caller did not see. <see cref="CanApply"/> is false when any
-/// conflict exists and no effect may run.</summary>
+/// blocking conflict exists; a non-blocking conflict is reported and does not prevent an effect.</summary>
 public sealed record ContentDeploymentPlan(
     string InstanceId,
     string OperationId,

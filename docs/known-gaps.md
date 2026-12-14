@@ -206,15 +206,18 @@ supported.
 - Recipes is provider-driven for loader families and package sources; its pack contract is public,
   the shared loader engine has no implicit BepInEx defaults, and module loading rejects an owner
   plugin from a different module. A loader provider now supplies compiled install rules, headless
-  choices, mod types and activation/order files; profile schema 2 records the rule, type, answers
-  and explicit load order. The 2026-12-14 local release set has signed child/root registries,
-  signed revocations and all 17 registry package sets, including `dev`/`drg`/`hytale`; a fresh-root
-  install resolves `loaders 0.2.0-pre` + `thunderstore 0.1.0-pre` + `recipes 0.5.0-pre` with no
-  dependency error. Publishing that set to the registry branch is still a release operation, not a
-  source claim. Classic MelonLoader and the named catalog-only families still need provider modules
-  and pins. Provider withdrawal and restoration in a live Recipes host are covered; the provider
-  modules have no plugin of their own, and `module list --health` stays base-only by design.
-  Continuation criteria are in [`../workspace/provider-roadmap.md`](../workspace/provider-roadmap.md).
+  choices, mod types and activation/order files; profile schema 2 records the rule, type, answers,
+  plan hash and explicit load order. FOMOD and manual mapping are compiled provider helpers over
+  the neutral `Re.GameKit` planner, so a provider adds either without a Recipes change. The local
+  17-registry set is signed and a fresh-root install resolves `loaders 0.3.0-pre` +
+  `thunderstore 0.1.0-pre` + `recipes 0.6.0-pre` with no dependency error. Classic MelonLoader,
+  UnityModManager, Northstar, GDWeave and Shimloader now have first-party descriptors and install
+  rules, but they have no real game pins or packs; the named catalog-only families remain
+  catalog-only. The generic deployment engine has an opt-in per-file winner policy; Recipes
+  profiles still refuse cross-package file ownership rather than write a second owner. Provider
+  withdrawal and restoration in a live Recipes host are covered; the provider modules have no
+  plugin of their own, and `module list --health` stays base-only by design. Continuation criteria
+  are in [`../workspace/provider-roadmap.md`](../workspace/provider-roadmap.md).
 
 ## Product behavior
 
@@ -346,9 +349,12 @@ supported.
   The local-library collection renders at most 60 cards per page and asks for another page rather
   than mounting an unbounded grid; the command still materializes the full filtered list in memory.
   The Windows desktop bundle is built by `.github/workflows/windows.yml`, which also runs its
-  analyze/unit tests and the real daemon↔edge↔Flutter transport contract. The macOS workflow builds
-  the CLI and daemon and runs their endpoint/smoke checks, but the macOS desktop bundle is not built
-  or started on a native runner here.
+  analyze/unit tests, the real daemon↔edge↔Flutter transport contract, and a staged
+  `app\rook_desktop.exe` start against `rook-launcher --background` that waits for an established
+  loopback connection before it stops both processes. That start is a connection check, not a game
+  launch. The macOS workflow runs `flutter pub get`, `flutter analyze`, `flutter test` and
+  `flutter build macos --release` on Apple silicon; the resulting bundle is unsigned and not
+  notarized, and the macOS desktop is not started here.
 - The desktop client requires the daemon token file (first of `ROOKD_TOKEN_FILE`,
   `%LOCALAPPDATA%\rook\daemon.token` on Windows, `$XDG_RUNTIME_DIR/rook/daemon.token`,
   `$XDG_STATE_HOME/rook/daemon.token` or `$HOME/.local/state/rook/daemon.token`) and reports
@@ -356,7 +362,8 @@ supported.
   different runtime directory.
 - Windows has a loopback daemon endpoint with a per-run token, a native `rl daemon start` path,
   a full native test suite and a desktop bundle whose analyze/unit tests and real
-  daemon↔edge↔Flutter transport contract run in CI. `scripts/package-windows.ps1` assembles a
+  daemon↔edge↔Flutter transport contract run in CI, plus a packaged desktop start that must
+  establish a loopback connection to the staged launcher. `scripts/package-windows.ps1` assembles a
   per-user package with a native `rook-launcher.exe`, `rl`, `rookd`, base modules and the desktop;
   `installer/rook.iss` installs it under `%LOCALAPPDATA%\Programs\Rook` and supports the
   `/WAITPID=<launcher-pid> /RELAUNCH` in-place update contract. Product state lives under
@@ -364,8 +371,9 @@ supported.
   still holds is renamed out of discovery on removal and deleted by the next process, instead of
   failing the remove. The package is unsigned until the release environment supplies an Authenticode
   certificate; there is no Windows update manifest, DPAPI/Credential Manager vault or full live game
-  journey yet. The desktop is still not a native acceptance run. macOS CLI/daemon sockets now have
-  a native CI build and detached-daemon smoke; credential storage, packaging, desktop startup and
+  journey yet. The CI desktop start does not exercise a game client. macOS CLI/daemon sockets now have
+  a native CI build and detached-daemon smoke, and its desktop bundle is analyzed, unit-tested and
+  built unsigned; macOS desktop startup, signing/notarization, credential storage, packaging and
   native Steam/game client checks remain unverified.
 - The signed update source is
   `https://github.com/rookstudio/rook/releases/latest/download/update.json`; the release workflow
@@ -397,13 +405,15 @@ supported.
   Enabled state is always editable. A provider family may declare `SupportsLoadOrder`; recipes then
   stores schema-2 `loadOrder`, exposes `recipe mods order` and the platform `ReorderAsync`/`SortAsync`
   edits, and lets the family render its own order file during activation. A family without that
-  capability refuses order edits. Each package also records its install rule, mod type and headless
-  `group=value` choices. `IBackupGame` covers the local launcher layout and `ICaptureSource` covers
-  Steam's screenshot folder; there is still no verified game save root or netplay endpoint, so
-  `ISaveGame`/`INetplayGame` are not claimed. Classic MelonLoader and the named catalog-only
-  families still need their own provider modules and pins; the pack engine now accepts a compiled
-  install-rule chain instead of requiring a Recipes edit. A separately shipped signed feed is
-  managed as immutable generations with
+  capability refuses order edits. Each package also records its install rule, mod type, headless
+  `group=value` choices and plan hash. Providers get a compiled FOMOD/manual helper rather than
+  rebuilding those parsers. `IBackupGame` covers the local launcher layout and `ICaptureSource`
+  covers Steam's screenshot folder; there is still no verified game save root or netplay endpoint,
+  so `ISaveGame`/`INetplayGame` are not claimed. Classic MelonLoader, UnityModManager, Northstar,
+  GDWeave and Shimloader descriptors and rules ship, but no game pins or packs use them yet;
+  compiled deployment callers can opt into the engine's per-file winner policy, while profile
+  packages still refuse two owners for one path instead of silently overwriting. A separately
+  shipped signed feed is managed as immutable generations with
   `rl recipe packs check/update/rollback`; activation is restart-scoped because cards are composed
   at module load. Friction entries `FR-0114` (fixed), `FR-0115`, `FR-0116` and the newer
   content-identity records track the remaining limits.
@@ -413,8 +423,10 @@ supported.
   calls `repository.ListAsync` on every read, and the `library` core reads the registry plus its
   `library.overlay` store. An app installed or a recipe imported or removed while the daemon runs
   appears or disappears on the next read without a module reload.
-  The desktop shell still needs a new read to see a change; there is no change-push notification
-  over the wire.
+  The desktop shell re-reads the overview and operation list on a bounded interval while the app is
+  resumed, skips a tick during an active operation or an in-flight read, and cancels the timer on
+  dispose; an external change appears without a manual refresh. There is still no change-push
+  notification over the wire.
 - Terraria is Steam-only: Steam owns its install, updates and process, and the launcher reports
   ownership as unknown and refuses a launch it cannot prove.
 - Sunrise's installer downloads and unpacks directly, and Steam-owned install/update/launch
@@ -424,10 +436,13 @@ supported.
   See the 2026-11-29 amendment in [`app-invariants.md`](app-invariants.md).
 - Minecraft's plan and install path is proven against the gate's stub and an opt-in live client; a
   cold live run needs network, a display and a managed Java runtime.
-- Hytale offline launch has no live evidence. The module passes a local name and UUID to the stock
-  client and never patches it or runs an authentication server; the current client is reported to
-  require an offline token, so the path may refuse. The official downloader also needs account-bound
-  device approval, and no mirror is bundled. `FR-0035` tracks the offline contract.
+- Hytale offline launch has no live evidence. Hermetic tests assert the offline invocation carries
+  no token arguments or secret material, that Play renders the offline caveat, and that a fake client
+  exiting for a missing offline token is reported as a failed launch rather than a success. Those
+  tests do not prove the current stock client accepts the path. The module passes a local name and
+  UUID to the stock client and never patches it or runs an authentication server; the current client
+  is reported to require an offline token, so the path may refuse. The official downloader also needs
+  account-bound device approval, and no mirror is bundled. `FR-0035` tracks the offline contract.
 - ReLib's `DescribeNatives`/`ExtractNativesAsync` handle both metadata shapes: the legacy per-OS
   `natives` map and a modern standalone library whose coordinate carries `:natives-<platform>`.
   Hermetic tests cover both; a live LWJGL 2 extraction run remains manual.

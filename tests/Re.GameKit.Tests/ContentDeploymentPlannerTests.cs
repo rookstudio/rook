@@ -261,9 +261,179 @@ public sealed class ContentDeploymentPlannerTests
             [fixture.Desired("a.bin", first, "one"), fixture.Desired("a.bin", second, "two")]);
 
         plan.CanApply.Should().BeFalse();
-        plan.Conflicts.Should().ContainSingle()
-            .Which.Kind.Should().Be(ContentDeploymentErrorCodes.DuplicateTarget);
+        var conflict = plan.Conflicts.Should().ContainSingle().Subject;
+        conflict.Kind.Should().Be(ContentDeploymentErrorCodes.DuplicateTarget);
+        conflict.Blocking.Should().BeTrue();
+        conflict.WinnerEntryId.Should().BeNull();
     }
+
+    [Fact]
+    public void LayoutDefaultsToStrictConflictPolicy()
+    {
+        new ContentDeploymentLayout([], []).FileConflictPolicy
+            .Should().Be(ContentDeploymentConflictPolicies.Strict);
+    }
+
+    [Fact]
+    public async Task HighestPriorityWinnerIsKeptAndTheRestAreNonBlocking()
+    {
+        using var fixture = new DeploymentFixture();
+        var engine = PriorityEngine(fixture);
+        var low = fixture.Desired("a.bin", fixture.WriteSource("low.bin", "low"), "low");
+        var high = fixture.Desired("a.bin", fixture.WriteSource("high.bin", "high"), "high")
+            with { Priority = 10 };
+
+        var plan = await engine.PlanAsync("instance", [low, high]);
+
+        plan.CanApply.Should().BeTrue();
+        plan.Operations.Should().ContainSingle()
+            .Which.EntryId.Should().Be("high");
+        var conflict = plan.Conflicts.Should().ContainSingle().Subject;
+        conflict.Kind.Should().Be(ContentDeploymentErrorCodes.DuplicateTarget);
+        conflict.Blocking.Should().BeFalse();
+        conflict.WinnerEntryId.Should().Be("high");
+        conflict.EntryIds.Should().Equal("high", "low");
+    }
+
+    [Fact]
+    public async Task WinnerSelectionIsIndependentOfInputOrder()
+    {
+        using var fixture = new DeploymentFixture();
+        var engine = PriorityEngine(fixture);
+        var low = fixture.Desired("a.bin", fixture.WriteSource("low.bin", "low"), "low");
+        var high = fixture.Desired("a.bin", fixture.WriteSource("high.bin", "high"), "high")
+            with { Priority = 10 };
+
+        var forward = await engine.PlanAsync("instance", [low, high]);
+        var reverse = await engine.PlanAsync("instance", [high, low]);
+
+        reverse.PlanHash.Should().Be(forward.PlanHash);
+        reverse.Conflicts.Should().ContainSingle()
+            .Which.WinnerEntryId.Should().Be("high");
+        reverse.Operations.Should().ContainSingle()
+            .Which.EntryId.Should().Be("high");
+    }
+
+    [Fact]
+    public async Task WinnerTieBreakUsesOwnerEntryIdAndSourcePath()
+    {
+        using var fixture = new DeploymentFixture();
+        var engine = PriorityEngine(fixture);
+        var ownerZ = fixture.Desired("a.bin", fixture.WriteSource("y-source.bin", "owner-z"), "z")
+            with { Owner = "owner" };
+        var ownerB = fixture.Desired("a.bin", fixture.WriteSource("b-source.bin", "owner-b"), "b")
+            with { Owner = "owner" };
+        var ownerC = fixture.Desired("a.bin", fixture.WriteSource("c-source.bin", "owner-c"), "b")
+            with { Owner = "a" };
+        var ownerA = fixture.Desired("a.bin", fixture.WriteSource("a-source.bin", "owner-a"), "b")
+            with { Owner = "a" };
+
+        var plan = await engine.PlanAsync(
+            "instance", [ownerZ, ownerB, ownerC, ownerA]);
+
+        plan.CanApply.Should().BeTrue();
+        var conflict = plan.Conflicts.Should().ContainSingle().Subject;
+        conflict.WinnerEntryId.Should().Be("b");
+        plan.Operations.Should().ContainSingle()
+            .Which.ExpectedSha256.Should().Be(ownerA.Sha256);
+    }
+
+    [Fact]
+    public async Task EqualFullConflictKeysAreBlocking()
+    {
+        using var fixture = new DeploymentFixture();
+        var engine = PriorityEngine(fixture);
+        var source = fixture.WriteSource("a.bin", "same");
+        var first = fixture.Desired("a.bin", source, "same") with { Priority = 3, Owner = "owner" };
+
+        var plan = await engine.PlanAsync("instance", [first, first]);
+
+        plan.CanApply.Should().BeFalse();
+        var conflict = plan.Conflicts.Should().ContainSingle().Subject;
+        conflict.Kind.Should().Be(ContentDeploymentErrorCodes.DuplicateTarget);
+        conflict.Blocking.Should().BeTrue();
+        conflict.WinnerEntryId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task FileVsFolderStaysBlockingUnderWinnerPolicy()
+    {
+        using var fixture = new DeploymentFixture();
+        var engine = PriorityEngine(fixture);
+        var first = fixture.WriteSource("a.bin", "one");
+        var second = fixture.WriteSource("b.bin", "two");
+
+        var plan = await engine.PlanAsync(
+            "instance",
+            [
+                fixture.Desired("data", first, "one"),
+                fixture.Desired("data/x.bin", second, "two"),
+            ]);
+
+        plan.CanApply.Should().BeFalse();
+        plan.Conflicts.Should().Contain(conflict =>
+            conflict.Kind == ContentDeploymentErrorCodes.FileVsFolder && conflict.Blocking);
+    }
+
+    [Fact]
+    public async Task CaseCollisionStaysBlockingUnderWinnerPolicy()
+    {
+        using var fixture = new DeploymentFixture();
+        var engine = new ContentDeploymentEngine(
+            fixture.State,
+            new ContentDeploymentLayout(
+                [new ContentRoot("game", fixture.Root)],
+                [],
+                CaseInsensitive: true)
+            {
+                FileConflictPolicy = ContentDeploymentConflictPolicies.HighestPriorityWins,
+            });
+        var first = fixture.WriteSource("a.bin", "one");
+        var second = fixture.WriteSource("b.bin", "two");
+
+        var plan = await engine.PlanAsync(
+            "instance",
+            [
+                fixture.Desired("A.bin", first, "one"),
+                fixture.Desired("a.bin", second, "two"),
+            ]);
+
+        plan.CanApply.Should().BeFalse();
+        plan.Conflicts.Should().Contain(conflict =>
+            conflict.Kind == ContentDeploymentErrorCodes.CaseCollision && conflict.Blocking);
+    }
+
+    [Fact]
+    public async Task MissingWinnerSourceStaysBlockingUnderWinnerPolicy()
+    {
+        using var fixture = new DeploymentFixture();
+        var engine = PriorityEngine(fixture);
+        var low = fixture.Desired("a.bin", fixture.WriteSource("low.bin", "low"), "low");
+        var winnerSource = fixture.WriteSource("high.bin", "high");
+        var high = fixture.Desired("a.bin", winnerSource, "high") with { Priority = 10 };
+        File.Delete(winnerSource);
+
+        var plan = await engine.PlanAsync("instance", [low, high]);
+
+        plan.CanApply.Should().BeFalse();
+        plan.Conflicts.Should().Contain(conflict =>
+            conflict.Kind == ContentDeploymentErrorCodes.SourceMissing && conflict.Blocking);
+        var apply = () => engine.ApplyAsync(
+            "instance", [low, high], DeploymentFixture.Confirmed());
+        (await apply.Should().ThrowAsync<ContentCapabilityException>())
+            .Which.Code.Should().Be(ContentDeploymentErrorCodes.SourceMissing);
+        File.Exists(fixture.Target("a.bin")).Should().BeFalse();
+    }
+
+    private static ContentDeploymentEngine PriorityEngine(
+        DeploymentFixture fixture,
+        string policy = ContentDeploymentConflictPolicies.HighestPriorityWins) =>
+        new(
+            fixture.State,
+            new ContentDeploymentLayout([new ContentRoot("game", fixture.Root)], [])
+            {
+                FileConflictPolicy = policy,
+            });
 
     [Fact]
     public async Task CaseCollisionIsAConflictOnlyWhenTheLayoutIsCaseInsensitive()

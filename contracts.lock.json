@@ -5,10 +5,10 @@
       "state": "unstable",
       "version": 20,
       "file": "tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Contracts.txt",
-      "sha256": "47653db7e805953efcb32e3fa3bca4c1a68304b5806c5bb83ffcf7aaf16ee903",
+      "sha256": "5b2221de3396be8f6735c6f397c09f2cd85f4fceb7024c7392307ffadc2cf6de",
       "lastDecision": {
-        "date": "2026-12-13",
-        "reason": "add plugin-owned game status attachment and module contribution handles",
+        "date": "2026-12-14",
+        "reason": "Add opt-in deployment conflict policy, file priority/owner and blocking conflict flag",
         "adr": "",
         "version": 20
       }

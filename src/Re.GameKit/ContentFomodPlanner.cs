@@ -38,6 +38,19 @@ public sealed record ContentFomodPlugin(
     IReadOnlyList<ContentFomodFile> Files,
     IReadOnlyList<string> Flags);
 
+/// <summary>One value a FOMOD group offers.</summary>
+public sealed record ContentFomodChoiceOption(string Id, string Label);
+
+/// <summary>A FOMOD group a caller can answer by id. <see cref="Multiple"/> follows the FOMOD
+/// SelectAny type (a comma-separated answer); SelectAll expands automatically, so it is listed for
+/// display but needs no answer. The group is listed even when a required answer is missing, so a
+/// surface can show every available option without a second parse.</summary>
+public sealed record ContentFomodChoiceGroup(
+    string Id,
+    string Label,
+    bool Multiple,
+    IReadOnlyList<ContentFomodChoiceOption> Options);
+
 /// <summary>A read-only FOMOD selection. It names exact files and never applies them; a caller
 /// hands the selected sources to <see cref="ContentArchiveInstaller"/>.</summary>
 public sealed record ContentFomodPlan(
@@ -51,7 +64,12 @@ public sealed record ContentFomodPlan(
     IReadOnlyList<string> Flags,
     IReadOnlyList<ContentFileConflict> Conflicts,
     IReadOnlyList<string> Warnings,
-    IReadOnlyDictionary<string, string> Choices);
+    IReadOnlyDictionary<string, string> Choices)
+{
+    /// <summary>Every group this archive offers, with all of its options. Empty for a plan built
+    /// positionally by older callers.</summary>
+    public IReadOnlyList<ContentFomodChoiceGroup> ChoiceGroups { get; init; } = [];
+}
 
 /// <summary>Reads a FOMOD <c>ModuleConfig.xml</c> with explicit headless choices. It supports
 /// SelectAll, SelectExactlyOne and SelectAny groups; flag and game-version dependencies; and
@@ -151,6 +169,81 @@ public static class ContentFomodPlanner
         }
     }
 
+    /// <summary>Reads a FOMOD config already in memory. The archive is never extracted; the
+    /// config entry is parsed from its bytes and every group is reported through
+    /// <see cref="ContentFomodPlan.ChoiceGroups"/>, including groups whose required answer is
+    /// missing. A missing config and an unreadable archive raise the same stable refusals as
+    /// <see cref="PlanAsync"/>.</summary>
+    public static ContentFomodPlan Plan(
+        byte[] archive,
+        string? gameVersion,
+        ContentInstallChoices choices)
+    {
+        ArgumentNullException.ThrowIfNull(archive);
+        ArgumentNullException.ThrowIfNull(choices);
+        IReadOnlyList<ArchiveEntryData> entries;
+        try
+        {
+            entries = Archives.ReadAll(archive);
+        }
+        catch (ArchiveUnsupportedException exception)
+        {
+            throw new ContentCapabilityException(
+                ContentFomodErrorCodes.UnsupportedFormat, exception.Message);
+        }
+        catch (Exception exception) when (exception is InvalidDataException
+            or IOException or UnauthorizedAccessException or ArchiveLimitException
+            or PathSafetyException)
+        {
+            throw new ContentCapabilityException(
+                ContentFomodErrorCodes.InvalidConfig,
+                $"The archive cannot be read: {exception.Message}");
+        }
+
+        var config = entries
+            .Where(entry => !entry.IsDirectory && IsConfigPath(entry.Path))
+            .OrderBy(entry => entry.Path.Replace('\\', '/').Count(character => character == '/'))
+            .ThenBy(
+                entry => entry.Path.Replace('\\', '/'),
+                StringComparer.Ordinal)
+            .FirstOrDefault();
+        if (config is null)
+        {
+            throw new ContentCapabilityException(
+                ContentFomodErrorCodes.MissingConfig,
+                "The archive has no fomod/ModuleConfig.xml.");
+        }
+
+        XDocument document;
+        try
+        {
+            using var stream = new MemoryStream(config.Content, writable: false);
+            document = XDocument.Load(stream, LoadOptions.None);
+        }
+        catch (System.Xml.XmlException exception)
+        {
+            throw new ContentCapabilityException(
+                ContentFomodErrorCodes.InvalidConfig,
+                $"The FOMOD configuration is not valid XML: {exception.Message}");
+        }
+
+        return Parse(
+            document,
+            string.Empty,
+            Convert.ToHexStringLower(
+                System.Security.Cryptography.SHA256.HashData(archive)),
+            gameVersion,
+            choices);
+    }
+
+    private static bool IsConfigPath(string path)
+    {
+        var normalized = path.Replace('\\', '/');
+        return normalized.Equals("fomod/ModuleConfig.xml", StringComparison.OrdinalIgnoreCase)
+            || normalized.EndsWith(
+                "/fomod/ModuleConfig.xml", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static ContentFomodPlan Parse(
         XDocument document,
         string archive,
@@ -167,6 +260,7 @@ public static class ContentFomodPlanner
         var flags = new HashSet<string>(StringComparer.Ordinal);
         var files = new List<ContentFomodFile>();
         var choiceMap = new Dictionary<string, string>(StringComparer.Ordinal);
+        var choiceGroups = new List<ContentFomodChoiceGroup>();
 
         foreach (var step in Children(root, "installSteps").SelectMany(step =>
                      Children(step, "installStep")))
@@ -175,7 +269,14 @@ public static class ContentFomodPlanner
                          Children(group, "group")))
             {
                 ParseGroup(
-                    group, choices, selected, flags, gameVersion, conflicts, warnings);
+                    group,
+                    choices,
+                    selected,
+                    choiceGroups,
+                    flags,
+                    gameVersion,
+                    conflicts,
+                    warnings);
             }
         }
 
@@ -222,13 +323,17 @@ public static class ContentFomodPlanner
             flags.Order(StringComparer.Ordinal).ToArray(),
             conflicts,
             warnings,
-            choiceMap);
+            choiceMap)
+        {
+            ChoiceGroups = choiceGroups,
+        };
     }
 
     private static void ParseGroup(
         XElement group,
         ContentInstallChoices choices,
         List<ContentFomodPlugin> selected,
+        List<ContentFomodChoiceGroup> choiceGroups,
         HashSet<string> flags,
         string? gameVersion,
         List<ContentFileConflict> conflicts,
@@ -243,6 +348,17 @@ public static class ContentFomodPlanner
             return;
         if (!Evaluate(Child(group, "dependencies"), flags, gameVersion, warnings))
             return;
+
+        var options = plugins
+            .Select(plugin => Attribute(plugin, "name"))
+            .Where(name => !string.IsNullOrEmpty(name))
+            .Select(name => new ContentFomodChoiceOption(name!, name!))
+            .ToArray();
+        choiceGroups.Add(new ContentFomodChoiceGroup(
+            groupName,
+            groupName,
+            type.Equals("SelectAny", StringComparison.OrdinalIgnoreCase),
+            options));
 
         string[] chosen;
         var raw = choices.Get(groupName);

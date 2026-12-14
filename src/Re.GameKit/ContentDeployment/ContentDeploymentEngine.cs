@@ -597,7 +597,7 @@ public sealed class ContentDeploymentEngine
             operationId,
             planHash,
             method,
-            data.Conflicts.Count == 0,
+            data.Conflicts.All(conflict => !conflict.Blocking),
             data.Operations,
             data.Conflicts,
             data.Warnings);
@@ -618,6 +618,7 @@ public sealed class ContentDeploymentEngine
             _roots,
             _ignored,
             _layout.CaseInsensitive ?? UsesCaseInsensitiveFileSystem(),
+            _layout.FileConflictPolicy,
             _limits.MaxUntracked,
             _limits.MaxHashedFiles);
 
@@ -1227,9 +1228,12 @@ public sealed class ContentDeploymentEngine
 
     private void ThrowFirstConflict(IReadOnlyList<ContentFileConflict> conflicts)
     {
-        if (conflicts.Count == 0)
+        // A non-blocking conflict was resolved deterministically by the planner (for example a
+        // duplicate target under the highest-priority policy); the plan still carries it for the
+        // surface to report, but it must not refuse the effect.
+        var first = conflicts.FirstOrDefault(conflict => conflict.Blocking);
+        if (first is null)
             return;
-        var first = conflicts[0];
         throw new ContentCapabilityException(first.Kind, first.Message);
     }
 

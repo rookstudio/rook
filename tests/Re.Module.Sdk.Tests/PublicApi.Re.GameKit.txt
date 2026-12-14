@@ -249,6 +249,7 @@ type Re.GameKit.ContentDeploymentLayout
   property System.Collections.Generic.IReadOnlyList<Re.Product.ContentRoot> Roots
   property System.Nullable<System.Boolean> CaseInsensitive
   property System.String DefaultMethod
+  property System.String FileConflictPolicy
 type Re.GameKit.ContentDownloadErrorCodes
   field System.String Busy = content.download.busy
   field System.String DestinationConflict = content.download.destination-conflict
@@ -355,6 +356,32 @@ type Re.GameKit.ContentFetcher
   method System.Threading.Tasks.Task<Re.GameKit.VerifiedContent> FetchAsync(Re.GameKit.ContentRequest, System.IProgress<Re.GameKit.ContentProgress>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.GameKit.VerifiedContent> FetchObservedAsync(Re.GameKit.ObservedContentRequest, System.IProgress<Re.GameKit.ContentProgress>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.String> HashAsync(System.String, System.String, System.Threading.CancellationToken)
+type Re.GameKit.ContentFomodChoiceGroup
+  ctor(System.String, System.String, System.Boolean, System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentFomodChoiceOption>)
+  method Re.GameKit.ContentFomodChoiceGroup <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ContentFomodChoiceGroup)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ContentFomodChoiceGroup, Re.GameKit.ContentFomodChoiceGroup)
+  method System.Boolean op_Inequality(Re.GameKit.ContentFomodChoiceGroup, Re.GameKit.ContentFomodChoiceGroup)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentFomodChoiceOption>)
+  property System.Boolean Multiple
+  property System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentFomodChoiceOption> Options
+  property System.String Id
+  property System.String Label
+type Re.GameKit.ContentFomodChoiceOption
+  ctor(System.String, System.String)
+  method Re.GameKit.ContentFomodChoiceOption <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ContentFomodChoiceOption)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ContentFomodChoiceOption, Re.GameKit.ContentFomodChoiceOption)
+  method System.Boolean op_Inequality(Re.GameKit.ContentFomodChoiceOption, Re.GameKit.ContentFomodChoiceOption)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String)
+  property System.String Id
+  property System.String Label
 type Re.GameKit.ContentFomodErrorCodes
   field System.String ChoiceRequired = content.fomod.choice-required
   field System.String DuplicateTarget = content.fomod.duplicate-target
@@ -391,6 +418,7 @@ type Re.GameKit.ContentFomodPlan
   method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentFomodFile>, ref System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentFomodPlugin>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<Re.Product.ContentFileConflict>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
   property System.Boolean CanApply
   property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Choices
+  property System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentFomodChoiceGroup> ChoiceGroups
   property System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentFomodFile> Files
   property System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentFomodPlugin> SelectedPlugins
   property System.Collections.Generic.IReadOnlyList<Re.Product.ContentFileConflict> Conflicts
@@ -401,6 +429,7 @@ type Re.GameKit.ContentFomodPlan
   property System.String ModuleName
   property System.String PlanHash
 type Re.GameKit.ContentFomodPlanner
+  method Re.GameKit.ContentFomodPlan Plan(System.Byte[], System.String, Re.Product.ContentInstallChoices)
   method System.Threading.Tasks.Task<Re.GameKit.ContentFomodPlan> PlanAsync(System.String, System.String, Re.Product.ContentInstallChoices, System.Threading.CancellationToken)
 type Re.GameKit.ContentFomodPlugin
   ctor(System.String, System.String, System.Collections.Generic.IReadOnlyList<Re.GameKit.ContentFomodFile>, System.Collections.Generic.IReadOnlyList<System.String>)

@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:rook_desktop/src/backend/launcher_gateway.dart';
 import 'package:rook_desktop/src/domain/appearance.dart';
 import 'package:rook_desktop/src/domain/library.dart';
@@ -20,10 +20,22 @@ class LauncherLogLine {
 
 /// Owns the screen's state. The fake and the future gRPC client sit behind the
 /// same [LauncherGateway] seam; widgets never know which one is active.
-class LauncherController extends ChangeNotifier {
-  LauncherController(this._gateway);
+class LauncherController extends ChangeNotifier with WidgetsBindingObserver {
+  LauncherController(
+    this._gateway, {
+    this.autoRefreshInterval = const Duration(seconds: 20),
+  }) : assert(autoRefreshInterval > Duration.zero);
 
   final LauncherGateway _gateway;
+
+  /// How often a resumed shell re-reads the overview while no operation is
+  /// active. One bounded periodic timer owns every background read.
+  final Duration autoRefreshInterval;
+  Timer? _autoRefreshTimer;
+  bool _autoRefreshEnabled = false;
+  bool _refreshInFlight = false;
+  bool _lifecycleObserved = false;
+  bool _appInBackground = false;
   StreamSubscription<LauncherEvent>? _operationEvents;
   Timer? _reconnectTimer;
   int _reconnectAttempts = 0;
@@ -87,6 +99,7 @@ class LauncherController extends ChangeNotifier {
     loading = true;
     error = null;
     notifyListeners();
+    var loaded = false;
     try {
       final hello = await _gateway.hello();
       if (hello.protocolVersion != launcherProtocolVersion) {
@@ -100,12 +113,14 @@ class LauncherController extends ChangeNotifier {
       overview = await _gateway.getOverview();
       operations = await _gateway.listOperations();
       await loadAppearance();
+      loaded = true;
     } catch (exception) {
       error = _message(exception);
     } finally {
       loading = false;
       notifyListeners();
     }
+    if (loaded) startAutoRefresh();
   }
 
   /// Reads the selected data-only package. A missing or malformed pointer keeps
@@ -160,9 +175,12 @@ class LauncherController extends ChangeNotifier {
   }
 
   Future<void> refresh() async {
+    if (_refreshInFlight) return;
+    _refreshInFlight = true;
     try {
       overview = await _gateway.getOverview();
       error = null;
+      notifyListeners();
       if (localLibrary != null) {
         await loadLocalLibrary(force: true);
       }
@@ -170,6 +188,88 @@ class LauncherController extends ChangeNotifier {
     } catch (exception) {
       error = _message(exception);
       notifyListeners();
+    } finally {
+      _refreshInFlight = false;
+    }
+    if (error == null && !_autoRefreshEnabled) startAutoRefresh();
+  }
+
+  /// Whether the bounded background read is enabled for this controller.
+  bool get autoRefreshActive => _autoRefreshEnabled;
+
+  /// Starts the bounded background read state-changing pages use. It is
+  /// idempotent, pauses with the app lifecycle, skips an active operation or an
+  /// in-flight read, and is cancelled by [dispose].
+  void startAutoRefresh() {
+    if (_disposed) return;
+    _autoRefreshEnabled = true;
+    _observeLifecycle();
+    _scheduleAutoRefresh();
+  }
+
+  void _observeLifecycle() {
+    if (_lifecycleObserved) return;
+    try {
+      final binding = WidgetsBinding.instance;
+      binding.addObserver(this);
+      _lifecycleObserved = true;
+      final state = binding.lifecycleState;
+      _appInBackground = state != null && state != AppLifecycleState.resumed;
+    } catch (_) {
+      // A controller built in a headless test has no widget binding. The
+      // explicit start API still works without a lifecycle source.
+      return;
+    }
+  }
+
+  void _scheduleAutoRefresh() {
+    _autoRefreshTimer?.cancel();
+    _autoRefreshTimer = null;
+    if (_disposed || !_autoRefreshEnabled || _appInBackground) return;
+    _autoRefreshTimer = Timer.periodic(
+      autoRefreshInterval,
+      (_) => unawaited(_autoRefreshTick()),
+    );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final background = state != AppLifecycleState.resumed;
+    if (background == _appInBackground) return;
+    _appInBackground = background;
+    if (background) {
+      _autoRefreshTimer?.cancel();
+      _autoRefreshTimer = null;
+    } else {
+      _scheduleAutoRefresh();
+    }
+  }
+
+  Future<void> _autoRefreshTick() async {
+    if (_disposed ||
+        !_autoRefreshEnabled ||
+        _appInBackground ||
+        loading ||
+        operationRunning ||
+        _refreshInFlight) {
+      return;
+    }
+    _refreshInFlight = true;
+    try {
+      overview = await _gateway.getOverview();
+      try {
+        operations = await _gateway.listOperations();
+      } catch (_) {
+        // The overview is the change that matters; keep the prior operation list.
+      }
+      error = null;
+      notifyListeners();
+      if (localLibrary != null) await loadLocalLibrary(force: true);
+    } catch (_) {
+      // A transient background read keeps the last good snapshot instead of
+      // replacing the screen with an error the person did not ask for.
+    } finally {
+      _refreshInFlight = false;
     }
   }
 
@@ -566,6 +666,13 @@ class LauncherController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _autoRefreshEnabled = false;
+    _autoRefreshTimer?.cancel();
+    _autoRefreshTimer = null;
+    if (_lifecycleObserved) {
+      WidgetsBinding.instance.removeObserver(this);
+      _lifecycleObserved = false;
+    }
     _reconnectTimer?.cancel();
     _operationEvents?.cancel();
     _gateway.dispose();

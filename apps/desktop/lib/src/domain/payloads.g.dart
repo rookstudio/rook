@@ -801,12 +801,14 @@ class ContentFileConflict {
     this.kind = '',
     this.message = '',
     this.winnerEntryId = null,
+    this.blocking = false,
   });
   final ContentFileTarget target;
   final List<String> entryIds;
   final String kind;
   final String message;
   final String? winnerEntryId;
+  final bool blocking;
 
   factory ContentFileConflict.fromJson(Map<String, dynamic> json) =>
       ContentFileConflict(
@@ -815,6 +817,7 @@ class ContentFileConflict {
         kind: _string(json['kind']),
         message: _string(json['message']),
         winnerEntryId: _stringOrNull(json['winnerEntryId']),
+        blocking: _bool(json['blocking']),
       );
 
   Map<String, dynamic> toJson() => {
@@ -823,6 +826,7 @@ class ContentFileConflict {
         'kind': kind,
         'message': message,
         'winnerEntryId': winnerEntryId,
+        'blocking': blocking,
       };
 }
 
@@ -882,6 +886,54 @@ class ContentFileTarget {
       };
 }
 
+class ContentFomodChoiceGroup {
+  const ContentFomodChoiceGroup({
+    this.id = '',
+    this.label = '',
+    this.multiple = false,
+    this.options = const [],
+  });
+  final String id;
+  final String label;
+  final bool multiple;
+  final List<ContentFomodChoiceOption> options;
+
+  factory ContentFomodChoiceGroup.fromJson(Map<String, dynamic> json) =>
+      ContentFomodChoiceGroup(
+        id: _string(json['id']),
+        label: _string(json['label']),
+        multiple: _bool(json['multiple']),
+        options: _list(json['options'], (item) => ContentFomodChoiceOption.fromJson(_object(item))),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'label': label,
+        'multiple': multiple,
+        'options': [for (final item in options) item.toJson()],
+      };
+}
+
+class ContentFomodChoiceOption {
+  const ContentFomodChoiceOption({
+    this.id = '',
+    this.label = '',
+  });
+  final String id;
+  final String label;
+
+  factory ContentFomodChoiceOption.fromJson(Map<String, dynamic> json) =>
+      ContentFomodChoiceOption(
+        id: _string(json['id']),
+        label: _string(json['label']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'label': label,
+      };
+}
+
 class ContentFomodFile {
   const ContentFomodFile({
     this.source = '',
@@ -915,6 +967,7 @@ class ContentFomodPlan {
     this.conflicts = const [],
     this.warnings = const [],
     this.choices = const {},
+    this.choiceGroups = const [],
   });
   final String moduleName;
   final String archivePath;
@@ -927,6 +980,7 @@ class ContentFomodPlan {
   final List<ContentFileConflict> conflicts;
   final List<String> warnings;
   final Map<String, String> choices;
+  final List<ContentFomodChoiceGroup> choiceGroups;
 
   factory ContentFomodPlan.fromJson(Map<String, dynamic> json) =>
       ContentFomodPlan(
@@ -941,6 +995,7 @@ class ContentFomodPlan {
         conflicts: _list(json['conflicts'], (item) => ContentFileConflict.fromJson(_object(item))),
         warnings: _list(json['warnings'], (item) => _string(item)),
         choices: _map(json['choices'], (item) => _string(item)),
+        choiceGroups: _list(json['choiceGroups'], (item) => ContentFomodChoiceGroup.fromJson(_object(item))),
       );
 
   Map<String, dynamic> toJson() => {
@@ -955,6 +1010,7 @@ class ContentFomodPlan {
         'conflicts': [for (final item in conflicts) item.toJson()],
         'warnings': warnings,
         'choices': choices,
+        'choiceGroups': [for (final item in choiceGroups) item.toJson()],
       };
 }
 

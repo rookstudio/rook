@@ -1241,6 +1241,9 @@ type Re.Product.ContentConflict
   property System.String Kind
   property System.String Message
   property System.String PackageId
+type Re.Product.ContentDeploymentConflictPolicies
+  field System.String HighestPriorityWins = highest-priority-wins
+  field System.String Strict = strict
 type Re.Product.ContentDeploymentErrorCodes
   field System.String BackupExists = content.deployment.backup-exists
   field System.String Busy = content.deployment.busy
@@ -1270,9 +1273,11 @@ type Re.Product.ContentDeploymentFile
   method System.String ToString()
   method System.Void Deconstruct(ref System.String, ref Re.Product.ContentFileTarget, ref System.String, ref System.String, ref System.Int64, ref System.String)
   property Re.Product.ContentFileTarget Target
+  property System.Int32 Priority
   property System.Int64 Size
   property System.String EntryId
   property System.String Origin
+  property System.String Owner
   property System.String Sha256
   property System.String SourcePath
 type Re.Product.ContentDeploymentIngestRequest
@@ -1495,6 +1500,7 @@ type Re.Product.ContentFileConflict
   method System.String ToString()
   method System.Void Deconstruct(ref Re.Product.ContentFileTarget, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.String, ref System.String, ref System.String)
   property Re.Product.ContentFileTarget Target
+  property System.Boolean Blocking
   property System.Collections.Generic.IReadOnlyList<System.String> EntryIds
   property System.String Kind
   property System.String Message

@@ -1311,4 +1311,57 @@ public sealed class ContentDeploymentEngineTests
             .Which.Code.Should().Be(ContentDeploymentErrorCodes.FileVsFolder);
         File.ReadAllText(fixture.Target("a.bin/keep.txt")).Should().Be("user data");
     }
+
+    [Fact]
+    public async Task WinnerPolicyRecordsOnlyTheWinningEntry()
+    {
+        using var fixture = new DeploymentFixture();
+        var engine = PolicyEngine(fixture);
+        var low = fixture.Desired("a.bin", fixture.WriteSource("low.bin", "low"), "low");
+        var high = fixture.Desired("a.bin", fixture.WriteSource("high.bin", "high"), "high")
+            with { Priority = 10 };
+
+        var result = await engine.ApplyAsync(
+            "instance", [low, high], DeploymentFixture.Confirmed());
+
+        result.Applied.Should().BeTrue();
+        result.Linked.Should().Be(1);
+        fixture.ReadTarget("a.bin").Should().Be("high");
+        var state = await engine.InspectAsync("instance");
+        state.Files.Should().ContainSingle()
+            .Which.EntryId.Should().Be("high");
+    }
+
+    [Fact]
+    public async Task WinnerChangeBacksUpThePreviousBytes()
+    {
+        using var fixture = new DeploymentFixture();
+        var engine = PolicyEngine(fixture);
+        var previous = fixture.Desired("a.bin", fixture.WriteSource("old.bin", "old winner"), "old");
+        await engine.ApplyAsync("instance", [previous], DeploymentFixture.Confirmed());
+
+        var replacement = fixture.Desired(
+            "a.bin", fixture.WriteSource("new.bin", "new winner"), "new") with { Priority = 10 };
+        var plan = await engine.PlanAsync("instance", [previous, replacement]);
+
+        plan.CanApply.Should().BeTrue();
+        plan.Operations.Select(operation => operation.Kind).Should().Equal("backup", "link");
+        var result = await engine.ApplyAsync(
+            "instance", [previous, replacement], DeploymentFixture.Confirmed());
+
+        result.BackedUp.Should().Be(1);
+        File.ReadAllText(fixture.BackupFiles().Single()).Should().Be("old winner");
+        fixture.ReadTarget("a.bin").Should().Be("new winner");
+        var state = await engine.InspectAsync("instance");
+        state.Files.Should().ContainSingle()
+            .Which.EntryId.Should().Be("new");
+    }
+
+    private static ContentDeploymentEngine PolicyEngine(DeploymentFixture fixture) =>
+        new(
+            fixture.State,
+            new ContentDeploymentLayout([new ContentRoot("game", fixture.Root)], [])
+            {
+                FileConflictPolicy = ContentDeploymentConflictPolicies.HighestPriorityWins,
+            });
 }

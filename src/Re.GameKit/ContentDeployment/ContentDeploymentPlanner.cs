@@ -101,13 +101,16 @@ internal static class ContentDeploymentPlanner
         IReadOnlyDictionary<string, string> roots,
         IReadOnlyList<(string RootId, string RelativePath)> ignored,
         bool caseInsensitive,
+        string conflictPolicy,
         int maxUntracked,
         int maxHashedFiles)
     {
         _ = instanceId;
         var conflicts = new List<ContentFileConflict>();
         var warnings = new List<string>(scan.Warnings);
-        var accepted = ValidateDesired(desired, roots, ignored, caseInsensitive, conflicts, warnings);
+        var accepted = ValidateDesired(
+            desired, roots, ignored, caseInsensitive, conflictPolicy, conflicts, warnings,
+            out var resolvedWinners);
         var desiredMap = new Dictionary<string, ContentDeploymentFile>(StringComparer.Ordinal);
         foreach (var file in accepted)
             desiredMap[ScannedTree.Key(file.Target.RootId, file.Target.RelativePath)] = file;
@@ -175,6 +178,18 @@ internal static class ContentDeploymentPlanner
                 warnings.Add(
                     $"The recorded file '{file.RelativePath}' is now game-owned or ignored and "
                     + "is left untouched.");
+                continue;
+            }
+            if (resolvedWinners.TryGetValue(key, out var winnerEntryId)
+                && !string.Equals(file.EntryId, winnerEntryId, StringComparison.Ordinal)
+                && desiredMap.TryGetValue(key, out var winningFile)
+                && !string.Equals(file.Sha256, winningFile.Sha256, StringComparison.OrdinalIgnoreCase))
+            {
+                // The record was written by a candidate that no longer wins. Keeping it as the
+                // previous digest would let the engine unlink the old bytes as if they were the
+                // winner's; treating it as previous-absent routes the replacement through the
+                // normal backup step so a winner change preserves the bytes it displaces. Equal
+                // bytes need no backup, so that case keeps the record.
                 continue;
             }
             previousMap[key] = file;
@@ -411,11 +426,19 @@ internal static class ContentDeploymentPlanner
         IReadOnlyDictionary<string, string> roots,
         IReadOnlyList<(string RootId, string RelativePath)> ignored,
         bool caseInsensitive,
+        string conflictPolicy,
         List<ContentFileConflict> conflicts,
-        List<string> warnings)
+        List<string> warnings,
+        out Dictionary<string, string> resolvedWinners)
     {
         var accepted = new List<ContentDeploymentFile>(desired.Count);
+        resolvedWinners = new Dictionary<string, string>(StringComparer.Ordinal);
+        var highestPriorityWins = string.Equals(
+            conflictPolicy,
+            ContentDeploymentConflictPolicies.HighestPriorityWins,
+            StringComparison.Ordinal);
         var seen = new Dictionary<string, ContentDeploymentFile>(StringComparer.Ordinal);
+        var grouped = new Dictionary<string, List<ContentDeploymentFile>>(StringComparer.Ordinal);
         foreach (var file in desired)
         {
             var target = file.Target;
@@ -479,6 +502,16 @@ internal static class ContentDeploymentPlanner
             }
 
             var key = ScannedTree.Key(target.RootId, relative);
+            if (highestPriorityWins)
+            {
+                if (!grouped.TryGetValue(key, out var group))
+                {
+                    group = [];
+                    grouped.Add(key, group);
+                }
+                group.Add(file);
+                continue;
+            }
             if (seen.TryGetValue(key, out var duplicate))
             {
                 conflicts.Add(new ContentFileConflict(
@@ -491,6 +524,55 @@ internal static class ContentDeploymentPlanner
             seen[key] = file;
             accepted.Add(file);
 
+        }
+
+        if (highestPriorityWins)
+        {
+            // Group keys are visited in ordinal order so a plan does not depend on the desired
+            // set's order. A group of one is just accepted; a group of several keeps the highest
+            // priority, then the earliest owner, entry id and source path, and reports the others.
+            foreach (var (key, group) in grouped
+                         .OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            {
+                if (group.Count == 1)
+                {
+                    accepted.Add(group[0]);
+                    continue;
+                }
+                var ordered = group
+                    .OrderByDescending(file => file.Priority)
+                    .ThenBy(file => file.Owner ?? string.Empty, StringComparer.Ordinal)
+                    .ThenBy(file => file.EntryId, StringComparer.Ordinal)
+                    .ThenBy(file => file.SourcePath, StringComparer.Ordinal)
+                    .ToList();
+                var winner = ordered[0];
+                var runnerUp = ordered[1];
+                var ambiguous = runnerUp.Priority == winner.Priority
+                    && string.Equals(
+                        runnerUp.Owner ?? string.Empty,
+                        winner.Owner ?? string.Empty,
+                        StringComparison.Ordinal)
+                    && string.Equals(runnerUp.EntryId, winner.EntryId, StringComparison.Ordinal)
+                    && string.Equals(runnerUp.SourcePath, winner.SourcePath, StringComparison.Ordinal);
+                var entryIds = ordered.Select(file => file.EntryId).ToArray();
+                conflicts.Add(new ContentFileConflict(
+                    winner.Target,
+                    entryIds,
+                    ContentDeploymentErrorCodes.DuplicateTarget,
+                    ambiguous
+                        ? $"The entries '{string.Join("', '", entryIds)}' target "
+                          + $"'{winner.Target.RelativePath}' with the same priority, owner, entry id "
+                          + "and source; the winner is ambiguous."
+                        : $"The entries '{string.Join("', '", entryIds)}' target "
+                          + $"'{winner.Target.RelativePath}'; '{winner.EntryId}' wins.",
+                    WinnerEntryId: ambiguous ? null : winner.EntryId)
+                {
+                    Blocking = ambiguous,
+                });
+                if (!ambiguous)
+                    resolvedWinners[key] = winner.EntryId;
+                accepted.Add(winner);
+            }
         }
 
         CheckPrefixes(accepted, conflicts);

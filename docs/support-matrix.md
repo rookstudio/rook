@@ -49,10 +49,10 @@ contains no game name or launch branch.
 ## Official family packs
 
 Rook's `recipes` module ships the data-driven family support. The current generated supply is
-**321 packs**: 314 generated packs plus seven curated packs. Of the generated packs, 278 target
+**333 packs**: 314 generated packs plus 19 curated packs. Of the generated packs, 278 target
 BepInEx 5/6 and 36 target recursive MelonLoader. The catalog lists **412 Thunderstore games** at
-the pinned 2026-12-08 schema revision, including games the family cannot express. **91 entries
-have no recipes pack; Hytale is the compiled module above, and the other 90 are catalog-only.** `rl recipe catalog` prints the
+the pinned 2026-12-08 schema revision, including games the family cannot express. **79 entries
+have no recipes pack; Hytale is the compiled module above, and the other 78 are catalog-only.** `rl recipe catalog` prints the
 reason for each.
 
 | Game | Integration | Verification | Notes |
@@ -61,8 +61,9 @@ reason for each.
 | R.E.P.O. | Family (`recipes`, curated pack) | Automated | Fake Steam/Thunderstore path; a live client run is unverified. Same runtime as Valheim; one `install` instance, loader-log diagnostics, verify/repair, profile sharing, platform content/update/backup, Steam screenshot captures, signed feed generations with check/update/rollback and the mod lifecycle. Steam handoff only; the pack has no direct launch mode. |
 | WEBFISHING (GDWeave) | Family (`recipes`, curated pack) | Automated | Fake Steam/Thunderstore path; live Steam discovery found the library but the game is not installed, and no client run is recorded. GDWeave 2.0.14 is a reviewed pin; `winmm.dll` is the top-level proxy and mods map under `GDWeave/mods`. |
 | Titanfall 2 (Northstar) | Family (`recipes`, curated pack) | Automated | Fake Steam/Thunderstore path; live Steam discovery found the library but the game is not installed, and no Windows client run is recorded. Northstar 1.31.16 is a reviewed pin; the loader owns `Northstar/NorthstarLauncher.exe`, `launch.default` is `loader`, and merged profiles preserve built-in mods under `Northstar/R2Northstar/mods`. |
+| 12 Shimloader games | Family (`recipes`, curated packs) | Automated | Astroneer, BIGFOOT, Dread Hunger, Escape from Playtime, Goat Simulator 3, Grain Rot, MECCHA CHAMELEON, MINOS, Permafrost, RV There Yet?, SOULCALIBUR VI and Windrose reuse the reviewed `unreal_shimloader` 1.1.7 archive. Structural pack/catalog tests only; no live client run is recorded. |
 | 314 generated packs | Family (`recipes`) | Unverified | Generated from the pinned ecosystem snapshot. The supply and schema are gated, but no individual game install is live-tested. Each has one `install` instance and the same diagnostics/verify/share/mod, platform content/update/backup, Steam-capture and signed-feed check/update/rollback surface as the curated packs; classic MelonLoader and other loader families remain catalog-only, and no game save or netplay adapter is claimed. |
-| 95 catalog-only entries | Catalog only | — | No recipes pack and no compiled module. Another loader family, install rules the closed family cannot express, or no supported store binding. |
+| 79 catalog-only entries | Catalog only | — | No recipes pack and no compiled module. Another loader family, install rules the closed family cannot express, or no supported store binding. |
 
 Every game in the catalog is listed. A game can be installed and launched only through a pack or a
 compiled module above; a catalog entry alone is not an integration. Use

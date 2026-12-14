@@ -29,13 +29,13 @@ HSM/KMS and dual control are **process** controls.
 |---|---|---|---|---|
 | update | `OfficialTrust.UpdatePublicKeyPem`, SHA-256 `64f1259f2da2c12e68ea52d6bf5d1b06d99bae6d8e3420ead546b15d2bac8a59` | `SHA256SUMS`, `update.json` | `RL_UPDATE_TRUST_KEY` + `RL_UPDATE_PREVIOUS_TRUST_KEY` | current + previous window, `.sig` / `.sig.next` |
 | registry | `rook-registry/keys/official-registry-public.pem`, SHA-256 `a22393037c961f0c3066d21d07c73ad275f1a38e30c1a3b7bdc5b245454e7f6f` | `index.json`, every `registries/*/registry.json`, `relays.json`, `relay-revocations.json` | `RL_REGISTRY_TRUST_KEY` + multi-key policy | ordered key set; one branch signature set |
-| module | `OfficialTrust.ModulePublicKeyPem`, fingerprint pinned in `.github/workflows/release.yml` | `module.json` v3 signatures over every package file | `RL_MODULE_TRUST_KEY` / ordered `RL_MODULE_TRUST_KEYS` | ordered key set, no previous variable |
+| module | `OfficialTrust.ModulePublicKeyPem`, fingerprint pinned in `.github/workflows/release.yml` of `rook`, `rook-modules` and `rook-games` | `module.json` v3 signatures over every package file | `RL_MODULE_TRUST_KEY` / ordered `RL_MODULE_TRUST_KEYS` | ordered key set, no previous variable |
 | revocation | `rook-registry/keys/official-revocation-public.pem`, SHA-256 `1531b7d1a51d3df8b67071f4dfff87ff09b58015958d49f3fec1e940febda11e` | `revocations.json` | `RL_REVOCATION_TRUST_KEY` + `RL_REVOCATION_PREVIOUS_TRUST_KEY` | current + previous window |
 
-The launcher workflow checks `MODULE_SIGNING_KEY` against the pinned module fingerprint and
-`UPDATE_SIGNING_KEY` against the compiled update anchor before the gate; the registry release
-verifies its key against `keys/official-registry-public.pem`. No role key signs another role's
-artifacts.
+The launcher, modules and games workflows check `MODULE_SIGNING_KEY` against the pinned module
+fingerprint before signing, and the launcher workflow also checks `UPDATE_SIGNING_KEY` against the
+compiled update anchor before the gate; the registry release verifies its key against
+`keys/official-registry-public.pem`. No role key signs another role's artifacts.
 
 ## Custody rules
 
@@ -47,9 +47,10 @@ artifacts.
 3. **No developer-home copy.** `scripts/build-update-manifest.sh` falls back to
    `~/.config/rook-signing/update-private.pem` for rehearsals; the official key is never there.
 4. **Least privilege.** `rook` holds `UPDATE_SIGNING_KEY`/`MODULE_SIGNING_KEY`, `rook-modules`
-   holds `MODULE_SIGNING_KEY`, and `rook-registry` holds `REGISTRY_SIGNING_KEY`; tag rights spend them.
-5. **Two-person approval (repository setting + declared workflow).** The launcher, module and
-   registry release jobs declare `environment: production`; configure that environment with
+   and `rook-games` hold `MODULE_SIGNING_KEY`, and `rook-registry` holds `REGISTRY_SIGNING_KEY`;
+   tag rights spend them.
+5. **Two-person approval (repository setting + declared workflow).** The launcher, module, games
+   and registry release jobs declare `environment: production`; configure that environment with
    required reviewers and a short wait timer. `scripts/check-release-custody.sh` (one per owning
    repository) fails the gate if a signing job drops the environment, carries a signing secret in
    another workflow, or calls a release-signing script outside its release job. GitHub applies the
@@ -68,21 +69,22 @@ artifacts.
 |---|---|---|
 | `UPDATE_SIGNING_KEY` | `.github/workflows/release.yml` | `scripts/sign-release.sh`, `scripts/build-update-manifest.sh` |
 | `UPDATE_PREVIOUS_SIGNING_KEY` (secret), `UPDATE_PREVIOUS_ANCHOR_SHA256` (variable) | `.github/workflows/release.yml` | transition release only |
-| `MODULE_SIGNING_KEY` | `.github/workflows/release.yml`, `rook-modules/.github/workflows/release.yml` | `scripts/publish-modules.sh` via `RL_MODULE_SIGNING_KEY`; `scripts/package-module.sh` / `scripts/sign-module.sh` |
+| `MODULE_SIGNING_KEY` | `.github/workflows/release.yml`, `rook-modules/.github/workflows/release.yml`, `rook-games/.github/workflows/release.yml` | `scripts/publish-modules.sh` via `RL_MODULE_SIGNING_KEY`; `scripts/package-module.sh` / `scripts/sign-module.sh`; `rook-games/scripts/package-game-module.sh` -> `rook/scripts/sign-module.sh` |
 | `REGISTRY_SIGNING_KEY` | `rook-registry/.github/workflows/release.yml` | `scripts/release-registry.sh` |
 | `NUGET_PUBLISH_APPROVED` (variable) | `rook/.github/workflows/sdk-release.yml` | stable NuGet only; prereleases below 1.0.1 are unattended |
 | `PLATFORM_RELEASED` (variable) | `rook/.github/workflows/sdk-release.yml` | stable NuGet only; both variables are required |
 | revocation private key | none | manual `rook-registry/scripts/build-revocations.sh --key`, then publish |
 
-A matching tag triggers each workflow (launcher and modules accept a dispatch naming an existing
-tag). The SDK workflow allows prereleases below 1.0.1 unattended; stable versions require
+A matching tag triggers each workflow (launcher, modules and games accept a dispatch naming an
+existing tag). The SDK workflow allows prereleases below 1.0.1 unattended; stable versions require
 `NUGET_PUBLISH_APPROVED=true` and `PLATFORM_RELEASED=true`. The launcher job compares the key
-with the compiled update anchor or pinned module fingerprint; the registry job compares it with
+with the compiled update anchor or pinned module fingerprint; the modules and games jobs compare
+the module key with the pinned module fingerprint; the registry job compares its key with
 `rook-registry/keys/official-registry-public.pem`.
-All three run `./gate.sh`, sign, and create one immutable release; `rook-registry` also requires a
-signed `revocations.json`. The launcher and module release jobs compare their key's public half
-with the embedded anchor fingerprint before signing. The feed-signing workflow also uses the
-protected environment because it spends the module key.
+Each release job runs `./gate.sh`, signs, and creates one immutable release; `rook-registry` also
+requires a signed `revocations.json`. The launcher, module and games release jobs compare their
+key's public half with the embedded anchor fingerprint before signing. The feed-signing workflow
+also uses the protected environment because it spends the module key.
 
 A developer gate is unsigned unless a key is supplied. Without `RL_UPDATE_SIGNING_KEY`,
 `./gate.sh` prints `release checksums left unsigned: RL_UPDATE_SIGNING_KEY is not set`; base
@@ -143,9 +145,10 @@ Re-sign: `SHA256SUMS` and `update.json` on the transition release and every late
 3. Re-sign every package with `scripts/sign-module.sh <dir> NEW.pem` (v3 covers every file and
    declaration), re-package, update the child registry entry, then publish new tags.
 4. In the same commit, embed the new anchor in `OfficialTrust.ModulePublicKeyPem` and replace the
-   hard-coded public-PEM SHA-256 in `.github/workflows/release.yml`, only after re-signed packages
-   exist. Old clients embedding only the old anchor reject new-key packages, so keep old assets
-   until they update; remove the old key after the window.
+   hard-coded public-PEM SHA-256 in `.github/workflows/release.yml` of `rook`, `rook-modules` and
+   `rook-games`, only after re-signed packages exist. Old clients embedding only the old anchor
+   reject new-key packages, so keep old assets until they update; remove the old key after the
+   window.
 
 Re-sign: every published module package. It keeps id and version, but its archive digest changes,
 so republish its registry entry and archive; old immutable assets remain.

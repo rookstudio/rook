@@ -213,7 +213,8 @@ supported.
   `thunderstore 0.1.0-pre` + `recipes 0.8.0-pre` with no dependency error. Classic MelonLoader,
   UnityModManager, Northstar, GDWeave and Shimloader now have first-party descriptors and install
   rules, and curated packs cover Backpack Hero (classic MelonLoader), A Dance of Fire and Ice
-  (UMM), Palworld (Shimloader), WEBFISHING (GDWeave) and Titanfall 2 (Northstar). Northstar uses
+  (UMM), Palworld and twelve more Shimloader games, WEBFISHING (GDWeave) and Titanfall 2
+  (Northstar). Northstar uses
   merged profile deployment so its package's built-in mods survive activation. The generic
   deployment engine has an opt-in per-file winner policy; Recipes
   package bytes are shadowed per owner, not overwritten. Provider
@@ -413,7 +414,7 @@ supported.
   covers Steam's screenshot folder; there is still no verified game save root or netplay endpoint,
   so `ISaveGame`/`INetplayGame` are not claimed. Classic MelonLoader, UnityModManager, Northstar,
   GDWeave and Shimloader descriptors and rules ship; curated packs cover Backpack Hero, A Dance
-  of Fire and Ice, Palworld, WEBFISHING and Northstar.
+  of Fire and Ice, Palworld and twelve more Shimloader games, WEBFISHING and Northstar.
   Compiled deployment callers can opt into the engine's per-file winner policy, and Recipes
   materializes the profile winner and shadows the losers. A separately
   shipped signed feed is managed as immutable generations with

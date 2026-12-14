@@ -3,7 +3,7 @@
 Status: **published through the signed `registry` branch**. The public pack contract, provider
 contract admission, neutral loader defaults, module ownership admission, provider
 withdrawal/restore integration and the signed child/root set are published as
-`registry-v2026-12-14.8`. New public installs resolve the provider set from that branch. Owner:
+`registry-v2026-12-14.9`. New public installs resolve the provider set from that branch. Owner:
 workspace. Read next: [`extension-model.md`](extension-model.md),
 [`../docs/module-sdk.md`](../docs/module-sdk.md),
 [`../../rook-modules/README.md`](../../rook-modules/README.md).
@@ -25,7 +25,7 @@ install evidence below is the release proof.
 
 ## 2026-12-14 loader-provider slice
 
-This layer is now built, signed and published as `loaders` 0.4.1-pre and `recipes` 0.7.1-pre:
+This layer is now built, signed and published as `loaders` 0.4.1-pre and `recipes` 0.7.2-pre:
 
 - `LoaderFamily` carries a compiled `InstallRules` chain, a `SupportsLoadOrder` capability and an
   `ActivationWrites` callback. The legacy `Map` stays as a fallback for an older provider.
@@ -43,8 +43,8 @@ This layer is now built, signed and published as `loaders` 0.4.1-pre and `recipe
   install, persisted metadata and an activation order file through the real package service.
 - Classic MelonLoader, UnityModManager, Northstar, GDWeave and Shimloader have first-party
   descriptors and install rules. Curated packs now cover Backpack Hero (classic MelonLoader),
-  A Dance of Fire and Ice (UMM), Palworld (Shimloader), Titanfall 2 (Northstar) and WEBFISHING
-  (GDWeave). Northstar contributes a reviewed loader launcher (`launch.default: loader`).
+  A Dance of Fire and Ice (UMM), Palworld (Shimloader) and WEBFISHING (GDWeave). Northstar has the
+  reviewed loader-launcher schema (`launch.default: loader`) but no official pack yet.
 - The generic deployment engine has an opt-in highest-priority-wins policy with a journaled
   backup when the winner changes. Recipes profiles shadow the loser and restore it when the
   winner is disabled or removed.
@@ -93,10 +93,10 @@ Evidence after the implementation:
 
 ### P0 — signed registry release — done
 
-**Published on 2026-12-14 as `registry-v2026-12-14.8`.** All 17 enabled registries have staged
+**Published on 2026-12-14 as `registry-v2026-12-14.9`.** All 17 enabled registries have staged
 signed archives, including `dev`, `drg`, `hytale`, `loaders`, `thunderstore` and `recipes`.
 The public branch carries the signed root index, every child registry, the relay documents and the
-signed recipe-pack feed. The new feed release is `feed-v2026-12-14.3`; the previous branch is
+signed recipe-pack feed. The new feed release is `feed-v2026-12-14.4`; the previous branch is
 preserved as `registry-backup-2026-12-14` before the clean-line cutover.
 
 Acceptance evidence:
@@ -107,16 +107,17 @@ Acceptance evidence:
   20 modules, 0 errors, 0 warnings.
 - `rl --root <fresh> module registry install recipes --registry
   https://raw.githubusercontent.com/rookstudio/rook-registry/registry/index.json`: installed
-  `loaders 0.4.1-pre`, `thunderstore 0.1.0-pre` and `recipes 0.7.1-pre`; freshness and revocation
+  `loaders 0.4.1-pre`, `thunderstore 0.1.0-pre` and `recipes 0.7.2-pre`; freshness and revocation
   both `fresh`.
-- `rl --root <fresh> recipe packs validate`: every published pack valid; both new curated cards
-  report `northstar/v1` with `launch: loader` and `gdweave/v1` with Steam handoff.
-- `rl --root <fresh> recipe status northstar` and `... webfishing`: live Steam discovery returns
-  `steamFound: true`, `installed: false`; the loader install and launch paths are therefore not
-  claimed live.
-- Reviewed pins were checked against the downloaded archives: Northstar 1.31.16 SHA-256
-  `7df1015a...c7e3`, GDWeave 2.0.14 SHA-256 `8a6d060b...f4da`; every `allowedPaths` entry equals
-  the archive after wrapper and root-document filtering.
+- `rl --root <fresh> recipe packs validate`: every published pack valid; the new curated card is
+  `gdweave/v1` with Steam handoff.
+- `rl --root <fresh> recipe status webfishing`: live Steam discovery returns `steamFound: true`,
+  `installed: false`; the loader install and launch paths are therefore not claimed live.
+- Reviewed pin checked against the downloaded archive: GDWeave 2.0.14 SHA-256
+  `8a6d060b...f4da`; every `allowedPaths` entry equals the archive after root-document filtering.
+- Northstar loader launcher validation, plan shape and install/remove are covered synthetically;
+  no official pack is published because its package ships built-in mods under the profile content
+  directory and the current directory-link profile would replace them.
 - `recipe mods order repo`: `RECIPE_EDIT_UNSUPPORTED`, because BepInEx does not consume explicit
   order.
 

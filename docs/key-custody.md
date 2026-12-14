@@ -27,10 +27,10 @@ HSM/KMS and dual control are **process** controls.
 
 | Role | Anchor | Signs | Deployment override | Rotation shape |
 |---|---|---|---|---|
-| update | `OfficialTrust.UpdatePublicKeyPem`, SHA-256 `15ead9c7e70e0d669199c78d3ef378b49cb7deb44971bfb780d889924e0443a5` | `SHA256SUMS`, `update.json` | `RL_UPDATE_TRUST_KEY` + `RL_UPDATE_PREVIOUS_TRUST_KEY` | current + previous window, `.sig` / `.sig.next` |
-| registry | `rook-registry/keys/official-registry-public.pem`, SHA-256 `f65aea61b6f1f772811a6b1766f0f3ec73e01d98f9007e5d9cd6e03dfb5a074f` | `index.json`, every `registries/*/registry.json`, `relays.json`, `relay-revocations.json` | `RL_REGISTRY_TRUST_KEY` + multi-key policy | ordered key set; one branch signature set |
+| update | `OfficialTrust.UpdatePublicKeyPem`, SHA-256 `64f1259f2da2c12e68ea52d6bf5d1b06d99bae6d8e3420ead546b15d2bac8a59` | `SHA256SUMS`, `update.json` | `RL_UPDATE_TRUST_KEY` + `RL_UPDATE_PREVIOUS_TRUST_KEY` | current + previous window, `.sig` / `.sig.next` |
+| registry | `rook-registry/keys/official-registry-public.pem`, SHA-256 `a22393037c961f0c3066d21d07c73ad275f1a38e30c1a3b7bdc5b245454e7f6f` | `index.json`, every `registries/*/registry.json`, `relays.json`, `relay-revocations.json` | `RL_REGISTRY_TRUST_KEY` + multi-key policy | ordered key set; one branch signature set |
 | module | `OfficialTrust.ModulePublicKeyPem`, fingerprint pinned in `.github/workflows/release.yml` | `module.json` v3 signatures over every package file | `RL_MODULE_TRUST_KEY` / ordered `RL_MODULE_TRUST_KEYS` | ordered key set, no previous variable |
-| revocation | `rook-registry/keys/official-revocation-public.pem`, SHA-256 `510f1198f126f43580e2077a1b09242e563329baaf84c099c941a1961df83407` | `revocations.json` | `RL_REVOCATION_TRUST_KEY` + `RL_REVOCATION_PREVIOUS_TRUST_KEY` | current + previous window |
+| revocation | `rook-registry/keys/official-revocation-public.pem`, SHA-256 `1531b7d1a51d3df8b67071f4dfff87ff09b58015958d49f3fec1e940febda11e` | `revocations.json` | `RL_REVOCATION_TRUST_KEY` + `RL_REVOCATION_PREVIOUS_TRUST_KEY` | current + previous window |
 
 The launcher workflow checks `MODULE_SIGNING_KEY` against the pinned module fingerprint and
 `UPDATE_SIGNING_KEY` against the compiled update anchor before the gate; the registry release

@@ -55,7 +55,7 @@ check_key() {
 }
 check_key current "$key"
 [ -z "$previous" ] || check_key previous "$previous"
-official_update=15ead9c7e70e0d669199c78d3ef378b49cb7deb44971bfb780d889924e0443a5
+official_update=64f1259f2da2c12e68ea52d6bf5d1b06d99bae6d8e3420ead546b15d2bac8a59
 current_sha=$(openssl pkey -in "$key" -pubout 2>/dev/null | sha256sum | awk '{print $1}')
 if [ "$current_sha" = "$official_update" ] && [ "${GITHUB_ACTIONS:-}" != true ] \
     && [ "${RL_RELEASE_SIGNING:-}" != 1 ]; then

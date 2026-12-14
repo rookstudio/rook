@@ -33,7 +33,7 @@ key="${positional[1]:-}"
 }
 # An official module key is release-environment material. Refuse it from a developer shell
 # unless the operator explicitly acknowledges a manual release; generated drill keys are allowed.
-official_module=6d5a2a4fbd0c2f906949a73f08bf959bc15a1f64de37a50506132a61b389fe38
+official_module=4d441e2f5f99e67aac00bc0c2cc6d7c5573899c7ac80a1c6434cac9a93ee5dca
 module_sha=$(openssl pkey -in "$key" -pubout 2>/dev/null | sha256sum | awk '{print $1}')
 if [ "$module_sha" = "$official_module" ] && [ "${GITHUB_ACTIONS:-}" != true ] \
     && [ "${RL_RELEASE_SIGNING:-}" != 1 ]; then

@@ -10,14 +10,14 @@ internal static class OfficialTrust
         "https://github.com/rookstudio/rook/releases/latest/download/update.json";
 
     /// <summary>Lowercase SHA-256 of the update anchor, for release notes and rotation checks.</summary>
-    public const string PublicKeySha256 = "15ead9c7e70e0d669199c78d3ef378b49cb7deb44971bfb780d889924e0443a5";
+    public const string PublicKeySha256 = "64f1259f2da2c12e68ea52d6bf5d1b06d99bae6d8e3420ead546b15d2bac8a59";
 
     /// <summary>The anchor for launcher update manifests and release checksums. A deployment can
     /// replace it with <c>RL_UPDATE_TRUST_KEY</c>.</summary>
     public const string UpdatePublicKeyPem = """
         -----BEGIN PUBLIC KEY-----
-        MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE6lc46VdDWTTxWXrN0+oCDt6xIBnD
-        q5OYSzGv/57QvMGfS9xWRewHsKT786/3M+P3f5t548DSnWIAhCG71VoPMQ==
+        MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEfVhUor8BxXCkw1yY42NvjIrh82Th
+        TekC59YCtvcLtd9HngMKPoeHu33zhtoeUiZdWHXog+hug/jNMaaTvuKcBg==
         -----END PUBLIC KEY-----
         """ + "\n";
 
@@ -25,8 +25,8 @@ internal static class OfficialTrust
     /// replace it with <c>RL_REGISTRY_TRUST_KEY</c>.</summary>
     public const string RegistryPublicKeyPem = """
         -----BEGIN PUBLIC KEY-----
-        MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE+FWmqU7iLGBGBTSiINkzpicTo1qe
-        BEWVPjFTu2FmjdeSuiXobvdmKPKTJpltTTTYFnTug4qFiBS/pCjzvQSjjw==
+        MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEOREB4qhCUpIN77g7TKSgVrFtO9Va
+        wD+UyBij9KOHYslH81Y4lnCaf/L2iFlae0aI+xr/ipOiyFoqILIQB4NNZw==
         -----END PUBLIC KEY-----
         """ + "\n";
 
@@ -34,8 +34,8 @@ internal static class OfficialTrust
     /// <c>RL_MODULE_TRUST_KEY</c>/<c>RL_MODULE_TRUST_KEYS</c>.</summary>
     public const string ModulePublicKeyPem = """
         -----BEGIN PUBLIC KEY-----
-        MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZQmAq6ucdqzgI6mMivdtzGPY7TTR
-        uxBGS8zMgHdibWFWnfEp1sS12CL47N8Jj1dTYiMMhjP0ktNqDqHkjtU07w==
+        MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEt+L6Jo24Wi91fyZTbhgT9o+VQmhP
+        Too7jZpUDJ5RmflUALiw8hNtZfiJWcZWUv7HO912irAStZJuq8zALYG8oA==
         -----END PUBLIC KEY-----
         """ + "\n";
 
@@ -43,8 +43,8 @@ internal static class OfficialTrust
     /// <c>RL_REVOCATION_TRUST_KEY</c>.</summary>
     public const string RevocationPublicKeyPem = """
         -----BEGIN PUBLIC KEY-----
-        MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEv1KpMNK0Fb3aODJpn8QSF7HIkIcR
-        +/go868lWnZomxxdzDTm0Quv84p4tE45zqbTilF0bdRknyUNvNlwZ6KdvA==
+        MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEoFNwIuSuFSUMHLOtfPrCVtk8A6aZ
+        Tut7m6SNOzRnwkZfqg0rIjh5bTF3af3ckDqyItx32WqMaXYl+dwYQXzN2g==
         -----END PUBLIC KEY-----
         """ + "\n";
 }

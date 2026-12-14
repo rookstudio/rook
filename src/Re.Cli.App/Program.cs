@@ -28,21 +28,30 @@ using Re.Product;
 using Re.Product.Sharing;
 using Re.Sharing;
 using Respect.CommandLine;
+using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 
 // The platform composition root. It knows the host, the kernel, the daemon and the module contract;
 // it knows no game. Game commands and ecosystems arrive as startup modules discovered under
 // `modules/`, or through RL_MODULES for a development build.
-var profileRoot = TakeValueOption(
-    args, "--profile", out var withoutProfile, out var profileError);
+var bootstrap = CliArguments.Scan(args);
+if (bootstrap.HasErrors)
+{
+    foreach (var diagnostic in bootstrap.Diagnostics)
+    {
+        if (diagnostic.Severity == DiagnosticSeverity.Error)
+            Console.Error.WriteLine("rl: " + diagnostic.Message);
+    }
+    return ExitCodes.UsageError;
+}
+var profileRoot = CliArguments.BootstrapValue(bootstrap, "profile", out var profileError);
 if (profileError is not null)
 {
     Console.Error.WriteLine("rl: " + profileError);
     return ExitCodes.UsageError;
 }
-var rootOption = TakeValueOption(
-    withoutProfile, "--root", out var commandArgs, out var rootError);
+var rootOption = CliArguments.BootstrapValue(bootstrap, "root", out var rootError);
 if (rootError is not null)
 {
     Console.Error.WriteLine("rl: " + rootError);
@@ -53,14 +62,14 @@ if (profileRoot is not null && rootOption is not null)
     Console.Error.WriteLine("rl: use either --profile or --root, not both.");
     return ExitCodes.UsageError;
 }
-args = commandArgs;
 // The binary can identify itself without opening a profile or executing installed modules.
 // Mixed requests still need the real catalog (local switches, the terminator and diagnostics).
-if (args.Contains("--version") && args.All(arg => arg is "--version" or "--json" or "--no-color"))
+if (bootstrap.Remaining.Any(token => token.Text == "--version")
+    && bootstrap.Remaining.All(token => token.Text is "--version" or "--json" or "--no-color"))
 {
     var versionApp = new CommandLineApplication(new CommandRegistry(), new ApplicationOptions
     {
-        Name = "rl", Version = LauncherVersion(),
+        Name = "rl", Version = LauncherVersion(), Parser = CliArguments.ApplicationParser,
     });
     return await versionApp.RunAsync(args);
 }
@@ -99,6 +108,7 @@ catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or I
         Name = "rl",
         InitialDiagnostics = [diagnostic],
         FailOnCatalogErrors = true,
+        Parser = CliArguments.ApplicationParser,
     });
     return await failed.RunAsync(args);
 }
@@ -172,65 +182,6 @@ static string ProductVersion()
         return typeof(Program).Assembly.GetName().Version!.ToString(3);
     var plus = informational.IndexOf('+');
     return plus < 0 ? informational : informational[..plus];
-}
-
-static string? TakeValueOption(
-    IReadOnlyList<string> arguments,
-    string option,
-    out string[] remaining,
-    out string? error)
-{
-    string? value = null;
-    error = null;
-    var kept = new List<string>(arguments.Count);
-    for (var index = 0; index < arguments.Count; index++)
-    {
-        var argument = arguments[index];
-        if (argument == "--")
-        {
-            kept.AddRange(arguments.Skip(index));
-            break;
-        }
-        if (string.Equals(argument, option, StringComparison.Ordinal))
-        {
-            if (value is not null)
-            {
-                error = $"{option} was given more than once.";
-                remaining = [];
-                return null;
-            }
-            if (index + 1 >= arguments.Count || string.IsNullOrWhiteSpace(arguments[index + 1])
-                || arguments[index + 1].StartsWith("--", StringComparison.Ordinal))
-            {
-                error = $"{option} needs a directory.";
-                remaining = [];
-                return null;
-            }
-            value = arguments[++index];
-            continue;
-        }
-        if (argument.StartsWith(option + "=", StringComparison.Ordinal))
-        {
-            if (value is not null)
-            {
-                error = $"{option} was given more than once.";
-                remaining = [];
-                return null;
-            }
-            value = argument[(option.Length + 1)..];
-            if (string.IsNullOrWhiteSpace(value))
-            {
-                error = $"{option} needs a directory.";
-                remaining = [];
-                return null;
-            }
-            continue;
-        }
-        kept.Add(argument);
-    }
-
-    remaining = kept.ToArray();
-    return value;
 }
 
 void Add(PluginId id, IPlugin plugin, TrustLevel claimed, ModuleOrigin? origin = null)
@@ -709,50 +660,54 @@ StartupTrace.Mark("host built");
 moduleServices.Require<ModuleHealthRegistry>().ObserveHost(host, modules);
 moduleServices.Require<ModuleHealthRegistry>().ObserveDiagnostics(host, modules);
 
-// Platform groups come first: the surface keeps the first summary and rank for a duplicate
-// name, so a module cannot relabel a host root by declaring the same group.
-var groups = PlatformGroups()
-    .Concat(modules.Groups.Select(group => new ReCliGroup(group.Name, group.Summary, group.Rank)))
-    .ToArray();
-// The worker is the same composition with isolation disabled: it must execute locally or it
-// would spawn itself forever. Every other process sends isolated module commands here.
-var isolatedPluginIds = moduleWorker
-    ? new HashSet<string>(StringComparer.Ordinal)
-    : modules.Modules
-        .Where(module => string.Equals(
-            module.Execution, ModuleExecution.Isolated, StringComparison.Ordinal))
-        .SelectMany(module => module.Plugins.Select(plugin => plugin.Id.Value))
-        .ToHashSet(StringComparer.Ordinal);
-var isolatedInvoker = isolatedPluginIds.Count == 0 ? null : CreateIsolatedInvoker();
-
 // A module that owns live items can expose one command per item without regenerating its
 // module. Only sources the loader granted to a loaded module's declared command roots reach the
 // CLI; an ungranted or mutated source stays invisible.
 IReadOnlyList<IDynamicCommandSource>? dynamicSources =
     modules.AdmittedDynamicSources is { Count: > 0 } admitted ? admitted : null;
+// The worker serves the same isolated commands the host routes. It uses Respect's stdio
+// protocol, so the worker executes handlers only instead of composing a second CLI surface.
+var isolatedPluginIds = modules.Modules
+    .Where(module => string.Equals(
+        module.Execution, ModuleExecution.Isolated, StringComparison.Ordinal))
+    .SelectMany(module => module.Plugins.Select(plugin => plugin.Id.Value))
+    .ToHashSet(StringComparer.Ordinal);
+var appOptions = new ApplicationOptions
+{
+    Name = "rl",
+    Version = LauncherVersion(),
+    Summary = PlatformStatusCommand.ApplicationSummary,
+    Description = PlatformStatusCommand.ApplicationDescription,
+    Parser = CliArguments.ApplicationParser,
+    Help = HelpOptions.Compact with
+    {
+        Theme = new HelpTheme { Heading = "\u001b[1m", Term = "\u001b[1;34m", ShortForm = "\u001b[34m" },
+        Renderer = LauncherGuide.CreateRenderer(modules.GameCommandRoots, modules.Modules.Count),
+    },
+};
+if (moduleWorker)
+{
+    var worker = ReCliApplication.CreateIsolatedWorker(host, isolatedPluginIds, appOptions);
+    return await worker.RunAsync();
+}
+
+// Platform groups come first: the surface keeps the first summary and rank for a duplicate
+// name, so a module cannot relabel a host root by declaring the same group.
+var groups = PlatformGroups()
+    .Concat(modules.Groups.Select(group => new ReCliGroup(group.Name, group.Summary, group.Rank)))
+    .ToArray();
+var isolatedInvoker = isolatedPluginIds.Count == 0 ? null : CreateIsolatedInvoker();
 
 var app = ReCliApplication.Create(
     host,
-    new ApplicationOptions
-    {
-        Name = "rl",
-        Version = LauncherVersion(),
-        Summary = PlatformStatusCommand.ApplicationSummary,
-        Description = PlatformStatusCommand.ApplicationDescription,
-        Help = HelpOptions.Compact with
-        {
-            Theme = new HelpTheme { Heading = "\u001b[1m", Term = "\u001b[1;34m", ShortForm = "\u001b[34m" },
-        },
-    },
+    appOptions,
     groups,
     isolatedPluginIds,
     isolatedInvoker,
     dynamicSources);
 completionCache.Attach(app);
 StartupTrace.Mark("catalog");
-if (LauncherGuide.IsHome(args))
-    return await LauncherGuide.ShowAsync(app, args, modules.GameCommandRoots, modules.Modules.Count);
-var exitCode = await CommandManual.RunAsync(app, args);
+var exitCode = await app.RunAsync(args);
 
 // A shell completion request already paid to compose the catalog. If the installed snapshot is
 // missing or stale, republish it from that same catalog so the next Tab uses the frontend. The
@@ -774,10 +729,9 @@ static bool HasFlag(string[] arguments, string flag) =>
 // modules the command cannot reach. Home, help and host roots return null for the full set.
 static string? ActiveCommandRoot(string[] arguments)
 {
-    if (LauncherGuide.IsHome(arguments))
-        return null;
-    foreach (var argument in arguments)
+    foreach (var token in CliArguments.Scan(arguments).Remaining)
     {
+        var argument = token.Text;
         if (string.Equals(argument, "--", StringComparison.Ordinal))
             break;
         if (argument.Length == 0 || argument[0] == '-')
@@ -1172,9 +1126,23 @@ ICommandInvoker CreateIsolatedInvoker()
         : paths.PortableRoot is { } portableRoot
             ? new[] { "--root", portableRoot }
             : Array.Empty<string>();
+    static ProcessStartInfo WorkerStart(string executable, IReadOnlyList<string> arguments)
+    {
+        var start = new ProcessStartInfo(executable)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        foreach (var argument in arguments)
+            start.ArgumentList.Add(argument);
+        start.Environment["RL_MODULE_WORKER"] = "1";
+        return start;
+    }
+
     var configured = Environment.GetEnvironmentVariable("ROOK_RL");
     if (!string.IsNullOrWhiteSpace(configured))
-        return new IsolatedCommandInvoker(configured!, rootArguments);
+        return new ProcessInvoker(
+            ReCliApplication.IsolatedWorkerName, WorkerStart(configured!, rootArguments));
 
     var process = Environment.ProcessPath;
     if (process is not null
@@ -1186,10 +1154,12 @@ ICommandInvoker CreateIsolatedInvoker()
         // where the entry assembly sits beside the app's base directory.
         var entryPath = Path.Combine(AppContext.BaseDirectory, entry + ".dll");
         if (File.Exists(entryPath))
-            return new IsolatedCommandInvoker(process, [entryPath, .. rootArguments]);
+            return new ProcessInvoker(
+                ReCliApplication.IsolatedWorkerName, WorkerStart(process, [entryPath, .. rootArguments]));
     }
 
-    return new IsolatedCommandInvoker(process ?? "rl", rootArguments);
+    return new ProcessInvoker(
+        ReCliApplication.IsolatedWorkerName, WorkerStart(process ?? "rl", rootArguments));
 }
 
 string ResolveCommandExecutable()

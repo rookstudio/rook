@@ -2618,6 +2618,7 @@ internal static class ModuleAssemblySharing
         "Respect.CommandLine",
         "Respect.CommandLine.Abstractions",
         "Respect.CommandLine.Completion",
+        "Respect.CommandLine.Process",
         "Spectre.Console",
         "Spectre.Console.Ansi",
     };

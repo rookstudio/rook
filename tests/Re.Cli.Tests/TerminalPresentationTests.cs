@@ -16,9 +16,11 @@ public sealed class TerminalPresentationTests
     public async Task HomeOffersOnlyAnAdmittedNextActionAndFitsTheTerminal(int width)
     {
         using var writer = new StringWriter();
+        var games = new HashSet<string> { "private-game", "a-long-extension-name" };
         var app = new CommandLineApplication(new CommandRegistry(), new ApplicationOptions
         {
             Name = "rl", StandardOutput = writer, Terminal = TerminalCapabilities.Plain with { Width = width },
+            Help = HelpOptions.Default with { Renderer = LauncherGuide.CreateRenderer(games) },
         });
         void Add(string name, string[] parent, CommandVisibility visibility = CommandVisibility.Normal) =>
             app.Registry.Register(new CommandContribution
@@ -34,11 +36,10 @@ public sealed class TerminalPresentationTests
         Add("status", []);
         Add("module", []);
         Add("private-game", [], CommandVisibility.Hidden);
-        var games = new HashSet<string> { "private-game", "a-long-extension-name" };
         async Task<string> Home()
         {
             writer.GetStringBuilder().Clear();
-            (await LauncherGuide.ShowAsync(app, [], games)).Should().Be(0);
+            (await app.RunAsync([])).Should().Be(0);
             var text = writer.ToString();
             text.Split('\n').Should().OnlyContain(line => line.GetCellWidth() <= width && !line.EndsWith(" "));
             text.Should().NotContain("\u001b").And.NotContain("private-game").And.NotContain("████");

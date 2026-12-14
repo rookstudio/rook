@@ -6,21 +6,21 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-148 entries: 142 fixed, 0 open, 6 accepted.
+149 entries: 143 fixed, 0 open, 6 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 148 |
-| Fixed | 142 |
+| Entries | 149 |
+| Fixed | 143 |
 | Open | 0 |
 | Accepted | 6 |
 | Open P0 | 0 |
 | Open P1 | 0 |
-| Guard references | 289 |
-| Distinct guards | 192 |
+| Guard references | 290 |
+| Distinct guards | 193 |
 
 ## Open
 
@@ -44,6 +44,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
+| [FR-0149](ledger/FR-0149-argument-control-was-dropped-from-command-declarations.md) | 2026-12-15 | p2 | sdk/commands | Argument control was dropped from command declarations |  | [`test`](../../tests/Re.Cli.Tests/CompletionTests.cs) |
 | [FR-0148](ledger/FR-0148-valid-pack-feed-state-fell-back-to-the-legacy-flat-feed.md) | 2026-12-14 | p1 | module/content | Valid pack-feed state fell back to the legacy flat feed |  | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/RecipePackFeedTests.cs)<br>[`gate`](https://github.com/rookstudio/rook-modules/blob/main/gate.sh) |
 | [FR-0147](ledger/FR-0147-artwork-download-had-no-size-or-media-bound.md) | 2026-12-14 | p2 | module/library | Artwork download had no size or media bound |  | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Library.Tests/LibraryArtworkCacheTests.cs)<br>[`gate`](https://github.com/rookstudio/rook-modules/blob/main/gate.sh) |
 | [FR-0146](ledger/FR-0146-persisted-pack-cache-trust-was-authoritative.md) | 2026-12-14 | p1 | module/content | Persisted pack cache trust was authoritative |  | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/GameCatalogTests.cs)<br>[`gate`](https://github.com/rookstudio/rook-modules/blob/main/gate.sh) |
@@ -192,8 +193,8 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | Root | Entries | Fixed | Open | Accepted |
 |---|---:|---:|---:|---:|
 | module | 38 | 34 | 0 | 4 |
+| sdk | 33 | 32 | 0 | 1 |
 | game | 32 | 31 | 0 | 1 |
-| sdk | 32 | 31 | 0 | 1 |
 | launcher | 24 | 24 | 0 | 0 |
 | tooling | 17 | 17 | 0 | 0 |
 | contracts | 4 | 4 | 0 | 0 |
@@ -265,7 +266,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs`](../../tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs) | test | [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-131 guards protect a single entry and are linked from that entry.
+132 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

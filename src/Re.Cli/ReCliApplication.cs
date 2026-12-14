@@ -46,6 +46,10 @@ public static class ReCliApplication
     /// about one does not blame a plugin.</summary>
     private const string GroupSourceId = "re.cli.groups";
 
+    /// <summary>The worker name for isolated module commands. The host invoker and the worker's
+    /// <see cref="CommandWorker"/> share this name through Respect's process target.</summary>
+    public const string IsolatedWorkerName = "rl-isolated";
+
     /// <summary>Separates path words in a set key; a control character, so it cannot collide with a
     /// command name.</summary>
     private const char PathKeySeparator = '\u001f';
@@ -60,7 +64,8 @@ public static class ReCliApplication
     /// omitted groups fall back to a mechanical summary and first-seen order.</param>
     /// <param name="isolatedPluginIds">Plugins whose commands are declared here but executed by
     /// another process. Their handlers are deliberately not registered locally; the caller must
-    /// supply an invoker for <see cref="IsolatedCommandInvoker.Target"/>.</param>
+    /// supply an invoker for <see cref="ProcessInvocationTargets.For"/> using
+    /// <see cref="IsolatedWorkerName"/>.</param>
     /// <param name="isolatedInvoker">The invoker that executes those commands, or null when no
     /// isolated plugins are present.</param>
     /// <param name="dynamicSources">Live command sources queried once while the surface is built;
@@ -98,6 +103,15 @@ public static class ReCliApplication
                 : new ApplicationOptions { InitialDiagnostics = surface.Diagnostics };
         }
 
+        var baseOptions = effectiveOptions ?? new ApplicationOptions();
+        if (baseOptions.Help.Renderer is null)
+        {
+            effectiveOptions = baseOptions with
+            {
+                Help = baseOptions.Help with { Renderer = CommandManual.Render },
+            };
+        }
+
         var app = new CommandLineApplication(new CommandRegistry(), effectiveOptions);
         if (isolatedInvoker is not null)
             app.AddInvoker(isolatedInvoker);
@@ -106,18 +120,20 @@ public static class ReCliApplication
         var occupied = new HashSet<string>(StringComparer.Ordinal);
         var claimedIds = new HashSet<RespectCommandId>();
 
+        var isolatedTarget = ProcessInvocationTargets.For(IsolatedWorkerName);
         foreach (var plugin in built.Plugins)
         {
-            var invocationTarget = isolatedPluginIds?.Contains(plugin.Id.Value) == true
-                ? IsolatedCommandInvoker.Target
-                : null;
             built.Contributions.TryGetValue(plugin.Id, out var contributions);
-            app.Registry.RegisterSource(
-                new RespectAdapter.PluginCommandProvider(
-                    plugin.Id,
-                    contributions
-                        ?? (IReadOnlyList<CommandContribution>)Array.Empty<CommandContribution>(),
-                    invocationTarget));
+            if (contributions is null || contributions.Count == 0)
+                continue;
+
+            if (isolatedPluginIds?.Contains(plugin.Id.Value) == true)
+                contributions = [.. contributions.Select(contribution => contribution with
+                    { InvocationTarget = isolatedTarget })];
+
+            // The surface already validated each descriptor and holds the snapshot in memory;
+            // registering it directly avoids a provider that re-copies target strings per build.
+            app.Registry.Register(contributions);
         }
 
         foreach (var admission in built.StaticCommands)
@@ -169,6 +185,53 @@ public static class ReCliApplication
         // Shell completion: bash/zsh/fish/powershell via `<name> completion <shell>`.
         app.AddCompletion(providers);
         return app;
+    }
+
+    /// <summary>
+    /// Builds the worker side of <see cref="IsolatedWorkerName"/>: the same admitted descriptors
+    /// the host routes, with handlers that execute the isolated plugins locally.
+    /// </summary>
+    /// <param name="host">The built host whose isolated plugin commands the worker serves.</param>
+    /// <param name="isolatedPluginIds">Plugin ids whose commands execute in this worker.</param>
+    /// <param name="options">Options used when rendering a handler result, or <see langword="null"/> for defaults.</param>
+    /// <param name="dynamicSources">Live command sources, or <see langword="null"/> when none are admitted.</param>
+    /// <returns>A worker that speaks Respect's stdio protocol for the isolated commands.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="host"/> or <paramref name="isolatedPluginIds"/> is <see langword="null"/>.</exception>
+    public static CommandWorker CreateIsolatedWorker(
+        PluginHost host,
+        IReadOnlySet<string> isolatedPluginIds,
+        ApplicationOptions? options = null,
+        IReadOnlyList<IDynamicCommandSource>? dynamicSources = null)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(isolatedPluginIds);
+
+        var built = BuildSurface(host, dynamicSources, captureContributions: true);
+        var effectiveOptions = options ?? new ApplicationOptions();
+        var commands = new List<RespectDescriptor>();
+        var handlers = new CommandHandlerRegistry();
+
+        foreach (var admission in built.StaticCommands)
+        {
+            var command = admission.Command;
+            if (!isolatedPluginIds.Contains(command.PluginId.Value))
+                continue;
+
+            var contribution = RespectAdapter.ToContribution(
+                command.PluginId, command.Declaration, admission.Route);
+            commands.Add(contribution.Descriptor);
+            handlers.Add(
+                admission.Route.Id,
+                new RespectAdapter.PluginHandler(
+                    host,
+                    command.PluginId,
+                    command.CommandId,
+                    command.Declaration,
+                    admission.Descriptor.TIn,
+                    effectiveOptions));
+        }
+
+        return new CommandWorker(commands, handlers);
     }
 
     /// <summary>Admits commands from the host's installed plugins: an id that does not route, a
@@ -406,7 +469,8 @@ public static class ReCliApplication
             var color = context.Output.SupportsColor && (options.Terminal is not null || !Console.IsErrorRedirected);
             var console = PageChrome.ConsoleFor(options.StandardError ?? Console.Error, context.Output.Width, color);
             context.Output.WriteErrorLine();
-            CommandManual.Draw(console, request, options.Help, menuOnly: true);
+            CommandManual.Draw(
+                console, HelpModel.For(request), context.Descriptor, options.Help, menuOnly: true);
         }
         return ExitCodes.UsageError;
     }

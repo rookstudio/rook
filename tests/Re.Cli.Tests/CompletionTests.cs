@@ -6,6 +6,8 @@ using Re.Contracts.Commands;
 using Re.Host;
 using Re.Sample.Mods;
 using Re.Vocab.Core;
+using CompletionDirectives = Respect.CommandLine.CompletionDirectives;
+using CompletionProtocol = Respect.CommandLine.CompletionProtocol;
 
 namespace Re.Cli.Tests;
 
@@ -114,6 +116,22 @@ public class CompletionTests
     }
 
     [Fact]
+    public async Task Complete_FileAndDirectoryControlsBecomeRespectCompletionDirectives()
+    {
+        var harness = await SurfaceFixture.BuildCliAsync(SurfaceFixture.ConfigDir(),
+            (PathPlugin.Id, new PathPlugin(), TrustLevel.Trusted));
+
+        var directory = CompletionProtocol.Read((await harness.RunAsync(
+            ["completion", "complete", "rl-test scan "])).Written);
+        directory.Directives.HasFlag(CompletionDirectives.Directories).Should().BeTrue();
+        directory.Directives.HasFlag(CompletionDirectives.Files).Should().BeFalse();
+
+        var file = CompletionProtocol.Read((await harness.RunAsync(
+            ["completion", "complete", "rl-test scan . --file "])).Written);
+        file.Directives.HasFlag(CompletionDirectives.Files).Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Complete_UnknownCommand_OffersNothingAndStillSucceeds()
     {
         var harness = await SurfaceFixture.BuildCliAsync(SurfaceFixture.ConfigDir());
@@ -125,6 +143,31 @@ public class CompletionTests
         captured.Error.Should().NotContain("RCL1001");
     }
 }
+
+/// <summary>A plugin whose parameters use host-level path controls.</summary>
+public sealed class PathPlugin : IPlugin
+{
+    public static readonly PluginId Id = new("test.paths");
+
+    public void Configure(IPluginBuilder builder) =>
+        builder.AddCommand<PathScanCommand, PathScanInput, PathScanOutput>();
+
+    public Task ActivateAsync(IActivationContext context, CancellationToken ct) => Task.CompletedTask;
+    public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+}
+
+[Command("test.paths/scan", Summary = "Scan a path")]
+public sealed class PathScanCommand : ICommand<PathScanInput, PathScanOutput>
+{
+    public Task<PathScanOutput> HandleAsync(PathScanInput input, IExecutionContext context, CancellationToken ct)
+        => Task.FromResult(new PathScanOutput(input.Directory));
+}
+
+public sealed record PathScanInput(
+    [property: Argument("directory", Control = ParamControl.Directory)] string Directory,
+    [property: Option("--file", Control = ParamControl.File)] string? File = null);
+
+public sealed record PathScanOutput(string Directory);
 
 /// <summary>The two aspect-specific <c>--kind</c> completers, driven as a shell drives them, over a
 /// multi-ecosystem host: <c>plan</c> must offer only reconcilable kinds and <c>launch</c> only

@@ -29,6 +29,7 @@
     <ProjectReference Include="$(RespectRoot)\src\Respect.CommandLine.Abstractions\Respect.CommandLine.Abstractions.csproj" />
     <ProjectReference Include="$(RespectRoot)\src\Respect.CommandLine\Respect.CommandLine.csproj" />
     <ProjectReference Include="$(RespectRoot)\src\Respect.CommandLine.Completion\Respect.CommandLine.Completion.csproj" />
+    <ProjectReference Include="$(RespectRoot)\src\Respect.CommandLine.Process\Respect.CommandLine.Process.csproj" />
     <PackageReference Include="Spectre.Console" />
   </ItemGroup>
 </Project>

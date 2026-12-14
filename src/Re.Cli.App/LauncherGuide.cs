@@ -10,28 +10,39 @@ internal static class LauncherGuide
 {
     private enum Group { Launcher, Games, GameTools, Setup, Maintenance, Operations, Extensions, Tools, Diagnostics }
 
-    internal static bool IsHome(string[] args) =>
-        args.All(arg => arg is "-h" or "--help" or "--no-color");
+    internal static HelpRenderer CreateRenderer(IReadOnlySet<string> games, int? loadedModules = null)
+        => context => context.IsRoot
+            ? RenderRoot(context, games, loadedModules)
+            : CommandManual.Render(context);
 
-    internal static async Task<int> ShowAsync(
-        CommandLineApplication app, string[] args, IReadOnlySet<string> games, int? loadedModules = null)
+    internal static bool RenderRoot(
+        HelpRenderContext context, IReadOnlySet<string> games, int? loadedModules = null)
     {
-        var catalog = await app.Registry.GetCatalogAsync();
         // The router owns admission errors and qualified routes after a collision; collision
         // warnings leave this page in place, since it already shows the admitted roots.
-        if (catalog.HasErrors)
-            return await app.RunAsync(args);
+        if (context.Catalog.HasErrors || context.Output.IsMachineReadable)
+            return false;
 
-        var terminal = app.Options.Terminal ?? TerminalCapabilities.Detect();
-        var color = terminal.SupportsColor && !args.Contains("--no-color", StringComparer.Ordinal);
-        var console = PageChrome.ConsoleFor(app.Options.StandardOutput ?? Console.Out, terminal.Width, color);
-        var full = args.Any(arg => arg is "-h" or "--help");
-        var roots = catalog.Roots.Where(root => root.Descriptor.Visibility != CommandVisibility.Hidden).ToArray();
-        if (!full)
+        using var writer = new StringWriter();
+        var console = PageChrome.ConsoleFor(writer, context.Output.Width, CommandManual.HelpColor(context));
+        var roots = context.Catalog.Roots
+            .Where(root => root.Descriptor.Visibility != CommandVisibility.Hidden)
+            .ToArray();
+        if (!context.IsExplicitHelp)
         {
-            Home(console, terminal.IsInteractive, app.Options.Version, loadedModules, roots, games);
-            return ExitCodes.Success;
+            var terminal = context.Options.Terminal ?? TerminalCapabilities.Detect();
+            Home(console, terminal.IsInteractive, context.Options.Version, loadedModules, roots, games);
         }
+        else
+        {
+            Directory(console, roots, games);
+        }
+        context.Output.Write(writer.ToString());
+        return true;
+    }
+
+    private static void Directory(IAnsiConsole console, CatalogCommand[] roots, IReadOnlySet<string> games)
+    {
         var page = new List<IRenderable> { GuideMasthead.Directory(console, roots.Length) };
         var sections = new List<(string Title, DirectoryLayout.Entry[] Entries)>();
         foreach (var group in roots.GroupBy(root => GroupOf(root.Name, games)).OrderBy(group => group.Key))
@@ -74,7 +85,6 @@ internal static class LauncherGuide
             page.Add(title.Length == 0 ? body : new Rows(PageChrome.Heading(console, title), body));
         }
         ResultLayout.Write(console, ResultLayout.Blocks(page));
-        return ExitCodes.Success;
     }
 
     internal static void Home(IAnsiConsole console, bool interactive, string version, int? loadedModules,

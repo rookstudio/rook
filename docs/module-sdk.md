@@ -609,11 +609,15 @@ manifest dependency closure, and one admitted module must still register that ro
 `ModuleCommandGroup`. Platform roots always compose the full module set.
 
 `execution` is `in-process` (the default) or `isolated`. In `isolated` mode the host still loads
-the module to own its command declarations, help and completion, then runs each command in a child
-of the same launcher with `RL_MODULE_WORKER=1`; the worker loads modules normally and routes the
-command locally. Installation and registration still execute in the host, so this is not a sandbox.
-The worker inherits standard input, so prompts keep working. A replaced module binary is picked up
-by the next command invocation. A running daemon drains command and operation sessions, loads a
+the module to own its command declarations, help and completion; it routes, parses and binds on the
+host, then runs only the handler in a child of the same launcher with `RL_MODULE_WORKER=1` over
+Respect's versioned stdio protocol. The worker loads modules normally and serves the isolated
+handlers without composing a second CLI surface; output events, diagnostics, structured data and
+the exit code stream back through the host's `IOutput`, so `--json` and redirection keep their
+meaning. The worker's standard input is the protocol channel, so isolated commands run
+non-interactively (`IExecutionContext.CanPrompt` is false); pass explicit flags for decisions
+instead of prompts. Installation and registration still execute in the host, so this is not a
+sandbox. A replaced module binary is picked up by the next command invocation. A running daemon drains command and operation sessions, loads a
 fresh module generation, activates its plugins and services, then unloads the previous collectible
 load context in the same process. The old generation and its private dependencies are therefore
 released without a process restart; the daemon pid stays stable. A one-shot CLI process simply exits.

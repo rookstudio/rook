@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FluentAssertions;
+using Re.Cli.App;
 using Respect.CommandLine;
 using Spectre.Console;
 
@@ -15,7 +16,7 @@ public sealed class CommandManualTests
     {
         using var output = new StringWriter();
         var app = Catalog(output, width);
-        (await CommandManual.RunAsync(app, ["--no-color", "shelf", "-h"])).Should().Be(0);
+        (await app.RunAsync(["--no-color", "shelf", "-h"])).Should().Be(0);
         var text = output.ToString();
         text.Should().Contain("Commands").And.Contain("rl shelf get <ID>").And.Contain("Explore")
             .And.Contain("rl shelf profiles --help").And.Contain("list").And.NotContain("private")
@@ -34,7 +35,7 @@ public sealed class CommandManualTests
         Add(["extension"], new() { Id = new("p"), Name = "profiles" });
         Add(["extension", "profiles"], new() { Id = new("use"), Name = "use", Arguments = [new() { Name = "instance" }],
             Summary = "Select the default instance for this installed extension" });
-        (await CommandManual.RunAsync(app, ["extension", "profiles", "--help"])).Should().Be(0);
+        (await app.RunAsync(["extension", "profiles", "--help"])).Should().Be(0);
         output.ToString().Should().Contain("rl extension profiles use <INSTANCE>");
         output.ToString().Split('\n').Should().OnlyContain(line => line.GetCellWidth() <= 72);
     }
@@ -44,14 +45,14 @@ public sealed class CommandManualTests
     {
         using var output = new StringWriter();
         var app = Catalog(output, 80);
-        (await CommandManual.RunAsync(app, ["--help", "shelf", "get"])).Should().Be(0);
+        (await app.RunAsync(["--help", "shelf", "get"])).Should().Be(0);
         var text = output.ToString();
         text.Should().StartWith("rl shelf get").And.Contain("<ID>").And.Contain("-d, --detail")
             .And.Contain("Look up [local] data.").And.Contain("rl shelf get main");
         text.IndexOf("Examples", StringComparison.Ordinal).Should().BeLessThan(text.IndexOf("Global options", StringComparison.Ordinal));
 
         output.GetStringBuilder().Clear();
-        (await CommandManual.RunAsync(app, ["shelf", "get", "--help", "--json"])).Should().Be(0);
+        (await app.RunAsync(["shelf", "get", "--help", "--json"])).Should().Be(0);
         using var document = JsonDocument.Parse(output.ToString());
         var data = document.RootElement.GetProperty("data");
         data.GetProperty("path").EnumerateArray().Select(p => p.GetString()).Should().Equal("rl", "shelf", "get");
@@ -64,7 +65,7 @@ public sealed class CommandManualTests
     {
         var fixture = await SurfaceFixture.BuildCliAsync(SurfaceFixture.ConfigDir(),
             (SurfaceFixture.TestPlugin.Id, new SurfaceFixture.TestPlugin(), Re.Abi.TrustLevel.Trusted));
-        (await CommandManual.RunAsync(fixture.App, ["echo", "--", "--help"])).Should().Be(0);
+        (await fixture.App.RunAsync(["echo", "--", "--help"])).Should().Be(0);
         fixture.Output.ToString().Should().Contain("Message").And.Contain("--help").And.NotContain("Global options");
 
         using var output = new StringWriter();
@@ -74,7 +75,7 @@ public sealed class CommandManualTests
             Id = new CommandId("local"), Name = "local", Options = [new() { Name = "history", Short = 'h' }],
         } });
         app.Handlers.Add(new CommandId("local"), context => { context.Output.WriteLine("local handler"); return 0; });
-        (await CommandManual.RunAsync(app, ["local", "-h"])).Should().Be(0);
+        (await app.RunAsync(["local", "-h"])).Should().Be(0);
         output.ToString().Should().Be("local handler\n");
     }
 
@@ -104,7 +105,7 @@ public sealed class CommandManualTests
         app.Registry.Register(new CommandContribution
             { SourceId = "other", Descriptor = new() { Id = new("shelf-shadow"), Name = "shelf", Summary = "Shadowed shelf" } });
 
-        (await CommandManual.RunAsync(app, ["--no-color", "shelf", "-h"])).Should().Be(0);
+        (await app.RunAsync(["--no-color", "shelf", "-h"])).Should().Be(0);
         var text = output.ToString();
         text.Should().Contain("Explore").And.Contain("rl shelf get <ID>").And.NotContain("USAGE");
     }
@@ -124,7 +125,7 @@ public sealed class CommandManualTests
             },
         });
 
-        (await CommandManual.RunAsync(app, ["legacy", "-h"])).Should().Be(0);
+        (await app.RunAsync(["legacy", "-h"])).Should().Be(0);
         var text = output.ToString();
         text.Should().Contain("Usage").And.Contain("rl legacy").And.NotContain("USAGE");
     }
@@ -135,7 +136,7 @@ public sealed class CommandManualTests
         using var output = new StringWriter();
         var app = Catalog(output, 80, initialDiagnostics: Diagnostic.Warning("RCL2001", "a plugin declared a dubious name"));
 
-        (await CommandManual.RunAsync(app, ["--no-color", "shelf", "-h"])).Should().Be(0);
+        (await app.RunAsync(["--no-color", "shelf", "-h"])).Should().Be(0);
         var text = output.ToString();
         text.Should().Contain("Explore").And.Contain("rl shelf get <ID>").And.NotContain("USAGE");
     }
@@ -148,7 +149,7 @@ public sealed class CommandManualTests
         app.Registry.Register(new CommandContribution
             { SourceId = "other", Descriptor = new() { Id = new("shelf-shadow"), Name = "shelf", Summary = "Shadowed shelf" } });
 
-        (await CommandManual.RunAsync(app, ["--no-color", "shelf", "-h"])).Should().Be(0);
+        (await app.RunAsync(["--no-color", "shelf", "-h"])).Should().Be(0);
         output.ToString().Should().Contain("USAGE").And.NotContain("Explore");
     }
 
@@ -162,10 +163,10 @@ public sealed class CommandManualTests
             Name = "inspect", Id = new("inspect"), Arguments = [new() { Name = "item" }],
             Options = [new() { Name = "verbose" }, new() { Name = "source", Arity = Arity.ExactlyOne, ValueName = "PATH", Required = true }],
         } });
-        (await App.LauncherGuide.ShowAsync(app, ["--help"], new HashSet<string>())).Should().Be(0);
+        (await app.RunAsync(["--help"])).Should().Be(0);
         output.ToString().Should().Contain("rl inspect --source=<PATH> <ITEM>").And.NotContain("--verbose");
         output.GetStringBuilder().Clear();
-        (await CommandManual.RunAsync(app, ["inspect", "--help"])).Should().Be(0);
+        (await app.RunAsync(["inspect", "--help"])).Should().Be(0);
         var text = output.ToString();
         text.Should().Contain("Required options").And.Contain("Other options").And.Contain("--verbose");
         text.IndexOf("Required options", StringComparison.Ordinal).Should().BeLessThan(text.IndexOf("--verbose", StringComparison.Ordinal));
@@ -180,7 +181,8 @@ public sealed class CommandManualTests
             new CommandRegistry(new CommandRegistryOptions { ConflictPolicy = policy }),
             new ApplicationOptions
             {
-                Name = "rl", Terminal = TerminalCapabilities.Plain with { Width = width }, Help = HelpOptions.Compact,
+                Name = "rl", Terminal = TerminalCapabilities.Plain with { Width = width },
+                Help = HelpOptions.Compact with { Renderer = LauncherGuide.CreateRenderer(new HashSet<string>()) },
                 StandardOutput = writer, StandardError = TextWriter.Null,
                 InitialDiagnostics = [.. initialDiagnostics],
             });

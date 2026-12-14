@@ -253,17 +253,27 @@ internal static class RespectAdapter
         _ => ValueTypeRef.String,
     };
 
-    /// <summary>The hint naming the provider registered for this parameter, or none when the
-    /// parameter declares no completer; the completer's type name is not part of the key.</summary>
+    /// <summary>The Respect completion hint for a parameter: an explicit completer first, then
+    /// the host's file/directory control so shell completion offers paths without a provider.</summary>
     private static CompletionHint? MapCompletionHint(
         PluginId pluginId, RespectCommandId commandId, ParamDeclaration p)
-        => string.IsNullOrEmpty(p.CompleterTypeName)
-            ? null
-            : new CompletionHint
+    {
+        if (!string.IsNullOrEmpty(p.CompleterTypeName))
+        {
+            return new CompletionHint
             {
                 Kind = CompletionKind.Custom,
                 Provider = ProviderName(pluginId, commandId, p.Name),
             };
+        }
+
+        return p.Control switch
+        {
+            ParamControl.File => new CompletionHint { Kind = CompletionKind.File },
+            ParamControl.Directory => new CompletionHint { Kind = CompletionKind.Directory },
+            _ => null,
+        };
+    }
 
     /// <summary>Machine-readable stdout is the envelope: the result is handed over as data and
     /// nothing is drawn there. The declaration's payload type is part of that data, so a surface
@@ -291,8 +301,8 @@ internal static class RespectAdapter
             return;
         }
 
-        var console = PageChrome.ConsoleFor(options.StandardOutput ?? Console.Out, context.Output.Width,
-            context.Output.SupportsColor);
+        using var writer = new StringWriter();
+        var console = PageChrome.ConsoleFor(writer, context.Output.Width, context.Output.SupportsColor);
         var path = string.Join(' ', new[] { options.Name }.Concat(context.CommandPath));
         var succeeded = result is not ICommandOutcome { Succeeded: false };
         ResultLayout.Write(console, new Rows(PageChrome.Route(console, path, failed: !succeeded), Text.Empty));
@@ -324,6 +334,10 @@ internal static class RespectAdapter
                 await Fallback.RenderAsync(console, result, ct);
                 break;
         }
+
+        // The renderer writes one complete page; sending it through IOutput keeps a worker
+        // process independent of the host's stdout and preserves --json/redirection semantics.
+        context.Output.Write(writer.ToString());
     }
 
     /// <summary>Machine-readable stdout is the envelope; a failed outcome still needs one
@@ -698,41 +712,5 @@ internal static class RespectAdapter
         }
 
         return values;
-    }
-
-    internal sealed class PluginCommandProvider : ICommandProvider
-    {
-        private readonly IReadOnlyList<CommandContribution> _contributions;
-        private readonly string? _invocationTarget;
-
-        /// <summary>Uses the contributions the surface already admitted for this plugin, avoiding
-        /// a second declaration read, route parse and descriptor validation on every catalog
-        /// build. The list is the snapshot taken once when the application surface was built.</summary>
-        public PluginCommandProvider(
-            PluginId pluginId,
-            IReadOnlyList<CommandContribution> contributions,
-            string? invocationTarget = null)
-        {
-            _contributions = contributions;
-            _invocationTarget = invocationTarget;
-            SourceId = pluginId.Value;
-        }
-
-        public string SourceId { get; }
-
-        public ValueTask<IReadOnlyList<CommandContribution>> GetCommandsAsync(
-            CancellationToken cancellationToken)
-        {
-            if (_invocationTarget is null || _contributions.Count == 0)
-                return ValueTask.FromResult(_contributions);
-
-            var targeted = new CommandContribution[_contributions.Count];
-            for (var index = 0; index < targeted.Length; index++)
-                targeted[index] = _contributions[index] with
-                {
-                    InvocationTarget = _invocationTarget,
-                };
-            return ValueTask.FromResult<IReadOnlyList<CommandContribution>>(targeted);
-        }
     }
 }

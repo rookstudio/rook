@@ -246,6 +246,22 @@ public static class SurfaceFixture
         /// <remarks>The writers are handed over at construction, so redirecting <see cref="Console"/>
         /// would catch output only by coincidence; Spectre is swapped globally, into the same buffer
         /// as standard output. Buffers are cleared per run.</remarks>
+        /// <summary>Builds the same harness over a fresh application with a host help renderer.</summary>
+        public CliHarness WithHelpRenderer(Respect.CommandLine.HelpRenderer renderer)
+        {
+            var app = ReCliApplication.Create(Host, new ApplicationOptions
+            {
+                Name = "rl-test",
+                Summary = PlatformStatusCommand.ApplicationSummary,
+                Description = PlatformStatusCommand.ApplicationDescription,
+                StandardOutput = Output,
+                StandardError = Error,
+                Terminal = TerminalCapabilities.Plain,
+                Help = HelpOptions.Compact with { Renderer = renderer },
+            });
+            return this with { App = app };
+        }
+
         public async Task<Captured> RunAsync(params string[] args)
         {
             Output.GetStringBuilder().Clear();

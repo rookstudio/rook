@@ -12,6 +12,7 @@ public sealed class ModulePackagingTests
     [InlineData("Re.Abi", "platform-contract")]
     [InlineData("Microsoft.Extensions.Logging.Abstractions", "platform-contract")]
     [InlineData("Respect.CommandLine", "platform-contract")]
+    [InlineData("Respect.CommandLine.Process", "platform-contract")]
     [InlineData("SkiaSharp", "platform-contract")]
     [InlineData("Re.Module.Accounts", "module")]
     [InlineData("Re.GameKit", "shared-game-library")]

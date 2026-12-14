@@ -12,32 +12,37 @@ public sealed class LauncherGuideTests
     [Fact]
     public async Task HomeShowsInstalledRootsAndLinksToTheFullDirectory()
     {
-        var harness = await SurfaceFixture.BuildCliAsync(SurfaceFixture.ConfigDir(),
-            (SurfaceFixture.TestPlugin.Id, new SurfaceFixture.TestPlugin(), TrustLevel.Trusted));
         var games = new HashSet<string> { "mod" };
-        await LauncherGuide.ShowAsync(harness.App, [], games);
-        harness.Output.ToString().Should().Contain("Installed games")
+        var harness = (await SurfaceFixture.BuildCliAsync(SurfaceFixture.ConfigDir(),
+                (SurfaceFixture.TestPlugin.Id, new SurfaceFixture.TestPlugin(), TrustLevel.Trusted)))
+            .WithHelpRenderer(LauncherGuide.CreateRenderer(games));
+        var home = await harness.RunAsync();
+        home.Exit.Should().Be(0);
+        home.Written.Should().Contain("Installed games")
             .And.Contain("rl mod").And.Contain("rl --help").And.NotContain("rl plugin");
 
-        harness.Output.GetStringBuilder().Clear();
-        await LauncherGuide.ShowAsync(harness.App, ["--help", "--no-color"], games);
-        harness.Output.ToString().Should().Contain("rl plugin").And.Contain("rl --json")
+        var full = await harness.RunAsync("--help", "--no-color");
+        full.Exit.Should().Be(0);
+        full.Written.Should().Contain("rl plugin").And.Contain("rl --json")
             .And.NotContain("\u001b");
     }
 
     [Fact]
     public async Task CatalogWarningKeepsTheCustomHomePage()
     {
-        var harness = await SurfaceFixture.BuildCliAsync(SurfaceFixture.ConfigDir(),
-            (SurfaceFixture.TestPlugin.Id, new SurfaceFixture.TestPlugin(), TrustLevel.Trusted));
+        var games = new HashSet<string> { "mod" };
+        var harness = (await SurfaceFixture.BuildCliAsync(SurfaceFixture.ConfigDir(),
+                (SurfaceFixture.TestPlugin.Id, new SurfaceFixture.TestPlugin(), TrustLevel.Trusted)))
+            .WithHelpRenderer(LauncherGuide.CreateRenderer(games));
         // Same root name under two sources: a catalog warning, not a failed admission.
         harness.App.Registry.Register(new CommandContribution
             { SourceId = "fixture-a", Descriptor = new() { Id = new("fixture.one"), Name = "mod", Summary = "First" } });
         harness.App.Registry.Register(new CommandContribution
             { SourceId = "fixture-b", Descriptor = new() { Id = new("fixture.two"), Name = "mod", Summary = "Second" } });
 
-        await LauncherGuide.ShowAsync(harness.App, [], new HashSet<string> { "mod" });
-        harness.Output.ToString().Should().Contain("Rook Launcher").And.Contain("mod").And.NotContain("USAGE");
+        var home = await harness.RunAsync();
+        home.Exit.Should().Be(0);
+        home.Written.Should().Contain("Rook Launcher").And.Contain("mod").And.NotContain("USAGE");
     }
 
     [Fact]

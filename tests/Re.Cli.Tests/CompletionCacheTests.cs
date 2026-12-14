@@ -147,6 +147,17 @@ public sealed class CompletionCacheTests : IDisposable
     }
 
     [Fact]
+    public void CompletionCompletionDetectionHonorsBootstrapOptions()
+    {
+        CompletionCache.IsCompletionComplete(["--profile", "dev", "completion", "complete", "--", "rl "])
+            .Should().BeTrue();
+        CompletionCache.IsCompletionComplete(["--root=/tmp/rook", "--json", "completion", "complete"])
+            .Should().BeTrue();
+        CompletionCache.IsCompletionComplete(["completion", "bash"]).Should().BeFalse();
+        CompletionCache.IsCompletionComplete(["--", "completion", "complete"]).Should().BeFalse();
+    }
+
+    [Fact]
     public void InputsDeclareTheRevisionAndDirectModuleEntries()
     {
         var paths = Paths();

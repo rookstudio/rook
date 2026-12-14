@@ -6,14 +6,15 @@ namespace Re.Cli.App;
 internal static class DaemonInvocation
 {
     /// <summary>Tells whether the process was started as <c>daemon run</c>.</summary>
-    /// <remarks>Only literal <c>--no-color</c> and <c>--json</c> are skipped, and only before the
-    /// first <c>--</c>, matching the framework's prescan: everything after the terminator is an
-    /// operand, never a switch that changes which subcommand runs.</remarks>
+    /// <remarks>Bootstrap options are consumed by the shared global scanner, standard switches
+    /// are skipped, and only tokens before the first <c>--</c> count: everything after the
+    /// terminator is an operand, never a switch that changes which subcommand runs.</remarks>
     public static bool IsRun(string[] args)
     {
         var seen = 0;
-        foreach (var argument in args)
+        foreach (var token in CliArguments.Scan(args).Remaining)
         {
+            var argument = token.Text;
             if (argument == "--")
                 break;
 

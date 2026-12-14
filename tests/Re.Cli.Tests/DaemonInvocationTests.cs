@@ -14,6 +14,13 @@ public sealed class DaemonInvocationTests
         => DaemonInvocation.IsRun(["--no-color", "--json", "daemon", "run", "--socket", "s"]).Should().BeTrue();
 
     [Fact]
+    public void BootstrapOptionsBeforeTheSubcommandAreIgnored()
+    {
+        DaemonInvocation.IsRun(["--profile", "/tmp/rook", "daemon", "run"]).Should().BeTrue();
+        DaemonInvocation.IsRun(["--root=/tmp/rook", "--json", "daemon", "run"]).Should().BeTrue();
+    }
+
+    [Fact]
     public void OperandsAfterTheTerminatorDoNotChangeTheSubcommand()
     {
         DaemonInvocation.IsRun(["daemon", "run", "--", "daemon", "run"]).Should().BeTrue();

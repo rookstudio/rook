@@ -39,9 +39,22 @@ internal sealed class CompletionCache
     internal string RevisionPath => ProductCatalogRevision.PathFor(_paths);
 
     internal static bool IsCompletionComplete(IReadOnlyList<string> arguments)
-        => arguments.Count >= 2
-            && string.Equals(arguments[0], "completion", StringComparison.Ordinal)
-            && string.Equals(arguments[1], "complete", StringComparison.Ordinal);
+    {
+        var seen = 0;
+        foreach (var token in CliArguments.Scan(arguments).Remaining)
+        {
+            var argument = token.Text;
+            if (argument == "--")
+                break;
+            if (argument is "--no-color" or "--json")
+                continue;
+            if (seen == 0 ? argument != "completion" : argument != "complete")
+                return false;
+            if (++seen == 2)
+                return true;
+        }
+        return false;
+    }
 
     internal void Attach(CommandLineApplication application)
         => _application = application ?? throw new ArgumentNullException(nameof(application));

@@ -13,6 +13,8 @@ public sealed class ModuleAssemblySharingTests
     [InlineData("Re.Module.Contracts")]
     [InlineData("Re.Module.Sdk")]
     [InlineData("Respect.CommandLine")]
+    [InlineData("Respect.CommandLine.Completion")]
+    [InlineData("Respect.CommandLine.Process")]
     [InlineData("Spectre.Console")]
     [InlineData("SkiaSharp")]
     public void PlatformAndThirdPartyAssembliesAreShared(string name) =>

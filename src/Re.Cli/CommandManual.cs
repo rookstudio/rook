@@ -11,54 +11,36 @@ namespace Re.Cli;
 /// exactly the same directory; leaf examples stay near the invocation, not below global flags.</summary>
 internal static class CommandManual
 {
-    // Help-only descriptions of the four switches the production app enables. Never installed
-    // in the execution parser: a command-local option must keep its real owner.
-    private static readonly ImmutableArray<OptionDescriptor> StandardSwitches = [
-        new() { Name = "help", Short = 'h', Summary = "Show this command's help." },
-        new() { Name = "version", Summary = "Show the launcher version." },
-        new() { Name = "json", Summary = "Write a machine-readable result." },
-        new() { Name = "no-color", Summary = "Disable terminal styling." },
-    ];
-
-    internal static async Task<int> RunAsync(CommandLineApplication app, string[] args)
+    internal static bool Render(HelpRenderContext context)
     {
-        // The guide only handles a clean request to browse a known path. The router still owns
-        // option values, --, diagnostics, completion protocols and every executable invocation.
-        if (!args.Any(arg => arg is "-h" or "--help") || args.Contains("--") || args.Contains("--json")
-            || !app.Options.InjectStandardOptions || !app.Options.Parser.GlobalOptions.IsEmpty)
-            return await app.RunAsync(args);
+        if (context.IsRoot || context.Catalog.HasErrors || !context.Request.Syntax.Diagnostics.IsEmpty)
+            return false;
 
-        var catalog = await app.Registry.GetCatalogAsync();
-        var parser = app.Options.Parser with { GlobalOptions = StandardSwitches };
-        var route = CommandRouter.Route(catalog, args, parser);
-        if (catalog.HasErrors || route.HasErrors || !route.IsResolved
-            || route.Remaining.Any(token => token.Text is not ("-h" or "--help" or "--no-color")))
-            return await app.RunAsync(args);
+        var output = context.Output;
+        if (output.IsMachineReadable)
+            return false;
 
-        var syntax = CommandSyntax.Create(route.Command.ToDescriptor(), parser);
-        bool OwnsSwitch(string spelling)
-        {
-            var owner = spelling == "-h" ? syntax.ResolveShort('h') : syntax.ResolveLong(spelling[2..], false).Option;
-            return StandardSwitches.Any(option => ReferenceEquals(option, owner));
-        }
-        if (!syntax.Diagnostics.IsEmpty || route.Remaining.Any(token => !OwnsSwitch(token.Text)))
-            return await app.RunAsync(args);
-
-        var terminal = app.Options.Terminal ?? TerminalCapabilities.Detect();
-        var console = PageChrome.ConsoleFor(app.Options.StandardOutput ?? Console.Out, terminal.Width,
-            terminal.SupportsColor && !args.Contains("--no-color") && app.Options.Help.ColorMode != HelpColorMode.Never);
-        var request = new HelpRequest
-        {
-            Syntax = syntax, InvocationPath = [app.Options.Name, .. route.Path], Shadowed = ShadowedCommand.Within(route.Command),
-        };
-        Draw(console, request, app.Options.Help);
-        return ExitCodes.Success;
+        using var writer = new StringWriter();
+        var console = PageChrome.ConsoleFor(writer, output.Width, HelpColor(context));
+        Draw(console, context.Model, context.Request.Syntax.Command, context.Options.Help);
+        output.Write(writer.ToString());
+        return true;
     }
 
-    internal static void Draw(IAnsiConsole console, HelpRequest request, HelpOptions policy, bool menuOnly = false)
+    internal static bool HelpColor(HelpRenderContext context) => context.Options.Help.ColorMode switch
     {
-        var model = HelpModel.For(request);
-        var command = request.Syntax.Command;
+        HelpColorMode.Always => true,
+        HelpColorMode.Never => false,
+        _ => context.Output.SupportsColor,
+    };
+
+    internal static void Draw(
+        IAnsiConsole console,
+        HelpModel model,
+        CommandDescriptor command,
+        HelpOptions policy,
+        bool menuOnly = false)
+    {
         var width = console.Profile.Width - PageChrome.Gutter(console.Profile.Width);
         var sections = model.Sections.Where(s => !policy.HiddenSections.Contains(s.Id)).ToDictionary(s => s.Id);
         var page = new List<IRenderable>();

@@ -6,7 +6,7 @@
     <IsPackable>true</IsPackable>
     <PackageId>Re.Module.Analyzers</PackageId>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
-    <Version>0.1.0-pre</Version>
+    <Version>0.1.0-pre.1</Version>
     <AssemblyVersion>3.0.0.0</AssemblyVersion>
     <FileVersion>0.1.0.0</FileVersion>
     <PackageDescription>Compile-time Roslyn analyzers and MSBuild reference checks for Rook modules. Opt-in: it validates command declarations and the module contract stamp, and rejects direct launcher host references. It does not replace the manifest or conformance checks.</PackageDescription>

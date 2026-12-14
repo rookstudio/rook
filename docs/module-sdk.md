@@ -527,9 +527,9 @@ Both project paths may name the project file or its directory. An explicit `--te
 A source CLI detects the checkout it runs from and uses local project references automatically, so
 `rl module new Acme.Game` works inside the workspace without flags. An installed release has no
 checkout: it finds `sdk-feed/` beside the launcher, writes a generated `nuget.config` pointing at
-that feed, and keeps the package path. `Re.Module.Contracts 0.1.0-pre` is not published on
-nuget.org yet, so the bundled feed is the package source for an installed pre-release; the SDK
-release workflow remains the supported publication path. `scripts/check-sdk-template.sh` proves the
+that feed, and keeps the package path. `Re.Module.Contracts 0.1.0-pre` and the other SDK packages
+are published on nuget.org; the bundled feed remains the offline fallback for an installed
+pre-release. `scripts/check-sdk-template.sh` proves the
 bundled feed path;
 `scripts/check-module-template.sh` proves the detected project path, publishes the module, and runs
 `rl module verify` before installing and executing it.
@@ -666,8 +666,7 @@ not a malicious module.
 - Host API: `minHostApi` is the minimum assembly API a module needs. Values below 1 or above
   `ModuleContract.Version` (3) are refused with a named diagnostic. Rebuilt in-tree modules declare
   3; the scaffold writes `minHostApi: 3`, schema 4 with `contributes.games`, and package version
-  `0.1.0-pre` by default. That package version is repo-local until the contract-3 SDK release; see
-  [Scaffold](#scaffold).
+  `0.1.0-pre` by default. That package version is published; see [Scaffold](#scaffold).
 - Fields: unknown manifest fields are rejected instead of ignored. Renaming or removing a field is
   a schema change, not a compatibility shim.
 - Public API baselines cover `Re.Module.Contracts` and every bundled host assembly; this page does

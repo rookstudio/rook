@@ -10,13 +10,11 @@ supported.
 
 ## Distribution
 
-- `Re.Module.Contracts`, `Re.Module.Testing` and `Re.Module.Analyzers` `0.1.0-pre` are published
-  on nuget.org. The `Re.Module.Sdk` `0.1.0-pre` upload was accepted by NuGet but was not visible in
-  the public flat container at verification time. A source CLI detects its checkout and uses local
-  project references; an installed release carries `sdk-feed/` beside `rl` and writes a generated
+- `Re.Module.Contracts`, `Re.Module.Sdk`, `Re.Module.Testing` and `Re.Module.Analyzers`
+  `0.1.0-pre` are published on nuget.org. A source CLI detects its checkout and uses local project
+  references; an installed release carries `sdk-feed/` beside `rl` and writes a generated
   `nuget.config`, so a module author can scaffold and restore without a source checkout. Normal
-  package-tooling setups can use the three published packages; the umbrella SDK remains available
-  through the bundled feed until its upload indexes.
+  package-tooling setups can restore the published prerelease directly.
 - Launcher publication is tag-triggered through `.github/workflows/release.yml`, and SDK publication
   through `.github/workflows/sdk-release.yml`. Launcher releases need `UPDATE_SIGNING_KEY` and
   `MODULE_SIGNING_KEY`; the SDK uses NuGet Trusted Publishing with the `NUGET_USER` profile-name

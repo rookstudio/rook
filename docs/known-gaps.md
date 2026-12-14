@@ -210,7 +210,7 @@ supported.
   plan hash and explicit load order. FOMOD and manual mapping are compiled provider helpers over
   the neutral `Re.GameKit` planner, so a provider adds either without a Recipes change. The
   published registry set is signed and a fresh-root install resolves `loaders 0.3.2-pre` +
-  `thunderstore 0.1.0-pre` + `recipes 0.6.1-pre` with no dependency error. Classic MelonLoader,
+  `thunderstore 0.1.0-pre` + `recipes 0.6.2-pre` with no dependency error. Classic MelonLoader,
   UnityModManager, Northstar, GDWeave and Shimloader now have first-party descriptors and install
   rules, and curated packs cover Backpack Hero (classic MelonLoader), A Dance of Fire and Ice
   (UMM) and Palworld (Shimloader); Northstar still needs the launcher/exe contract and GDWeave

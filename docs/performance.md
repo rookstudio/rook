@@ -48,7 +48,7 @@ status    ~550 ms  (game cards and stats)
 | Module assembly load + `Register` | `LauncherModuleLoader` admission loop | 18 assemblies, ~100–180 ms | Recipes, DRG, Thunderstore and Proton dominate; it is cold JIT plus registration I/O |
 | Plugin resolution and activation | `Re.Host.PluginHost` | ~45 plugins | Commands are declarations on active plugins; the catalog cannot be built earlier |
 | CLI catalog | `Re.Cli.ReCliApplication` | ~250 static commands | Route/descriptor validation and group synthesis |
-| Recipes embedded pack cache | `Re.Module.Recipes.PackCatalog` | 1.5 MB JSON / 316 packs | Registration reads a 117 KB view; full packs load only when a command needs pack bodies |
+| Recipes embedded pack cache | `Re.Module.Recipes.PackCatalog` | 2.0 MB JSON / 333 packs | Registration reads a 117 KB view; full packs load only when a command needs pack bodies |
 | Loader integrity | `LoaderInstaller.Inspect` | 22–26 files per installed pack | Full SHA-256 by design; required for install/remove/verify |
 | Steam launch config | `SteamLaunchConfigurationProbe` | 54.6 KB `config.vdf`, userdata docs | Memoized per process by `(path, length, mtime)`; no bridge between processes |
 | Play stats | `PlayStatsService` | one SQLite read per page | `status` batches all games through `ListGamesAsync`; no per-card scans |

@@ -3,7 +3,7 @@
 Status: **published through the signed `registry` branch**. The public pack contract, provider
 contract admission, neutral loader defaults, module ownership admission, provider
 withdrawal/restore integration and the signed child/root set are published as
-`registry-v2026-12-14.10`. New public installs resolve the provider set from that branch. Owner:
+`registry-v2026-12-14.12`. New public installs resolve the provider set from that branch. Owner:
 workspace. Read next: [`extension-model.md`](extension-model.md),
 [`../docs/module-sdk.md`](../docs/module-sdk.md),
 [`../../rook-modules/README.md`](../../rook-modules/README.md).
@@ -25,7 +25,7 @@ install evidence below is the release proof.
 
 ## 2026-12-14 loader-provider slice
 
-This layer is now built, signed and published as `loaders` 0.5.0-pre and `recipes` 0.8.0-pre:
+This layer is now built, signed and published as `loaders` 0.6.0-pre and `recipes` 0.9.0-pre:
 
 - `LoaderFamily` carries a compiled `InstallRules` chain, a `SupportsLoadOrder` capability and an
   `ActivationWrites` callback. The legacy `Map` stays as a fallback for an older provider.
@@ -94,10 +94,10 @@ Evidence after the implementation:
 
 ### P0 — signed registry release — done
 
-**Published on 2026-12-14 as `registry-v2026-12-14.10`.** All 17 enabled registries have staged
+**Published on 2026-12-14 as `registry-v2026-12-14.12`.** All 17 enabled registries have staged
 signed archives, including `dev`, `drg`, `hytale`, `loaders`, `thunderstore` and `recipes`.
 The public branch carries the signed root index, every child registry, the relay documents and the
-signed recipe-pack feed. The new feed release is `feed-v2026-12-14.5`; the previous branch is
+signed recipe-pack feed. The new feed release is `feed-v2026-12-14.6`; the previous branch is
 preserved as `registry-backup-2026-12-14` before the clean-line cutover.
 
 Acceptance evidence:
@@ -108,7 +108,7 @@ Acceptance evidence:
   20 modules, 0 errors, 0 warnings.
 - `rl --root <fresh> module registry install recipes --registry
   https://raw.githubusercontent.com/rookstudio/rook-registry/registry/index.json`: installed
-  `loaders 0.5.0-pre`, `thunderstore 0.1.0-pre` and `recipes 0.8.0-pre`; freshness and revocation
+  `loaders 0.6.0-pre`, `thunderstore 0.2.0-pre` and `recipes 0.9.0-pre`; freshness and revocation
   both `fresh`.
 - `rl --root <fresh> recipe packs validate`: every published pack valid; the new curated cards
   report `gdweave/v1` with Steam handoff and `northstar/v1` with `launch: loader`.

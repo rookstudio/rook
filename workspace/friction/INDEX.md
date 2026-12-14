@@ -6,21 +6,21 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-138 entries: 105 fixed, 27 open, 6 accepted.
+139 entries: 106 fixed, 27 open, 6 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 138 |
-| Fixed | 105 |
+| Entries | 139 |
+| Fixed | 106 |
 | Open | 27 |
 | Accepted | 6 |
 | Open P0 | 0 |
 | Open P1 | 8 |
-| Guard references | 168 |
-| Distinct guards | 121 |
+| Guard references | 170 |
+| Distinct guards | 123 |
 
 ## Open
 
@@ -71,6 +71,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
+| [FR-0139](ledger/FR-0139-wine-backup-names-collided-in-the-same-millisecond.md) | 2026-12-14 | p2 | module/wine | Wine backup names collided in the same millisecond |  | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.GameFamilies.Loaders.Tests/WineDllOverridesTests.cs)<br>[`gate`](https://github.com/rookstudio/rook-modules/blob/main/gate.sh) |
 | [FR-0138](ledger/FR-0138-one-shot-cli-leaked-every-admission-snapshot.md) | 2026-12-14 | p1 | launcher/startup | One-shot CLI leaked every admission snapshot |  | [`test`](../../tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs)<br>[`gate`](../../scripts/package-cli.sh) |
 | [FR-0137](ledger/FR-0137-loader-provider-could-map-but-not-describe-installs.md) | 2026-12-14 | p1 | module/recipes | A loader provider could map bytes but not describe an install |  | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.GameFamilies.Loaders.Tests/LoaderInstallPlanTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.GameFamilies.Loaders.Tests/ProfileOrderTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/CustomLoaderProviderTests.cs) |
 | [FR-0136](ledger/FR-0136-every-command-fsynced-every-module-file-during-admission.md) | 2026-12-14 | p1 | launcher/startup | Every command fsynced every module file during admission |  | [`test`](../../tests/Re.Modules.Tests/ModuleAbiTests.cs)<br>[`test`](../../tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs) |
@@ -181,8 +182,8 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | Root | Entries | Fixed | Open | Accepted |
 |---|---:|---:|---:|---:|
+| module | 33 | 27 | 3 | 3 |
 | game | 32 | 18 | 13 | 1 |
-| module | 32 | 26 | 3 | 3 |
 | sdk | 31 | 19 | 11 | 1 |
 | launcher | 21 | 20 | 0 | 1 |
 | tooling | 17 | 17 | 0 | 0 |
@@ -225,7 +226,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs`](../../tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs) | test | [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-90 guards protect a single entry and are linked from that entry.
+92 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

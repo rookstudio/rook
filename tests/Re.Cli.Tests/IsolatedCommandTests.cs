@@ -22,7 +22,7 @@ public sealed class IsolatedCommandTests
             return;
 
         var worker = await WriteWorkerAsync(
-            "cat >/dev/null\nprintf '%s\\n' '{\"protocol\":1,\"type\":\"writeLine\",\"text\":\"worker line\"}' "
+            "head -n 1 >/dev/null\nprintf '%s\\n' '{\"protocol\":1,\"type\":\"writeLine\",\"text\":\"worker line\"}' "
             + "'{\"protocol\":1,\"type\":\"result\",\"id\":\"1\",\"exitCode\":7}'\n");
         try
         {
@@ -46,7 +46,7 @@ public sealed class IsolatedCommandTests
             return;
 
         var worker = await WriteWorkerAsync(
-            "cat >/dev/null\nprintf '%s\\n' '{\"protocol\":1,\"type\":\"setData\",\"data\":{\"message\":\"worker\"}}' "
+            "head -n 1 >/dev/null\nprintf '%s\\n' '{\"protocol\":1,\"type\":\"setData\",\"data\":{\"message\":\"worker\"}}' "
             + "'{\"protocol\":1,\"type\":\"diagnostic\",\"diagnostic\":{\"code\":\"W1\",\"severity\":\"Warning\",\"message\":\"note\"}}' "
             + "'{\"protocol\":1,\"type\":\"result\",\"id\":\"1\",\"exitCode\":0}'\n");
         try
@@ -74,7 +74,7 @@ public sealed class IsolatedCommandTests
         if (OperatingSystem.IsWindows())
             return;
 
-        var worker = await WriteWorkerAsync("cat >/dev/null\nprintf 'not json\\n'\n");
+        var worker = await WriteWorkerAsync("head -n 1 >/dev/null\nprintf 'not json\\n'\n");
         try
         {
             var harness = await BuildIsolatedAsync(worker);

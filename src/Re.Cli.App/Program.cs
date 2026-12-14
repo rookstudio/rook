@@ -117,9 +117,11 @@ StartupTrace.Mark("store/jobs");
 var secrets = new SecretServiceVault();
 var promptBridge = HasFlag(args, "--json")
     && Environment.GetEnvironmentVariable("RL_PROMPT_STREAM") == "1";
-var prompt = promptBridge
-    ? (IPrompt)new JsonPrompt(Console.In, Console.Error)
-    : TerminalPrompt.OnStandardError(args.TakeWhile(arg => arg != "--").Contains("--no-color"));
+var prompt = moduleWorker
+    ? (IPrompt)new WorkerPrompt(WorkerPromptProtocol.IsInteractiveFromEnvironment())
+    : promptBridge
+        ? new JsonPrompt(Console.In, Console.Error)
+        : TerminalPrompt.OnStandardError(args.TakeWhile(arg => arg != "--").Contains("--no-color"));
 var host = new PluginHost(
     store,
     new AppEvents(),
@@ -1126,7 +1128,7 @@ ICommandInvoker CreateIsolatedInvoker()
         : paths.PortableRoot is { } portableRoot
             ? new[] { "--root", portableRoot }
             : Array.Empty<string>();
-    static ProcessStartInfo WorkerStart(string executable, IReadOnlyList<string> arguments)
+    ProcessStartInfo WorkerStart(string executable, IReadOnlyList<string> arguments)
     {
         var start = new ProcessStartInfo(executable)
         {
@@ -1136,13 +1138,21 @@ ICommandInvoker CreateIsolatedInvoker()
         foreach (var argument in arguments)
             start.ArgumentList.Add(argument);
         start.Environment["RL_MODULE_WORKER"] = "1";
+        start.Environment[WorkerPromptProtocol.InteractiveEnvironment] =
+            prompt.IsInteractive ? "1" : "0";
         return start;
     }
 
+    ProcessInvoker CreateWorkerInvoker(string executable, IReadOnlyList<string> arguments)
+        => new(ReCliApplication.IsolatedWorkerName, WorkerStart(executable, arguments))
+        {
+            HostCallHandler = (method, payload, ct) =>
+                WorkerPromptProtocol.HandleAsync(prompt, method, payload, ct),
+        };
+
     var configured = Environment.GetEnvironmentVariable("ROOK_RL");
     if (!string.IsNullOrWhiteSpace(configured))
-        return new ProcessInvoker(
-            ReCliApplication.IsolatedWorkerName, WorkerStart(configured!, rootArguments));
+        return CreateWorkerInvoker(configured!, rootArguments);
 
     var process = Environment.ProcessPath;
     if (process is not null
@@ -1154,12 +1164,10 @@ ICommandInvoker CreateIsolatedInvoker()
         // where the entry assembly sits beside the app's base directory.
         var entryPath = Path.Combine(AppContext.BaseDirectory, entry + ".dll");
         if (File.Exists(entryPath))
-            return new ProcessInvoker(
-                ReCliApplication.IsolatedWorkerName, WorkerStart(process, [entryPath, .. rootArguments]));
+            return CreateWorkerInvoker(process, [entryPath, .. rootArguments]);
     }
 
-    return new ProcessInvoker(
-        ReCliApplication.IsolatedWorkerName, WorkerStart(process ?? "rl", rootArguments));
+    return CreateWorkerInvoker(process ?? "rl", rootArguments);
 }
 
 string ResolveCommandExecutable()

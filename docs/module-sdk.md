@@ -614,9 +614,10 @@ host, then runs only the handler in a child of the same launcher with `RL_MODULE
 Respect's versioned stdio protocol. The worker loads modules normally and serves the isolated
 handlers without composing a second CLI surface; output events, diagnostics, structured data and
 the exit code stream back through the host's `IOutput`, so `--json` and redirection keep their
-meaning. The worker's standard input is the protocol channel, so isolated commands run
-non-interactively (`IExecutionContext.CanPrompt` is false); pass explicit flags for decisions
-instead of prompts. Installation and registration still execute in the host, so this is not a
+meaning. Prompts also round-trip through the host's configured `IPrompt` over the same protocol:
+the worker's `IExecutionContext.CanPrompt` follows the host prompt's interactivity, and each
+`Prompt` intent reaches the terminal, graphical bridge, or headless refusal the host would have
+used in process. Installation and registration still execute in the host, so this is not a
 sandbox. A replaced module binary is picked up by the next command invocation. A running daemon drains command and operation sessions, loads a
 fresh module generation, activates its plugins and services, then unloads the previous collectible
 load context in the same process. The old generation and its private dependencies are therefore

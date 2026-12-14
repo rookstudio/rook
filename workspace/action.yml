@@ -49,6 +49,13 @@ runs:
         BASE: ${{ inputs.base-sha }}
       run: '"$GITHUB_ACTION_PATH/check-contract-diff.sh" --root "$ROOT" --repo "$CALLER" --base "$BASE"'
 
+    - name: external workspace checkouts
+      if: inputs.build-consumers == 'true'
+      shell: bash
+      env:
+        ROOT: ${{ inputs.root }}
+      run: '"$GITHUB_ACTION_PATH/checkout-externals.sh" --root "$ROOT"'
+
     - name: downstream consumers
       if: inputs.build-consumers == 'true'
       shell: bash

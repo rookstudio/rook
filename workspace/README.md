@@ -1,5 +1,7 @@
 # Workspace harness
 
+Status: current · Owner: rook · Read next: [architecture.md](../docs/architecture.md)
+
 The launcher is a multi-repository product. A green build in one checkout is meaningless if the
 contract it compiled against was already replaced in another. This directory is the conductor: the
 single place that defines the release train, verifies it and turns its rules into merge blockers.
@@ -67,8 +69,15 @@ Sibling checkouts in workflows use `ref: main`. A 40-character pin is rejected b
 `check-state.sh`, because a pin that stops moving hides the next incompatibility until release day.
 The commit actually tested is not lost: `gate.sh` writes `artifacts/BUILD-STAMP` with the launcher
 commit, `core_commit=`, `respect_commit=` and dirty state, and the full train records every gate
-commit in `rook/artifacts/workspace/train.json`. External repositories (`ReLib`, `Respect`) may
-stay pinned; the pin check allows only `externalRepos` entries.
+commit in `rook/artifacts/workspace/train.json`.
+
+`workspace` jobs only check out managed siblings. Before building consumers, the conductor action
+runs `checkout-externals.sh` to materialize every `externalRepos` entry (`ReLib`, `Respect`) at the
+manifest ref, so a pin refresh lives in `workspace.json` alone instead of one commit per repository.
+A `rook-core` workspace job therefore names no external library, and core's own `gate` job checks
+out nothing outside its repository. Workflows that build an external consumer directly still pin
+the checkout; `check-state.sh` allows those 40-character pins only for `externalRepos` entries and
+requires them to agree with the manifest.
 
 A pull request in an upstream repository is built against the current `main` of every consumer
 (`build-consumers.sh`). A pull request in a downstream repository is built against the current

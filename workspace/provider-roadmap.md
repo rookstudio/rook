@@ -50,8 +50,9 @@ This layer is now built, signed and published as `loaders` 0.5.0-pre and `recipe
   winner is disabled or removed.
 - The provider guide is [`rook-modules/docs/loader-provider.md`](../../rook-modules/docs/loader-provider.md).
 
-The pack schema is unchanged. FOMOD/manual source selection is provider code; a generic GUI that
-collects FOMOD choices is not shipped, and the named catalog-only games still need verified pins.
+The pack schema is unchanged. FOMOD/manual source selection is provider code.
+`recipe mods plan` now exposes the install rows, files, metadata and unresolved choice groups as
+data; no GUI renders those groups yet, and the named catalog-only games still need verified pins.
 
 ## What is implemented
 

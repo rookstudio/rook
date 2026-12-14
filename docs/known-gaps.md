@@ -208,8 +208,8 @@ supported.
   plugin from a different module. A loader provider now supplies compiled install rules, headless
   choices, mod types and activation/order files; profile schema 2 records the rule, type, answers,
   plan hash and explicit load order. FOMOD and manual mapping are compiled provider helpers over
-  the neutral `Re.GameKit` planner, so a provider adds either without a Recipes change. The local
-  17-registry set is signed and a fresh-root install resolves `loaders 0.3.0-pre` +
+  the neutral `Re.GameKit` planner, so a provider adds either without a Recipes change. The
+  published registry set is signed and a fresh-root install resolves `loaders 0.3.0-pre` +
   `thunderstore 0.1.0-pre` + `recipes 0.6.0-pre` with no dependency error. Classic MelonLoader,
   UnityModManager, Northstar, GDWeave and Shimloader now have first-party descriptors and install
   rules, but they have no real game pins or packs; the named catalog-only families remain

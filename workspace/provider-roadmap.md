@@ -1,17 +1,17 @@
 # Provider roadmap — recipes and plugin ownership
 
-Status: **implemented through source and a signed local registry set**. The public pack contract,
-provider contract admission, neutral loader defaults, module ownership admission, provider
-withdrawal/restore integration and the signed child/root set are verified locally. Publishing the
-generated set to the registry branch remains a release operation. Owner:
+Status: **published through the signed `registry` branch**. The public pack contract, provider
+contract admission, neutral loader defaults, module ownership admission, provider
+withdrawal/restore integration and the signed child/root set are published as
+`registry-v2026-12-14.1`. New public installs resolve the provider set from that branch. Owner:
 workspace. Read next: [`extension-model.md`](extension-model.md),
 [`../docs/module-sdk.md`](../docs/module-sdk.md),
 [`../../rook-modules/README.md`](../../rook-modules/README.md).
 
-This is the continuation point for the 2026-12-14 provider slice. The local release set is signed
-and installable; the generated `index.json` and child `registry.json` files are gitignored and are
-rebuilt by the release workflow. Do not treat a green source gate alone as proof that the registry
-branch was republished.
+This is the continuation point for the 2026-12-14 provider slice. The published `index.json`,
+child `registry.json` files and `recipe-packs/` are generated and signed; package archives are
+immutable release assets. A source gate alone never proves a branch publication, so the public
+install evidence below is the release proof.
 
 ## Slice baseline
 
@@ -25,13 +25,15 @@ branch was republished.
 
 ## 2026-12-14 loader-provider slice
 
-The next provider layer is in the tree but its module packages are not yet rebuilt or signed:
+This layer is now built, signed and published as `loaders` 0.3.0-pre and `recipes` 0.6.0-pre:
 
 - `LoaderFamily` carries a compiled `InstallRules` chain, a `SupportsLoadOrder` capability and an
   `ActivationWrites` callback. The legacy `Map` stays as a fallback for an older provider.
 - `LoaderInstallPlan` names a rule and mod type, returns exact files or explicit headless choice
   groups, and is path-checked before Recipes writes. `recipe mods install --choices` answers the
-  groups; the profile records `installRule`, `modType` and sorted `installChoices`.
+  groups; the profile records `installRule`, `modType`, sorted `installChoices` and `installPlanHash`.
+- `ProviderInstallRules` compiles FOMOD and manual archive dialects over the neutral GameKit
+  planner. A provider can add either without a Recipes edit.
 - Profile schema 2 adds an explicit `loadOrder`. `SetLoadOrder` validates completeness; disable,
   remove and package apply reconcile it. `recipe mods order` and the platform reorder/sort edits
   work only for a family that declares the capability.
@@ -39,10 +41,15 @@ The next provider layer is in the tree but its module packages are not yet rebui
   its own order file without Recipes knowing the format.
 - `CustomLoaderProviderTests` proves a non-BepInEx provider, a choice-required plan, an answered
   install, persisted metadata and an activation order file through the real package service.
+- Classic MelonLoader, UnityModManager, Northstar, GDWeave and Shimloader have first-party
+  descriptors and install rules. They intentionally have no game pins or packs; real support
+  starts when a verified pin and pack are added.
+- The generic deployment engine has an opt-in highest-priority-wins policy with a journaled
+  backup when the winner changes. Recipes profiles still refuse two owners for one path.
 - The provider guide is [`rook-modules/docs/loader-provider.md`](../../rook-modules/docs/loader-provider.md).
 
-The pack schema is unchanged. FOMOD/manual mapping and per-file conflict winners remain provider
-or future-engine work; classic MelonLoader and the catalog-only families still need providers.
+The pack schema is unchanged. FOMOD/manual source selection is provider code; a generic GUI that
+collects FOMOD choices is not shipped, and the named catalog-only games still need verified pins.
 
 ## What is implemented
 
@@ -82,14 +89,13 @@ Evidence after the implementation:
 
 ## Remaining gaps
 
-### P0 — signed registry release
+### P0 — signed registry release — done
 
-**Closed locally on 2026-12-14.** All 17 enabled registries have staged signed archives, including
-`dev`, `drg`, `hytale`, `loaders`, `thunderstore` and `recipes`. `rook-registry/index.json` and every
-child registry are signed with the registry key; `revocations.json` is re-signed with the revocation
-key. The staged packages pass the native gate with the module public key, and a fresh-root install
-of `recipes` resolves `loaders 0.2.0-pre`, `thunderstore 0.1.0-pre` and `recipes 0.5.0-pre` from
-`rook-registry/index.json` with a fresh local revocation list.
+**Published on 2026-12-14 as `registry-v2026-12-14.1`.** All 17 enabled registries have staged
+signed archives, including `dev`, `drg`, `hytale`, `loaders`, `thunderstore` and `recipes`.
+The public branch carries the signed root index, every child registry, the relay documents and the
+signed recipe-pack feed. The new feed release is `feed-v2026-12-14.1`; the previous branch is
+preserved as `registry-backup-2026-12-14` before the clean-line cutover.
 
 Acceptance evidence:
 
@@ -97,12 +103,13 @@ Acceptance evidence:
   17 registry sets checked, every package signed.
 - `RL_BINARY=... rook-registry/scripts/gate.sh`: `REGISTRY GATE GREEN`; quality 17 registries,
   20 modules, 0 errors, 0 warnings.
-- `rl --root <fresh> module registry install recipes --registry <index>`: three signed modules
-  installed, no dependency error.
-- `rl --root <fresh> recipe packs validate`: every embedded pack valid.
-
-Publication to `rook-registry`'s `registry` branch is deliberately not performed by the local
-proof; it requires the release tag, the feed pin and the operator's protected environment.
+- `rl --root <fresh> module registry install recipes --registry
+  https://raw.githubusercontent.com/rookstudio/rook-registry/registry/index.json`: installed
+  `loaders 0.3.0-pre`, `thunderstore 0.1.0-pre` and `recipes 0.6.0-pre`; freshness and revocation
+  both `fresh`.
+- `rl --root <fresh> recipe packs validate`: every published pack valid.
+- `recipe mods order repo`: `RECIPE_EDIT_UNSUPPORTED`, because BepInEx does not consume explicit
+  order.
 
 ### P3 — provider withdrawal coverage — done
 

@@ -400,7 +400,7 @@ var revocationCache = Path.Combine(paths.Cache, ModuleRevocationFeed.CacheFileNa
     }
 }
 var (startupRevocations, startupRevocationError) = ReadRevocations();
-if (File.Exists(revocationCache))
+if (File.Exists(revocationCache) || moduleTrust.Mode == ModuleTrustMode.Pinned)
     moduleTrust = moduleTrust with { RequireRevocation = true };
 if (startupRevocationError is not null)
     Console.Error.WriteLine($"module: revocation: {startupRevocationError}");
@@ -1022,6 +1022,7 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
     if (revocationError is not null)
         Console.Error.WriteLine($"module: revocation: {revocationError}");
     var generationTrust = File.Exists(revocationCache)
+        || moduleTrust.Mode == ModuleTrustMode.Pinned
         ? moduleTrust with { RequireRevocation = true }
         : moduleTrust;
     var services = CreateModuleServices(

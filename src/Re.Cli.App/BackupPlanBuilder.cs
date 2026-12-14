@@ -84,9 +84,10 @@ internal sealed class BackupPlanBuilder(ProductPaths paths, IGameStatusRegistry 
         foreach (var status in statuses)
         {
             ct.ThrowIfCancellationRequested();
+            var externalStore = status as IExternalStoreGame;
             if (status is not IBackupGame backup)
             {
-                if (status is IExternalStoreGame external)
+                if (externalStore is not null)
                 {
                     // External-store cards are catalog entries, not launcher-owned games. Their files stay
                     // with the external store; the omission is visible, but it does not make the
@@ -94,7 +95,7 @@ internal sealed class BackupPlanBuilder(ProductPaths paths, IGameStatusRegistry 
                     omissions.Add(new BackupOmission(
                         status.Id,
                         string.Empty,
-                        $"external store '{external.ExternalStore}' owns this game's files; "
+                        $"external store '{externalStore.ExternalStore}' owns this game's files; "
                         + "Rook does not back them up"));
                     summaries.Add(new BackupGameSummary(
                         status.Id,
@@ -230,6 +231,18 @@ internal sealed class BackupPlanBuilder(ProductPaths paths, IGameStatusRegistry 
                             remoteFiles++;
                     }
                 }
+            }
+
+            if (externalStore is not null)
+            {
+                // The game keeps its launcher-owned sets, but its install belongs to the external
+                // store. The omission is visible without making the launcher's archive incomplete.
+                omissions.Add(new BackupOmission(
+                    status.Id,
+                    string.Empty,
+                    $"external store '{externalStore.ExternalStore}' owns this game's install "
+                    + "files; Rook backs up only its launcher-owned sets"));
+                omittedFiles++;
             }
 
             summaries.Add(new BackupGameSummary(

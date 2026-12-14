@@ -172,4 +172,5 @@ type Re.Platform.Local.SystemPlatformPaths
   property System.String Home
 type Re.Platform.Local.SystemProcessQuery
   ctor()
+  method Re.Platform.ProcessQueryResult Find(Re.Platform.ProcessQuerySpec)
   method Re.Platform.ProcessQueryResult Find(System.String)

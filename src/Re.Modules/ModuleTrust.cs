@@ -203,8 +203,9 @@ public sealed record ModuleTrustPolicy(
     public int OfflineGraceDays { get; init; } = 30;
 
     /// <summary>True when a missing, unreadable or stale revocation list refuses every module
-    /// instead of warning. The composition sets it once a revocation cache has ever existed, so an
-    /// installed module cannot become executable again merely because the feed is offline.</summary>
+    /// instead of warning. The composition sets it once a revocation cache has ever existed or when
+    /// trust is pinned, so an installed module cannot become executable again merely because the
+    /// feed is offline and pinned startup never runs without revocation evidence.</summary>
     public bool RequireRevocation { get; init; }
 
     /// <summary>Reads <c>RL_MODULE_TRUST_MODE</c>, the single <c>RL_MODULE_TRUST_KEY</c>, the
@@ -397,6 +398,10 @@ public sealed record ModuleSignatureDeclarations(
     /// canonical text. Signature version 3 binds them when present.</summary>
     public IReadOnlyList<string> CommandRoots { get; init; } = [];
 
+    /// <summary>Declared operating systems, sorted in the canonical text. Signature version 5
+    /// binds them; earlier versions leave platform restrictions unbound.</summary>
+    public IReadOnlyList<string> Platforms { get; init; } = [];
+
     /// <summary>The normalized dependency graph, ordered by id in the canonical text. Signature
     /// version 4 binds this; earlier versions leave it unbound.</summary>
     public IReadOnlyList<ModuleRequirement> Requires { get; init; } = [];
@@ -428,9 +433,14 @@ public sealed record ModuleSignaturePayload(
     public const int ManifestAndFilesVersion = 3;
 
     /// <summary>The signature version that also covers the normalized dependency graph
-    /// (<see cref="ModuleSignatureDeclarations.Requires"/>). Pinned trust admits only this
-    /// version.</summary>
+    /// (<see cref="ModuleSignatureDeclarations.Requires"/>). Pinned trust admits this version for
+    /// manifests without platform restrictions.</summary>
     public const int DependencyGraphVersion = 4;
+
+    /// <summary>The signature version that also covers declared operating-system platforms
+    /// (<see cref="ModuleSignatureDeclarations.Platforms"/>). Pinned trust requires this version
+    /// when a manifest declares platforms.</summary>
+    public const int PlatformsVersion = 5;
 
     /// <summary>Which canonical text this payload signs. Defaults to the entry-only version so
     /// callers that predate whole-directory signing keep their exact bytes.</summary>
@@ -456,7 +466,8 @@ public sealed record ModuleSignaturePayload(
     /// settings and sorted capabilities, then one `game` line per contributed game (id, name,
     /// sorted store ids, executable, roots, tools), then one `commandRoot` line per contributed
     /// command root in ordinal order. Version 4 adds one `requires` line per
-    /// normalized dependency (id, range, optional flag) in ordinal id order. Permissions,
+    /// normalized dependency (id, range, optional flag) in ordinal id order. Version 5 adds a
+    /// `platforms` line with the sorted declared operating systems joined by commas. Permissions,
     /// capability and store lists are sorted ordinally and joined with commas; an empty set leaves
     /// an empty line.</summary>
     public string Canonical()
@@ -530,6 +541,13 @@ public sealed record ModuleSignaturePayload(
                         .Append(requirement.Optional ? "1" : "0")
                         .Append('\n');
                 }
+            }
+
+            if (SignatureVersion >= PlatformsVersion)
+            {
+                builder.Append("platforms\t")
+                    .Append(JoinSorted(declarations.Platforms))
+                    .Append('\n');
             }
         }
 
@@ -869,12 +887,12 @@ public static class ModuleTrustVerifier
         string? signerId = null;
         string? signerSha256 = null;
         if (signatureVersion is < ModuleSignaturePayload.EntryOnlyVersion
-            or > ModuleSignaturePayload.DependencyGraphVersion)
+            or > ModuleSignaturePayload.PlatformsVersion)
         {
             return new ModuleTrustCheck(
                 $"Module '{id}' declares signature version {signatureVersion}; supported versions are "
                 + $"{ModuleSignaturePayload.EntryOnlyVersion} through "
-                + $"{ModuleSignaturePayload.DependencyGraphVersion}.",
+                + $"{ModuleSignaturePayload.PlatformsVersion}.",
                 ModuleVerification.Unsigned);
         }
 
@@ -958,6 +976,18 @@ public static class ModuleTrustVerifier
                 ModuleVerification.Unsigned);
         }
 
+        if (policy.Mode == ModuleTrustMode.Pinned
+            && signatureVersion < ModuleSignaturePayload.PlatformsVersion
+            && declarations?.Platforms is { Count: > 0 })
+        {
+            return new ModuleTrustCheck(
+                $"Module '{id}' declares platform restrictions but signature version "
+                + $"{signatureVersion} does not bind them; pinned trust requires signature version "
+                + $"{ModuleSignaturePayload.PlatformsVersion}. Re-sign the manifest with "
+                + $"signatureVersion {ModuleSignaturePayload.PlatformsVersion}.",
+                ModuleVerification.Unsigned);
+        }
+
         if (hasSignature)
         {
             if (!string.Equals(
@@ -1035,6 +1065,31 @@ public static class ModuleTrustVerifier
                 ModuleVerification.Revoked);
         }
 
+        if (revocations is not null
+            && !hasDigest
+            && NeedsActualDigestForRevocation(revocations, id, version))
+        {
+            string actualDigest;
+            try
+            {
+                actualDigest = ComputeSha256(Path.Combine(moduleDirectory, assembly));
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                return new ModuleTrustCheck(
+                    $"Module '{id}' assembly '{assembly}' could not be read for its revocation "
+                    + $"check: {exception.Message}",
+                    ModuleVerification.Unsigned);
+            }
+
+            if (revocations.Match(id, version, actualDigest) is { } actualRevocation)
+            {
+                return new ModuleTrustCheck(
+                    $"Module '{id}' version '{version}' {actualRevocation}.",
+                    ModuleVerification.Revoked);
+            }
+        }
+
         return new ModuleTrustCheck(
             null,
             hasSignature
@@ -1049,6 +1104,19 @@ public static class ModuleTrustVerifier
             SignerSha256 = signerSha256,
         };
     }
+
+    /// <summary>True when the revocation list carries a digest-selective entry that could match
+    /// this id and version, so an undeclared manifest digest still has to be checked against the
+    /// bytes on disk.</summary>
+    private static bool NeedsActualDigestForRevocation(
+        ModuleRevocationList revocations,
+        string id,
+        string version) =>
+        (revocations.Document.Revoked ?? []).Any(entry =>
+            !string.IsNullOrWhiteSpace(entry.Sha256)
+            && string.Equals(entry.Id, id, StringComparison.Ordinal)
+            && (string.IsNullOrWhiteSpace(entry.Version)
+                || string.Equals(entry.Version, version, StringComparison.Ordinal)));
 
     /// <summary>The ordered keys a manifest check may verify against. An explicit resolved set
     /// wins; otherwise a multi-key policy is loaded here so the audit path sees every key without

@@ -102,6 +102,11 @@ public sealed record SteamApp(
     /// <summary>The depots this app consumes from another app, sorted by depot id.</summary>
     public IReadOnlyList<SteamSharedDepot> SharedDepots { get; init; } = [];
 
+    /// <summary>The Steam beta branch key from the manifest's <c>UserConfig.BetaKey</c>, or null
+    /// when no beta branch is selected (missing or empty). Steam uses an empty value for the
+    /// default/stable branch.</summary>
+    public string? BetaKey { get; init; }
+
     /// <summary>The distinct DLC app ids recorded by <see cref="InstalledDepots"/>, sorted. An
     /// empty list means Steam recorded no <c>dlcappid</c>; it does not prove the app has no DLC.</summary>
     public IReadOnlyList<uint> DlcAppIds => InstalledDepots

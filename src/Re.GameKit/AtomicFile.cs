@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 
@@ -135,4 +136,59 @@ public static class AtomicFile
             return null;
         }
     }
+}
+
+/// <summary>Best-effort durability barriers shared by every atomic publish and rename. Linux
+/// flushes a directory descriptor opened with <c>O_DIRECTORY</c>; other Unix systems flush a
+/// read-only directory descriptor when the kernel supports it; Windows relies on the runtime's
+/// rename semantics because it has no portable directory-fsync call. A missing platform symbol or
+/// a filesystem that refuses directory fsync never turns a successful rename into a failure.</summary>
+internal static class DurableFileSystem
+{
+    private const int OReadOnly = 0;
+    private const int ODirectoryLinux = 0x10000;
+    private const int OCloseOnExecLinux = 0x80000;
+
+    internal static bool FlushDirectory(string? directory)
+    {
+        if (string.IsNullOrEmpty(directory) || OperatingSystem.IsWindows())
+            return false;
+        var descriptor = -1;
+        try
+        {
+            var flags = OperatingSystem.IsLinux()
+                ? OReadOnly | ODirectoryLinux | OCloseOnExecLinux
+                : OReadOnly;
+            descriptor = Open(directory, flags);
+            if (descriptor < 0)
+                return false;
+            return Fsync(descriptor) == 0;
+        }
+        catch (Exception exception) when (exception is DllNotFoundException
+            or EntryPointNotFoundException
+            or MarshalDirectiveException)
+        {
+            return false;
+        }
+        finally
+        {
+            if (descriptor >= 0)
+                _ = Close(descriptor);
+        }
+    }
+
+    internal static void CloseDescriptor(int descriptor)
+    {
+        if (descriptor >= 0)
+            _ = Close(descriptor);
+    }
+
+    [DllImport("libc", EntryPoint = "open", SetLastError = true)]
+    private static extern int Open(string path, int flags);
+
+    [DllImport("libc", EntryPoint = "fsync", SetLastError = true)]
+    private static extern int Fsync(int descriptor);
+
+    [DllImport("libc", EntryPoint = "close", SetLastError = true)]
+    private static extern int Close(int descriptor);
 }

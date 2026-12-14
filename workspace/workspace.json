@@ -65,11 +65,11 @@
         "rook-games",
         "rook-modules"
       ],
-      "ref": "643d04708804bd42cef5cb8a961ea88fbe0c8fb8"
+      "ref": "61cfabe1d23ddd63e6eec92cfaea82904d31f801"
     }
   },
   "contracts": {
-    "hostVersion": 3,
+    "hostVersion": 4,
     "hostVersionSource": "rook/src/Re.Module.Contracts/ModuleContracts.cs",
     "locks": {
       "rook-core": "contracts.lock.json",

@@ -722,28 +722,27 @@ internal sealed class ModuleRegistryLoader
             : Path.Combine(paths.Cache, "registry");
     }
 
-    /// <summary>The ordered registry trust keys. <c>RL_REGISTRY_TRUST_KEY</c> replaces the single
-    /// deployment default key and coexists with an explicit multi-key policy, so a secondary
-    /// module or registry key verifies a document without displacing the anchor.</summary>
+    /// <summary>The ordered registry trust keys. A registry-specific anchor
+    /// (<c>RL_REGISTRY_TRUST_KEY</c> or <see cref="ModuleDeployment.RegistryTrustKeyPem"/>) is the
+    /// complete registry trust set and never mixes with module manifest keys; the environment
+    /// anchor wins over the deployment anchor. Module policy keys are only the legacy fallback
+    /// when no registry anchor is configured.</summary>
     private ModuleTrustKeySet TrustKeys()
     {
         var policy = deployment.TrustPolicy;
-        IReadOnlyList<ModuleTrustKey> configured = policy.EffectiveKeys();
+        IReadOnlyList<ModuleTrustKey> configured;
         var registryKeyPath = Environment.GetEnvironmentVariable("RL_REGISTRY_TRUST_KEY");
-        if (string.IsNullOrWhiteSpace(registryKeyPath)
-            && policy.Keys.Count == 0
-            && deployment.RegistryTrustKeyPem is { Length: > 0 } registryPem)
+        if (!string.IsNullOrWhiteSpace(registryKeyPath))
+        {
+            configured = [ModuleTrustKey.FromPath("registry", registryKeyPath.Trim())];
+        }
+        else if (deployment.RegistryTrustKeyPem is { Length: > 0 } registryPem)
         {
             configured = [ModuleTrustKey.FromPem("registry", registryPem)];
         }
-        if (!string.IsNullOrWhiteSpace(registryKeyPath))
+        else
         {
-            var registryKey = ModuleTrustKey.FromPath("registry", registryKeyPath.Trim());
-            var keys = new List<ModuleTrustKey>(configured.Count + 1) { registryKey };
-            // A configured multi-key set keeps every key; a single default key is replaced.
-            if (policy.Keys.Count > 0)
-                keys.AddRange(configured);
-            configured = keys;
+            configured = policy.EffectiveKeys();
         }
 
         return ModuleTrustVerifier.LoadPolicyKeys(

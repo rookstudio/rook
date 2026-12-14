@@ -172,6 +172,7 @@ public sealed class ModuleTrustTests
         {
             using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
             CopySampleModule(root, signed: true, key);
+            var revocationPath = WriteRevocation(root, key);
 
             var loaded = LauncherModuleLoader.Load(
                 root,
@@ -179,6 +180,7 @@ public sealed class ModuleTrustTests
                 new ModuleTrustPolicy(ModuleTrustMode.Pinned)
                 {
                     PublicKeyPem = key.ExportSubjectPublicKeyInfoPem(),
+                    RevocationPath = revocationPath,
                 });
 
             loaded.Errors.Should().BeEmpty();
@@ -296,6 +298,35 @@ public sealed class ModuleTrustTests
             var keyPath = Path.Combine(root, "modules.pem");
             using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
             File.WriteAllText(keyPath, key.ExportSubjectPublicKeyInfoPem());
+            var revocationPath = WriteRevocation(root, key);
+
+            var loaded = LauncherModuleLoader.Load(
+                root,
+                new ModuleServices(),
+                new ModuleTrustPolicy(ModuleTrustMode.Pinned, keyPath)
+                {
+                    RevocationPath = revocationPath,
+                });
+
+            loaded.Modules.Should().BeEmpty();
+            loaded.Errors.Should().Contain(error => error.Contains("is not signed"));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Loader_PinnedWithoutRevocationRefusesModules()
+    {
+        var root = TempDirectory();
+        try
+        {
+            var keyPath = Path.Combine(root, "modules.pem");
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            File.WriteAllText(keyPath, key.ExportSubjectPublicKeyInfoPem());
+            CopySampleModule(root, signed: true, key);
 
             var loaded = LauncherModuleLoader.Load(
                 root,
@@ -303,7 +334,9 @@ public sealed class ModuleTrustTests
                 new ModuleTrustPolicy(ModuleTrustMode.Pinned, keyPath));
 
             loaded.Modules.Should().BeEmpty();
-            loaded.Errors.Should().Contain(error => error.Contains("is not signed"));
+            loaded.Errors.Should().Contain(error =>
+                error.Contains("revocation", StringComparison.Ordinal)
+                && error.Contains("required", StringComparison.Ordinal));
         }
         finally
         {
@@ -633,11 +666,15 @@ public sealed class ModuleTrustTests
             using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
             File.WriteAllText(keyPath, key.ExportSubjectPublicKeyInfoPem());
             CopySampleModule(root, signed: true, key);
+            var revocationPath = WriteRevocation(root, key);
 
             var loaded = LauncherModuleLoader.Load(
                 root,
                 new ModuleServices(),
-                new ModuleTrustPolicy(ModuleTrustMode.Pinned, keyPath));
+                new ModuleTrustPolicy(ModuleTrustMode.Pinned, keyPath)
+                {
+                    RevocationPath = revocationPath,
+                });
 
             loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
             var module = loaded.Modules.Should().ContainSingle().Subject;
@@ -965,6 +1002,83 @@ public sealed class ModuleTrustTests
 
             loaded.Modules.Should().BeEmpty();
             loaded.Errors.Should().Contain(error => error.Contains("could not be read"));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Revocation_DigestEntryRefusesUnsignedModuleThatOmitsManifestDigest()
+    {
+        var root = TempDirectory();
+        try
+        {
+            var keyPath = Path.Combine(root, "modules.pem");
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            File.WriteAllText(keyPath, key.ExportSubjectPublicKeyInfoPem());
+            CopySampleModule(root, signed: false);
+            var actual = ModuleTrustVerifier.ComputeSha256(
+                Path.Combine(root, "external-sample", "Re.Sample.ExternalModule.dll"));
+            var revocationPath = WriteRevocation(
+                root,
+                key,
+                new ModuleRevocationEntry(
+                    "external-sample",
+                    "1.0.0",
+                    actual,
+                    "withdrawn bytes"));
+
+            var loaded = LauncherModuleLoader.Load(
+                root,
+                new ModuleServices(),
+                new ModuleTrustPolicy(ModuleTrustMode.Permissive, keyPath)
+                {
+                    RevocationPath = revocationPath,
+                });
+
+            loaded.Modules.Should().BeEmpty();
+            loaded.Errors.Should().Contain(error =>
+                error.Contains("is revoked", StringComparison.Ordinal)
+                && error.Contains("withdrawn bytes", StringComparison.Ordinal));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Revocation_DigestEntryDoesNotRefuseAnotherActualDigest()
+    {
+        var root = TempDirectory();
+        try
+        {
+            var keyPath = Path.Combine(root, "modules.pem");
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            File.WriteAllText(keyPath, key.ExportSubjectPublicKeyInfoPem());
+            CopySampleModule(root, signed: false);
+            var revocationPath = WriteRevocation(
+                root,
+                key,
+                new ModuleRevocationEntry(
+                    "external-sample",
+                    "1.0.0",
+                    new string('0', 64),
+                    "another build"));
+
+            var loaded = LauncherModuleLoader.Load(
+                root,
+                new ModuleServices(),
+                new ModuleTrustPolicy(ModuleTrustMode.Permissive, keyPath)
+                {
+                    RevocationPath = revocationPath,
+                });
+
+            loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
+            loaded.Modules.Should().ContainSingle()
+                .Which.Verification.Should().Be(ModuleVerification.Unsigned);
         }
         finally
         {

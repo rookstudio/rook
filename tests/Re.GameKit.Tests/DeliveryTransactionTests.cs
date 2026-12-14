@@ -205,6 +205,74 @@ public sealed class DeliveryTransactionTests
     }
 
     [Fact]
+    public void A_concurrent_parent_swap_cannot_move_a_committed_path_outside_the_root()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        for (var iteration = 0; iteration < 30; iteration++)
+        {
+            using var root = new Root();
+            using var outsideTree = new TempTree();
+            var outside = outsideTree.Root;
+            var parent = Path.Combine(root.Path, "parent");
+            var parked = Path.Combine(root.Path, "parked");
+            Directory.CreateDirectory(parent);
+            var staged = Path.Combine(root.Path, "staged.txt");
+            File.WriteAllText(staged, "payload");
+            var target = Path.Combine(parent, "file.txt");
+
+            using var transaction = DeliveryTransaction.Begin(root.Journal, "parent-swap");
+            transaction.Plan(target, staged);
+            using var stop = new CancellationTokenSource();
+            var swapper = Task.Run(() =>
+            {
+                while (!stop.IsCancellationRequested)
+                {
+                    try
+                    {
+                        if (Directory.Exists(parent) && !Directory.Exists(parked))
+                        {
+                            Directory.Move(parent, parked);
+                            Directory.CreateSymbolicLink(parent, outside);
+                        }
+                        else if (new DirectoryInfo(parent).LinkTarget is not null)
+                        {
+                            Directory.Delete(parent);
+                        }
+
+                        if (Directory.Exists(parked) && !Directory.Exists(parent))
+                            Directory.Move(parked, parent);
+                    }
+                    catch (Exception exception) when (exception is IOException
+                        or UnauthorizedAccessException)
+                    {
+                        // Losing the race to the committer is expected.
+                    }
+                }
+            });
+
+            try
+            {
+                transaction.Commit();
+            }
+            catch (Exception exception) when (exception is IOException
+                or UnauthorizedAccessException)
+            {
+                // A refusal is the other correct outcome.
+            }
+            finally
+            {
+                stop.Cancel();
+                swapper.Wait();
+            }
+
+            Directory.EnumerateFileSystemEntries(outside).Should().BeEmpty(
+                $"iteration {iteration} moved a file through a swapped parent");
+        }
+    }
+
+    [Fact]
     public void A_second_operation_cannot_enter_the_same_root()
     {
         using var root = new Root();

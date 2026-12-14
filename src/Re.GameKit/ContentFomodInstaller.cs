@@ -109,13 +109,20 @@ public sealed class ContentFomodInstaller(
                     new FileInfo(source).Length));
             }
 
+            var deploymentPlan = await engine.PlanAsync(
+                    instanceId,
+                    desired,
+                    ContentDeploymentMethods.Copy,
+                    ct)
+                .ConfigureAwait(false);
             var deployment = await engine.ApplyAsync(
                     instanceId,
                     desired,
                     new ContentDeploymentRequest(
                         instanceId,
                         Confirmed: true,
-                        Method: ContentDeploymentMethods.Copy),
+                        Method: ContentDeploymentMethods.Copy,
+                        ExpectedPlanHash: deploymentPlan.PlanHash),
                     progress,
                     ct)
                 .ConfigureAwait(false);

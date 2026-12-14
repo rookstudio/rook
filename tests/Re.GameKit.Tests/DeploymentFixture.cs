@@ -83,8 +83,47 @@ internal sealed class DeploymentFixture : IDisposable
                 .ToArray()
             : [];
 
-    public static ContentDeploymentRequest Confirmed(string? planHash = null) =>
+    public static ContentDeploymentRequest Confirmed(string planHash) =>
         new("instance", Confirmed: true, ExpectedPlanHash: planHash);
 
+    public static async Task<ContentDeploymentRequest> ConfirmedForAsync(
+        ContentDeploymentEngine engine,
+        IReadOnlyList<ContentDeploymentFile> desired,
+        string instanceId = "instance",
+        string method = ContentDeploymentMethods.Auto)
+    {
+        var plan = await engine.PlanAsync(instanceId, desired, method);
+        return new ContentDeploymentRequest(
+            instanceId,
+            Confirmed: true,
+            Method: method,
+            ExpectedPlanHash: plan.PlanHash);
+    }
+
     public void Dispose() => _tree.Dispose();
+}
+
+internal static class DeploymentTestEngineExtensions
+{
+    public static async Task<ContentDeploymentResult> ApplyConfirmedAsync(
+        this ContentDeploymentEngine engine,
+        string instanceId,
+        IReadOnlyList<ContentDeploymentFile> desired,
+        IProgress<ContentApplyProgress>? progress = null,
+        CancellationToken ct = default,
+        string method = ContentDeploymentMethods.Auto)
+    {
+        var plan = await engine.PlanAsync(instanceId, desired, method, ct);
+        return await engine.ApplyAsync(
+                instanceId,
+                desired,
+                new ContentDeploymentRequest(
+                    instanceId,
+                    Confirmed: true,
+                    Method: method,
+                    ExpectedPlanHash: plan.PlanHash),
+                progress,
+                ct)
+            .ConfigureAwait(false);
+    }
 }

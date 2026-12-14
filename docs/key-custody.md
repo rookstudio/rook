@@ -12,7 +12,8 @@ implemented in this repo; the trust boundary is [security.md](security.md).
 A valid signature proves that the role's key holder signed these exact bytes, so they are
 publisher-authored and unmodified since signing. For an update it binds
 `SHA256SUMS`/`update.json` and the archive digest; for a module it binds the identity, entry
-digest, listed files and (version 3) the declarations the loader acts on.
+digest, listed files and (version 3 and later) the declarations the loader acts on, including the
+dependency graph in version 4 and declared platforms in version 5.
 
 A signature does **not** prove that code is safe or sandboxed, that the publisher is trustworthy
 beyond key possession, or that `install.sh` is authentic; installer substitution is a separate
@@ -29,7 +30,7 @@ HSM/KMS and dual control are **process** controls.
 |---|---|---|---|---|
 | update | `OfficialTrust.UpdatePublicKeyPem`, SHA-256 `64f1259f2da2c12e68ea52d6bf5d1b06d99bae6d8e3420ead546b15d2bac8a59` | `SHA256SUMS`, `update.json` | `RL_UPDATE_TRUST_KEY` + `RL_UPDATE_PREVIOUS_TRUST_KEY` | current + previous window, `.sig` / `.sig.next` |
 | registry | `rook-registry/keys/official-registry-public.pem`, SHA-256 `a22393037c961f0c3066d21d07c73ad275f1a38e30c1a3b7bdc5b245454e7f6f` | `index.json`, every `registries/*/registry.json`, `relays.json`, `relay-revocations.json` | `RL_REGISTRY_TRUST_KEY` + multi-key policy | ordered key set; one branch signature set |
-| module | `OfficialTrust.ModulePublicKeyPem`, fingerprint pinned in `.github/workflows/release.yml` of `rook`, `rook-modules` and `rook-games` | `module.json` v3 signatures over every package file | `RL_MODULE_TRUST_KEY` / ordered `RL_MODULE_TRUST_KEYS` | ordered key set, no previous variable |
+| module | `OfficialTrust.ModulePublicKeyPem`, fingerprint pinned in `.github/workflows/release.yml` of `rook`, `rook-modules` and `rook-games` | `module.json` v5 signatures over every package file, declarations and platforms | `RL_MODULE_TRUST_KEY` / ordered `RL_MODULE_TRUST_KEYS` | ordered key set, no previous variable |
 | revocation | `rook-registry/keys/official-revocation-public.pem`, SHA-256 `1531b7d1a51d3df8b67071f4dfff87ff09b58015958d49f3fec1e940febda11e` | `revocations.json` | `RL_REVOCATION_TRUST_KEY` + `RL_REVOCATION_PREVIOUS_TRUST_KEY` | current + previous window |
 
 The launcher, modules and games workflows check `MODULE_SIGNING_KEY` against the pinned module

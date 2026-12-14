@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Hermetic check of the module signature-v4 payload. The shell signer and the launcher verifier
-# must produce the same canonical text, including the afterOptional, game and requires lines. A
-# missing line signs a different payload than the loader verifies, which only shows up after a real
-# key signs a real package.
+# Hermetic check of the module signature-v5 payload. The shell signer and the launcher verifier
+# must produce the same canonical text, including the afterOptional, game, commandRoot, requires and
+# platforms lines. A missing line signs a different payload than the loader verifies, which only
+# shows up after a real key signs a real package.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -20,6 +20,7 @@ cat >"$package/module.json" <<'JSON'
   "version": "1.2.3",
   "kind": "Extension",
   "distribution": "Standalone",
+  "platforms": ["windows", "linux"],
   "assembly": "Fixture.dll",
   "entry": "Fixture.Module",
   "execution": "in-process",
@@ -32,6 +33,7 @@ cat >"$package/module.json" <<'JSON'
   "capabilities": ["net", "fs"],
   "permissions": ["network", "filesystem"],
   "contributes": {
+    "commandRoots": ["z-root", "recipe"],
     "games": [{
       "id": "eco:fixture",
       "name": "Fixture Game",
@@ -51,15 +53,15 @@ openssl pkey -in "$tmp/private.pem" -pubout -out "$tmp/public.pem"
 "$root/scripts/sign-module.sh" "$package" "$tmp/private.pem" >/dev/null
 
 manifest="$package/module.json"
-[ "$(jq -r '.signatureVersion' "$manifest")" = 4 ] || {
-  printf 'check-module-signing: signer did not emit signature version 4\n' >&2
+[ "$(jq -r '.signatureVersion' "$manifest")" = 5 ] || {
+  printf 'check-module-signing: signer did not emit signature version 5\n' >&2
   exit 1
 }
 printf '%s' "$(jq -r '.signature' "$manifest")" | base64 -d >"$tmp/signature.der"
 
 canonical() {
   local source=$1 target=$2 id version sha minimum permissions schema kind distribution
-  local assembly entry execution contract after after_optional settings capabilities games requires
+  local assembly entry execution contract after after_optional settings capabilities games command_roots requires platforms
   id=$(jq -r '.id' "$source")
   version=$(jq -r '.version' "$source")
   sha=$(sha256sum "$package/Fixture.dll" | cut -d' ' -f1)
@@ -88,6 +90,12 @@ canonical() {
         ((.tools // []) | join(","))
       ] | join("\t")
   ' "$source")
+  command_roots=$(jq -r '
+    (.contributes.commandRoots // [])
+    | unique
+    | .[]
+    | "commandRoot\t" + .
+  ' "$source")
   requires=$(jq -r '
     (
       [(.requires // [])[]
@@ -107,18 +115,24 @@ canonical() {
     | join("\t")
   ' "$source")
 
+  platforms=$(jq -r '(.platforms // []) | sort | join(",")' "$source")
+
   {
     printf '%s\n%s\n%s\n%s\n%s\n%s\n' \
-      "$id" "$version" "$sha" "$minimum" "$permissions" "4"
+      "$id" "$version" "$sha" "$minimum" "$permissions" "5"
     printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' \
       "$schema" "$kind" "$distribution" "$assembly" "$entry" "$execution" \
       "$contract" "$after" "$after_optional" "$settings" "$capabilities"
     if [ -n "$games" ]; then
       printf '%s\n' "$games"
     fi
+    if [ -n "$command_roots" ]; then
+      printf '%s\n' "$command_roots"
+    fi
     if [ -n "$requires" ]; then
       printf '%s\n' "$requires"
     fi
+    printf 'platforms\t%s\n' "$platforms"
     while IFS= read -r relative; do
       [ -n "$relative" ] || continue
       printf '%s\t%s\n' "$relative" "$(sha256sum "$package/$relative" | cut -d' ' -f1)"
@@ -138,6 +152,22 @@ canonical "$tmp/tampered.json" "$tmp/tampered-payload"
 if openssl dgst -sha256 -verify "$tmp/public.pem" \
     -signature "$tmp/signature.der" "$tmp/tampered-payload" >/dev/null 2>&1; then
   printf 'check-module-signing: signature accepted a changed game declaration\n' >&2
+  exit 1
+fi
+
+jq '.contributes.commandRoots = ["recipe", "other"]' "$manifest" >"$tmp/tampered-roots.json"
+canonical "$tmp/tampered-roots.json" "$tmp/tampered-roots-payload"
+if openssl dgst -sha256 -verify "$tmp/public.pem" \
+    -signature "$tmp/signature.der" "$tmp/tampered-roots-payload" >/dev/null 2>&1; then
+  printf 'check-module-signing: signature accepted changed command roots\n' >&2
+  exit 1
+fi
+
+jq '.platforms = ["linux"]' "$manifest" >"$tmp/tampered-platforms.json"
+canonical "$tmp/tampered-platforms.json" "$tmp/tampered-platforms-payload"
+if openssl dgst -sha256 -verify "$tmp/public.pem" \
+    -signature "$tmp/signature.der" "$tmp/tampered-platforms-payload" >/dev/null 2>&1; then
+  printf 'check-module-signing: signature accepted changed platforms\n' >&2
   exit 1
 fi
 

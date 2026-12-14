@@ -1,10 +1,13 @@
 # FR-0104: An external store install cannot compose with a launcher-owned backup set
 
-- **Status:** open
+- **Status:** fixed
 - **Severity:** p2
 - **Area:** game/drg
 - **Found:** 2026-12-13
-- **Source:** `rook/src/Re.Cli.App/BackupPlanBuilder.cs`, `rook-games/games/drg/modules/Re.Module.Drg/DrgBackupGame.cs`, `rook/src/Re.Module.Contracts/Product/BackupContracts.cs`
+- **Fixed:** 2026-12-14
+- **Guard:** test: rook/tests/Re.Cli.Tests/BackupTests.cs
+- **Guard:** gate: rook/gate.sh
+- **Source:** `rook/src/Re.Cli.App/BackupPlanBuilder.cs`, `rook-games/games/drg/modules/Re.Module.Drg/DrgGameStatus.cs`, `rook/src/Re.Module.Contracts/Product/BackupContracts.cs`
 
 ## Symptom
 
@@ -22,9 +25,14 @@ either backs up its own files or is an external-store catalog entry. There is no
 per-root store attribution, so "launcher state is mine, the game install is Steam's" cannot be
 recorded without dropping one interface.
 
-## Next
+## Resolution
 
-Give a backup entry or set an owner (`launcher`, `store:<id>`, `game`) instead of making the
-interface mutually exclusive, and let a store-owned game keep its launcher-owned sets while the
-build records the store-owned roots it intentionally omits. Add a conformance case for a game that
-is both `IBackupGame` and store-owned.
+`BackupPlanBuilder` now evaluates a game that implements both `IBackupGame` and
+`IExternalStoreGame`: it builds the launcher-owned entries and records the external-store roots as
+an explicit omission instead of dropping the interface. DRG implements `IExternalStoreGame` beside
+its launcher backup sets, and the summary reports the omitted external count.
+
+## Prevention
+
+`BackupTests` exercises a game that is both backup-owned and store-owned, asserting the launcher
+sets and the omission count are both present; `rook/gate.sh` runs the suite.

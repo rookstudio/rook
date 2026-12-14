@@ -75,12 +75,55 @@ public sealed record ProcessQueryResult(
     bool Running,
     IReadOnlyList<int> ProcessIds);
 
-/// <summary>Answers whether a named process is running. Names are platform process names, not
-/// command lines; a game that needs a command line keeps that logic local.</summary>
+/// <summary>One runtime-hosted process identity, such as <c>dotnet tModLoader.dll</c> or
+/// <c>java -jar app.jar</c>. A process matches when its name is one of
+/// <see cref="ProcessNames"/> and every entry in <see cref="Arguments"/> appears in its argument
+/// list, either as an exact argument or as a path suffix separated by a directory separator.
+/// Command-line matching is evaluated on Linux via <c>/proc/&lt;pid&gt;/cmdline</c>; hosts without
+/// a bounded argument reader treat a command-line clause as unmatched (platform limitation).</summary>
+public sealed record ProcessCommandLineMatch(
+    IReadOnlyList<string> ProcessNames,
+    IReadOnlyList<string> Arguments);
+
+/// <summary>One bounded process identity query. A process matches when either its exact name is
+/// in <see cref="Names"/> or it satisfies one entry in <see cref="CommandLines"/>.</summary>
+public sealed record ProcessQuerySpec(
+    IReadOnlyList<string> Names,
+    IReadOnlyList<ProcessCommandLineMatch>? CommandLines = null);
+
+/// <summary>Answers whether a named or runtime-hosted process is running. Names are platform
+/// process names, not command lines; command-line identity travels in
+/// <see cref="ProcessQuerySpec"/> so a game never needs a parallel process API.</summary>
 public interface IProcessQuery
 {
     /// <summary>Finds processes with the exact name (case sensitivity follows the OS).</summary>
     ProcessQueryResult Find(string processName);
+
+    /// <summary>Finds processes matching any exact name or command-line identity in
+    /// <paramref name="query"/>. Implementations that do not override this default answer the
+    /// name clauses through <see cref="Find(string)"/> and ignore command-line clauses, which
+    /// keeps existing modules loadable while hosts that support command lines return the full
+    /// match.</summary>
+    ProcessQueryResult Find(ProcessQuerySpec query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        if (query.Names is null || query.Names.Count == 0)
+            return new ProcessQueryResult(false, []);
+        var ids = new SortedSet<int>();
+        foreach (var name in query.Names)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+                continue;
+            var result = Find(name);
+            if (!result.Running)
+                continue;
+            foreach (var id in result.ProcessIds)
+                ids.Add(id);
+        }
+        return ids.Count == 0
+            ? new ProcessQueryResult(false, [])
+            : new ProcessQueryResult(true, [.. ids]);
+    }
 }
 
 /// <summary>What a Java executable reports about itself, bounded and parser-neutral.</summary>

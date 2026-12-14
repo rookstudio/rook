@@ -76,7 +76,8 @@ internal sealed class ContentDeploymentExecutor
             ct.ThrowIfCancellationRequested();
             var operation = operations[index];
             var target = TargetPath(operation.Target);
-            EnsureNoSymlinkParents(target, _roots[operation.Target.RootId]);
+            var root = _roots[operation.Target.RootId];
+            EnsureNoSymlinkParents(target, root);
             switch (operation.Kind)
             {
                 case ContentDeploymentOperationKinds.Backup:
@@ -96,13 +97,18 @@ internal sealed class ContentDeploymentExecutor
                             ContentDeploymentErrorCodes.ModifiedTarget,
                             $"'{target}' disappeared before it could be backed up.");
                     }
-                    EnsureDirectory(Path.GetDirectoryName(backupFull)!, ownedTarget: false);
-                    MovePath(target, backupFull);
+                    EnsureDirectory(
+                        Path.GetDirectoryName(backupFull)!, ownedTarget: false, _stateDirectory);
+                    MovePath(target, backupFull, root, _stateDirectory);
+                    var integrity = ContentBackupIntegrity.Capture(backupFull);
                     backups.Add(new ContentLockedBackup(
                         operation.Target.RootId,
                         operation.Target.RelativePath,
                         backup,
-                        DateTimeOffset.UtcNow));
+                        DateTimeOffset.UtcNow,
+                        integrity.Size,
+                        integrity.Sha256,
+                        integrity.IsSymbolicLink));
                     backedUp++;
                     break;
                 }
@@ -124,8 +130,9 @@ internal sealed class ContentDeploymentExecutor
                                 + "deleted.");
                         }
                     }
-                    EnsureDirectory(Path.GetDirectoryName(undoFull)!, ownedTarget: false);
-                    MovePath(target, undoFull);
+                    EnsureDirectory(
+                        Path.GetDirectoryName(undoFull)!, ownedTarget: false, _stateDirectory);
+                    MovePath(target, undoFull, root, _stateDirectory);
                     removed++;
                     break;
                 }
@@ -140,6 +147,7 @@ internal sealed class ContentDeploymentExecutor
                     await CreateAsync(
                         desired,
                         target,
+                        root,
                         operation.Kind == ContentDeploymentOperationKinds.Write,
                         ct).ConfigureAwait(false);
                     linked++;
@@ -162,8 +170,9 @@ internal sealed class ContentDeploymentExecutor
                         }
                     }
                     var undoFull = ContentDeploymentStore.BackupFull(_stateDirectory, undo!);
-                    EnsureDirectory(Path.GetDirectoryName(undoFull)!, ownedTarget: false);
-                    MovePath(target, undoFull);
+                    EnsureDirectory(
+                        Path.GetDirectoryName(undoFull)!, ownedTarget: false, _stateDirectory);
+                    MovePath(target, undoFull, root, _stateDirectory);
                     removed++;
                     break;
                 }
@@ -238,6 +247,7 @@ internal sealed class ContentDeploymentExecutor
     private async Task CreateAsync(
         ContentDeploymentFile desired,
         string target,
+        string root,
         bool forceCopy,
         CancellationToken ct)
     {
@@ -263,12 +273,18 @@ internal sealed class ContentDeploymentExecutor
         }
 
         var parent = Path.GetDirectoryName(target);
+        if (OperatingSystem.IsLinux())
+        {
+            await CreateLinuxAsync(desired, target, root, forceCopy, ct).ConfigureAwait(false);
+            return;
+        }
         if (!string.IsNullOrEmpty(parent))
-            EnsureDirectory(parent, ownedTarget: true);
+            EnsureDirectory(parent, ownedTarget: true, root);
 
         var placed = false;
         try
         {
+            EnsureNoSymlinkParents(target, root);
             Place(desired.SourcePath, target, forceCopy);
             placed = true;
             var allowLink = !forceCopy
@@ -291,6 +307,107 @@ internal sealed class ContentDeploymentExecutor
         {
             if (placed)
                 TryDelete(target);
+            throw;
+        }
+    }
+
+    /// <summary>Linux placement keeps the target parent open with <c>O_NOFOLLOW</c> and creates,
+    /// publishes and verifies the payload through annotated paths anchored to that descriptor.
+    /// Swapping the parent directory for a symbolic link therefore cannot redirect the temporary
+    /// file, the publication or the verification outside the root.</summary>
+    private async Task CreateLinuxAsync(
+        ContentDeploymentFile desired,
+        string target,
+        string root,
+        bool forceCopy,
+        CancellationToken ct)
+    {
+        var parentDirectory = Path.GetDirectoryName(target);
+        if (!string.IsNullOrEmpty(parentDirectory))
+            EnsureDirectory(parentDirectory, ownedTarget: true, root);
+
+        using var parent = ConfinedPaths.OpenParentForWrite(root, target);
+        var temporary = ".re-" + Guid.NewGuid().ToString("n") + ".tmp";
+        var temporaryCreated = false;
+        var placed = false;
+        try
+        {
+            var anchoredTemporary = ConfinedPaths.AnchoredPath(parent.Descriptor, temporary);
+            temporaryCreated = true;
+            if (forceCopy
+                || string.Equals(_method, ContentDeploymentMethods.Copy, StringComparison.Ordinal))
+            {
+                ContentDeploymentLinks.Copy(desired.SourcePath, anchoredTemporary);
+            }
+            else if (string.Equals(
+                _method, ContentDeploymentMethods.Symlink, StringComparison.Ordinal))
+            {
+                if (!ContentDeploymentLinks.TrySymlink(desired.SourcePath, anchoredTemporary))
+                {
+                    throw new ContentCapabilityException(
+                        ContentDeploymentErrorCodes.UnsupportedMethod,
+                        "The platform refused to create a symbolic link.");
+                }
+            }
+            else
+            {
+                var sameVolume = ContentDeploymentLinks.SameVolume(
+                    desired.SourcePath, anchoredTemporary);
+                if (sameVolume == false)
+                {
+                    if (!_autoFallback)
+                    {
+                        throw new ContentCapabilityException(
+                            ContentDeploymentErrorCodes.UnsupportedMethod,
+                            "A hard link cannot cross volumes.");
+                    }
+                    ContentDeploymentLinks.Copy(desired.SourcePath, anchoredTemporary);
+                }
+                else if (!ContentDeploymentLinks.TryHardlink(
+                    desired.SourcePath, anchoredTemporary))
+                {
+                    if (!_autoFallback)
+                    {
+                        throw new ContentCapabilityException(
+                            ContentDeploymentErrorCodes.UnsupportedMethod,
+                            "The volume refused a hard link.");
+                    }
+                    ContentDeploymentLinks.Copy(desired.SourcePath, anchoredTemporary);
+                }
+            }
+
+            ContentDeploymentFaults.Reach("temp-before-rename", 0);
+            ConfinedPaths.PublishNoReplace(parent.Descriptor, temporary, parent.Name);
+            temporaryCreated = false;
+            placed = true;
+            var allowLink = !forceCopy
+                && string.Equals(_method, ContentDeploymentMethods.Symlink, StringComparison.Ordinal);
+            await VerifyAsync(
+                ConfinedPaths.AnchoredPath(parent.Descriptor, parent.Name),
+                desired,
+                allowLink,
+                ct).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            if (placed)
+                _ = ConfinedPaths.TryUnlinkAt(parent.Descriptor, parent.Name);
+            if (temporaryCreated)
+                _ = ConfinedPaths.TryUnlinkAt(parent.Descriptor, temporary, flush: false);
+            if (!File.Exists(desired.SourcePath))
+            {
+                throw new ContentCapabilityException(
+                    ContentDeploymentErrorCodes.SourceMissing,
+                    $"The source '{desired.SourcePath}' disappeared before it could be placed.");
+            }
+            throw;
+        }
+        catch
+        {
+            if (placed)
+                _ = ConfinedPaths.TryUnlinkAt(parent.Descriptor, parent.Name);
+            if (temporaryCreated)
+                _ = ConfinedPaths.TryUnlinkAt(parent.Descriptor, temporary, flush: false);
             throw;
         }
     }
@@ -354,6 +471,7 @@ internal sealed class ContentDeploymentExecutor
 
             ContentDeploymentFaults.Reach("temp-before-rename", 0);
             File.Move(temporary, target, overwrite: false);
+            DurableFileSystem.FlushDirectory(Path.GetDirectoryName(target));
         }
         catch
         {
@@ -464,8 +582,9 @@ internal sealed class ContentDeploymentExecutor
             var isInFlight = !done.Contains(index);
             try
             {
+                var root = roots[entry.RootId];
                 var target = TargetPath(roots, entry);
-                EnsureNoSymlinkParents(target, roots[entry.RootId]);
+                EnsureNoSymlinkParents(target, root);
                 if (isInFlight && !EffectVisible(entry, target, stateDirectory))
                     continue;
                 switch (entry.Kind)
@@ -486,7 +605,7 @@ internal sealed class ContentDeploymentExecutor
                                 // before deleting the source. A crash in that window leaves both
                                 // paths with the same bytes; the effect completed, so only the
                                 // duplicate undo copy is removed.
-                                DeletePath(undoFull);
+                                DeletePath(undoFull, stateDirectory);
                                 break;
                             }
                             throw Conflict(
@@ -495,8 +614,8 @@ internal sealed class ContentDeploymentExecutor
                         }
                         if (!hasUndo)
                             break;
-                        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                        MovePath(undoFull, target);
+                        EnsureDirectorySafe(Path.GetDirectoryName(target)!, root);
+                        MovePath(undoFull, target, stateDirectory, root);
                         break;
                     case ContentDeploymentOperationKinds.Link:
                     case ContentDeploymentOperationKinds.Write:
@@ -514,7 +633,7 @@ internal sealed class ContentDeploymentExecutor
                             throw Conflict(
                                 $"'{target}' changed after the crash; it is left untouched.");
                         }
-                        DeletePath(target);
+                        DeletePath(target, root);
                         break;
                 }
             }
@@ -617,12 +736,7 @@ internal sealed class ContentDeploymentExecutor
                     continue; // a journal cannot name a folder the deployment does not own
 
                 EnsureNoSymlinkParents(folder, root);
-                if (Directory.Exists(folder)
-                    && new DirectoryInfo(folder).LinkTarget is null
-                    && !Directory.EnumerateFileSystemEntries(folder).Any())
-                {
-                    Directory.Delete(folder);
-                }
+                _ = ConfinedPaths.TryDeleteEmptyDirectory(root, folder);
             }
             catch (Exception exception) when (exception is IOException
                 or UnauthorizedAccessException
@@ -633,27 +747,21 @@ internal sealed class ContentDeploymentExecutor
         }
     }
 
-    /// <summary>Creates a folder chain, journaling only the folders that did not exist. A folder
-    /// that pre-existed is never recorded, so rollback cannot delete it.</summary>
-    private void EnsureDirectory(string folder, bool ownedTarget)
+    /// <summary>Creates a folder chain through an anchored walk, journaling only the folders that
+    /// did not exist. A folder that pre-existed is never recorded, so rollback cannot delete it.</summary>
+    private void EnsureDirectory(string folder, bool ownedTarget, string root)
     {
-        var missing = new Stack<string>();
-        var current = Path.TrimEndingDirectorySeparator(folder);
-        while (!string.IsNullOrEmpty(current) && !Directory.Exists(current))
+        ConfinedPaths.EnsureDirectory(root, folder, created =>
         {
-            missing.Push(current);
-            current = Path.GetDirectoryName(current);
-        }
-        while (missing.Count > 0)
-        {
-            var next = missing.Pop();
-            _journal.Folder(next);
-            Directory.CreateDirectory(next);
-            _createdFolders.Add(next);
+            _journal.Folder(created);
+            _createdFolders.Add(created);
             if (ownedTarget)
-                _targetFolders.Add(next);
-        }
+                _targetFolders.Add(created);
+        });
     }
+
+    internal static void EnsureDirectorySafe(string folder, string root) =>
+        ConfinedPaths.EnsureDirectory(root, folder);
 
     private static ContentCapabilityException Conflict(string message) =>
         new(ContentDeploymentErrorCodes.JournalInvalid, message);
@@ -726,12 +834,31 @@ internal sealed class ContentDeploymentExecutor
 
     /// <summary>Moves one entry, falling back to a copy when the state directory and a root live on
     /// different volumes. A link is recreated rather than copied so the bytes behind it are never
-    /// read or duplicated.</summary>
-    internal static void MovePath(string source, string destination)
+    /// read or duplicated. Linux anchors every parent through <c>O_NOFOLLOW</c> descriptors; other
+    /// platforms re-check parents before the path operation and document the remaining race.</summary>
+    internal static void MovePath(
+        string source,
+        string destination,
+        string sourceRoot,
+        string destinationRoot)
     {
+        if (OperatingSystem.IsLinux())
+        {
+            ConfinedPaths.Move(
+                source,
+                sourceRoot,
+                destination,
+                destinationRoot,
+                crossVolumeFallback: true);
+            return;
+        }
+
+        EnsureNoSymlinkParents(source, sourceRoot);
+        EnsureNoSymlinkParents(destination, destinationRoot);
         try
         {
             File.Move(source, destination);
+            DurableFileSystem.FlushDirectory(Path.GetDirectoryName(destination));
             return;
         }
         catch (IOException)
@@ -744,7 +871,9 @@ internal sealed class ContentDeploymentExecutor
         if (linkTarget is not null)
         {
             File.CreateSymbolicLink(destination, linkTarget);
+            DurableFileSystem.FlushDirectory(Path.GetDirectoryName(destination));
             File.Delete(source);
+            DurableFileSystem.FlushDirectory(Path.GetDirectoryName(source));
             return;
         }
 
@@ -757,6 +886,7 @@ internal sealed class ContentDeploymentExecutor
         {
             ContentDeploymentLinks.Copy(source, partial);
             File.Move(partial, destination);
+            DurableFileSystem.FlushDirectory(Path.GetDirectoryName(destination));
         }
         catch
         {
@@ -764,14 +894,22 @@ internal sealed class ContentDeploymentExecutor
             throw;
         }
         File.Delete(source);
+        DurableFileSystem.FlushDirectory(Path.GetDirectoryName(source));
     }
 
-    private static void DeletePath(string path)
+    private static void DeletePath(string path, string root)
     {
+        if (OperatingSystem.IsLinux())
+        {
+            _ = ConfinedPaths.Delete(path, root, recursive: true);
+            return;
+        }
+        EnsureNoSymlinkParents(path, root);
         if (Directory.Exists(path) && new DirectoryInfo(path).LinkTarget is null)
             Directory.Delete(path, recursive: true);
         else
             File.Delete(path);
+        DurableFileSystem.FlushDirectory(Path.GetDirectoryName(path));
     }
 
     private static void TryDelete(string path)

@@ -72,10 +72,13 @@ public sealed class ContentDeploymentJournalSecurityTests
         File.Exists(journal).Should().BeFalse();
 
         var source = fixture.WriteSource("a.bin", "content");
-        var apply = await fixture.Engine().ApplyAsync(
+        var engine = fixture.Engine();
+        var desired = fixture.Desired("a.bin", source);
+        var plan = await engine.PlanAsync("instance", [desired]);
+        var apply = await engine.ApplyAsync(
             "instance",
-            [fixture.Desired("a.bin", source)],
-            DeploymentFixture.Confirmed());
+            [desired],
+            DeploymentFixture.Confirmed(plan.PlanHash));
         apply.Applied.Should().BeTrue();
         fixture.ReadTarget("a.bin").Should().Be("content");
     }

@@ -513,12 +513,6 @@ public static class LauncherModuleLoader
                     return result;
             }
         }
-        else if (policy.RequireRevocation)
-        {
-            result.Errors.Add(
-                "Module revocation is required but no verified revocation list is available.");
-            return result;
-        }
         else if (!string.IsNullOrWhiteSpace(policy.RevocationPath))
         {
             ModuleTrustKeySet? revocationKeys = null;
@@ -563,6 +557,12 @@ public static class LauncherModuleLoader
             {
                 revocationKeys?.Dispose();
             }
+        }
+        else if (policy.RequireRevocation || policy.Mode == ModuleTrustMode.Pinned)
+        {
+            result.Errors.Add(
+                "Module revocation is required but no verified revocation list is available.");
+            return result;
         }
 
         StartupTrace.Mark("loader: policy/revocation");

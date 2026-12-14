@@ -41,7 +41,7 @@ Private-key custody and CI-only release signing are covered in [key-custody.md](
 - A lazy command root narrows which modules are composed, never which checks an active module
   passes. Only roots declared by `contributes.games[].roots` or `contributes.commandRoots` are
   eligible; platform roots, home, help, completion and unknown roots compose the full set.
-  `contributes` requires signature version 3+ when signed (version 4 under pinned trust), so adding
+  `contributes` requires signature version 3+ when signed (version 4 under pinned trust, or version 5 with `platforms`), so adding
   or changing a root requires re-signing. Every admitted module still gets the full trust,
   revocation, ABI and dependency checks, the declared root must be registered as a command group,
   and `module list`, `doctor` and other diagnostics always load everything. Skipped modules are
@@ -51,19 +51,21 @@ Private-key custody and CI-only release signing are covered in [key-custody.md](
   That is an intentional part of installation, not a verification-only step; `module verify` is the
   trust-only path that never loads the assembly. Accepted digests are recorded in a local trust
   history, which is audit evidence, not an execution grant.
-- A pinned host requires `signatureVersion: 4` and refuses versions 1, 2 and 3. Versions 2, 3 and 4 cover
-  the manifest identity, the entry digest and every regular file in the module directory; the loader
-  refuses a file that is not listed and refuses a listed file whose digest changed. Versions 3 and
-  4 bind the manifest declarations the loader acts on (entry point, kind, distribution, execution,
-  `after` ordering, settings and capabilities); version 4 also binds the normalized dependency
-  graph, so changing either requires re-signing. Version 2 is
-  accepted outside pinned trust as whole-file integrity; version 1 (or absent) covers only the entry
-  assembly, is accepted only outside pinned trust and is reported as `signed-entry-only`. Registry
-  installs also verify a whole-archive SHA-256; a local directory install has no archive digest, so
-  versions 2 and 3 bind sibling files.
+- A pinned host requires `signatureVersion: 4` and refuses versions 1, 2 and 3; a manifest that
+  declares `platforms` requires `signatureVersion: 5`. Versions 2, 3, 4 and 5 cover the manifest
+  identity, the entry digest and every regular file in the module directory; the loader refuses a
+  file that is not listed and refuses a listed file whose digest changed. Versions 3, 4 and 5 bind
+  the manifest declarations the loader acts on (entry point, kind, distribution, execution,
+  `after` ordering, settings, capabilities, contributed games and command roots); version 4 adds
+  the normalized dependency graph and version 5 adds the declared operating-system platforms, so
+  changing any of them requires re-signing. Version 2 is accepted outside pinned trust as
+  whole-file integrity; version 1 (or absent) covers only the entry assembly, is accepted only
+  outside pinned trust and is reported as `signed-entry-only`. Registry installs also verify a
+  whole-archive SHA-256; a local directory install has no archive digest, so versions 2 and later
+  bind sibling files.
 - To migrate a v1 package to pinned trust, re-sign it with `scripts/sign-module.sh` (its default is
-  v3, which lists every file and binds the declarations) and reinstall it; a re-signed package keeps
-  its id and version.
+  v5, which lists every file, binds the declarations and graph, and binds platforms) and reinstall
+  it; a re-signed package keeps its id and version.
 
 ## Local daemon
 

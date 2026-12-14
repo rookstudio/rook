@@ -257,10 +257,9 @@ public sealed record ContentDeploymentState(
     IReadOnlyList<string> Warnings);
 
 /// <summary>A consented apply. <see cref="Confirmed"/> is the write confirmation.
-/// <see cref="ExpectedPlanHash"/> optionally pins the exact plan the caller saw; when it is null
-/// the engine replans under its lock and applies the current decision, and when it is supplied a
-/// mismatch refuses before any effect. <see cref="InstanceId"/> must name the same instance as the
-/// call.</summary>
+/// <see cref="ExpectedPlanHash"/> must pin the exact plan the caller approved: the engine refuses
+/// a missing or empty hash and a mismatch before any effect. <see cref="InstanceId"/> must name
+/// the same instance as the call.</summary>
 public sealed record ContentDeploymentRequest(
     string InstanceId,
     bool Confirmed = false,
@@ -369,8 +368,9 @@ public interface IContentDeployment
         string instanceId, string method = ContentDeploymentMethods.Auto,
         CancellationToken ct = default);
 
-    /// <summary>Applies the current plan. The engine refuses before any effect when consent is
-    /// absent or a supplied plan hash does not match, and rolls back on failure or cancellation.</summary>
+    /// <summary>Applies the approved plan. The engine refuses before any effect when consent is
+    /// absent, the approved plan hash is missing or empty, or it does not match, and rolls back on
+    /// failure or cancellation.</summary>
     Task<ContentDeploymentResult> ApplyAsync(
         ContentDeploymentRequest request,
         IProgress<ContentApplyProgress>? progress = null,

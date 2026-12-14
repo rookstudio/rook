@@ -63,10 +63,10 @@ internal sealed record ContentConflictsInput(
     Preflight = "re.platform/content.diff",
     Description =
         "Links or copies the game's desired files, backs up anything it displaces and never "
-        + "deletes a user edit without a backup. Refuses without --yes; --plan-hash pins the plan.",
+        + "deletes a user edit without a backup. Refuses without --yes and requires --plan-hash "
+        + "from `content diff` so only the reviewed plan runs.",
     Examples = new[]
     {
-        "rl content deploy --instance main --yes",
         "rl content deploy --instance main --plan-hash <hash> --yes",
     })]
 internal sealed class ContentDeployCommand(IContentOperations service)
@@ -79,7 +79,7 @@ internal sealed record ContentDeployInput(
     string? Instance = null,
     [property: Option("--method", help: "auto, hardlink, symlink or copy.")]
     string Method = ContentDeploymentMethods.Auto,
-    [property: Option("--plan-hash", help: "Apply only if the plan still has this hash.")]
+    [property: Option("--plan-hash", help: "Required hash from `content diff` to approve.")]
     string? PlanHash = null,
     [property: Flag("--yes", help: "Confirm writing the instance's deployed files.",
         Effect = ParamEffect.Write)]

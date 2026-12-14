@@ -116,6 +116,7 @@ public sealed class ModuleTrustMultiKeyTests
                 ModuleTrustKey.FromPath("primary", primaryPath),
                 ModuleTrustKey.FromPath("secondary", secondaryPath),
             ],
+            RevocationPath = WriteRevocation(tree, secondary),
         };
 
         var loaded = LauncherModuleLoader.Load(tree.PathFor("modules"), new ModuleServices(), policy);
@@ -143,6 +144,7 @@ public sealed class ModuleTrustMultiKeyTests
                 ModuleTrustKey.FromPath("primary", primaryPath),
                 ModuleTrustKey.FromPath("missing", tree.PathFor("keys/missing.pem")),
             ],
+            RevocationPath = WriteRevocation(tree, primary),
         };
 
         var loaded = LauncherModuleLoader.Load(tree.PathFor("modules"), new ModuleServices(), policy);
@@ -301,6 +303,24 @@ public sealed class ModuleTrustMultiKeyTests
         var path = tree.PathFor($"keys/{name}.pem");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, key.ExportSubjectPublicKeyInfoPem());
+        return path;
+    }
+
+    private static string WriteRevocation(TempTree tree, ECDsa signer)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var document = new ModuleRevocationDocument(
+            IssuedAt: now.AddHours(-1),
+            ExpiresAt: now.AddDays(30));
+        var signed = document with
+        {
+            Signature = Convert.ToBase64String(signer.SignData(
+                document.CanonicalBytes(),
+                HashAlgorithmName.SHA256,
+                DSASignatureFormat.IeeeP1363FixedFieldConcatenation)),
+        };
+        var path = tree.PathFor("revocations.json");
+        File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(signed));
         return path;
     }
 

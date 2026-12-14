@@ -251,6 +251,118 @@ public sealed class ModuleRegistryTests
     }
 
     [Fact]
+    public async Task RegistryLoader_RegistryAnchorNeverMixesWithModulePolicyKeys()
+    {
+        using var fixture = new RegistryFixture();
+        fixture.WritePackage("external-sample", "1.0.0");
+        using var secondary = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var secondaryPath = Path.Combine(fixture.Base, "secondary.pem");
+        File.WriteAllText(secondaryPath, secondary.ExportSubjectPublicKeyInfoPem());
+        using var registryKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var deployment = new ModuleDeployment(
+            fixture.Root,
+            new ModuleTrustPolicy(ModuleTrustMode.Pinned)
+            {
+                Keys =
+                [
+                    ModuleTrustKey.FromPath("primary", fixture.KeyPath),
+                    ModuleTrustKey.FromPath("secondary", secondaryPath),
+                ],
+            })
+        {
+            RegistryTrustKeyPem = registryKey.ExportSubjectPublicKeyInfoPem(),
+        };
+        var loader = new ModuleRegistryLoader(deployment, new ModuleServices());
+
+        var acceptedPath = fixture.WriteRegistrySignedBy(
+            registryKey,
+            fixture.Entry("external-sample", "1.0.0"));
+        var accepted = await loader.LoadAsync(acceptedPath, refresh: true, CancellationToken.None);
+        accepted.Error.Should().BeNull();
+        accepted.Registry.Should().NotBeNull();
+
+        foreach (var moduleKey in new[] { fixture.Key, secondary })
+        {
+            var refusedPath = fixture.WriteRegistrySignedBy(
+                moduleKey,
+                fixture.Entry("external-sample", "1.0.0"));
+            var refused = await loader.LoadAsync(
+                refusedPath,
+                refresh: true,
+                CancellationToken.None);
+            refused.Registry.Should().BeNull();
+            refused.Error.Should().Contain("signature");
+        }
+    }
+
+    [Fact]
+    public async Task RegistryLoader_EnvironmentRegistryAnchorReplacesDefaultAndModuleKeys()
+    {
+        using var fixture = new RegistryFixture();
+        fixture.WritePackage("external-sample", "1.0.0");
+        using var secondary = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var secondaryPath = Path.Combine(fixture.Base, "secondary.pem");
+        File.WriteAllText(secondaryPath, secondary.ExportSubjectPublicKeyInfoPem());
+        using var deploymentRegistryKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var environmentRegistryKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var environmentKeyPath = Path.Combine(fixture.Base, "environment-registry.pem");
+        File.WriteAllText(
+            environmentKeyPath,
+            environmentRegistryKey.ExportSubjectPublicKeyInfoPem());
+        var deployment = new ModuleDeployment(
+            fixture.Root,
+            new ModuleTrustPolicy(ModuleTrustMode.Pinned)
+            {
+                Keys =
+                [
+                    ModuleTrustKey.FromPath("primary", fixture.KeyPath),
+                    ModuleTrustKey.FromPath("secondary", secondaryPath),
+                ],
+            })
+        {
+            RegistryTrustKeyPem = deploymentRegistryKey.ExportSubjectPublicKeyInfoPem(),
+        };
+        var loader = new ModuleRegistryLoader(deployment, new ModuleServices());
+
+        var previous = Environment.GetEnvironmentVariable("RL_REGISTRY_TRUST_KEY");
+        Environment.SetEnvironmentVariable("RL_REGISTRY_TRUST_KEY", environmentKeyPath);
+        try
+        {
+            var acceptedPath = fixture.WriteRegistrySignedBy(
+                environmentRegistryKey,
+                fixture.Entry("external-sample", "1.0.0"));
+            var accepted = await loader.LoadAsync(
+                acceptedPath,
+                refresh: true,
+                CancellationToken.None);
+            accepted.Error.Should().BeNull();
+            accepted.Registry.Should().NotBeNull();
+
+            foreach (var refusedKey in new[]
+                     {
+                         deploymentRegistryKey,
+                         fixture.Key,
+                         secondary,
+                     })
+            {
+                var refusedPath = fixture.WriteRegistrySignedBy(
+                    refusedKey,
+                    fixture.Entry("external-sample", "1.0.0"));
+                var refused = await loader.LoadAsync(
+                    refusedPath,
+                    refresh: true,
+                    CancellationToken.None);
+                refused.Registry.Should().BeNull();
+                refused.Error.Should().Contain("signature");
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("RL_REGISTRY_TRUST_KEY", previous);
+        }
+    }
+
+    [Fact]
     public void UnsignedRegistry_IsAcceptedOnlyWhenPermissive()
     {
         using var fixture = new RegistryFixture();

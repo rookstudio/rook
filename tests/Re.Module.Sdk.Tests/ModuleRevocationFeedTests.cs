@@ -150,6 +150,99 @@ public sealed class ModuleRevocationFeedTests
     }
 
     [Fact]
+    public async Task OlderSignedFeedDoesNotRollBackTheNewerCache()
+    {
+        using var key = NewKey();
+        var root = TempDirectory();
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            var newer = SignedJson(key, now.AddHours(-1), now.AddDays(30));
+            var older = SignedJson(key, now.AddHours(-2), now.AddDays(30));
+            (await LoadAsync(Pinned(), key, root, new FakeHandler(_ => Json(newer)), now))
+                .List.Should().NotBeNull();
+            var cacheFile = Path.Combine(root, ModuleRevocationFeed.CacheFileName);
+            File.SetLastWriteTimeUtc(cacheFile, now.AddHours(-2).UtcDateTime);
+
+            var result = await LoadAsync(
+                Pinned(), key, root, new FakeHandler(_ => Json(older)), now);
+
+            result.List.Should().NotBeNull();
+            result.FromCache.Should().BeTrue();
+            result.List!.Document.IssuedAt.Should().BeCloseTo(
+                now.AddHours(-1), TimeSpan.FromSeconds(1));
+            result.Warning.Should().NotBeNull().And.Contain("older");
+            File.ReadAllText(cacheFile).Should().Be(newer);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task ReplayedOlderFeedCannotReplaceAMissingCacheAfterTheWatermark()
+    {
+        using var key = NewKey();
+        var root = TempDirectory();
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            var newer = SignedJson(key, now.AddHours(-1), now.AddDays(30));
+            var older = SignedJson(key, now.AddHours(-2), now.AddDays(30));
+            (await LoadAsync(Pinned(), key, root, new FakeHandler(_ => Json(newer)), now))
+                .List.Should().NotBeNull();
+            var cacheFile = Path.Combine(root, ModuleRevocationFeed.CacheFileName);
+            File.Delete(cacheFile);
+
+            var result = await LoadAsync(
+                Pinned(), key, root, new FakeHandler(_ => Json(older)), now);
+
+            result.List.Should().BeNull();
+            result.Error.Should().NotBeNull()
+                .And.Contain("older")
+                .And.Contain("watermark");
+            File.Exists(cacheFile).Should().BeFalse();
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task RolledBackCacheFileIsRefusedWhenTheWatermarkIsNewer()
+    {
+        using var key = NewKey();
+        var root = TempDirectory();
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            var newer = SignedJson(key, now.AddHours(-1), now.AddDays(30));
+            var older = SignedJson(key, now.AddHours(-2), now.AddDays(30));
+            (await LoadAsync(Pinned(), key, root, new FakeHandler(_ => Json(newer)), now))
+                .List.Should().NotBeNull();
+            var cacheFile = Path.Combine(root, ModuleRevocationFeed.CacheFileName);
+            File.WriteAllText(cacheFile, older);
+            File.SetLastWriteTimeUtc(cacheFile, now.UtcDateTime);
+
+            var result = await LoadAsync(
+                Pinned(),
+                key,
+                root,
+                new FakeHandler(_ => throw new HttpRequestException("offline")),
+                now.AddMinutes(1));
+
+            result.List.Should().BeNull();
+            result.Error.Should().NotBeNull().And.Contain("watermark");
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
     public async Task NotFoundWithoutACacheIsAWarningUnderPermissiveTrust()
     {
         using var key = NewKey();

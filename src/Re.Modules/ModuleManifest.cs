@@ -122,7 +122,7 @@ internal sealed record ModuleManifest
     /// permissive trust.</summary>
     public int SignatureVersion { get; init; } = ModuleSignaturePayload.EntryOnlyVersion;
 
-    /// <summary>Every file a signature-version-2, 3 or 4 signature covers, with its declared
+    /// <summary>Every file a signature-version-2, 3, 4 or 5 signature covers, with its declared
     /// SHA-256. Absent or empty for signature version 1. Sorted by ordinal path when the publisher
     /// writes it.</summary>
     public IReadOnlyList<ModuleSignedFile>? Files { get; init; }
@@ -149,6 +149,7 @@ internal sealed record ModuleManifest
     {
         Games = Contributes?.Games?.ToArray() ?? [],
         CommandRoots = Contributes?.CommandRoots?.ToArray() ?? [],
+        Platforms = Platforms?.ToArray() ?? [],
         Requires = Requirements(),
     };
 
@@ -346,11 +347,11 @@ internal static class ModuleCompatibility
         }
 
         if (manifest.SignatureVersion is < ModuleSignaturePayload.EntryOnlyVersion
-            or > ModuleSignaturePayload.DependencyGraphVersion)
+            or > ModuleSignaturePayload.PlatformsVersion)
         {
             return $"Module '{manifest.Id}' declares signature version {manifest.SignatureVersion}; "
                 + $"supported versions are {ModuleSignaturePayload.EntryOnlyVersion} through "
-                + $"{ModuleSignaturePayload.DependencyGraphVersion}.";
+                + $"{ModuleSignaturePayload.PlatformsVersion}.";
         }
 
         if (ModuleSignaturePayload.CoversFiles(manifest.SignatureVersion))

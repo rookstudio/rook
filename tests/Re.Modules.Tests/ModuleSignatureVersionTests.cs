@@ -155,6 +155,59 @@ public sealed class ModuleSignatureVersionTests
     }
 
     [Fact]
+    public void PinnedRefusesVersion4WithPlatformsAndAdmitsVersion5()
+    {
+        using var tree = new TempTree();
+        var directory = tree.PathFor("v5-platforms");
+        Directory.CreateDirectory(directory);
+        File.WriteAllBytes(Path.Combine(directory, "Entry.dll"), [0x4d, 0x5a, 0x0a]);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var digest = ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, "Entry.dll"));
+        var files = new[] { new ModuleSignedFile("Entry.dll", digest) };
+        var declarations = Declarations("Re.Sample.Entry") with
+        {
+            Platforms = ["windows", "linux"],
+        };
+        var pinned = new ModuleTrustPolicy(ModuleTrustMode.Pinned);
+        var version4 = new ModuleSignaturePayload("v5", "1.0.0", digest, 2, [])
+        {
+            SignatureVersion = ModuleSignaturePayload.DependencyGraphVersion,
+            Files = files,
+            Declarations = declarations,
+        };
+        var refused = ModuleTrustVerifier.VerifyManifest(
+            "v5", "1.0.0", "Entry.dll", digest, Sign(key, version4),
+            ModuleTrustVerifier.SignatureAlgorithm, 2, [], directory, pinned, key, null,
+            ModuleSignaturePayload.DependencyGraphVersion, files,
+            declarations: declarations);
+        refused.Verification.Should().Be(ModuleVerification.Unsigned);
+        refused.Error.Should().Contain("platform")
+            .And.Contain("requires signature version 5");
+
+        var version5 = version4 with
+        {
+            SignatureVersion = ModuleSignaturePayload.PlatformsVersion,
+        };
+        var signature = Sign(key, version5);
+        var admitted = ModuleTrustVerifier.VerifyManifest(
+            "v5", "1.0.0", "Entry.dll", digest, signature,
+            ModuleTrustVerifier.SignatureAlgorithm, 2, [], directory, pinned, key, null,
+            ModuleSignaturePayload.PlatformsVersion, files,
+            declarations: declarations);
+        admitted.Error.Should().BeNull();
+        admitted.Verification.Should().Be(ModuleVerification.Signed);
+
+        var changed = declarations with { Platforms = ["linux"] };
+        var tampered = ModuleTrustVerifier.VerifyManifest(
+            "v5", "1.0.0", "Entry.dll", digest, signature,
+            ModuleTrustVerifier.SignatureAlgorithm, 2, [], directory, pinned, key, null,
+            ModuleSignaturePayload.PlatformsVersion, files,
+            declarations: changed);
+        tampered.Verification.Should().Be(ModuleVerification.Unsigned);
+        tampered.Error.Should().Contain("signature");
+    }
+
+    [Fact]
     public void Version3SignatureBindsTheDeclarations()
     {
         using var tree = new TempTree();

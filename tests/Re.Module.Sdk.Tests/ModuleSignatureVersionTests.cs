@@ -115,6 +115,40 @@ public sealed class ModuleSignatureVersionTests
     }
 
     [Fact]
+    public void CanonicalV5_BindsSortedPlatforms()
+    {
+        var declarations = new ModuleSignatureDeclarations(
+            SchemaVersion: 4,
+            Kind: "extension",
+            Distribution: "registry",
+            Assembly: "fake.dll",
+            Entry: "Fake.Module",
+            Execution: "in-process",
+            ContractVersion: 4,
+            After: [],
+            AfterOptional: [],
+            Settings: [],
+            Capabilities: [])
+        {
+            Platforms = ["windows", "linux"],
+        };
+        var payload = new ModuleSignaturePayload("fake", "1.0.0", "abc", 1, [])
+        {
+            SignatureVersion = ModuleSignaturePayload.PlatformsVersion,
+            Files = [new ModuleSignedFile("fake.dll", "abc")],
+            Declarations = declarations,
+        };
+
+        var canonical = payload.Canonical();
+        canonical.Should().Contain("5\n").And.Contain("platforms\tlinux,windows\n");
+        var changed = payload with
+        {
+            Declarations = declarations with { Platforms = ["linux"] },
+        };
+        changed.Canonical().Should().NotBe(canonical);
+    }
+
+    [Fact]
     public void V2SignedModulePassesPermissiveVerificationAndLoads()
     {
         var root = TempRoot();

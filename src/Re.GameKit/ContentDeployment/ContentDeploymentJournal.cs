@@ -101,6 +101,7 @@ internal sealed class ContentDeploymentJournal : IDisposable
             throw;
         }
 
+        DurableFileSystem.FlushDirectory(stateDirectory);
         return journal;
     }
 
@@ -316,7 +317,10 @@ internal sealed class ContentDeploymentJournal : IDisposable
         try
         {
             if (File.Exists(path))
+            {
                 File.Delete(path);
+                DurableFileSystem.FlushDirectory(Path.GetDirectoryName(path));
+            }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

@@ -1,4 +1,6 @@
+using System.Text;
 using FluentAssertions;
+using Re.Platform;
 
 namespace Re.Platform.Local.Tests;
 
@@ -39,6 +41,35 @@ public sealed class PlatformServicesTests
 
         result.Running.Should().BeFalse();
         result.ProcessIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ProcessQueryMatchesCurrentProcessByCommandLineOnLinux()
+    {
+        if (!OperatingSystem.IsLinux())
+            return; // command-line identity is a documented Linux /proc capability.
+
+        var tokens = Encoding.UTF8
+            .GetString(File.ReadAllBytes($"/proc/{Environment.ProcessId}/cmdline"))
+            .Split('\0', StringSplitOptions.RemoveEmptyEntries);
+        tokens.Should().NotBeEmpty();
+        var token = tokens.Last(candidate => !string.IsNullOrWhiteSpace(candidate));
+        var name = System.Diagnostics.Process.GetCurrentProcess().ProcessName;
+        var query = new SystemProcessQuery();
+
+        var result = query.Find(new ProcessQuerySpec(
+            [],
+            [new ProcessCommandLineMatch([name], [token])]));
+
+        result.Running.Should().BeTrue();
+        result.ProcessIds.Should().Contain(Environment.ProcessId);
+
+        var unrelated = query.Find(new ProcessQuerySpec(
+            [$"re-absent-{Guid.NewGuid():N}"],
+            [new ProcessCommandLineMatch(["dotnet"], [$"re-absent-{Guid.NewGuid():N}.dll"])]));
+
+        unrelated.Running.Should().BeFalse(
+            "a runtime process without the requested argument must not match");
     }
 
     [Fact]

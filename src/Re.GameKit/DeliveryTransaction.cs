@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace Re.GameKit;
@@ -209,15 +208,12 @@ internal sealed class DeliveryTransaction : IDisposable
                     var backup = entry.Backup
                         ?? throw new InvalidOperationException(
                             $"'{entry.Target}' appeared after planning and has no backup.");
-                    EnsureParent(backup);
-                    MovePath(entry.Target, backup);
-                    FlushDirectory(Path.GetDirectoryName(entry.Target)!);
-                    FlushDirectory(Path.GetDirectoryName(backup)!);
+                    EnsureParent(backup, _root);
+                    MovePath(entry.Target, backup, _root);
                 }
 
-                EnsureParent(entry.Target);
-                MovePath(entry.Staged, entry.Target);
-                FlushDirectory(Path.GetDirectoryName(entry.Target)!);
+                EnsureParent(entry.Target, _root);
+                MovePath(entry.Staged, entry.Target, _root);
             }
 
             WriteJournal(Committed);
@@ -226,7 +222,7 @@ internal sealed class DeliveryTransaction : IDisposable
         }
         catch (Exception failure)
         {
-            var rollback = RollbackEntries(_entries);
+            var rollback = RollbackEntries(_entries, _root);
             if (rollback.Count > 0)
             {
                 _rollbackFailed = true;
@@ -321,7 +317,7 @@ internal sealed class DeliveryTransaction : IDisposable
 
                 entries[index] = new Entry(target, staged, entry.Backup, entry.TargetExisted);
             }
-            var errors = RollbackEntries(entries);
+            var errors = RollbackEntries(entries, root);
             if (errors.Count > 0)
             {
                 throw new IOException(
@@ -336,7 +332,9 @@ internal sealed class DeliveryTransaction : IDisposable
 
     /// <summary>Rolls back from the filesystem, not from in-memory flags, so it also works for a
     /// journal whose process died between two moves.</summary>
-    private static List<Exception> RollbackEntries(IEnumerable<Entry> entries)
+    private static List<Exception> RollbackEntries(
+        IEnumerable<Entry> entries,
+        string root)
     {
         var errors = new List<Exception>();
         foreach (var entry in entries.Reverse())
@@ -346,15 +344,13 @@ internal sealed class DeliveryTransaction : IDisposable
                 if (entry.Backup is not null && PathExists(entry.Backup))
                 {
                     if (PathExists(entry.Target))
-                        DeletePath(entry.Target);
-                    EnsureParent(entry.Target);
-                    MovePath(entry.Backup, entry.Target);
-                    FlushDirectory(Path.GetDirectoryName(entry.Target)!);
+                        DeletePath(entry.Target, root);
+                    EnsureParent(entry.Target, root);
+                    MovePath(entry.Backup, entry.Target, root);
                 }
                 else if (!entry.TargetExisted && PathExists(entry.Target))
                 {
-                    DeletePath(entry.Target);
-                    FlushDirectory(Path.GetDirectoryName(entry.Target)!);
+                    DeletePath(entry.Target, root);
                 }
             }
             catch (Exception exception) when (exception is IOException
@@ -380,7 +376,6 @@ internal sealed class DeliveryTransaction : IDisposable
                 entry.TargetExisted)).ToArray());
         var bytes = JsonSerializer.SerializeToUtf8Bytes(journal, AtomicFile.JsonOptions);
         AtomicFile.Write(_journalPath, bytes);
-        FlushDirectory(_journalDirectory);
     }
 
     private void TryWriteJournal(string state)
@@ -431,27 +426,17 @@ internal sealed class DeliveryTransaction : IDisposable
 
     private static bool PathExists(string path) => Directory.Exists(path) || File.Exists(path);
 
-    private static void MovePath(string source, string destination)
-    {
-        if (Directory.Exists(source))
-            Directory.Move(source, destination);
-        else
-            File.Move(source, destination);
-    }
+    private static void MovePath(string source, string destination, string root) =>
+        ConfinedPaths.Move(source, root, destination, root);
 
-    private static void DeletePath(string path)
-    {
-        if (Directory.Exists(path))
-            Directory.Delete(path, recursive: true);
-        else if (File.Exists(path))
-            File.Delete(path);
-    }
+    private static void DeletePath(string path, string root) =>
+        _ = ConfinedPaths.Delete(path, root);
 
-    private static void EnsureParent(string path)
+    private static void EnsureParent(string path, string root)
     {
         var parent = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(parent))
-            Directory.CreateDirectory(parent);
+            ConfinedPaths.EnsureDirectory(root, parent);
     }
 
     private static string SafeName(string operation)
@@ -470,7 +455,10 @@ internal sealed class DeliveryTransaction : IDisposable
         try
         {
             if (File.Exists(path))
+            {
                 File.Delete(path);
+                DurableFileSystem.FlushDirectory(Path.GetDirectoryName(path));
+            }
         }
         catch (Exception exception) when (exception is IOException
             or UnauthorizedAccessException)
@@ -478,39 +466,4 @@ internal sealed class DeliveryTransaction : IDisposable
             // A committed journal is harmless; the next recovery deletes it.
         }
     }
-
-    /// <summary>Best-effort directory fsync. Linux filesystems need it for a rename to survive a
-    /// power loss; a platform without the call keeps the transaction's logical guarantees.</summary>
-    private static void FlushDirectory(string directory)
-    {
-        if (OperatingSystem.IsWindows())
-            return;
-        var descriptor = -1;
-        try
-        {
-            descriptor = Open(directory, 0);
-            if (descriptor >= 0)
-                _ = Fsync(descriptor);
-        }
-        catch (Exception exception) when (exception is DllNotFoundException
-            or EntryPointNotFoundException
-            or MarshalDirectiveException)
-        {
-            // The platform has no libc directory fsync; the rename is still atomic.
-        }
-        finally
-        {
-            if (descriptor >= 0)
-                _ = Close(descriptor);
-        }
-    }
-
-    [DllImport("libc", EntryPoint = "open", SetLastError = true)]
-    private static extern int Open(string path, int flags);
-
-    [DllImport("libc", EntryPoint = "fsync", SetLastError = true)]
-    private static extern int Fsync(int descriptor);
-
-    [DllImport("libc", EntryPoint = "close", SetLastError = true)]
-    private static extern int Close(int descriptor);
 }

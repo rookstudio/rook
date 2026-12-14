@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Re.Product;
 
@@ -20,12 +21,17 @@ internal sealed record ContentLockedFile(
 internal sealed record ContentLockedDirectory(string RootId, string RelativePath);
 
 /// <summary>A file moved aside because it was foreign or edited. <see cref="BackupPath"/> is
-/// relative to the state directory; restore only runs when the target is absent.</summary>
+/// relative to the state directory; restore only runs when the target is absent and the recorded
+/// size and SHA-256 still match the bytes on disk. Records written before those fields existed
+/// load for compatibility but are refused at restore time rather than trusted blindly.</summary>
 internal sealed record ContentLockedBackup(
     string RootId,
     string RelativePath,
     string BackupPath,
-    DateTimeOffset CreatedUtc);
+    DateTimeOffset CreatedUtc,
+    long Size = 0,
+    string? Sha256 = null,
+    bool IsSymbolicLink = false);
 
 /// <summary>The durable ownership record. It is the only answer to "which files are ours"; losing
 /// it turns every owned file into a foreign file that must be backed up, never deleted.</summary>
@@ -111,7 +117,10 @@ internal static class ContentDeploymentStore
         if (delete)
         {
             if (File.Exists(path))
+            {
                 File.Delete(path);
+                DurableFileSystem.FlushDirectory(stateDirectory);
+            }
             return string.Empty;
         }
 
@@ -128,6 +137,7 @@ internal static class ContentDeploymentStore
                 stream.Flush(flushToDisk: true);
             }
             File.Move(temporary, path, overwrite: true);
+            DurableFileSystem.FlushDirectory(stateDirectory);
         }
         finally
         {
@@ -236,7 +246,11 @@ internal static class ContentDeploymentStore
     private static bool Valid(ContentLockedBackup backup) =>
         !string.IsNullOrWhiteSpace(backup.RootId)
         && PathSafety.TryRelative(backup.RelativePath, out _)
-        && PathSafety.TryRelative(backup.BackupPath, out _);
+        && PathSafety.TryRelative(backup.BackupPath, out _)
+        && backup.Size >= 0
+        && (backup.Sha256 is null
+            || (backup.Sha256.Length == 64
+                && backup.Sha256.All(Uri.IsHexDigit)));
 
     private static ContentCapabilityException Invalid(string message) =>
         new(ContentDeploymentErrorCodes.LockfileInvalid, message);
@@ -253,4 +267,51 @@ internal static class ContentDeploymentStore
             // A stale temporary file is harmless and a later write replaces it.
         }
     }
+}
+
+/// <summary>The recorded fingerprint of a moved-aside backup. Regular files are hashed by content;
+/// symlinks are hashed by their link target string and tagged so a record cannot be swapped
+/// between a link and a regular file without failing verification.</summary>
+internal sealed record ContentFileIntegrity(long Size, string Sha256, bool IsSymbolicLink);
+
+internal static class ContentBackupIntegrity
+{
+    internal static ContentFileIntegrity Capture(string path)
+    {
+        string? linkTarget;
+        try
+        {
+            linkTarget = new FileInfo(path).LinkTarget;
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or ArgumentException)
+        {
+            throw new IOException($"'{path}' cannot be inspected: {exception.Message}", exception);
+        }
+
+        if (linkTarget is not null)
+        {
+            var targetBytes = Encoding.UTF8.GetBytes(linkTarget);
+            return new ContentFileIntegrity(
+                targetBytes.LongLength,
+                AtomicFile.Sha256(targetBytes),
+                IsSymbolicLink: true);
+        }
+        if (Directory.Exists(path))
+            throw new IOException($"'{path}' is a directory, not a file backup.");
+        var info = new FileInfo(path);
+        if (!info.Exists)
+            throw new IOException($"'{path}' does not exist.");
+        return new ContentFileIntegrity(
+            info.Length,
+            AtomicFile.Sha256File(path),
+            IsSymbolicLink: false);
+    }
+
+    internal static bool Matches(ContentLockedBackup backup, ContentFileIntegrity actual) =>
+        backup.Sha256 is { Length: 64 } expected
+        && backup.Size == actual.Size
+        && backup.IsSymbolicLink == actual.IsSymbolicLink
+        && string.Equals(expected, actual.Sha256, StringComparison.OrdinalIgnoreCase);
 }

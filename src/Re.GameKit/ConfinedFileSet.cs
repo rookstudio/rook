@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Text;
 using Microsoft.Win32.SafeHandles;
 
 namespace Re.GameKit;
@@ -367,6 +369,7 @@ public sealed class ConfinedFileSet : IDisposable
         var parent = OpenParent(_root, directory);
         var temporary = write.TempName ?? TemporaryName();
         var temporaryConsumed = false;
+        var published = false;
         try
         {
             if (write.TempName is null)
@@ -386,6 +389,7 @@ public sealed class ConfinedFileSet : IDisposable
                 if (Native.renameat(parent, temporary, parent, name) != 0)
                     throw Native.Error($"cannot replace '{target}'");
                 temporaryConsumed = true;
+                published = true;
             }
             else if (Native.linkat(parent, temporary, parent, name, 0) != 0)
             {
@@ -394,11 +398,17 @@ public sealed class ConfinedFileSet : IDisposable
                     throw Native.Error($"'{target}' already exists.", error);
                 throw Native.Error($"cannot publish '{target}'", error);
             }
+            else
+            {
+                published = true;
+            }
         }
         finally
         {
             if (!temporaryConsumed)
                 _ = Native.unlinkat(parent, temporary, 0);
+            if (published)
+                _ = Native.fsync(parent);
             _ = Native.close(parent);
         }
     }
@@ -410,6 +420,7 @@ public sealed class ConfinedFileSet : IDisposable
         var parent = OpenParent(_root, directory);
         var temporary = write.TempName ?? TemporaryName();
         var temporaryConsumed = false;
+        var published = false;
         try
         {
             if (write.TempName is null)
@@ -431,6 +442,7 @@ public sealed class ConfinedFileSet : IDisposable
                 if (Native.renameat(parent, temporary, parent, name) != 0)
                     throw Native.Error($"cannot replace '{target}'");
                 temporaryConsumed = true;
+                published = true;
             }
             else if (Native.linkat(parent, temporary, parent, name, 0) != 0)
             {
@@ -439,11 +451,17 @@ public sealed class ConfinedFileSet : IDisposable
                     throw Native.Error($"'{target}' already exists.", error);
                 throw Native.Error($"cannot publish '{target}'", error);
             }
+            else
+            {
+                published = true;
+            }
         }
         finally
         {
             if (!temporaryConsumed)
                 _ = Native.unlinkat(parent, temporary, 0);
+            if (published)
+                _ = Native.fsync(parent);
             _ = Native.close(parent);
         }
     }
@@ -561,6 +579,7 @@ public sealed class ConfinedFileSet : IDisposable
             // file write over a directory as the same IOException on every platform.
             throw new IOException($"'{target}' is a directory and cannot be replaced by a file.", exception);
         }
+        DurableFileSystem.FlushDirectory(Path.GetDirectoryName(target));
     }
 
     private static void WritePortableTemp(string path, byte[] bytes, UnixFileMode? mode)
@@ -781,6 +800,7 @@ public sealed class ConfinedFileSet : IDisposable
             if (Native.renameat(parent, temporary, parent, name) != 0)
                 throw Native.Error($"cannot replace '{target}'");
             consumed = true;
+            _ = Native.fsync(parent);
         }
         finally
         {
@@ -801,6 +821,7 @@ public sealed class ConfinedFileSet : IDisposable
         {
             File.CreateSymbolicLink(temporary, link.Target);
             File.Move(temporary, target, overwrite: true);
+            DurableFileSystem.FlushDirectory(directory);
         }
         catch
         {
@@ -864,6 +885,7 @@ public sealed class ConfinedFileSet : IDisposable
         RefuseLinkedParent(_root, relative);
         RefuseLinkedTarget(target);
         Directory.CreateDirectory(target);
+        DurableFileSystem.FlushDirectory(Path.GetDirectoryName(target));
     }
 
     private static void DeletePortable(string root, string relative)
@@ -876,10 +898,14 @@ public sealed class ConfinedFileSet : IDisposable
         {
             // Remove the link itself; never traverse it into its target.
             File.Delete(target);
+            DurableFileSystem.FlushDirectory(Path.GetDirectoryName(target));
             return;
         }
         if (File.Exists(target))
+        {
             File.Delete(target);
+            DurableFileSystem.FlushDirectory(Path.GetDirectoryName(target));
+        }
     }
 
     private static void DeleteLinux(string target, string root)
@@ -895,6 +921,10 @@ public sealed class ConfinedFileSet : IDisposable
                 var error = Marshal.GetLastPInvokeError();
                 if (error != Native.ENoEnt)
                     throw Native.Error($"cannot delete '{target}'", error);
+            }
+            else
+            {
+                _ = Native.fsync(parent);
             }
         }
         finally
@@ -1240,6 +1270,7 @@ public sealed class ConfinedFileSet : IDisposable
                     _ = Native.close(handle);
                     throw Native.Error($"cannot create '{Path.Combine(directory, segment)}'");
                 }
+                _ = Native.fsync(handle);
                 next = Native.openat(
                     handle,
                     segment,
@@ -1312,7 +1343,804 @@ public sealed class ConfinedFileSet : IDisposable
         internal static extern int fchmod(int fd, uint mode);
 
         [DllImport("libc", SetLastError = true)]
+        internal static extern int fsync(int fd);
+
+        [DllImport("libc", SetLastError = true)]
         internal static extern int close(int fd);
+
+        internal static IOException Error(string message, int? error = null) =>
+            new(message, new System.ComponentModel.Win32Exception(
+                error ?? Marshal.GetLastPInvokeError()));
+    }
+}
+
+/// <summary>Anchored path mutations used by the deployment and delivery executors. On Linux every
+/// parent below the caller's root is opened with <c>O_DIRECTORY|O_NOFOLLOW</c> and the final
+/// rename/unlink/symlink runs through those descriptors, so swapping a parent to a link cannot
+/// redirect the effect outside the root. Other platforms keep the documented check-then-act path
+/// operations with reparse-point checks.</summary>
+internal static class ConfinedPaths
+{
+    private const int AtRemoveDir = 0x200;
+    private const int ENoEnt = 2;
+    private const int EExist = 17;
+    private const int EXDev = 18;
+    private const int ENotDir = 20;
+    private const int EIsDir = 21;
+    private const int EInval = 22;
+    private const int EPerM = 1;
+    private const int ELoop = 40;
+
+    internal readonly record struct Parent(int Descriptor, string Name) : IDisposable
+    {
+        public void Dispose()
+        {
+            if (Name is not null && Descriptor >= 0)
+                DurableFileSystem.CloseDescriptor(Descriptor);
+        }
+    }
+
+    internal static void EnsureDirectory(string root, string directory, Action<string>? created = null)
+    {
+        var full = Path.GetFullPath(directory);
+        var rootFull = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        if (string.Equals(rootFull, full, comparison))
+        {
+            if (!Directory.Exists(rootFull))
+            {
+                created?.Invoke(rootFull);
+                Directory.CreateDirectory(rootFull);
+                DurableFileSystem.FlushDirectory(Path.GetDirectoryName(rootFull));
+            }
+            return;
+        }
+        if (!OperatingSystem.IsLinux())
+        {
+            RefuseLinkedParents(rootFull, full);
+            if (IsLinkedPath(full))
+                throw new IOException($"'{full}' is a symbolic link.");
+            if (Directory.Exists(full))
+                return;
+            var current = rootFull;
+            var relative = Relative(rootFull, full);
+            if (relative.Length == 0)
+                return;
+            foreach (var segment in relative.Split(Path.DirectorySeparatorChar))
+            {
+                current = Path.Combine(current, segment);
+                if (Directory.Exists(current))
+                    continue;
+                created?.Invoke(current);
+                Directory.CreateDirectory(current);
+                DurableFileSystem.FlushDirectory(Path.GetDirectoryName(current));
+            }
+            return;
+        }
+
+        var descriptor = OpenRoot(rootFull, create: true);
+        try
+        {
+            var relative = Relative(rootFull, full);
+            if (relative.Length == 0)
+                return;
+            var current = rootFull;
+            foreach (var segment in relative.Split(
+                Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+            {
+                current = Path.Combine(current, segment);
+                var next = Native.openat(
+                    descriptor,
+                    segment,
+                    Native.ODirectory | Native.ONoFollow | Native.OCloseOnExec,
+                    0);
+                if (next >= 0)
+                {
+                    _ = Native.close(descriptor);
+                    descriptor = next;
+                    continue;
+                }
+                var error = Marshal.GetLastPInvokeError();
+                if (error == ENotDir || error == ELoop)
+                    throw new IOException($"'{current}' crosses a symbolic link.");
+                if (error != ENoEnt)
+                    throw Native.Error($"cannot open '{current}'", error);
+                created?.Invoke(current);
+                if (Native.mkdirat(descriptor, segment, Native.Mode0755) != 0
+                    && Marshal.GetLastPInvokeError() != EExist)
+                {
+                    throw Native.Error($"cannot create '{current}'");
+                }
+                _ = Native.fsync(descriptor);
+                next = Native.openat(
+                    descriptor,
+                    segment,
+                    Native.ODirectory | Native.ONoFollow | Native.OCloseOnExec,
+                    0);
+                if (next < 0)
+                    throw Native.Error($"cannot open '{current}'");
+                _ = Native.close(descriptor);
+                descriptor = next;
+            }
+        }
+        finally
+        {
+            _ = Native.close(descriptor);
+        }
+    }
+
+    /// <summary>Moves one path. The destination must be below <paramref name="destinationRoot"/>;
+    /// the source uses the same no-follow walk when it is below <paramref name="sourceRoot"/> and
+    /// resolves normally when it is an external caller-owned staging path.</summary>
+    internal static void Move(
+        string source,
+        string? sourceRoot,
+        string destination,
+        string destinationRoot,
+        bool crossVolumeFallback = false)
+    {
+        var sourceFull = Path.GetFullPath(source);
+        var destinationFull = Path.GetFullPath(destination);
+        if (!OperatingSystem.IsLinux())
+        {
+            if (sourceRoot is not null && PathSafety.IsWithin(sourceRoot, sourceFull))
+                RefuseLinkedParents(sourceRoot, sourceFull);
+            RefuseLinkedParents(destinationRoot, destinationFull);
+            if (Directory.Exists(sourceFull))
+                Directory.Move(sourceFull, destinationFull);
+            else
+                File.Move(sourceFull, destinationFull);
+            DurableFileSystem.FlushDirectory(Path.GetDirectoryName(sourceFull));
+            DurableFileSystem.FlushDirectory(Path.GetDirectoryName(destinationFull));
+            return;
+        }
+
+        var sourceParent = sourceRoot is not null
+            && PathSafety.IsWithin(sourceRoot, sourceFull)
+            ? OpenParent(sourceRoot, sourceFull, create: false)
+            : OpenExternalParent(sourceFull);
+        try
+        {
+            using var destinationParent = OpenParent(
+                destinationRoot, destinationFull, create: true);
+            if (RenameNoReplace(
+                sourceParent.Descriptor,
+                sourceParent.Name,
+                destinationParent.Descriptor,
+                destinationParent.Name))
+            {
+                _ = Native.fsync(sourceParent.Descriptor);
+                _ = Native.fsync(destinationParent.Descriptor);
+                return;
+            }
+            var error = Marshal.GetLastPInvokeError();
+            if (error == EXDev && crossVolumeFallback)
+            {
+                MoveCrossVolume(sourceParent, destinationParent);
+                return;
+            }
+            if (error == EExist)
+            {
+                throw new IOException(
+                    $"'{destinationFull}' already exists.",
+                    new System.ComponentModel.Win32Exception(error));
+            }
+            throw Native.Error($"cannot move '{sourceFull}' to '{destinationFull}'", error);
+        }
+        finally
+        {
+            sourceParent.Dispose();
+        }
+    }
+
+    /// <summary>Deletes a file, symbolic link or (when <paramref name="recursive"/>) directory
+    /// through an anchored parent descriptor and fsyncs that parent after the unlink.</summary>
+    internal static bool Delete(string target, string root, bool recursive = true)
+    {
+        var full = Path.GetFullPath(target);
+        if (!OperatingSystem.IsLinux())
+        {
+            RefuseLinkedParents(root, full);
+            if (Directory.Exists(full) && !IsLinkedPath(full))
+            {
+                if (!recursive)
+                    Directory.Delete(full);
+                else
+                    Directory.Delete(full, recursive: true);
+                DurableFileSystem.FlushDirectory(Path.GetDirectoryName(full));
+                return true;
+            }
+            if (!File.Exists(full) && new FileInfo(full).LinkTarget is null)
+                return false;
+            File.Delete(full);
+            DurableFileSystem.FlushDirectory(Path.GetDirectoryName(full));
+            return true;
+        }
+
+        if (!TryOpenParent(root, full, create: false, out var parent))
+            return false;
+        try
+        {
+            if (Native.unlinkat(parent.Descriptor, parent.Name, 0) == 0)
+            {
+                _ = Native.fsync(parent.Descriptor);
+                return true;
+            }
+            var error = Marshal.GetLastPInvokeError();
+            if (error == ENoEnt)
+                return false;
+            if ((error != EIsDir && error != EPerM) || !recursive)
+                throw Native.Error($"cannot delete '{full}'", error);
+
+            var child = Native.openat(
+                parent.Descriptor,
+                parent.Name,
+                Native.ODirectory | Native.ONoFollow | Native.OCloseOnExec,
+                0);
+            if (child < 0)
+            {
+                var childError = Marshal.GetLastPInvokeError();
+                if (childError == ENoEnt)
+                    return false;
+                if (childError is ELoop or ENotDir)
+                {
+                    if (Native.unlinkat(parent.Descriptor, parent.Name, 0) == 0)
+                    {
+                        _ = Native.fsync(parent.Descriptor);
+                        return true;
+                    }
+                    throw Native.Error($"cannot delete '{full}'");
+                }
+                throw Native.Error($"cannot open '{full}'", childError);
+            }
+            try
+            {
+                RemoveContents(child, full);
+                _ = Native.fsync(child);
+            }
+            finally
+            {
+                _ = Native.close(child);
+            }
+            if (Native.unlinkat(parent.Descriptor, parent.Name, AtRemoveDir) != 0
+                && Marshal.GetLastPInvokeError() != ENoEnt)
+            {
+                throw Native.Error($"cannot delete '{full}'");
+            }
+            _ = Native.fsync(parent.Descriptor);
+            return true;
+        }
+        finally
+        {
+            parent.Dispose();
+        }
+    }
+
+    internal static Parent OpenParentForWrite(string root, string fullPath) =>
+        OpenParent(root, fullPath, create: true);
+
+    internal static string AnchoredPath(int directory, string name) =>
+        "/proc/self/fd/"
+        + directory.ToString(CultureInfo.InvariantCulture)
+        + "/" + name;
+
+    internal static void PublishNoReplace(int directory, string temporary, string name)
+    {
+        if (Native.linkat(directory, temporary, directory, name, 0) != 0)
+        {
+            var error = Marshal.GetLastPInvokeError();
+            if (error == EExist)
+                throw new IOException(
+                    $"'{name}' already exists.",
+                    new System.ComponentModel.Win32Exception(error));
+            throw Native.Error($"cannot publish '{name}'", error);
+        }
+        _ = Native.unlinkat(directory, temporary, 0);
+        _ = Native.fsync(directory);
+    }
+
+    internal static bool TryUnlinkAt(int directory, string name, bool flush = true)
+    {
+        if (Native.unlinkat(directory, name, 0) == 0)
+        {
+            if (flush)
+                _ = Native.fsync(directory);
+            return true;
+        }
+        var error = Marshal.GetLastPInvokeError();
+        if (error == ENoEnt)
+            return false;
+        throw Native.Error($"cannot delete '{name}'", error);
+    }
+
+    internal static bool TryDeleteEmptyDirectory(string root, string folder)
+    {
+        var full = Path.GetFullPath(folder);
+        if (!OperatingSystem.IsLinux())
+        {
+            RefuseLinkedParents(root, full);
+            if (!Directory.Exists(full) || IsLinkedPath(full)
+                || Directory.EnumerateFileSystemEntries(full).Any())
+            {
+                return false;
+            }
+            Directory.Delete(full);
+            DurableFileSystem.FlushDirectory(Path.GetDirectoryName(full));
+            return true;
+        }
+        if (!TryOpenParent(root, full, create: false, out var parent))
+            return false;
+        try
+        {
+            if (Native.unlinkat(parent.Descriptor, parent.Name, AtRemoveDir) != 0)
+            {
+                var error = Marshal.GetLastPInvokeError();
+                if (error is ENoEnt or ENotDir or ELoop or EExist or 39)
+                    return false;
+                throw Native.Error($"cannot delete '{full}'", error);
+            }
+            _ = Native.fsync(parent.Descriptor);
+            return true;
+        }
+        finally
+        {
+            parent.Dispose();
+        }
+    }
+
+    private static bool RenameNoReplace(
+        int sourceDirectory,
+        string sourceName,
+        int destinationDirectory,
+        string destinationName)
+    {
+        try
+        {
+            if (Native.renameat2(
+                sourceDirectory,
+                sourceName,
+                destinationDirectory,
+                destinationName,
+                1) == 0)
+            {
+                return true;
+            }
+            var error = Marshal.GetLastPInvokeError();
+            if (error is not (EInval or 38))
+                return false;
+        }
+        catch (Exception exception) when (exception is DllNotFoundException
+            or EntryPointNotFoundException
+            or MarshalDirectiveException)
+        {
+            // Older libc without renameat2 falls through to the check-then-rename path.
+        }
+
+        // Fallback for libc without renameat2: refuse an existing entry, then rename. Linux
+        // filesystems with renameat2 use the atomic no-replace flag above.
+        var probe = Native.openat(
+            destinationDirectory,
+            destinationName,
+            Native.OReadOnly | Native.ONoFollow | Native.OCloseOnExec,
+            0);
+        if (probe >= 0)
+        {
+            _ = Native.close(probe);
+            Marshal.SetLastPInvokeError(EExist);
+            return false;
+        }
+        var probeError = Marshal.GetLastPInvokeError();
+        if (probeError != ENoEnt)
+        {
+            // ELOOP means a symbolic link already occupies the destination.
+            Marshal.SetLastPInvokeError(EExist);
+            return false;
+        }
+        if (Native.renameat(
+            sourceDirectory,
+            sourceName,
+            destinationDirectory,
+            destinationName) == 0)
+        {
+            return true;
+        }
+        return false;
+    }
+
+    private static void MoveCrossVolume(Parent source, Parent destination)
+    {
+        var link = ReadLinkAt(source.Descriptor, source.Name);
+        var temporary = ".re-" + Guid.NewGuid().ToString("n") + ".tmp";
+        var created = false;
+        try
+        {
+            if (link is not null)
+            {
+                if (Native.symlinkat(link, destination.Descriptor, temporary) != 0)
+                    throw Native.Error($"cannot recreate symbolic link '{source.Name}'");
+                created = true;
+            }
+            else
+            {
+                var fileDescriptor = Native.openat(
+                    source.Descriptor,
+                    source.Name,
+                    Native.ONoFollow | Native.OCloseOnExec,
+                    0);
+                if (fileDescriptor < 0)
+                    throw Native.Error($"cannot open '{source.Name}'");
+                try
+                {
+                    var anchoredSource = "/proc/self/fd/"
+                        + fileDescriptor.ToString(CultureInfo.InvariantCulture);
+                    var anchoredDestination = "/proc/self/fd/"
+                        + destination.Descriptor.ToString(CultureInfo.InvariantCulture)
+                        + "/" + temporary;
+                    ContentDeploymentLinks.Copy(anchoredSource, anchoredDestination);
+                    created = true;
+                }
+                finally
+                {
+                    _ = Native.close(fileDescriptor);
+                }
+            }
+
+            if (Native.linkat(
+                destination.Descriptor,
+                temporary,
+                destination.Descriptor,
+                destination.Name,
+                0) != 0)
+            {
+                var error = Marshal.GetLastPInvokeError();
+                throw Native.Error(
+                    $"cannot publish '{destination.Name}'", error);
+            }
+            _ = Native.unlinkat(destination.Descriptor, temporary, 0);
+            created = false;
+            _ = Native.fsync(destination.Descriptor);
+            if (Native.unlinkat(source.Descriptor, source.Name, 0) != 0
+                && Marshal.GetLastPInvokeError() != ENoEnt)
+            {
+                throw Native.Error($"cannot remove moved source '{source.Name}'");
+            }
+            _ = Native.fsync(source.Descriptor);
+        }
+        catch
+        {
+            if (created)
+                _ = Native.unlinkat(destination.Descriptor, temporary, 0);
+            throw;
+        }
+    }
+
+    private static void RemoveContents(int directory, string label)
+    {
+        var duplicate = Native.dup(directory);
+        if (duplicate < 0)
+            throw Native.Error($"cannot read '{label}'");
+        var stream = Native.fdopendir(duplicate);
+        if (stream == IntPtr.Zero)
+        {
+            _ = Native.close(duplicate);
+            throw Native.Error($"cannot read '{label}'");
+        }
+        try
+        {
+            while (true)
+            {
+                var entry = Native.readdir(stream);
+                if (entry == IntPtr.Zero)
+                    break;
+                // Linux dirent: ino(8), off(8), reclen(2), type(1), name at offset 19.
+                var name = Marshal.PtrToStringUTF8(entry + 19);
+                if (string.IsNullOrEmpty(name) || name is "." or "..")
+                    continue;
+                if (Native.unlinkat(directory, name, 0) == 0)
+                    continue;
+                var error = Marshal.GetLastPInvokeError();
+                if (error == ENoEnt)
+                    continue;
+                if (error != EIsDir && error != EPerM)
+                    throw Native.Error($"cannot delete '{label}/{name}'", error);
+
+                var child = Native.openat(
+                    directory,
+                    name,
+                    Native.ODirectory | Native.ONoFollow | Native.OCloseOnExec,
+                    0);
+                if (child < 0)
+                {
+                    var childError = Marshal.GetLastPInvokeError();
+                    if (childError == ENoEnt)
+                        continue;
+                    if (childError is ELoop or ENotDir)
+                    {
+                        if (Native.unlinkat(directory, name, 0) != 0
+                            && Marshal.GetLastPInvokeError() != ENoEnt)
+                        {
+                            throw Native.Error($"cannot delete '{label}/{name}'");
+                        }
+                        continue;
+                    }
+                    throw Native.Error($"cannot open '{label}/{name}'", childError);
+                }
+                try
+                {
+                    RemoveContents(child, label + "/" + name);
+                }
+                finally
+                {
+                    _ = Native.close(child);
+                }
+                if (Native.unlinkat(directory, name, AtRemoveDir) != 0
+                    && Marshal.GetLastPInvokeError() != ENoEnt)
+                {
+                    throw Native.Error($"cannot delete '{label}/{name}'");
+                }
+            }
+        }
+        finally
+        {
+            _ = Native.closedir(stream);
+        }
+    }
+
+    private static Parent OpenParent(string root, string fullPath, bool create)
+    {
+        if (!TryOpenParent(root, fullPath, create, out var parent))
+            throw new IOException($"Cannot open the parent directory of '{fullPath}'.");
+        return parent;
+    }
+
+    private static bool TryOpenParent(
+        string root,
+        string fullPath,
+        bool create,
+        out Parent parent)
+    {
+        parent = default;
+        var full = Path.GetFullPath(fullPath);
+        var rootFull = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        if (string.Equals(rootFull, full, StringComparison.Ordinal)
+            || !PathSafety.IsWithin(rootFull, full))
+        {
+            throw new IOException($"'{full}' is outside root '{rootFull}'.");
+        }
+
+        var relative = Path.GetRelativePath(rootFull, full);
+        var segments = relative.Split(
+            Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length == 0)
+            throw new IOException($"'{full}' has no file name below '{rootFull}'.");
+        var name = segments[^1];
+        var descriptor = OpenRoot(rootFull, create);
+        if (descriptor < 0)
+        {
+            parent = new Parent(-1, name);
+            return false;
+        }
+        try
+        {
+            for (var index = 0; index < segments.Length - 1; index++)
+            {
+                var segment = segments[index];
+                var next = Native.openat(
+                    descriptor,
+                    segment,
+                    Native.ODirectory | Native.ONoFollow | Native.OCloseOnExec,
+                    0);
+                if (next < 0)
+                {
+                    var error = Marshal.GetLastPInvokeError();
+                    if (error == ENoEnt && create)
+                    {
+                        if (Native.mkdirat(descriptor, segment, Native.Mode0755) != 0
+                            && Marshal.GetLastPInvokeError() != EExist)
+                        {
+                            throw Native.Error(
+                                $"cannot create '{Path.Combine(rootFull, segment)}'");
+                        }
+                        _ = Native.fsync(descriptor);
+                        next = Native.openat(
+                            descriptor,
+                            segment,
+                            Native.ODirectory | Native.ONoFollow | Native.OCloseOnExec,
+                            0);
+                        if (next < 0)
+                            throw Native.Error(
+                                $"cannot open '{Path.Combine(rootFull, segment)}'");
+                    }
+                    else if (error == ENoEnt)
+                    {
+                        _ = Native.close(descriptor);
+                        descriptor = -1;
+                        parent = new Parent(-1, name);
+                        return false;
+                    }
+                    else if (error is ELoop or ENotDir)
+                    {
+                        throw new IOException(
+                            $"'{Path.Combine(rootFull, segment)}' crosses a symbolic link.");
+                    }
+                    else
+                    {
+                        throw Native.Error(
+                            $"cannot open '{Path.Combine(rootFull, segment)}'", error);
+                    }
+                }
+                _ = Native.close(descriptor);
+                descriptor = next;
+            }
+            parent = new Parent(descriptor, name);
+            descriptor = -1;
+            return true;
+        }
+        finally
+        {
+            if (descriptor >= 0)
+                _ = Native.close(descriptor);
+        }
+    }
+
+    private static Parent OpenExternalParent(string fullPath)
+    {
+        var full = Path.GetFullPath(fullPath);
+        var directory = Path.GetDirectoryName(full)
+            ?? throw new IOException($"'{full}' has no parent directory.");
+        var name = Path.GetFileName(full);
+        if (string.IsNullOrEmpty(name))
+            throw new IOException($"'{full}' has no file name.");
+        var descriptor = Native.open(directory, Native.ODirectory | Native.OCloseOnExec);
+        if (descriptor < 0)
+            throw Native.Error($"cannot open '{directory}'");
+        return new Parent(descriptor, name);
+    }
+
+    private static int OpenRoot(string root, bool create)
+    {
+        var descriptor = Native.open(root, Native.ODirectory | Native.OCloseOnExec);
+        if (descriptor >= 0)
+            return descriptor;
+        if (!create)
+            return -1;
+        Directory.CreateDirectory(root);
+        DurableFileSystem.FlushDirectory(Path.GetDirectoryName(root));
+        descriptor = Native.open(root, Native.ODirectory | Native.OCloseOnExec);
+        if (descriptor < 0)
+            throw Native.Error($"cannot open '{root}'");
+        return descriptor;
+    }
+
+    private static string Relative(string root, string full)
+    {
+        var relative = Path.GetRelativePath(root, full);
+        if (relative == ".")
+            return string.Empty;
+        if (relative == ".."
+            || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            || Path.IsPathRooted(relative))
+        {
+            throw new IOException($"'{full}' escapes root '{root}'.");
+        }
+        return relative;
+    }
+
+    private static void RefuseLinkedParents(string root, string fullPath)
+    {
+        var rootFull = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        var full = Path.GetFullPath(fullPath);
+        if (!PathSafety.IsWithin(rootFull, full)
+            || string.Equals(rootFull, full, StringComparison.Ordinal))
+        {
+            throw new IOException($"'{full}' is outside root '{rootFull}'.");
+        }
+        var current = rootFull;
+        var segments = Relative(rootFull, full).Split(
+            Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
+        for (var index = 0; index < segments.Length - 1; index++)
+        {
+            current = Path.Combine(current, segments[index]);
+            if (IsLinkedPath(current))
+                throw new IOException($"'{full}' crosses a symbolic link.");
+            if (!Directory.Exists(current))
+                return;
+        }
+    }
+
+    private static bool IsLinkedPath(string path)
+    {
+        try
+        {
+            if (new DirectoryInfo(path).LinkTarget is not null
+                || new FileInfo(path).LinkTarget is not null)
+            {
+                return true;
+            }
+            return (File.Exists(path) || Directory.Exists(path))
+                && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static string? ReadLinkAt(int directory, string name)
+    {
+        var buffer = new byte[4096];
+        var length = Native.readlinkat(directory, name, buffer, (nuint)buffer.Length);
+        if (length >= 0)
+            return Encoding.UTF8.GetString(buffer, 0, checked((int)length));
+        var error = Marshal.GetLastPInvokeError();
+        if (error == EInval)
+            return null;
+        throw Native.Error($"cannot inspect '{name}'", error);
+    }
+
+    private static class Native
+    {
+        internal const int OReadOnly = 0;
+        internal const int ODirectory = 0x10000;
+        internal const int ONoFollow = 0x20000;
+        internal const int OCloseOnExec = 0x80000;
+        internal const int Mode0755 = 0x1ED;
+
+        [DllImport("libc", EntryPoint = "open", SetLastError = true)]
+        internal static extern int open(string path, int flags);
+
+        [DllImport("libc", EntryPoint = "openat", SetLastError = true)]
+        internal static extern int openat(int dirfd, string path, int flags, int mode);
+
+        [DllImport("libc", EntryPoint = "mkdirat", SetLastError = true)]
+        internal static extern int mkdirat(int dirfd, string path, int mode);
+
+        [DllImport("libc", EntryPoint = "renameat", SetLastError = true)]
+        internal static extern int renameat(
+            int olddirfd, string oldpath, int newdirfd, string newpath);
+
+        [DllImport("libc", EntryPoint = "renameat2", SetLastError = true)]
+        internal static extern int renameat2(
+            int olddirfd,
+            string oldpath,
+            int newdirfd,
+            string newpath,
+            uint flags);
+
+        [DllImport("libc", EntryPoint = "linkat", SetLastError = true)]
+        internal static extern int linkat(
+            int olddirfd, string oldpath, int newdirfd, string newpath, int flags);
+
+        [DllImport("libc", EntryPoint = "symlinkat", SetLastError = true)]
+        internal static extern int symlinkat(string target, int newdirfd, string linkpath);
+
+        [DllImport("libc", EntryPoint = "unlinkat", SetLastError = true)]
+        internal static extern int unlinkat(int dirfd, string path, int flags);
+
+        [DllImport("libc", EntryPoint = "readlinkat", SetLastError = true)]
+        internal static extern nint readlinkat(
+            int dirfd, string path, [Out] byte[] buffer, nuint bufferSize);
+
+        [DllImport("libc", EntryPoint = "fsync", SetLastError = true)]
+        internal static extern int fsync(int fd);
+
+        [DllImport("libc", EntryPoint = "close", SetLastError = true)]
+        internal static extern int close(int fd);
+
+        [DllImport("libc", EntryPoint = "dup", SetLastError = true)]
+        internal static extern int dup(int fd);
+
+        [DllImport("libc", EntryPoint = "fdopendir", SetLastError = true)]
+        internal static extern IntPtr fdopendir(int fd);
+
+        [DllImport("libc", EntryPoint = "readdir", SetLastError = true)]
+        internal static extern IntPtr readdir(IntPtr directory);
+
+        [DllImport("libc", EntryPoint = "closedir", SetLastError = true)]
+        internal static extern int closedir(IntPtr directory);
 
         internal static IOException Error(string message, int? error = null) =>
             new(message, new System.ComponentModel.Win32Exception(

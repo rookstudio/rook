@@ -55,7 +55,7 @@ missing means 1, `kind` missing means an extension, `distribution` missing means
 | `contributes` | Schema 3. Games a surface can show without loading the assembly, and `commandRoots` for lazy composition. |
 | `sha256` | Entry assembly digest, 64 hexadecimal characters. |
 | `signature`, `signatureAlgorithm`, `signatureVersion` | Admission signature and the canonical text it covers. |
-| `files` | Files covered by signature version 2, 3 or 4, each with its SHA-256. |
+| `files` | Files covered by signature version 2, 3, 4 or 5, each with its SHA-256. |
 
 `requires[]` entries require `id`; `range` is a semantic version range using the same grammar as
 the signed index (exact, `*`, comparisons, caret and tilde), and `optional` defaults to false. The
@@ -76,4 +76,5 @@ aggregator). Duplicate or malformed roots are refused, a root cannot also appear
 use signature version 3 or later, which binds `contributes.commandRoots`.
 
 Pinned trust requires signature version 4: versions 1-3 do not bind the normalized dependency
-graph, so a signature could be carried over to a different `requires` range.
+graph, so a signature could be carried over to a different `requires` range. A manifest that
+declares `platforms` requires signature version 5, which also binds the sorted platform list.

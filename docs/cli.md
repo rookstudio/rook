@@ -161,7 +161,7 @@ rl content purge --instance main --yes
 
 `diff` is the read-only plan; `conflicts` returns the same plan plus every conflict the ownership
 record already reports, with stable kind, entry ids and winner. `deploy` refuses without `--yes` and
-can pin that exact plan with `--plan-hash`. `verify` deep-hashes every recorded target and reports
+requires `--plan-hash` from the reviewed `diff` plan. `verify` deep-hashes every recorded target and reports
 drift as findings while the command itself succeeds. `ingest` records modified or untracked files as
 external bytes: it writes only the ownership record, and a later plan preserves those bytes rather
 than deleting them. `purge` removes only files the ownership record names, restores displaced

@@ -712,6 +712,7 @@ type Re.Platform.IPlatformPaths
   property System.String DataHome
   property System.String Home
 type Re.Platform.IProcessQuery
+  method Re.Platform.ProcessQueryResult Find(Re.Platform.ProcessQuerySpec)
   method Re.Platform.ProcessQueryResult Find(System.String)
 type Re.Platform.IProcessSession
   method System.Threading.Tasks.Task StopAsync(System.Threading.CancellationToken)
@@ -741,6 +742,18 @@ type Re.Platform.JavaRuntimeInfo
   property System.Nullable<System.Int32> Major
   property System.String Detail
   property System.String Executable
+type Re.Platform.ProcessCommandLineMatch
+  ctor(System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Platform.ProcessCommandLineMatch <Clone>$()
+  method System.Boolean Equals(Re.Platform.ProcessCommandLineMatch)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Platform.ProcessCommandLineMatch, Re.Platform.ProcessCommandLineMatch)
+  method System.Boolean op_Inequality(Re.Platform.ProcessCommandLineMatch, Re.Platform.ProcessCommandLineMatch)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Collections.Generic.IReadOnlyList<System.String> Arguments
+  property System.Collections.Generic.IReadOnlyList<System.String> ProcessNames
 type Re.Platform.ProcessQueryResult
   ctor(System.Boolean, System.Collections.Generic.IReadOnlyList<System.Int32>)
   method Re.Platform.ProcessQueryResult <Clone>$()
@@ -753,6 +766,18 @@ type Re.Platform.ProcessQueryResult
   method System.Void Deconstruct(ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<System.Int32>)
   property System.Boolean Running
   property System.Collections.Generic.IReadOnlyList<System.Int32> ProcessIds
+type Re.Platform.ProcessQuerySpec
+  ctor(System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<Re.Platform.ProcessCommandLineMatch>)
+  method Re.Platform.ProcessQuerySpec <Clone>$()
+  method System.Boolean Equals(Re.Platform.ProcessQuerySpec)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Platform.ProcessQuerySpec, Re.Platform.ProcessQuerySpec)
+  method System.Boolean op_Inequality(Re.Platform.ProcessQuerySpec, Re.Platform.ProcessQuerySpec)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<Re.Platform.ProcessCommandLineMatch>)
+  property System.Collections.Generic.IReadOnlyList<Re.Platform.ProcessCommandLineMatch> CommandLines
+  property System.Collections.Generic.IReadOnlyList<System.String> Names
 type Re.Platform.ProcessSessionResult
   ctor(System.Boolean, System.Boolean, System.Nullable<System.Int32>, System.String, System.TimeSpan)
   method Re.Platform.ProcessSessionResult <Clone>$()

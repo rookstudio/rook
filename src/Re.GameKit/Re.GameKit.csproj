@@ -7,6 +7,7 @@
     <PackageDescription>Game-facing building blocks: confined paths, atomic files, bounded archives, verified downloads, tool processes and Java discovery.</PackageDescription>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="BouncyCastle.Cryptography" />
     <PackageReference Include="SharpCompress" />
     <PackageReference Include="System.IO.Hashing" />
   </ItemGroup>

@@ -391,6 +391,12 @@ public sealed class ContentDeploymentEngine
                 ContentDeploymentErrorCodes.PlanMismatch,
                 "The request names a different instance than the call.");
         }
+        if (string.IsNullOrWhiteSpace(request.ExpectedPlanHash))
+        {
+            throw new ContentCapabilityException(
+                ContentDeploymentErrorCodes.PlanMismatch,
+                "The request must carry the approved plan hash.");
+        }
 
         var (resolved, autoFallback) = ResolveMethod(request.Method);
         using var handle = await AcquireLockAsync(ct).ConfigureAwait(false);
@@ -410,8 +416,7 @@ public sealed class ContentDeploymentEngine
         // A plan hash names the decision; an attempt id names this run. Backups and the journal
         // are keyed by the attempt so a retried identical plan never collides with old backups.
         var operationId = ContentDeploymentPlanner.AttemptId(planHash);
-        if (request.ExpectedPlanHash is { Length: > 0 } expected
-            && !string.Equals(expected, planHash, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(request.ExpectedPlanHash, planHash, StringComparison.OrdinalIgnoreCase))
         {
             throw new ContentCapabilityException(
                 ContentDeploymentErrorCodes.PlanMismatch,
@@ -572,8 +577,16 @@ public sealed class ContentDeploymentEngine
             CleanupUndo(operationId);
         }
 
-        var (restoreWarnings, _) = RestoreBackups(restorable);
+        var (restoreWarnings, remaining) = RestoreBackups(restorable);
         warnings.AddRange(restoreWarnings);
+        if (preserved.Count > 0)
+        {
+            // Rewrite the manifest with the entries whose bytes are still in the backup area.
+            // Restored entries have returned to their targets; failed or tampered entries stay
+            // named so they remain discoverable after the ownership record is gone.
+            var stillPreserved = remaining.Concat(execution.Backups).ToList();
+            WritePurgeManifest(operationId, instanceId, stillPreserved);
+        }
         RemoveEmptyDirectories(lockfile.Directories);
         return new ContentDeploymentResult(
             true,
@@ -1005,7 +1018,7 @@ public sealed class ContentDeploymentEngine
             {
                 warnings.Add(
                     $"The backup for '{backup.RelativePath}' cannot be restored: "
-                    + exception.Message);
+                    + $"{exception.Message} Its bytes remain at '{backup.BackupPath}'.");
                 remaining.Add(backup);
                 continue;
             }
@@ -1019,9 +1032,11 @@ public sealed class ContentDeploymentEngine
             }
             try
             {
-                ContentDeploymentExecutor.EnsureNoSymlinkParents(target, _roots[backup.RootId]);
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                ContentDeploymentExecutor.MovePath(backupFull, target);
+                var root = _roots[backup.RootId];
+                ContentDeploymentExecutor.EnsureNoSymlinkParents(target, root);
+                VerifyBackupIntegrity(backup, backupFull);
+                ContentDeploymentExecutor.EnsureDirectorySafe(Path.GetDirectoryName(target)!, root);
+                ContentDeploymentExecutor.MovePath(backupFull, target, _stateDirectory, root);
             }
             catch (Exception exception) when (exception is IOException
                 or UnauthorizedAccessException
@@ -1029,11 +1044,35 @@ public sealed class ContentDeploymentEngine
             {
                 warnings.Add(
                     $"The backup for '{backup.RelativePath}' could not be restored: "
-                    + exception.Message);
+                    + $"{exception.Message} Its bytes remain at '{backup.BackupPath}'.");
                 remaining.Add(backup);
             }
         }
         return (warnings, remaining);
+    }
+
+    /// <summary>Fails closed when a backup has no recorded fingerprint (a record from an older
+    /// build) or when its bytes no longer match the size and SHA-256 captured when it was made.
+    /// The preserved bytes are never moved over a target after a mismatch.</summary>
+    private static void VerifyBackupIntegrity(
+        ContentLockedBackup backup,
+        string backupFull)
+    {
+        if (backup.Sha256 is not { Length: 64 })
+        {
+            throw new ContentCapabilityException(
+                ContentDeploymentErrorCodes.JournalInvalid,
+                $"The backup '{backup.BackupPath}' has no recorded digest and cannot be verified.");
+        }
+        var actual = ContentBackupIntegrity.Capture(backupFull);
+        if (!ContentBackupIntegrity.Matches(backup, actual))
+        {
+            throw new ContentCapabilityException(
+                ContentDeploymentErrorCodes.JournalInvalid,
+                $"The backup '{backup.BackupPath}' failed its integrity check: recorded "
+                + $"{backup.Size} bytes / {backup.Sha256}, found {actual.Size} bytes / "
+                + $"{actual.Sha256}.");
+        }
     }
 
     /// <summary>Removes folders the deployment created when purge leaves them empty. A non-empty
@@ -1045,15 +1084,11 @@ public sealed class ContentDeploymentEngine
         {
             try
             {
+                var root = _roots[directory.RootId];
                 var path = TargetPath(
                     new ContentFileTarget(directory.RootId, directory.RelativePath));
-                if (Directory.Exists(path)
-                    && new DirectoryInfo(path).LinkTarget is null
-                    && !Directory.EnumerateFileSystemEntries(path).Any())
-                {
-                    ContentDeploymentExecutor.EnsureNoSymlinkParents(path, _roots[directory.RootId]);
-                    Directory.Delete(path);
-                }
+                ContentDeploymentExecutor.EnsureNoSymlinkParents(path, root);
+                _ = ConfinedPaths.TryDeleteEmptyDirectory(root, path);
             }
             catch (Exception exception) when (exception is IOException
                 or UnauthorizedAccessException

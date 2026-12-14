@@ -313,7 +313,8 @@ public sealed record ModuleRevocationList(
 
     /// <summary>Returns the matching revocation reason, or null when the module is not revoked. An
     /// id-only entry revokes every version; an optional version and digest narrow the selector. A
-    /// digest selector matches only a manifest that declared its digest.</summary>
+    /// digest selector is checked against both the manifest's declared digest and the actual entry
+    /// assembly bytes.</summary>
     public string? Match(string id, string version, string? sha256)
     {
         foreach (var entry in Document.Revoked ?? [])
@@ -374,6 +375,10 @@ public static class ModuleRevocationFeed
 
     /// <summary>The cache file name below the product cache root.</summary>
     public const string CacheFileName = "revocations.json";
+
+    /// <summary>The highest issued-at timestamp this cache has accepted. Kept beside the cache so
+    /// replacing or replaying an older signed list cannot silently roll revocation forward.</summary>
+    internal const string WatermarkFileName = "revocations.watermark";
 
     /// <summary>How long a cached document is used without a network request.</summary>
     public static TimeSpan FreshCache => TimeSpan.FromMinutes(15);
@@ -548,12 +553,30 @@ public static class ModuleRevocationFeed
         }
 
         var cacheFile = Path.Combine(cacheRoot, CacheFileName);
+        var watermarkFile = Path.Combine(cacheRoot, WatermarkFileName);
+        var watermark = TryReadWatermark(watermarkFile);
         var cachedJson = TryReadCache(cacheFile);
-        if (cachedJson is not null && CacheIsFresh(cacheFile, now))
+        ModuleRevocationList? cachedVerified = null;
+        string? cacheRejection = null;
+        if (cachedJson is not null)
         {
-            var cached = LoadDocument(cachedJson, cacheFile, out _);
-            if (cached is not null)
-                return Accept(cached, fromCache: true, warning: null, policy.OfflineGraceDays);
+            var loaded = LoadDocument(cachedJson, cacheFile, out _);
+            if (loaded is not null && watermark is { } floor
+                && loaded.Document.IssuedAt < floor)
+            {
+                cacheRejection =
+                    $"Cached revocation list '{cacheFile}' predates the recorded revocation "
+                    + $"watermark {floor.ToUniversalTime():O}; refusing the rolled-back cache.";
+            }
+            else if (loaded is not null)
+            {
+                cachedVerified = loaded;
+            }
+        }
+        if (cachedVerified is not null && CacheIsFresh(cacheFile, now))
+        {
+            TryWriteWatermark(watermarkFile, cachedVerified.Document.IssuedAt);
+            return Accept(cachedVerified, fromCache: true, warning: null, policy.OfflineGraceDays);
         }
 
         var urls = string.IsNullOrWhiteSpace(explicitUrl)
@@ -585,20 +608,49 @@ public static class ModuleRevocationFeed
                     permissive ? null : verificationError);
             }
 
+            var acceptedFloor = watermark ?? cachedVerified?.Document.IssuedAt;
+            if (acceptedFloor is { } high && verified.Document.IssuedAt < high)
+            {
+                if (cachedVerified is not null)
+                {
+                    TryWriteWatermark(watermarkFile, cachedVerified.Document.IssuedAt);
+                    var staleWarning =
+                        $"Module revocation feed '{url}' is older than the newest verified list "
+                        + $"{high.ToUniversalTime():O}; keeping the cached list.";
+                    return Accept(
+                        cachedVerified,
+                        fromCache: true,
+                        warning: staleWarning,
+                        policy.OfflineGraceDays);
+                }
+
+                var rollback =
+                    $"Module revocation feed '{url}' was issued {verified.Document.IssuedAt:O}, "
+                    + $"older than the recorded watermark {high.ToUniversalTime():O}; refusing "
+                    + "the replayed list.";
+                var permissive = policy.Mode == ModuleTrustMode.Permissive;
+                return new ModuleRevocationFeedResult(
+                    null,
+                    "unusable",
+                    false,
+                    permissive ? rollback : null,
+                    permissive ? null : rollback);
+            }
+
             TryWriteCache(cacheFile, json);
+            TryWriteWatermark(watermarkFile, verified.Document.IssuedAt);
             return Accept(verified, fromCache: false, warning: null, policy.OfflineGraceDays);
         }
 
-        if (cachedJson is not null)
+        if (cachedVerified is not null)
         {
-            var fallback = LoadDocument(cachedJson, cacheFile, out _);
-            if (fallback is not null)
-            {
-                var warning = string.Join(" ", failures)
-                    + " Using the cached revocation list.";
-                return Accept(fallback, fromCache: true, warning, policy.OfflineGraceDays);
-            }
+            var warning = string.Join(" ", failures)
+                + " Using the cached revocation list.";
+            TryWriteWatermark(watermarkFile, cachedVerified.Document.IssuedAt);
+            return Accept(cachedVerified, fromCache: true, warning, policy.OfflineGraceDays);
         }
+        if (cacheRejection is not null)
+            failures.Add(cacheRejection);
 
         var failure = string.Join(" ", failures);
         return required
@@ -785,6 +837,49 @@ public static class ModuleRevocationFeed
             or ArgumentException)
         {
             // A cache write must not turn a verified online list into a failure.
+        }
+    }
+
+    private static DateTimeOffset? TryReadWatermark(string path)
+    {
+        try
+        {
+            if (!File.Exists(path) || new FileInfo(path).Length > 1024)
+                return null;
+            var text = File.ReadAllText(path).Trim();
+            return DateTimeOffset.TryParse(
+                text,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.RoundtripKind,
+                out var value)
+                ? value.ToUniversalTime()
+                : null;
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static void TryWriteWatermark(string path, DateTimeOffset issuedAt)
+    {
+        try
+        {
+            var directory = Path.GetDirectoryName(path)!;
+            Directory.CreateDirectory(directory);
+            AtomicFile.Write(
+                path,
+                Encoding.UTF8.GetBytes(
+                    issuedAt.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture)));
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or ArgumentException
+            or PathSafetyException)
+        {
+            // A watermark write failure is not allowed to discard a verified list; the authenticated
+            // cache still carries the newest document it could persist.
         }
     }
 }

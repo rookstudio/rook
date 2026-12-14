@@ -89,9 +89,11 @@ public sealed class ContentDeploymentPerformanceTests
                 $"mods/file-{index}.bin", source, entryId: $"entry-{index}");
         }
 
+        var engine = fixture.Engine(defaultMethod: ContentDeploymentMethods.Copy);
+        var plan = await engine.PlanAsync("instance", desired, ContentDeploymentMethods.Copy);
         var stopwatch = Stopwatch.StartNew();
-        var result = await fixture.Engine(defaultMethod: ContentDeploymentMethods.Copy)
-            .ApplyAsync("instance", desired, DeploymentFixture.Confirmed());
+        var result = await engine.ApplyAsync(
+            "instance", desired, DeploymentFixture.Confirmed(plan.PlanHash));
         stopwatch.Stop();
 
         result.Linked.Should().Be(desired.Length);

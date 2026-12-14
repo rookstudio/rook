@@ -383,6 +383,80 @@ public sealed class SteamDiscoveryTests : IDisposable
         app.DlcAppIds.Should().Equal(210897u, 592800u);
     }
 
+    [Fact]
+    public void ParsesBetaKeyFromUserConfigAndKeepsExistingFields()
+    {
+        var root = Path.Combine(_root, "steam");
+        Write(@"steamapps/appmanifest_1281930.acf", """
+            "AppState"
+            {
+                "appid" "1281930"
+                "name" "tModLoader"
+                "StateFlags" "4"
+                "installdir" "tModLoader"
+                "buildid" "123"
+                "LastUpdated" "1795704300"
+                "UserConfig"
+                {
+                    "BetaKey" "preview-v2026.1"
+                }
+            }
+            """, root);
+        Directory.CreateDirectory(Path.Combine(root, "steamapps", "common", "tModLoader"));
+
+        var environment = SteamEnvironment.Discover(
+            [1281930], new SteamDiscoveryOptions(Root: root, Home: _root));
+        var app = environment!.FindApp(1281930)!;
+
+        app.AppId.Should().Be(1281930u);
+        app.Name.Should().Be("tModLoader");
+        app.InstallDirectory.Should().Be(
+            Path.GetFullPath(Path.Combine(root, "steamapps", "common", "tModLoader")));
+        app.LibraryRoot.Should().Be(root);
+        app.BuildId.Should().Be("123");
+        app.LastUpdated.Should().Be(DateTimeOffset.FromUnixTimeSeconds(1795704300));
+        app.FullyInstalled.Should().BeTrue();
+        app.StateFlags.Should().Be(4);
+        app.BetaKey.Should().Be("preview-v2026.1");
+        environment.ManifestIssues.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void MissingOrEmptyBetaKeyIsReadAsStable()
+    {
+        var root = Path.Combine(_root, "steam");
+        Write(@"steamapps/appmanifest_1281930.acf", """
+            "AppState"
+            {
+                "appid" "1281930"
+                "name" "tModLoader"
+                "StateFlags" "4"
+                "installdir" "tModLoader"
+            }
+            """, root);
+        Write(@"steamapps/appmanifest_105600.acf", """
+            "AppState"
+            {
+                "appid" "105600"
+                "name" "Terraria"
+                "StateFlags" "4"
+                "installdir" "Terraria"
+                "UserConfig"
+                {
+                    "BetaKey" ""
+                }
+            }
+            """, root);
+        Directory.CreateDirectory(Path.Combine(root, "steamapps", "common", "tModLoader"));
+        Directory.CreateDirectory(Path.Combine(root, "steamapps", "common", "Terraria"));
+
+        var environment = SteamEnvironment.Discover(
+            [1281930, 105600], new SteamDiscoveryOptions(Root: root, Home: _root));
+
+        environment!.FindApp(1281930)!.BetaKey.Should().BeNull();
+        environment.FindApp(105600)!.BetaKey.Should().BeNull();
+    }
+
     private void WriteApp(string root, uint id, string name, string installDir)
     {
         Write($@"steamapps/appmanifest_{id}.acf", $$"""

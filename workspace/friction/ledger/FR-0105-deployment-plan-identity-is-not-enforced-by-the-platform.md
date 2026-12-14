@@ -1,9 +1,13 @@
 # FR-0105: Deployment plan identity is not enforced by the platform
 
-- **Status:** open
+- **Status:** fixed
 - **Severity:** p1
 - **Area:** game/drg
 - **Found:** 2026-12-13
+- **Fixed:** 2026-12-14
+- **Guard:** test: rook/tests/Re.GameKit.Tests/ContentDeploymentIntegrityTests.cs
+- **Guard:** test: rook-games/games/minecraft/tests/Re.Module.Minecraft.Tests/MinecraftContentDeploymentTests.cs
+- **Guard:** gate: rook/gate.sh
 - **Source:** `rook/src/Re.GameKit/ContentDeployment/ContentDeploymentEngine.cs`, `rook-games/games/drg/modules/Re.Module.Drg/DrgContentDeployment.cs`
 
 ## Symptom
@@ -22,9 +26,16 @@ Plan identity lives entirely in `ContentDeploymentRequest.ExpectedPlanHash`, an 
 product workflow therefore has no proof that the review and the write used the same plan, and a
 game-local adapter can silently weaken the guarantee.
 
-## Next
+## Resolution
 
-Require plan identity at the seam: let the platform workflow carry the approved `PlanHash` into
-`ApplyAsync` (or add an apply token derived from a plan), refuse a mismatch by contract, and add a
-shared `IContentDeployment` conformance test that fails an adapter which ignores it. Migrate DRG,
-Minecraft and the other deployment adapters once the contract enforces it.
+`ContentDeploymentEngine.ApplyAsync` now requires a non-empty `ExpectedPlanHash` and refuses a
+missing or mismatched hash with `PlanMismatch` before any effect. The CLI operations, DRG, Hytale,
+Minecraft and the archive/FOMOD installers forward the approved plan hash, and internal callers
+plan before applying. Recovery stays explicit (`RecoverAsync` or the next apply recovery) so an
+approved plan computed before recovery cannot silently authorize post-recovery effects.
+
+## Prevention
+
+`ContentDeploymentIntegrityTests` and the Minecraft deployment tests assert missing and mismatched
+hashes cause no writes, and `DeploymentFixture.ApplyConfirmedAsync` requires an approved hash.
+The shared conformance tests cover the contract invariant in `rook/gate.sh`.

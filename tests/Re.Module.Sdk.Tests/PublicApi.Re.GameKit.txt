@@ -1017,7 +1017,13 @@ type Re.GameKit.PathSafety
 type Re.GameKit.PathSafetyException
   ctor(System.String)
 type Re.GameKit.ProcessProbe
+  method System.Boolean IsRunning(Re.Platform.IProcessQuery, Re.Platform.ProcessQuerySpec, System.Boolean)
   method System.Boolean IsRunning(Re.Platform.IProcessQuery, System.Collections.Generic.IEnumerable<System.String>, System.Boolean)
+type Re.GameKit.SignedManifestVerifier
+  ctor(System.Collections.Generic.IReadOnlyList<System.String>)
+  method System.Boolean Verify(System.ReadOnlySpan<System.Byte>, System.String, System.String, System.String)
+  method System.Boolean VerifyMessage(System.ReadOnlySpan<System.Byte>, System.String)
+  method System.Byte[] Message(System.String, System.String, System.ReadOnlySpan<System.Byte>)
 type Re.GameKit.ToolException
   ctor(System.String, System.Exception)
 type Re.GameKit.ToolRequest

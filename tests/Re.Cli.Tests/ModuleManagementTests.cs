@@ -331,11 +331,18 @@ public sealed class ModuleManagementTests
         using var layout = new Layout();
         var package = layout.CreatePackage();
         var keyPath = Path.Combine(layout.Base, "modules.pem");
+        string revocationPath;
         using (var key = ECDsa.Create(ECCurve.NamedCurves.nistP256))
+        {
             File.WriteAllText(keyPath, key.ExportSubjectPublicKeyInfoPem());
+            revocationPath = WriteRevocation(layout.Base, "revocations.json", key);
+        }
         var rl = await HarnessAsync(
             layout.Root,
-            new ModuleTrustPolicy(ModuleTrustMode.Pinned, keyPath));
+            new ModuleTrustPolicy(ModuleTrustMode.Pinned, keyPath)
+            {
+                RevocationPath = revocationPath,
+            });
 
         var installed = await rl.RunAsync("module", "install", package);
 

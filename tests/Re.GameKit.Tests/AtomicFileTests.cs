@@ -83,5 +83,26 @@ public sealed class AtomicFileTests
             .Be("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824");
     }
 
+    [Fact]
+    public void DurableDirectoryFlushIsSafeForExistingMissingAndFilePathInputs()
+    {
+        using var tree = new TempTree();
+        var directory = Path.Combine(tree.Root, "directory");
+        Directory.CreateDirectory(directory);
+        if (OperatingSystem.IsLinux())
+            DurableFileSystem.FlushDirectory(directory).Should().BeTrue();
+        else
+            FluentActions.Invoking(() => DurableFileSystem.FlushDirectory(directory))
+                .Should().NotThrow();
+
+        DurableFileSystem.FlushDirectory(Path.Combine(tree.Root, "missing"))
+            .Should().BeFalse();
+        DurableFileSystem.FlushDirectory(null).Should().BeFalse();
+        var file = Path.Combine(tree.Root, "file");
+        File.WriteAllText(file, "content");
+        if (OperatingSystem.IsLinux())
+            DurableFileSystem.FlushDirectory(file).Should().BeFalse();
+    }
+
     private sealed record Payload(string Name, int[] Values);
 }

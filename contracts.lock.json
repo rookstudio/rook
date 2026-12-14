@@ -3,14 +3,14 @@
   "contracts": {
     "Re.Module.Contracts": {
       "state": "unstable",
-      "version": 22,
+      "version": 23,
       "file": "tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Contracts.txt",
-      "sha256": "cf19b3b6eb85ccc0fc998d37613752931b133238615c89cc9c2e1806a056c7e1",
+      "sha256": "a67659ad356803cbd6d500da34939f9da7266c29459b319540014acaa8595aef",
       "lastDecision": {
         "date": "2026-12-14",
-        "reason": "Bump module contract to 4 for contributes.commandRoots",
+        "reason": "Add process command-line match seam for managed game detection",
         "adr": "",
-        "version": 22
+        "version": 23
       }
     }
   }

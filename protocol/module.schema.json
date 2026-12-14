@@ -226,7 +226,7 @@
           "description": "Optional. CLI command roots this module participates in for lazy composition. At most 32 roots of at most 64 characters; each starts with an ASCII letter or digit and uses letters, digits, \"-\", \"_\", \".\", or \":\". A duplicate or a root also listed in contributes.games[].roots is refused. One admitted module must register the root as a command group."
         }
       },
-      "description": "Optional, schema 3 and later. Declarative catalog contributions: game catalog entries and lazy command-root participation. A manifest that declares contributes must use schema 3, and under pinned trust it must also carry signature version 4. A schema-3-or-later module with kind 'game' must declare at least one contributes.games entry."
+      "description": "Optional, schema 3 and later. Declarative catalog contributions: game catalog entries and lazy command-root participation. A manifest that declares contributes must use schema 3, and under pinned trust it must also carry signature version 4 (version 5 when platforms are declared). A schema-3-or-later module with kind 'game' must declare at least one contributes.games entry."
     },
     "sha256": {
       "type": [
@@ -257,10 +257,11 @@
         1,
         2,
         3,
-        4
+        4,
+        5
       ],
       "default": 1,
-      "description": "Optional. Which canonical text the signature covers: 1 (or absent) signs the identity and entry assembly digest only; 2 additionally signs every file named in files; 3 also signs the loader-relevant manifest declarations; 4 also signs the normalized requires dependency graph. The host refuses any other value. Pinned trust admits only version 4."
+      "description": "Optional. Which canonical text the signature covers: 1 (or absent) signs the identity and entry assembly digest only; 2 additionally signs every file named in files; 3 also signs the loader-relevant manifest declarations; 4 also signs the normalized requires dependency graph; 5 also signs the declared operating-system platforms. The host refuses any other value. Pinned trust requires version 4 and requires version 5 when platforms are declared."
     },
     "files": {
       "type": [
@@ -270,7 +271,7 @@
       "items": {
         "$ref": "#/$defs/signedFile"
       },
-      "description": "Optional. Every file a signature-version-2 or 3 signature covers, with its declared SHA-256. Required and non-empty for those versions and must name the entry assembly; absent for version 1, where a present files list is refused. Paths are unique, relative and free of '..', a leading root, a backslash or NUL."
+      "description": "Optional. Every file a signature-version-2, 3, 4 or 5 signature covers, with its declared SHA-256. Required and non-empty for those versions and must name the entry assembly; absent for version 1, where a present files list is refused. Paths are unique, relative and free of '..', a leading root, a backslash or NUL."
     }
   },
   "$defs": {

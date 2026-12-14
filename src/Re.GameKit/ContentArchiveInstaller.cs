@@ -256,13 +256,20 @@ public sealed class ContentArchiveInstaller(
                     size));
             }
 
+            var deploymentPlan = await engine.PlanAsync(
+                    request.InstanceId,
+                    desired,
+                    ContentDeploymentMethods.Copy,
+                    ct)
+                .ConfigureAwait(false);
             var deployment = await engine.ApplyAsync(
                     request.InstanceId,
                     desired,
                     new ContentDeploymentRequest(
                         request.InstanceId,
                         Confirmed: true,
-                        Method: ContentDeploymentMethods.Copy),
+                        Method: ContentDeploymentMethods.Copy,
+                        ExpectedPlanHash: deploymentPlan.PlanHash),
                     progress,
                     ct)
                 .ConfigureAwait(false);

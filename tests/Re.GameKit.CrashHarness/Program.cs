@@ -30,16 +30,24 @@ for (var index = 0; index < options.Ops; index++)
 
 if (options.Scenario == "same-revision")
 {
+    var plan = await engine.PlanAsync("instance", desired, ContentDeploymentMethods.Copy);
     await engine.ApplyAsync("instance", desired, new ContentDeploymentRequest(
-        "instance", Confirmed: true, Method: ContentDeploymentMethods.Copy));
+        "instance",
+        Confirmed: true,
+        Method: ContentDeploymentMethods.Copy,
+        ExpectedPlanHash: plan.PlanHash));
     var target = Path.Combine(game, "file-0.bin");
     File.WriteAllText(target, "user edit");
 }
 
 if (options.Scenario is "purge" or "purge-restored-backup")
 {
+    var plan = await engine.PlanAsync("instance", desired, ContentDeploymentMethods.Copy);
     await engine.ApplyAsync("instance", desired, new ContentDeploymentRequest(
-        "instance", Confirmed: true, Method: ContentDeploymentMethods.Copy));
+        "instance",
+        Confirmed: true,
+        Method: ContentDeploymentMethods.Copy,
+        ExpectedPlanHash: plan.PlanHash));
 }
 
 if (options.Scenario == "purge-restored-backup")
@@ -50,18 +58,22 @@ if (options.Scenario == "purge-restored-backup")
     File.WriteAllText(target, "user edit");
     var replacement = Path.Combine(cache, "file-0-v2.bin");
     File.WriteAllText(replacement, "v2-0");
+    var replacementDesired = new ContentDeploymentFile(
+        "entry-0",
+        new ContentFileTarget("game", "file-0.bin"),
+        replacement,
+        AtomicFile.Sha256File(replacement),
+        new FileInfo(replacement).Length);
+    var plan = await engine.PlanAsync(
+        "instance", [replacementDesired], ContentDeploymentMethods.Copy);
     await engine.ApplyAsync(
         "instance",
-        [
-            new ContentDeploymentFile(
-                "entry-0",
-                new ContentFileTarget("game", "file-0.bin"),
-                replacement,
-                AtomicFile.Sha256File(replacement),
-                new FileInfo(replacement).Length),
-        ],
+        [replacementDesired],
         new ContentDeploymentRequest(
-            "instance", Confirmed: true, Method: ContentDeploymentMethods.Copy));
+            "instance",
+            Confirmed: true,
+            Method: ContentDeploymentMethods.Copy,
+            ExpectedPlanHash: plan.PlanHash));
 }
 
 ContentDeploymentFaults.Hit = (point, index) =>
@@ -82,8 +94,12 @@ if (options.Scenario.StartsWith("purge", StringComparison.Ordinal))
 }
 else
 {
+    var plan = await engine.PlanAsync("instance", desired, ContentDeploymentMethods.Copy);
     await engine.ApplyAsync("instance", desired, new ContentDeploymentRequest(
-        "instance", Confirmed: true, Method: ContentDeploymentMethods.Copy));
+        "instance",
+        Confirmed: true,
+        Method: ContentDeploymentMethods.Copy,
+        ExpectedPlanHash: plan.PlanHash));
 }
 Console.WriteLine("DONE");
 return 0;

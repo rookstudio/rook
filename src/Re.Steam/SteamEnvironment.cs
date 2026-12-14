@@ -668,6 +668,8 @@ public sealed class SteamEnvironment
             var updated = ParseUnixTime(
                 ValveKeyValues.String(state, "LastUpdated"));
             var targetBuild = ValveKeyValues.String(state, "TargetBuildID");
+            var betaKey = ValveKeyValues.String(
+                ValveKeyValues.Object(state, "UserConfig"), "BetaKey");
             apps[appId] = new SteamApp(
                 appId,
                 name,
@@ -688,6 +690,7 @@ public sealed class SteamEnvironment
                         : null,
                 InstalledDepots = ParseInstalledDepots(state),
                 SharedDepots = ParseSharedDepots(state),
+                BetaKey = string.IsNullOrWhiteSpace(betaKey) ? null : betaKey,
             };
         }
         catch (Exception exception) when (exception is

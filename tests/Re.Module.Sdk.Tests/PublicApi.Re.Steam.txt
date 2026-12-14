@@ -18,6 +18,7 @@ type Re.Steam.SteamApp
   property System.Int32 StateFlags
   property System.Nullable<System.DateTimeOffset> LastUpdated
   property System.Nullable<System.Int64> SizeOnDisk
+  property System.String BetaKey
   property System.String BuildId
   property System.String InstallDirectory
   property System.String InstallState

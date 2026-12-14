@@ -101,6 +101,12 @@ internal sealed partial class ContentOperationsAdapter
     {
         RequireYes(input.Yes, "Deploying content writes the instance; re-run with --yes.");
         ValidateDeploymentMethod(input.Method);
+        if (string.IsNullOrWhiteSpace(input.PlanHash))
+        {
+            throw new ContentCapabilityException(
+                ContentDeploymentErrorCodes.PlanMismatch,
+                "Pass --plan-hash from `content diff` so the deploy is pinned to the approved plan.");
+        }
         var deployment = await ResolveDeploymentAsync(input.Game, input.Instance, ct)
             .ConfigureAwait(false);
         var result = Normalize(await deployment.ApplyAsync(

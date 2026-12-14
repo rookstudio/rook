@@ -28,6 +28,7 @@ machine-read copy; edit the constant and this row in the same change.
 | Signature version, all files (`ModuleSignaturePayload.AllFilesVersion`) | `2` <!-- check: signature.all-files=2 --> |
 | Signature version, manifest and files (`ModuleSignaturePayload.ManifestAndFilesVersion`) | `3` <!-- check: signature.manifest-and-files=3 --> |
 | Signature version, dependency graph (`ModuleSignaturePayload.DependencyGraphVersion`) | `4` <!-- check: signature.dependency-graph=4 --> |
+| Signature version, platforms (`ModuleSignaturePayload.PlatformsVersion`) | `5` <!-- check: signature.platforms=5 --> |
 | Execution modes (`ModuleExecution`) | `in-process`, `isolated` <!-- check: execution.modes=in-process,isolated --> |
 | Distributions (`ModuleDistributions`) | `bundled`, `registry` <!-- check: distribution.values=bundled,registry --> |
 | Module kinds (`ModuleKinds`) | `game`, `extension` <!-- check: kind.tokens=game,extension --> |

@@ -299,6 +299,84 @@ public sealed class BackupTests
     }
 
     [Fact]
+    public async Task StoreOwnedBackupGameKeepsLauncherSetsAndRecordsStoreOmission()
+    {
+        var root = NewRoot();
+        try
+        {
+            var paths = Paths(Path.Combine(root, "source"));
+            Directory.CreateDirectory(paths.Data);
+            File.WriteAllText(Path.Combine(paths.Data, "state.json"), "{}");
+            var launcher = Path.Combine(root, "launcher");
+            Directory.CreateDirectory(launcher);
+            File.WriteAllText(Path.Combine(launcher, "profile.json"), "{}");
+            File.WriteAllText(Path.Combine(launcher, "local.pak"), "local");
+            var install = Path.Combine(root, "steam-install");
+            Directory.CreateDirectory(install);
+            File.WriteAllText(Path.Combine(install, "game.pak"), "store-owned");
+            var status = new FakeStoreBackupGame(
+                "eco:store-owned",
+                new BackupSet("state", "Launcher state", launcher,
+                [
+                    new BackupItem(
+                        Path.Combine(launcher, "profile.json"),
+                        BackupContentClass.Metadata),
+                    new BackupItem(
+                        Path.Combine(launcher, "local.pak"),
+                        BackupContentClass.LocalContent,
+                        "local source"),
+                ]));
+
+            var result = await Service(paths, status).CreateAsync(
+                Path.Combine(root, "backups"), "recipe", CancellationToken.None);
+
+            result.Complete.Should().BeTrue();
+            result.OmissionCount.Should().Be(1);
+            result.Roots.Should().BeEquivalentTo([paths.Data, launcher]);
+            result.Games.Should().ContainSingle(game =>
+                game.GameId == "eco:store-owned"
+                && game.Sets == 1
+                && game.BundledFiles == 2
+                && game.OmittedFiles == 1);
+            var names = await EntriesAsync(result.Archive);
+            names.Should().Contain("games/eco-store-owned/state/profile.json");
+            names.Should().Contain("games/eco-store-owned/state/local.pak");
+            names.Should().NotContain(name => name.Contains("game.pak", StringComparison.Ordinal));
+            var manifest = await ManifestAsync(result.Archive);
+            manifest.RootElement.GetProperty("complete").GetBoolean().Should().BeTrue();
+            manifest.RootElement.GetProperty("omissions").EnumerateArray().Should().Contain(
+                omission => omission.GetProperty("gameId").GetString() == "eco:store-owned"
+                    && omission.GetProperty("path").GetString() == string.Empty
+                    && omission.GetProperty("reason").GetString()!.Contains("steam")
+                    && omission.GetProperty("reason").GetString()!.Contains("install files"));
+            manifest.RootElement.GetProperty("games").EnumerateArray().Should().Contain(game =>
+                game.GetProperty("gameId").GetString() == "eco:store-owned"
+                && game.GetProperty("sets").GetInt32() == 1
+                && game.GetProperty("bundledFiles").GetInt32() == 2
+                && game.GetProperty("omittedFiles").GetInt32() == 1);
+            manifest.RootElement.GetProperty("roots").EnumerateArray()
+                .Select(rootEntry => rootEntry.GetString())
+                .Should().BeEquivalentTo([paths.Data, launcher]);
+
+            Directory.Delete(launcher, recursive: true);
+            var restoreGame = new FakeStoreBackupGame("eco:store-owned");
+            await Service(paths, restoreGame).RestoreAsync(
+                result.Archive, null, includeLauncher: false, allowNetwork: false,
+                CancellationToken.None);
+
+            File.ReadAllText(Path.Combine(launcher, "profile.json")).Should().Be("{}");
+            File.ReadAllText(Path.Combine(launcher, "local.pak")).Should().Be("local");
+            File.ReadAllText(Path.Combine(install, "game.pak")).Should().Be("store-owned");
+            restoreGame.LastRestore.Should().NotBeNull();
+            restoreGame.LastRestore!.Sets.Should().ContainSingle(set => set.Id == "state");
+        }
+        finally
+        {
+            TestDirectory.Delete(root);
+        }
+    }
+
+    [Fact]
     public async Task RecordsAGameWithoutBackupCapabilityAsIncomplete()
     {
         var root = NewRoot();
@@ -695,6 +773,36 @@ public sealed class BackupTests
         public string ExternalStore => "steam";
         public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
             Task.FromResult(new GameStatus(id, id, true, "test", []));
+    }
+
+    private sealed class FakeStoreBackupGame(
+        string id,
+        params BackupSet[] sets) : IGameStatus, IBackupGame, IExternalStoreGame
+    {
+        public string Id => id;
+        public string GameId => id;
+        public string DisplayName => id;
+        public string ExternalStore => "steam";
+
+        public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
+            Task.FromResult(new GameStatus(id, id, true, "test", []));
+
+        public BackupRestoreContext? LastRestore { get; private set; }
+
+        public Task<IReadOnlyList<BackupSet>> DescribeBackupAsync(CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<BackupSet>>(sets);
+
+        public Task<BackupRestoreResult> RestoreAsync(
+            BackupRestoreContext context,
+            CancellationToken ct = default)
+        {
+            LastRestore = context;
+            return Task.FromResult(new BackupRestoreResult(
+                0,
+                context.Sets.SelectMany(set => set.Items).Count(item => !item.Bundled),
+                [],
+                []));
+        }
     }
 
     private sealed class FakeStatus(string id) : IGameStatus

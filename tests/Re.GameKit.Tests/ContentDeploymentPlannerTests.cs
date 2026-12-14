@@ -61,7 +61,8 @@ public sealed class ContentDeploymentPlannerTests
         plan.Operations[0].Reason.Should().Be("x/x/A");
         plan.Operations[0].ExpectedSha256.Should().Be(desired.Sha256);
 
-        var result = await engine.ApplyAsync("instance", [desired], DeploymentFixture.Confirmed(plan.PlanHash));
+        var result = await engine.ApplyAsync(
+            "instance", [desired], DeploymentFixture.Confirmed(plan.PlanHash));
 
         result.Applied.Should().BeTrue();
         result.Linked.Should().Be(1);
@@ -81,9 +82,9 @@ public sealed class ContentDeploymentPlannerTests
         var engine = fixture.Engine();
         var source = fixture.WriteSource("a.bin", "alpha");
         var desired = fixture.Desired("a.bin", source);
-        await engine.ApplyAsync("instance", [desired], DeploymentFixture.Confirmed());
+        await engine.ApplyConfirmedAsync("instance", [desired]);
 
-        var second = await engine.ApplyAsync("instance", [desired], DeploymentFixture.Confirmed());
+        var second = await engine.ApplyConfirmedAsync("instance", [desired]);
         var plan = await engine.PlanAsync("instance", [desired]);
 
         second.Linked.Should().Be(0);
@@ -105,7 +106,7 @@ public sealed class ContentDeploymentPlannerTests
         plan.Operations.Select(operation => operation.Kind).Should().Equal("backup", "link");
         plan.Operations[0].Reason.Should().Be("B/x/A");
 
-        var result = await engine.ApplyAsync("instance", [desired], DeploymentFixture.Confirmed());
+        var result = await engine.ApplyConfirmedAsync("instance", [desired]);
 
         result.BackedUp.Should().Be(1);
         fixture.ReadTarget("a.bin").Should().Be("ours");
@@ -121,7 +122,7 @@ public sealed class ContentDeploymentPlannerTests
         var engine = fixture.Engine();
         var source = fixture.WriteSource("a.bin", "v1");
         var first = fixture.Desired("a.bin", source);
-        await engine.ApplyAsync("instance", [first], DeploymentFixture.Confirmed());
+        await engine.ApplyConfirmedAsync("instance", [first]);
 
         fixture.WriteTarget("a.bin", "user edit");
         var updatedSource = fixture.WriteSource("b.bin", "v2");
@@ -131,7 +132,7 @@ public sealed class ContentDeploymentPlannerTests
         plan.Operations.Select(operation => operation.Kind).Should().Equal("backup", "link");
         plan.Operations[0].Reason.Should().Be("B/B/A");
 
-        var result = await engine.ApplyAsync("instance", [updated], DeploymentFixture.Confirmed());
+        var result = await engine.ApplyConfirmedAsync("instance", [updated]);
         result.BackedUp.Should().Be(1);
         File.ReadAllText(fixture.BackupFiles()[0]).Should().Be("user edit");
         fixture.ReadTarget("a.bin").Should().Be("v2");
@@ -144,7 +145,7 @@ public sealed class ContentDeploymentPlannerTests
         var engine = fixture.Engine();
         var source = fixture.WriteSource("a.bin", "alpha");
         var desired = fixture.Desired("a.bin", source);
-        await engine.ApplyAsync("instance", [desired], DeploymentFixture.Confirmed());
+        await engine.ApplyConfirmedAsync("instance", [desired]);
         fixture.WriteTarget("a.bin", "user edit");
 
         var plan = await engine.PlanAsync("instance", [desired]);
@@ -159,8 +160,7 @@ public sealed class ContentDeploymentPlannerTests
         using var fixture = new DeploymentFixture();
         var engine = fixture.Engine(defaultMethod: ContentDeploymentMethods.Copy);
         var source = fixture.WriteSource("a.bin", "v1");
-        await engine.ApplyAsync(
-            "instance", [fixture.Desired("a.bin", source)], DeploymentFixture.Confirmed());
+        await engine.ApplyConfirmedAsync("instance", [fixture.Desired("a.bin", source)]);
         var before = new FileInfo(fixture.Target("a.bin"));
         var timestamp = before.LastWriteTimeUtc;
 
@@ -170,8 +170,7 @@ public sealed class ContentDeploymentPlannerTests
         var plan = await engine.PlanAsync("instance", []);
 
         plan.Operations.Select(operation => operation.Kind).Should().Equal("backup");
-        var result = await engine.ApplyAsync(
-            "instance", [], DeploymentFixture.Confirmed());
+        var result = await engine.ApplyConfirmedAsync("instance", []);
         result.BackedUp.Should().Be(1);
         File.ReadAllText(fixture.BackupFiles().Single()).Should().Be("v2");
         File.Exists(fixture.Target("a.bin")).Should().BeFalse();
@@ -184,14 +183,14 @@ public sealed class ContentDeploymentPlannerTests
         var engine = fixture.Engine();
         var source = fixture.WriteSource("a.bin", "alpha");
         var desired = fixture.Desired("a.bin", source);
-        await engine.ApplyAsync("instance", [desired], DeploymentFixture.Confirmed());
+        await engine.ApplyConfirmedAsync("instance", [desired]);
 
         var plan = await engine.PlanAsync("instance", []);
         plan.Operations.Should().ContainSingle()
             .Which.Kind.Should().Be(ContentDeploymentOperationKinds.Unlink);
         plan.Operations[0].Reason.Should().Be("A/A/x");
 
-        var result = await engine.ApplyAsync("instance", [], DeploymentFixture.Confirmed());
+        var result = await engine.ApplyConfirmedAsync("instance", []);
         result.Removed.Should().Be(1);
         File.Exists(fixture.Target("a.bin")).Should().BeFalse();
     }
@@ -202,8 +201,7 @@ public sealed class ContentDeploymentPlannerTests
         using var fixture = new DeploymentFixture();
         var engine = fixture.Engine();
         var source = fixture.WriteSource("a.bin", "alpha");
-        await engine.ApplyAsync(
-            "instance", [fixture.Desired("a.bin", source)], DeploymentFixture.Confirmed());
+        await engine.ApplyConfirmedAsync("instance", [fixture.Desired("a.bin", source)]);
         fixture.WriteTarget("a.bin", "user edit");
 
         var plan = await engine.PlanAsync("instance", []);
@@ -211,7 +209,7 @@ public sealed class ContentDeploymentPlannerTests
             .Which.Kind.Should().Be(ContentDeploymentOperationKinds.Backup);
         plan.Operations[0].Reason.Should().Be("B/A/x");
 
-        var result = await engine.ApplyAsync("instance", [], DeploymentFixture.Confirmed());
+        var result = await engine.ApplyConfirmedAsync("instance", []);
         result.BackedUp.Should().Be(1);
         File.Exists(fixture.Target("a.bin")).Should().BeFalse();
         File.ReadAllText(fixture.BackupFiles()[0]).Should().Be("user edit");
@@ -418,8 +416,7 @@ public sealed class ContentDeploymentPlannerTests
         plan.CanApply.Should().BeFalse();
         plan.Conflicts.Should().Contain(conflict =>
             conflict.Kind == ContentDeploymentErrorCodes.SourceMissing && conflict.Blocking);
-        var apply = () => engine.ApplyAsync(
-            "instance", [low, high], DeploymentFixture.Confirmed());
+        var apply = () => engine.ApplyConfirmedAsync("instance", [low, high]);
         (await apply.Should().ThrowAsync<ContentCapabilityException>())
             .Which.Code.Should().Be(ContentDeploymentErrorCodes.SourceMissing);
         File.Exists(fixture.Target("a.bin")).Should().BeFalse();
@@ -540,7 +537,7 @@ public sealed class ContentDeploymentPlannerTests
         plan.Conflicts.Should().ContainSingle()
             .Which.Kind.Should().Be(ContentDeploymentErrorCodes.SourceMissing);
 
-        var apply = () => engine.ApplyAsync("instance", [desired], DeploymentFixture.Confirmed());
+        var apply = () => engine.ApplyConfirmedAsync("instance", [desired]);
         (await apply.Should().ThrowAsync<ContentCapabilityException>())
             .Which.Code.Should().Be(ContentDeploymentErrorCodes.SourceMissing);
         File.Exists(Path.Combine(fixture.State, "lockfile.json")).Should().BeFalse();
@@ -571,6 +568,30 @@ public sealed class ContentDeploymentPlannerTests
         var applied = await engine.ApplyAsync(
             "instance", [desired], DeploymentFixture.Confirmed(first.PlanHash));
         applied.Applied.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task ApplyWithoutApprovedPlanHashRefusesBeforeAnyEffect(string? planHash)
+    {
+        using var fixture = new DeploymentFixture();
+        var engine = fixture.Engine();
+        var source = fixture.WriteSource("a.bin", "alpha");
+        var desired = fixture.Desired("a.bin", source);
+        var request = new ContentDeploymentRequest(
+            "instance",
+            Confirmed: true,
+            Method: ContentDeploymentMethods.Copy,
+            ExpectedPlanHash: planHash);
+
+        var apply = () => engine.ApplyAsync("instance", [desired], request);
+
+        (await apply.Should().ThrowAsync<ContentCapabilityException>())
+            .Which.Code.Should().Be(ContentDeploymentErrorCodes.PlanMismatch);
+        File.Exists(fixture.Target("a.bin")).Should().BeFalse();
+        Directory.Exists(fixture.State).Should().BeFalse();
     }
 
     [Fact]
@@ -647,15 +668,14 @@ public sealed class ContentDeploymentPlannerTests
         var engine = fixture.Engine(defaultMethod: ContentDeploymentMethods.Copy);
         var source = fixture.WriteSource("a.bin", "alpha");
         var desired = fixture.Desired("a.bin", source);
-        await engine.ApplyAsync("instance", [desired], DeploymentFixture.Confirmed());
+        await engine.ApplyConfirmedAsync("instance", [desired]);
         File.Delete(source);
 
         var plan = await engine.PlanAsync("instance", [desired]);
 
         plan.CanApply.Should().BeTrue();
         plan.Operations.Should().BeEmpty();
-        var second = await engine.ApplyAsync(
-            "instance", [desired], DeploymentFixture.Confirmed());
+        var second = await engine.ApplyConfirmedAsync("instance", [desired]);
         second.Applied.Should().BeTrue();
         fixture.ReadTarget("a.bin").Should().Be("alpha");
     }

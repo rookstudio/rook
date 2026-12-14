@@ -98,6 +98,9 @@ expected: dict[str, str | None] = {
     "signature.dependency-graph": constant(
         trust, r"public const int DependencyGraphVersion = (\d+);",
         "ModuleSignaturePayload.DependencyGraphVersion"),
+    "signature.platforms": constant(
+        trust, r"public const int PlatformsVersion = (\d+);",
+        "ModuleSignaturePayload.PlatformsVersion"),
     "execution.modes": ",".join(filter(None, [
         constant(manifest, r'public const string InProcess = "([^"]+)";',
                  "ModuleExecution.InProcess"),
@@ -201,12 +204,12 @@ if all(expected[key] is not None for key in
 signature_numbers = [
     int(expected[key]) for key in
     ("signature.entry-only", "signature.all-files", "signature.manifest-and-files",
-     "signature.dependency-graph")
+     "signature.dependency-graph", "signature.platforms")
     if expected[key] is not None]
-if len(signature_numbers) == 4 and (
+if len(signature_numbers) == 5 and (
         signature_numbers != sorted(signature_numbers)
-        or len(set(signature_numbers)) != 4):
-    fail(f"source: signature versions are not four increasing values: {signature_numbers}")
+        or len(set(signature_numbers)) != 5):
+    fail(f"source: signature versions are not five increasing values: {signature_numbers}")
 
 # The "what a module must declare" table must cover every host API from 1 through the generated
 # module default, so a contract bump cannot leave a stale row set behind.
@@ -239,7 +242,7 @@ execution_tokens = set(normalize("execution.modes", expected["execution.modes"] 
 signature_tokens = {
     int(expected[key]) for key in
     ("signature.entry-only", "signature.all-files", "signature.manifest-and-files",
-     "signature.dependency-graph")
+     "signature.dependency-graph", "signature.platforms")
     if expected[key]
 }
 

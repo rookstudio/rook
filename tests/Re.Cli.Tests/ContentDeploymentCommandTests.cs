@@ -122,6 +122,24 @@ public sealed class ContentDeploymentCommandTests
     }
 
     [Fact]
+    public async Task DeployWithoutPlanHashRefusesBeforeAnyCapabilityCall()
+    {
+        var game = new FakeDeploymentGame();
+        var adapter = Adapter(game);
+
+        var result = await adapter.ExecuteAsync(
+            "content.deploy",
+            new ContentDeployInput(Instance: "main", Yes: true),
+            new NoContext(),
+            CancellationToken.None);
+
+        result.Succeeded.Should().BeFalse();
+        result.Error!.Code.Should().Be(ContentDeploymentErrorCodes.PlanMismatch);
+        game.ApplyCalls.Should().Be(0);
+        game.PlanCalls.Should().Be(0);
+    }
+
+    [Fact]
     public async Task DeployCarriesConsentMethodAndPlanHash()
     {
         var game = new FakeDeploymentGame();
@@ -161,7 +179,7 @@ public sealed class ContentDeploymentCommandTests
 
         var result = await adapter.ExecuteAsync(
             "content.deploy",
-            new ContentDeployInput(Instance: "main", Yes: true),
+            new ContentDeployInput(Instance: "main", PlanHash: "plan-hash", Yes: true),
             new NoContext(),
             CancellationToken.None);
 
@@ -182,7 +200,7 @@ public sealed class ContentDeploymentCommandTests
 
         var result = await adapter.ExecuteAsync(
             "content.deploy",
-            new ContentDeployInput(Instance: "main", Yes: true),
+            new ContentDeployInput(Instance: "main", PlanHash: "plan-hash", Yes: true),
             new NoContext(),
             CancellationToken.None);
 
@@ -552,7 +570,8 @@ public sealed class ContentDeploymentCommandTests
         plan.Error!.Code.Should().Be(ContentDeploymentErrorCodes.NoCapability);
 
         var apply = await Adapter(new FakeDeploymentGame { NullResult = true }).ExecuteAsync(
-            "content.deploy", new ContentDeployInput(Instance: "main", Yes: true),
+            "content.deploy", new ContentDeployInput(
+                Instance: "main", PlanHash: "plan-hash", Yes: true),
             new NoContext(), CancellationToken.None);
         apply.Succeeded.Should().BeFalse();
         apply.Error!.Code.Should().Be(ContentDeploymentErrorCodes.NoCapability);

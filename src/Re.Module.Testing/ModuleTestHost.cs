@@ -361,6 +361,7 @@ public sealed class TestHostInfo(ProductPaths paths) : IHostInfo
 public sealed class TestProcessQuery : IProcessQuery
 {
     private readonly Dictionary<string, int[]> _processes = new(StringComparer.Ordinal);
+    private readonly List<CommandLineProcess> _commandLines = [];
 
     /// <summary>Declares the process ids a name resolves to.</summary>
     public TestProcessQuery Set(string processName, params int[] processIds)
@@ -371,11 +372,105 @@ public sealed class TestProcessQuery : IProcessQuery
         return this;
     }
 
+    /// <summary>Declares a named process whose command line carries the given arguments.</summary>
+    public TestProcessQuery SetCommandLine(
+        string processName,
+        IReadOnlyList<string> arguments,
+        params int[] processIds)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(processName);
+        ArgumentNullException.ThrowIfNull(arguments);
+        ArgumentNullException.ThrowIfNull(processIds);
+        _commandLines.Add(new CommandLineProcess(processName, [.. arguments], [.. processIds]));
+        return this;
+    }
+
     /// <inheritdoc />
     public ProcessQueryResult Find(string processName) =>
         _processes.TryGetValue(processName, out var ids)
             ? new ProcessQueryResult(ids.Length > 0, ids)
             : new ProcessQueryResult(false, []);
+
+    /// <inheritdoc />
+    public ProcessQueryResult Find(ProcessQuerySpec query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        var ids = new SortedSet<int>();
+        if (query.Names is not null)
+        {
+            foreach (var name in query.Names)
+            {
+                if (string.IsNullOrWhiteSpace(name) || !_processes.TryGetValue(name, out var named))
+                    continue;
+                foreach (var id in named)
+                    ids.Add(id);
+            }
+        }
+        if (query.CommandLines is { Count: > 0 } clauses)
+        {
+            foreach (var clause in clauses)
+            {
+                if (clause is null)
+                    continue;
+                foreach (var entry in _commandLines)
+                {
+                    if (!MatchesProcessName(clause.ProcessNames, entry.Name)
+                        || !ArgumentsMatch(entry.Arguments, clause.Arguments))
+                    {
+                        continue;
+                    }
+                    foreach (var id in entry.ProcessIds)
+                        ids.Add(id);
+                }
+            }
+        }
+        return ids.Count == 0
+            ? new ProcessQueryResult(false, [])
+            : new ProcessQueryResult(true, [.. ids]);
+    }
+
+    private static bool MatchesProcessName(IReadOnlyList<string> names, string value)
+    {
+        foreach (var name in names)
+        {
+            if (string.Equals(name, value, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool ArgumentsMatch(
+        IReadOnlyList<string> actual, IReadOnlyList<string> expected)
+    {
+        if (expected.Count == 0)
+            return true;
+        foreach (var want in expected)
+        {
+            if (string.IsNullOrWhiteSpace(want))
+                continue;
+            if (!actual.Any(argument => ArgumentMatches(argument, want)))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool ArgumentMatches(string actual, string expected)
+    {
+        if (string.Equals(actual, expected, StringComparison.Ordinal))
+            return true;
+        if (actual.Length <= expected.Length
+            || !actual.EndsWith(expected, StringComparison.Ordinal))
+        {
+            return false;
+        }
+        var separator = actual[actual.Length - expected.Length - 1];
+        return separator is '/' or '\\';
+    }
+
+    private sealed record CommandLineProcess(
+        string Name,
+        IReadOnlyList<string> Arguments,
+        IReadOnlyList<int> ProcessIds);
 }
 
 /// <summary>A Java probe with no process start. It reports a missing runtime unless the test

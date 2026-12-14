@@ -1,10 +1,13 @@
 # FR-0108: Published checksums are verified but not authenticated
 
-- **Status:** open
+- **Status:** fixed
 - **Severity:** p1
 - **Area:** sdk/artifacts
 - **Found:** 2026-12-13
-- **Source:** `rook-games/games/sunrise/src/Re.Eco.Sunrise/SunriseInstaller.cs` (checksum fetch); `rook/src/Re.GameKit/ContentFetcher.cs` (digest only); https://playsunrise.net/docs/install (signed release checksums)
+- **Fixed:** 2026-12-14
+- **Guard:** test: rook-games/games/sunrise/tests/Re.Eco.Sunrise.Tests/SunriseInstallerTests.cs
+- **Guard:** gate: rook-games/gate.sh
+- **Source:** `rook-games/games/sunrise/src/Re.Eco.Sunrise/SunriseInstaller.cs`; `rook/src/Re.GameKit/SignedManifest.cs`; https://playsunrise.net/docs/install (signed release checksums)
 
 ## Symptom
 
@@ -20,9 +23,15 @@ every direct-download game that trusts a checksum file fetched beside the artifa
 in `Re.GameKit`, so a game cannot bind a published digest to a signing identity even when the
 provider publishes one.
 
-## Next
+## Resolution
 
-Add a signed-manifest verifier to `Re.GameKit` (minisign for Sunrise-style `SHA256SUMS.sig`, then a
-Sigstore attestation seam for registry packages) and make a game's installer pass the verified
-digest instead of a same-channel checksum. Until then the Sunrise module must keep saying the
-digest is checked, not authenticated.
+`Re.GameKit.SignedManifestVerifier` verifies the detached Ed25519 signature over a published
+checksum manifest before parsing it. `SunriseInstaller` pins Sunrise's release key, verifies
+`SHA256SUMS.sig` or `SHA256SUMS.v2.sig` over the exact checksum bytes, and only then trusts the
+archive digest; a missing or invalid signature refuses the install.
+
+## Prevention
+
+`SunriseInstallerTests` covers valid signed checksums, tampered checksum bytes, missing signatures
+and malformed signatures, and the module fixture exercises the same path through the command
+surface. `rook-games/gate.sh` runs both suites.

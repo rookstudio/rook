@@ -2,25 +2,27 @@
 # Sign one module.json with an ECDSA P-256 key. The private key never enters the
 # launcher; this script is a publisher-side helper.
 #
-# Default is signature version 4: the signature covers every file below the
+# Default is signature version 5: the signature covers every file below the
 # package directory except module.json, the manifest declarations the loader acts on
-# (entry point, kind, distribution, execution, settings, capabilities and the game
-# catalog), and the normalized dependency graph. Version 3 binds the declarations but
-# not the graph; version 2 covers files only; version 1 covers the entry assembly digest
-# only. Pass --v3, --v2 or --v1 to emit an older payload.
+# (entry point, kind, distribution, execution, settings, capabilities, games, command
+# roots and requires graph), and the declared operating-system platforms. Version 4
+# binds the graph and command roots but not platforms; version 3 binds the declarations
+# but not the graph; version 2 covers files only; version 1 covers the entry assembly
+# digest only. Pass --v4, --v3, --v2 or --v1 to emit an older payload.
 set -euo pipefail
 
 usage() {
-  printf 'Usage: %s <package-directory> <ec-private-key.pem> [--v1|--v2|--v3]\n' "$0" >&2
+  printf 'Usage: %s <package-directory> <ec-private-key.pem> [--v1|--v2|--v3|--v4]\n' "$0" >&2
 }
 
-signature_version=4
+signature_version=5
 positional=()
 for argument in "$@"; do
   case "$argument" in
     --v1) signature_version=1 ;;
     --v2) signature_version=2 ;;
     --v3) signature_version=3 ;;
+    --v4) signature_version=4 ;;
     --help|-h) usage; exit 0 ;;
     *) positional+=("$argument") ;;
   esac
@@ -118,6 +120,16 @@ else
         ]
       | join("\t")
     ' "$package/module.json" >>"$payload"
+    # One `commandRoot<TAB>root` line per contributed CLI root, distinct and sorted ordinal.
+    command_roots=$(jq -r '
+      (.contributes.commandRoots // [])
+      | unique
+      | .[]
+      | "commandRoot\t" + .
+    ' "$package/module.json")
+    if [ -n "$command_roots" ]; then
+      printf '%s\n' "$command_roots" >>"$payload"
+    fi
     if [ "$signature_version" -ge 4 ]; then
       requires=$(jq -r '
         (
@@ -140,6 +152,10 @@ else
       if [ -n "$requires" ]; then
         printf '%s\n' "$requires" >>"$payload"
       fi
+    fi
+    if [ "$signature_version" -ge 5 ]; then
+      platforms=$(jq -r '(.platforms // []) | sort | join(",")' "$package/module.json")
+      printf 'platforms\t%s\n' "$platforms" >>"$payload"
     fi
   fi
   while IFS=$'\t' read -r relative digest; do

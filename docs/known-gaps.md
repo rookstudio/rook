@@ -15,6 +15,10 @@ supported.
   references; an installed release carries `sdk-feed/` beside `rl` and writes a generated
   `nuget.config`, so a module author can scaffold and restore without a source checkout. Normal
   package-tooling setups can restore the published prerelease directly.
+- The registry release workflow validates a tag with the current protected `rook`/`rook-core`
+  `main` checkouts because managed siblings are not pinned by commit in workflows. A tag is not
+  validated against its own historical launcher source; the protected `production` environment and
+  the release harness are the control for that substitution.
 - Launcher publication is tag-triggered through `.github/workflows/release.yml`, and SDK publication
   through `.github/workflows/sdk-release.yml`. Launcher releases need `UPDATE_SIGNING_KEY` and
   `MODULE_SIGNING_KEY`; the SDK uses NuGet Trusted Publishing with the `NUGET_USER` profile-name
@@ -47,10 +51,12 @@ supported.
   are tracked in
   [`rook-modules/docs/production-roadmap.md`](https://github.com/rookstudio/rook-modules/blob/main/docs/production-roadmap.md).
 - Revocations are a signed `revocations.json` on the registry branch, read with a jsDelivr mirror, a
-  15-minute cache and offline grace. Withdrawing a version is a deliberate generator edit,
-  re-signing and a registry release; the feed never changes as a side effect of publishing packages.
-  A key compromise still needs a new launcher anchor, because the feed embeds its own revocation
-  key.
+  15-minute cache and offline grace. The cache records the newest accepted `issuedAt` in a monotonic
+  watermark beside `revocations.json`; a signed list or cache older than that watermark is refused,
+  so replaying an older still-unexpired document does not roll revocation back. Withdrawing a
+  version is a deliberate generator edit, re-signing and a registry release; the feed never changes
+  as a side effect of publishing packages. A key compromise still needs a new launcher anchor,
+  because the feed embeds its own revocation key.
 - Launcher, SDK and module versions are owned by their manifests and `Directory.Build.props`; do
   not repeat the numbers here. `scripts/release.sh check` is the one release-identity check and
   runs in the launcher gate. `ModuleContract.Version` is `4`: declarative command roots, multi-material launch projection,
@@ -153,14 +159,15 @@ supported.
 - A scaffold still gets conformance only by default; `--testing-version` selects the packaged test
   host, while a local `--contracts-project` infers the sibling project.
 - A `signatureVersion: 2` signature covers every regular file in the module directory except
-  `module.json`, and the loader refuses any unlisted regular file. Versions 3 and 4 also bind the
+  `module.json`, and the loader refuses any unlisted regular file. Versions 3, 4 and 5 also bind the
   manifest declarations the loader acts on (entry point, kind, distribution, execution, `after`
-  ordering, settings and capabilities), and version 4 binds the normalized dependency graph, so
-  changing either requires re-signing. Version 1 is `signed-entry-only` and is accepted only
-  outside pinned trust; permissive trust accepts version 2 as file integrity, while a pinned host
-  requires version 4 and refuses versions 1, 2 and 3. Registry installs verify a whole-archive
-  SHA-256 before extraction; a local directory install has no archive digest, so versions 2, 3
-  and 4 bind sibling files.
+  ordering, settings, capabilities, games and command roots), version 4 adds the normalized
+  dependency graph, and version 5 adds the declared operating-system platforms, so changing any of
+  them requires re-signing. Version 1 is `signed-entry-only` and is accepted only outside pinned
+  trust; permissive trust accepts version 2 as file integrity, while a pinned host requires version
+  4 and refuses versions 1, 2 and 3, and requires version 5 when `platforms` is declared. Registry
+  installs verify a whole-archive SHA-256 before extraction; a local directory install has no
+  archive digest, so versions 2 and later bind sibling files.
 - `rl module verify` is trust-only by default: it checks manifest, compatibility, digest, signature,
   revocation and declared dependencies without loading the assembly. `--load` is the explicit
   opt-in that stages the package in a temporary root and runs the production loader; it executes

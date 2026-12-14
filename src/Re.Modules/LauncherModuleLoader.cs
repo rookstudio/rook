@@ -1044,6 +1044,7 @@ public static class LauncherModuleLoader
 
                     result.GrantDynamicSources(manifest.Id, addedSources);
                     var acceptedPlugins = new List<(PluginId Id, IPlugin Plugin)>();
+                    var acceptedPluginIds = new HashSet<string>(StringComparer.Ordinal);
                     foreach (var (pluginId, plugin) in builder.Plugins)
                     {
                         if (!seenPluginIds.Add(pluginId))
@@ -1056,6 +1057,7 @@ public static class LauncherModuleLoader
                         result.RecordPluginVerification(pluginId, trust.Verification);
                         result.Plugins.Add((pluginId, plugin));
                         acceptedPlugins.Add((pluginId, plugin));
+                        acceptedPluginIds.Add(pluginId.Value);
                     }
                     result.Modules.Add(
                         new LoadedModule(module, acceptedPlugins)
@@ -1114,13 +1116,39 @@ public static class LauncherModuleLoader
                         }
                         result.Games.Add(game);
                         if (builder.GameOwners.TryGetValue(game, out var owner))
-                            result.GameOwners[game] = owner;
+                        {
+                            if (acceptedPluginIds.Contains(owner.Value))
+                            {
+                                result.GameOwners[game] = owner;
+                            }
+                            else
+                            {
+                                // The card stays visible for the whole generation; only the
+                                // lifecycle handle is refused, so a typo cannot hide a game or
+                                // hand its visibility to another module's plugin.
+                                result.Errors.Add(
+                                    $"Module '{manifest.Id}' game status '{game.Id}' names owner "
+                                    + $"plugin '{owner.Value}', which the module did not declare; "
+                                    + "the game stays generation-scoped.");
+                            }
+                        }
                         contributedGames.Add(game);
                     }
                     TrackGameStatusAdditions(result, liveGames, contributedGames);
                     TrackGameStatusProviderAdditions(
                         result, liveGames, contributedProviders);
-                    result.Attachments.AddRange(builder.Attachments);
+                    foreach (var (plugin, attachment) in builder.Attachments)
+                    {
+                        if (!acceptedPluginIds.Contains(plugin.Value))
+                        {
+                            // The module generation owns the handle; never dispose a rejected one.
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' attachment names plugin '{plugin.Value}', "
+                                + "which the module did not declare; the attachment is ignored.");
+                            continue;
+                        }
+                        result.Attachments.Add((plugin, attachment));
+                    }
                     foreach (var provider in builder.AccountProviders)
                     {
                         if (string.IsNullOrWhiteSpace(provider.Id))

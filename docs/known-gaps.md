@@ -203,12 +203,13 @@ supported.
   offer. The lockfile is an explicit restore snapshot, not a general-purpose package manager.
 - The account provider modules declare game-session capabilities; Microsoft advertises the Minecraft
   Java session flavor. A different game needs its own capability/provider contract.
-- Recipes is provider-driven for loader families and package sources, but the generator still
-  compiles against internal `GamePack`/`PackVocabulary` types through `InternalsVisibleTo`; the
-  shared loader engine still carries BepInEx-shaped defaults; and the signed registry has not been
-  rebuilt and installed with the new `loaders`/`thunderstore` namespaces. Plugin attachments are
-  host-supported but the module boundary does not yet reject an attachment owned by a plugin in a
-  different module. The continuation criteria are in
+- Recipes is provider-driven for loader families and package sources; its pack contract is public,
+  the shared loader engine has no implicit BepInEx defaults, and module loading rejects an owner
+  plugin from a different module. The remaining release gap is signed: the `loaders`,
+  `thunderstore` and `recipes` archives pass the native package check unsigned, but the child and
+  root registry documents have not been rebuilt and signed, and `dev`/`drg`/`hytale` packages are
+  not staged for a complete `--require-all` release check. The provider modules also have no
+  plugin of their own, so live disable/re-enable is not covered. Continuation criteria are in
   [`../workspace/provider-roadmap.md`](../workspace/provider-roadmap.md).
 
 ## Product behavior

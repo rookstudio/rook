@@ -81,6 +81,37 @@ public sealed class ModuleConformanceTests
     }
 
     [Fact]
+    public void UndeclaredGameOwnerIsReported()
+    {
+        var report = ModuleConformance.Inspect(new UndeclaredOwnerModule());
+
+        report.IsValid.Should().BeFalse();
+        report.Issues.Should().Contain(issue =>
+            issue.Code == "game.owner-undeclared"
+            && issue.Message.Contains("eco:conformance", StringComparison.Ordinal)
+            && issue.Message.Contains("re.sample.missing", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void UndeclaredAttachmentPluginIsReported()
+    {
+        var report = ModuleConformance.Inspect(new UndeclaredAttachmentModule());
+
+        report.IsValid.Should().BeFalse();
+        report.Issues.Should().Contain(issue =>
+            issue.Code == "attachment.plugin-undeclared"
+            && issue.Message.Contains("re.sample.missing", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void DeclaredGameOwnerAndAttachmentAreAccepted()
+    {
+        var report = ModuleConformance.Inspect(new DeclaredOwnershipModule());
+
+        report.IsValid.Should().BeTrue(string.Join("; ", report.Issues.Select(i => i.Message)));
+    }
+
+    [Fact]
     public void TypedPayloadIsAccepted()
     {
         var report = ModuleConformance.Inspect(new TypedPayloadModule());
@@ -138,6 +169,77 @@ public sealed class ModuleConformanceTests
         report.ShareGames.Should().Equal("duplicate-game", "duplicate-game");
         report.Issues.Select(issue => issue.Code).Should().Contain(
             "account-provider.duplicate", "share-game.duplicate");
+    }
+
+    private sealed class UndeclaredOwnerModule : ILauncherModule
+    {
+        public string Id => "undeclared-owner";
+
+        public IReadOnlyList<ModuleCommandGroup> Groups => [];
+
+        public void Register(IModuleBuilder builder)
+        {
+            builder.AddPlugin(new PluginId("re.sample.owner"), new NoopPlugin());
+            builder.AddGame(new FakeGameStatus("eco:conformance"), new PluginId("re.sample.missing"));
+        }
+    }
+
+    private sealed class UndeclaredAttachmentModule : ILauncherModule
+    {
+        public string Id => "undeclared-attachment";
+
+        public IReadOnlyList<ModuleCommandGroup> Groups => [];
+
+        public void Register(IModuleBuilder builder)
+        {
+            builder.AddPlugin(new PluginId("re.sample.owner"), new NoopPlugin());
+            builder.Attach(new PluginId("re.sample.missing"), new FakeAttachment());
+        }
+    }
+
+    private sealed class DeclaredOwnershipModule : ILauncherModule
+    {
+        public string Id => "declared-ownership";
+
+        public IReadOnlyList<ModuleCommandGroup> Groups => [];
+
+        public void Register(IModuleBuilder builder)
+        {
+            builder.AddPlugin(new PluginId("re.sample.owner"), new NoopPlugin());
+            builder.AddGame(new FakeGameStatus("eco:conformance"), new PluginId("re.sample.owner"));
+            builder.Attach(new PluginId("re.sample.owner"), new FakeAttachment());
+        }
+    }
+
+    private sealed class NoopPlugin : IPlugin
+    {
+        public void Configure(IPluginBuilder builder) => _ = builder;
+
+        public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
+            Task.CompletedTask;
+
+        public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class FakeGameStatus(string id) : IGameStatus
+    {
+        public string Id => id;
+
+        public string DisplayName => id;
+
+        public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
+            Task.FromResult(new GameStatus(id, id, false, string.Empty, []));
+    }
+
+    private sealed class FakeAttachment : IPluginAttachment
+    {
+        public bool IsSuspended { get; private set; }
+
+        public void Suspend() => IsSuspended = true;
+
+        public void Resume() => IsSuspended = false;
+
+        public void Dispose() { }
     }
 
     private sealed class DuplicateContributionModule : ILauncherModule

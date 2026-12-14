@@ -28,8 +28,9 @@ public sealed record ModuleConformanceReport(
 
 /// <summary>The one-reference SDK entry point. It checks the shape every module must have before
 /// the platform will load it: a non-empty id, unique groups/plugins/game-status/account/share/
-/// daemon ids, and declarative commands whose attribute id resolves to a declared group root and
-/// whose optional payload type name is non-empty. It does not sandbox code, activate plugins or
+/// daemon ids, game owners and lifecycle attachments that name a plugin the same module declared,
+/// and declarative commands whose attribute id resolves to a declared group root and whose
+/// optional payload type name is non-empty. It does not sandbox code, activate plugins or
 /// execute commands; those remain separate trust and acceptance concerns.</summary>
 public static class ModuleConformance
 {
@@ -71,6 +72,28 @@ public static class ModuleConformance
 
         CheckUnique(moduleBuilder.PluginIds, "plugin.duplicate",
             value => $"Plugin '{value}' is added twice.", issues);
+        var declaredPluginIds = new HashSet<string>(
+            moduleBuilder.PluginIds, StringComparer.Ordinal);
+        foreach (var (game, owner) in moduleBuilder.GameOwners)
+        {
+            if (!declaredPluginIds.Contains(owner.Value))
+            {
+                issues.Add(new ModuleConformanceIssue(
+                    "game.owner-undeclared",
+                    $"Game status '{game.Id}' names owner plugin '{owner.Value}', which module "
+                    + $"'{SafeId(module)}' does not declare."));
+            }
+        }
+        foreach (var (plugin, _) in moduleBuilder.Attachments)
+        {
+            if (!declaredPluginIds.Contains(plugin.Value))
+            {
+                issues.Add(new ModuleConformanceIssue(
+                    "attachment.plugin-undeclared",
+                    $"An attachment names plugin '{plugin.Value}', which module "
+                    + $"'{SafeId(module)}' does not declare."));
+            }
+        }
         CheckUnique(moduleBuilder.GameIds, "game.duplicate",
             value => $"Game status '{value}' is added twice.", issues);
         CheckUnique(moduleBuilder.AccountProviderIds, "account-provider.duplicate",
@@ -222,6 +245,9 @@ public static class ModuleConformance
         public List<string> AccountProviderIds { get; } = [];
         public List<string> ShareGameIds { get; } = [];
         public List<string> DaemonKinds { get; } = [];
+        public Dictionary<IGameStatus, PluginId> GameOwners { get; } =
+            new(ReferenceEqualityComparer.Instance);
+        public List<(PluginId Plugin, IPluginAttachment Attachment)> Attachments { get; } = [];
 
         public void AddPlugin(PluginId id, IPlugin plugin)
         {
@@ -232,6 +258,15 @@ public static class ModuleConformance
         public void AddDoctorProbe(Re.Application.Doctor.IDoctorProbe probe) => _ = probe;
 
         public void AddGame(IGameStatus game) => GameIds.Add(game.Id);
+
+        public void AddGame(IGameStatus game, PluginId owner)
+        {
+            AddGame(game);
+            GameOwners[game] = owner;
+        }
+
+        public void Attach(PluginId plugin, IPluginAttachment attachment) =>
+            Attachments.Add((plugin, attachment));
 
         public void AddAccountProvider(Re.Accounts.IAccountProvider provider) =>
             AccountProviderIds.Add(provider.Id);

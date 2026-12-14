@@ -1,147 +1,95 @@
 # Provider roadmap — recipes and plugin ownership
 
-Status: **active roadmap**. The first provider slice is implemented; release proof and the public
-pack contract are not. Owner: workspace. Read next:
-[`extension-model.md`](extension-model.md), [`../docs/module-sdk.md`](../docs/module-sdk.md),
+Status: **implemented through source and unsigned package proof**. The public pack contract, provider
+contract admission, neutral loader defaults and module ownership admission are in the tree. The
+signed registry release and the real disable/re-enable integration path remain open. Owner:
+workspace. Read next: [`extension-model.md`](extension-model.md),
+[`../docs/module-sdk.md`](../docs/module-sdk.md),
 [`../../rook-modules/README.md`](../../rook-modules/README.md).
 
-This is the continuation point for the 2026-12-14 provider slice. It records what is real, what is
-still a boundary, and the next acceptance criteria. Do not treat a green source gate as proof that
-the official registry can install the new providers.
+This is the continuation point for the 2026-12-14 provider slice. Do not treat a green source gate
+as proof that the official registry can install the new providers; the package archives are built
+and checked, but they are unsigned and the generated registry documents are not committed.
 
-## Current state
+## Slice baseline
 
 | Repository | Slice commit | State |
 |---|---|---|
 | `rook-core` | `61df003` | `IPluginAttachment` / `IActivationContext.Attach` ABI |
-| `rook` | `fae0e05` | plugin ownership, module attach, game-status owners, baselines |
+| `rook` | `9e9c06f` | plugin ownership, module attach, game-status owners, baselines |
 | `rook-modules` | `44edb09` | recipes provider-driven; `loaders`, `thunderstore`, `Re.GameFamilies.Content` |
 | `rook-games` | `3e296e1` | game status and netplay/browser owners |
 | `rook-registry` | `ab90045` | separate `loaders` / `thunderstore` staging namespaces |
 
-Evidence at those commits (the commits are the slice, not a claim about later HEADs):
+## What is implemented
 
-- `rook-core/gate.sh`: 60 passed.
-- `rook-games/gate.sh`: green.
-- `rook-modules/gate.sh`: 725 tests, 13 manifests.
-- `rook/gate.sh`: 2166 passed, 0 skipped, `BUILD-STAMP ... dirty no`.
-- `rook/workspace/verify.sh`: 5 repositories green, contracts/docs/friction current.
-- Registry source quality: 17 registries, 20 modules, 0 errors.
+- `Re.Module.Recipes` production code names no `BepInEx`, `MelonLoader`, `Thunderstore`,
+  `LoaderFamilies.Find|Require|All` or source-family switch.
+- `libs/Re.GameFamilies.Recipes` is a public data-only contract: `GamePack`, its nested records,
+  `PackVocabulary` and `GamePackJson`. The generator references it directly; the
+  `InternalsVisibleTo` grant for `Re.Tool.EcosystemSync` is gone. A contract-only test project
+  builds, validates and round-trips a pack without referencing `Re.Module.Recipes`.
+- `LoaderFamily` owns the family, profile shape, preloader, roots, log paths and config seed.
+  `ILoaderFamilyProvider` and `IPackageSourceProvider` carry a contract version; the registries
+  refuse an unknown version and keep a typed `LoaderFamilyRejection` /
+  `PackageSourceRejection`. Accepted entries carry owner, contract name and version in
+  `ProviderMetadata`.
+- The shared loader engine no longer defaults to BepInEx: `LoaderOptions` requires declared roots
+  and an explicit preloader/config, `ContentProfileOptions` defaults empty, `LoaderArchive.Read`
+  requires the preloader, and `LoaderFamily` has no BepInEx profile defaults. First-party providers
+  declare the old values explicitly.
+- `LauncherModuleLoader` admits an `AddGame(owner)` or `Attach` only when the owner plugin was
+  accepted for the same module. A rejected owner leaves the game generation-scoped, drops the
+  attachment without disposing it, and emits a module error. `ModuleConformance` reports
+  `game.owner-undeclared` and `attachment.plugin-undeclared`.
+- The full provider set composes in `ModuleTestHost`; its test asserts real registry ownership and
+  contract metadata for `loaders` and `thunderstore`.
 
-## What is genuinely done
+Evidence after the implementation:
 
-- `Re.Module.Recipes` C# production code contains no `BepInEx`, `MelonLoader`, `Thunderstore`,
-  `LoaderFamilies.Find|Require|All`, or source-family switch. The check is part of the slice.
-- `LoaderFamily` owns the primitive, family, profile primitive/variant, profile content root and
-  directories, preloader, base roots, log paths, config roots and config seed. `ILoaderFamilyProvider`
-  is the compiled contribution contract.
-- `Re.GameFamilies.Content` owns `PackageSourceDescriptor`, `IPackageSourceProvider`,
-  `IPackageSource` and `PackageSourceRegistry`; search, resolve, download, catalog and content-id
-  prefix are source facts.
-- `Re.Module.Loaders` publishes BepInEx 5/6 and recursive MelonLoader.
-  `Re.Module.Thunderstore` publishes the Thunderstore source and generated catalog.
-- `RecipesModule` resolves both registries from `ModuleServices`; absent providers keep cards
-  inspectable and refuse effectful operations with diagnostics.
-- A provider registration can attach to a plugin: disable, failed activation and live-import
-  retirement suspend it; re-enable resumes the same handle; a generation unload disposes it.
-- Game statuses and netplay/browser registrations name their owning product plugin in the game
-  modules. `ModuleTestHost` follows the same composition.
+- `rook-modules/gate.sh`: **732 tests, 13 manifests, 12 projects**.
+- `rook/gate.sh`: **2172 passed, 0 skipped**; worktree was dirty by design, so the stamp says
+  `dirty yes`, not a release.
+- `scripts/package-module.sh loaders thunderstore recipes`: three archives built; provenance
+  manifests agree on shared assembly bytes.
+- `rl module registry check registries/{loaders,thunderstore,recipes} --allow-unsigned`: all three
+  passed with ABI **3.0.0.0**. This is unsigned package proof, not a release.
 
 ## Remaining gaps
 
-### P0 — official registry release is not proven
+### P0 — signed registry release
 
-The source tree and registry quality are green, but the release path is not. The signed child and
-root documents have not been regenerated for `loaders` / `thunderstore`; only staging entries and
-ignored package archives exist. `rook-registry/scripts/gate.sh` without a complete staged set is red
-because `dev`/`drg`/`hytale` packages are absent; with `RL_BINARY` the native package gate requires
-every staged archive.
+The archives are staged in their own namespaces and pass the native package check unsigned. The
+signed child/root documents are **not** rebuilt: `registries/loaders/registry.json` and
+`registries/thunderstore/registry.json` do not exist, and no official registry key is available in
+this workspace. `verify-packages.sh --require-all` is still red because `dev`, `drg` and `hytale`
+have no staged package sets; that is a separate incomplete release set, not a provider-source error.
 
 Acceptance:
 
-- `loaders`, `thunderstore` and `recipes` archives are packaged and staged in their own namespaces.
-- `registries/loaders/registry.json`, `registries/thunderstore/registry.json` and the root index are
-  rebuilt and signed with the official registry key.
+- Rebuild and sign `registries/loaders/registry.json`, `registries/thunderstore/registry.json` and
+  the root index with the official registry key.
 - The recipes entry resolves `loaders >= 0.1.0-pre` and `thunderstore >= 0.1.0-pre` from the
-  generated index, not just from the source staging copy.
-- `RL_BINARY=... rook-registry/scripts/gate.sh` is green on the complete staged set.
-- An install smoke loads the three modules through the actual registry source and reports no ABI or
+  generated index, not only from `modules/*.json`.
+- `RL_BINARY=... rook-registry/scripts/gate.sh` is green on a complete staged set, including
+  `dev`, `drg` and `hytale`.
+- An install smoke loads the three modules through the actual registry source and reports no
   dependency error.
 
-### P1 — generator still shares Recipes internals
+### P3 — real disable/re-enable coverage
 
-`Re.Tool.EcosystemSync` reads `Re.Module.Recipes.PackVocabulary` and `GamePack` through
-`InternalsVisibleTo`. Moving the strings out did not create a public generator contract.
-
-Acceptance:
-
-- `GamePack`, its nested pack records, `PackVocabulary` and the pack-index models live in a public
-  shared contract assembly (or a public `Re.Module.Recipes.Contracts` surface).
-- `Re.Tool.EcosystemSync` references only that contract; remove its `InternalsVisibleTo` from
-  `Re.Module.Recipes.csproj`.
-- A test project that references only the shared contract can construct, validate and serialize a
-  pack without referencing the Recipes assembly.
-- Pack bytes and schema version stay unchanged.
-
-### P1 — provider registries have no provider-level policy
-
-`LoaderFamilyRegistry` and `PackageSourceRegistry` are mutable services in one `ModuleServices`
-bag. There is no provider contract version, trust/eligibility, owner or per-provider diagnostic.
+The full-set test proves provider ordering, ownership and contract metadata; the existing
+missing-provider test proves cards stay visible while effectful commands are refused. It does not
+toggle a live provider plugin, because `loaders` and `thunderstore` currently have no plugin of
+their own. A module-set unload/reload is a different path from plugin suspension.
 
 Acceptance:
 
-- Each provider has a descriptor with owner, contract version and source/family identity.
-- Registration goes through the generic keyed registry with duplicate/conflict diagnostics.
-- A provider with an incompatible contract version is refused with a typed diagnostic.
-- The service remains a typed registry, not a new broker point: the generator must still see it.
-- `recipes` refuses effectful packs whose selected provider failed admission, while still listing
-  the pack.
-
-### P2 — shared loader defaults still name BepInEx
-
-`LoaderOptions` defaults its preloader/config path to BepInEx, `ContentProfileOptions` defaults its
-content root to `BepInEx`, and `LoaderArchive` still carries BepInEx-shaped assumptions.
-`LoaderFamily.ProfileContentRoot` and `ConfigRelativePath` also default to BepInEx values.
-
-Acceptance:
-
-- A family descriptor supplies every path/root fact; defaults are empty or required, not BepInEx.
-- A custom family test uses no BepInEx path and still validates, installs and creates a profile.
-- `LoaderArchive` has no family-specific switch; only descriptor-provided roots and markers.
-- Existing first-party providers explicitly set the old values, so pack bytes and behavior stay
-  unchanged.
-
-### P2 — ownership is not validated at the module boundary
-
-`IActivationContext.Attach` and `IModuleBuilder.Attach` have no-op defaults. A host that does not
-implement attachments silently leaves a contribution live, and `ModuleConformance` does not record
-an attachment owner. `AddGame(status, owner)` does not verify that the owner belongs to the same
-module.
-
-Acceptance:
-
-- `LauncherModuleLoader` rejects an attachment owner that is not a plugin declared by the same
-  module, with a module diagnostic, before composition commits it.
-- `ModuleConformance` records game owners and attachments and fails a conformance run that names an
-  unknown owner.
-- A host capability or test asserts whether attachment is supported; an unsupported host cannot
-  silently claim lifecycle ownership.
-- Account/share providers remain explicitly generation-scoped until they have a real plugin owner,
-  or gain an owner overload and the same validation.
-
-### P3 — integration coverage for the full module set
-
-Current tests cover the contracts and units, not the real `loaders + thunderstore + recipes` load
-order.
-
-Acceptance:
-
-- A full module-set test loads providers before recipes, gets a trusted pack vocabulary, and sees
-  the cards.
-- Disabling `loaders` and/or `thunderstore` keeps cards visible and refuses effectful commands with
-  the provider-specific diagnostic; re-enabling restores them without rebuilding the module.
-- Disabling a product plugin hides its game card, netplay adapter and browser; re-enabling restores
-  the same instances.
+- Either give the provider modules a real plugin (and attach their registries to it), or test the
+  module-set unload/reload path: remove the provider generation, keep cards visible, refuse
+  effects, then load a fresh generation and restore effects.
+- Add a product-plugin disable/enable test that asserts the game card, netplay adapter and browser
+  disappear and return with the same instances.
 - Duplicate provider primitives/source kinds are visible in `module list --health`.
 
 ## Decisions to preserve
@@ -163,9 +111,7 @@ Acceptance:
 Run the owning gate once after the last edit, never in parallel with another gate:
 
 ```bash
-./rook-core/gate.sh
 ./rook-modules/gate.sh
-./rook-games/gate.sh
 ./rook/gate.sh
 ./rook/workspace/verify.sh
 python3 rook-registry/scripts/check-quality.py

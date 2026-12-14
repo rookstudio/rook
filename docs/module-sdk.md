@@ -177,7 +177,9 @@ reports:
 - a game module that contributes no `IGameStatus` (`game.no-presence`);
 - a command type without `[Command]`, an empty id, or a duplicate id;
 - an invalid typed payload (generic, abstract, interface, by-ref-like or `void`);
-- a command whose `re.product/<root>.<path>` id routes through a root no module group declares.
+- a command whose `re.product/<root>.<path>` id routes through a root no module group declares;
+- a game owner or attachment naming a plugin the module does not declare
+  (`game.owner-undeclared`, `attachment.plugin-undeclared`).
 
 It does **not** prove behavior, consent correctness or isolation. Add a module-owned acceptance
 journey for those; the repository's `tests/Re.Module.Sdk.Tests` proves the external sample passes
@@ -201,7 +203,10 @@ A game module must call `AddGame`; the loader refuses a `kind: "game"` manifest 
 no game status, and conformance reports `game.no-presence`. Passing the owning plugin id
 (`AddGame(status, MyProductPlugin.Id)`) hides the card while that plugin is disabled and restores
 the same registration when it is re-enabled; without an owner the card stays module-generation
-scoped. `GameStatus` is the contribution record; the platform projects it to `LauncherGameView`
+scoped. The loader verifies that the owner belongs to the same module. A typo does not hide the
+card or borrow another module's plugin: the game stays generation-scoped, the owner mapping is not
+applied, and the module load reports the mismatch. `GameStatus` is the contribution record; the
+platform projects it to `LauncherGameView`
 for a surface, so a GUI never binds to a game's internal naming. The platform vocabulary (subject kinds) is host-owned and stays trusted
 even when the module's plugins are admitted at `Unsigned` under permissive trust.
 
@@ -403,7 +408,8 @@ var adapter = services.Require<NetplayGameRegistry>()
 builder.Attach(MyProductPlugin.Id, adapter);
 ```
 
-The optional `netplay` provider consumes the registry at command time, so either module may load
+An attachment whose plugin id is not declared by the same module is ignored with a module load
+error; the module generation still owns the handle for disposal. The optional `netplay` provider consumes the registry at command time, so either module may load
 first. `DiscoverHostAsync` returns the local port a running game exposed for co-op; the provider
 uses it when `rl party host` is invoked without a port. `LaunchJoinAsync` receives the local proxy
 host and port and launches the guest through the game's own supervised launch path. A game adapter

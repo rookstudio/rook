@@ -6,21 +6,21 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-137 entries: 104 fixed, 27 open, 6 accepted.
+138 entries: 105 fixed, 27 open, 6 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 137 |
-| Fixed | 104 |
+| Entries | 138 |
+| Fixed | 105 |
 | Open | 27 |
 | Accepted | 6 |
 | Open P0 | 0 |
 | Open P1 | 8 |
-| Guard references | 166 |
-| Distinct guards | 120 |
+| Guard references | 168 |
+| Distinct guards | 121 |
 
 ## Open
 
@@ -71,6 +71,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
+| [FR-0138](ledger/FR-0138-one-shot-cli-leaked-every-admission-snapshot.md) | 2026-12-14 | p1 | launcher/startup | One-shot CLI leaked every admission snapshot |  | [`test`](../../tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs)<br>[`gate`](../../scripts/package-cli.sh) |
 | [FR-0137](ledger/FR-0137-loader-provider-could-map-but-not-describe-installs.md) | 2026-12-14 | p1 | module/recipes | A loader provider could map bytes but not describe an install |  | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.GameFamilies.Loaders.Tests/LoaderInstallPlanTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.GameFamilies.Loaders.Tests/ProfileOrderTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/CustomLoaderProviderTests.cs) |
 | [FR-0136](ledger/FR-0136-every-command-fsynced-every-module-file-during-admission.md) | 2026-12-14 | p1 | launcher/startup | Every command fsynced every module file during admission |  | [`test`](../../tests/Re.Modules.Tests/ModuleAbiTests.cs)<br>[`test`](../../tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs) |
 | [FR-0135](ledger/FR-0135-recipes-embedded-providers.md) | 2026-12-14 | p1 | module/recipes | Recipes embedded its loader families and package source |  | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/ProviderContractTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/RecipeModuleTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/MelonLoaderTests.cs) |
@@ -183,7 +184,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | game | 32 | 18 | 13 | 1 |
 | module | 32 | 26 | 3 | 3 |
 | sdk | 31 | 19 | 11 | 1 |
-| launcher | 20 | 19 | 0 | 1 |
+| launcher | 21 | 20 | 0 | 1 |
 | tooling | 17 | 17 | 0 | 0 |
 | contracts | 4 | 4 | 0 | 0 |
 | conductor | 1 | 1 | 0 | 0 |
@@ -194,8 +195,8 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 |---|---|---|
 | [`rook/workspace/check-state.sh`](../../workspace/check-state.sh) | check | [FR-0021](ledger/FR-0021-cross-repository-guarantees-lived-in-prose.md), [FR-0023](ledger/FR-0023-base-launcher-had-to-know-every-game.md), [FR-0029](ledger/FR-0029-a-host-api-bump-was-rejected-by-three-registry-builders.md), [FR-0083](ledger/FR-0083-a-shared-base-reader-named-a-game.md), [FR-0123](ledger/FR-0123-a-source-msbuild-target-lived-under-a-generated-output-dire.md) |
 | [`rook-core/contracts.lock.json`](https://github.com/rookstudio/rook-core/blob/main/contracts.lock.json) | contract | [FR-0001](ledger/FR-0001-no-pre-load-abi-admission.md), [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0005](ledger/FR-0005-credentials-travelled-through-the-environment.md), [FR-0007](ledger/FR-0007-module-state-was-process-local.md), [FR-0014](ledger/FR-0014-dynamic-commands-needed-a-live-source.md) |
+| [`rook/tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs`](../../tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs) | test | [FR-0002](ledger/FR-0002-unsigned-module-could-not-launch.md), [FR-0027](ledger/FR-0027-account-login-and-session-contracts-assume-one-auth-shape.md), [FR-0045](ledger/FR-0045-schema-bump-silently-disabled-optional-ordering.md), [FR-0136](ledger/FR-0136-every-command-fsynced-every-module-file-during-admission.md), [FR-0138](ledger/FR-0138-one-shot-cli-leaked-every-admission-snapshot.md) |
 | [`rook/tests/Re.Kernel.Tests/ProcessSupervisorTests.cs`](../../tests/Re.Kernel.Tests/ProcessSupervisorTests.cs) | test | [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0048](ledger/FR-0048-process-approval-did-not-bind-the-full-launch.md), [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md), [FR-0056](ledger/FR-0056-an-inherited-output-pipe-could-pin-a-process-step.md) |
-| [`rook/tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs`](../../tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs) | test | [FR-0002](ledger/FR-0002-unsigned-module-could-not-launch.md), [FR-0027](ledger/FR-0027-account-login-and-session-contracts-assume-one-auth-shape.md), [FR-0045](ledger/FR-0045-schema-bump-silently-disabled-optional-ordering.md), [FR-0136](ledger/FR-0136-every-command-fsynced-every-module-file-during-admission.md) |
 | [`rook/contracts.lock.json`](../../contracts.lock.json) | contract | [FR-0002](ledger/FR-0002-unsigned-module-could-not-launch.md), [FR-0003](ledger/FR-0003-launch-was-planned-twice.md), [FR-0006](ledger/FR-0006-status-model-was-one-games-model.md) |
 | [`rook-games/games/rimworld/tests/Re.Eco.RimWorld.Tests/RimWorldWorkspaceTests.cs`](https://github.com/rookstudio/rook-games/blob/main/games/rimworld/tests/Re.Eco.RimWorld.Tests/RimWorldWorkspaceTests.cs) | test | [FR-0076](ledger/FR-0076-an-empty-rules-file-broke-every-rimworld-rules-consumer.md), [FR-0077](ledger/FR-0077-an-active-dependency-alternative-still-enabled-the-installed.md), [FR-0081](ledger/FR-0081-a-steam-launch-handoff-was-reported-as-refused.md) |
 | [`rook/tests/Re.GameKit.Tests/ContentDeploymentJournalSecurityTests.cs`](../../tests/Re.GameKit.Tests/ContentDeploymentJournalSecurityTests.cs) | test | [FR-0059](ledger/FR-0059-a-purge-restored-backups-before-its-commit-point.md), [FR-0060](ledger/FR-0060-a-cross-volume-deployment-move-was-not-crash-atomic.md), [FR-0061](ledger/FR-0061-an-empty-deployment-journal-blocked-recovery.md) |
@@ -224,7 +225,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs`](../../tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs) | test | [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-89 guards protect a single entry and are linked from that entry.
+90 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

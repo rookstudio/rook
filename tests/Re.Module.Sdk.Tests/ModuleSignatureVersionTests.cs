@@ -80,6 +80,37 @@ public sealed class ModuleSignatureVersionTests
     }
 
     [Fact]
+    public void CanonicalV4BindsCommandCapabilities()
+    {
+        var declarations = new ModuleSignatureDeclarations(
+            SchemaVersion: 4,
+            Kind: "extension",
+            Distribution: "registry",
+            Assembly: "fake.dll",
+            Entry: "Fake.Module",
+            Execution: "in-process",
+            ContractVersion: 3,
+            After: [],
+            AfterOptional: [],
+            Settings: [],
+            Capabilities: ["command:recipe", "recipe:packs"]);
+        var payload = new ModuleSignaturePayload("fake", "1.0.0", "abc", 1, [])
+        {
+            SignatureVersion = ModuleSignaturePayload.DependencyGraphVersion,
+            Files = [new ModuleSignedFile("fake.dll", "abc")],
+            Declarations = declarations,
+        };
+
+        payload.Canonical().Should().Contain("command:recipe,recipe:packs\n");
+
+        var changed = payload with
+        {
+            Declarations = declarations with { Capabilities = ["command:other", "recipe:packs"] },
+        };
+        changed.Canonical().Should().NotBe(payload.Canonical());
+    }
+
+    [Fact]
     public void V2SignedModulePassesPermissiveVerificationAndLoads()
     {
         var root = TempRoot();

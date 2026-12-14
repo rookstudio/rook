@@ -17,12 +17,15 @@ database. It is a budget, not a CI threshold.
 
 | Command | Median | Dominant work |
 |---|---:|---|
-| `rl` (home) | ~0.32 s | full module composition + catalog, no game probe |
-| `rl module list` | ~0.33 s | full module composition + entry inspection |
-| `rl status` | ~0.56 s | composition plus every game's status and one batched stats read |
-| `rl drg status` | ~0.34 s | DRG-only composition plus profile/audit/integration reads |
-| `rl doctor` | ~0.63 s | composition plus every doctor probe |
-| `rl recipe status repo` | ~0.41 s | composition plus one pack's loader/profile inspection |
+| `rl` (home) | ~0.35 s | full module composition + catalog, no game probe |
+| `rl module list` | ~0.38 s | full module composition + entry inspection |
+| `rl status` | ~0.60 s | composition plus every game's status and one batched stats read |
+| `rl doctor` | ~0.64 s | composition plus every doctor probe |
+| `rl drg status` | ~0.37 s | DRG + Mint composition plus profile/audit/integration reads |
+| `rl recipe status repo` | ~0.35 s | recipes + loaders + thunderstore composition plus one pack's inspection |
+| `rl proton list` | ~0.22 s | proton + library.local composition |
+| `rl steam list` | ~0.21 s | steam-only composition |
+| `rl library list` | ~0.66 s | aggregator: all game/status providers plus library, recipes, accounts, proton and steam |
 | shell completion | ~6 ms | AOT frontend reads the cached completion snapshot |
 
 A representative `rl status` trace:
@@ -76,16 +79,24 @@ snapshot untouched. `chmod` runs only when a mode is wrong, not on every healthy
 - **Skip work that has no consumer.** Doctor does not walk the content store without a capacity
   target; catalogue packs without a local install do not inspect loader files; untracked deployment
   files are not hashed on a shallow scan.
-- **Lazy game-root composition.** A manifest may name its game command roots in
-  `contributes.games[].roots`. When the first positional argument is one of those roots, the loader
-  admits that game module and its manifest dependency closure only; other modules are never
-  verified, loaded or registered for that invocation. Home, `--help`, completion, host commands
-  (`status`, `module`, `doctor`, …) and unknown roots keep the full composition. Extension roots
-  such as `recipe` also stay full until their manifests can declare a root.
+- **Lazy declared-root composition.** A game manifest names its command roots in
+  `contributes.games[].roots`; an extension module declares participation with the reserved,
+  signed `command:<root>` capability. When the first positional argument is a declared root, the
+  loader admits only the participating modules and their manifest dependency closure; other
+  modules are never verified, loaded or registered for that invocation. Platform roots (`status`,
+  `module`, `doctor`, `overview`, …), home, `--help`, completion and unknown roots keep the full
+  composition. A module capability is honored only when the module is unsigned or its signature
+  is version 3+ (the version that binds capabilities); unbound version-1/2 capabilities are
+  ignored for routing. Account providers participate in the account-using game roots
+  (`minecraft`, `hytale`, `ss14`, `sunrise`) and `drg-mint` participates in `drg`. A `library`
+  command is an aggregator: game modules, recipes, account providers, steam, proton and drg-mint
+  also declare `command:library`, so the live library output is identical while unrelated
+  `discord`, `netplay`, `dev` and `sharing` modules are skipped.
 - **Compact recipes registration cache.** `PackCatalog` caches `PackRegistration` records next to
   the full pack document and reads them at startup. `Packs` stays lazy; `RecipeRuntime.RequirePack`
   materializes one body on demand. A full-cache-only installation parses it once, writes the
-  compact view and uses the compact view afterwards.
+  compact view and uses the compact view afterwards. A corrupt full cache rebuilds and republishes
+  both cache files; an untrusted catalog never writes a cache.
 
 ## Rejected or deferred
 

@@ -481,10 +481,10 @@ public static class LauncherModuleLoader
         if (manifests.Count == 0)
             return result;
 
-        // A game command root named in a manifest can be served without registering every other
-        // module. Only game roots participate: host commands and extension roots keep the full
-        // composition, so no missing provider can silently change a host surface.
-        var activeModuleIds = ActiveGameModuleIds(manifests, activeCommandRoot);
+        // A declared command root can be served without registering every other module. Game
+        // roots live in contributes.games[].roots; extension roots use the reserved signed
+        // `command:<root>` capability. Unknown and platform roots keep the full composition.
+        var activeModuleIds = ActiveModuleIds(manifests, activeCommandRoot);
         if (activeModuleIds is not null && StartupTrace.IsEnabled)
             StartupTrace.Mark($"loader: active modules {activeModuleIds.Count}");
 
@@ -1290,11 +1290,12 @@ public static class LauncherModuleLoader
 
         StartupTrace.Mark("loader: complete");
         if (activeModuleIds is not null
-            && !result.GameCommandRoots.Contains(activeCommandRoot!))
+            && !result.Groups.Any(group => string.Equals(
+                group.Name, activeCommandRoot, StringComparison.Ordinal)))
         {
             result.Errors.Add(
-                $"Game command root '{activeCommandRoot}' was declared by a module that did not "
-                + "register it; the filtered composition is incomplete.");
+                $"Command root '{activeCommandRoot}' was declared by a module that did not "
+                + "register a command group for it; the filtered composition is incomplete.");
         }
         return result;
     }
@@ -2217,9 +2218,9 @@ public static class LauncherModuleLoader
     }
 
 
-    /// <summary>Returns the declared game module for a command root plus its manifest dependency
-    /// closure, or null when the root is not a game root and the full composition must run.</summary>
-    private static IReadOnlySet<string>? ActiveGameModuleIds(
+    /// <summary>Returns the declared modules for a command root plus their manifest dependency
+    /// closure, or null when the root is not declared and the full composition must run.</summary>
+    internal static IReadOnlySet<string>? ActiveModuleIds(
         IReadOnlyList<ModuleManifest> manifests,
         string? activeCommandRoot)
     {
@@ -2227,10 +2228,7 @@ public static class LauncherModuleLoader
             return null;
 
         var roots = manifests
-            .Where(manifest => manifest.IsGame
-                && manifest.Contributes?.Games is { } games
-                && games.Any(game => game.Roots?.Contains(activeCommandRoot, StringComparer.Ordinal)
-                    == true))
+            .Where(manifest => DeclaresCommandRoot(manifest, activeCommandRoot))
             .Select(manifest => manifest.Id)
             .ToArray();
         if (roots.Length == 0)
@@ -2261,6 +2259,39 @@ public static class LauncherModuleLoader
             }
         }
         return active;
+    }
+
+    private static bool DeclaresCommandRoot(ModuleManifest manifest, string root)
+    {
+        if (manifest.IsGame
+            && manifest.Contributes?.Games is { } games
+            && games.Any(game => game.Roots?.Contains(root, StringComparer.Ordinal) == true))
+        {
+            return true;
+        }
+
+        // Capabilities are bound by signature version 3+. A version-1/2 signed manifest keeps
+        // loading, but its unbound capabilities must never steer composition.
+        if (!string.IsNullOrWhiteSpace(manifest.Signature)
+            && manifest.SignatureVersion < ModuleSignaturePayload.ManifestAndFilesVersion)
+        {
+            return false;
+        }
+
+        foreach (var capability in manifest.Capabilities ?? [])
+        {
+            const string prefix = "command:";
+            if (capability.Length > prefix.Length
+                && capability.StartsWith(prefix, StringComparison.Ordinal)
+                && string.Equals(
+                    capability[prefix.Length..],
+                    root,
+                    StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private sealed class ModuleBuilder(ModuleServices services) : IModuleBuilder

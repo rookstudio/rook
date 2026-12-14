@@ -742,7 +742,7 @@ static bool HasFlag(string[] arguments, string flag) =>
     arguments.TakeWhile(arg => arg != "--").Contains(flag, StringComparer.Ordinal);
 
 // The first positional token is the command root after the global switches have been removed.
-// A module manifest can name that root as an owned game command, allowing the loader to skip
+// A module manifest can declare that root for lazy composition, allowing the loader to skip
 // modules the command cannot reach. Home, help and host roots return null for the full set.
 static string? ActiveCommandRoot(string[] arguments)
 {
@@ -754,10 +754,15 @@ static string? ActiveCommandRoot(string[] arguments)
             break;
         if (argument.Length == 0 || argument[0] == '-')
             continue;
-        return argument;
+        return IsPlatformCommandRoot(argument) ? null : argument;
     }
     return null;
 }
+
+// Platform commands always compose every module: doctor probes, game cards and host surfaces
+// must never be narrowed by a module-declared root. Module roots are the remaining names.
+static bool IsPlatformCommandRoot(string root) =>
+    PlatformCommandRoots.IsPlatform(root, PlatformGroups().Select(group => group.Name));
 
 // A module reads its own deployment key from this bag; the composition root does not enumerate
 // ecosystem names. Only launcher-owned prefixes are exposed, so unrelated shell secrets stay out.

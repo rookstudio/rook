@@ -38,6 +38,46 @@ public sealed class ModuleContributesTests
     }
 
     [Fact]
+    public void CommandCapabilitySelectsTheModuleAndItsDependencyClosure()
+    {
+        var manifests = new[]
+        {
+            new ModuleManifest
+            {
+                Id = "recipe",
+                SchemaVersion = 2,
+                Capabilities = ["command:recipe"],
+                After = ["loaders"],
+            },
+            new ModuleManifest { Id = "loaders" },
+            new ModuleManifest { Id = "other" },
+        };
+
+        LauncherModuleLoader.ActiveModuleIds(manifests, "recipe")
+            .Should().BeEquivalentTo("recipe", "loaders");
+        LauncherModuleLoader.ActiveModuleIds(manifests, "other").Should().BeNull();
+        LauncherModuleLoader.ActiveModuleIds(manifests, "unknown").Should().BeNull();
+    }
+
+    [Fact]
+    public void UnboundCommandCapabilityDoesNotSelectAComposition()
+    {
+        var manifests = new[]
+        {
+            new ModuleManifest
+            {
+                Id = "legacy",
+                SchemaVersion = 2,
+                Signature = "signed",
+                SignatureVersion = ModuleSignaturePayload.AllFilesVersion,
+                Capabilities = ["command:legacy"],
+            },
+        };
+
+        LauncherModuleLoader.ActiveModuleIds(manifests, "legacy").Should().BeNull();
+    }
+
+    [Fact]
     public void ContributesRequiresSchemaThree()
     {
         using var tree = new TempTree();

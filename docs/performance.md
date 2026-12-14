@@ -17,12 +17,12 @@ database. It is a budget, not a CI threshold.
 
 | Command | Median | Dominant work |
 |---|---:|---|
-| `rl` (home) | ~0.33 s | full module composition + catalog, no game probe |
-| `rl module list` | ~0.35 s | full module composition + entry inspection |
-| `rl status` | ~0.55 s | composition plus every game's status and one batched stats read |
-| `rl drg status` | ~0.48 s | composition plus DRG profile/audit/integration reads |
-| `rl doctor` | ~0.58 s | composition plus every doctor probe |
-| `rl recipe status repo` | ~0.40 s | composition plus one pack's loader/profile inspection |
+| `rl` (home) | ~0.32 s | full module composition + catalog, no game probe |
+| `rl module list` | ~0.33 s | full module composition + entry inspection |
+| `rl status` | ~0.56 s | composition plus every game's status and one batched stats read |
+| `rl drg status` | ~0.34 s | DRG-only composition plus profile/audit/integration reads |
+| `rl doctor` | ~0.63 s | composition plus every doctor probe |
+| `rl recipe status repo` | ~0.41 s | composition plus one pack's loader/profile inspection |
 | shell completion | ~6 ms | AOT frontend reads the cached completion snapshot |
 
 A representative `rl status` trace:
@@ -45,7 +45,7 @@ status    ~550 ms  (game cards and stats)
 | Module assembly load + `Register` | `LauncherModuleLoader` admission loop | 18 assemblies, ~100–180 ms | Recipes, DRG, Thunderstore and Proton dominate; it is cold JIT plus registration I/O |
 | Plugin resolution and activation | `Re.Host.PluginHost` | ~45 plugins | Commands are declarations on active plugins; the catalog cannot be built earlier |
 | CLI catalog | `Re.Cli.ReCliApplication` | ~250 static commands | Route/descriptor validation and group synthesis |
-| Recipes embedded pack cache | `Re.Module.Recipes.PackCatalog` | 1.5 MB JSON / 316 packs | Parsed at module registration on every command |
+| Recipes embedded pack cache | `Re.Module.Recipes.PackCatalog` | 1.5 MB JSON / 316 packs | Registration reads a 117 KB view; full packs load only when a command needs pack bodies |
 | Loader integrity | `LoaderInstaller.Inspect` | 22–26 files per installed pack | Full SHA-256 by design; required for install/remove/verify |
 | Steam launch config | `SteamLaunchConfigurationProbe` | 54.6 KB `config.vdf`, userdata docs | Memoized per process by `(path, length, mtime)`; no bridge between processes |
 | Play stats | `PlayStatsService` | one SQLite read per page | `status` batches all games through `ListGamesAsync`; no per-card scans |
@@ -76,6 +76,16 @@ snapshot untouched. `chmod` runs only when a mode is wrong, not on every healthy
 - **Skip work that has no consumer.** Doctor does not walk the content store without a capacity
   target; catalogue packs without a local install do not inspect loader files; untracked deployment
   files are not hashed on a shallow scan.
+- **Lazy game-root composition.** A manifest may name its game command roots in
+  `contributes.games[].roots`. When the first positional argument is one of those roots, the loader
+  admits that game module and its manifest dependency closure only; other modules are never
+  verified, loaded or registered for that invocation. Home, `--help`, completion, host commands
+  (`status`, `module`, `doctor`, …) and unknown roots keep the full composition. Extension roots
+  such as `recipe` also stay full until their manifests can declare a root.
+- **Compact recipes registration cache.** `PackCatalog` caches `PackRegistration` records next to
+  the full pack document and reads them at startup. `Packs` stays lazy; `RecipeRuntime.RequirePack`
+  materializes one body on demand. A full-cache-only installation parses it once, writes the
+  compact view and uses the compact view afterwards.
 
 ## Rejected or deferred
 
@@ -86,9 +96,10 @@ snapshot untouched. `chmod` runs only when a mode is wrong, not on every healthy
 - **ReadyToRun for official modules.** Isolated module A/B is confounded by mixed dependency bytes;
   a module set must be rebuilt and provenance-checked together. The committed release path remains
   IL modules and a ReadyToRun host.
-- **A module-independent fast path for `rl` / `module list`.** It would skip most of the module
-  composition, but `--help`, completion, diagnostics and module-contributed subcommands must keep
-  the full surface. This is a composition rewrite, not a cache tweak.
+- **A module-independent fast path for `rl` / `module list`.** Implemented only for declared game
+  roots. `--help`, completion, home, diagnostics and extension commands still need the full
+  surface; a general cache of the command catalog would have to invalidate on binary identity,
+  trust mode and dynamic sources.
 - **Persisting the command catalog.** Invalidation would have to cover binary identity, trust mode
   and dynamic sources; a stale route is worse than a rebuild.
 

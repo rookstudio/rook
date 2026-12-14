@@ -444,7 +444,8 @@ using var modules = LauncherModuleLoader.Load(
     moduleServices,
     moduleTrust,
     revocations: startupRevocations,
-    snapshotCacheRoot: Path.Combine(paths.Cache, "module-snapshots"));
+    snapshotCacheRoot: Path.Combine(paths.Cache, "module-snapshots"),
+    activeCommandRoot: ActiveCommandRoot(args));
 StartupTrace.Mark("modules loaded");
 moduleServices.Require<ModuleHealthRegistry>().Observe(modules);
 ReportModuleDiagnostics(modules);
@@ -739,6 +740,24 @@ return exitCode;
 // changes machine side effects without producing an envelope.
 static bool HasFlag(string[] arguments, string flag) =>
     arguments.TakeWhile(arg => arg != "--").Contains(flag, StringComparer.Ordinal);
+
+// The first positional token is the command root after the global switches have been removed.
+// A module manifest can name that root as an owned game command, allowing the loader to skip
+// modules the command cannot reach. Home, help and host roots return null for the full set.
+static string? ActiveCommandRoot(string[] arguments)
+{
+    if (LauncherGuide.IsHome(arguments))
+        return null;
+    foreach (var argument in arguments)
+    {
+        if (string.Equals(argument, "--", StringComparison.Ordinal))
+            break;
+        if (argument.Length == 0 || argument[0] == '-')
+            continue;
+        return argument;
+    }
+    return null;
+}
 
 // A module reads its own deployment key from this bag; the composition root does not enumerate
 // ecosystem names. Only launcher-owned prefixes are exposed, so unrelated shell secrets stay out.

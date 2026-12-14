@@ -60,7 +60,9 @@ public static class ModuleKinds
 
 /// <summary>One game a module declares in its manifest. The declaration is catalog metadata: it
 /// lets a registry, `rl module show` and the desktop name a game before any assembly is loaded.
-/// The loader still compares the ids with the games the module actually registers.</summary>
+/// The loader still compares the ids with the games the module actually registers. <see cref="Roots"/>
+/// names command roots this game owns; the first positional argument equal to one of them admits
+/// only this game module and its manifest dependency closure for that invocation.</summary>
 public sealed record ModuleGameContribution(
     string Id,
     string Name,

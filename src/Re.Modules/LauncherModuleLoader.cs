@@ -423,8 +423,10 @@ public static class LauncherModuleLoader
         DateTimeOffset? now = null,
         IReadOnlySet<string>? availableModuleIds = null,
         ModuleRevocationList? revocations = null,
-        string? snapshotCacheRoot = null) =>
-        Load([root], services, trustPolicy, now, availableModuleIds, revocations, snapshotCacheRoot);
+        string? snapshotCacheRoot = null,
+        string? activeCommandRoot = null) =>
+        Load([root], services, trustPolicy, now, availableModuleIds, revocations, snapshotCacheRoot,
+            activeCommandRoot);
 
     /// <summary>Loads every module under each root in order. Bundled roots belong before the
     /// writable user root; a duplicate id keeps the first manifest and reports the later one.
@@ -438,7 +440,8 @@ public static class LauncherModuleLoader
         DateTimeOffset? now = null,
         IReadOnlySet<string>? availableModuleIds = null,
         ModuleRevocationList? revocations = null,
-        string? snapshotCacheRoot = null)
+        string? snapshotCacheRoot = null,
+        string? activeCommandRoot = null)
     {
         StartupTrace.Mark("loader: start");
         if (services.Find<AccountProviderRegistry>() is null)
@@ -477,6 +480,13 @@ public static class LauncherModuleLoader
             StartupTrace.Mark($"loader: manifests {manifests.Count}");
         if (manifests.Count == 0)
             return result;
+
+        // A game command root named in a manifest can be served without registering every other
+        // module. Only game roots participate: host commands and extension roots keep the full
+        // composition, so no missing provider can silently change a host surface.
+        var activeModuleIds = ActiveGameModuleIds(manifests, activeCommandRoot);
+        if (activeModuleIds is not null && StartupTrace.IsEnabled)
+            StartupTrace.Mark($"loader: active modules {activeModuleIds.Count}");
 
         var policy = trustPolicy ?? ModuleTrustPolicy.Permissive;
         if (!string.IsNullOrWhiteSpace(policy.ConfigurationError))
@@ -569,6 +579,9 @@ public static class LauncherModuleLoader
 
         foreach (var manifest in unique)
             ReportUnclassifiedAssemblies(manifest, result.Warnings);
+
+        if (activeModuleIds is not null)
+            unique.RemoveAll(manifest => !activeModuleIds.Contains(manifest.Id));
 
         var ordered = Order(unique, result.Errors, availableModuleIds);
         var seenPluginIds = new HashSet<PluginId>();
@@ -1276,6 +1289,13 @@ public static class LauncherModuleLoader
         }
 
         StartupTrace.Mark("loader: complete");
+        if (activeModuleIds is not null
+            && !result.GameCommandRoots.Contains(activeCommandRoot!))
+        {
+            result.Errors.Add(
+                $"Game command root '{activeCommandRoot}' was declared by a module that did not "
+                + "register it; the filtered composition is incomplete.");
+        }
         return result;
     }
 
@@ -2196,6 +2216,52 @@ public static class LauncherModuleLoader
         return false;
     }
 
+
+    /// <summary>Returns the declared game module for a command root plus its manifest dependency
+    /// closure, or null when the root is not a game root and the full composition must run.</summary>
+    private static IReadOnlySet<string>? ActiveGameModuleIds(
+        IReadOnlyList<ModuleManifest> manifests,
+        string? activeCommandRoot)
+    {
+        if (string.IsNullOrWhiteSpace(activeCommandRoot))
+            return null;
+
+        var roots = manifests
+            .Where(manifest => manifest.IsGame
+                && manifest.Contributes?.Games is { } games
+                && games.Any(game => game.Roots?.Contains(activeCommandRoot, StringComparer.Ordinal)
+                    == true))
+            .Select(manifest => manifest.Id)
+            .ToArray();
+        if (roots.Length == 0)
+            return null;
+
+        var byId = manifests
+            .GroupBy(manifest => manifest.Id, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        var active = new HashSet<string>(roots, StringComparer.Ordinal);
+        var pending = new Queue<string>(roots);
+        while (pending.Count > 0)
+        {
+            if (!byId.TryGetValue(pending.Dequeue(), out var manifest))
+                continue;
+            foreach (var requirement in manifest.Requirements())
+            {
+                if (byId.ContainsKey(requirement.Id))
+                {
+                    if (active.Add(requirement.Id))
+                        pending.Enqueue(requirement.Id);
+                }
+                else if (!requirement.Optional)
+                {
+                    // A missing required dependency is a real composition error; run the full
+                    // loader so it is reported instead of hiding it behind the command filter.
+                    return null;
+                }
+            }
+        }
+        return active;
+    }
 
     private sealed class ModuleBuilder(ModuleServices services) : IModuleBuilder
     {

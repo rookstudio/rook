@@ -205,13 +205,16 @@ supported.
   Java session flavor. A different game needs its own capability/provider contract.
 - Recipes is provider-driven for loader families and package sources; its pack contract is public,
   the shared loader engine has no implicit BepInEx defaults, and module loading rejects an owner
-  plugin from a different module. The remaining release gap is signed: the `loaders`,
-  `thunderstore` and `recipes` archives pass the native package check unsigned, but the child and
-  root registry documents have not been rebuilt and signed, and `dev`/`drg`/`hytale` packages are
-  not staged for a complete `--require-all` release check. Provider withdrawal and restoration in
-  a live Recipes host are covered; the provider modules have no plugin of their own, and
-  `module list --health` stays base-only by design. Continuation criteria are in
-  [`../workspace/provider-roadmap.md`](../workspace/provider-roadmap.md).
+  plugin from a different module. A loader provider now supplies compiled install rules, headless
+  choices, mod types and activation/order files; profile schema 2 records the rule, type, answers
+  and explicit load order. The 2026-12-14 local release set has signed child/root registries,
+  signed revocations and all 17 registry package sets, including `dev`/`drg`/`hytale`; a fresh-root
+  install resolves `loaders 0.2.0-pre` + `thunderstore 0.1.0-pre` + `recipes 0.5.0-pre` with no
+  dependency error. Publishing that set to the registry branch is still a release operation, not a
+  source claim. Classic MelonLoader and the named catalog-only families still need provider modules
+  and pins. Provider withdrawal and restoration in a live Recipes host are covered; the provider
+  modules have no plugin of their own, and `module list --health` stays base-only by design.
+  Continuation criteria are in [`../workspace/provider-roadmap.md`](../workspace/provider-roadmap.md).
 
 ## Product behavior
 
@@ -391,11 +394,16 @@ supported.
 - The `recipes` family has deliberate limits. Each card maps its active profile onto
   `IContentGame`, `IContentEdit`, `IContentApply` and `IContentUpdate`, so `rl content ...` and
   `rl updates ...` reach a pack through the same resolver and profile writer as `recipe mods`.
-  Only enabled state is editable; Thunderstore has no active order. `IBackupGame` covers the local
-  launcher layout and `ICaptureSource` covers Steam's screenshot folder; there is still no verified
-  game save root or netplay endpoint, so `ISaveGame`/`INetplayGame` are not claimed. Data packs
-  cannot express classic MelonLoader install rules or other loader families, which stay
-  catalog-only. A separately shipped signed feed is managed as immutable generations with
+  Enabled state is always editable. A provider family may declare `SupportsLoadOrder`; recipes then
+  stores schema-2 `loadOrder`, exposes `recipe mods order` and the platform `ReorderAsync`/`SortAsync`
+  edits, and lets the family render its own order file during activation. A family without that
+  capability refuses order edits. Each package also records its install rule, mod type and headless
+  `group=value` choices. `IBackupGame` covers the local launcher layout and `ICaptureSource` covers
+  Steam's screenshot folder; there is still no verified game save root or netplay endpoint, so
+  `ISaveGame`/`INetplayGame` are not claimed. Classic MelonLoader and the named catalog-only
+  families still need their own provider modules and pins; the pack engine now accepts a compiled
+  install-rule chain instead of requiring a Recipes edit. A separately shipped signed feed is
+  managed as immutable generations with
   `rl recipe packs check/update/rollback`; activation is restart-scoped because cards are composed
   at module load. Friction entries `FR-0114` (fixed), `FR-0115`, `FR-0116` and the newer
   content-identity records track the remaining limits.

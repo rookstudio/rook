@@ -1,15 +1,17 @@
 # Provider roadmap — recipes and plugin ownership
 
-Status: **implemented through source and unsigned package proof**. The public pack contract, provider
-contract admission, neutral loader defaults, module ownership admission and provider
-withdrawal/restore integration are in the tree. The signed registry release remains open. Owner:
+Status: **implemented through source and a signed local registry set**. The public pack contract,
+provider contract admission, neutral loader defaults, module ownership admission, provider
+withdrawal/restore integration and the signed child/root set are verified locally. Publishing the
+generated set to the registry branch remains a release operation. Owner:
 workspace. Read next: [`extension-model.md`](extension-model.md),
 [`../docs/module-sdk.md`](../docs/module-sdk.md),
 [`../../rook-modules/README.md`](../../rook-modules/README.md).
 
-This is the continuation point for the 2026-12-14 provider slice. Do not treat a green source gate
-as proof that the official registry can install the new providers; the package archives are built
-and checked, but they are unsigned and the generated registry documents are not committed.
+This is the continuation point for the 2026-12-14 provider slice. The local release set is signed
+and installable; the generated `index.json` and child `registry.json` files are gitignored and are
+rebuilt by the release workflow. Do not treat a green source gate alone as proof that the registry
+branch was republished.
 
 ## Slice baseline
 
@@ -20,6 +22,27 @@ and checked, but they are unsigned and the generated registry documents are not 
 | `rook-modules` | `44edb09` | recipes provider-driven; `loaders`, `thunderstore`, `Re.GameFamilies.Content` |
 | `rook-games` | `3e296e1` | game status and netplay/browser owners |
 | `rook-registry` | `ab90045` | separate `loaders` / `thunderstore` staging namespaces |
+
+## 2026-12-14 loader-provider slice
+
+The next provider layer is in the tree but its module packages are not yet rebuilt or signed:
+
+- `LoaderFamily` carries a compiled `InstallRules` chain, a `SupportsLoadOrder` capability and an
+  `ActivationWrites` callback. The legacy `Map` stays as a fallback for an older provider.
+- `LoaderInstallPlan` names a rule and mod type, returns exact files or explicit headless choice
+  groups, and is path-checked before Recipes writes. `recipe mods install --choices` answers the
+  groups; the profile records `installRule`, `modType` and sorted `installChoices`.
+- Profile schema 2 adds an explicit `loadOrder`. `SetLoadOrder` validates completeness; disable,
+  remove and package apply reconcile it. `recipe mods order` and the platform reorder/sort edits
+  work only for a family that declares the capability.
+- Activation writers are applied atomically with every profile document, so a family can render
+  its own order file without Recipes knowing the format.
+- `CustomLoaderProviderTests` proves a non-BepInEx provider, a choice-required plan, an answered
+  install, persisted metadata and an activation order file through the real package service.
+- The provider guide is [`rook-modules/docs/loader-provider.md`](../../rook-modules/docs/loader-provider.md).
+
+The pack schema is unchanged. FOMOD/manual mapping and per-file conflict winners remain provider
+or future-engine work; classic MelonLoader and the catalog-only families still need providers.
 
 ## What is implemented
 
@@ -50,9 +73,8 @@ and checked, but they are unsigned and the generated registry documents are not 
 
 Evidence after the implementation:
 
-- `rook-modules/gate.sh`: **733 tests, 13 manifests, 12 projects**.
-- `rook/gate.sh`: **2172 passed, 0 skipped**; worktree was dirty by design, so the stamp says
-  `dirty yes`, not a release.
+- `rook-modules/gate.sh`: **744 tests, 13 manifests, 12 projects**.
+- `rook/gate.sh`: **2172 passed, 0 skipped**; the launcher anchors are a separate rotation commit.
 - `scripts/package-module.sh loaders thunderstore recipes`: three archives built; provenance
   manifests agree on shared assembly bytes.
 - `rl module registry check registries/{loaders,thunderstore,recipes} --allow-unsigned`: all three
@@ -62,22 +84,25 @@ Evidence after the implementation:
 
 ### P0 — signed registry release
 
-The archives are staged in their own namespaces and pass the native package check unsigned. The
-signed child/root documents are **not** rebuilt: `registries/loaders/registry.json` and
-`registries/thunderstore/registry.json` do not exist, and no official registry key is available in
-this workspace. `verify-packages.sh --require-all` is still red because `dev`, `drg` and `hytale`
-have no staged package sets; that is a separate incomplete release set, not a provider-source error.
+**Closed locally on 2026-12-14.** All 17 enabled registries have staged signed archives, including
+`dev`, `drg`, `hytale`, `loaders`, `thunderstore` and `recipes`. `rook-registry/index.json` and every
+child registry are signed with the registry key; `revocations.json` is re-signed with the revocation
+key. The staged packages pass the native gate with the module public key, and a fresh-root install
+of `recipes` resolves `loaders 0.2.0-pre`, `thunderstore 0.1.0-pre` and `recipes 0.5.0-pre` from
+`rook-registry/index.json` with a fresh local revocation list.
 
-Acceptance:
+Acceptance evidence:
 
-- Rebuild and sign `registries/loaders/registry.json`, `registries/thunderstore/registry.json` and
-  the root index with the official registry key.
-- The recipes entry resolves `loaders >= 0.1.0-pre` and `thunderstore >= 0.1.0-pre` from the
-  generated index, not only from `modules/*.json`.
-- `RL_BINARY=... rook-registry/scripts/gate.sh` is green on a complete staged set, including
-  `dev`, `drg` and `hytale`.
-- An install smoke loads the three modules through the actual registry source and reports no
-  dependency error.
+- `RL_BINARY=... verify-packages.sh --require-all --trust-key keys/official-module-public.pem`:
+  17 registry sets checked, every package signed.
+- `RL_BINARY=... rook-registry/scripts/gate.sh`: `REGISTRY GATE GREEN`; quality 17 registries,
+  20 modules, 0 errors, 0 warnings.
+- `rl --root <fresh> module registry install recipes --registry <index>`: three signed modules
+  installed, no dependency error.
+- `rl --root <fresh> recipe packs validate`: every embedded pack valid.
+
+Publication to `rook-registry`'s `registry` branch is deliberately not performed by the local
+proof; it requires the release tag, the feed pin and the operator's protected environment.
 
 ### P3 — provider withdrawal coverage — done
 

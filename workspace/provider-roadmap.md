@@ -3,7 +3,7 @@
 Status: **published through the signed `registry` branch**. The public pack contract, provider
 contract admission, neutral loader defaults, module ownership admission, provider
 withdrawal/restore integration and the signed child/root set are published as
-`registry-v2026-12-14.7`. New public installs resolve the provider set from that branch. Owner:
+`registry-v2026-12-14.8`. New public installs resolve the provider set from that branch. Owner:
 workspace. Read next: [`extension-model.md`](extension-model.md),
 [`../docs/module-sdk.md`](../docs/module-sdk.md),
 [`../../rook-modules/README.md`](../../rook-modules/README.md).
@@ -93,7 +93,7 @@ Evidence after the implementation:
 
 ### P0 — signed registry release — done
 
-**Published on 2026-12-14 as `registry-v2026-12-14.7`.** All 17 enabled registries have staged
+**Published on 2026-12-14 as `registry-v2026-12-14.8`.** All 17 enabled registries have staged
 signed archives, including `dev`, `drg`, `hytale`, `loaders`, `thunderstore` and `recipes`.
 The public branch carries the signed root index, every child registry, the relay documents and the
 signed recipe-pack feed. The new feed release is `feed-v2026-12-14.3`; the previous branch is

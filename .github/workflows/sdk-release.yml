@@ -126,6 +126,7 @@ jobs:
         working-directory: rook
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          RespectRoot: ${{ github.workspace }}/respect
         run: ./scripts/pack-sdk.sh "$VERSION"
 
       - name: NuGet login (Trusted Publishing)

@@ -481,6 +481,14 @@
             "nullable": false
           },
           "nullable": false
+        },
+        "choiceGroups": {
+          "type": "array",
+          "items": {
+            "ref": "ContentFomodChoiceGroup",
+            "nullable": false
+          },
+          "nullable": false
         }
       }
     },

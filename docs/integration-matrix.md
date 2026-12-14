@@ -1,5 +1,7 @@
 # External integration matrix
 
+Status: current · Owner: rook · Read next: [support-matrix.md](support-matrix.md)
+
 This page records the evidence behind each integration. It is not the support-level matrix: see
 [`support-matrix.md`](support-matrix.md) for the native/family/external/library/catalog
 classification and the live-tested/automated/unverified level of each surface.

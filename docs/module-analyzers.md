@@ -1,5 +1,7 @@
 # Module analyzers
 
+Status: current · Owner: rook · Read next: [module-sdk.md](module-sdk.md)
+
 `Re.Module.Analyzers` is an **opt-in** package. It is not a dependency of
 `Re.Module.Contracts`, `Re.Module.Sdk` or `Re.Module.Testing`, so adding or removing it never
 changes the contract surface and a module that does not reference it keeps building exactly as

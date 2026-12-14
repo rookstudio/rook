@@ -1,9 +1,13 @@
 # FR-0098: Capture roots require an instance
 
-- **Status:** open
+- **Status:** fixed
 - **Severity:** p2
 - **Area:** sdk/captures
 - **Found:** 2026-12-13
+- **Fixed:** 2026-12-14
+- **Guard:** test: rook/tests/Re.Application.Tests/Captures/CaptureWorkflowTests.cs
+- **Guard:** test: rook/tests/Re.Cli.Tests/CaptureCommandTests.cs
+- **Guard:** test: rook-games/games/hytale/tests/Re.Eco.Hytale.Tests/HytaleCaptureSourceTests.cs
 - **Source:** `rook/src/Re.Module.Contracts/Product/CaptureContracts.cs`, `rook-games/games/hytale/modules/Re.Module.Hytale/HytaleCaptureSource.cs`
 
 ## Symptom
@@ -22,8 +26,20 @@ user-wide media folder has no representation, so a game either fakes an instance
 folder. The same shape affects every game that writes screenshots to `Pictures` or another
 user-global location.
 
-## Next
+## Resolution
 
-Allow a null/global instance binding on `CaptureRoot` plus an explicit "global" view in
-`CaptureList`, and keep per-instance roots unchanged. A surface should label the global root once
-instead of repeating it under every instance.
+`CaptureRoot.InstanceId` and `CaptureEntry.InstanceId` are nullable, with null declaring a
+user-wide/global root; `CaptureInstanceIds.Global` is the explicit filter token and
+`CaptureList.GlobalOnly` marks a global-only scan. `CaptureWorkflow` rejects an empty non-null
+instance id, includes a global root once in an unfiltered scan, excludes global roots from a
+concrete-instance filter and selects only global roots for `global`; capture ids hash the effective
+instance token so global and instance entries stay distinct. The CLI labels null as `global` and
+accepts `--instance global`. Hytale's Windows Pictures folder is now declared as a null global root
+and needs no instance or selection; Linux roots remain per-instance.
+
+## Prevention
+
+`CaptureWorkflowTests` locks global inclusion, `global` filtering, per-instance exclusion,
+`GlobalOnly` and blank-instance refusal; `CaptureCommandTests` covers `--instance global` listing
+and opening; `HytaleCaptureSourceTests` covers the Windows global root without an instance or
+selection and the per-instance Linux roots.

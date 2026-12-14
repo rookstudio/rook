@@ -16,6 +16,7 @@ from pathlib import Path
 LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)")
 FENCE = re.compile(r"^\s*```")
 HISTORY = re.compile(r"1\.0\.0")
+HEADER_FIELDS = ("Status:", "Owner:", "Read next:")
 
 ENTRY_DOCS = [
     "README.md",
@@ -26,14 +27,35 @@ ENTRY_DOCS = [
     "org-profile/profile/README.md",
 ]
 
+# Documents whose preamble must carry Status:, Owner: and Read next:. The trees below are the
+# documentation sets in active ownership; the pending set records existing out-of-scope documents
+# that still need headers so the check stays green while they are fixed by their owning changes.
+# Remove a path from HEADER_PENDING when its document gains the header.
+HEADER_ROOTS = [
+    "rook/docs/*.md",
+    "rook-modules/docs/*.md",
+    "rook-core/docs/*.md",
+    "rook-games/docs/*.md",
+    "rook-devkit/docs/*.md",
+    "rook-devkit/README.md",
+]
+HEADER_PENDING: set[str] = set()
+
 BUDGETS = {
     "README.md": 90,
     "docs-map.md": 100,
     "rook/README.md": 160,
     "rook/STATUS.md": 80,
     "rook/docs/README.md": 160,
+    "rook/docs/key-custody.md": 280,
+    "rook/docs/delivery.md": 310,
+    "rook/docs/packaging.md": 300,
+    "rook/docs/netplay.md": 620,
     "rook-core/README.md": 100,
     "rook-games/README.md": 120,
+    "rook-modules/docs/game-packs.md": 1500,
+    "rook-modules/docs/production-roadmap.md": 190,
+    "rook-devkit/README.md": 240,
     "org-profile/profile/README.md": 80,
 }
 
@@ -106,13 +128,57 @@ def check_index(root: Path, failures: list[str]) -> None:
     index = root / "rook/docs/README.md"
     if not index.exists():
         failures.append("rook/docs/README.md is missing")
-        return
-    text = index.read_text(encoding="utf-8")
-    for path in sorted((root / "rook/docs").glob("*.md")):
-        if path.name == "README.md":
+    else:
+        text = index.read_text(encoding="utf-8")
+        for path in sorted((root / "rook/docs").glob("*.md")):
+            if path.name == "README.md":
+                continue
+            if path.name not in text:
+                failures.append(f"rook/docs/{path.name} is not listed in rook/docs/README.md")
+    modules_index = root / "rook-modules/README.md"
+    if modules_index.exists():
+        text = modules_index.read_text(encoding="utf-8")
+        for path in sorted((root / "rook-modules/docs").glob("*.md")):
+            if path.name not in text:
+                failures.append(
+                    f"rook-modules/docs/{path.name} is not listed in rook-modules/README.md"
+                )
+
+
+def header_documents(root: Path) -> list[Path]:
+    files: set[Path] = set()
+    for pattern in HEADER_ROOTS + ENTRY_DOCS:
+        files.update(root.glob(pattern))
+    return sorted(files)
+
+
+def missing_header_fields(path: Path) -> list[str]:
+    preamble: list[str] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.startswith("## "):
+            break
+        preamble.append(line)
+        if len(preamble) >= 20:
+            break
+    text = "\n".join(preamble)
+    return [field.rstrip(":") for field in HEADER_FIELDS if field not in text]
+
+
+def check_headers(root: Path, failures: list[str]) -> list[str]:
+    pending: list[str] = []
+    for path in header_documents(root):
+        missing = missing_header_fields(path)
+        if not missing:
             continue
-        if path.name not in text:
-            failures.append(f"rook/docs/{path.name} is not listed in rook/docs/README.md")
+        rel = path.relative_to(root).as_posix()
+        detail = f"{rel} (missing {', '.join(missing)})"
+        if rel in HEADER_PENDING:
+            pending.append(detail)
+        else:
+            failures.append(
+                f"{rel}: document header must declare {', '.join(missing)}"
+            )
+    return pending
 
 
 def check_adrs(root: Path, failures: list[str]) -> None:
@@ -155,6 +221,7 @@ def main() -> int:
     check_adrs(root, failures)
     check_budgets(root, failures)
     check_history(root, failures)
+    pending_headers = check_headers(root, failures)
 
     if failures:
         print("DOCS CHECK FAILED")
@@ -163,6 +230,11 @@ def main() -> int:
         return 1
 
     print(f"DOCS GREEN - {len(markdown_files(root))} documents checked")
+    if pending_headers:
+        print(
+            f"  headers pending for {len(pending_headers)} out-of-scope documents: "
+            + ", ".join(pending_headers)
+        )
     return 0
 
 

@@ -1,5 +1,7 @@
 using FluentAssertions;
+using Re.Application.Play;
 using Re.Product;
+using Re.Testing;
 
 namespace Re.Application.Tests.Product;
 
@@ -63,6 +65,95 @@ public sealed class GameTargetRegistryTests
 
         await action.Should().ThrowAsync<GameTargetException>()
             .Where(exception => exception.Code == GameTargetErrorCodes.NoSwitch);
+    }
+
+    [Fact]
+    public async Task PublishedTargetsCarryLedgerProjectedActivity()
+    {
+        var stats = await StatsWithInstanceActivityAsync("eco:published", "main", 45);
+        var statuses = new GameStatusRegistry();
+        statuses.Add(new PublishedActivityGame());
+        var registry = new GameTargetRegistry(statuses, stats);
+
+        var target = await registry.FindAsync("eco:published", "main");
+
+        target.Should().NotBeNull();
+        target!.Activity.Should().NotBeNull();
+        target.Activity!.PlayedSeconds.Should().Be(45);
+        target.Activity.Running.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task LegacyProjectionUsesCanLaunchAndProjectsInstanceActivity()
+    {
+        var stats = await StatsWithInstanceActivityAsync("eco:legacy-launch", "old", 30);
+        var statuses = new GameStatusRegistry();
+        statuses.Add(new LaunchableLegacyGame());
+        var registry = new GameTargetRegistry(statuses, stats);
+
+        var target = await registry.FindAsync("eco:legacy-launch", "old");
+
+        target.Should().NotBeNull();
+        target!.Capabilities.Should().Contain(GameTargetCapabilities.Launch);
+        target.Activity.Should().NotBeNull();
+        target.Activity!.PlayedSeconds.Should().Be(30);
+    }
+
+    private static async Task<PlayStatsService> StatsWithInstanceActivityAsync(
+        string gameId, string instanceId, long seconds)
+    {
+        var stats = new PlayStatsService(new InMemoryStore());
+        var started = DateTimeOffset.UtcNow.AddMinutes(-5);
+        await stats.BeginAsync(new PlaySessionStart(
+            gameId, gameId, SessionId: $"{gameId}-session",
+            InstanceId: instanceId, InstanceName: instanceId, StartedAt: started));
+        await stats.FinishAsync(
+            $"{gameId}-session",
+            new PlaySessionFinish(
+                PlaySessionStates.Exited,
+                EndedAt: started.AddSeconds(seconds),
+                Duration: TimeSpan.FromSeconds(seconds),
+                ExitCode: 0,
+                Started: true,
+                Successful: true));
+        return stats;
+    }
+
+    private sealed class PublishedActivityGame : IGameStatus
+    {
+        public string Id => "eco:published";
+        public string DisplayName => "Published";
+
+        public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
+            Task.FromResult(new GameStatus(Id, DisplayName, true, "ready", [])
+            {
+                Targets =
+                [
+                    new GameTarget(
+                        Id, DisplayName, "main", "Main",
+                        GameTargetKind.Profile, GameTargetIsolation.Switched,
+                        null, 0, Active: true),
+                ],
+            });
+    }
+
+    private sealed class LaunchableLegacyGame : IGameStatus
+    {
+        public string Id => "eco:legacy-launch";
+        public string DisplayName => "Legacy launch";
+
+        public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
+            Task.FromResult(new GameStatus(Id, DisplayName, true, "ready", [])
+            {
+                Instances =
+                [
+                    new LauncherInstanceView(
+                        "old", "Old", Id, "1.0",
+                        Selected: true, Installed: true, PendingInstall: false, AccountId: null),
+                ],
+                SelectedInstanceId = "old",
+                Capabilities = new GameCapabilities { CanLaunch = true },
+            });
     }
 
     [Fact]

@@ -34,6 +34,10 @@ public sealed record ContentRequest(
 {
     /// <summary>Per-request transport policy. The defaults keep every existing caller's behavior.</summary>
     public ContentFetchOptions Options { get; init; } = new();
+
+    /// <summary>Optional digest delegate used instead of the built-in algorithm. When set it
+    /// supplies the expected digest length and the observed digest for this request.</summary>
+    public Func<IContentDigest>? DigestFactory { get; init; }
 }
 
 /// <summary>Transport options for one content transfer. Headers are attached to both a fresh
@@ -76,6 +80,10 @@ public sealed record ObservedContentRequest(
 
     /// <summary>Per-request transport policy. The defaults keep every existing caller's behavior.</summary>
     public ContentFetchOptions Options { get; init; } = new();
+
+    /// <summary>Optional digest delegate used instead of the built-in algorithm. When set it
+    /// supplies the expected digest length and the observed sidecar digest for this request.</summary>
+    public Func<IContentDigest>? DigestFactory { get; init; }
 }
 
 /// <summary>Downloads and caches one content-addressed file. HTTP and file URLs are supported;
@@ -119,8 +127,9 @@ public sealed class ContentFetcher(HttpClient http)
                 "content.file-not-allowed",
                 "Local file content is not allowed for this request.");
 
-        var algorithm = HashAlgorithm(request.Algorithm);
-        var checksum = NormalizeChecksum(request.Checksum, algorithm);
+        var digest = ResolveDigest(request.Algorithm, request.DigestFactory);
+        var algorithm = digest.Algorithm;
+        var checksum = NormalizeChecksum(request.Checksum, digest);
         var cache = Path.GetFullPath(request.CacheDirectory);
         Directory.CreateDirectory(cache);
         var extension = SafeExtension(request.CacheExtension)
@@ -128,7 +137,7 @@ public sealed class ContentFetcher(HttpClient http)
                 ? Path.GetExtension(request.Url.LocalPath)
                 : Path.GetExtension(request.Url.AbsolutePath))
             ?? ".bin";
-        var cached = Path.Combine(cache, algorithm + "-" + checksum + extension);
+        var cached = Path.Combine(cache, FileToken(algorithm) + "-" + checksum + extension);
         using var transfer = AcquireTransferLock(cached);
 
         if (File.Exists(cached))
@@ -139,7 +148,7 @@ public sealed class ContentFetcher(HttpClient http)
             }
             else
             {
-                var actual = await HashAsync(cached, algorithm, ct).ConfigureAwait(false);
+                var actual = await HashFileAsync(cached, digest, ct).ConfigureAwait(false);
                 if (string.Equals(actual, checksum, StringComparison.Ordinal))
                     return new VerifiedContent(cached, new FileInfo(cached).Length, algorithm, actual);
                 TryDelete(cached);
@@ -152,7 +161,7 @@ public sealed class ContentFetcher(HttpClient http)
             var (bytes, actual) = await DownloadAsync(
                 request,
                 cached,
-                algorithm,
+                digest,
                 checksum,
                 progress,
                 ct).ConfigureAwait(false);
@@ -197,8 +206,9 @@ public sealed class ContentFetcher(HttpClient http)
                 "content.file-not-allowed",
                 "Local file content is not allowed for this request.");
 
-        var algorithm = HashAlgorithm(request.Algorithm);
-        var checksum = NormalizeChecksum(request.Checksum, algorithm);
+        var digest = ResolveDigest(request.Algorithm, request.DigestFactory);
+        var algorithm = digest.Algorithm;
+        var checksum = NormalizeChecksum(request.Checksum, digest);
         destination = Path.GetFullPath(destination);
         var directory = Path.GetDirectoryName(destination)
             ?? throw new ArgumentException("The destination has no parent directory.", nameof(destination));
@@ -206,7 +216,7 @@ public sealed class ContentFetcher(HttpClient http)
         using var transfer = AcquireTransferLock(destination);
         if (File.Exists(destination))
         {
-            var existing = await HashAsync(destination, algorithm, ct).ConfigureAwait(false);
+            var existing = await HashFileAsync(destination, digest, ct).ConfigureAwait(false);
             if (string.Equals(existing, checksum, StringComparison.Ordinal))
                 return new VerifiedContent(
                     destination, new FileInfo(destination).Length, algorithm, existing);
@@ -218,7 +228,7 @@ public sealed class ContentFetcher(HttpClient http)
             var (bytes, actual) = await DownloadAsync(
                 request,
                 destination,
-                algorithm,
+                digest,
                 checksum,
                 progress,
                 ct).ConfigureAwait(false);
@@ -267,7 +277,8 @@ public sealed class ContentFetcher(HttpClient http)
                 "content.file-not-allowed",
                 "Local file content is not allowed for this request.");
 
-        var algorithm = HashAlgorithm(request.Algorithm);
+        var digest = ResolveDigest(request.Algorithm, request.DigestFactory);
+        var algorithm = digest.Algorithm;
         var cache = Path.GetFullPath(request.CacheDirectory);
         Directory.CreateDirectory(cache);
         var extension = SafeExtension(request.CacheExtension)
@@ -280,7 +291,7 @@ public sealed class ContentFetcher(HttpClient http)
         var sidecar = cached + ".observed";
         using var transfer = AcquireTransferLock(cached);
 
-        var reused = await TryReadObservedCacheAsync(cached, sidecar, request, algorithm, ct)
+        var reused = await TryReadObservedCacheAsync(cached, sidecar, request, digest, ct)
             .ConfigureAwait(false);
         if (reused is not null)
             return reused;
@@ -293,7 +304,7 @@ public sealed class ContentFetcher(HttpClient http)
             var (bytes, checksum) = await DownloadObservedAsync(
                 request,
                 part,
-                algorithm,
+                digest,
                 progress,
                 ct).ConfigureAwait(false);
             if (request.ExpectedBytes is { } expected && bytes != expected)
@@ -322,7 +333,7 @@ public sealed class ContentFetcher(HttpClient http)
         string cached,
         string sidecar,
         ObservedContentRequest request,
-        string algorithm,
+        DigestSelection digest,
         CancellationToken ct)
     {
         if (!File.Exists(cached) || !File.Exists(sidecar))
@@ -331,7 +342,7 @@ public sealed class ContentFetcher(HttpClient http)
         {
             var lines = File.ReadAllLines(sidecar);
             if (lines.Length < 3
-                || !string.Equals(lines[0], algorithm, StringComparison.Ordinal)
+                || !string.Equals(lines[0], digest.Algorithm, StringComparison.Ordinal)
                 || !long.TryParse(
                     lines[2], NumberStyles.None, CultureInfo.InvariantCulture, out var bytes)
                 || bytes < 0
@@ -344,10 +355,10 @@ public sealed class ContentFetcher(HttpClient http)
             var file = new FileInfo(cached);
             if (file.Length != bytes)
                 return null;
-            var actual = await HashAsync(cached, algorithm, ct).ConfigureAwait(false);
+            var actual = await HashFileAsync(cached, digest, ct).ConfigureAwait(false);
             if (!string.Equals(actual, lines[1], StringComparison.Ordinal))
                 return null;
-            return new VerifiedContent(cached, bytes, algorithm, actual);
+            return new VerifiedContent(cached, bytes, digest.Algorithm, actual);
         }
         catch (Exception exception) when (
             exception is IOException or UnauthorizedAccessException or FormatException)
@@ -359,7 +370,7 @@ public sealed class ContentFetcher(HttpClient http)
     private async Task<(long Bytes, string Hash)> DownloadObservedAsync(
         ObservedContentRequest request,
         string destination,
-        string algorithm,
+        DigestSelection digest,
         IProgress<ContentProgress>? progress,
         CancellationToken ct)
     {
@@ -376,7 +387,7 @@ public sealed class ContentFetcher(HttpClient http)
                     "content.too-large",
                     $"Content is {info.Length} bytes, above the {request.MaxBytes} byte limit.");
             await using var input = RegularFile.OpenRead(source);
-            return await CopyObservedAsync(input, destination, algorithm, request, progress, ct)
+            return await CopyObservedAsync(input, destination, digest, request, progress, ct)
                 .ConfigureAwait(false);
         }
 
@@ -401,7 +412,7 @@ public sealed class ContentFetcher(HttpClient http)
         }
 
         await using var body = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        return await CopyObservedAsync(body, destination, algorithm, request, progress, ct)
+        return await CopyObservedAsync(body, destination, digest, request, progress, ct)
             .ConfigureAwait(false);
     }
 
@@ -428,13 +439,13 @@ public sealed class ContentFetcher(HttpClient http)
     private static async Task<(long Bytes, string Hash)> CopyObservedAsync(
         Stream input,
         string destination,
-        string algorithm,
+        DigestSelection digest,
         ObservedContentRequest request,
         IProgress<ContentProgress>? progress,
         CancellationToken ct)
     {
         await using var output = CreatePart(destination, FileOptions.Asynchronous);
-        using var hash = IncrementalHash.CreateHash(HashName(algorithm));
+        using var hash = CreateDigest(digest);
         var buffer = new byte[BufferSize];
         long total = 0;
         while (true)
@@ -449,36 +460,29 @@ public sealed class ContentFetcher(HttpClient http)
                     "content.too-large",
                     $"Content exceeded the {request.MaxBytes} byte limit.");
             }
-            hash.AppendData(buffer, 0, read);
+            hash.Append(buffer.AsSpan(0, read));
             await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
             progress?.Report(new ContentProgress(total, request.ExpectedBytes));
         }
         await output.FlushAsync(ct).ConfigureAwait(false);
-        return (total, Convert.ToHexStringLower(hash.GetHashAndReset()));
+        return (total, hash.ComputeHex());
     }
 
-    /// <summary>Hashes an existing file with sha1, sha256 or sha512.</summary>
+    /// <summary>Hashes an existing file with sha1, sha256, sha512, md5, blake2b-256 or xxhash3.</summary>
     public static async Task<string> HashAsync(
         string path,
         string algorithm,
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        var name = HashAlgorithm(algorithm);
-        await using var stream = RegularFile.OpenRead(path);
-        var hash = name switch
-        {
-            "sha1" => await SHA1.HashDataAsync(stream, ct).ConfigureAwait(false),
-            "sha512" => await SHA512.HashDataAsync(stream, ct).ConfigureAwait(false),
-            _ => await SHA256.HashDataAsync(stream, ct).ConfigureAwait(false),
-        };
-        return Convert.ToHexStringLower(hash);
+        var digest = ResolveDigest(algorithm, factory: null);
+        return await HashFileAsync(path, digest, ct).ConfigureAwait(false);
     }
 
     private async Task<(long Bytes, string Hash)> DownloadAsync(
         ContentRequest request,
         string destination,
-        string algorithm,
+        DigestSelection digest,
         string checksum,
         IProgress<ContentProgress>? progress,
         CancellationToken ct)
@@ -490,7 +494,7 @@ public sealed class ContentFetcher(HttpClient http)
             return await CopyFileAsync(
                 request.Url,
                 part,
-                algorithm,
+                digest,
                 request.ExpectedBytes,
                 progress,
                 ct).ConfigureAwait(false);
@@ -507,7 +511,7 @@ public sealed class ContentFetcher(HttpClient http)
                         request,
                         part,
                         metadataPath,
-                        algorithm,
+                        digest,
                         checksum,
                         progress,
                         ct).ConfigureAwait(false);
@@ -561,13 +565,13 @@ public sealed class ContentFetcher(HttpClient http)
         ContentRequest request,
         string part,
         string metadataPath,
-        string algorithm,
+        DigestSelection digest,
         string checksum,
         IProgress<ContentProgress>? progress,
         CancellationToken ct)
     {
         ResumeState? resume = request.Resume
-            ? LoadResume(part, metadataPath, request, algorithm, checksum)
+            ? LoadResume(part, metadataPath, request, digest.Algorithm, checksum)
             : null;
         if (!request.Resume)
         {
@@ -581,7 +585,7 @@ public sealed class ContentFetcher(HttpClient http)
                 request,
                 part,
                 metadataPath,
-                algorithm,
+                digest,
                 checksum,
                 resume,
                 progress,
@@ -596,7 +600,7 @@ public sealed class ContentFetcher(HttpClient http)
             request,
             part,
             metadataPath,
-            algorithm,
+            digest,
             checksum,
             resume: null,
             progress,
@@ -653,7 +657,7 @@ public sealed class ContentFetcher(HttpClient http)
         ContentRequest request,
         string part,
         string metadataPath,
-        string algorithm,
+        DigestSelection digest,
         string checksum,
         ResumeState? resume,
         IProgress<ContentProgress>? progress,
@@ -675,7 +679,7 @@ public sealed class ContentFetcher(HttpClient http)
 
         await using (output)
         {
-            using var hash = IncrementalHash.CreateHash(HashName(algorithm));
+            using var hash = CreateDigest(digest);
             long existing = 0;
             if (resume is { } state)
             {
@@ -693,7 +697,7 @@ public sealed class ContentFetcher(HttpClient http)
                         ct).ConfigureAwait(false);
                     if (read == 0)
                         return null;
-                    hash.AppendData(replay, 0, read);
+                    hash.Append(replay.AsSpan(0, read));
                     remaining -= read;
                 }
                 output.Position = existing;
@@ -762,7 +766,7 @@ public sealed class ContentFetcher(HttpClient http)
             WriteMetadata(metadataPath, new PartMetadata(
                 request.Url.AbsoluteUri,
                 checksum,
-                algorithm,
+                digest.Algorithm,
                 response.Headers.ETag?.ToString(),
                 response.Content.Headers.LastModified?.ToString(
                     "O", CultureInfo.InvariantCulture),
@@ -785,7 +789,7 @@ public sealed class ContentFetcher(HttpClient http)
                             "content.size-mismatch",
                             $"Content is larger than the expected {max} bytes.");
                     }
-                    hash.AppendData(buffer, 0, read);
+                    hash.Append(buffer.AsSpan(0, read));
                     await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
                     progress?.Report(new ContentProgress(bytes, total));
                 }
@@ -804,14 +808,14 @@ public sealed class ContentFetcher(HttpClient http)
                     "content.size-mismatch",
                     $"Content is {bytes} bytes, but the server announced {declared}.");
             }
-            return (bytes, Convert.ToHexStringLower(hash.GetHashAndReset()));
+            return (bytes, hash.ComputeHex());
         }
     }
 
     private static async Task<(long Bytes, string Hash)> CopyFileAsync(
         Uri url,
         string part,
-        string algorithm,
+        DigestSelection digest,
         long? expectedBytes,
         IProgress<ContentProgress>? progress,
         CancellationToken ct)
@@ -830,7 +834,7 @@ public sealed class ContentFetcher(HttpClient http)
 
         await using (output)
         {
-            using var hash = IncrementalHash.CreateHash(HashName(algorithm));
+            using var hash = CreateDigest(digest);
             await using var input = RegularFile.OpenRead(url.LocalPath);
             var total = input.Length;
             long bytes = 0;
@@ -846,7 +850,7 @@ public sealed class ContentFetcher(HttpClient http)
                         "content.size-mismatch",
                         $"Content is larger than the expected {max} bytes.");
                 }
-                hash.AppendData(buffer, 0, read);
+                hash.Append(buffer.AsSpan(0, read));
                 await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
                 progress?.Report(new ContentProgress(bytes, total));
             }
@@ -858,7 +862,7 @@ public sealed class ContentFetcher(HttpClient http)
                     "content.size-mismatch",
                     $"Content is {bytes} bytes, expected {exact}.");
             }
-            return (bytes, Convert.ToHexStringLower(hash.GetHashAndReset()));
+            return (bytes, hash.ComputeHex());
         }
     }
 
@@ -1013,42 +1017,146 @@ public sealed class ContentFetcher(HttpClient http)
         }
     }
 
-    private static HashAlgorithmName HashName(string algorithm) =>
-        algorithm switch
-        {
-            "sha1" => HashAlgorithmName.SHA1,
-            "sha512" => HashAlgorithmName.SHA512,
-            _ => HashAlgorithmName.SHA256,
-        };
+    private readonly record struct DigestSelection(
+        string Algorithm,
+        int HexLength,
+        Func<IContentDigest>? Factory);
 
-    private static string HashAlgorithm(string value) =>
-        value.Trim().ToLowerInvariant() switch
+    private static DigestSelection ResolveDigest(string? value, Func<IContentDigest>? factory)
+    {
+        if (factory is not null)
+        {
+            var token = value?.Trim().ToLowerInvariant();
+            if (string.IsNullOrWhiteSpace(token)
+                || token.Any(character =>
+                    char.IsControl(character) || char.IsWhiteSpace(character)))
+            {
+                throw new ContentException(
+                    "content.invalid-hash",
+                    "Checksum algorithm must be a non-empty printable token.");
+            }
+            using IContentDigest? probe = factory();
+            if (probe is null)
+            {
+                throw new ContentException(
+                    "content.invalid-hash",
+                    "The digest factory returned no digest.");
+            }
+            if (probe.HexLength <= 0)
+            {
+                throw new ContentException(
+                    "content.invalid-hash",
+                    "The digest factory returned an invalid digest length.");
+            }
+            return new DigestSelection(token, probe.HexLength, factory);
+        }
+
+        var algorithm = value?.Trim().ToLowerInvariant() switch
         {
             "sha1" => "sha1",
-            "sha256" => "sha256",
+            ContentHashAlgorithms.Sha256 => ContentHashAlgorithms.Sha256,
             "sha512" => "sha512",
+            ContentHashAlgorithms.Md5 => ContentHashAlgorithms.Md5,
+            ContentHashAlgorithms.Blake2b256 => ContentHashAlgorithms.Blake2b256,
+            ContentHashAlgorithms.XxHash3 => ContentHashAlgorithms.XxHash3,
             _ => throw new ContentException(
                 "content.invalid-hash",
-                "Checksum algorithm must be sha256 or sha512."),
+                "Checksum algorithm must be sha1, sha256, sha512, md5, blake2b-256 or xxhash3."),
         };
-
-    private static string NormalizeChecksum(string value, string algorithm)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(value);
-        var checksum = value.Trim().ToLowerInvariant();
-        var length = algorithm switch
+        var hexLength = algorithm switch
         {
             "sha1" => 40,
             "sha512" => 128,
+            ContentHashAlgorithms.Md5 => 32,
+            ContentHashAlgorithms.XxHash3 => 16,
             _ => 64,
         };
+        return new DigestSelection(algorithm, hexLength, null);
+    }
+
+    private static IContentDigest CreateDigest(DigestSelection selection)
+    {
+        if (selection.Factory is { } factory)
+        {
+            IContentDigest? digest = factory();
+            return digest ?? throw new ContentException(
+                "content.invalid-hash",
+                "The digest factory returned no digest.");
+        }
+        return selection.Algorithm switch
+        {
+            "sha1" => new IncrementalHashDigest(
+                selection.Algorithm, selection.HexLength, HashAlgorithmName.SHA1),
+            "sha512" => new IncrementalHashDigest(
+                selection.Algorithm, selection.HexLength, HashAlgorithmName.SHA512),
+            _ => ContentDigests.Create(selection.Algorithm),
+        };
+    }
+
+    private static async Task<string> HashFileAsync(
+        string path,
+        DigestSelection digest,
+        CancellationToken ct)
+    {
+        await using var stream = RegularFile.OpenRead(path);
+        using var hash = CreateDigest(digest);
+        var buffer = new byte[BufferSize];
+        int read;
+        while ((read = await stream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+            hash.Append(buffer.AsSpan(0, read));
+        return hash.ComputeHex();
+    }
+
+    private static string NormalizeChecksum(string value, DigestSelection digest)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(value);
+        var checksum = value.Trim().ToLowerInvariant();
+        var length = digest.HexLength;
         if (checksum.Length != length || !checksum.All(char.IsAsciiHexDigit))
         {
             throw new ContentException(
                 "content.invalid-hash",
-                $"{algorithm.ToUpperInvariant()} must be {length} hexadecimal characters.");
+                $"{digest.Algorithm.ToUpperInvariant()} must be {length} hexadecimal characters.");
         }
         return checksum;
+    }
+
+    private static string FileToken(string algorithm)
+    {
+        static bool Safe(char character) =>
+            char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.';
+
+        if (algorithm.Length is > 0 and <= 64 && algorithm.All(Safe))
+            return algorithm;
+        var token = new string(algorithm.Select(character => Safe(character) ? character : '_').ToArray());
+        if (token.Length == 0)
+            return "digest";
+        return token.Length > 64 ? token[..64] : token;
+    }
+
+    private sealed class IncrementalHashDigest : IContentDigest
+    {
+        private readonly IncrementalHash _hash;
+
+        public IncrementalHashDigest(
+            string algorithm,
+            int hexLength,
+            HashAlgorithmName name)
+        {
+            Algorithm = algorithm;
+            HexLength = hexLength;
+            _hash = IncrementalHash.CreateHash(name);
+        }
+
+        public string Algorithm { get; }
+
+        public int HexLength { get; }
+
+        public void Append(ReadOnlySpan<byte> data) => _hash.AppendData(data);
+
+        public string ComputeHex() => Convert.ToHexStringLower(_hash.GetCurrentHash());
+
+        public void Dispose() => _hash.Dispose();
     }
 
     private static string? SafeExtension(string? value)

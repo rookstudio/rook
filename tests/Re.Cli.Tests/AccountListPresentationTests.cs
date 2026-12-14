@@ -36,13 +36,70 @@ public sealed class AccountListPresentationTests
             .And.Contain("rl account login elyby");
     }
 
-    private static async Task<SurfaceFixture.CliHarness> BuildAsync(bool registerProvider)
+    [Fact]
+    public async Task ListAndShowSurfaceHealthFieldsAndNextCommand()
+    {
+        var harness = await BuildAsync(
+            registerProvider: true,
+            seed: accounts => accounts.SaveAsync(new Account
+            {
+                Id = "elyby:steve",
+                Provider = "elyby",
+                Username = "Steve",
+                CredentialHandle = "handle",
+                ExpiryUtc = DateTimeOffset.UtcNow.AddMinutes(-1),
+            }));
+
+        var listed = await harness.RunAsync(["--json", "account", "list"]);
+
+        listed.Exit.Should().Be(0);
+        using (var document = System.Text.Json.JsonDocument.Parse(listed.Written.Trim()))
+        {
+            var fields = document.RootElement.GetProperty("data").GetProperty("fields")
+                .EnumerateArray()
+                .Select(field => (
+                    field.GetProperty("label").GetString(),
+                    field.GetProperty("value").GetString()))
+                .ToArray();
+            fields.Should().Contain(("Health", AccountHealthStates.Expired));
+            fields.Should().Contain(("CanRefresh", "yes"));
+            fields.Should().Contain(("AccountNext", "rl account refresh elyby:steve"));
+        }
+        var text = await harness.RunAsync(["account", "list"]);
+        text.Written.Should().Contain("Health").And.Contain(AccountHealthStates.Expired);
+
+        var shown = await harness.RunAsync(["--json", "account", "show", "elyby:steve"]);
+
+        shown.Exit.Should().Be(0);
+        using (var document = System.Text.Json.JsonDocument.Parse(shown.Written.Trim()))
+        {
+            var fields = document.RootElement.GetProperty("data").GetProperty("fields")
+                .EnumerateArray()
+                .Select(field => (
+                    field.GetProperty("label").GetString(),
+                    field.GetProperty("value").GetString()))
+                .ToArray();
+            fields.Should().Contain(("Health", AccountHealthStates.Expired));
+            fields.Should().Contain(("CanRefresh", "yes"));
+            fields.Should().Contain(("AccountNext", "rl account refresh elyby:steve"));
+        }
+        var shownText = await harness.RunAsync(["account", "show", "elyby:steve"]);
+        shownText.Written.Should().Contain("Health")
+            .And.Contain(AccountHealthStates.Expired)
+            .And.Contain("rl account refresh elyby:steve");
+    }
+
+    private static async Task<SurfaceFixture.CliHarness> BuildAsync(
+        bool registerProvider,
+        Func<AccountRepository, Task>? seed = null)
     {
         var accounts = new AccountRepository(new InMemoryStore());
         var providers = new AccountProviderRegistry();
         providers.Register(new OfflineAccountProvider());
         if (registerProvider)
             providers.Register(new FakeProvider());
+        if (seed is not null)
+            await seed(accounts);
         var service = new AccountService(accounts, providers, () => new InMemorySecretVault());
         var plugin = new AccountProductPlugin(accounts, service, providers, _ => { });
         return await SurfaceFixture.BuildCliAsync(

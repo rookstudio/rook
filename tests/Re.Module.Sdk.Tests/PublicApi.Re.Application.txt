@@ -5,6 +5,13 @@ type Re.Application.Captures.CaptureWorkflow
   method System.Threading.Tasks.Task<Re.Product.CaptureEntry> ResolveAsync(System.String, System.String, System.String, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.CaptureList> ListAsync(System.String, System.String, System.String, System.Int32, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.CaptureShare> ShareAsync(System.String, System.String, System.String, System.String, System.String, System.Threading.CancellationToken)
+type Re.Application.ContentUpdates.ContentPackWorkflow
+  ctor(Re.Product.IGameStatusRegistry)
+  method System.Threading.Tasks.Task<Re.Product.ContentPackCheck> CheckAsync(System.String, System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ContentPackResult> ApplyAsync(Re.Product.ContentPackApplyRequest, System.IProgress<Re.Product.ContentUpdateProgress>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ContentPackResult> PinAsync(Re.Product.ContentPackPinRequest, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ContentPackResult> RollbackAsync(Re.Product.ContentPackRollbackRequest, System.IProgress<Re.Product.ContentUpdateProgress>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.ContentPackGeneration>> ListGenerationsAsync(System.String, System.String, System.Threading.CancellationToken)
 type Re.Application.ContentUpdates.ContentUpdateWorkflow
   ctor(Re.Product.IGameStatusRegistry, Re.Product.IContentUpdatePolicySettings, System.TimeProvider)
   field System.Int32 MaximumConcurrency = 4
@@ -210,7 +217,7 @@ type Re.Application.GameTargetCheckpoints
   method System.Threading.Tasks.Task<System.Boolean> RemoveAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.GameTargetCheckpoint>> ListAsync(System.String, System.String, System.Threading.CancellationToken)
 type Re.Application.GameTargetRegistry
-  ctor(Re.Product.IGameStatusRegistry)
+  ctor(Re.Product.IGameStatusRegistry, Re.Product.IPlayStats)
   method System.Threading.Tasks.Task DeleteAsync(System.String, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.GameTarget> CreateAsync(System.String, Re.Product.GameTargetCreateRequest, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.GameTarget> FindAsync(System.String, System.String, System.Threading.CancellationToken)
@@ -395,6 +402,10 @@ type Re.Application.Launching.LaunchSecretMaterial
   property Re.Abi.SecretRef Reference
   property System.Nullable<System.DateTimeOffset> ExpiryUtc
   property System.String Placeholder
+type Re.Application.Launching.LaunchSessionOutputStore
+  ctor(System.String)
+  method System.Threading.Tasks.Task<Re.Product.LaunchSessionOutput> LatestAsync(System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.LaunchSessionOutput> RecordAsync(Re.Product.LaunchSessionOutput, System.String, System.String, System.Threading.CancellationToken)
 type Re.Application.Launching.LaunchTarget
   ctor(System.String, System.String)
   method Re.Application.Launching.LaunchTarget <Clone>$()
@@ -408,7 +419,7 @@ type Re.Application.Launching.LaunchTarget
   property System.String Kind
   property System.String Subject
 type Re.Application.Launching.LaunchWorkflow
-  ctor(Re.Host.PluginHost, Re.Kernel.KernelWorkspace, Re.Application.Reconciliation.ReconciliationWorkflow, Re.Host.LaunchSecretBroker, System.Func<System.String>, Re.Product.IPlayTracker, Re.Kernel.Contracts.IManagedProcessHost, System.Boolean)
+  ctor(Re.Host.PluginHost, Re.Kernel.KernelWorkspace, Re.Application.Reconciliation.ReconciliationWorkflow, Re.Host.LaunchSecretBroker, System.Func<System.String>, Re.Product.IPlayTracker, Re.Kernel.Contracts.IManagedProcessHost, System.Boolean, Re.Application.Launching.LaunchSessionOutputStore)
   method System.Threading.Tasks.Task<Re.Application.Launching.ApplicationLaunchResult> LaunchAsync(Re.Application.Launching.ApplicationLaunchRequest, Re.Application.Launching.LaunchSecretMaterial, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Application.Launching.ApplicationLaunchResult> LaunchAsync(Re.Application.Launching.ApplicationLaunchRequest, System.Collections.Generic.IReadOnlyList<Re.Application.Launching.LaunchSecretMaterial>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Application.Launching.ApplicationLaunchResult> LaunchAsync(Re.Application.Launching.ApplicationLaunchRequest, System.Threading.CancellationToken)
@@ -823,6 +834,11 @@ type Re.Application.Operations.OperationTicket
   property System.Boolean AlreadyRunning
   property System.String OperationId
   property System.Threading.Tasks.Task<Re.Application.Operations.OperationTerminal> Completion
+type Re.Application.Play.ExternalPlaySessionRunner
+  ctor(Re.Product.IPlayTracker, Re.Product.IPlayStats, Re.Platform.IProcessQuery, System.String, System.TimeProvider)
+  method System.Threading.Tasks.Task<Re.Product.PlaySession> BeginAsync(Re.Product.ExternalPlayWatch, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Boolean> StopAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Int32> ReconcileAsync(System.Threading.CancellationToken)
 type Re.Application.Play.PlayStatsComponents
   method System.Void Register(Re.Abi.IPluginBuilder)
 type Re.Application.Play.PlayStatsService
@@ -841,6 +857,14 @@ type Re.Application.Play.PlayStatsService
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.GameStats>> ListGamesAsync(System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.PlaySession>> RunningAsync(System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Int32> ReconcileAsync(System.Threading.CancellationToken)
+type Re.Application.Product.GameInstanceResolver
+  method System.String Resolve(Re.Product.GameStatus, System.String)
+  method System.String ResolveDefault(Re.Product.GameStatus)
+type Re.Application.Product.GameStatusPlayProjection
+  method Re.Product.GameStatus Apply(Re.Product.GameStatus, Re.Product.GameStats)
+  method Re.Product.GameStatus Apply(Re.Product.GameStatus, System.Collections.Generic.IReadOnlyDictionary<System.String, Re.Product.GameStats>)
+  method System.Threading.Tasks.Task<Re.Product.GameStats> ReadGameAsync(Re.Product.IPlayStats, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyDictionary<System.String, Re.Product.GameStats>> ReadAllAsync(Re.Product.IPlayStats, System.Threading.CancellationToken)
 type Re.Application.Reconciliation.ReconciliationApplyRequest
   ctor(Re.Application.Reconciliation.ReconciliationTarget, Re.Application.Reconciliation.ReconciliationSourceConsent, System.Collections.Generic.IReadOnlyList<System.Int32>)
   method Re.Application.Reconciliation.ReconciliationApplyRequest <Clone>$()

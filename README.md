@@ -1,5 +1,7 @@
 # ROOK
 
+Status: current · Owner: rook · Read next: [STATUS.md](STATUS.md)
+
 [![CI](https://github.com/rookstudio/rook/actions/workflows/ci.yml/badge.svg)](https://github.com/rookstudio/rook/actions/workflows/ci.yml)
 [![License: MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-blue.svg)](LICENSE)
 [![.NET](https://img.shields.io/badge/net-10.0-512BD4.svg)](Directory.Build.props)

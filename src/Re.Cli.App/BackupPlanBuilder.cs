@@ -95,7 +95,7 @@ internal sealed class BackupPlanBuilder(ProductPaths paths, IGameStatusRegistry 
                     omissions.Add(new BackupOmission(
                         status.Id,
                         string.Empty,
-                        $"external store '{externalStore.ExternalStore}' owns this game's files; "
+                        $"{ExternalStoreDescription(externalStore)} owns this game's files; "
                         + "Rook does not back them up"));
                     summaries.Add(new BackupGameSummary(
                         status.Id,
@@ -240,7 +240,7 @@ internal sealed class BackupPlanBuilder(ProductPaths paths, IGameStatusRegistry 
                 omissions.Add(new BackupOmission(
                     status.Id,
                     string.Empty,
-                    $"external store '{externalStore.ExternalStore}' owns this game's install "
+                    $"{ExternalStoreDescription(externalStore)} owns this game's install "
                     + "files; Rook backs up only its launcher-owned sets"));
                 omittedFiles++;
             }
@@ -277,6 +277,18 @@ internal sealed class BackupPlanBuilder(ProductPaths paths, IGameStatusRegistry 
                 .ThenBy(omission => omission.Path, ArchiveComparer)
                 .ToArray(),
             roots.Distinct(ArchiveComparer).ToArray());
+    }
+
+    private static string ExternalStoreDescription(IExternalStoreGame game)
+    {
+        var names = (game.ExternalStores ?? [])
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Select(name => name.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        return names.Length == 0
+            ? "an external store"
+            : $"external store '{string.Join(", ", names)}'";
     }
 
     private List<BackupPlanEntry> AddItem(

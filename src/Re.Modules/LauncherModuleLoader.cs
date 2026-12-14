@@ -1,4 +1,7 @@
+using System.Buffers;
+using System.Buffers.Text;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
@@ -185,6 +188,10 @@ public sealed class LauncherModuleSet : IDisposable
     /// applies them to the seeded registry after the load succeeds.</summary>
     public List<IShareGame> ShareGames { get; } = [];
 
+    /// <summary>Neutral content-sort providers contributed by modules, in load order. The
+    /// composition applies them to the seeded registry after the load succeeds.</summary>
+    public List<IContentSortProvider> ContentSortProviders { get; } = [];
+
     /// <summary>Human-readable load failures, surfaced as startup diagnostics.</summary>
     public List<string> Errors { get; } = [];
 
@@ -270,6 +277,7 @@ public sealed class LauncherModuleSet : IDisposable
         Attachments.Clear();
         AccountProviders.Clear();
         ShareGames.Clear();
+        ContentSortProviders.Clear();
         IDynamicCommandSource[] contributed;
         lock (_dynamicGrantGate)
             contributed = _contributedDynamicSources.ToArray();
@@ -448,6 +456,8 @@ public static class LauncherModuleLoader
             services.Provide(new AccountProviderRegistry());
         if (services.Find<ShareGameRegistry>() is null)
             services.Provide(new ShareGameRegistry());
+        if (services.Find<ContentSortProviderRegistry>() is null)
+            services.Provide(new ContentSortProviderRegistry());
         if (services.Find<PartyInviteRegistry>() is null)
             services.Provide(new PartyInviteRegistry());
 
@@ -577,11 +587,11 @@ public static class LauncherModuleLoader
                     $"Module '{manifest.Id}' is installed twice; the first manifest stays.");
         }
 
-        foreach (var manifest in unique)
-            ReportUnclassifiedAssemblies(manifest, result.Warnings);
-
         if (activeModuleIds is not null)
             unique.RemoveAll(manifest => !activeModuleIds.Contains(manifest.Id));
+
+        foreach (var manifest in unique)
+            ReportUnclassifiedAssemblies(manifest, result.Warnings);
 
         var ordered = Order(unique, result.Errors, availableModuleIds);
         var seenPluginIds = new HashSet<PluginId>();
@@ -589,6 +599,7 @@ public static class LauncherModuleLoader
         var seenGameIds = new HashSet<string>(StringComparer.Ordinal);
         var seenAccountProviderIds = new HashSet<string>(StringComparer.Ordinal);
         var seenShareGameIds = new HashSet<string>(StringComparer.Ordinal);
+        var seenContentSortProviderIds = new HashSet<string>(StringComparer.Ordinal);
         var paths = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var manifest in ordered)
         {
@@ -602,6 +613,10 @@ public static class LauncherModuleLoader
         // resolver would otherwise load them for an admitted module that names the same assembly.
         StartupTrace.Mark("loader: order/paths");
         var admitted = new List<(ModuleManifest Manifest, string Path, ModuleTrustCheck Trust, ModuleAbiCheck Abi, bool Persistent)>();
+        var admissionStarted = StartupTrace.IsEnabled ? Stopwatch.GetTimestamp() : 0;
+        var cacheHits = 0;
+        var cacheFills = 0;
+        var probeErrors = snapshotCacheRoot is not null ? new List<string>() : null;
         foreach (var manifest in ordered)
         {
             if (!paths.TryGetValue(manifest.Id, out var path))
@@ -612,65 +627,99 @@ public static class LauncherModuleLoader
                 continue;
             }
 
-            if (StartupTrace.IsEnabled)
-                StartupTrace.Mark($"module {manifest.Id}: trust source");
-            var trust = ModuleTrustVerifier.VerifyManifest(
-                manifest.Id,
-                manifest.Version,
-                manifest.Assembly,
-                manifest.Sha256,
-                manifest.Signature,
-                manifest.SignatureAlgorithm,
-                manifest.MinHostApi,
-                manifest.Permissions,
-                manifest.Directory,
-                policy,
-                null,
-                trustKeyError,
-                manifest.SignatureVersion,
-                manifest.Files,
-                revocations,
-                trustKeys.Keys,
-                manifest.SignatureDeclarations());
-            if (trust.Error is not null)
+            // A persistent snapshot is keyed by the source tree's metadata fingerprint. On a ready
+            // cache hit the copied bytes are verified below (trust, ABI, dependencies) every
+            // command, while the source directory is not re-verified: any source change alters the
+            // fingerprint and misses the cache, so the source checks run before the copy on a fill.
+            // This keeps the fast path to one metadata fingerprint plus the snapshot admission.
+            string? readySnapshot = null;
+            if (snapshotCacheRoot is not null)
             {
-                result.Errors.Add(trust.Error);
-                continue;
+                probeErrors!.Clear();
+                var fingerprint = ModuleFingerprint(manifest.Directory, probeErrors);
+                if (fingerprint is not null)
+                    readySnapshot = ReadyPersistentSnapshotPath(
+                        manifest.Id, snapshotCacheRoot, fingerprint);
             }
 
-            // The install directory can be hundreds of megabytes (a portable module carries
-            // runtime assets for every platform). Read the entry PE reference before copying it,
-            // so a module built against another contract is refused in milliseconds instead of
-            // after a full snapshot copy. The snapshot is still inspected again below: this check
-            // is a fast rejection, not the security boundary.
-            if (StartupTrace.IsEnabled)
-                StartupTrace.Mark($"module {manifest.Id}: abi source");
-            var sourceAbi = ModuleAbi.Inspect(path);
-            if (sourceAbi.Describe(manifest.Id) is { } sourceAbiError)
+            string? snapshot;
+            bool persistent = snapshotCacheRoot is not null;
+            if (readySnapshot is not null)
             {
-                result.Errors.Add(sourceAbiError);
-                continue;
+                cacheHits++;
+                snapshot = readySnapshot;
             }
-
-            if (StartupTrace.IsEnabled)
-                StartupTrace.Mark($"module {manifest.Id}: deps source");
-            var sourceDependencyErrors = ModuleAbi.InspectDependencies(manifest.Directory, path);
-            if (sourceDependencyErrors.Count > 0)
+            else
             {
-                foreach (var (dependency, error) in sourceDependencyErrors)
+                var trust = ModuleTrustVerifier.VerifyManifest(
+                    manifest.Id,
+                    manifest.Version,
+                    manifest.Assembly,
+                    manifest.Sha256,
+                    manifest.Signature,
+                    manifest.SignatureAlgorithm,
+                    manifest.MinHostApi,
+                    manifest.Permissions,
+                    manifest.Directory,
+                    policy,
+                    null,
+                    trustKeyError,
+                    manifest.SignatureVersion,
+                    manifest.Files,
+                    revocations,
+                    trustKeys.Keys,
+                    manifest.SignatureDeclarations());
+                if (trust.Error is not null)
                 {
-                    result.Errors.Add(
-                        $"Module '{manifest.Id}' dependency '{Path.GetFileName(dependency)}' "
-                        + $"{error}.");
+                    result.Errors.Add(trust.Error);
+                    continue;
                 }
-                continue;
+
+                // The install directory can be hundreds of megabytes (a portable module carries
+                // runtime assets for every platform). Read the entry PE reference before copying it,
+                // so a module built against another contract is refused in milliseconds instead of
+                // after a full snapshot copy. The snapshot is still inspected again below: this check
+                // is a fast rejection, not the security boundary.
+                var sourceAbi = ModuleAbi.Inspect(path);
+                if (sourceAbi.Describe(manifest.Id) is { } sourceAbiError)
+                {
+                    result.Errors.Add(sourceAbiError);
+                    continue;
+                }
+
+                var sourceDependencyErrors = ModuleAbi.InspectDependencies(manifest.Directory, path);
+                if (sourceDependencyErrors.Count > 0)
+                {
+                    foreach (var (dependency, error) in sourceDependencyErrors)
+                    {
+                        result.Errors.Add(
+                            $"Module '{manifest.Id}' dependency '{Path.GetFileName(dependency)}' "
+                            + $"{error}.");
+                    }
+                    continue;
+                }
+
+                if (snapshotCacheRoot is null)
+                {
+                    snapshot = EphemeralSnapshot(manifest, result.Errors);
+                }
+                else
+                {
+                    // Re-fingerprint after the source checks so the snapshot key names the exact
+                    // source tree that passed them, not a tree inspected before verification.
+                    var fillFingerprint = ModuleFingerprint(
+                        manifest.Directory, result.Errors);
+                    if (fillFingerprint is null)
+                        continue;
+                    snapshot = FillPersistentSnapshot(
+                        manifest, snapshotCacheRoot, fillFingerprint, result.Errors, out var filled);
+                    if (filled)
+                        cacheFills++;
+                }
+                if (snapshot is null)
+                    continue;
             }
 
-            if (StartupTrace.IsEnabled)
-                StartupTrace.Mark($"module {manifest.Id}: copy");
-            var snapshot = SnapshotModule(manifest, snapshotCacheRoot, result.Errors, out var persistent);
-            if (snapshot is null)
-                continue;
             var snapshotPath = Path.GetFullPath(
                 Path.Combine(snapshot, manifest.Assembly));
             var snapshotPrefix = snapshot.EndsWith(Path.DirectorySeparatorChar)
@@ -684,8 +733,6 @@ public static class LauncherModuleLoader
                 continue;
             }
 
-            if (StartupTrace.IsEnabled)
-                StartupTrace.Mark($"module {manifest.Id}: trust snapshot");
             var snapshotTrust = ModuleTrustVerifier.VerifyManifest(
                 manifest.Id,
                 manifest.Version,
@@ -711,8 +758,6 @@ public static class LauncherModuleLoader
                 continue;
             }
 
-            if (StartupTrace.IsEnabled)
-                StartupTrace.Mark($"module {manifest.Id}: abi snapshot");
             var abi = ModuleAbi.Inspect(snapshotPath);
             if (abi.Describe(manifest.Id) is { } abiError)
             {
@@ -721,8 +766,6 @@ public static class LauncherModuleLoader
                 continue;
             }
 
-            if (StartupTrace.IsEnabled)
-                StartupTrace.Mark($"module {manifest.Id}: deps snapshot");
             var dependencyErrors = ModuleAbi.InspectDependencies(snapshot, snapshotPath);
             if (dependencyErrors.Count > 0)
             {
@@ -739,6 +782,12 @@ public static class LauncherModuleLoader
             if (!persistent)
                 result.RecordSnapshot(snapshot);
             admitted.Add((manifest, snapshotPath, snapshotTrust, abi, persistent));
+        }
+        if (StartupTrace.IsEnabled)
+        {
+            var admissionMs = Stopwatch.GetElapsedTime(admissionStarted).TotalMilliseconds;
+            StartupTrace.Mark(
+                $"loader: admission {admissionMs:F1} ms (cache hits {cacheHits}, fills {cacheFills})");
         }
 
         // One name in the module load context resolves to one first-loaded assembly. Two
@@ -775,6 +824,7 @@ public static class LauncherModuleLoader
             context.Unload(); // No manifest reached an assembly; nothing can own the context.
 
         var loadedModuleIds = new HashSet<string>(StringComparer.Ordinal);
+        var loadStarted = StartupTrace.IsEnabled ? Stopwatch.GetTimestamp() : 0;
         foreach (var admission in admitted)
         {
             var manifest = admission.Manifest;
@@ -791,8 +841,6 @@ public static class LauncherModuleLoader
                 continue;
             }
 
-            if (StartupTrace.IsEnabled)
-                StartupTrace.Mark($"module {manifest.Id}: load");
             try
             {
                 var assembly = context.LoadFromAssemblyPath(path);
@@ -877,8 +925,6 @@ public static class LauncherModuleLoader
                             staged.RemoveForHost<ModuleOptions>();
                         }
                     }
-                    if (StartupTrace.IsEnabled)
-                        StartupTrace.Mark($"module {manifest.Id}: register");
                     addedSources = dynamicSources is null
                         ? []
                         : dynamicSources.Sources
@@ -1261,6 +1307,25 @@ public static class LauncherModuleLoader
                         }
                         result.ShareGames.Add(game);
                     }
+                    foreach (var provider in builder.ContentSortProviders)
+                    {
+                        if (string.IsNullOrWhiteSpace(provider.GameId))
+                        {
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' registers a content sort provider with "
+                                + "an empty game id.");
+                            continue;
+                        }
+                        if (!seenContentSortProviderIds.Add(provider.GameId))
+                        {
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' content sort provider for game "
+                                + $"'{provider.GameId}' is declared twice; the later declaration "
+                                + "is ignored.");
+                            continue;
+                        }
+                        result.ContentSortProviders.Add(provider);
+                    }
                     foreach (var (kind, handler) in builder.DaemonHandlers)
                     {
                         if (!result.DaemonHandlers.TryAdd(kind, handler))
@@ -1288,6 +1353,9 @@ public static class LauncherModuleLoader
             }
         }
 
+        if (StartupTrace.IsEnabled)
+            StartupTrace.Mark(
+                $"loader: load/register {Stopwatch.GetElapsedTime(loadStarted).TotalMilliseconds:F1} ms");
         StartupTrace.Mark("loader: complete");
         if (activeModuleIds is not null
             && !result.Groups.Any(group => string.Equals(
@@ -1598,43 +1666,48 @@ public static class LauncherModuleLoader
         }
     }
 
-    /// <summary>Admits one module into an immutable snapshot. A cache root keeps the snapshot keyed
-    /// by the module directory's exact file metadata, so a subsequent command reuses the same bytes
-    /// instead of cloning the whole tree again; a null root keeps the historical ephemeral
-    /// snapshot for staging validation. Symlinked directories and FIFOs are refused; a symlinked
-    /// regular file is copied as bytes, never as a link.</summary>
-    private static string? SnapshotModule(
-        ModuleManifest manifest,
-        string? snapshotCacheRoot,
-        List<string> errors,
-        out bool persistent)
+    /// <summary>Returns the persistent snapshot generation when it is already complete and its
+    /// readiness marker matches <paramref name="fingerprint"/>. A probe failure is treated as a
+    /// miss; the fill path owns diagnostics and the ephemeral fallback.</summary>
+    private static string? ReadyPersistentSnapshotPath(
+        string moduleId,
+        string cacheRoot,
+        string fingerprint)
     {
-        persistent = snapshotCacheRoot is not null;
-        if (snapshotCacheRoot is not null)
-            return CachedSnapshot(manifest, snapshotCacheRoot, errors);
-        return EphemeralSnapshot(manifest, errors);
+        try
+        {
+            var moduleRoot = Path.Combine(Path.GetFullPath(cacheRoot), moduleId);
+            var final = Path.Combine(moduleRoot, fingerprint);
+            var ready = final + ".ready";
+            return IsSnapshotReady(final, ready, fingerprint) ? final : null;
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or ArgumentException)
+        {
+            return null;
+        }
     }
 
-    private static string? CachedSnapshot(
+    /// <summary>Admits one module into a persistent snapshot generation after the source checks
+    /// passed. A cache root keeps the snapshot keyed by the module directory's exact file metadata,
+    /// so a subsequent command reuses the same bytes instead of cloning the whole tree again.
+    /// Symlinked directories and FIFOs are refused; a symlinked regular file is copied as bytes,
+    /// never as a link.</summary>
+    private static string? FillPersistentSnapshot(
         ModuleManifest manifest,
         string cacheRoot,
-        List<string> errors)
+        string fingerprint,
+        List<string> errors,
+        out bool filled)
     {
+        filled = false;
         string? temporary = null;
         try
         {
-            var fingerprint = ModuleFingerprint(manifest.Directory, errors);
-            if (fingerprint is null)
-                return null;
             var moduleRoot = Path.Combine(Path.GetFullPath(cacheRoot), manifest.Id);
             var final = Path.Combine(moduleRoot, fingerprint);
             var ready = final + ".ready";
-            if (IsSnapshotReady(final, ready, fingerprint))
-            {
-                if (StartupTrace.IsEnabled)
-                    StartupTrace.Mark($"module {manifest.Id}: snapshot cache hit");
-                return final;
-            }
 
             // Permission hardening belongs to creation. A cache hit must not mkdir/chmod the same
             // two paths on every command.
@@ -1660,13 +1733,15 @@ public static class LauncherModuleLoader
                     LauncherModuleSet.TryDeleteDirectory(temporary);
                 temporary = null;
                 if (IsSnapshotReady(final, ready, fingerprint))
+                {
+                    filled = true;
                     return final;
+                }
                 TryDeleteFile(readyTemporary);
                 return EphemeralSnapshot(manifest, errors);
             }
             File.Move(readyTemporary, ready, overwrite: true);
-            if (StartupTrace.IsEnabled)
-                StartupTrace.Mark($"module {manifest.Id}: snapshot cache fill");
+            filled = true;
             PruneSnapshotCache(moduleRoot, final);
             return final;
         }
@@ -1779,8 +1854,9 @@ public static class LauncherModuleLoader
     /// <summary>Hashes the exact directory shape and file metadata a snapshot is keyed by: relative
     /// path, type, size, last-write ticks, symlink target and Unix mode, plus the manifest bytes.
     /// A module update changes at least one stamp, so the next command builds a new generation. The
-    /// snapshot bytes themselves are still verified on every admission.</summary>
-    private static string? ModuleFingerprint(string directory, List<string> errors)
+    /// snapshot bytes themselves are still verified on every admission. The field order and UTF-8
+    /// NUL-separated format are the v1 contract and must stay byte-for-byte stable.</summary>
+    internal static string? ModuleFingerprint(string directory, List<string> errors)
     {
         try
         {
@@ -1789,17 +1865,38 @@ public static class LauncherModuleLoader
             entries.Sort((left, right) =>
                 StringComparer.Ordinal.Compare(left.Relative, right.Relative));
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            AppendFingerprint(hash, "rl-module-fingerprint-v1");
+            hash.AppendData(FingerprintHeader);
+            hash.AppendData(FingerprintSeparator);
             foreach (var entry in entries)
             {
                 AppendFingerprint(hash, entry.Relative);
-                AppendFingerprint(hash, entry.IsDirectory ? "d" : "f");
-                AppendFingerprint(hash, entry.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                AppendFingerprint(hash, entry.ModifiedTicks.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                if (entry.IsDirectory)
+                    AppendFingerprintMarker(hash, "d"u8);
+                else
+                    AppendFingerprintMarker(hash, "f"u8);
+                AppendFingerprintNumber(hash, entry.Length);
+                AppendFingerprintNumber(hash, entry.ModifiedTicks);
                 AppendFingerprint(hash, entry.LinkTarget ?? string.Empty);
-                AppendFingerprint(hash, entry.Mode.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                AppendFingerprintNumber(hash, entry.Mode);
             }
-            hash.AppendData(File.ReadAllBytes(Path.Combine(directory, ModuleManifest.FileName)));
+            using var manifest = new FileStream(
+                Path.Combine(directory, ModuleManifest.FileName),
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read,
+                bufferSize: 4096,
+                FileOptions.SequentialScan);
+            var buffer = ArrayPool<byte>.Shared.Rent(4096);
+            try
+            {
+                int read;
+                while ((read = manifest.Read(buffer, 0, 4096)) > 0)
+                    hash.AppendData(buffer.AsSpan(0, read));
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
             return Convert.ToHexStringLower(hash.GetHashAndReset());
         }
         catch (Exception exception) when (exception is IOException
@@ -1820,20 +1917,22 @@ public static class LauncherModuleLoader
         foreach (var entry in Directory.EnumerateFileSystemEntries(directory))
         {
             var relative = Path.GetRelativePath(root, entry);
-            var attributes = File.GetAttributes(entry);
+            // One FileInfo drives the attribute, time, size and link-target reads instead of
+            // separate File.GetAttributes / DirectoryInfo / FileInfo stat calls per entry.
+            var info = new FileInfo(entry);
+            var attributes = info.Attributes;
             if (attributes.HasFlag(FileAttributes.Directory))
             {
-                if (new DirectoryInfo(entry).LinkTarget is not null)
+                if (info.LinkTarget is not null)
                     throw new IOException(
                         $"module directory contains the symlinked directory '{relative}'");
                 entries.Add(new FingerprintEntry(
-                    relative, true, 0, Directory.GetLastWriteTimeUtc(entry).Ticks, null, 0));
+                    relative, true, 0, info.LastWriteTimeUtc.Ticks, null, 0));
                 CollectFingerprintEntries(root, entry, entries);
                 continue;
             }
 
             RegularFile.EnsureRegular(entry);
-            var info = new FileInfo(entry);
             var mode = 0;
             if (!OperatingSystem.IsWindows())
             {
@@ -1851,10 +1950,54 @@ public static class LauncherModuleLoader
         }
     }
 
+    private static readonly byte[] FingerprintSeparator = [0];
+    private static ReadOnlySpan<byte> FingerprintHeader => "rl-module-fingerprint-v1"u8;
+
+    private static void AppendFingerprintMarker(IncrementalHash hash, ReadOnlySpan<byte> marker)
+    {
+        hash.AppendData(marker);
+        hash.AppendData(FingerprintSeparator);
+    }
+
+    private static void AppendFingerprintNumber(IncrementalHash hash, long value)
+    {
+        Span<byte> buffer = stackalloc byte[20];
+        if (!Utf8Formatter.TryFormat(value, buffer, out var written))
+        {
+            written = Encoding.UTF8.GetBytes(
+                value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                buffer);
+        }
+        hash.AppendData(buffer[..written]);
+        hash.AppendData(FingerprintSeparator);
+    }
+
     private static void AppendFingerprint(IncrementalHash hash, string value)
     {
-        hash.AppendData(Encoding.UTF8.GetBytes(value));
-        hash.AppendData([0]);
+        if (value.Length > 0)
+        {
+            var maxBytes = Encoding.UTF8.GetMaxByteCount(value.Length);
+            if (maxBytes <= 256)
+            {
+                Span<byte> buffer = stackalloc byte[maxBytes];
+                var written = Encoding.UTF8.GetBytes(value.AsSpan(), buffer);
+                hash.AppendData(buffer[..written]);
+            }
+            else
+            {
+                var buffer = ArrayPool<byte>.Shared.Rent(maxBytes);
+                try
+                {
+                    var written = Encoding.UTF8.GetBytes(value.AsSpan(), buffer);
+                    hash.AppendData(buffer.AsSpan(0, written));
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(buffer);
+                }
+            }
+        }
+        hash.AppendData(FingerprintSeparator);
     }
 
     private static void RestrictDirectory(string path)
@@ -1956,7 +2099,7 @@ public static class LauncherModuleLoader
         {
             IReadOnlyDictionary<string, string>? cachedForModule = null;
             cachedIdentities?.TryGetValue(module.Directory, out cachedForModule);
-            var computed = new Dictionary<string, string>(StringComparer.Ordinal);
+            var identities = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var file in Directory.EnumerateFiles(
                          module.Directory, "*.dll", SearchOption.AllDirectories))
             {
@@ -1996,8 +2139,8 @@ public static class LauncherModuleLoader
                         rejected.Add(module.ModuleId);
                         break;
                     }
-                    computed[relative] = identity;
                 }
+                identities[relative] = identity;
 
                 if (!owners.TryGetValue(name, out var owner))
                 {
@@ -2020,15 +2163,36 @@ public static class LauncherModuleLoader
                 break;
             }
 
+            // The sidecar is only a derived cache. Rewrite it when it was absent/corrupt or the
+            // complete current identity map differs; an unchanged warm snapshot must not pay an
+            // atomic file write (and fsync) on every command.
             if (storeIdentities is not null
-                && computed.Count > 0
-                && !rejected.Contains(module.ModuleId))
+                && !rejected.Contains(module.ModuleId)
+                && (cachedForModule is null
+                    || !IdentityMapsEqual(cachedForModule, identities)))
             {
-                storeIdentities(module.Directory, computed);
+                storeIdentities(module.Directory, identities);
             }
         }
 
         return rejected;
+    }
+
+    private static bool IdentityMapsEqual(
+        IReadOnlyDictionary<string, string> cached,
+        IReadOnlyDictionary<string, string> current)
+    {
+        if (cached.Count != current.Count)
+            return false;
+        foreach (var (key, value) in current)
+        {
+            if (!cached.TryGetValue(key, out var cachedValue)
+                || !string.Equals(cachedValue, value, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static Dictionary<string, IReadOnlyDictionary<string, string>> LoadIdentityCache(
@@ -2291,6 +2455,8 @@ public static class LauncherModuleLoader
 
         public List<IShareGame> ShareGames { get; } = [];
 
+        public List<IContentSortProvider> ContentSortProviders { get; } = [];
+
         public Dictionary<string, Func<DaemonRequest, CancellationToken, Task<SubmitResolution>>>
             DaemonHandlers { get; } = new(StringComparer.Ordinal);
 
@@ -2342,6 +2508,13 @@ public static class LauncherModuleLoader
             ArgumentNullException.ThrowIfNull(game);
             ArgumentException.ThrowIfNullOrWhiteSpace(game.GameId);
             ShareGames.Add(game);
+        }
+
+        public void AddContentSortProvider(IContentSortProvider provider)
+        {
+            ArgumentNullException.ThrowIfNull(provider);
+            ArgumentException.ThrowIfNullOrWhiteSpace(provider.GameId);
+            ContentSortProviders.Add(provider);
         }
 
         public void AddDaemonHandler(

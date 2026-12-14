@@ -1,5 +1,7 @@
 # Shared game profiles
 
+Status: current · Owner: rook · Read next: [game-module.md](game-module.md)
+
 Shared game profiles are the launcher's game-neutral answer to a modpack code: one player captures
 a local instance, profile or load order, sends a compact code, and another launcher reproduces the
 same build through that game's own installer. The core owns identity, revisions, transfer, consent

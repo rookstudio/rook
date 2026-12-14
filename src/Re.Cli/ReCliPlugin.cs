@@ -26,6 +26,7 @@ public sealed class ReCliPlugin : IPlugin
     private readonly IProcessSessions? _sessions;
     private readonly IPlayStats? _playStats;
     private readonly IPlayTracker? _playTracker;
+    private readonly IExternalPlaySessions? _externalSessions;
 
     /// <summary>Creates the plugin with the kernel commands finding their own workspace and
     /// transport.</summary>
@@ -48,6 +49,8 @@ public sealed class ReCliPlugin : IPlugin
     /// <param name="playStats">The play-time reader used when a session stop must close the
     /// matching running play session.</param>
     /// <param name="playTracker">The play-time writer paired with <paramref name="playStats"/>.</param>
+    /// <param name="externalSessions">The watcher ledger used when a stop targets a hand-off
+    /// session rather than a launcher-supervised process; null omits that fallback.</param>
     public ReCliPlugin(
         PluginHost host,
         KernelWorkspace? workspace,
@@ -55,7 +58,8 @@ public sealed class ReCliPlugin : IPlugin
         LaunchWorkflow? launch = null,
         IProcessSessions? sessions = null,
         IPlayStats? playStats = null,
-        IPlayTracker? playTracker = null)
+        IPlayTracker? playTracker = null,
+        IExternalPlaySessions? externalSessions = null)
     {
         _host = host;
         _workspace = workspace;
@@ -64,6 +68,7 @@ public sealed class ReCliPlugin : IPlugin
         _sessions = sessions;
         _playStats = playStats;
         _playTracker = playTracker;
+        _externalSessions = externalSessions;
     }
 
     /// <inheritdoc />
@@ -81,6 +86,8 @@ public sealed class ReCliPlugin : IPlugin
                 builder.Export<IPlayStats>(_ => playStats);
             if (_playTracker is { } playTracker)
                 builder.Export<IPlayTracker>(_ => playTracker);
+            if (_externalSessions is { } externalSessions)
+                builder.Export<IExternalPlaySessions>(_ => externalSessions);
         }
         builder.Export<SnapshotWorkflow>(_ => new SnapshotWorkflow(_host));
         builder.Export<PresentationWorkflow>(_ => new PresentationWorkflow(_host));

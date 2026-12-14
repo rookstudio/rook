@@ -265,7 +265,7 @@ public sealed class PlatformStatusCommandTests
         var installed = Status("steam:repo", "Repo", ready: true, "all set") with
         {
             InstallState = LauncherGameInstallState.Installed,
-            Capabilities = new GameCapabilities { ExternalStore = "steam", HasMods = true },
+            Capabilities = new GameCapabilities { ExternalStores = ["steam"], HasMods = true },
         };
         var local = Status("eco:hytale", "Hytale", ready: false, "Hytale was not found");
         var harness = await BuildAsync(
@@ -315,7 +315,7 @@ public sealed class PlatformStatusCommandTests
             "Installed (build 1); Steam owns updates.") with
         {
             InstallState = LauncherGameInstallState.Installed,
-            Capabilities = new GameCapabilities { ExternalStore = "steam" },
+            Capabilities = new GameCapabilities { ExternalStores = ["steam"] },
             Next = $"rl steam play {index} --allow-launch",
         };
         var managed = Game("eco:forest", "Forest", ready: true, "Ready; mods active");
@@ -331,6 +331,259 @@ public sealed class PlatformStatusCommandTests
             .And.Contain("Launch these from Steam")
             .And.NotContain("Store game 1")
             .And.NotContain("Store game 2");
+    }
+
+    [Fact]
+    public async Task Status_ProjectsStoreSourceKindAndExternalIdentity()
+    {
+        var status = Status("steam:100", "Identity Game", ready: true, "all set") with
+        {
+            InstallState = LauncherGameInstallState.Installed,
+            OwningStore = "steam",
+            Source = GameCardSources.Store,
+            Kind = "steam-app",
+            ExternalIdentity = new GameExternalIdentity(
+                GameExternalIdentityKinds.SteamApp, "100"),
+            Capabilities = new GameCapabilities { ExternalStores = ["steam"] },
+        };
+        var harness = await BuildAsync([new FakeGameStatus(status)]);
+
+        var run = await harness.RunAsync(["--json", "status"]);
+
+        run.Exit.Should().Be(0);
+        using var document = JsonDocument.Parse(run.Written.Trim());
+        var game = document.RootElement.GetProperty("data")
+            .GetProperty("payload").GetProperty("games")[0];
+        game.GetProperty("owningStore").GetString().Should().Be("steam");
+        game.GetProperty("source").GetString().Should().Be(GameCardSources.Store);
+        game.GetProperty("kind").GetString().Should().Be("steam-app");
+        var identity = game.GetProperty("externalIdentity");
+        identity.GetProperty("kind").GetString().Should().Be(GameExternalIdentityKinds.SteamApp);
+        identity.GetProperty("value").GetString().Should().Be("100");
+    }
+
+    [Fact]
+    public async Task Status_CollapsesPassiveStoreCardsOnlyWhenTheyCannotLaunch()
+    {
+        GameStatus Passive(string id, string name, bool canLaunch) => Status(
+            id, name, ready: true, "Installed; store owns updates.") with
+        {
+            InstallState = LauncherGameInstallState.Installed,
+            Capabilities = new GameCapabilities
+            {
+                ExternalStores = ["steam"],
+                CanLaunch = canLaunch,
+            },
+        };
+        var harness = await BuildAsync([
+            new FakeGameStatus(Passive("steam:1", "Passive One", canLaunch: false)),
+            new FakeGameStatus(Passive("steam:2", "Passive Two", canLaunch: false)),
+            new FakeGameStatus(Passive("steam:3", "Launchable Store Game", canLaunch: true)),
+        ]);
+
+        var run = await harness.RunAsync(["status"]);
+
+        run.Exit.Should().Be(0);
+        run.Written.Should().Contain("Steam library (2)")
+            .And.Contain("Launchable Store Game")
+            .And.NotContain("Passive One")
+            .And.NotContain("Passive Two");
+    }
+
+    [Fact]
+    public async Task Status_StoreGroupingPrefersOwningStoreThenFirstDeclaredStore()
+    {
+        var owned = Status("steam:1", "Owned Game", ready: true, "Installed") with
+        {
+            InstallState = LauncherGameInstallState.Installed,
+            OwningStore = "hoyoplay",
+            Capabilities = new GameCapabilities { ExternalStores = ["steam"] },
+        };
+        var declared = Status("steam:2", "Declared Game", ready: true, "Installed") with
+        {
+            InstallState = LauncherGameInstallState.Installed,
+            Capabilities = new GameCapabilities { ExternalStores = ["Hoyoplay", "steam"] },
+        };
+        var harness = await BuildAsync([
+            new FakeGameStatus(owned),
+            new FakeGameStatus(declared),
+        ]);
+
+        var run = await harness.RunAsync(["status"]);
+
+        run.Exit.Should().Be(0);
+        run.Written.Should().Contain("Hoyoplay library (2)")
+            .And.NotContain("Owned Game")
+            .And.NotContain("Declared Game");
+    }
+
+    [Fact]
+    public async Task Status_MergesCardsSharingAnExternalIdentityBySourcePrecedence()
+    {
+        var store = Status("steam:100", "Store Name", ready: true, "Store card") with
+        {
+            OwningStore = "steam",
+            Source = GameCardSources.Store,
+            ExternalIdentity = new GameExternalIdentity(
+                GameExternalIdentityKinds.SteamApp, "100"),
+            Capabilities = new GameCapabilities { ExternalStores = ["steam"] },
+        };
+        var module = Status("eco:app", "Module Name", ready: true, "Module card") with
+        {
+            Source = GameCardSources.Module,
+            ExternalIdentity = new GameExternalIdentity(
+                GameExternalIdentityKinds.SteamApp, "100"),
+        };
+        var harness = await BuildAsync([
+            new FakeGameStatus(store),
+            new FakeGameStatus(module),
+        ]);
+
+        var run = await harness.RunAsync(["--json", "status"]);
+
+        run.Exit.Should().Be(0);
+        using var document = JsonDocument.Parse(run.Written.Trim());
+        var games = document.RootElement.GetProperty("data")
+            .GetProperty("payload").GetProperty("games").EnumerateArray().ToArray();
+        games.Should().ContainSingle();
+        games[0].GetProperty("id").GetString().Should().Be("eco:app");
+        games[0].GetProperty("summary").GetString().Should().Be("Module card");
+    }
+
+    [Fact]
+    public async Task Status_MergesExternalIdentityTiesDeterministicallyBySourceThenGameId()
+    {
+        var second = Status("steam:b", "Beta Card", ready: true, "Beta") with
+        {
+            Source = GameCardSources.Store,
+            ExternalIdentity = new GameExternalIdentity(
+                GameExternalIdentityKinds.SteamApp, "900"),
+        };
+        var first = Status("steam:a", "Alpha Card", ready: true, "Alpha") with
+        {
+            Source = GameCardSources.Store,
+            ExternalIdentity = new GameExternalIdentity(
+                GameExternalIdentityKinds.SteamApp, "900"),
+        };
+        var harness = await BuildAsync([
+            new FakeGameStatus(second),
+            new FakeGameStatus(first),
+        ]);
+
+        var run = await harness.RunAsync(["--json", "status"]);
+
+        run.Exit.Should().Be(0);
+        using var document = JsonDocument.Parse(run.Written.Trim());
+        var game = document.RootElement.GetProperty("data")
+            .GetProperty("payload").GetProperty("games").EnumerateArray().Single();
+        game.GetProperty("id").GetString().Should().Be("steam:a");
+        game.GetProperty("summary").GetString().Should().Be("Alpha");
+    }
+
+    [Fact]
+    public async Task Status_KeepsLegacyDisplayNameDedupeWhenNoExternalIdentityExists()
+    {
+        var store = Status("steam:1", "Same Name", ready: true, "Store card") with
+        {
+            OwningStore = "steam",
+            Source = GameCardSources.Store,
+            Capabilities = new GameCapabilities { ExternalStores = ["steam"] },
+        };
+        var module = Status("eco:same", "Same Name", ready: true, "Module card") with
+        {
+            Source = GameCardSources.Module,
+        };
+        var harness = await BuildAsync([
+            new FakeGameStatus(store),
+            new FakeGameStatus(module),
+        ]);
+
+        var run = await harness.RunAsync(["--json", "status"]);
+
+        run.Exit.Should().Be(0);
+        using var document = JsonDocument.Parse(run.Written.Trim());
+        var game = document.RootElement.GetProperty("data")
+            .GetProperty("payload").GetProperty("games").EnumerateArray().Single();
+        game.GetProperty("id").GetString().Should().Be("eco:same");
+        game.GetProperty("summary").GetString().Should().Be("Module card");
+    }
+
+    [Fact]
+    public async Task Status_ProjectsLedgerActivityOntoInstancesAndTargetsWithOneRead()
+    {
+        var started = new DateTimeOffset(2026, 5, 1, 0, 0, 0, TimeSpan.Zero);
+        var lastPlayed = new DateTimeOffset(2026, 5, 2, 0, 0, 0, TimeSpan.Zero);
+        var current = new PlaySession(
+            "live-1", "eco:forest", "Forest", "inst:one", "Survival", null, "1.21", null,
+            PlaySessionSources.External, PlayTrackingModes.External,
+            PlaySessionStates.Running, started, null, 0, null, null, started, null, null);
+        var stats = new FakePlayStats
+        {
+            Games =
+            [
+                new GameStats(
+                    "eco:forest", "Forest", 300, 2, started, lastPlayed, 120, 180,
+                    [new PlayInstanceStats("inst:one", "Survival", 300, 2, lastPlayed)])
+                {
+                    CurrentSession = current,
+                },
+            ],
+        };
+        var status = Status("eco:forest", "Forest", ready: true, "all set") with
+        {
+            Instances =
+            [
+                new LauncherInstanceView(
+                    "inst:one", "Survival", "eco:forest", "1.21",
+                    Selected: true, Installed: true, PendingInstall: false, AccountId: null),
+            ],
+            Targets =
+            [
+                new GameTarget(
+                    "eco:forest", "Forest", "inst:one", "Survival",
+                    GameTargetKind.Instance, GameTargetIsolation.Isolated,
+                    "1.21", 0, Active: true),
+            ],
+            SelectedInstanceId = "inst:one",
+        };
+        var harness = await BuildAsync([new FakeGameStatus(status)], stats);
+
+        var run = await harness.RunAsync(["--json", "status"]);
+
+        run.Exit.Should().Be(0);
+        stats.ListCalls.Should().Be(1);
+        stats.GetCalls.Should().Be(0);
+        using var document = JsonDocument.Parse(run.Written.Trim());
+        var game = document.RootElement.GetProperty("data")
+            .GetProperty("payload").GetProperty("games")[0];
+        var instanceActivity = game.GetProperty("instances")[0].GetProperty("activity");
+        instanceActivity.GetProperty("playedSeconds").GetInt64().Should().Be(300);
+        instanceActivity.GetProperty("running").GetBoolean().Should().BeTrue();
+        instanceActivity.GetProperty("sessionId").GetString().Should().Be("live-1");
+        instanceActivity.GetProperty("lastPlayedAt").GetString().Should().NotBeNull();
+        var targetActivity = game.GetProperty("targets")[0].GetProperty("activity");
+        targetActivity.GetProperty("playedSeconds").GetInt64().Should().Be(300);
+        targetActivity.GetProperty("running").GetBoolean().Should().BeTrue();
+        targetActivity.GetProperty("sessionId").GetString().Should().Be("live-1");
+    }
+
+    [Fact]
+    public async Task Status_SurvivesABrokenPlayStatsLedger()
+    {
+        var stats = new FakePlayStats { Failure = new InvalidOperationException("ledger down") };
+        var harness = await BuildAsync(
+            [Game("eco:forest", "Forest", ready: true, "all set")],
+            stats);
+
+        var run = await harness.RunAsync(["--json", "status"]);
+
+        run.Exit.Should().Be(0);
+        stats.ListCalls.Should().Be(1);
+        using var document = JsonDocument.Parse(run.Written.Trim());
+        var game = document.RootElement.GetProperty("data")
+            .GetProperty("payload").GetProperty("games")[0];
+        game.GetProperty("id").GetString().Should().Be("eco:forest");
+        game.GetProperty("stats").ValueKind.Should().Be(JsonValueKind.Null);
     }
 
     [Fact]
@@ -479,7 +732,7 @@ public sealed class PlatformStatusCommandTests
             $"Steam found; Missing {index} is not installed") with
         {
             InstallState = LauncherGameInstallState.NotInstalled,
-            Capabilities = new GameCapabilities { ExternalStore = "steam" },
+            Capabilities = new GameCapabilities { ExternalStores = ["steam"] },
         };
 
     private static Task<SurfaceFixture.CliHarness> BuildAsync(
@@ -552,5 +805,57 @@ public sealed class PlatformStatusCommandTests
 
         public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
             throw new InvalidOperationException("probe exploded");
+    }
+
+    private sealed class FakePlayStats : IPlayStats
+    {
+        public int ListCalls { get; private set; }
+        public int GetCalls { get; private set; }
+        public IReadOnlyList<GameStats> Games { get; init; } = [];
+        public Exception? Failure { get; init; }
+
+        public Task<IReadOnlyList<GameStats>> ListGamesAsync(CancellationToken ct = default)
+        {
+            ListCalls++;
+            return Failure is null
+                ? Task.FromResult(Games)
+                : Task.FromException<IReadOnlyList<GameStats>>(Failure);
+        }
+
+        public Task<GameStats?> GetGameAsync(string gameId, CancellationToken ct = default)
+        {
+            GetCalls++;
+            return Failure is null
+                ? Task.FromResult<GameStats?>(
+                    Games.FirstOrDefault(game => game.GameId == gameId))
+                : Task.FromException<GameStats?>(Failure);
+        }
+
+        public Task<PlaySession?> CurrentAsync(string? gameId = null, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<PlaySession>> RunningAsync(CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<PlaySession?> RunningForAsync(
+            string gameId, string? instanceId = null, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<PlaySession?> GetSessionAsync(
+            string sessionId, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<PlaySessionList> SessionsAsync(
+            PlaySessionQuery query, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<PlayStatsSummary> SummaryAsync(CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<int> ReconcileAsync(CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task ClearAsync(CancellationToken ct = default) =>
+            throw new NotSupportedException();
     }
 }

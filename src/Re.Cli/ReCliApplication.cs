@@ -77,7 +77,8 @@ public static class ReCliApplication
     {
         ArgumentNullException.ThrowIfNull(host);
 
-        var surface = Surface(host, dynamicSources);
+        var built = BuildSurface(host, dynamicSources, captureContributions: true);
+        var surface = built.Surface;
         var declaredGroups = (groups ?? [])
             .GroupBy(group => group.Name, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
@@ -90,9 +91,11 @@ public static class ReCliApplication
                 InitialDiagnostics = [.. options.InitialDiagnostics, .. surface.Diagnostics],
             };
         }
-        else if (!surface.Diagnostics.IsEmpty)
+        else
         {
-            effectiveOptions = new ApplicationOptions { InitialDiagnostics = surface.Diagnostics };
+            effectiveOptions = surface.Diagnostics.IsEmpty
+                ? null
+                : new ApplicationOptions { InitialDiagnostics = surface.Diagnostics };
         }
 
         var app = new CommandLineApplication(new CommandRegistry(), effectiveOptions);
@@ -103,31 +106,31 @@ public static class ReCliApplication
         var occupied = new HashSet<string>(StringComparer.Ordinal);
         var claimedIds = new HashSet<RespectCommandId>();
 
-        foreach (var plugin in host.InstalledPlugins)
+        foreach (var plugin in built.Plugins)
         {
-            // Contributions stay lazy: the provider is asked for declarations on each catalog build.
             var invocationTarget = isolatedPluginIds?.Contains(plugin.Id.Value) == true
                 ? IsolatedCommandInvoker.Target
                 : null;
+            built.Contributions.TryGetValue(plugin.Id, out var contributions);
             app.Registry.RegisterSource(
-                new RespectAdapter.PluginCommandProvider(host, plugin.Id, invocationTarget));
+                new RespectAdapter.PluginCommandProvider(
+                    plugin.Id,
+                    contributions
+                        ?? (IReadOnlyList<CommandContribution>)Array.Empty<CommandContribution>(),
+                    invocationTarget));
         }
 
-        foreach (var command in surface.Commands)
+        foreach (var admission in built.StaticCommands)
         {
-            // Surface admitted this entry only after its route parsed, so a failure here is
-            // unreachable; skipping keeps a faulty entry from registering under an empty id.
-            if (!RespectAdapter.TryRoute(command.CommandId, out var route, out _))
-                continue;
-
-            var descriptor = host.CommandDescriptor(command.PluginId, command.CommandId);
+            var command = admission.Command;
+            var route = admission.Route;
             if (isolatedPluginIds?.Contains(command.PluginId.Value) != true)
             {
                 app.Handlers.Add(
                     route.Id,
                     new RespectAdapter.PluginHandler(
                         host, command.PluginId, command.CommandId, command.Declaration,
-                        descriptor.TIn, app.Options));
+                        admission.Descriptor.TIn, app.Options));
             }
 
             routes.Add(route);
@@ -135,13 +138,10 @@ public static class ReCliApplication
             claimedIds.Add(route.Id);
         }
 
-        foreach (var command in surface.DynamicCommands)
+        foreach (var admission in built.DynamicCommands)
         {
-            // Surface admitted this entry only after its route parsed; skipping keeps a faulty
-            // entry from registering under an empty id.
-            if (!RespectAdapter.TryRoute(command.Declaration.Id, out var route, out _))
-                continue;
-
+            var command = admission.Command;
+            var route = admission.Route;
             app.Registry.Register(command.Contribution);
             app.Handlers.Add(
                 route.Id,
@@ -153,8 +153,8 @@ public static class ReCliApplication
             claimedIds.Add(route.Id);
         }
 
-        AddCompletionProviders(host, surface.Commands, providers);
-        AddDynamicCompletionProviders(surface.DynamicCommands, providers);
+        AddCompletionProviders(host, built.StaticCommands, providers);
+        AddDynamicCompletionProviders(built.DynamicCommands, providers);
 
         // Groups are synthesized once over all routes, not per plugin: contributions are
         // re-attributed to the provider's own SourceId, so per-plugin groups would shadow each other.
@@ -172,8 +172,8 @@ public static class ReCliApplication
     }
 
     /// <summary>Admits commands from the host's installed plugins: an id that does not route, a
-    /// descriptor the engine rejects, or a second claim on an id leaves that declaration out with
-    /// a diagnostic, and every other command stays live.</summary>
+    /// descriptor the engine rejects, or a second claim on an id leaves that declaration out with a
+    /// diagnostic, and every other command stays live.</summary>
     /// <param name="host">A built host whose static declarations are read once, here.</param>
     /// <param name="dynamicSources">Live sources queried once, here; each admitted declaration
     /// follows the same route and descriptor validation as a static command.</param>
@@ -183,14 +183,30 @@ public static class ReCliApplication
         PluginHost host, IReadOnlyList<IDynamicCommandSource>? dynamicSources = null)
     {
         ArgumentNullException.ThrowIfNull(host);
+        return BuildSurface(host, dynamicSources, captureContributions: false).Surface;
+    }
 
+    /// <summary>Builds the admitted surface once and keeps the parsed routes, descriptors and
+    /// per-plugin contributions when <see cref="Create"/> needs them, so handlers, registration
+    /// and completion providers do not parse or validate a declaration a second time.</summary>
+    private static SurfaceBuild BuildSurface(
+        PluginHost host,
+        IReadOnlyList<IDynamicCommandSource>? dynamicSources,
+        bool captureContributions)
+    {
         var commands = ImmutableArray.CreateBuilder<ReCliCommand>();
         var dynamicCommands = ImmutableArray.CreateBuilder<ReCliDynamicCommand>();
         var diagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
+        var staticAdmissions = ImmutableArray.CreateBuilder<StaticAdmission>();
+        var dynamicAdmissions = ImmutableArray.CreateBuilder<DynamicAdmission>();
+        var contributionsByPlugin = new Dictionary<PluginId, IReadOnlyList<CommandContribution>>();
         var claimed = new HashSet<RespectCommandId>();
+        var plugins = host.InstalledPlugins;
 
-        foreach (var plugin in host.InstalledPlugins)
+        foreach (var plugin in plugins)
         {
+            List<CommandContribution>? pluginContributions =
+                captureContributions ? [] : null;
             foreach (var commandId in host.CommandIds(plugin.Id))
             {
                 var descriptor = host.CommandDescriptor(plugin.Id, commandId);
@@ -215,17 +231,40 @@ public static class ReCliApplication
                     continue;
                 }
 
+                pluginContributions?.Add(contribution);
                 if (!claimed.Add(route.Id))
                     continue;
 
-                commands.Add(new ReCliCommand(
-                    plugin.Id, commandId, descriptor.Declaration, route.Path, route.Id));
+                var command = new ReCliCommand(
+                    plugin.Id, commandId, descriptor.Declaration, route.Path, route.Id);
+                commands.Add(command);
+                if (captureContributions)
+                    staticAdmissions.Add(new StaticAdmission(command, route, descriptor));
+            }
+
+            if (captureContributions)
+            {
+                IReadOnlyList<CommandContribution> pluginSnapshot =
+                    pluginContributions is { Count: > 0 }
+                        ? pluginContributions
+                        : Array.Empty<CommandContribution>();
+                contributionsByPlugin[plugin.Id] = pluginSnapshot;
             }
         }
 
-        AdmitDynamicCommands(dynamicSources, claimed, dynamicCommands, diagnostics);
+        AdmitDynamicCommands(
+            dynamicSources,
+            claimed,
+            dynamicCommands,
+            diagnostics,
+            captureContributions ? dynamicAdmissions : null);
 
-        return new ReCliSurface([.. commands], [.. diagnostics], [.. dynamicCommands]);
+        return new SurfaceBuild(
+            new ReCliSurface([.. commands], [.. diagnostics], [.. dynamicCommands]),
+            [.. staticAdmissions],
+            [.. dynamicAdmissions],
+            plugins,
+            contributionsByPlugin);
     }
 
     /// <summary>Admits each source's declarations through the same route and descriptor checks a
@@ -235,7 +274,8 @@ public static class ReCliApplication
         IReadOnlyList<IDynamicCommandSource>? sources,
         HashSet<RespectCommandId> claimed,
         ImmutableArray<ReCliDynamicCommand>.Builder admitted,
-        ImmutableArray<Diagnostic>.Builder diagnostics)
+        ImmutableArray<Diagnostic>.Builder diagnostics,
+        ImmutableArray<DynamicAdmission>.Builder? admissions = null)
     {
         if (sources is null)
             return;
@@ -322,8 +362,10 @@ public static class ReCliApplication
                     continue;
                 }
 
-                admitted.Add(new ReCliDynamicCommand(
-                    source, declaration, contribution, route.Path, route.Id));
+                var command = new ReCliDynamicCommand(
+                    source, declaration, contribution, route.Path, route.Id);
+                admitted.Add(command);
+                admissions?.Add(new DynamicAdmission(command, route));
             }
         }
     }
@@ -446,17 +488,20 @@ public static class ReCliApplication
     /// adapter writes into that parameter's completion hint; the completer type itself is resolved
     /// by the host, not here.</summary>
     private static void AddCompletionProviders(
-        PluginHost host, ImmutableArray<ReCliCommand> commands, List<ICompletionProvider> providers)
+        PluginHost host,
+        ImmutableArray<StaticAdmission> commands,
+        List<ICompletionProvider> providers)
     {
-        foreach (var command in commands)
+        foreach (var admission in commands)
         {
+            var command = admission.Command;
             foreach (var param in command.Declaration.Params)
             {
                 if (string.IsNullOrEmpty(param.CompleterTypeName))
                     continue;
 
                 providers.Add(new RespectAdapter.CompletionProviderAdapter(
-                    host, command.PluginId, command.CommandId, param.Name));
+                    host, command.PluginId, command.CommandId, param.Name, admission.Route.Id));
             }
         }
     }
@@ -464,20 +509,37 @@ public static class ReCliApplication
     /// <summary>Adds one provider per dynamic parameter that declares a completer. The key is the
     /// same string the derived descriptor wrote into the parameter's completion hint.</summary>
     private static void AddDynamicCompletionProviders(
-        ImmutableArray<ReCliDynamicCommand> commands, List<ICompletionProvider> providers)
+        ImmutableArray<DynamicAdmission> commands, List<ICompletionProvider> providers)
     {
-        foreach (var command in commands)
+        foreach (var admission in commands)
         {
+            var command = admission.Command;
             foreach (var param in command.Declaration.Params)
             {
                 if (string.IsNullOrEmpty(param.CompleterTypeName))
                     continue;
 
                 providers.Add(new RespectAdapter.DynamicCompletionProvider(
-                    command.Source, command.Declaration.Id, param));
+                    command.Source, command.Declaration.Id, param, admission.Route.Id));
             }
         }
     }
+
+    private sealed record StaticAdmission(
+        ReCliCommand Command,
+        RespectAdapter.CommandRoute Route,
+        Re.Host.CommandDescriptor Descriptor);
+
+    private sealed record DynamicAdmission(
+        ReCliDynamicCommand Command,
+        RespectAdapter.CommandRoute Route);
+
+    private sealed record SurfaceBuild(
+        ReCliSurface Surface,
+        ImmutableArray<StaticAdmission> StaticCommands,
+        ImmutableArray<DynamicAdmission> DynamicCommands,
+        IReadOnlyList<PluginDescriptor> Plugins,
+        IReadOnlyDictionary<PluginId, IReadOnlyList<CommandContribution>> Contributions);
 
     /// <summary>The set key for a command path: the words it is reached by, in order.</summary>
     private static string PathKey(IEnumerable<string> path) => string.Join(PathKeySeparator, path);

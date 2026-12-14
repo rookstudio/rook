@@ -77,8 +77,44 @@ type Re.GameKit.ArtifactCache
   method System.Void Remove(System.String)
   method System.Void RemovePrefix(System.String)
   method System.Void Set<T>(System.String, T, System.TimeSpan)
+type Re.GameKit.ArtifactPatchPlan
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<Re.GameKit.ArtifactPatchStep>, System.String, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  method Re.GameKit.ArtifactPatchPlan <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ArtifactPatchPlan)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ArtifactPatchPlan, Re.GameKit.ArtifactPatchPlan)
+  method System.Boolean op_Inequality(Re.GameKit.ArtifactPatchPlan, Re.GameKit.ArtifactPatchPlan)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.GameKit.ArtifactPatchStep>, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Headers
+  property System.Collections.Generic.IReadOnlyList<Re.GameKit.ArtifactPatchStep> Steps
+  property System.String BaselineVersion
+  property System.String TargetDigest
+  property System.String TargetVersion
+type Re.GameKit.ArtifactPatchResolver
+  ctor(System.Collections.Generic.IEnumerable<Re.GameKit.IArtifactPatchSource>)
+  method System.Threading.Tasks.Task<Re.GameKit.ArtifactPatchPlan> ResolveAsync(System.String, System.String, System.Threading.CancellationToken)
+type Re.GameKit.ArtifactPatchStep
+  ctor(System.String, System.String, System.Uri, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Uri, System.String)
+  method Re.GameKit.ArtifactPatchStep <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ArtifactPatchStep)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ArtifactPatchStep, Re.GameKit.ArtifactPatchStep)
+  method System.Boolean op_Inequality(Re.GameKit.ArtifactPatchStep, Re.GameKit.ArtifactPatchStep)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Uri, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Uri, ref System.String)
+  property System.Collections.Generic.IReadOnlyList<System.String> Headers
+  property System.String From
+  property System.String ProviderDigest
+  property System.String SignatureDigest
+  property System.String To
+  property System.Uri SignatureUrl
+  property System.Uri Url
 type Re.GameKit.ArtifactPolicy
   method System.Void Validate(Re.GameKit.ArtifactBuild, System.Boolean)
+  method System.Void ValidatePatchPlan(Re.GameKit.ArtifactPatchPlan, System.Boolean)
 type Re.GameKit.ArtifactSourceException
   ctor(System.String)
   ctor(System.String, System.Exception)
@@ -222,6 +258,57 @@ type Re.GameKit.ContentArchiveInstaller
   method System.Threading.Tasks.Task<Re.Product.ContentArchiveInstallPlan> PlanAsync(System.String, System.String, System.Collections.Generic.IReadOnlyList<Re.Product.ContentArchiveMapping>, Re.Product.ContentInstallChoices, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.ContentArchiveInstallResult> ApplyAsync(Re.Product.ContentArchiveInstallRequest, System.IProgress<Re.Product.ContentApplyProgress>, System.Threading.CancellationToken)
   property System.String GameId
+type Re.GameKit.ContentBlobProgress
+  ctor(System.Int64, System.Nullable<System.Int64>, System.String)
+  method Re.GameKit.ContentBlobProgress <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ContentBlobProgress)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ContentBlobProgress, Re.GameKit.ContentBlobProgress)
+  method System.Boolean op_Inequality(Re.GameKit.ContentBlobProgress, Re.GameKit.ContentBlobProgress)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Int64, ref System.Nullable<System.Int64>, ref System.String)
+  property System.Int64 Bytes
+  property System.Nullable<System.Int64> Total
+  property System.String Checksum
+type Re.GameKit.ContentBlobSpec
+  ctor(System.String, System.String, System.Nullable<System.Int64>, System.Nullable<System.Int64>)
+  method Re.GameKit.ContentBlobSpec <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ContentBlobSpec)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ContentBlobSpec, Re.GameKit.ContentBlobSpec)
+  method System.Boolean op_Inequality(Re.GameKit.ContentBlobSpec, Re.GameKit.ContentBlobSpec)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Nullable<System.Int64>, ref System.Nullable<System.Int64>)
+  property System.Nullable<System.Int64> ExpectedBytes
+  property System.Nullable<System.Int64> MaxBytes
+  property System.String Algorithm
+  property System.String Checksum
+type Re.GameKit.ContentBlobTransfer
+  field System.Int64 DefaultMaxBlobBytes = 536870912
+  method System.Threading.Tasks.Task<Re.GameKit.ContentBlobWrite> CopyAsync(System.IO.Stream, Re.GameKit.ContentBlobSpec, Re.GameKit.IContentBlobSink, System.IProgress<Re.GameKit.ContentBlobProgress>, System.Threading.CancellationToken)
+type Re.GameKit.ContentBlobWrite
+  ctor(Re.GameKit.ContentBlobSpec, System.Boolean, System.Int64, System.String)
+  method Re.GameKit.ContentBlobWrite <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ContentBlobWrite)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ContentBlobWrite, Re.GameKit.ContentBlobWrite)
+  method System.Boolean op_Inequality(Re.GameKit.ContentBlobWrite, Re.GameKit.ContentBlobWrite)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.GameKit.ContentBlobSpec, ref System.Boolean, ref System.Int64, ref System.String)
+  property Re.GameKit.ContentBlobSpec Spec
+  property System.Boolean AlreadyPresent
+  property System.Int64 Bytes
+  property System.String ActualChecksum
+type Re.GameKit.ContentBlobWriter
+  method System.Threading.Tasks.Task DiscardAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.GameKit.ContentBlobWrite> CommitAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.GameKit.ContentBlobWriter> BeginAsync(Re.GameKit.ContentBlobSpec, Re.GameKit.IContentBlobSink, System.Boolean, System.Threading.CancellationToken)
+  method System.Threading.Tasks.ValueTask DisposeAsync()
+  method System.Threading.Tasks.ValueTask WriteAsync(System.ReadOnlyMemory<System.Byte>, System.Threading.CancellationToken)
+  property Re.GameKit.ContentBlobSpec Spec
 type Re.GameKit.ContentCollectionPlanner
   method Re.Product.ContentCollection Parse(System.String)
   method Re.Product.ContentCollectionPlan Plan(Re.Product.ContentCollection, Re.Product.ContentCollectionChoices)
@@ -250,6 +337,10 @@ type Re.GameKit.ContentDeploymentLayout
   property System.Nullable<System.Boolean> CaseInsensitive
   property System.String DefaultMethod
   property System.String FileConflictPolicy
+type Re.GameKit.ContentDigests
+  method Re.GameKit.IContentDigest Create(System.String)
+  method System.Int32 HexLength(System.String)
+  method System.String Normalize(System.String)
 type Re.GameKit.ContentDownloadErrorCodes
   field System.String Busy = content.download.busy
   field System.String DestinationConflict = content.download.destination-conflict
@@ -446,6 +537,7 @@ type Re.GameKit.ContentFomodPlugin
   property System.String Group
   property System.String Name
 type Re.GameKit.ContentHashAlgorithms
+  field System.String Blake2b256 = blake2b-256
   field System.String Md5 = md5
   field System.String Sha256 = sha256
   field System.String XxHash3 = xxhash3
@@ -500,6 +592,7 @@ type Re.GameKit.ContentRequest
   property Re.GameKit.ContentFetchOptions Options
   property System.Boolean AllowFileUri
   property System.Boolean Resume
+  property System.Func<Re.GameKit.IContentDigest> DigestFactory
   property System.Nullable<System.Int64> ExpectedBytes
   property System.String Algorithm
   property System.String CacheDirectory
@@ -572,6 +665,11 @@ type Re.GameKit.GamePackageResult
   method System.Void Deconstruct(ref System.Int32, ref System.Int64)
   property System.Int32 Files
   property System.Int64 Bytes
+type Re.GameKit.IArtifactPatchSource
+  method System.Threading.Tasks.Task<Re.GameKit.ArtifactPatchPlan> ResolvePatchPlanAsync(System.String, System.String, System.Threading.CancellationToken)
+  property System.Boolean Enabled
+  property System.Int32 Priority
+  property System.String Id
 type Re.GameKit.IArtifactSource
   method System.Threading.Tasks.Task<Re.GameKit.ArtifactBuild> ResolveAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.GameKit.ArtifactBuild>> ListAsync(System.Threading.CancellationToken)
@@ -580,6 +678,16 @@ type Re.GameKit.IArtifactSource
   property System.String Id
 type Re.GameKit.IArtifactSpeedTestSource
   property Re.GameKit.ArtifactSpeedTestOptions SpeedTest
+type Re.GameKit.IContentBlobSink
+  method System.Threading.Tasks.Task CommitAsync(Re.GameKit.ContentBlobSpec, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task DiscardAsync(Re.GameKit.ContentBlobSpec, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Boolean> ContainsAsync(Re.GameKit.ContentBlobSpec, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.IO.Stream> OpenWriteAsync(Re.GameKit.ContentBlobSpec, System.Threading.CancellationToken)
+type Re.GameKit.IContentDigest
+  method System.String ComputeHex()
+  method System.Void Append(System.ReadOnlySpan<System.Byte>)
+  property System.Int32 HexLength
+  property System.String Algorithm
 type Re.GameKit.InstallProbe
   field System.Int32 WrapperDepth = 1
   method Re.GameKit.InstallProbeResult Find(System.String, Re.GameKit.InstallProbeLayout)
@@ -819,6 +927,7 @@ type Re.GameKit.JavaRuntimeProgress
   property System.String Stage
 type Re.GameKit.JavaRuntimeProvisioner
   ctor(System.Net.Http.HttpClient, Re.Platform.IJavaRuntimeProbe)
+  ctor(System.Net.Http.HttpClient, Re.Platform.IJavaRuntimeProbe, Re.Platform.IPlatformEnvironment)
   field System.String AdoptiumApiPrefix = https://api.adoptium.net/
   field System.String AdoptiumBinariesPrefix = https://github.com/adoptium/
   method System.Threading.Tasks.Task<Re.GameKit.JavaRuntimeResult> FindAsync(Re.GameKit.JavaRuntimeRequest, System.Threading.CancellationToken)
@@ -835,6 +944,7 @@ type Re.GameKit.JavaRuntimeRequest
   method System.Void Deconstruct(ref System.Int32, ref System.String, ref System.String, ref System.String, ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<Re.Vocab.Core.SourceDeclaration>)
   property System.Boolean AllowDownload
   property System.Collections.Generic.IReadOnlyList<Re.Vocab.Core.SourceDeclaration> Sources
+  property System.Collections.Generic.IReadOnlyList<System.String> ExtraRoots
   property System.Int32 Major
   property System.String ImageType
   property System.String Root
@@ -1000,6 +1110,7 @@ type Re.GameKit.ObservedContentRequest
   property Re.GameKit.ContentFetchOptions Options
   property Re.GameKit.IntegrityPolicy Policy
   property System.Boolean AllowFileUri
+  property System.Func<Re.GameKit.IContentDigest> DigestFactory
   property System.Int64 MaxBytes
   property System.Nullable<System.Int64> ExpectedBytes
   property System.String Algorithm

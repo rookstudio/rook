@@ -157,6 +157,10 @@ public sealed record GameTarget(
     /// <summary>The operations this target supports.</summary>
     public IReadOnlyList<string> Capabilities { get; init; } = [];
 
+    /// <summary>The live play state of the target, when the game publishes it. Null means unknown,
+    /// not stopped.</summary>
+    public LauncherInstanceActivity? Activity { get; init; }
+
     /// <summary>Mutation rules this target declares.</summary>
     public GameTargetRules Rules { get; init; } = new();
 
@@ -198,6 +202,7 @@ public static class GameTargetProjection
             Detail = detail,
             Facts = instance.Facts,
             Capabilities = capabilities ?? [],
+            Activity = instance.Activity,
             Rules = rules ?? new GameTargetRules(),
         };
     }
@@ -341,6 +346,7 @@ public static class GameTargetTokens
             CanDelete = target.Rules.CanDelete,
             AllowsAutoApply = target.Rules.AllowsAutoApply,
             RequiresClosedGame = target.Rules.RequiresClosedGame,
+            Activity = target.Activity,
         };
 
     /// <summary>Projects one checkpoint into the wire row a surface reads.</summary>

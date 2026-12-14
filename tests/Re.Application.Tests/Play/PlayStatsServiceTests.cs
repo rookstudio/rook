@@ -53,6 +53,23 @@ public sealed class PlayStatsServiceTests
 
 
     [Fact]
+    public async Task ExternalTrackingStartsRunningImmediately()
+    {
+        var stats = new PlayStatsService(new InMemoryStore());
+
+        var session = await stats.BeginAsync(new PlaySessionStart(
+            "eco:example",
+            "Example",
+            SessionId: "external",
+            Tracking: PlayTrackingModes.External,
+            Source: PlaySessionSources.External));
+
+        session.State.Should().Be(PlaySessionStates.Running);
+        session.Running.Should().BeTrue();
+        (await stats.RunningForAsync("eco:example"))!.SessionId.Should().Be("external");
+    }
+
+    [Fact]
     public async Task BeginPreservesTheNativeRichPresenceFlag()
     {
         var stats = new PlayStatsService(new InMemoryStore());

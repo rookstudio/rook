@@ -185,6 +185,17 @@ public sealed class ModuleTestHostTests
     }
 
     [Fact]
+    public async Task AppliesContentSortProviderContributionsAndSeedsTheRegistry()
+    {
+        await using var host = await ModuleTestHost.StartAsync(new SortContributionModule());
+
+        host.Services.Require<ContentSortProviderRegistry>()
+            .Should().BeSameAs(host.ContentSortProviders);
+        host.ContentSortProviders.List().Should().ContainSingle()
+            .Which.GameId.Should().Be("test-sort");
+    }
+
+    [Fact]
     public async Task UnsignedModuleCanContributeALaunchableSubjectKindToTheHost()
     {
         var pluginId = new PluginId("re.test.unsigned");
@@ -271,6 +282,25 @@ public sealed class ModuleTestHostTests
         }
     }
 
+    private sealed class SortContributionModule : ILauncherModule
+    {
+        public string Id => "sort-contribution-module";
+
+        public IReadOnlyList<ModuleCommandGroup> Groups => [];
+
+        public void Register(IModuleBuilder builder) =>
+            builder.AddContentSortProvider(new TestSortProvider());
+    }
+
+    private sealed class TestSortProvider : IContentSortProvider
+    {
+        public string GameId => "test-sort";
+
+        public Task<ContentSortPlan> PlanAsync(
+            ContentSortProviderRequest request, CancellationToken ct = default) =>
+            Task.FromResult(new ContentSortPlan(request.InstanceId, [], [], []));
+    }
+
     private sealed class TestProvider : IAccountProvider
     {
         public string Id => "test-provider";
@@ -284,8 +314,10 @@ public sealed class ModuleTestHostTests
             throw new NotSupportedException();
     }
 
-    private sealed class TestShareGame : IShareGame
+    private sealed class TestShareGame : IShareGame, IShareGamePayloadContract
     {
+        public SharePayloadContract PayloadContract => SharePayloadContract.Normalized;
+
         public string GameId => "test-game";
         public string DisplayName => "Test game";
         public Task<IReadOnlyList<ShareLocalTarget>> ListTargetsAsync(

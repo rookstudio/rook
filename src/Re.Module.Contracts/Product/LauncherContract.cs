@@ -67,6 +67,46 @@ public static class LauncherIdentityKinds
 /// material.</summary>
 public sealed record LauncherIdentityView(string Kind, string Id, string DisplayName);
 
+/// <summary>The stable kind tokens a game's external identity may carry. A surface renders the
+/// kind and never infers a store from the value.</summary>
+public static class GameExternalIdentityKinds
+{
+    /// <summary>A store application id, for example a Steam app id.</summary>
+    public const string SteamApp = "steam-app";
+}
+
+/// <summary>A game's identity in an external store. The pair <see cref="Kind"/> and
+/// <see cref="Value"/> is stable and opaque; a surface never parses the value.</summary>
+public sealed record GameExternalIdentity(string Kind, string Value);
+
+/// <summary>The stable tokens naming where a game card came from. Lower rank wins when two sources
+/// describe the same game, so a compiled module outranks a recipe or a store entry.</summary>
+public static class GameCardSources
+{
+    /// <summary>A compiled game module registered its own contribution.</summary>
+    public const string Module = "module";
+
+    /// <summary>A local recipe describes the game.</summary>
+    public const string Recipe = "recipe";
+
+    /// <summary>A local discovery scan found the game.</summary>
+    public const string Local = "local";
+
+    /// <summary>An external store reports the game.</summary>
+    public const string Store = "store";
+
+    /// <summary>Returns the precedence rank of <paramref name="source"/>: module, null and empty
+    /// rank 0, recipe 1, local 2, store 3, and any other token 4.</summary>
+    public static int Rank(string? source) => source?.Trim().ToLowerInvariant() switch
+    {
+        null or "" or Module => 0,
+        Recipe => 1,
+        Local => 2,
+        Store => 3,
+        _ => 4,
+    };
+}
+
 /// <summary>An exact next command: the CLI route without the <c>rl</c> prefix and its arguments.
 /// A surface can render or dispatch it without parsing a prose sentence; the legacy
 /// <see cref="LauncherGameView.Next"/> string remains for compatibility.</summary>
@@ -117,6 +157,10 @@ public sealed record LauncherGameTargetView(
 
     /// <summary>Whether the game must be closed before the target changes.</summary>
     public bool RequiresClosedGame { get; init; }
+
+    /// <summary>The live play state of the target, when the game publishes it. Null means unknown,
+    /// not stopped.</summary>
+    public LauncherInstanceActivity? Activity { get; init; }
 }
 
 /// <summary>One installed game as a GUI or terminal surface reads it: readiness, install evidence,
@@ -172,6 +216,21 @@ public sealed record LauncherGameView(
 
     /// <summary>The platform's play-time block for this game, or null when it has no history.</summary>
     public LauncherPlayGameStatsView? Stats { get; init; }
+
+    /// <summary>The external store that currently owns the install, such as <c>steam</c>, or null
+    /// when the launcher owns it or no store claims it.</summary>
+    public string? OwningStore { get; init; }
+
+    /// <summary>Where the card came from, one of <see cref="GameCardSources"/>, or null when
+    /// unknown.</summary>
+    public string? Source { get; init; }
+
+    /// <summary>The card's game kind token, when the contributor distinguishes kinds.</summary>
+    public string? Kind { get; init; }
+
+    /// <summary>The game's external-store identity, when it has one that is not an account or an
+    /// instance.</summary>
+    public GameExternalIdentity? ExternalIdentity { get; init; }
 }
 
 /// <summary>Every installed game's readiness, the home screen's first read.</summary>
@@ -494,17 +553,22 @@ public sealed record GameCapabilities
     /// client does.</summary>
     public bool ManagesInstall { get; init; }
 
-    /// <summary>Whether the launcher supervises the game process; false means it hands the launch
-    /// to an external client and cannot report the game's exit.</summary>
-    public bool ManagesLaunch { get; init; }
+    /// <summary>Whether the module exposes any launch path, supervised or hand-off. False means a
+    /// surface must not offer a play action.</summary>
+    public bool CanLaunch { get; init; }
+
+    /// <summary>Whether the launcher waits for and records the launched process's pid and exit
+    /// code. False for a hand-off launch the launcher cannot observe.</summary>
+    public bool SupervisesProcess { get; init; }
+
+    /// <summary>The external stores that may own an install of this game, such as <c>steam</c> or
+    /// <c>hoyoplay</c>. Empty when no store owns installs.</summary>
+    public IReadOnlyList<string> ExternalStores { get; init; } = [];
 
     /// <summary>Whether the game refuses to run on a version other than the server's. The
     /// overview shows this without a network call; the launch path asks the game's
     /// <c>IGameUpdateGate</c> before it starts the process.</summary>
     public bool RequiresCurrentVersion { get; init; }
-
-    /// <summary>The external client that owns install and launch, such as <c>steam</c>, or null.</summary>
-    public string? ExternalStore { get; init; }
 }
 
 /// <summary>The whole first-screen snapshot, read from one command so a GUI never combines

@@ -222,6 +222,12 @@ public interface IModuleBuilder
     /// exists.</summary>
     void AddShareGame(IShareGame game);
 
+    /// <summary>Registers one neutral content-sort provider for a game. The loader seeds the
+    /// <see cref="ContentSortProviderRegistry"/> and applies accepted contributions after the whole
+    /// load succeeds. A duplicate game id is a load error. A game that declares
+    /// <see cref="ContentEditView.Sort"/> must register one.</summary>
+    void AddContentSortProvider(IContentSortProvider provider);
+
     /// <summary>Registers one plugin under an explicit identity.</summary>
     void AddPlugin(PluginId id, IPlugin plugin);
 

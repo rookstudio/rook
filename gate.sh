@@ -227,6 +227,14 @@ step 'contract fingerprints'
 [ -f contracts.lock.json ] || fail 'contracts.lock.json is missing'
 ./scripts/contracts.sh verify || fail 'an approved public surface does not match its recorded lock'
 
+step 'host/module compatibility matrix'
+./scripts/check-compatibility-matrix.sh || fail \
+  'the compatibility matrix disagrees with the source constants or checked-in manifests'
+
+step 'module manifest schema'
+./scripts/check-module-schema.sh || fail \
+  'the published module manifest schema disagrees with the host reader or sample manifests'
+
 step 'build (warnings are errors)'
 dotnet build --nologo || fail 'build'
 

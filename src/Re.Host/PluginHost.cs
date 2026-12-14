@@ -1,5 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Re.Abi;
@@ -36,14 +35,10 @@ public sealed class PluginHost
     // Consecutive activation failures per plugin. Failed stays retryable; Quarantined stops
     // retrying and only a person undoes it.
     private readonly Dictionary<PluginId, int> _activationFailures = new();
+    private readonly HashSet<ExtensionPointId> _dirtyPoints = new();
     private readonly SemaphoreSlim _applyGate = new(1, 1);
     private bool _configured;
     private int _order;
-    // Most plugins declare commands but no services. Building a provider per such plugin is pure
-    // startup cost: an empty provider resolves nothing, and ActivatorUtilities only needs a
-    // provider to satisfy constructor dependencies, which cannot exist in an empty collection.
-    private static readonly IServiceProvider EmptyContainer =
-        new ServiceCollection().BuildServiceProvider();
 
     private long _contributionSequence;
 
@@ -210,7 +205,7 @@ public sealed class PluginHost
         }
 
         if (liveFailure)
-            await ReconcilePointsAsync(ct);
+            await ReconcilePointsAsync(ct, all: true);
     }
 
     /// <summary>Topological order over required import providers among <paramref name="plugins"/>,
@@ -218,42 +213,74 @@ public sealed class PluginHost
     private (List<RegisteredPlugin> Ordered, List<RegisteredPlugin> Cycles) RequiredImportOrder(
         IReadOnlyList<RegisteredPlugin> plugins)
     {
-        var orderIndex = _plugins
-            .Select((plugin, index) => (plugin.Id, index))
-            .ToDictionary(entry => entry.Id, entry => entry.index);
-        var nodes = plugins
-            .GroupBy(plugin => plugin.Id)
-            .Select(group => group.First())
-            .ToDictionary(plugin => plugin.Id);
-        var dependencies = nodes.Keys.ToDictionary(id => id, _ => new HashSet<PluginId>());
-        var dependents = nodes.Keys.ToDictionary(id => id, _ => new List<PluginId>());
+        if (plugins.Count == 0)
+            return ([], []);
+        if (plugins.Count == 1)
+            return ([plugins[0]], []);
+
+        var orderIndex = new Dictionary<PluginId, int>(_plugins.Count);
+        for (var index = 0; index < _plugins.Count; index++)
+            orderIndex[_plugins[index].Id] = index;
+
+        var nodes = new Dictionary<PluginId, RegisteredPlugin>(plugins.Count);
+        foreach (var plugin in plugins)
+            nodes.TryAdd(plugin.Id, plugin);
+
+        var dependencies = new Dictionary<PluginId, HashSet<PluginId>>(nodes.Count);
+        var dependents = new Dictionary<PluginId, List<PluginId>>(nodes.Count);
+        foreach (var id in nodes.Keys)
+        {
+            dependencies[id] = new HashSet<PluginId>();
+            dependents[id] = [];
+        }
+
+        var providersByType = new Dictionary<Type, List<PluginId>>();
+        foreach (var provider in nodes.Values)
+        {
+            foreach (var export in provider.Builder.Exports)
+            {
+                if (!providersByType.TryGetValue(export.Type, out var providers))
+                    providersByType[export.Type] = providers = [];
+                if (!providers.Contains(provider.Id))
+                    providers.Add(provider.Id);
+            }
+        }
 
         foreach (var plugin in nodes.Values)
         {
-            foreach (var import in plugin.Builder.Imports
-                         .Where(import => import.Policy == ImportPolicy.Required))
+            foreach (var import in plugin.Builder.Imports)
             {
-                foreach (var provider in nodes.Values.Where(provider =>
-                             provider.Id != plugin.Id
-                             && provider.Builder.Exports.Any(export =>
-                                 export.Type == import.ServiceType)))
+                if (import.Policy != ImportPolicy.Required
+                    || !providersByType.TryGetValue(import.ServiceType, out var providers))
                 {
-                    if (dependencies[plugin.Id].Add(provider.Id))
-                        dependents[provider.Id].Add(plugin.Id);
+                    continue;
+                }
+
+                foreach (var providerId in providers)
+                {
+                    if (providerId == plugin.Id)
+                        continue;
+                    if (dependencies[plugin.Id].Add(providerId))
+                        dependents[providerId].Add(plugin.Id);
                 }
             }
         }
 
-        var ready = nodes.Values
-            .Where(plugin => dependencies[plugin.Id].Count == 0)
-            .OrderBy(plugin => orderIndex[plugin.Id])
-            .ToList();
+        var ready = new List<RegisteredPlugin>();
+        foreach (var plugin in nodes.Values)
+        {
+            if (dependencies[plugin.Id].Count == 0)
+                ready.Add(plugin);
+        }
+        ready.Sort((left, right) => orderIndex[left.Id].CompareTo(orderIndex[right.Id]));
         var ordered = new List<RegisteredPlugin>(nodes.Count);
+        var orderedIds = new HashSet<PluginId>();
         while (ready.Count > 0)
         {
             var plugin = ready[0];
             ready.RemoveAt(0);
             ordered.Add(plugin);
+            orderedIds.Add(plugin.Id);
 
             foreach (var dependent in dependents[plugin.Id])
             {
@@ -266,10 +293,13 @@ public sealed class PluginHost
             }
         }
 
-        var cycles = nodes.Values
-            .Where(plugin => !ordered.Contains(plugin))
-            .OrderBy(plugin => orderIndex[plugin.Id])
-            .ToList();
+        var cycles = new List<RegisteredPlugin>();
+        foreach (var plugin in nodes.Values)
+        {
+            if (!orderedIds.Contains(plugin.Id))
+                cycles.Add(plugin);
+        }
+        cycles.Sort((left, right) => orderIndex[left.Id].CompareTo(orderIndex[right.Id]));
         return (ordered, cycles);
     }
 
@@ -710,11 +740,7 @@ public sealed class PluginHost
             try
             {
                 plugin.Plugin.Configure(builder);
-                foreach (var (type, factory) in builder.Exports)
-                    builder.Services.AddTransient(type, sp => factory(sp));
-                plugin.Container = builder.Services.Count == 0
-                    ? EmptyContainer
-                    : builder.Services.BuildServiceProvider();
+                plugin.Container = PluginExportContainer.Create(builder.Exports);
             }
             catch (Exception ex)
             {
@@ -874,6 +900,7 @@ public sealed class PluginHost
                         "type-mismatch");
                     state.StaticVerdicts.Add(mismatch);
                     _diagnostics[plugin.Id].Add(mismatch);
+                    _dirtyPoints.Add(id);
                     continue;
                 }
 
@@ -938,6 +965,7 @@ public sealed class PluginHost
             _enabled.Add(plugin.Id);
             _activationFailures.Remove(plugin.Id);
             ResumeAttachments(plugin);
+            MarkPluginPointsDirty(plugin);
             await ReconcilePointsAsync(ct);
         }
         catch (Exception ex)
@@ -981,6 +1009,7 @@ public sealed class PluginHost
         _enabled.Remove(plugin.Id);
 
         plugin.State = PluginState.Disabled;
+        MarkPluginPointsDirty(plugin);
         await ReconcilePointsAsync(ct);
     }
 
@@ -997,38 +1026,78 @@ public sealed class PluginHost
         SuspendAttachments(plugin);
 
         // Drop the plugin's runtime contributions and their refusals; static ones are rebuilt by
-        // reconciliation.
+        // reconciliation. Any point whose runtime state changed is marked dirty so only affected
+        // points are reconciled.
         foreach (var state in _extensionPoints.Values)
         {
-            state.DynamicEntries.RemoveAll(e => e.Source == plugin.Id);
-            state.Verdicts.RemoveAll(v => v.Source == plugin.Id
-                && state.RuntimeVerdicts.Any(runtime => ReferenceEquals(runtime, v)));
-            state.RuntimeVerdicts.RemoveAll(v => v.Source == plugin.Id);
-            state.Status = StatusOf(state.Verdicts);
+            var changed = state.DynamicEntries.RemoveAll(e => e.Source == plugin.Id) > 0;
+            var removedVerdicts = state.Verdicts.RemoveAll(v => v.Source == plugin.Id
+                && state.RuntimeVerdicts.Any(runtime => ReferenceEquals(runtime, v))) > 0;
+            changed |= removedVerdicts;
+            changed |= state.RuntimeVerdicts.RemoveAll(v => v.Source == plugin.Id) > 0;
+            if (changed)
+            {
+                state.Status = StatusOf(state.Verdicts);
+                _dirtyPoints.Add(state.Id);
+            }
         }
     }
 
-    /// <summary>Rebuilds every point's static contributions from the enabled set, regenerating
-    /// verdicts; dynamic entries are untouched. Async because an <see cref="OnConflict.AskUser"/>
-    /// point may have to ask a person.</summary>
-    private async Task ReconcilePointsAsync(CancellationToken ct)
+    private void MarkPluginPointsDirty(RegisteredPlugin plugin)
     {
+        foreach (var (id, _, _) in plugin.Builder.StaticContributions)
+            _dirtyPoints.Add(id);
+    }
+
+    /// <summary>Rebuilds the static contributions of every dirty point from the enabled set,
+    /// regenerating verdicts; dynamic entries are untouched. Points with no declaration changes stay
+    /// cached, so a command-only plugin pays nothing. Async because an
+    /// <see cref="OnConflict.AskUser"/> point may have to ask a person.</summary>
+    private async Task ReconcilePointsAsync(CancellationToken ct, bool all = false)
+    {
+        if (_extensionPoints.Count == 0)
+        {
+            _dirtyPoints.Clear();
+            return;
+        }
+
+        if (all)
+        {
+            _dirtyPoints.Clear();
+            foreach (var state in _extensionPoints.Values)
+                await ReconcilePointAsync(state, ct);
+            return;
+        }
+
+        if (_dirtyPoints.Count == 0)
+            return;
+
+        // Walk declaration order rather than the HashSet so prompt/conflict order stays stable.
         foreach (var state in _extensionPoints.Values)
         {
-            foreach (var plug in _plugins)
-                _diagnostics[plug.Id].RemoveAll(s => s.Point == state.Id);
-            foreach (var verdict in state.StaticVerdicts)
-                _diagnostics[verdict.Source].Add(verdict);
-            await ResolveExtensionPointAsync(state, ct);
+            if (_dirtyPoints.Remove(state.Id))
+                await ReconcilePointAsync(state, ct);
         }
+        _dirtyPoints.Clear();
+    }
+
+    private async Task ReconcilePointAsync(ExtensionPointState state, CancellationToken ct)
+    {
+        foreach (var plug in _plugins)
+            _diagnostics[plug.Id].RemoveAll(s => s.Point == state.Id);
+        foreach (var verdict in state.StaticVerdicts)
+            _diagnostics[verdict.Source].Add(verdict);
+        await ResolveExtensionPointAsync(state, ct);
     }
 
     private async Task ResolveExtensionPointAsync(ExtensionPointState state, CancellationToken ct)
     {
         // Trust gate — checked at activation/resolve, not scan.
         var eligible = new List<PendingContribution>();
-        foreach (var pending in state.Pending.Where(p => _enabled.Contains(p.Source)))
+        foreach (var pending in state.Pending)
         {
+            if (!_enabled.Contains(pending.Source))
+                continue;
             var sourcePlugin = RequirePlugin(pending.Source);
             if (state.Policy.MinimumTrust > sourcePlugin.Trust)
             {
@@ -1042,13 +1111,12 @@ public sealed class PluginHost
             eligible.Add(pending);
         }
 
-        var ordered = state.Policy.Ordering switch
+        var sequence = state.Policy.Ordering switch
         {
-            Ordering.Priority => eligible.OrderByDescending(p => p.Meta.Priority).ThenBy(p => p.Order),
-            Ordering.DeclarationOrder => eligible.OrderBy(p => p.Order),
-            _ => (IEnumerable<PendingContribution>)eligible,
+            Ordering.Priority => eligible.OrderByDescending(p => p.Meta.Priority).ThenBy(p => p.Order).ToList(),
+            Ordering.DeclarationOrder => eligible.OrderBy(p => p.Order).ToList(),
+            _ => eligible,
         };
-        var sequence = ordered.ToList();
 
         List<PendingContribution> honored;
         if (state.Policy.Cardinality == Cardinality.Many)
@@ -1183,14 +1251,21 @@ public sealed class PluginHost
     }
 
     private static ExtensionPointStatus StatusOf(
-        IReadOnlyList<ContributionStatus> verdicts) =>
-        verdicts.Any(status => status.Verdict == ContributionVerdict.Conflicted)
-            ? ExtensionPointStatus.Conflicted
-            : verdicts.Any(status => status.Verdict == ContributionVerdict.DeniedByTrust)
-                ? ExtensionPointStatus.DeniedByTrust
-                : verdicts.Any(status => status.Verdict == ContributionVerdict.Misconfigured)
-                    ? ExtensionPointStatus.Misconfigured
-                    : ExtensionPointStatus.Ready;
+        IReadOnlyList<ContributionStatus> verdicts)
+    {
+        var status = ExtensionPointStatus.Ready;
+        foreach (var verdict in verdicts)
+        {
+            if (verdict.Verdict == ContributionVerdict.Conflicted)
+                return ExtensionPointStatus.Conflicted;
+            if (verdict.Verdict == ContributionVerdict.DeniedByTrust)
+                status = ExtensionPointStatus.DeniedByTrust;
+            else if (verdict.Verdict == ContributionVerdict.Misconfigured
+                     && status == ExtensionPointStatus.Ready)
+                status = ExtensionPointStatus.Misconfigured;
+        }
+        return status;
+    }
 
     private RegisteredPlugin RequirePlugin(PluginId id) =>
         _pluginsById.TryGetValue(id, out var plugin)

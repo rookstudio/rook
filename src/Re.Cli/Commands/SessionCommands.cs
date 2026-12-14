@@ -220,14 +220,19 @@ public sealed class SessionStopCommand : ICommand<SessionStopInput, SessionStopO
     private readonly IProcessSessions _sessions;
     private readonly IPlayStats _playStats;
     private readonly IPlayTracker _playTracker;
+    private readonly IExternalPlaySessions? _externalSessions;
 
     /// <summary>Creates the command over the durable ledger and play-time tracker.</summary>
     public SessionStopCommand(
-        IProcessSessions sessions, IPlayStats playStats, IPlayTracker playTracker)
+        IProcessSessions sessions,
+        IPlayStats playStats,
+        IPlayTracker playTracker,
+        IExternalPlaySessions? externalSessions = null)
     {
         _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
         _playStats = playStats ?? throw new ArgumentNullException(nameof(playStats));
         _playTracker = playTracker ?? throw new ArgumentNullException(nameof(playTracker));
+        _externalSessions = externalSessions;
     }
 
     /// <inheritdoc />
@@ -236,7 +241,18 @@ public sealed class SessionStopCommand : ICommand<SessionStopInput, SessionStopO
     {
         var session = _sessions.Find(input.Session);
         if (session is null)
+        {
+            if (_externalSessions is not null
+                && await _externalSessions.StopAsync(input.Session, ct).ConfigureAwait(false))
+            {
+                return new SessionStopOutput(
+                    new SessionRow(input.Session, null, "stopped", null, null),
+                    true,
+                    true,
+                    null);
+            }
             return new SessionStopOutput(null, false, false, $"No process session '{input.Session}'.");
+        }
 
         var processId = session.ProcessId;
         await session.StopAsync(ct);

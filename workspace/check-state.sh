@@ -188,13 +188,16 @@ check_registry_triad() {
 }
 
 check_duplicate_copies() {
-  local first repo file a b
+  local first repo file a b key value first_property_repo
   a="$workspace_root/rook/scripts/contracts.sh"
   b="$workspace_root/rook-core/scripts/contracts.sh"
   if [ -f "$a" ] && [ -f "$b" ] && ! cmp -s <(tr -d '\r' <"$a") <(tr -d '\r' <"$b"); then
     ws_fail "rook/scripts/contracts.sh and rook-core/scripts/contracts.sh differ; keep one copy"
   fi
-  for file in global.json nuget.config; do
+  # These files are shared identity/toolchain/tooling settings in every repository that has them.
+  # Directory.Build.props differs per repository for roots and comments, so only common properties
+  # are compared below.
+  for file in .editorconfig global.json nuget.config; do
     first=""
     while IFS= read -r repo; do
       path="$workspace_root/$(ws_repo_path "$repo")/$file"
@@ -206,17 +209,35 @@ check_duplicate_copies() {
       fi
     done < <(ws_repo_names)
   done
+  for key in TargetFramework Nullable ImplicitUsings LangVersion TreatWarningsAsErrors \
+    AnalysisLevel EnforceCodeStyleInBuild GenerateDocumentationFile Version; do
+    first=""
+    first_property_repo=""
+    while IFS= read -r repo; do
+      path="$workspace_root/$(ws_repo_path "$repo")/Directory.Build.props"
+      [ -f "$path" ] || continue
+      value=$(sed -n "s:.*<$key>\([^<]*\)</$key>.*:\1:p" "$path" | head -1)
+      [ -n "$value" ] || ws_fail "$repo/Directory.Build.props is missing <$key>"
+      if [ -z "$first_property_repo" ]; then
+        first_property_repo=$repo
+        first=$value
+      elif [ "$value" != "$first" ]; then
+        ws_fail "$repo/Directory.Build.props <$key> is '$value', but $first_property_repo declares '$first'"
+      fi
+    done < <(ws_repo_names)
+  done
+  relib_report=$(mktemp)
+  trap 'rm -f "${relib_report:-}"' EXIT
   if grep -rniE 'libs[\\/]+relib' "$workspace_root"/rook/.github/workflows \
       "$workspace_root"/rook-core/.github/workflows \
       "$workspace_root"/rook-games/.github/workflows \
       "$workspace_root"/rook-modules/.github/workflows \
-      "$workspace_root"/rook-registry/.github/workflows >/tmp/relib-case.txt 2>/dev/null; then
-    if grep -q 'libs\\relib' /tmp/relib-case.txt; then
+      "$workspace_root"/rook-registry/.github/workflows >"$relib_report" 2>/dev/null; then
+    if grep -q 'libs\\relib' "$relib_report"; then
       ws_fail "workflow uses lowercase libs\\relib; use libs/ReLib:
-$(grep 'libs\\relib' /tmp/relib-case.txt)"
+$(grep 'libs\\relib' "$relib_report")"
     fi
   fi
-  rm -f /tmp/relib-case.txt
 }
 
 check_ci_shape() {
@@ -356,6 +377,18 @@ $registry_code"
 
 ws_step 'game-free base'
 game_names=$(jq -r '.gameNames | join("|")' "$workspace_manifest")
+[ -n "$game_names" ] || ws_fail 'workspace.json gameNames is empty'
+missing_game_dirs=""
+while IFS= read -r game_dir; do
+  game_name=$(basename "$game_dir")
+  if ! jq -e --arg name "$game_name" '.gameNames | index($name) != null' \
+      "$workspace_manifest" >/dev/null; then
+    missing_game_dirs+="$game_name "
+  fi
+done < <(find "$workspace_root/rook-games/games" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort)
+[ -z "$missing_game_dirs" ] || ws_fail \
+  "workspace.json gameNames is missing rook-games/games directories: ${missing_game_dirs% }
+Include shared family directories such as hoyo so the base source check covers them too."
 game_offenders=$(grep -rniE "\b($game_names)\b" \
     "$workspace_root/rook/src" "$workspace_root/rook/modules" "$workspace_root/rook-core/src" \
     --include='*.cs' --include='*.json' --include='*.csproj' 2>/dev/null \

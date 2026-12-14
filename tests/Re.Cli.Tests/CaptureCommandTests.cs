@@ -55,6 +55,56 @@ public sealed class CaptureCommandTests
     }
 
     [Fact]
+    public async Task GlobalInstanceFilterRendersAndOpensUserWideCaptures()
+    {
+        using var temp = new TempDir();
+        temp.Write("captures/main.png", "main");
+        temp.Write("global/user.png", "user");
+        var registry = new GameStatusRegistry();
+        registry.Add(new FakeGame(temp)
+        {
+            Roots =
+            [
+                new CaptureRoot(
+                    "screenshots", "main", Path.Combine(temp.Root, "captures"), [".png"]),
+                new CaptureRoot(
+                    "userwide", null, Path.Combine(temp.Root, "global"), [".png"]),
+            ],
+        });
+        var adapter = new CaptureOperationsAdapter(new CaptureWorkflow(registry));
+        var context = new NoContext();
+
+        var listed = await adapter.ExecuteAsync(
+            "captures.list",
+            new CaptureListInput(Instance: CaptureInstanceIds.Global),
+            context,
+            CancellationToken.None);
+
+        listed.Succeeded.Should().BeTrue();
+        var payload = listed.Payload.Should().BeOfType<LauncherCaptureList>().Subject;
+        var capture = payload.Captures.Should().ContainSingle().Subject;
+        capture.FileName.Should().Be("user.png");
+        capture.InstanceId.Should().Be(CaptureInstanceIds.Global);
+        var view = ((IRichlyPresentable)listed).Present();
+        var table = view.Sections.OfType<TableSection>().Single();
+        table.Title.Should().Contain(CaptureInstanceIds.Global);
+        table.Rows.Single().Select(cell => cell.Text).Should().Contain("user.png");
+
+        var opened = await adapter.ExecuteAsync(
+            "captures.open",
+            new CaptureOpenInput(
+                capture.CaptureId,
+                Instance: CaptureInstanceIds.Global,
+                PathOnly: true),
+            context,
+            CancellationToken.None);
+
+        opened.Succeeded.Should().BeTrue();
+        opened.Payload.Should().BeOfType<LauncherCaptureView>()
+            .Which.InstanceId.Should().Be(CaptureInstanceIds.Global);
+    }
+
+    [Fact]
     public async Task ANullCaptureRootEntryIsATypedRefusal()
     {
         using var temp = new TempDir();
@@ -97,6 +147,8 @@ public sealed class CaptureCommandTests
 
         public bool NullRoot { get; init; }
 
+        public IReadOnlyList<CaptureRoot>? Roots { get; init; }
+
         public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
             Task.FromResult(new GameStatus(Id, DisplayName, true, "ready", []));
 
@@ -105,7 +157,8 @@ public sealed class CaptureCommandTests
             CancellationToken ct = default) =>
             NullRoot
                 ? Task.FromResult<IReadOnlyList<CaptureRoot>>([null!])
-                : Task.FromResult<IReadOnlyList<CaptureRoot>>(
+                : Task.FromResult<IReadOnlyList<CaptureRoot>>(Roots
+                ??
                 [
                     new CaptureRoot(
                         "screenshots", "main", Path.Combine(temp.Root, "captures"), [".png"]),

@@ -300,7 +300,8 @@ void main() {
             next: 'terraria play',
             capabilities: GameCapabilities(
               hasMods: true,
-              externalStore: 'steam',
+              canLaunch: true,
+              externalStores: ['steam'],
             ),
             installState: 'installed',
           ),

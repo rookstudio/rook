@@ -1,3 +1,5 @@
+using Re.Platform;
+
 namespace Re.Product;
 
 /// <summary>The lifecycle states a play session can carry. They are stable strings because the
@@ -242,5 +244,26 @@ public interface IPlayTracker
         string sessionId,
         PlaySessionFinish finish,
         CancellationToken ct = default);
+}
+
+/// <summary>One watch of a game process the launcher does not supervise. <see cref="Evidence"/>
+/// names the process identity to observe and <see cref="GracePeriod"/> is an optional delay after
+/// the process disappears before the session is finalized.</summary>
+public sealed record ExternalPlayWatch(
+    PlaySessionStart Start,
+    ProcessQuerySpec Evidence,
+    TimeSpan? GracePeriod = null);
+
+/// <summary>Observes and records play sessions started outside a supervised launch. The platform
+/// begins a watch and stops it when the process disappears; a game module or watcher implements
+/// this seam.</summary>
+public interface IExternalPlaySessions
+{
+    /// <summary>Starts watching for one external game session and returns its session record.</summary>
+    Task<PlaySession> BeginAsync(ExternalPlayWatch watch, CancellationToken ct = default);
+
+    /// <summary>Stops one watch and finalizes its session. Returns false when the session was
+    /// already stopped or unknown.</summary>
+    Task<bool> StopAsync(string sessionId, CancellationToken ct = default);
 }
 

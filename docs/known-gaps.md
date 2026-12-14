@@ -1,5 +1,7 @@
 # Known gaps
 
+Status: current · Owner: rook · Read next: [../STATUS.md](../STATUS.md)
+
 This is the current, deliberately bounded behavior. A declaration is not a shipping feature until
 production composition registers a backed operation and a test exercises it.
 
@@ -138,9 +140,10 @@ supported.
   `builder.AddCommand<TCommand, TInput, TResult>()` or
   `builder.AddCommandsFromAssembly(assembly, serviceType)` and their typed payload is declared
   with `[Payload(typeof(...))]`. The assembly helper removes the hand-maintained generic list but does
-  not generate input records or payload shapes; there is no schema generator for those.
-  The built-in Dart/JSON payload registry covers the platform payloads, and a module payload is
-  handed to a GUI as a raw map for the module's own adapter.
+  not generate input records or payload shapes. The built-in Dart/JSON payload registry covers the
+  platform payloads and every official module discovered from the sibling `rook-modules` and
+  `rook-games` checkouts by `scripts/check-gui-payloads.sh`; a third-party module payload stays a
+  raw map for its own adapter.
 - A command's `Requires` metadata is enforced centrally: the adapter maps it to a Respect
   dependency, so a supplied option whose required consent/sibling flag is absent is refused before
   the handler runs. `ParamEffect`, `preflight`, `execution` and the generated form's authorization
@@ -330,9 +333,11 @@ supported.
   Workshop catalog and refuses a mismatch instead of silently installing the current item.
 - P2 content planning is additive and read-only: schema-3 collections expose ordered phases,
   optional choices, dependencies/conflicts and patch targets through
-  `rl content collection plan`; `ContentSortPlanner` is a deterministic masters/after/before
-  topological order for an `IContentSortProvider`; and `ContentKnownFileIndex` stores SHA-256 plus
-  provider MD5/xxHash3 identities. `content collection apply` resolves and writes each phase through
+  `rl content collection plan`; `ContentSortPlanner` is a deterministic tier-aware topological
+  order for an `IContentSortProvider`, including forced edges, incompatibilities and explicit
+  conflict kinds; modules register neutral providers through
+  `IModuleBuilder.AddContentSortProvider`, and `ContentKnownFileIndex` stores SHA-256 plus provider
+  MD5/xxHash3 identities. `content collection apply` resolves and writes each phase through
   the game's own `IContentApply` with cumulative selections; collection patches are still plan
   evidence only. There is no shipped Bethesda provider and no provider-known-file feed yet: those
   need a game-specific provider and a signed source.
@@ -409,9 +414,10 @@ supported.
   not separate compiled modules. Their hermetic journeys are in the owning repository gates; live
   JVM/Steam/client checks remain opt-in and are documented in each game's README and in
   [`support-matrix.md`](support-matrix.md).
-- The `recipes` family has deliberate limits. Each card maps its active profile onto
-  `IContentGame`, `IContentEdit`, `IContentApply` and `IContentUpdate`, so `rl content ...` and
-  `rl updates ...` reach a pack through the same resolver and profile writer as `recipe mods`.
+- The `recipes` family has deliberate limits. Each card maps every named profile as a content
+  instance (`<pack>/<profile>`, with `install` as the active-profile alias and a truthful `IsActive`)
+  onto `IContentGame`, `IContentEdit`, `IContentApply` and `IContentUpdate`, so `rl content ...`
+  and `rl updates ...` reach a pack through the same resolver and profile writer as `recipe mods`.
   Enabled state is always editable. A provider family may declare `SupportsLoadOrder`; recipes then
   stores schema-2 `loadOrder`, exposes `recipe mods order` and the platform `ReorderAsync`/`SortAsync`
   edits, and lets the family render its own order file during activation. A family without that
@@ -426,8 +432,9 @@ supported.
   materializes the profile winner and shadows the losers. A separately
   shipped signed feed is managed as immutable generations with
   `rl recipe packs check/update/rollback`; activation is restart-scoped because cards are composed
-  at module load. Friction entries `FR-0114` (fixed), `FR-0115`, `FR-0116` and the newer
-  content-identity records track the remaining limits.
+  at module load. Thunderstore has no reviewed game-version compatibility source, so recipes
+  truthfully reports the `latest` policy and keeps exact pins, loader requirements and file
+  verification as its safety net (`FR-0119`).
 - Steam and Library home cards are dynamic: each module registers an `IGameStatusProvider` on the
   shared `IGameStatusRegistry`, and every `rl status`/`rl overview` read re-queries it. Steam
   re-discovers the local library on a 5-second TTL (local file I/O, no network); `library.local`

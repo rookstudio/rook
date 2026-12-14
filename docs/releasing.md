@@ -1,5 +1,7 @@
 # Releasing Rook
 
+Status: current · Owner: rook · Read next: [key-custody.md](key-custody.md)
+
 ## NuGet publication policy
 
 No launcher, module or registry release publishes NuGet. The only publisher is
@@ -137,7 +139,8 @@ The GitHub SDK workflow uses **NuGet Trusted Publishing**; it does not store a l
 owns the packages with repository owner `rookstudio`, repository `rook`, and workflow file
 `sdk-release.yml`. Then store the NuGet profile name (not the email address) as the repository
 secret `NUGET_USER`. If the policy names an Environment, the workflow job must use the same one;
-the current workflow uses `production`. `NuGet/login@v1` exchanges the GitHub OIDC token for a
+the current workflow uses the dedicated `nuget-production` environment so unattended SDK
+publishing never shares the signing `production` environment. `NuGet/login@v1` exchanges the GitHub OIDC token for a
 one-hour key immediately before the push. `NUGET_SOURCE` defaults to NuGet.org. A local
 `scripts/publish-sdk.sh` invocation still accepts `NUGET_API_KEY`; that key is not used by the
 GitHub workflow.

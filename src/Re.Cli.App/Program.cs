@@ -126,9 +126,16 @@ var playStats = new PlayStatsService(store);
 var processSessions = new LocalProcessSessions(
     Path.Combine(paths.RuntimeRoot, "processes"),
     leaveRunningOnDispose: true);
+var processQuery = new SystemProcessQuery();
+var launchOutputs = new LaunchSessionOutputStore(
+    Path.Combine(paths.RuntimeRoot, "launch-outputs"));
+var externalPlay = new ExternalPlaySessionRunner(
+    playStats, playStats, processQuery,
+    Path.Combine(paths.RuntimeRoot, "external-sessions"));
 var managedProcesses = new ManagedProcessHost(processSessions);
 var launch = new LaunchWorkflow(
-    host, workspace, reconciliation, playTracker: playStats, managedHost: managedProcesses);
+    host, workspace, reconciliation, playTracker: playStats, managedHost: managedProcesses,
+    sessionOutputs: launchOutputs);
 using var http = new HttpClient();
 // The pack-feed installer enforces its own redirect cap and scheme check, which needs a client
 // that does not follow redirects behind its back. The shared client above keeps its defaults for
@@ -233,7 +240,7 @@ Add(PlatformVocabularyPlugin.PluginId, new PlatformVocabularyPlugin(), TrustLeve
 Add(
     ReCliPlugin.PluginId,
     new ReCliPlugin(
-        host, workspace, fetcher, launch, processSessions, playStats, playStats),
+        host, workspace, fetcher, launch, processSessions, playStats, playStats, externalPlay),
     TrustLevel.Trusted);
 
 var daemonGateway = new DaemonGateway(
@@ -262,6 +269,7 @@ ModuleServices CreateModuleServices(
     services.Provide(new DynamicCommandSourceRegistry());
     services.Provide(new AccountProviderRegistry());
     services.Provide(new ShareGameRegistry());
+    services.Provide(new ContentSortProviderRegistry());
     services.Provide(new PartyInviteRegistry());
     services.Provide(new ServerBrowserRegistry());
     services.Provide<IPackAdmission>(
@@ -270,7 +278,7 @@ ModuleServices CreateModuleServices(
     // during Register; the host seeds the static game contributions after the load succeeds.
     services.Provide<IGameStatusRegistry>(new GameStatusRegistry());
     services.Provide<IGameTargetRegistry>(
-        new GameTargetRegistry(services.Require<IGameStatusRegistry>()));
+        new GameTargetRegistry(services.Require<IGameStatusRegistry>(), playStats));
     services.Provide<IGameTargetCheckpoints>(
         new GameTargetCheckpoints(
             services.Require<IGameTargetRegistry>(),
@@ -286,6 +294,8 @@ ModuleServices CreateModuleServices(
         services.Require<IGameStatusRegistry>(), settings);
     services.Provide(updateWorkflow);
     services.Provide<IContentUpdateGate>(updateWorkflow);
+    var packWorkflow = new ContentPackWorkflow(services.Require<IGameStatusRegistry>());
+    services.Provide(packWorkflow);
     var gameUpdates = new GameUpdateWorkflow(
         services.Require<IGameStatusRegistry>(), new GameUpdateSettings(settings));
     services.Provide(gameUpdates);
@@ -314,8 +324,12 @@ ModuleServices CreateModuleServices(
             : SystemPlatformPaths.FromPortableRoot(paths));
     services.Provide<IHostInfo>(
         new HostInfo(ResolveCommandExecutable(), paths, daemonMode));
-    services.Provide<IProcessQuery>(new SystemProcessQuery());
+    services.Provide<IProcessQuery>(processQuery);
     services.Provide<IProcessSessions>(processSessions);
+    services.Provide<ILaunchSessionOutputs>(launchOutputs);
+    services.Provide(launchOutputs);
+    services.Provide<IExternalPlaySessions>(externalPlay);
+    services.Provide(externalPlay);
     services.Provide<Re.Kernel.Contracts.IManagedProcessHost>(managedProcesses);
     services.Provide<IJavaRuntimeProbe>(new JavaVersionProbe());
     services.Provide(
@@ -461,6 +475,12 @@ foreach (var error in ModuleContributionApplication.ApplyShareGames(
 {
     Console.Error.WriteLine($"module: {error}");
 }
+var contentSortProviders = moduleServices.Require<ContentSortProviderRegistry>();
+foreach (var error in ModuleContributionApplication.ApplyContentSortProviders(
+    contentSortProviders, modules.ContentSortProviders, modules.Track))
+{
+    Console.Error.WriteLine($"module: {error}");
+}
 var deferredModulePlugins =
     new List<(PluginId Id, IPlugin Plugin, TrustLevel Trust, ModuleOrigin? Origin)>();
 foreach (var (id, plugin) in modules.Plugins)
@@ -522,7 +542,7 @@ Add(
     TrustLevel.Signed);
 Add(
     PlayStatsProductPlugin.Id,
-    new PlayStatsProductPlugin(playStats, playStats),
+    new PlayStatsProductPlugin(playStats, playStats, externalSessions: externalPlay),
     TrustLevel.Trusted);
 Add(
     ServerBrowserProductPlugin.Id,
@@ -570,6 +590,10 @@ Add(
     new ContentUpdatePolicyProductPlugin(moduleServices.Require<ContentUpdateWorkflow>()),
     TrustLevel.Signed);
 Add(
+    ContentPackProductPlugin.Id,
+    new ContentPackProductPlugin(moduleServices.Require<ContentPackWorkflow>()),
+    TrustLevel.Signed);
+Add(
     GameUpdateProductPlugin.Id,
     new GameUpdateProductPlugin(moduleServices.Require<GameUpdateWorkflow>()),
     TrustLevel.Signed);
@@ -595,6 +619,10 @@ Add(
 Add(
     BackupProductPlugin.Id,
     new BackupProductPlugin(paths, moduleServices.Require<IGameStatusRegistry>()),
+    TrustLevel.Trusted);
+Add(
+    LegacyRootImportProductPlugin.Id,
+    new LegacyRootImportProductPlugin(paths),
     TrustLevel.Trusted);
 Add(
     RecipeFeedProductPlugin.Id,
@@ -1006,7 +1034,8 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
         TrustLevel.Trusted);
     moduleHost.AddPlugin(
         PlayStatsProductPlugin.Id,
-        new PlayStatsProductPlugin(playStats, playStats, daemon: true),
+        new PlayStatsProductPlugin(
+            playStats, playStats, daemon: true, externalSessions: externalPlay),
         TrustLevel.Trusted);
     var moduleReconciliation = new ReconciliationWorkflow(moduleHost, workspace, fetcher);
     var moduleLaunch = new LaunchWorkflow(
@@ -1015,7 +1044,8 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
         moduleReconciliation,
         playTracker: playStats,
         managedHost: managedProcesses,
-        defaultDetach: true);
+        defaultDetach: true,
+        sessionOutputs: launchOutputs);
     // A reload is a new admission decision. Re-read the verified revocation cache so a module
     // withdrawn since startup cannot enter the next generation on the startup snapshot.
     var (revocations, revocationError) = ReadRevocations();
@@ -1052,6 +1082,12 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
         var shareGames = services.Require<ShareGameRegistry>();
         foreach (var error in ModuleContributionApplication.ApplyShareGames(
             shareGames, loaded.ShareGames, loaded.Track))
+        {
+            Console.Error.WriteLine($"module: {error}");
+        }
+        var contentSortProviders = services.Require<ContentSortProviderRegistry>();
+        foreach (var error in ModuleContributionApplication.ApplyContentSortProviders(
+            contentSortProviders, loaded.ContentSortProviders, loaded.Track))
         {
             Console.Error.WriteLine($"module: {error}");
         }

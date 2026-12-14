@@ -146,9 +146,11 @@ public sealed class ProviderRegistryMigrationTests
             throw new NotSupportedException();
     }
 
-    private sealed class FakeShareGame : IShareGame
+    private sealed class FakeShareGame : IShareGame, IShareGamePayloadContract
     {
         public FakeShareGame(string gameId) => GameId = gameId;
+
+        public SharePayloadContract PayloadContract => SharePayloadContract.Normalized;
 
         public string GameId { get; }
 

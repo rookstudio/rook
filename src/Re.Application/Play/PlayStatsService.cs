@@ -129,7 +129,9 @@ public sealed class PlayStatsService : IPlayStats, IPlayTracker
             start.Loader,
             start.Source,
             start.Tracking,
-            PlaySessionStates.Starting,
+            string.Equals(start.Tracking, PlayTrackingModes.External, StringComparison.Ordinal)
+                ? PlaySessionStates.Running
+                : PlaySessionStates.Starting,
             start.StartedAt ?? now,
             null,
             0,
@@ -515,6 +517,11 @@ public sealed class PlayStatsService : IPlayStats, IPlayTracker
         var now = _time.GetUtcNow();
         foreach (var session in await RunningAsync(ct).ConfigureAwait(false))
         {
+            // External sessions are owned by the external watcher (process evidence and its
+            // durable watch), not by this process's owner-pid rule; abandoning them here would
+            // erase a watch that a restarted watcher can still reconcile.
+            if (string.Equals(session.Tracking, PlayTrackingModes.External, StringComparison.Ordinal))
+                continue;
             var state = await ClassifyAsync(session, now, ct).ConfigureAwait(false);
             if (state is null)
                 continue;

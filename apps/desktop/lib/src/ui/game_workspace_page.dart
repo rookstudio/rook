@@ -554,7 +554,7 @@ class _GameWorkspacePageState extends State<GameWorkspacePage> {
             Row(
               children: [
                 GlyphIcon(
-                  game.capabilities.managesLaunch
+                  game.capabilities.externalStores.isEmpty
                       ? LauncherGlyphs.download
                       : LauncherGlyphs.gamepad,
                   size: 13,
@@ -616,7 +616,10 @@ class _GameWorkspacePageState extends State<GameWorkspacePage> {
   /// install state.
   String _installFact(Game game) {
     final caps = game.capabilities;
-    final store = caps.externalStore.trim().toUpperCase();
+    final store = caps.externalStores
+        .where((value) => value.trim().isNotEmpty)
+        .map((value) => value.trim().toUpperCase())
+        .join(' / ');
     final state = game.installState.trim();
     final informativeState = state.isNotEmpty && state != 'unknown';
     if (store.isEmpty && !informativeState) return '';

@@ -9,10 +9,12 @@ namespace Re.Sharing.Tests;
 /// <summary>A deterministic fake game: one local target, one config attachment, no network. The
 /// adapter records apply calls so the manager's consent, drift and feed rules are testable without
 /// a real game install.</summary>
-internal sealed class FakeShareGame : IShareGame
+internal sealed class FakeShareGame : IShareGame, IShareGamePayloadContract
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private string _fingerprint = "initial";
+
+    public SharePayloadContract PayloadContract => SharePayloadContract.Normalized;
 
     public string GameId => "eco:fake";
 

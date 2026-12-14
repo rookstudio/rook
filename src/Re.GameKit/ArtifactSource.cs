@@ -261,4 +261,163 @@ public static class ArtifactPolicy
             }
         }
     }
+
+    /// <summary>Validates an ordered artifact patch chain. HTTPS is required except for loopback
+    /// HTTP, credentials in a URL are refused, headers must be single-line, every named digest must
+    /// be SHA-256 hex, and the steps must form one contiguous chain from the baseline to the target
+    /// version.</summary>
+    /// <param name="plan">The patch plan to validate.</param>
+    /// <param name="requireDownload">When true, at least one patch step is required.</param>
+    /// <exception cref="ArtifactSourceException">The plan violates the shared policy.</exception>
+    public static void ValidatePatchPlan(ArtifactPatchPlan plan, bool requireDownload = true)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ValidatePatchVersion(plan.BaselineVersion, "baseline version");
+        ValidatePatchVersion(plan.TargetVersion, "target version");
+        ValidatePatchDigest(plan.TargetDigest, "target digest");
+        if (plan.Headers is not null)
+            ValidatePatchHeaders(plan.Headers, "The patch plan");
+        if (plan.Steps is null)
+            throw new ArtifactSourceException("A patch plan needs a step list.");
+        if (plan.Steps.Count == 0)
+        {
+            if (requireDownload)
+                throw new ArtifactSourceException("A patch plan needs at least one step.");
+            return;
+        }
+
+        var previous = plan.BaselineVersion;
+        for (var index = 0; index < plan.Steps.Count; index++)
+        {
+            var step = plan.Steps[index];
+            var label = $"Patch step {index + 1}";
+            if (step is null)
+                throw new ArtifactSourceException($"{label} is missing.");
+            ValidatePatchReference(step.From, $"{label} source version");
+            ValidatePatchReference(step.To, $"{label} target version");
+            if (!string.Equals(step.From, previous, StringComparison.Ordinal))
+            {
+                throw new ArtifactSourceException(
+                    $"{label} starts at '{step.From}' instead of '{previous}'.");
+            }
+            if (step.Url is null)
+            {
+                throw new ArtifactSourceException(
+                    $"{label} has no patch download address.");
+            }
+            ValidatePatchUrl(step.Url, label);
+            if (step.SignatureUrl is not null)
+                ValidatePatchUrl(step.SignatureUrl, $"{label} signature");
+            ValidatePatchDigest(step.ProviderDigest, $"{label} provider digest");
+            ValidatePatchDigest(step.SignatureDigest, $"{label} signature digest");
+            if (step.Headers is not null)
+                ValidatePatchHeaderLines(step.Headers, label);
+            previous = step.To;
+        }
+
+        if (!string.Equals(previous, plan.TargetVersion, StringComparison.Ordinal))
+        {
+            throw new ArtifactSourceException(
+                $"The patch chain ends at '{previous}', not target version '{plan.TargetVersion}'.");
+        }
+    }
+
+    private static void ValidatePatchVersion(string? value, string label)
+    {
+        if (string.IsNullOrWhiteSpace(value)
+            || value.Length > 256
+            || value.Any(character => char.IsControl(character) || char.IsWhiteSpace(character)))
+        {
+            throw new ArtifactSourceException(
+                $"The patch plan {label} must be 1-256 printable non-whitespace characters.");
+        }
+    }
+
+    private static void ValidatePatchReference(string? value, string label)
+    {
+        if (string.IsNullOrWhiteSpace(value)
+            || value.Any(character => char.IsControl(character) || char.IsWhiteSpace(character)))
+        {
+            throw new ArtifactSourceException($"{label} must be non-empty printable characters.");
+        }
+    }
+
+    private static void ValidatePatchDigest(string? digest, string label)
+    {
+        if (digest is null)
+            return;
+        if (digest.Length != 64 || !digest.All(char.IsAsciiHexDigit))
+        {
+            throw new ArtifactSourceException(
+                $"The {label} must be a SHA-256 hex string.");
+        }
+    }
+
+    private static void ValidatePatchUrl(Uri url, string label)
+    {
+        if (!url.IsAbsoluteUri)
+            throw new ArtifactSourceException($"{label} has a relative address.");
+        if (!string.IsNullOrEmpty(url.UserInfo))
+        {
+            throw new ArtifactSourceException(
+                $"{label} embeds credentials in its address.");
+        }
+        var accepted = url.Scheme == Uri.UriSchemeHttps
+            || (url.Scheme == Uri.UriSchemeHttp && url.IsLoopback);
+        if (!accepted)
+        {
+            throw new ArtifactSourceException(
+                $"{label} must use HTTPS (loopback HTTP is allowed for local development).");
+        }
+    }
+
+    private static void ValidatePatchHeaders(
+        IReadOnlyDictionary<string, string> headers,
+        string label)
+    {
+        foreach (var header in headers)
+        {
+            if (string.IsNullOrWhiteSpace(header.Key)
+                || header.Key.Any(character => char.IsControl(character)
+                    || character is ':' or '\r' or '\n')
+                || string.IsNullOrWhiteSpace(header.Value)
+                || header.Value.Any(character => character is '\r' or '\n' or '\0'))
+            {
+                throw new ArtifactSourceException(
+                    $"{label} has an invalid request header.");
+            }
+        }
+    }
+
+    private static void ValidatePatchHeaderLines(
+        IReadOnlyList<string> headers,
+        string label)
+    {
+        foreach (var line in headers)
+        {
+            if (string.IsNullOrWhiteSpace(line)
+                || line.Any(character => char.IsControl(character)
+                    || character is '\r' or '\n' or '\0'))
+            {
+                throw new ArtifactSourceException(
+                    $"{label} has an invalid request header.");
+            }
+            var separator = line.IndexOf(':');
+            if (separator <= 0 || separator == line.Length - 1)
+            {
+                throw new ArtifactSourceException(
+                    $"{label} has an invalid request header.");
+            }
+            var name = line[..separator];
+            var value = line[(separator + 1)..].Trim();
+            if (string.IsNullOrWhiteSpace(name)
+                || name.Any(char.IsControl)
+                || string.IsNullOrWhiteSpace(value)
+                || value.Any(character => character is '\r' or '\n' or '\0'))
+            {
+                throw new ArtifactSourceException(
+                    $"{label} has an invalid request header.");
+            }
+        }
+    }
 }

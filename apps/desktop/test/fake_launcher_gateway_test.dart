@@ -19,7 +19,9 @@ void main() {
     expect(minecraft.capabilities.usesAccounts, isTrue);
     expect(minecraft.capabilities.hasMods, isTrue);
     expect(minecraft.capabilities.managesInstall, isTrue);
-    expect(minecraft.capabilities.managesLaunch, isTrue);
+    expect(minecraft.capabilities.canLaunch, isTrue);
+    expect(minecraft.capabilities.supervisesProcess, isTrue);
+    expect(minecraft.capabilities.externalStores, isEmpty);
     expect(minecraft.instances.length, 2);
     expect(minecraft.instances.first.facts['java'], 'Automatic · Java 21');
     expect(minecraft.instances.last.facts['loader'], 'Fabric 0.16.10');
@@ -30,7 +32,8 @@ void main() {
     expect(sunrise.capabilities.usesAccounts, isTrue);
     expect(sunrise.capabilities.hasMods, isTrue);
     expect(sunrise.capabilities.managesInstall, isTrue);
-    expect(sunrise.capabilities.managesLaunch, isTrue);
+    expect(sunrise.capabilities.canLaunch, isTrue);
+    expect(sunrise.capabilities.supervisesProcess, isTrue);
     expect(sunrise.instances, isEmpty);
     final terraria = overview.games.firstWhere(
       (game) => game.id == 'eco:terraria',
@@ -39,8 +42,9 @@ void main() {
     expect(terraria.capabilities.usesAccounts, isFalse);
     expect(terraria.capabilities.hasMods, isTrue);
     expect(terraria.capabilities.managesInstall, isFalse);
-    expect(terraria.capabilities.managesLaunch, isFalse);
-    expect(terraria.capabilities.externalStore, 'steam');
+    expect(terraria.capabilities.canLaunch, isTrue);
+    expect(terraria.capabilities.supervisesProcess, isFalse);
+    expect(terraria.capabilities.externalStores, ['steam']);
     expect(terraria.installState, 'installed');
     expect(terraria.hasInstallEvidence(), isTrue);
     expect(terraria.installEvidence!.source, 'steam-appmanifest');

@@ -149,6 +149,7 @@ type Re.Steam.SteamDiscoveryOptions
   property System.String ProgramFiles
   property System.String Root
   property System.String XdgDataHome
+  property System.TimeProvider Clock
 type Re.Steam.SteamDiscoveryReport
   ctor(System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>, System.String)
   method Re.Steam.SteamDiscoveryReport <Clone>$()

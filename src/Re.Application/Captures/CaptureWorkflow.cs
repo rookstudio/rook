@@ -116,6 +116,8 @@ public sealed class CaptureWorkflow(IGameStatusRegistry games)
         {
             GameId = gameId,
             InstanceId = instanceId,
+            GlobalOnly = string.Equals(
+                instanceId, CaptureInstanceIds.Global, StringComparison.OrdinalIgnoreCase),
         };
     }
 
@@ -221,13 +223,14 @@ public sealed class CaptureWorkflow(IGameStatusRegistry games)
         {
             if (root is null
                 || string.IsNullOrWhiteSpace(root.Id)
-                || string.IsNullOrWhiteSpace(root.InstanceId)
+                || (root.InstanceId is not null && string.IsNullOrWhiteSpace(root.InstanceId))
                 || !Path.IsPathFullyQualified(root.Path)
                 || root.Extensions is null)
             {
                 throw new CaptureException(
                     CaptureErrorCodes.InvalidSource,
-                    $"Game '{gameId}' declared a capture root without an id, instance or absolute path.");
+                    $"Game '{gameId}' declared a capture root without an id or absolute path, "
+                    + "or with an empty instance id.");
             }
 
             var extensions = root.Extensions
@@ -255,19 +258,29 @@ public sealed class CaptureWorkflow(IGameStatusRegistry games)
                 continue;
             }
 
-            if (!string.IsNullOrWhiteSpace(instanceId)
-                && !string.Equals(instanceId, root.InstanceId, StringComparison.OrdinalIgnoreCase))
+            if (!string.IsNullOrWhiteSpace(instanceId))
             {
-                continue;
+                if (string.Equals(
+                    instanceId, CaptureInstanceIds.Global, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!IsGlobal(root.InstanceId))
+                        continue;
+                }
+                else if (IsGlobal(root.InstanceId)
+                    || !string.Equals(
+                        instanceId, root.InstanceId, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
             }
 
-            var key = root.InstanceId + "\0" + root.Id;
+            var key = (root.InstanceId ?? string.Empty) + "\0" + root.Id;
             if (!ids.Add(key))
             {
                 throw new CaptureException(
                     CaptureErrorCodes.InvalidSource,
                     $"Game '{gameId}' declared capture root '{root.Id}' twice for instance "
-                    + $"'{root.InstanceId}'.");
+                    + $"'{root.InstanceId ?? CaptureInstanceIds.Global}'.");
             }
 
             validated.Add(root with
@@ -348,9 +361,14 @@ public sealed class CaptureWorkflow(IGameStatusRegistry games)
         }
     }
 
-    private static string CaptureId(string gameId, string instanceId, string path)
+    private static bool IsGlobal(string? instanceId) =>
+        instanceId is null
+        || string.Equals(instanceId, CaptureInstanceIds.Global, StringComparison.OrdinalIgnoreCase);
+
+    private static string CaptureId(string gameId, string? instanceId, string path)
     {
-        var bytes = Encoding.UTF8.GetBytes(gameId + "\0" + instanceId + "\0" + path);
+        var effective = instanceId ?? CaptureInstanceIds.Global;
+        var bytes = Encoding.UTF8.GetBytes(gameId + "\0" + effective + "\0" + path);
         return Convert.ToHexString(SHA256.HashData(bytes))[..16].ToLowerInvariant();
     }
 

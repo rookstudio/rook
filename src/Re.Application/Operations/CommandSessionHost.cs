@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
@@ -1145,12 +1146,13 @@ public sealed class CommandSessionHost : IAsyncDisposable
         private static async Task<byte[]> ReadTailAsync(Stream stream, int limit)
         {
             var tail = new ByteTail(limit);
-            var buffer = new byte[64 * 1024];
+            var buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
             try
             {
                 while (true)
                 {
-                    var read = await stream.ReadAsync(buffer).ConfigureAwait(false);
+                    var read = await stream.ReadAsync(
+                        buffer.AsMemory(0, 64 * 1024)).ConfigureAwait(false);
                     if (read == 0)
                         break;
                     tail.Append(buffer.AsSpan(0, read));
@@ -1159,6 +1161,10 @@ public sealed class CommandSessionHost : IAsyncDisposable
             catch (IOException)
             {
                 // A killed child can break the pipe; whatever was read is still the result.
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
             }
             return tail.ToArray();
         }
@@ -1175,14 +1181,15 @@ public sealed class CommandSessionHost : IAsyncDisposable
         int maxLineBytes = StderrCapBytes)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxLineBytes);
-        var buffer = new byte[64 * 1024];
-        var line = new byte[maxLineBytes];
+        var buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+        var line = new byte[Math.Min(maxLineBytes, 256)];
         var length = 0;
         var discarding = false;
         try
         {
             int read;
-            while ((read = await stream.ReadAsync(buffer).ConfigureAwait(false)) > 0)
+            while ((read = await stream.ReadAsync(
+                       buffer.AsMemory(0, 64 * 1024)).ConfigureAwait(false)) > 0)
             {
                 var span = buffer.AsSpan(0, read);
                 while (true)
@@ -1191,11 +1198,12 @@ public sealed class CommandSessionHost : IAsyncDisposable
                     var segment = newline >= 0 ? span[..newline] : span;
                     if (!discarding)
                     {
-                        var room = line.Length - length;
+                        var room = maxLineBytes - length;
                         if (segment.Length > room)
                         {
                             if (room > 0)
                             {
+                                EnsureLineCapacity(ref line, length, length + room, maxLineBytes);
                                 segment[..room].CopyTo(line.AsSpan(length));
                                 length += room;
                             }
@@ -1203,6 +1211,8 @@ public sealed class CommandSessionHost : IAsyncDisposable
                         }
                         else
                         {
+                            EnsureLineCapacity(
+                                ref line, length, length + segment.Length, maxLineBytes);
                             segment.CopyTo(line.AsSpan(length));
                             length += segment.Length;
                         }
@@ -1223,6 +1233,10 @@ public sealed class CommandSessionHost : IAsyncDisposable
         {
             // The pipe closed under us; the lines already read are the captured tail.
         }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
 
         void Emit()
         {
@@ -1234,44 +1248,123 @@ public sealed class CommandSessionHost : IAsyncDisposable
         }
     }
 
-    /// <summary>A byte tail that keeps only the newest <c>capacity</c> bytes without copying the
-    /// whole stream on every chunk.</summary>
-    internal sealed class ByteTail(int capacity)
+    private static void EnsureLineCapacity(
+        ref byte[] line, int length, int required, int maxLineBytes)
     {
-        private readonly byte[] _buffer = new byte[capacity];
+        if (line.Length >= required)
+            return;
+
+        var next = line.Length;
+        while (next < required)
+            next = next > maxLineBytes / 2 ? maxLineBytes : next * 2;
+        if (next < required)
+            next = required;
+        var grown = new byte[next];
+        line.AsSpan(0, length).CopyTo(grown);
+        line = grown;
+    }
+
+    /// <summary>A byte tail that keeps only the newest <c>capacity</c> bytes without copying the
+    /// whole stream on every chunk. The buffer grows lazily from a small array so a small command
+    /// output does not allocate the multi-megabyte cap up front; once it fills it becomes a ring.</summary>
+    internal sealed class ByteTail
+    {
+        private readonly int _capacity;
+        private byte[]? _buffer;
         private int _start;
         private int _count;
 
+        public ByteTail(int capacity)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(capacity);
+            _capacity = capacity;
+        }
+
+        /// <summary>The currently allocated storage, for tests that pin lazy growth.</summary>
+        internal int AllocatedCapacity => _buffer?.Length ?? 0;
+
         public void Append(ReadOnlySpan<byte> chunk)
         {
-            if (chunk.Length >= _buffer.Length)
+            if (chunk.Length == 0 || _capacity == 0)
+                return;
+
+            if (chunk.Length >= _capacity)
             {
-                chunk[^_buffer.Length..].CopyTo(_buffer);
+                var buffer = _buffer;
+                if (buffer is null || buffer.Length < _capacity)
+                {
+                    buffer = new byte[_capacity];
+                    _buffer = buffer;
+                }
+                chunk[^_capacity..].CopyTo(buffer);
                 _start = 0;
-                _count = _buffer.Length;
+                _count = _capacity;
                 return;
             }
-            var overflow = Math.Max(0, _count + chunk.Length - _buffer.Length);
+
+            var total = _count + chunk.Length;
+            var storage = _buffer;
+            if (storage is null)
+            {
+                storage = new byte[Math.Min(_capacity, Math.Max(256, chunk.Length))];
+                _buffer = storage;
+            }
+            if (_start == 0 && storage.Length < _capacity && total <= _capacity)
+            {
+                if (storage.Length < total)
+                {
+                    var next = storage.Length;
+                    while (next < total)
+                        next = Math.Min(_capacity, next > _capacity / 2 ? _capacity : next * 2);
+                    if (next < total)
+                        next = total;
+                    var grown = new byte[next];
+                    storage.AsSpan(0, _count).CopyTo(grown);
+                    storage = grown;
+                    _buffer = storage;
+                }
+                chunk.CopyTo(storage.AsSpan(_count));
+                _count = total;
+                return;
+            }
+
+            if (storage.Length < _capacity)
+            {
+                var grown = new byte[_capacity];
+                storage.AsSpan(0, _count).CopyTo(grown);
+                _buffer = grown;
+                _start = 0;
+            }
+            AppendRing(chunk);
+        }
+
+        private void AppendRing(ReadOnlySpan<byte> chunk)
+        {
+            var buffer = _buffer!;
+            var overflow = Math.Max(0, _count + chunk.Length - _capacity);
             if (overflow > 0)
             {
-                _start = (_start + overflow) % _buffer.Length;
+                _start = (_start + overflow) % _capacity;
                 _count -= overflow;
             }
-            var write = (_start + _count) % _buffer.Length;
-            var first = Math.Min(chunk.Length, _buffer.Length - write);
-            chunk[..first].CopyTo(_buffer.AsSpan(write));
+            var write = (_start + _count) % _capacity;
+            var first = Math.Min(chunk.Length, _capacity - write);
+            chunk[..first].CopyTo(buffer.AsSpan(write));
             if (first < chunk.Length)
-                chunk[first..].CopyTo(_buffer);
+                chunk[first..].CopyTo(buffer);
             _count += chunk.Length;
         }
 
         public byte[] ToArray()
         {
+            if (_count == 0)
+                return [];
+            var buffer = _buffer!;
             var result = new byte[_count];
-            var first = Math.Min(_count, _buffer.Length - _start);
-            _buffer.AsSpan(_start, first).CopyTo(result);
+            var first = Math.Min(_count, buffer.Length - _start);
+            buffer.AsSpan(_start, first).CopyTo(result);
             if (first < _count)
-                _buffer.AsSpan(0, _count - first).CopyTo(result.AsSpan(first));
+                buffer.AsSpan(0, _count - first).CopyTo(result.AsSpan(first));
             return result;
         }
     }

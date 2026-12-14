@@ -44,8 +44,35 @@ public sealed class ShareAdapterBoundaryTests
         }
     }
 
-    private class BaseGame : IShareGame
+    [Fact]
+    public async Task CaptureRequiresADeclaredPayloadContract()
     {
+        var root = Path.Combine(
+            Path.GetTempPath(), "re-sharing-boundary", Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var registry = new ShareGameRegistry();
+            registry.Add(new NoContractGame());
+            var manager = new ShareManager(
+                registry, new InMemoryStore(), root, new HttpClient());
+
+            var action = () => manager.CreateAsync(
+                "eco:no-contract", "demo", "Name", null, null, false);
+
+            var error = await action.Should().ThrowAsync<ShareException>();
+            error.Which.Code.Should().Be(ShareCodes.InvalidProfile);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private class BaseGame : IShareGame, IShareGamePayloadContract
+    {
+        public virtual SharePayloadContract PayloadContract => SharePayloadContract.Normalized;
+
         public virtual string GameId => "eco:base";
         public virtual string DisplayName => "Base";
 
@@ -97,5 +124,34 @@ public sealed class ShareAdapterBoundaryTests
         public override Task<ShareCapture> CaptureAsync(
             ShareCaptureRequest request, CancellationToken ct = default) =>
             Task.FromResult<ShareCapture>(null!);
+    }
+
+    private sealed class NoContractGame : IShareGame
+    {
+        public string GameId => "eco:no-contract";
+        public string DisplayName => "No contract";
+
+        public Task<IReadOnlyList<ShareLocalTarget>> ListTargetsAsync(
+            CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ShareLocalTarget>>(
+            [
+                new ShareLocalTarget(GameId, DisplayName, "demo", "Demo", "1.0", "demo", 0),
+            ]);
+
+        public Task<ShareCapture> CaptureAsync(
+            ShareCaptureRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<SharePreview> PreviewAsync(
+            SharePreviewRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<ShareApplyResult> ApplyAsync(
+            ShareApplyRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<string?> FingerprintAsync(
+            string localTargetId, CancellationToken ct = default) =>
+            Task.FromResult<string?>(null);
     }
 }

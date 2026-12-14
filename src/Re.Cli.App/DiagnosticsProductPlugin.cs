@@ -23,7 +23,7 @@ internal sealed class DiagnoseCommand(IDiagnosticOperations service)
 internal sealed record DiagnoseInput(
     [property: Option("--game", help: "Game whose diagnostics to run; required when ambiguous.")]
     string? Game = null,
-    [property: Option("--instance", help: "Instance to inspect; required.")]
+    [property: Option("--instance", help: "Instance to inspect; optional, resolves the selected or single install.")]
     string? Instance = null,
     [property: Option("--source", help: "Only inspect this declared source id.")]
     string? Source = null,
@@ -78,16 +78,9 @@ internal sealed class DiagnosticOperationsAdapter(DiagnosticsWorkflow workflow) 
 
     private async Task<ProductCommandResult> DiagnoseAsync(DiagnoseInput input, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(input.Instance))
-        {
-            throw new DiagnosticException(
-                DiagnosticErrorCodes.NoInstance,
-                "Pass --instance so the diagnostic run never guesses which instance to inspect.");
-        }
-
         var report = await workflow.DiagnoseAsync(
             input.Game,
-            new DiagnosticRequest(input.Instance, input.Source, input.Tail),
+            new DiagnosticRequest(input.Instance ?? string.Empty, input.Source, input.Tail),
             ct);
         if (report.Findings.Count == 0)
         {

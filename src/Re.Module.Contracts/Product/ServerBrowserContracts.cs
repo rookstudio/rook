@@ -22,6 +22,9 @@ public sealed record LauncherServerBrowserView(
     /// <c>engine</c> or <c>auth</c>. A surface renders known keys and ignores the rest.</summary>
     public IReadOnlyDictionary<string, string> Facts { get; init; } =
         new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>Whether the game can resolve a join command for this server.</summary>
+    public bool CanJoin { get; init; }
 }
 
 /// <summary>One browser's result, including a recovery command when it could not read a source.</summary>
@@ -35,6 +38,52 @@ public sealed record ServerBrowserQuery(
     string? Search = null,
     bool FavoritesOnly = false,
     int Limit = 100);
+
+/// <summary>The stable codes a server join refusal carries. A surface branches on the token
+/// without parsing prose.</summary>
+public static class ServerBrowserErrorCodes
+{
+    /// <summary>The selected game cannot join servers, or exposes no join capability.</summary>
+    public const string JoinUnavailable = "servers.join-unavailable";
+
+    /// <summary>The requested server id is not known to the browser.</summary>
+    public const string JoinUnknown = "servers.join-unknown";
+
+    /// <summary>The game refused the join, for example because a policy or version check failed.</summary>
+    public const string JoinRefused = "servers.join-refused";
+}
+
+/// <summary>One request to resolve how a surface would join a server. <see cref="Confirmed"/>
+/// acknowledges a join policy; <see cref="AllowDownload"/> grants a content download the server
+/// may require; <see cref="AcceptPolicy"/> accepts the server's published rules.</summary>
+public sealed record ServerBrowserJoinRequest(
+    string GameId,
+    string ServerId,
+    string? Address = null,
+    bool Confirmed = false,
+    bool AllowDownload = false,
+    bool AcceptPolicy = false);
+
+/// <summary>A resolved join plan: the exact command a surface dispatches and the subject it acts
+/// on. The game owns what the command means; the surface never re-implements the join protocol.</summary>
+public sealed record LauncherServerJoin(
+    string GameId,
+    string ServerId,
+    string SubjectKind,
+    string SubjectId,
+    LauncherNextCommand Command,
+    string? Summary = null);
+
+/// <summary>A game's optional server-join resolver. It is implemented on the same contribution as
+/// <see cref="IServerBrowser"/> and returns a typed next command without launching anything itself.</summary>
+public interface IServerBrowserJoin
+{
+    /// <summary>Resolves a join request into an exact command. An unavailable, unknown or refused
+    /// join throws an exception carrying one of <see cref="ServerBrowserErrorCodes"/>.</summary>
+    Task<LauncherServerJoin> ResolveJoinAsync(
+        ServerBrowserJoinRequest request,
+        CancellationToken ct = default);
+}
 
 /// <summary>A game-owned server source a platform surface can query without knowing the game.
 /// Implementations are read-only and must not launch or install anything.</summary>

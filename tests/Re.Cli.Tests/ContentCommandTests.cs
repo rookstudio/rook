@@ -196,6 +196,79 @@ public sealed class ContentCommandTests
         ambiguous.Error!.Code.Should().Be(ContentErrorCodes.Ambiguous);
     }
 
+    [Fact]
+    public async Task InstallInstanceSelectsTheActiveProfileInAMultiProfileGame()
+    {
+        var registry = new GameStatusRegistry();
+        registry.Add(new ActiveProfileGame());
+        var adapter = new ContentOperationsAdapter(registry);
+
+        var shown = await adapter.ExecuteAsync(
+            "content.show",
+            new ContentShowInput(Game: "eco:active", Instance: ContentInstanceIds.Single),
+            new NoContext(),
+            CancellationToken.None);
+
+        shown.Succeeded.Should().BeTrue(shown.Error?.Message);
+        var profile = shown.Payload.Should().BeOfType<ContentProfile>().Subject;
+        profile.InstanceId.Should().Be("active");
+        profile.IsActive.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task OmittedInstanceResolvesTheSingleInstallProfile()
+    {
+        var registry = new GameStatusRegistry();
+        registry.Add(new SingleInstallGame());
+        var adapter = new ContentOperationsAdapter(registry);
+
+        var shown = await adapter.ExecuteAsync(
+            "content.show",
+            new ContentShowInput(Game: "eco:single"),
+            new NoContext(),
+            CancellationToken.None);
+
+        shown.Succeeded.Should().BeTrue(shown.Error?.Message);
+        shown.Payload.Should().BeOfType<ContentProfile>()
+            .Which.InstanceId.Should().Be(ContentInstanceIds.Single);
+    }
+
+    [Fact]
+    public async Task NamedInstanceSelectsThatProfile()
+    {
+        var registry = new GameStatusRegistry();
+        registry.Add(new ActiveProfileGame());
+        var adapter = new ContentOperationsAdapter(registry);
+
+        var shown = await adapter.ExecuteAsync(
+            "content.show",
+            new ContentShowInput(Game: "eco:active", Instance: "secondary"),
+            new NoContext(),
+            CancellationToken.None);
+
+        shown.Succeeded.Should().BeTrue(shown.Error?.Message);
+        shown.Payload.Should().BeOfType<ContentProfile>()
+            .Which.InstanceId.Should().Be("secondary");
+    }
+
+    [Fact]
+    public async Task InstallInstanceAcrossTwoGamesIsStillAmbiguous()
+    {
+        var registry = new GameStatusRegistry();
+        registry.Add(new SingleInstallGame("eco:single-a"));
+        registry.Add(new SingleInstallGame("eco:single-b"));
+        var adapter = new ContentOperationsAdapter(registry);
+
+        var shown = await adapter.ExecuteAsync(
+            "content.show",
+            new ContentShowInput(Instance: ContentInstanceIds.Single),
+            new NoContext(),
+            CancellationToken.None);
+
+        shown.Succeeded.Should().BeFalse();
+        shown.Error!.Code.Should().Be(ContentErrorCodes.Ambiguous);
+    }
+
     private sealed class FakeGame(string gameId = "eco:test")
         : IGameStatus, IContentGame, IContentApply
     {
@@ -413,6 +486,66 @@ public sealed class ContentCommandTests
         listed.Succeeded.Should().BeTrue();
         listed.Payload.Should().BeOfType<LauncherContentProfileList>()
             .Which.Profiles.Should().BeEmpty();
+    }
+
+    private sealed class ActiveProfileGame : IGameStatus, IContentGame
+    {
+        public string Id => "eco:active";
+        public string DisplayName => "Active profiles";
+        public string GameId => Id;
+
+        public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
+            Task.FromResult(new GameStatus(Id, DisplayName, true, "ready", []));
+
+        public Task<IReadOnlyList<ContentProfile>> ListProfilesAsync(
+            CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ContentProfile>>(
+            [
+                new ContentProfile(GameId, "active", "Active", "1.0", [], new ContentPolicy())
+                {
+                    IsActive = true,
+                },
+                new ContentProfile(GameId, "secondary", "Secondary", "1.0", [], new ContentPolicy())
+                {
+                    IsActive = false,
+                },
+            ]);
+
+        public Task<IReadOnlyList<ContentPackage>> SearchAsync(
+            ContentQuery query, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ContentPackage>>([]);
+
+        public Task<ContentResolution> ResolveAsync(
+            ContentPlanRequest request, CancellationToken ct = default) =>
+            Task.FromResult(new ContentResolution(true, []));
+    }
+
+    private sealed class SingleInstallGame(string gameId = "eco:single")
+        : IGameStatus, IContentGame
+    {
+        public string Id => gameId;
+        public string DisplayName => "Single install";
+        public string GameId => gameId;
+
+        public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
+            Task.FromResult(new GameStatus(Id, DisplayName, true, "ready", []));
+
+        public Task<IReadOnlyList<ContentProfile>> ListProfilesAsync(
+            CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ContentProfile>>(
+            [
+                new ContentProfile(
+                    GameId, ContentInstanceIds.Single, "Single install", "1.0", [],
+                    new ContentPolicy()),
+            ]);
+
+        public Task<IReadOnlyList<ContentPackage>> SearchAsync(
+            ContentQuery query, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ContentPackage>>([]);
+
+        public Task<ContentResolution> ResolveAsync(
+            ContentPlanRequest request, CancellationToken ct = default) =>
+            Task.FromResult(new ContentResolution(true, []));
     }
 
     private sealed class NullProfileGame : IGameStatus, IContentGame

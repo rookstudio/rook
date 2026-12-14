@@ -171,6 +171,34 @@ public sealed class ModuleConformanceTests
             "account-provider.duplicate", "share-game.duplicate");
     }
 
+    [Fact]
+    public void ShareAdapterWithoutPayloadContractIsReported()
+    {
+        var report = ModuleConformance.Inspect(new MissingPayloadContractModule());
+
+        report.Issues.Select(issue => issue.Code).Should().Contain(
+            "share.payload-contract-missing");
+    }
+
+    [Fact]
+    public void SortingContentGameNeedsASortProviderAndConflictKindMap()
+    {
+        var report = ModuleConformance.Inspect(new UnsatisfiedContentModule());
+
+        report.Issues.Select(issue => issue.Code).Should().Contain(
+            "content-sort-provider.missing", "content.conflict-kind-map-missing");
+    }
+
+    [Fact]
+    public void ContentSortProvidersAreCapturedAndDeduplicated()
+    {
+        var report = ModuleConformance.Inspect(new DuplicateSortProviderModule());
+
+        report.ContentSortProviders.Should().Equal("eco:sort", "eco:sort");
+        report.Issues.Select(issue => issue.Code).Should().Contain(
+            "content-sort-provider.duplicate");
+    }
+
     private sealed class UndeclaredOwnerModule : ILauncherModule
     {
         public string Id => "undeclared-owner";
@@ -277,8 +305,12 @@ public sealed class ModuleConformanceTests
             throw new NotSupportedException();
     }
 
-    private sealed class FakeShareGame : Re.Product.Sharing.IShareGame
+    private sealed class FakeShareGame
+        : Re.Product.Sharing.IShareGame, Re.Product.Sharing.IShareGamePayloadContract
     {
+        public Re.Product.Sharing.SharePayloadContract PayloadContract =>
+            Re.Product.Sharing.SharePayloadContract.Normalized;
+
         public string GameId => "duplicate-game";
 
         public string DisplayName => "Duplicate game";
@@ -306,6 +338,127 @@ public sealed class ModuleConformanceTests
             string localTargetId,
             CancellationToken ct = default) =>
             Task.FromResult<string?>(null);
+    }
+
+    private sealed class MissingPayloadContractModule : ILauncherModule
+    {
+        public string Id => "missing-payload-contract";
+
+        public IReadOnlyList<ModuleCommandGroup> Groups => [];
+
+        public void Register(IModuleBuilder builder) =>
+            builder.AddShareGame(new NoContractShareGame());
+    }
+
+    private sealed class NoContractShareGame : Re.Product.Sharing.IShareGame
+    {
+        public string GameId => "no-contract";
+        public string DisplayName => "No contract";
+
+        public Task<IReadOnlyList<Re.Product.Sharing.ShareLocalTarget>> ListTargetsAsync(
+            CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<Re.Product.Sharing.ShareLocalTarget>>([]);
+
+        public Task<Re.Product.Sharing.ShareCapture> CaptureAsync(
+            Re.Product.Sharing.ShareCaptureRequest request,
+            CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<Re.Product.Sharing.SharePreview> PreviewAsync(
+            Re.Product.Sharing.SharePreviewRequest request,
+            CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<Re.Product.Sharing.ShareApplyResult> ApplyAsync(
+            Re.Product.Sharing.ShareApplyRequest request,
+            CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<string?> FingerprintAsync(
+            string localTargetId,
+            CancellationToken ct = default) =>
+            Task.FromResult<string?>(null);
+    }
+
+    private sealed class UnsatisfiedContentModule : ILauncherModule
+    {
+        public string Id => "unsatisfied-content";
+
+        public IReadOnlyList<ModuleCommandGroup> Groups => [];
+
+        public void Register(IModuleBuilder builder)
+        {
+            builder.AddGame(new SortingNoProviderGame());
+            builder.AddGame(new ContentGameWithoutMap());
+        }
+    }
+
+    private sealed class SortingNoProviderGame : IGameStatus, IContentEdit
+    {
+        public string Id => "eco:sorting";
+        public string DisplayName => Id;
+        public string GameId => Id;
+        public ContentEditView Edits { get; } = new(Sort: true);
+
+        public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
+            Task.FromResult(new GameStatus(Id, DisplayName, true, "ready", []));
+
+        public Task<ContentProfile> SetEnabledAsync(
+            ContentToggleRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<ContentProfile> ReorderAsync(
+            ContentOrderRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<ContentProfile> SortAsync(
+            ContentSortRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class ContentGameWithoutMap : IGameStatus, IContentGame
+    {
+        public string Id => "eco:content";
+        public string DisplayName => Id;
+        public string GameId => Id;
+
+        public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
+            Task.FromResult(new GameStatus(Id, DisplayName, true, "ready", []));
+
+        public Task<IReadOnlyList<ContentProfile>> ListProfilesAsync(
+            CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ContentProfile>>([]);
+
+        public Task<IReadOnlyList<ContentPackage>> SearchAsync(
+            ContentQuery query, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ContentPackage>>([]);
+
+        public Task<ContentResolution> ResolveAsync(
+            ContentPlanRequest request, CancellationToken ct = default) =>
+            Task.FromResult(new ContentResolution(true, []));
+    }
+
+    private sealed class DuplicateSortProviderModule : ILauncherModule
+    {
+        public string Id => "duplicate-sort-provider";
+
+        public IReadOnlyList<ModuleCommandGroup> Groups => [];
+
+        public void Register(IModuleBuilder builder)
+        {
+            builder.AddContentSortProvider(new FakeSortProvider());
+            builder.AddContentSortProvider(new FakeSortProvider());
+        }
+    }
+
+    private sealed class FakeSortProvider : IContentSortProvider
+    {
+        public string GameId => "eco:sort";
+
+        public Task<ContentSortPlan> PlanAsync(
+            ContentSortProviderRequest request, CancellationToken ct = default) =>
+            Task.FromResult(new ContentSortPlan(
+                request.InstanceId, [], [], []));
     }
 
     private sealed class TypedPayloadModule : ILauncherModule

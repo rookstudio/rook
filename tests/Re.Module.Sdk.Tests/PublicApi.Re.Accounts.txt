@@ -36,6 +36,7 @@ type Re.Accounts.AccountSecretMaterial
   property System.String Name
 type Re.Accounts.AccountService
   ctor(Re.Accounts.AccountRepository, Re.Accounts.AccountProviderRegistry, System.Func<Re.Abi.ISecretVault>)
+  method Re.Accounts.AccountHealth GetHealth(Re.Accounts.Account, System.String)
   method System.Boolean Supports(Re.Accounts.Account, System.String)
   method System.Threading.Tasks.Task LogoutAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Accounts.Account> AddAsync(System.String, Re.Accounts.AccountLoginResult, System.Threading.CancellationToken)
@@ -101,6 +102,7 @@ type Re.Accounts.IAccountDirectory
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Accounts.Account>> ListAsync(System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Accounts.AccountBinding>> ListBindingsAsync(System.Threading.CancellationToken)
 type Re.Accounts.IAccountSessionBroker
+  method Re.Accounts.AccountHealth GetHealth(Re.Accounts.Account, System.String)
   method System.Boolean Supports(Re.Accounts.Account, System.String)
   method System.Threading.Tasks.Task<Re.Accounts.AccountSession> AcquireAsync(Re.Accounts.Account, System.Collections.Generic.IReadOnlyCollection<System.String>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Accounts.AccountSession> AcquireAsync(Re.Accounts.Account, System.String, System.Threading.CancellationToken)

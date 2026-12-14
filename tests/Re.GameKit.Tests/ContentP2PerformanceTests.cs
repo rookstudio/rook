@@ -28,6 +28,26 @@ public sealed class ContentP2PerformanceTests
     }
 
     [Fact]
+    public void CyclicTenThousandEntriesReturnACompleteOrderWithinTwoSeconds()
+    {
+        var entries = Enumerable.Range(0, 10_000)
+            .Select(index => new ContentSortEntry(
+                $"mod-{index}",
+                After: [$"mod-{(index + 1) % 10_000}"]))
+            .ToArray();
+        var stopwatch = Stopwatch.StartNew();
+
+        var plan = ContentSortPlanner.Plan("main", entries);
+
+        stopwatch.Stop();
+        plan.CanApply.Should().BeFalse();
+        plan.Conflicts.Should().ContainSingle()
+            .Which.Kind.Should().Be(ContentSortConflictKinds.Cycle);
+        plan.Order.Should().HaveCount(10_000);
+        stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(2));
+    }
+
+    [Fact]
     public void PlansTenThousandCollectionEntriesWithinTwoSeconds()
     {
         var entries = Enumerable.Range(0, 10_000)

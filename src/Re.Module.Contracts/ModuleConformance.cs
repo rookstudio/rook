@@ -3,6 +3,7 @@ using System.Reflection;
 using Re.Abi;
 using Re.Contracts.Commands;
 using Re.Product;
+using Re.Product.Sharing;
 
 namespace Re.Module.Sdk;
 
@@ -21,6 +22,9 @@ public sealed record ModuleConformanceReport(
 
     /// <summary>Shared-profile game ids registered through <see cref="IModuleBuilder"/>.</summary>
     public IReadOnlyList<string> ShareGames { get; init; } = [];
+
+    /// <summary>Content-sort provider game ids registered through <see cref="IModuleBuilder"/>.</summary>
+    public IReadOnlyList<string> ContentSortProviders { get; init; } = [];
 
     /// <summary>True when registration, plugin configuration and declaration checks all passed.</summary>
     public bool IsValid => Issues.Count == 0;
@@ -114,6 +118,44 @@ public static class ModuleConformance
                 + "list it. Add AddGame(...)."));
         }
 
+        CheckUnique(moduleBuilder.ContentSortProviderIds, "content-sort-provider.duplicate",
+            value => $"Content sort provider for game '{value}' is added twice.", issues);
+        CheckRequired(moduleBuilder.ContentSortProviderIds, "content-sort-provider.id-empty",
+            "A content sort provider has an empty game id.", issues);
+        var contentSortProviderIds = new HashSet<string>(
+            moduleBuilder.ContentSortProviderIds, StringComparer.Ordinal);
+        foreach (var game in moduleBuilder.Games)
+        {
+            if (game is IContentEdit edit
+                && edit.Edits.Sort
+                && !contentSortProviderIds.Contains(game.Id))
+            {
+                issues.Add(new ModuleConformanceIssue(
+                    "content-sort-provider.missing",
+                    $"Game '{game.Id}' declares content sort but registers no content sort "
+                    + "provider."));
+            }
+
+            if (game is IContentGame
+                && (game is not IContentConflictKindSource source || source.ConflictKindMap is null))
+            {
+                issues.Add(new ModuleConformanceIssue(
+                    "content.conflict-kind-map-missing",
+                    $"Game '{game.Id}' implements IContentGame but does not publish a conflict "
+                    + "kind map."));
+            }
+        }
+        foreach (var shareGame in moduleBuilder.ShareGames)
+        {
+            if (shareGame is not IShareGamePayloadContract)
+            {
+                issues.Add(new ModuleConformanceIssue(
+                    "share.payload-contract-missing",
+                    $"Share adapter for game '{shareGame.GameId}' does not declare a payload "
+                    + "contract."));
+            }
+        }
+
         var commands = new List<Type>();
         var commandIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (pluginId, plugin) in moduleBuilder.Plugins)
@@ -191,6 +233,7 @@ public static class ModuleConformance
         {
             AccountProviders = moduleBuilder.AccountProviderIds,
             ShareGames = moduleBuilder.ShareGameIds,
+            ContentSortProviders = moduleBuilder.ContentSortProviderIds,
         };
     }
 
@@ -242,8 +285,12 @@ public static class ModuleConformance
         public List<(PluginId Id, IPlugin Plugin)> Plugins { get; } = [];
         public List<string> PluginIds { get; } = [];
         public List<string> GameIds { get; } = [];
+        public List<IGameStatus> Games { get; } = [];
         public List<string> AccountProviderIds { get; } = [];
         public List<string> ShareGameIds { get; } = [];
+        public List<IShareGame> ShareGames { get; } = [];
+        public List<string> ContentSortProviderIds { get; } = [];
+        public List<IContentSortProvider> ContentSortProviders { get; } = [];
         public List<string> DaemonKinds { get; } = [];
         public Dictionary<IGameStatus, PluginId> GameOwners { get; } =
             new(ReferenceEqualityComparer.Instance);
@@ -257,7 +304,11 @@ public static class ModuleConformance
 
         public void AddDoctorProbe(Re.Application.Doctor.IDoctorProbe probe) => _ = probe;
 
-        public void AddGame(IGameStatus game) => GameIds.Add(game.Id);
+        public void AddGame(IGameStatus game)
+        {
+            GameIds.Add(game.Id);
+            Games.Add(game);
+        }
 
         public void AddGame(IGameStatus game, PluginId owner)
         {
@@ -271,8 +322,17 @@ public static class ModuleConformance
         public void AddAccountProvider(Re.Accounts.IAccountProvider provider) =>
             AccountProviderIds.Add(provider.Id);
 
-        public void AddShareGame(Re.Product.Sharing.IShareGame game) =>
+        public void AddShareGame(Re.Product.Sharing.IShareGame game)
+        {
             ShareGameIds.Add(game.GameId);
+            ShareGames.Add(game);
+        }
+
+        public void AddContentSortProvider(IContentSortProvider provider)
+        {
+            ContentSortProviderIds.Add(provider.GameId);
+            ContentSortProviders.Add(provider);
+        }
 
         public void AddDaemonHandler(
             string kind,

@@ -22,7 +22,12 @@ public sealed record JavaRuntimeRequest(
     string ImageType,
     string Root,
     bool AllowDownload,
-    IReadOnlyList<SourceDeclaration> Sources);
+    IReadOnlyList<SourceDeclaration> Sources)
+{
+    /// <summary>Additional roots to inspect before conventional system locations; the managed
+    /// <see cref="Root"/> still comes first so it wins ties against a same-major runtime.</summary>
+    public IReadOnlyList<string> ExtraRoots { get; init; } = [];
+}
 
 /// <summary>One installed runtime this launcher owns.</summary>
 public sealed record JavaRuntimeResult(
@@ -55,13 +60,25 @@ public sealed class JavaRuntimeProvisioner
 
     private readonly HttpClient _http;
     private readonly IJavaRuntimeProbe _probe;
+    private readonly IPlatformEnvironment? _environment;
     private readonly ContentFetcher _content;
 
     /// <summary>Creates a provisioner over one HTTP client and the host's Java probe.</summary>
     public JavaRuntimeProvisioner(HttpClient http, IJavaRuntimeProbe probe)
+        : this(http, probe, environment: null)
+    {
+    }
+
+    /// <summary>Creates a provisioner over one HTTP client, the host's Java probe and an optional
+    /// platform environment used for system-path discovery.</summary>
+    public JavaRuntimeProvisioner(
+        HttpClient http,
+        IJavaRuntimeProbe probe,
+        IPlatformEnvironment? environment)
     {
         _http = http ?? throw new ArgumentNullException(nameof(http));
         _probe = probe ?? throw new ArgumentNullException(nameof(probe));
+        _environment = environment;
         _content = new ContentFetcher(http);
     }
 
@@ -71,6 +88,34 @@ public sealed class JavaRuntimeProvisioner
         CancellationToken ct = default)
     {
         Validate(request);
+        if (_environment is not null)
+        {
+            var roots = new List<string> { request.Root };
+            roots.AddRange(InstalledDirectories(request.Root));
+            if (request.ExtraRoots is not null)
+            {
+                foreach (var extra in request.ExtraRoots)
+                {
+                    if (!string.IsNullOrWhiteSpace(extra))
+                        roots.Add(extra);
+                }
+            }
+            var found = await JavaHomes.FindAsync(
+                _environment,
+                _probe,
+                new JavaRequirement(request.Major, roots),
+                ct).ConfigureAwait(false);
+            if (found is not { } home)
+                return null;
+            var (os, arch) = Host();
+            return new JavaRuntimeResult(
+                VersionOf(home.Home, Path.GetFileName(home.Home)),
+                JavaHomes.Executable(home.Home),
+                os,
+                arch,
+                true);
+        }
+
         foreach (var directory in InstalledDirectories(request.Root))
         {
             ct.ThrowIfCancellationRequested();
@@ -82,12 +127,12 @@ public sealed class JavaRuntimeProvisioner
                 .ConfigureAwait(false);
             if (!info.Compatible)
                 continue;
-            var (os, arch) = Host();
+            var (hostOs, hostArch) = Host();
             return new JavaRuntimeResult(
                 VersionOf(home, Path.GetFileName(directory)),
                 executable,
-                os,
-                arch,
+                hostOs,
+                hostArch,
                 true);
         }
 

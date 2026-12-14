@@ -193,6 +193,13 @@ public class BrokerGuaranteesTests
             => builder.Contribute<IFoo>(SingleSlotDeclarer.Slot, new Foo());
     }
 
+    private sealed class NoPointPlugin : TestPlugin
+    {
+        public override void Configure(IPluginBuilder builder)
+        {
+        }
+    }
+
     /// <summary>Answers what it was told to answer and records what it was asked.</summary>
     private sealed class RecordingDemand(PluginId? answer) : IConflictDemand
     {
@@ -231,6 +238,32 @@ public class BrokerGuaranteesTests
             "the broker authors the question: the point, exactly");
         demand.Asked!.Value.Candidates.Select(c => c.Source)
             .Should().Equal(new[] { alpha, beta }, "both candidates, in the point's declared order");
+    }
+
+    [Fact]
+    public async Task UnrelatedPluginActivationDoesNotReconcileAnUnchangedAskUserPoint()
+    {
+        var alpha = new PluginId("test.slot-alpha");
+        var beta = new PluginId("test.slot-beta");
+        var unrelated = new PluginId("test.no-points");
+        var demand = new RecordingDemand(beta);
+        var host = new Re.Host.PluginHost(
+            new InMemoryStore(), new InMemoryEvents(), new InMemoryJobs(), new InMemorySecretVault(),
+            conflictDemand: demand);
+        host.AddPlugin(SingleSlotDeclarer.Id, new SingleSlotDeclarer(), TrustLevel.Trusted);
+        host.AddPlugin(alpha, new SlotContributor(), TrustLevel.Signed);
+        host.AddPlugin(beta, new SlotContributor(), TrustLevel.Signed);
+        host.AddPlugin(unrelated, new NoPointPlugin(), TrustLevel.Trusted);
+
+        await host.ApplyAsync([SingleSlotDeclarer.Id, alpha, beta]);
+        demand.Asked.Should().NotBeNull();
+        demand.Asked = null;
+
+        await host.ApplyAsync([SingleSlotDeclarer.Id, alpha, beta, unrelated]);
+
+        host.State(unrelated).Should().Be(PluginState.Active);
+        demand.Asked.Should().BeNull(
+            "activating a plugin with no contributions leaves the resolved point untouched");
     }
 
     [Fact]

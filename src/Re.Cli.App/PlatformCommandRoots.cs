@@ -23,6 +23,7 @@ internal static class PlatformCommandRoots
         "list",
         "overview",
         "present",
+        "profile",
         "saves",
         "servers",
         "snapshot",

@@ -1,5 +1,7 @@
 # Delivery: launcher, modules and dependencies
 
+Status: current · Owner: rook · Read next: [releasing.md](releasing.md), [key-custody.md](key-custody.md)
+
 This is the end-to-end contract for how software reaches a user's machine. It covers the launcher
 tree, the desktop bundle, user game modules, the signed registry and the daemon. The canonical
 commands are `rl update check|apply|rollback`, `rl update desktop check|apply|rollback` and
@@ -24,7 +26,7 @@ a desktop reinstall leaves the CLI, user modules and product state alone. User m
 ```text
 update anchor (ECDSA P-256)       ├─ update.json signature, SHA256SUMS signature
 registry anchor (ECDSA P-256)     ├─ registry index + child registry signatures
-module anchor (ECDSA P-256)       ├─ module manifest signatures (v1 entry-only, v2 every file, v3 files + declarations)
+module anchor (ECDSA P-256)       ├─ module manifest signatures (v1 entry-only, v2 every file, v3 files + declarations, v4 dependency graph, v5 platforms)
 revocation anchor (ECDSA P-256)   └─ revocations.json signature
 ```
 

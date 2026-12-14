@@ -3,14 +3,14 @@
   "contracts": {
     "Re.Module.Contracts": {
       "state": "unstable",
-      "version": 23,
+      "version": 24,
       "file": "tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Contracts.txt",
-      "sha256": "a67659ad356803cbd6d500da34939f9da7266c29459b319540014acaa8595aef",
+      "sha256": "75c6f4753a081230f3699995110b6599fe7c01d0e30417f41053e3ba9f0e104c",
       "lastDecision": {
         "date": "2026-12-14",
-        "reason": "Add process command-line match seam for managed game detection",
+        "reason": "Split launch and external-store capabilities; add neutral content-sort, pack lifecycle, account health, session output, server join, blob transfer and normalized sharing payload contracts",
         "adr": "",
-        "version": 23
+        "version": 24
       }
     }
   }

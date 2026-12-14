@@ -22,8 +22,6 @@ internal sealed class PluginBuilder : IPluginBuilder
 
     internal List<IImportBinding> Imports { get; } = new();
 
-    internal ServiceCollection Services { get; } = new();
-
     internal Dictionary<CommandId, CommandRegistration> Commands { get; } = new();
 
     internal List<IComponentRegistration> Components { get; } = new();
@@ -76,6 +74,73 @@ internal sealed class PluginBuilder : IPluginBuilder
     {
         ArgumentNullException.ThrowIfNull(migrate);
         Components.Add(new ComponentRegistration<TComponent>(migrate));
+    }
+}
+
+/// <summary>The plugin's private export container: the only services resolvable are the ones the
+/// plugin exported during Configure. A transient export invokes its factory on every resolution;
+/// the factory receives this same container so nested resolutions stay inside the plugin. Multiple
+/// exports of one type keep registration order and a single-type lookup wins with the last export,
+/// matching the DI semantics the broker previously inherited. An empty container resolves nothing
+/// (and an enumerated service as an empty array).</summary>
+internal sealed class PluginExportContainer : IServiceProvider, IServiceProviderIsService
+{
+    private readonly Dictionary<Type, Func<IServiceProvider, object>[]> _factories;
+
+    private PluginExportContainer(Dictionary<Type, Func<IServiceProvider, object>[]> factories) =>
+        _factories = factories;
+
+    internal static PluginExportContainer Empty { get; } = new(new());
+
+    internal static PluginExportContainer Create(
+        IReadOnlyList<(Type Type, Func<IServiceProvider, object> Factory)> exports)
+    {
+        if (exports.Count == 0)
+            return Empty;
+
+        var grouped = new Dictionary<Type, List<Func<IServiceProvider, object>>>();
+        foreach (var (type, factory) in exports)
+        {
+            if (!grouped.TryGetValue(type, out var factories))
+                grouped[type] = factories = [];
+            factories.Add(factory);
+        }
+
+        var snapshot = new Dictionary<Type, Func<IServiceProvider, object>[]>(grouped.Count);
+        foreach (var (type, factories) in grouped)
+            snapshot[type] = [.. factories];
+        return new PluginExportContainer(snapshot);
+    }
+
+    public object? GetService(Type serviceType)
+    {
+        ArgumentNullException.ThrowIfNull(serviceType);
+        if (_factories.TryGetValue(serviceType, out var factories))
+            return factories[^1](this);
+
+        if (serviceType.IsConstructedGenericType
+            && serviceType.GetGenericTypeDefinition() == typeof(IEnumerable<>))
+        {
+            var elementType = serviceType.GetGenericArguments()[0];
+            var count = _factories.TryGetValue(elementType, out var elementFactories)
+                ? elementFactories.Length
+                : 0;
+            var values = Array.CreateInstance(elementType, count);
+            for (var index = 0; index < count; index++)
+                values.SetValue(elementFactories![index](this), index);
+            return values;
+        }
+
+        return null;
+    }
+
+    public bool IsService(Type serviceType)
+    {
+        ArgumentNullException.ThrowIfNull(serviceType);
+        if (_factories.ContainsKey(serviceType))
+            return true;
+        return serviceType.IsConstructedGenericType
+            && serviceType.GetGenericTypeDefinition() == typeof(IEnumerable<>);
     }
 }
 

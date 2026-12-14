@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Re.Accounts;
 using Re.Modules;
+using Re.Product;
 using Re.Product.Sharing;
 
 namespace Re.Modules.Tests;
@@ -43,6 +44,33 @@ public sealed class ModuleContributionApplicationTests
             .Should().BeEquivalentTo(["duplicate", "later"]);
     }
 
+    [Fact]
+    public void ARejectedContentSortProviderDoesNotHideLaterProviders()
+    {
+        var registry = new ContentSortProviderRegistry();
+        registry.Add(new FakeSortProvider("duplicate"));
+
+        var errors = ModuleContributionApplication.ApplyContentSortProviders(
+            registry,
+            [
+                new FakeSortProvider("duplicate"),
+                new FakeSortProvider("later"),
+            ]);
+
+        errors.Should().ContainSingle().Which.Should().Contain("duplicate");
+        registry.List().Select(provider => provider.GameId)
+            .Should().BeEquivalentTo(["duplicate", "later"]);
+    }
+
+    private sealed class FakeSortProvider(string gameId) : IContentSortProvider
+    {
+        public string GameId => gameId;
+
+        public Task<ContentSortPlan> PlanAsync(
+            ContentSortProviderRequest request, CancellationToken ct = default) =>
+            Task.FromResult(new ContentSortPlan(request.InstanceId, [], [], []));
+    }
+
     private sealed class FakeAccountProvider(string id) : IAccountProvider
     {
         public string Id => id;
@@ -59,8 +87,10 @@ public sealed class ModuleContributionApplicationTests
             CancellationToken ct = default) => throw new NotSupportedException();
     }
 
-    private sealed class FakeShareGame(string gameId) : IShareGame
+    private sealed class FakeShareGame(string gameId) : IShareGame, IShareGamePayloadContract
     {
+        public SharePayloadContract PayloadContract => SharePayloadContract.Normalized;
+
         public string GameId => gameId;
         public string DisplayName => gameId;
 

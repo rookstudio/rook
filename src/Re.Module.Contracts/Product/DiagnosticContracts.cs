@@ -64,6 +64,34 @@ public static class DiagnosticSourceKinds
 
     /// <summary>A configuration or state file.</summary>
     public const string Config = "config";
+
+    /// <summary>Captured output of one launch session, when the game exposes it.</summary>
+    public const string SessionOutput = "session-output";
+}
+
+/// <summary>One captured launch session output file. <see cref="Path"/> is the local file a
+/// surface can read or open; <see cref="ExitCode"/> and <see cref="Error"/> carry the recorded
+/// outcome when the session ended. <see cref="InstanceId"/> is null for a game-wide session.</summary>
+public sealed record LaunchSessionOutput(
+    string GameId,
+    string? InstanceId,
+    string SessionId,
+    string Path,
+    int? ExitCode,
+    DateTimeOffset StartedAt,
+    DateTimeOffset? EndedAt = null,
+    string? Error = null);
+
+/// <summary>Reads the latest captured output of a game's launch sessions. The platform or a game
+/// module may implement it; it returns null when no session output exists.</summary>
+public interface ILaunchSessionOutputs
+{
+    /// <summary>Returns the newest captured output for <paramref name="gameId"/>, optionally
+    /// filtered to one <paramref name="instanceId"/>, or null when none exists.</summary>
+    Task<LaunchSessionOutput?> LatestAsync(
+        string gameId,
+        string? instanceId = null,
+        CancellationToken ct = default);
 }
 
 /// <summary>One file a game declares for diagnosis. <see cref="Path"/> is absolute and resolved by

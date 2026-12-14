@@ -1,5 +1,7 @@
 # Add a game module
 
+Status: current · Owner: rook · Read next: [module-sdk.md](module-sdk.md)
+
 The base artifact has no game module. A game arrives as a startup module under `modules/`: one
 project, one manifest, one `ILauncherModule` implementation. The core discovers it from
 `modules/<id>/module.json` at startup; it never references the module project. Game modules are
@@ -369,11 +371,13 @@ internal sealed class AcmeGameStatus(...) : IGameStatus, ICaptureSource
 }
 ```
 
-`CaptureWorkflow` validates the roots, scans only declared suffixes, skips symlinks and caps both
-the visited files and the returned rows; it reads metadata only. `rl captures list|open|share` is
-the neutral surface. `list` is newest first, `open --path` prints the file instead of handing it to
-the desktop, and `share --to DIR` copies without overwriting either the original or an existing
-destination. A game with no captures simply does not implement the interface.
+`CaptureRoot.InstanceId` is nullable: a null root is user-wide and `--instance global` lists only
+those global roots. `CaptureWorkflow` validates the roots, scans only declared suffixes, skips
+symlinks and caps both the visited files and the returned rows; it reads metadata only.
+`rl captures list|open|share` is the neutral surface. `list` is newest first, `open --path` prints
+the file instead of handing it to the desktop, and `share --to DIR` copies without overwriting
+either the original or an existing destination. A game with no captures simply does not implement
+the interface.
 
 A game may also implement `IContentUpdate` on the same status object when it owns content it can
 move. The game checks its own source and applies the mutation; the platform admits it on
@@ -701,7 +705,13 @@ change: the wire carries no push notification.
 A game with a server list registers an `IServerBrowser` in the seeded
 `ServerBrowserRegistry` during `Register`; the platform command `rl servers` aggregates every
 registered browser into the neutral `LauncherServerBrowserList` payload. The browser is read-only
-and must not install or launch anything. The game id must be the same `IGameStatus.Id`.
+and must not install or launch anything. The game id must be the same `IGameStatus.Id`. A browser
+that can map a saved server to a launch route also implements `IServerBrowserJoin`; the platform
+asks it for a typed `LauncherServerJoin`, and the browser still never starts a process itself.
+
+A supervised launch records bounded output through `ILaunchSessionOutputs`; diagnostics can declare
+a `DiagnosticSourceKinds.SessionOutput` source for the latest session log instead of copying output
+into game-specific files.
 
 A game that has a selected subject but no instance model publishes
 `GameStatus.SelectedSubject = new GameSubjectRef(kind, id, displayName)`; a server browser is the
@@ -726,9 +736,10 @@ return new GameStatus(Id, DisplayName, ready, summary, steps, next)
         UsesAccounts = false,         // Steam owns identity
         HasMods = true,
         ManagesInstall = false,       // external store owns download and update
-        ManagesLaunch = false,        // external store owns the process
+        CanLaunch = true,             // launch may hand off to an external store
+        SupervisesProcess = false,    // the external store owns the process
+        ExternalStores = ["steam"],   // stores that own a copy of this title
         RequiresCurrentVersion = true,// server rejects a mismatched client
-        ExternalStore = "steam",
     },
     InstallState = LauncherGameInstallState.Installed,
     InstallDetail = "tModLoader",
@@ -768,7 +779,10 @@ letting the later declaration win.
 
 The adapter reads local targets, captures one into a game payload plus optional attachments, previews
 an import without writing, applies one generation through the game's existing installer, and
-fingerprints its managed state so local edits are detected before an automatic update. The core's
+fingerprints its managed state so local edits are detected before an automatic update. The same
+object also implements `IShareGamePayloadContract`: `Normalized` declares that shared content
+references and install hints are portable across sources, while `GameOwned` declares a game-owned
+payload that the platform validates but does not reinterpret. The core's
 `sharing` extension owns the code format, revisions, blob custody, durable follow records, feeds and
 the `rl share` surface; the game module never names a terminal or the sharing manager.
 

@@ -2,12 +2,15 @@ using System.Globalization;
 using System.IO.Hashing;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Org.BouncyCastle.Crypto.Digests;
 
 namespace Re.GameKit;
 
-/// <summary>The digest names a known-file entry may carry. SHA-256 is the platform proof; MD5 and
-/// xxHash3 exist for provider catalogs that publish only those identifiers. A match is evidence
-/// from the named algorithm, never a promotion of MD5 to a security boundary.</summary>
+/// <summary>The digest names a known-file entry or blob transfer may carry. SHA-256 is the platform
+/// ownership proof; MD5, xxHash3 and Blake2b-256 exist for provider protocols and catalogs that
+/// publish those identifiers. Blake2b-256 is a protocol-required content digest, not the platform
+/// ownership proof; a match is evidence from the named algorithm, never a promotion of a weaker
+/// digest to a security boundary.</summary>
 public static class ContentHashAlgorithms
 {
     /// <summary>The platform ownership digest.</summary>
@@ -18,6 +21,132 @@ public static class ContentHashAlgorithms
 
     /// <summary>A fast provider digest for large catalogs.</summary>
     public const string XxHash3 = "xxhash3";
+
+    /// <summary>A protocol-required 256-bit Blake2b digest; not the platform ownership proof.</summary>
+    public const string Blake2b256 = "blake2b-256";
+}
+
+/// <summary>One incremental content digest. The implementation owns the streaming state and
+/// returns lowercase hexadecimal text from <see cref="ComputeHex"/>.</summary>
+public interface IContentDigest : IDisposable
+{
+    /// <summary>The normalized algorithm token.</summary>
+    string Algorithm { get; }
+
+    /// <summary>Number of hexadecimal characters the digest text contains.</summary>
+    int HexLength { get; }
+
+    /// <summary>Feeds more bytes into the digest.</summary>
+    void Append(ReadOnlySpan<byte> data);
+
+    /// <summary>Returns the current digest as lowercase hexadecimal text.</summary>
+    string ComputeHex();
+}
+
+/// <summary>Creates incremental digests for the content hashing algorithms and reports their
+/// hexadecimal lengths.</summary>
+public static class ContentDigests
+{
+    /// <summary>Validates and normalizes one algorithm token. Unknown algorithms are refused.</summary>
+    public static string Normalize(string algorithm) =>
+        algorithm?.Trim().ToLowerInvariant() switch
+        {
+            ContentHashAlgorithms.Sha256 => ContentHashAlgorithms.Sha256,
+            ContentHashAlgorithms.Md5 => ContentHashAlgorithms.Md5,
+            ContentHashAlgorithms.XxHash3 => ContentHashAlgorithms.XxHash3,
+            ContentHashAlgorithms.Blake2b256 => ContentHashAlgorithms.Blake2b256,
+            _ => throw new ArgumentException(
+                $"Unknown content hash algorithm '{algorithm}'.", nameof(algorithm)),
+        };
+
+    /// <summary>Number of hexadecimal characters a digest for <paramref name="algorithm"/>
+    /// contains.</summary>
+    public static int HexLength(string algorithm) => Normalize(algorithm) switch
+    {
+        ContentHashAlgorithms.Sha256 => 64,
+        ContentHashAlgorithms.Md5 => 32,
+        ContentHashAlgorithms.XxHash3 => 16,
+        ContentHashAlgorithms.Blake2b256 => 64,
+        _ => throw new ArgumentException(
+            $"Unknown content hash algorithm '{algorithm}'.", nameof(algorithm)),
+    };
+
+    /// <summary>Creates an incremental digest for <paramref name="algorithm"/>.</summary>
+    public static IContentDigest Create(string algorithm) => Normalize(algorithm) switch
+    {
+        ContentHashAlgorithms.Sha256 => new CryptoDigest(
+            ContentHashAlgorithms.Sha256, 64, HashAlgorithmName.SHA256),
+        ContentHashAlgorithms.Md5 => new CryptoDigest(
+            ContentHashAlgorithms.Md5, 32, HashAlgorithmName.MD5),
+        ContentHashAlgorithms.XxHash3 => new XxHash3Digest(),
+        ContentHashAlgorithms.Blake2b256 => new Blake2b256Digest(),
+        _ => throw new ArgumentException(
+            $"Unknown content hash algorithm '{algorithm}'.", nameof(algorithm)),
+    };
+
+    private sealed class CryptoDigest : IContentDigest
+    {
+        private readonly IncrementalHash _hash;
+
+        public CryptoDigest(string algorithm, int hexLength, HashAlgorithmName name)
+        {
+            Algorithm = algorithm;
+            HexLength = hexLength;
+            _hash = IncrementalHash.CreateHash(name);
+        }
+
+        public string Algorithm { get; }
+
+        public int HexLength { get; }
+
+        public void Append(ReadOnlySpan<byte> data) => _hash.AppendData(data);
+
+        public string ComputeHex() => Convert.ToHexStringLower(_hash.GetCurrentHash());
+
+        public void Dispose() => _hash.Dispose();
+    }
+
+    private sealed class XxHash3Digest : IContentDigest
+    {
+        private readonly XxHash3 _hash = new();
+
+        public string Algorithm => ContentHashAlgorithms.XxHash3;
+
+        public int HexLength => 16;
+
+        public void Append(ReadOnlySpan<byte> data) => _hash.Append(data);
+
+        public string ComputeHex() => _hash
+            .GetCurrentHashAsUInt64()
+            .ToString("x16", CultureInfo.InvariantCulture);
+
+        public void Dispose()
+        {
+        }
+    }
+
+    private sealed class Blake2b256Digest : IContentDigest
+    {
+        private readonly Blake2bDigest _digest = new(256);
+
+        public string Algorithm => ContentHashAlgorithms.Blake2b256;
+
+        public int HexLength => 64;
+
+        public void Append(ReadOnlySpan<byte> data) => _digest.BlockUpdate(data);
+
+        public string ComputeHex()
+        {
+            var copy = new Blake2bDigest(_digest);
+            var output = new byte[32];
+            copy.DoFinal(output);
+            return Convert.ToHexStringLower(output);
+        }
+
+        public void Dispose()
+        {
+        }
+    }
 }
 
 /// <summary>Bounded local hashing shared by the known-file index, installers and deployment
@@ -79,24 +208,12 @@ public static class ContentHashes
     {
         ArgumentNullException.ThrowIfNull(stream);
         var normalized = Normalize(algorithm);
+        using var digest = ContentDigests.Create(normalized);
         var buffer = new byte[128 * 1024];
-        if (normalized == ContentHashAlgorithms.XxHash3)
-        {
-            var hash = new XxHash3();
-            int read;
-            while ((read = await stream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
-                hash.Append(buffer.AsSpan(0, read));
-            return hash.GetCurrentHashAsUInt64().ToString("x16", CultureInfo.InvariantCulture);
-        }
-
-        using var incremental = IncrementalHash.CreateHash(
-            normalized == ContentHashAlgorithms.Sha256
-                ? HashAlgorithmName.SHA256
-                : HashAlgorithmName.MD5);
-        int count;
-        while ((count = await stream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
-            incremental.AppendData(buffer, 0, count);
-        return Convert.ToHexStringLower(incremental.GetHashAndReset());
+        int read;
+        while ((read = await stream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+            digest.Append(buffer.AsSpan(0, read));
+        return digest.ComputeHex();
     }
 
     private static async Task<IReadOnlyDictionary<string, string>> ComputeAllAsync(
@@ -105,54 +222,33 @@ public static class ContentHashes
         CancellationToken ct)
     {
         var buffer = new byte[128 * 1024];
-        var incremental = new Dictionary<string, IncrementalHash>(StringComparer.Ordinal);
-        XxHash3? xxHash = null;
-        foreach (var algorithm in algorithms)
+        var digests = new Dictionary<string, IContentDigest>(StringComparer.Ordinal);
+        try
         {
-            if (algorithm == ContentHashAlgorithms.XxHash3)
-                xxHash = new XxHash3();
-            else
+            foreach (var algorithm in algorithms)
+                digests[algorithm] = ContentDigests.Create(algorithm);
+
+            int read;
+            while ((read = await stream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
             {
-                incremental[algorithm] = IncrementalHash.CreateHash(
-                    algorithm == ContentHashAlgorithms.Sha256
-                        ? HashAlgorithmName.SHA256
-                        : HashAlgorithmName.MD5);
+                foreach (var digest in digests.Values)
+                    digest.Append(buffer.AsSpan(0, read));
             }
-        }
 
-        int read;
-        while ((read = await stream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
-        {
-            foreach (var hash in incremental.Values)
-                hash.AppendData(buffer, 0, read);
-            xxHash?.Append(buffer.AsSpan(0, read));
+            var result = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var (algorithm, digest) in digests)
+                result[algorithm] = digest.ComputeHex();
+            return result;
         }
-
-        var result = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var (algorithm, hash) in incremental)
+        finally
         {
-            using (hash)
-                result[algorithm] = Convert.ToHexStringLower(hash.GetHashAndReset());
+            foreach (var digest in digests.Values)
+                digest.Dispose();
         }
-        if (xxHash is not null)
-        {
-            result[ContentHashAlgorithms.XxHash3] = xxHash
-                .GetCurrentHashAsUInt64()
-                .ToString("x16", CultureInfo.InvariantCulture);
-        }
-        return result;
     }
 
     /// <summary>Validates and normalizes one algorithm token.</summary>
-    public static string Normalize(string algorithm) =>
-        algorithm?.Trim().ToLowerInvariant() switch
-        {
-            ContentHashAlgorithms.Sha256 => ContentHashAlgorithms.Sha256,
-            ContentHashAlgorithms.Md5 => ContentHashAlgorithms.Md5,
-            ContentHashAlgorithms.XxHash3 => ContentHashAlgorithms.XxHash3,
-            _ => throw new ArgumentException(
-                $"Unknown content hash algorithm '{algorithm}'.", nameof(algorithm)),
-        };
+    public static string Normalize(string algorithm) => ContentDigests.Normalize(algorithm);
 }
 
 /// <summary>One known file: its size and one or more provider-visible digests.</summary>
@@ -186,13 +282,7 @@ public sealed class ContentKnownFileIndex
         {
             var name = ContentHashes.Normalize(algorithm);
             var normalized = digest?.Trim().ToLowerInvariant();
-            var expected = name switch
-            {
-                ContentHashAlgorithms.Sha256 => 64,
-                ContentHashAlgorithms.Md5 => 32,
-                ContentHashAlgorithms.XxHash3 => 16,
-                _ => 0,
-            };
+            var expected = ContentDigests.HexLength(name);
             if (normalized is null || normalized.Length != expected
                 || normalized.Any(character => !Uri.IsHexDigit(character)))
             {

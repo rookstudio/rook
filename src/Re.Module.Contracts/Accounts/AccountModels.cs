@@ -61,3 +61,36 @@ public sealed record AccountRefreshResult(
     /// <summary>Whether old credential deletion needs a later cleanup pass.</summary>
     public bool OldCredentialCleanupPending { get; init; }
 }
+
+/// <summary>The stable health states an account can report without exposing credentials.</summary>
+public static class AccountHealthStates
+{
+    /// <summary>The account has a usable credential.</summary>
+    public const string Fresh = "fresh";
+
+    /// <summary>The credential is valid but expires soon.</summary>
+    public const string Expiring = "expiring";
+
+    /// <summary>The credential has expired but the provider may be able to refresh it.</summary>
+    public const string Expired = "expired";
+
+    /// <summary>The account needs a person to sign in again.</summary>
+    public const string NeedsSignIn = "sign-in-required";
+
+    /// <summary>The account is an intentionally offline identity.</summary>
+    public const string Offline = "offline";
+
+    /// <summary>The installed provider is unavailable.</summary>
+    public const string ProviderUnavailable = "provider-unavailable";
+
+    /// <summary>The provider is present but does not offer the requested capability.</summary>
+    public const string CapabilityUnavailable = "capability-unavailable";
+}
+
+/// <summary>Provider-neutral account health for one capability. <see cref="Next"/> is an optional
+/// exact command that resolves the state, and never carries credential material.</summary>
+public sealed record AccountHealth(
+    string State,
+    DateTimeOffset? ExpiryUtc,
+    bool CanRefresh,
+    string? Next = null);

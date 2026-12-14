@@ -20,8 +20,9 @@ internal sealed class AccountProductPlugin(
         builder.Export<IAccountOperations>(_ => new AccountOperationsAdapter(
             accounts,
             service,
-            providers));
-        builder.Export<IAccountListing>(_ => new AccountListing(accounts));
+            providers,
+            service));
+        builder.Export<IAccountListing>(_ => new AccountListing(accounts, service));
         builder.AddAccountCommands();
     }
 

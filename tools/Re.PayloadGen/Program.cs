@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.Loader;
 using System.Text;
 using System.Text.Json;
 using Re.Abi;
@@ -12,10 +13,18 @@ if (options.Error is { Length: > 0 } error)
 }
 
 var assemblies = LoadAssemblies();
+var moduleError = LoadModuleAssemblies(options.ModuleDirectories, assemblies, out var moduleAssemblies);
+if (moduleError is { Length: > 0 })
+{
+    Console.Error.WriteLine(moduleError);
+    return 1;
+}
 var types = assemblies
+    .Concat(moduleAssemblies)
     .SelectMany(Loadable)
     .GroupBy(type => type.FullName, StringComparer.Ordinal)
     .Select(group => group.First())
+    .OrderBy(type => type.FullName, StringComparer.Ordinal)
     .ToArray();
 
 var declared = new SortedDictionary<string, Type>(StringComparer.Ordinal);
@@ -25,8 +34,17 @@ foreach (var type in types)
     if (payload is null)
         continue;
 
+    if (declared.TryGetValue(payload.Name, out var existing) && existing != payload)
+    {
+        Console.Error.WriteLine(
+            $"payload name '{payload.Name}' is claimed by both '{Describe(existing)}' "
+            + $"and '{Describe(payload)}'");
+        return 1;
+    }
     declared[payload.Name] = payload;
 }
+
+static string Describe(Type type) => type.FullName ?? type.Name;
 
 if (declared.Count == 0)
 {
@@ -87,6 +105,118 @@ static Assembly[] LoadAssemblies()
     return [.. result];
 }
 
+static string? LoadModuleAssemblies(
+    IReadOnlyList<string> directories,
+    IEnumerable<Assembly> baseAssemblies,
+    out List<Assembly> loadedModules)
+{
+    loadedModules = [];
+    if (directories.Count == 0)
+        return null;
+
+    var ordered = directories
+        .Select(Path.GetFullPath)
+        .Distinct(StringComparer.Ordinal)
+        .OrderBy(path => path, StringComparer.Ordinal)
+        .ToArray();
+    var probes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    foreach (var directory in ordered)
+    {
+        if (!Directory.Exists(directory))
+            return $"module directory does not exist: {directory}";
+        foreach (var path in Directory.GetFiles(directory, "*.dll"))
+        {
+            try
+            {
+                var name = AssemblyName.GetAssemblyName(path).Name;
+                if (name is { Length: > 0 })
+                    probes.TryAdd(name, path);
+            }
+            catch (BadImageFormatException)
+            {
+                // Native dependency; not a managed reference.
+            }
+            catch (FileLoadException)
+            {
+                // Already represented by an assembly with the same identity.
+            }
+        }
+    }
+
+    var loadedByName = new Dictionary<string, Assembly>(StringComparer.OrdinalIgnoreCase);
+    foreach (var assembly in baseAssemblies)
+    {
+        if (assembly.GetName().Name is { Length: > 0 } name)
+            loadedByName.TryAdd(name, assembly);
+    }
+    foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+    {
+        if (assembly.GetName().Name is { Length: > 0 } name)
+            loadedByName.TryAdd(name, assembly);
+    }
+
+    AssemblyLoadContext.Default.Resolving += (context, name) =>
+    {
+        if (name.Name is { Length: > 0 } simple && probes.TryGetValue(simple, out var path))
+        {
+            if (loadedByName.TryGetValue(simple, out var existing))
+                return existing;
+            var resolved = context.LoadFromAssemblyPath(path);
+            loadedByName[simple] = resolved;
+            return resolved;
+        }
+        return null;
+    };
+
+    var moduleIds = new HashSet<string>(StringComparer.Ordinal);
+    var moduleAssemblies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    foreach (var directory in ordered)
+    {
+        var manifestPath = Path.Combine(directory, "module.json");
+        if (!File.Exists(manifestPath))
+            return $"module directory has no module.json: {directory}";
+        JsonDocument manifest;
+        try
+        {
+            manifest = JsonDocument.Parse(File.ReadAllBytes(manifestPath));
+        }
+        catch (JsonException exception)
+        {
+            return $"{manifestPath}: invalid JSON: {exception.Message}";
+        }
+        using (manifest)
+        {
+            var root = manifest.RootElement;
+            var id = root.TryGetProperty("id", out var idValue) ? idValue.GetString() : null;
+            var assemblyName = root.TryGetProperty("assembly", out var assemblyValue)
+                ? assemblyValue.GetString()
+                : null;
+            if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(assemblyName))
+                return $"{manifestPath}: module manifest needs id and assembly";
+            if (!moduleIds.Add(id))
+                return $"{manifestPath}: module id '{id}' is duplicated in the module set";
+            var assemblyPath = Path.Combine(directory, assemblyName);
+            if (!File.Exists(assemblyPath))
+                return $"{manifestPath}: declared assembly '{assemblyName}' was not found";
+            var name = AssemblyName.GetAssemblyName(assemblyPath);
+            var simpleName = name.Name;
+            if (string.IsNullOrWhiteSpace(simpleName))
+                return $"module '{id}' has an unnamed assembly at '{assemblyPath}'";
+            if (!moduleAssemblies.Add(simpleName))
+                return $"{manifestPath}: assembly '{simpleName}' is declared by more than one module";
+            if (loadedByName.TryGetValue(simpleName, out var existing))
+            {
+                loadedModules.Add(existing);
+                continue;
+            }
+            var loaded = Assembly.LoadFrom(assemblyPath);
+            loadedByName[simpleName] = loaded;
+            loadedModules.Add(loaded);
+        }
+    }
+    return null;
+}
+
 static IEnumerable<Type> Loadable(Assembly assembly)
 {
     try
@@ -113,8 +243,18 @@ static SortedDictionary<string, Model> CollectModels(IEnumerable<Type> roots)
             queue.Enqueue(element);
             continue;
         }
-        if (!IsModelCandidate(type) || models.ContainsKey(type.Name))
+        if (!IsModelCandidate(type))
             continue;
+        if (models.TryGetValue(type.Name, out var existingModel))
+        {
+            if (existingModel.Type != type)
+            {
+                throw new InvalidOperationException(
+                    $"payload model name '{type.Name}' is shared by '{Describe(existingModel.Type)}' "
+                    + $"and '{Describe(type)}'");
+            }
+            continue;
+        }
         var model = new Model(type.Name, type);
         models[type.Name] = model;
         foreach (var property in Properties(type))
@@ -526,13 +666,19 @@ internal sealed record PropertyModel(
     };
 }
 
-internal sealed record Options(string DartPath, string SchemaPath, bool Check, string? Error)
+internal sealed record Options(
+    string DartPath,
+    string SchemaPath,
+    bool Check,
+    IReadOnlyList<string> ModuleDirectories,
+    string? Error)
 {
     public static Options Parse(string[] args)
     {
         string? dart = null;
         string? schema = null;
         var check = false;
+        var modules = new List<string>();
         for (var index = 0; index < args.Length; index++)
         {
             switch (args[index])
@@ -543,15 +689,19 @@ internal sealed record Options(string DartPath, string SchemaPath, bool Check, s
                 case "--schema" when index + 1 < args.Length:
                     schema = args[++index];
                     break;
+                case "--module-dir" when index + 1 < args.Length:
+                    modules.Add(args[++index]);
+                    break;
                 case "--check":
                     check = true;
                     break;
                 default:
-                    return new Options("", "", false, $"unknown argument: {args[index]}");
+                    return new Options(
+                        "", "", false, [], $"unknown argument: {args[index]}");
             }
         }
         if (dart is null || schema is null)
-            return new Options("", "", false, "--dart and --schema are required");
-        return new Options(dart, schema, check, null);
+            return new Options("", "", false, [], "--dart and --schema are required");
+        return new Options(dart, schema, check, modules, null);
     }
 }

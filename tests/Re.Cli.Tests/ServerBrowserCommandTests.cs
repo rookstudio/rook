@@ -59,6 +59,182 @@ public sealed class ServerBrowserCommandTests
         result.Fields.Should().Contain(field => field.Label == "Warning");
     }
 
+    [Fact]
+    public async Task ListMarksServersJoinableOnlyWhenTheBrowserSupportsJoin()
+    {
+        var registry = new ServerBrowserRegistry();
+        registry.Add(new JoinCapableBrowser("eco:join", "Join"));
+        registry.Add(new FakeBrowser("eco:plain", "Plain", "tcp://plain"));
+        var command = new ServerBrowserCommand(new ServerBrowserSource(registry));
+
+        var result = await command.HandleAsync(
+            new ServerBrowserInput(), new NoContext(), CancellationToken.None);
+
+        result.Succeeded.Should().BeTrue();
+        var servers = result.Payload.Should().BeOfType<LauncherServerBrowserList>().Subject.Servers;
+        servers.Single(server => server.GameId == "eco:join").CanJoin.Should().BeTrue();
+        servers.Single(server => server.GameId == "eco:plain").CanJoin.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task JoinResolvesThePlanAndPassesConsentFlags()
+    {
+        var registry = new ServerBrowserRegistry();
+        var browser = new JoinCapableBrowser("eco:join", "Join");
+        registry.Add(browser);
+        var command = new ServerBrowserJoinCommand(new ServerBrowserSource(registry));
+
+        var result = await command.HandleAsync(
+            new ServerBrowserJoinInput(
+                Game: "eco:join",
+                Server: "s1",
+                Address: "ss14://s1.test",
+                Confirm: true,
+                AllowDownload: true,
+                AcceptPolicy: true),
+            new NoContext(),
+            CancellationToken.None);
+
+        result.Succeeded.Should().BeTrue(result.Error?.Message);
+        var plan = result.Payload.Should().BeOfType<LauncherServerJoin>().Subject;
+        plan.GameId.Should().Be("eco:join");
+        plan.ServerId.Should().Be("s1");
+        plan.Command.ToCommandLine().Should().Be("rl play join s1");
+        result.Fields.Should().Contain(field =>
+            field.Label == "Next" && field.Value == "rl play join s1");
+        browser.LastRequest.Should().NotBeNull();
+        browser.LastRequest!.Address.Should().Be("ss14://s1.test");
+        browser.LastRequest.Confirmed.Should().BeTrue();
+        browser.LastRequest.AllowDownload.Should().BeTrue();
+        browser.LastRequest.AcceptPolicy.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task JoinWithoutCapabilityIsATypedRefusalWithTheListNextCommand()
+    {
+        var registry = new ServerBrowserRegistry();
+        registry.Add(new FakeBrowser("eco:plain", "Plain", "tcp://plain"));
+        var command = new ServerBrowserJoinCommand(new ServerBrowserSource(registry));
+
+        var result = await command.HandleAsync(
+            new ServerBrowserJoinInput(Game: "eco:plain", Server: "s1", Confirm: true),
+            new NoContext(),
+            CancellationToken.None);
+
+        result.Succeeded.Should().BeFalse();
+        result.Error!.Code.Should().Be(ServerBrowserErrorCodes.JoinUnavailable);
+        result.Error.Next.Should().Be("rl servers --game eco:plain");
+        result.Fields.Should().Contain(field =>
+            field.Label == "Next" && field.Value == "rl servers --game eco:plain");
+    }
+
+    [Fact]
+    public async Task JoinInfersTheOnlyBrowserWhenGameIsOmitted()
+    {
+        var registry = new ServerBrowserRegistry();
+        registry.Add(new JoinCapableBrowser("eco:join", "Join"));
+        var command = new ServerBrowserJoinCommand(new ServerBrowserSource(registry));
+
+        var result = await command.HandleAsync(
+            new ServerBrowserJoinInput(Server: "s1", Confirm: true),
+            new NoContext(),
+            CancellationToken.None);
+
+        result.Succeeded.Should().BeTrue(result.Error?.Message);
+        result.Payload.Should().BeOfType<LauncherServerJoin>()
+            .Which.GameId.Should().Be("eco:join");
+    }
+
+    [Fact]
+    public async Task JoinRejectsAPlanForAnotherGameOrAnEmptyRoute()
+    {
+        var registry = new ServerBrowserRegistry();
+        var wrongGame = new JoinCapableBrowser("eco:wrong", "Wrong")
+        {
+            ReturnGameId = "eco:other",
+        };
+        registry.Add(wrongGame);
+        var command = new ServerBrowserJoinCommand(new ServerBrowserSource(registry));
+
+        var first = await command.HandleAsync(
+            new ServerBrowserJoinInput(Game: "eco:wrong", Server: "s1", Confirm: true),
+            new NoContext(),
+            CancellationToken.None);
+        first.Succeeded.Should().BeFalse();
+        first.Error!.Code.Should().Be(ServerBrowserErrorCodes.JoinRefused);
+
+        var registryEmpty = new ServerBrowserRegistry();
+        registryEmpty.Add(new JoinCapableBrowser("eco:empty", "Empty")
+        {
+            ReturnRoute = " ",
+        });
+        var second = await new ServerBrowserJoinCommand(new ServerBrowserSource(registryEmpty))
+            .HandleAsync(
+                new ServerBrowserJoinInput(Game: "eco:empty", Server: "s1", Confirm: true),
+                new NoContext(),
+                CancellationToken.None);
+        second.Succeeded.Should().BeFalse();
+        second.Error!.Code.Should().Be(ServerBrowserErrorCodes.JoinRefused);
+    }
+
+    [Fact]
+    public async Task JoinPreservesAnAdapterRefusalCode()
+    {
+        var registry = new ServerBrowserRegistry();
+        registry.Add(new JoinCapableBrowser("eco:refuse", "Refuse")
+        {
+            Failure = new JoinRefusalException(ServerBrowserErrorCodes.JoinUnknown, "no such server"),
+        });
+        var command = new ServerBrowserJoinCommand(new ServerBrowserSource(registry));
+
+        var result = await command.HandleAsync(
+            new ServerBrowserJoinInput(Game: "eco:refuse", Server: "missing", Confirm: true),
+            new NoContext(),
+            CancellationToken.None);
+
+        result.Succeeded.Should().BeFalse();
+        result.Error!.Code.Should().Be(ServerBrowserErrorCodes.JoinUnknown);
+        result.Error.Message.Should().Contain("no such server");
+        result.Error.Next.Should().Be("rl servers --game eco:refuse");
+    }
+
+    private sealed class JoinCapableBrowser(string gameId, string name)
+        : IServerBrowser, IServerBrowserJoin
+    {
+        public string GameId => gameId;
+        public string? ReturnGameId { get; init; }
+        public string? ReturnRoute { get; init; }
+        public Exception? Failure { get; init; }
+        public ServerBrowserJoinRequest? LastRequest { get; private set; }
+
+        public Task<LauncherServerBrowserList> ListAsync(
+            ServerBrowserQuery query, CancellationToken ct = default) =>
+            Task.FromResult(new LauncherServerBrowserList(
+            [
+                new LauncherServerBrowserView("s1", name, "ss14://s1.test", GameId),
+            ]));
+
+        public Task<LauncherServerJoin> ResolveJoinAsync(
+            ServerBrowserJoinRequest request, CancellationToken ct = default)
+        {
+            LastRequest = request;
+            if (Failure is not null)
+                throw Failure;
+            return Task.FromResult(new LauncherServerJoin(
+                ReturnGameId ?? GameId,
+                request.ServerId,
+                "server",
+                request.ServerId,
+                new LauncherNextCommand(ReturnRoute ?? "play join", [request.ServerId]),
+                "ready"));
+        }
+    }
+
+    private sealed class JoinRefusalException(string code, string message) : Exception(message)
+    {
+        public string Code { get; } = code;
+    }
+
     private sealed class NullBrowser : IServerBrowser
     {
         public string GameId => "eco:null";

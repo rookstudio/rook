@@ -305,6 +305,9 @@ public sealed class OutputConfinementTests : IDisposable
 
         public void AddShareGame(IShareGame game) => throw new NotSupportedException();
 
+        public void AddContentSortProvider(IContentSortProvider provider) =>
+            throw new NotSupportedException();
+
         public void AddDoctorProbe(IDoctorProbe probe) => throw new NotSupportedException();
 
         public void AddDaemonHandler(
@@ -314,8 +317,10 @@ public sealed class OutputConfinementTests : IDisposable
     }
 
     /// <summary>A single capture target, enough for <c>share create</c> and <c>share code</c>.</summary>
-    private sealed class FakeShareGame : IShareGame
+    private sealed class FakeShareGame : IShareGame, IShareGamePayloadContract
     {
+        public SharePayloadContract PayloadContract => SharePayloadContract.Normalized;
+
         public string GameId => "eco:fake";
 
         public string DisplayName => "Fake Game";

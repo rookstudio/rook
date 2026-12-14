@@ -1,5 +1,7 @@
 # Key custody and CI-only signing
 
+Status: current · Owner: rook · Read next: [releasing.md](releasing.md), [security.md](security.md)
+
 Rook signs four release roles with separate ECDSA P-256 keys. Public halves live in
 `src/Re.Cli.App/OfficialTrust.cs` (all four) and `rook-registry/keys/` (registry and revocation).
 Private halves never enter a checkout, package, registry document, developer home or artifact.
@@ -29,8 +31,8 @@ HSM/KMS and dual control are **process** controls.
 | Role | Anchor | Signs | Deployment override | Rotation shape |
 |---|---|---|---|---|
 | update | `OfficialTrust.UpdatePublicKeyPem`, SHA-256 `64f1259f2da2c12e68ea52d6bf5d1b06d99bae6d8e3420ead546b15d2bac8a59` | `SHA256SUMS`, `update.json` | `RL_UPDATE_TRUST_KEY` + `RL_UPDATE_PREVIOUS_TRUST_KEY` | current + previous window, `.sig` / `.sig.next` |
-| registry | `rook-registry/keys/official-registry-public.pem`, SHA-256 `a22393037c961f0c3066d21d07c73ad275f1a38e30c1a3b7bdc5b245454e7f6f` | `index.json`, every `registries/*/registry.json`, `relays.json`, `relay-revocations.json` | `RL_REGISTRY_TRUST_KEY` + multi-key policy | ordered key set; one branch signature set |
-| module | `OfficialTrust.ModulePublicKeyPem`, fingerprint pinned in `.github/workflows/release.yml` of `rook`, `rook-modules` and `rook-games` | `module.json` v5 signatures over every package file, declarations and platforms | `RL_MODULE_TRUST_KEY` / ordered `RL_MODULE_TRUST_KEYS` | ordered key set, no previous variable |
+| registry | `rook-registry/keys/official-registry-public.pem`, SHA-256 `a22393037c961f0c3066d21d07c73ad275f1a38e30c1a3b7bdc5b245454e7f6f` | `index.json`, every `registries/*/registry.json`, `relays.json`, `relay-revocations.json` | `RL_REGISTRY_TRUST_KEY` (registry-role anchor only) | single registry-role anchor; one branch signature set |
+| module | `OfficialTrust.ModulePublicKeyPem`, fingerprint pinned in `.github/workflows/release.yml` of `rook`, `rook-modules` and `rook-games` | `module.json` v4/v5 signatures over every package file and declarations (v5 adds declared platforms) | `RL_MODULE_TRUST_KEY` / ordered `RL_MODULE_TRUST_KEYS` | ordered key set, no previous variable |
 | revocation | `rook-registry/keys/official-revocation-public.pem`, SHA-256 `1531b7d1a51d3df8b67071f4dfff87ff09b58015958d49f3fec1e940febda11e` | `revocations.json` | `RL_REVOCATION_TRUST_KEY` + `RL_REVOCATION_PREVIOUS_TRUST_KEY` | current + previous window |
 
 The launcher, modules and games workflows check `MODULE_SIGNING_KEY` against the pinned module
@@ -51,12 +53,15 @@ compiled update anchor before the gate; the registry release verifies its key ag
    and `rook-games` hold `MODULE_SIGNING_KEY`, and `rook-registry` holds `REGISTRY_SIGNING_KEY`;
    tag rights spend them.
 5. **Two-person approval (repository setting + declared workflow).** The launcher, module, games
-   and registry release jobs declare `environment: production`; configure that environment with
-   required reviewers and a short wait timer. `scripts/check-release-custody.sh` (one per owning
-   repository) fails the gate if a signing job drops the environment, carries a signing secret in
-   another workflow, or calls a release-signing script outside its release job. GitHub applies the
-   reviewers; the check only proves the repository side, so environment protection remains an
-   operator setting.
+   and registry signing jobs declare `environment: production`; configure that environment with
+   required reviewers and a short wait timer. SDK NuGet publication is separate: `sdk-release.yml`
+   declares the dedicated `environment: nuget-production`; configure `nuget-production` in
+   repository settings for the Trusted Publishing policy. `production` remains for release signing.
+   `scripts/check-release-custody.sh` (one per owning repository) fails the gate if a signing job
+   drops the environment, carries a signing secret in another workflow, or calls a release-signing
+   script outside its release job; `scripts/check-nuget-approval.sh` fails if the SDK publish job
+   drops `nuget-production` or reuses `production`. GitHub applies the reviewers; the checks only
+   prove the repository side, so environment protection remains an operator setting.
 6. **Offline backup (process).** Keep encrypted offline copies with split custody, outside CI and
    home directories; record and rehearse the public fingerprint. No backup automation exists here.
 7. **Audit trail (partly implemented).** `artifacts/BUILD-STAMP` records commit, dirty flag and
@@ -85,7 +90,10 @@ the module key with the pinned module fingerprint; the registry job compares its
 Each release job runs `./gate.sh`, signs, and creates one immutable release; `rook-registry` also
 requires a signed `revocations.json`. The launcher, module and games release jobs compare their
 key's public half with the embedded anchor fingerprint before signing. The feed-signing workflow
-also uses the protected environment because it spends the module key.
+also uses the protected environment because it spends the module key. SDK NuGet publishing uses
+the dedicated `nuget-production` environment on the `publish` job in `sdk-release.yml`, not the
+signing `production` environment; configure `nuget-production` in repository settings for the
+Trusted Publishing policy.
 
 A developer gate is unsigned unless a key is supplied. Without `RL_UPDATE_SIGNING_KEY`,
 `./gate.sh` prints `release checksums left unsigned: RL_UPDATE_SIGNING_KEY is not set`; base
@@ -112,7 +120,7 @@ rl module audit
 
 `rl module registry verify` downloads no package archives and loads no assembly; with a remote
 `--registry` URL it fetches the index and referenced child registries over HTTP. `rl module verify`
-is the trust-only package check; pinned mode needs a digest and a matching version-4 signature (versions 2 and 3 remain file integrity under permissive trust).
+is the trust-only package check; pinned mode needs a digest and a matching version-4 signature, or version 5 when the manifest declares `platforms` (versions 2 and 3 remain file integrity under permissive trust).
 
 ## Rotation and revocation
 
@@ -143,8 +151,9 @@ Re-sign: `SHA256SUMS` and `update.json` on the transition release and every late
 1. `rl trust rotate OLD.pem NEW.pem --role module --out DIR --yes` stages
    `RL_MODULE_TRUST_KEYS=current=...;next=...`.
 2. Deploy both keys, old first; verification tries them in order.
-3. Re-sign every package with `scripts/sign-module.sh <dir> NEW.pem` (v3 covers every file and
-   declaration), re-package, update the child registry entry, then publish new tags.
+3. Re-sign every package with `scripts/sign-module.sh <dir> NEW.pem` (the default version 5 covers
+   every file, declaration, dependency graph and platforms; version 4 covers the same without
+   platforms), re-package, update the child registry entry, then publish new tags.
 4. In the same commit, embed the new anchor in `OfficialTrust.ModulePublicKeyPem` and replace the
    hard-coded public-PEM SHA-256 in `.github/workflows/release.yml` of `rook`, `rook-modules` and
    `rook-games`, only after re-signed packages exist. Old clients embedding only the old anchor
@@ -172,15 +181,18 @@ Re-sign: `revocations.json` on every publication, even an empty set. Relay revoc
 
 ### Registry anchor
 
-The registry anchor has no staged rotation command (`rl trust rotate` refuses it), but
-verification accepts an ordered set: `RL_REGISTRY_TRUST_KEY` is prepended and configured multi-key
-policy keys (`RL_MODULE_TRUST_KEYS` today) remain; a registry key there also joins module trust.
-One branch commit serves one signature set, and a single-anchor launcher needs configuration for a
-second, so choose:
+The registry anchor has no staged rotation command (`rl trust rotate` refuses it) and verification
+does not merge key roles: registry and index documents are verified only with registry-role
+anchors, and module keys (`RL_MODULE_TRUST_KEY`/`RL_MODULE_TRUST_KEYS`) never join registry trust
+(FR-0145). `RL_REGISTRY_TRUST_KEY` replaces the embedded registry anchor and is the complete
+registry-role trust set; it does not extend it with module keys. One branch commit serves one
+signature set and a production launcher carries one registry anchor, so registry rotation is a
+coordinated change:
 
-- **Managed overlap:** set `RL_REGISTRY_TRUST_KEY` to the old public key and add the new key through
-  the multi-key policy, publish new-key documents, then remove the old anchor after the fleet moves.
-- **Flag day:** update every supported client, then publish new-key documents in one window.
+- **Staged override check:** point `RL_REGISTRY_TRUST_KEY` at the new registry-role key on test
+  clients and verify the new-key documents before replacing the embedded anchor.
+- **Flag day:** update every supported client with the new embedded registry-role anchor, then
+  publish new-key documents in one window.
 
 Before the `registry-v*` tag, replace `rook-registry/keys/official-registry-public.pem` and its
 public-PEM SHA-256 in `rook-registry/keys/README.md`; the tag workflow has no `--public-key`

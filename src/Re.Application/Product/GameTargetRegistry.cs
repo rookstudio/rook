@@ -1,3 +1,4 @@
+using Re.Application.Product;
 using Re.Product;
 
 namespace Re.Application;
@@ -5,16 +6,19 @@ namespace Re.Application;
 /// <summary>The live catalog over game contributions. A new module publishes its canonical
 /// <see cref="GameStatus.Targets"/>; an older module is projected from its instance rows or its
 /// selected subject, so the platform never has two independent target lists.</summary>
-public sealed class GameTargetRegistry(IGameStatusRegistry games) : IGameTargetRegistry
+public sealed class GameTargetRegistry(IGameStatusRegistry games, IPlayStats? stats = null)
+    : IGameTargetRegistry
 {
     private readonly IGameStatusRegistry _games =
         games ?? throw new ArgumentNullException(nameof(games));
+    private readonly IPlayStats? _stats = stats;
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<GameTarget>> ListAsync(
         string? gameId = null,
         CancellationToken ct = default)
     {
+        var statsById = await GameStatusPlayProjection.ReadAllAsync(_stats, ct).ConfigureAwait(false);
         var result = new List<GameTarget>();
         foreach (var game in await _games.ListAsync(ct).ConfigureAwait(false))
         {
@@ -26,6 +30,8 @@ public sealed class GameTargetRegistry(IGameStatusRegistry games) : IGameTargetR
             try
             {
                 var status = await game.InspectAsync(ct).ConfigureAwait(false);
+                status = GameStatusPlayProjection.Apply(
+                    status, statsById.GetValueOrDefault(status.Id));
                 var published = (status.Targets ?? [])
                     .Where(target => target is not null && string.Equals(
                         target.GameId, game.Id, StringComparison.Ordinal))
@@ -255,7 +261,7 @@ public sealed class GameTargetRegistry(IGameStatusRegistry games) : IGameTargetR
             capabilities.Add(GameTargetCapabilities.Diagnostics);
         if (game is IBackupGame)
             capabilities.Add(GameTargetCapabilities.Backup);
-        if (status.Capabilities.ManagesLaunch)
+        if (status.Capabilities.CanLaunch)
             capabilities.Add(GameTargetCapabilities.Launch);
         return capabilities.ToArray();
     }

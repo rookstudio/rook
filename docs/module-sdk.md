@@ -1,5 +1,7 @@
 # External module SDK
 
+Status: current · Owner: rook · Read next: [game-module.md](game-module.md)
+
 `Re.Module.Contracts` is the contract assembly and package. It owns the module entry contract
 (`ILauncherModule`, `IModuleBuilder`, `ModuleCommandGroup`, `ModuleServices`, `ModuleOptions`,
 `ModuleContract` and the assembly stamp), the conformance check, the product-command ergonomics a

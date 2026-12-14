@@ -131,6 +131,12 @@ public sealed class ProviderRegistry<TKey, TProvider>
     private readonly List<ProviderConflict<TKey>> _conflicts = [];
     private long _sequence;
     private long _revision;
+    private EntriesSnapshot? _entriesSnapshot;
+    private IReadOnlyList<ProviderConflict<TKey>>? _conflictsSnapshot;
+
+    private sealed record EntriesSnapshot(
+        long Revision,
+        IReadOnlyList<ProviderEntry<TKey, TProvider>> Entries);
 
     /// <summary>Creates a registry with an optional key comparer and duplicate policy.</summary>
     public ProviderRegistry(
@@ -145,14 +151,7 @@ public sealed class ProviderRegistry<TKey, TProvider>
     public ProviderConflictPolicy ConflictPolicy { get; }
 
     /// <summary>A monotonic counter bumped by every real add or removal.</summary>
-    public long Revision
-    {
-        get
-        {
-            lock (_gate)
-                return _revision;
-        }
-    }
+    public long Revision => Volatile.Read(ref _revision);
 
     /// <summary>Raised after a real add or removal, outside the registry lock.</summary>
     public event EventHandler? Changed;
@@ -161,14 +160,28 @@ public sealed class ProviderRegistry<TKey, TProvider>
     /// Suspended entries are retained for resume but omitted from this view.</summary>
     public IReadOnlyList<ProviderEntry<TKey, TProvider>> Entries()
     {
+        var revision = Volatile.Read(ref _revision);
+        var snapshot = Volatile.Read(ref _entriesSnapshot);
+        if (snapshot is not null && snapshot.Revision == revision)
+            return snapshot.Entries;
+
         lock (_gate)
         {
-            return _entries.Values
+            revision = _revision;
+            snapshot = _entriesSnapshot;
+            if (snapshot is not null && snapshot.Revision == revision)
+                return snapshot.Entries;
+
+            var entries = _entries.Values
                 .Where(entry => !entry.Suspended)
                 .OrderByDescending(entry => entry.Metadata.Priority)
                 .ThenBy(entry => entry.Sequence)
                 .Select(ToPublic)
                 .ToArray();
+            IReadOnlyList<ProviderEntry<TKey, TProvider>> view = Array.AsReadOnly(entries);
+            snapshot = new EntriesSnapshot(revision, view);
+            Volatile.Write(ref _entriesSnapshot, snapshot);
+            return view;
         }
     }
 
@@ -178,8 +191,20 @@ public sealed class ProviderRegistry<TKey, TProvider>
     {
         get
         {
+            var snapshot = Volatile.Read(ref _conflictsSnapshot);
+            if (snapshot is not null)
+                return snapshot;
+
             lock (_gate)
-                return _conflicts.ToArray();
+            {
+                snapshot = _conflictsSnapshot;
+                if (snapshot is not null)
+                    return snapshot;
+
+                snapshot = Array.AsReadOnly(_conflicts.ToArray());
+                Volatile.Write(ref _conflictsSnapshot, snapshot);
+                return snapshot;
+            }
         }
     }
 
@@ -230,6 +255,7 @@ public sealed class ProviderRegistry<TKey, TProvider>
                     var conflict = new ProviderConflict<TKey>(
                         key, ConflictPolicy.ToString(), existing.Owner, owner);
                     _conflicts.Add(conflict);
+                    Volatile.Write(ref _conflictsSnapshot, null);
                     switch (ConflictPolicy)
                     {
                         case ProviderConflictPolicy.FirstWins:
@@ -253,7 +279,7 @@ public sealed class ProviderRegistry<TKey, TProvider>
                 this, key, provider, meta, owner);
             _entries[key] = new Entry(
                 key, provider, meta, owner, ++_sequence, handle);
-            _revision++;
+            Volatile.Write(ref _revision, _revision + 1);
             changed = Changed;
         }
 
@@ -270,7 +296,7 @@ public sealed class ProviderRegistry<TKey, TProvider>
             if (!_entries.Remove(key, out var entry))
                 return false;
             entry.Handle.Deactivate();
-            _revision++;
+            Volatile.Write(ref _revision, _revision + 1);
             changed = Changed;
         }
 
@@ -301,7 +327,7 @@ public sealed class ProviderRegistry<TKey, TProvider>
             removed = keys.Length;
             if (removed == 0)
                 return 0;
-            _revision++;
+            Volatile.Write(ref _revision, _revision + 1);
             changed = Changed;
         }
 
@@ -325,7 +351,7 @@ public sealed class ProviderRegistry<TKey, TProvider>
             }
 
             _entries.Remove(handle.Key);
-            _revision++;
+            Volatile.Write(ref _revision, _revision + 1);
             changed = Changed;
         }
 
@@ -352,7 +378,7 @@ public sealed class ProviderRegistry<TKey, TProvider>
                 return;
 
             _entries[handle.Key] = entry with { Suspended = true };
-            _revision++;
+            Volatile.Write(ref _revision, _revision + 1);
             changed = Changed;
         }
 
@@ -379,7 +405,7 @@ public sealed class ProviderRegistry<TKey, TProvider>
                 return;
 
             _entries[handle.Key] = entry with { Suspended = false };
-            _revision++;
+            Volatile.Write(ref _revision, _revision + 1);
             changed = Changed;
         }
 

@@ -33,10 +33,10 @@ Map<String, dynamic>? commandPayload(CommandResult result) =>
 
 /// The typed payload of [result] when the daemon named a built-in contract.
 ///
-/// A module's payload type is not in the generated registry: the shell returns
-/// the raw map for it so a game adapter can decode its own shape. A built-in
-/// type whose `schemaVersion` is newer than this shell understands is refused
-/// instead of being silently coerced.
+/// Official module payloads are part of the generated registry. A third-party
+/// module payload type is not: the shell returns the raw map for it so a game
+/// adapter can decode its own shape. A known type whose `schemaVersion` is newer
+/// than this shell understands is refused instead of being silently coerced.
 Object? typedCommandPayload(CommandResult result) {
   final payload = commandPayload(result);
   if (payload == null) return null;

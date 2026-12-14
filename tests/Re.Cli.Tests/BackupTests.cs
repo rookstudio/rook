@@ -290,7 +290,8 @@ public sealed class BackupTests
             manifest.RootElement.GetProperty("complete").GetBoolean().Should().BeTrue();
             manifest.RootElement.GetProperty("omissions").EnumerateArray().Should().Contain(
                 omission => omission.GetProperty("gameId").GetString() == "steam:1"
-                    && omission.GetProperty("reason").GetString()!.Contains("steam"));
+                    && omission.GetProperty("reason").GetString()!.Contains("steam")
+                    && omission.GetProperty("reason").GetString()!.Contains("hoyoplay"));
         }
         finally
         {
@@ -770,7 +771,7 @@ public sealed class BackupTests
     {
         public string Id => id;
         public string DisplayName => id;
-        public string ExternalStore => "steam";
+        public IReadOnlyList<string> ExternalStores => ["steam", "hoyoplay"];
         public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
             Task.FromResult(new GameStatus(id, id, true, "test", []));
     }
@@ -782,7 +783,7 @@ public sealed class BackupTests
         public string Id => id;
         public string GameId => id;
         public string DisplayName => id;
-        public string ExternalStore => "steam";
+        public IReadOnlyList<string> ExternalStores => ["steam"];
 
         public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
             Task.FromResult(new GameStatus(id, id, true, "test", []));

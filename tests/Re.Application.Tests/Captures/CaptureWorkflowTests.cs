@@ -103,6 +103,69 @@ public sealed class CaptureWorkflowTests
     }
 
     [Fact]
+    public async Task GlobalRootsAreIncludedOnceAndFilteredSeparately()
+    {
+        using var temp = new TempDir();
+        temp.Write("captures/main.png", "main");
+        temp.Write("global/user.png", "global");
+        var game = new FakeGame(temp)
+        {
+            Roots =
+            [
+                new CaptureRoot(
+                    "screenshots", "main", Path.Combine(temp.Root, "captures"), [".png"]),
+                new CaptureRoot(
+                    "userwide", null, Path.Combine(temp.Root, "global"), [".png"]),
+            ],
+        };
+        var workflow = new CaptureWorkflow(Registry(game));
+
+        var all = await workflow.ListAsync();
+
+        all.GlobalOnly.Should().BeFalse();
+        all.Captures.Should().HaveCount(2);
+        var main = all.Captures.Single(capture => capture.FileName == "main.png");
+        var global = all.Captures.Single(capture => capture.FileName == "user.png");
+        main.InstanceId.Should().Be("main");
+        global.InstanceId.Should().BeNull();
+        main.CaptureId.Should().NotBe(global.CaptureId);
+
+        var globalOnly = await workflow.ListAsync(instanceId: CaptureInstanceIds.Global);
+
+        globalOnly.GlobalOnly.Should().BeTrue();
+        globalOnly.Captures.Should().ContainSingle()
+            .Which.FileName.Should().Be("user.png");
+        globalOnly.Captures[0].InstanceId.Should().BeNull();
+        globalOnly.Captures[0].CaptureId.Should().Be(global.CaptureId);
+
+        var concrete = await workflow.ListAsync(instanceId: "main");
+
+        concrete.GlobalOnly.Should().BeFalse();
+        concrete.Captures.Should().ContainSingle()
+            .Which.FileName.Should().Be("main.png");
+        concrete.Captures[0].CaptureId.Should().Be(main.CaptureId);
+    }
+
+    [Fact]
+    public async Task NonNullBlankInstanceIdIsAnInvalidRoot()
+    {
+        using var temp = new TempDir();
+        var game = new FakeGame(temp)
+        {
+            Roots =
+            [
+                new CaptureRoot(
+                    "screenshots", " ", Path.Combine(temp.Root, "captures"), [".png"]),
+            ],
+        };
+
+        var failure = await FluentActions.Awaiting(() =>
+                new CaptureWorkflow(Registry(game)).ListAsync())
+            .Should().ThrowAsync<CaptureException>();
+        failure.Which.Code.Should().Be(CaptureErrorCodes.InvalidSource);
+    }
+
+    [Fact]
     public async Task InvalidRootNoCapabilityAndStaleIdAreStableRefusals()
     {
         using var temp = new TempDir();

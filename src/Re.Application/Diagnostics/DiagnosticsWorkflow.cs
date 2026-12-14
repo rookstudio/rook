@@ -1,3 +1,4 @@
+using Re.Application.Product;
 using Re.Product;
 
 namespace Re.Application.Diagnostics;
@@ -21,20 +22,15 @@ public sealed class DiagnosticsWorkflow(IGameStatusRegistry games)
         games ?? throw new ArgumentNullException(nameof(games));
 
     /// <summary>Runs one diagnostic pass. <paramref name="gameId"/> is required only when more than
-    /// one installed game exposes diagnostics.</summary>
+    /// one installed game exposes diagnostics. An omitted instance id resolves the game's selected
+    /// instance, its single instance, or the shared single-install id; an ambiguous game refuses
+    /// with <see cref="DiagnosticErrorCodes.NoInstance"/>.</summary>
     public async Task<DiagnosticReport> DiagnoseAsync(
         string? gameId,
         DiagnosticRequest request,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (string.IsNullOrWhiteSpace(request.InstanceId))
-        {
-            throw new DiagnosticException(
-                DiagnosticErrorCodes.NoInstance,
-                "Pass an instance id; diagnostics never guess which instance to inspect.");
-        }
-
         if (request.TailLines is < 1 or > MaximumTailLines)
         {
             throw new DiagnosticException(
@@ -42,8 +38,10 @@ public sealed class DiagnosticsWorkflow(IGameStatusRegistry games)
                 $"A tail must be between 1 and {MaximumTailLines} lines.");
         }
 
-        var game = await ResolveAsync(gameId, ct).ConfigureAwait(false);
-        var sources = await game.ListSourcesAsync(request.InstanceId, ct).ConfigureAwait(false)
+        var (game, statusContribution) = await ResolveAsync(gameId, ct).ConfigureAwait(false);
+        var instanceId = await ResolveInstanceAsync(
+            game, statusContribution, request.InstanceId, ct).ConfigureAwait(false);
+        var sources = await game.ListSourcesAsync(instanceId, ct).ConfigureAwait(false)
             ?? [];
         ValidateSources(sources);
         if (request.SourceId is { Length: > 0 } requested
@@ -53,23 +51,27 @@ public sealed class DiagnosticsWorkflow(IGameStatusRegistry games)
             throw new DiagnosticException(
                 DiagnosticErrorCodes.NoSource,
                 $"Game '{game.GameId}' declares no diagnostic source '{requested}' for instance "
-                + $"'{request.InstanceId}'.");
+                + $"'{instanceId}'.");
         }
 
-        var report = await game.DiagnoseAsync(
-                request with { TailLines = Math.Clamp(request.TailLines, 1, MaximumTailLines) }, ct)
+        var effectiveRequest = request with
+        {
+            InstanceId = instanceId,
+            TailLines = Math.Clamp(request.TailLines, 1, MaximumTailLines),
+        };
+        var report = await game.DiagnoseAsync(effectiveRequest, ct)
             .ConfigureAwait(false)
             ?? throw new DiagnosticException(
                 DiagnosticErrorCodes.InvalidReport,
                 $"Game '{game.GameId}' returned no diagnostic report.");
         if (!string.Equals(report.GameId, game.GameId, StringComparison.Ordinal)
-            || !string.Equals(report.InstanceId, request.InstanceId, StringComparison.Ordinal))
+            || !string.Equals(report.InstanceId, instanceId, StringComparison.Ordinal))
         {
             throw new DiagnosticException(
                 DiagnosticErrorCodes.InvalidReport,
                 $"Game '{game.GameId}' returned a report for "
                 + $"'{report.GameId}/{report.InstanceId}' instead of "
-                + $"'{game.GameId}/{request.InstanceId}'.");
+                + $"'{game.GameId}/{instanceId}'.");
         }
 
         var warnings = new List<string>(report.Warnings ?? []);
@@ -78,7 +80,7 @@ public sealed class DiagnosticsWorkflow(IGameStatusRegistry games)
         var findings = Normalize(report.Findings ?? []);
         return new DiagnosticReport(
             game.GameId,
-            request.InstanceId,
+            instanceId,
             string.IsNullOrWhiteSpace(report.GeneratedUtc)
                 ? DateTimeOffset.UtcNow.ToString("O")
                 : report.GeneratedUtc,
@@ -89,9 +91,12 @@ public sealed class DiagnosticsWorkflow(IGameStatusRegistry games)
         };
     }
 
-    private async Task<IDiagnostics> ResolveAsync(string? gameId, CancellationToken ct)
+    private async Task<(IDiagnostics Game, IGameStatus? Status)> ResolveAsync(
+        string? gameId,
+        CancellationToken ct)
     {
-        var candidates = (await _games.ListAsync(ct).ConfigureAwait(false))
+        var snapshot = await _games.ListAsync(ct).ConfigureAwait(false);
+        var candidates = snapshot
             .OfType<IDiagnostics>()
             .Where(game => string.IsNullOrWhiteSpace(gameId)
                 || string.Equals(game.GameId, gameId, StringComparison.OrdinalIgnoreCase))
@@ -114,7 +119,57 @@ public sealed class DiagnosticsWorkflow(IGameStatusRegistry games)
                 + string.Join(", ", candidates.Select(game => game.GameId)));
         }
 
-        return candidates[0];
+        var selected = candidates[0];
+        var status = snapshot.FirstOrDefault(game =>
+            ReferenceEquals(game, selected)
+            || string.Equals(game.Id, selected.GameId, StringComparison.OrdinalIgnoreCase));
+        return (selected, status);
+    }
+
+    private static async Task<string> ResolveInstanceAsync(
+        IDiagnostics game,
+        IGameStatus? statusContribution,
+        string? requested,
+        CancellationToken ct)
+    {
+        GameStatus? status = null;
+        if (statusContribution is not null)
+        {
+            try
+            {
+                status = await statusContribution.InspectAsync(ct).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                status = null;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(requested))
+        {
+            if (status is { Instances.Count: > 0 }
+                && !status.Instances.Any(instance => instance is not null
+                    && string.Equals(instance.Id, requested, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new DiagnosticException(
+                    DiagnosticErrorCodes.NoInstance,
+                    $"Game '{game.GameId}' has no instance '{requested}'.");
+            }
+            return requested;
+        }
+
+        if (status is not null)
+        {
+            var resolved = GameInstanceResolver.ResolveDefault(status);
+            if (!string.IsNullOrWhiteSpace(resolved))
+                return resolved;
+            throw new DiagnosticException(
+                DiagnosticErrorCodes.NoInstance,
+                $"Game '{game.GameId}' has multiple instances and none is selected; "
+                + "pass --instance to choose one.");
+        }
+
+        return ContentInstanceIds.Single;
     }
 
     private static void ValidateSources(IReadOnlyList<DiagnosticSource> sources)

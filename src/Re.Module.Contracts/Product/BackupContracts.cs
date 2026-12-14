@@ -55,8 +55,9 @@ public sealed record BackupSet(
 /// the launcher's own archive as incomplete.</summary>
 public interface IExternalStoreGame
 {
-    /// <summary>The external store that owns install, updates and game files.</summary>
-    string ExternalStore { get; }
+    /// <summary>The external stores that may own install, updates and game files for this game,
+    /// such as <c>steam</c> or <c>hoyoplay</c>. Empty when no store can own the game.</summary>
+    IReadOnlyList<string> ExternalStores { get; }
 }
 
 /// <summary>An optional game capability, like <see cref="IContentGame"/> and <see cref="ISaveGame"/>.

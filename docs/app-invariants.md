@@ -1,5 +1,7 @@
 # Application invariants
 
+Status: current · Owner: rook · Read next: [architecture.md](architecture.md)
+
 This document records the boundaries the launcher code is expected to preserve. It is not a
 roadmap; unimplemented behavior belongs in [`known-gaps.md`](known-gaps.md).
 

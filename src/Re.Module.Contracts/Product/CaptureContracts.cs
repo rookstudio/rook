@@ -45,6 +45,13 @@ public static class CaptureMediaKinds
     public const string Video = "video";
 }
 
+/// <summary>The stable instance ids a capture root may use instead of a real instance id.</summary>
+public static class CaptureInstanceIds
+{
+    /// <summary>The user-wide or global root that does not belong to any instance.</summary>
+    public const string Global = "global";
+}
+
 /// <summary>The request one capture scan makes. <see cref="InstanceId"/> narrows the scan; null
 /// asks the game for every instance it can enumerate. The game resolves its own storage boundary;
 /// the platform never guesses a path.</summary>
@@ -52,12 +59,13 @@ public sealed record CaptureSourceRequest(string? InstanceId = null);
 
 /// <summary>One directory a game declares as a capture source. <see cref="InstanceId"/> binds the
 /// directory to the instance whose captures it holds, so a multi-instance game can return several
-/// roots in one scan. <see cref="Extensions"/> are lowercase suffixes including the dot; a file is
-/// a capture only when its suffix is declared. <see cref="Recursive"/> is false for the usual flat
-/// screenshot folder; a game that stores nested clips may opt in.</summary>
+/// roots in one scan; null declares a user-wide/global root that belongs to no instance.
+/// <see cref="Extensions"/> are lowercase suffixes including the dot; a file is a capture only when
+/// its suffix is declared. <see cref="Recursive"/> is false for the usual flat screenshot folder; a
+/// game that stores nested clips may opt in.</summary>
 public sealed record CaptureRoot(
     string Id,
-    string InstanceId,
+    string? InstanceId,
     string Path,
     IReadOnlyList<string> Extensions,
     string? DisplayName = null,
@@ -84,12 +92,13 @@ public interface ICaptureSource
 }
 
 /// <summary>One indexed capture. <see cref="CaptureId"/> is a stable token derived from the game,
-/// instance and absolute path; <see cref="Path"/> is the local file a person can open. The platform
+/// instance and absolute path; <see cref="Path"/> is the local file a person can open.
+/// <see cref="InstanceId"/> is null when the capture came from a user-wide/global root. The platform
 /// reads only file metadata, never image or video contents.</summary>
 public sealed record CaptureEntry(
     string CaptureId,
     string GameId,
-    string InstanceId,
+    string? InstanceId,
     string SourceId,
     string FileName,
     string Path,
@@ -98,7 +107,8 @@ public sealed record CaptureEntry(
     string ModifiedUtc);
 
 /// <summary>The bounded result of one capture scan. <see cref="Truncated"/> means the scan cap or
-/// the requested limit omitted older files; the order is newest first.</summary>
+/// the requested limit omitted older files; the order is newest first. The scan may include
+/// user-wide/global roots whose entries carry a null <see cref="CaptureEntry.InstanceId"/>.</summary>
 public sealed record CaptureList(
     IReadOnlyList<CaptureEntry> Captures,
     bool Truncated,
@@ -107,8 +117,13 @@ public sealed record CaptureList(
     /// <summary>The game filter the scan used, or null for all games.</summary>
     public string? GameId { get; init; }
 
-    /// <summary>The instance filter the scan used, or null for the games' enumerable instances.</summary>
+    /// <summary>The instance filter the scan used, or null for the games' enumerable instances
+    /// plus user-wide/global roots.</summary>
     public string? InstanceId { get; init; }
+
+    /// <summary>True when the scan was limited to user-wide/global roots and excluded
+    /// instance-bound roots.</summary>
+    public bool GlobalOnly { get; init; }
 }
 
 /// <summary>A capture copied to a person-chosen directory. The copy is additive: the original is

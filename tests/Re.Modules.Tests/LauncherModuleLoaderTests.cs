@@ -361,6 +361,229 @@ public sealed class LauncherModuleLoaderTests
             "the one-shot composition must dispose its generation instead of leaking /tmp trees");
     }
 
+    [Fact]
+    public void WarmSnapshotHitLeavesIdentityCacheUntouchedAndCorruptCacheRebuilds()
+    {
+        using var tree = new TempTree();
+        var moduleDirectory = tree.PathFor("modules/external-sample");
+        CopySample(moduleDirectory);
+        var cacheRoot = tree.PathFor("cache");
+
+        using (var first = LauncherModuleLoader.Load(
+                   tree.PathFor("modules"), new ModuleServices(), snapshotCacheRoot: cacheRoot))
+        {
+            first.Errors.Should().BeEmpty(string.Join("; ", first.Errors));
+        }
+
+        var generation = Directory.GetDirectories(
+            Path.Combine(cacheRoot, "external-sample")).Single();
+        var identityPath = generation + ".identities.json";
+        File.Exists(identityPath).Should().BeTrue(
+            "a module with non-shared assemblies writes its identity sidecar once");
+        var original = File.ReadAllBytes(identityPath);
+        var stamp = new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(identityPath, stamp);
+
+        using (var second = LauncherModuleLoader.Load(
+                   tree.PathFor("modules"), new ModuleServices(), snapshotCacheRoot: cacheRoot))
+        {
+            second.Errors.Should().BeEmpty(string.Join("; ", second.Errors));
+        }
+
+        File.GetLastWriteTimeUtc(identityPath).Should().Be(stamp,
+            "a warm snapshot hit with equivalent cached identities must not rewrite the sidecar");
+        File.ReadAllBytes(identityPath).Should().Equal(original);
+
+        File.WriteAllText(identityPath, "{ not json");
+        using (var third = LauncherModuleLoader.Load(
+                   tree.PathFor("modules"), new ModuleServices(), snapshotCacheRoot: cacheRoot))
+        {
+            third.Errors.Should().BeEmpty(string.Join("; ", third.Errors));
+        }
+        File.GetLastWriteTimeUtc(identityPath).Should().BeAfter(stamp);
+        File.ReadAllText(identityPath).Should().Contain("\"version\":1");
+
+        File.Delete(identityPath);
+        using (var fourth = LauncherModuleLoader.Load(
+                   tree.PathFor("modules"), new ModuleServices(), snapshotCacheRoot: cacheRoot))
+        {
+            fourth.Errors.Should().BeEmpty(string.Join("; ", fourth.Errors));
+        }
+        File.Exists(identityPath).Should().BeTrue("a missing sidecar is rebuilt from the snapshot");
+    }
+
+    [Fact]
+    public void ConflictingAssemblyAdmissionHonorsCachedIdentitiesAndSkipsRewrite()
+    {
+        using var tree = new TempTree();
+        var first = tree.PathFor("first");
+        var second = tree.PathFor("second");
+        Directory.CreateDirectory(first);
+        Directory.CreateDirectory(second);
+        File.WriteAllBytes(Path.Combine(first, "same.dll"), [0x01]);
+        File.WriteAllBytes(Path.Combine(second, "same.dll"), [0x02]);
+        var cached = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal)
+        {
+            [first] = new Dictionary<string, string>(StringComparer.Ordinal) { ["same.dll"] = "one" },
+            [second] = new Dictionary<string, string>(StringComparer.Ordinal) { ["same.dll"] = "two" },
+        };
+        var errors = new List<string>();
+        var stores = 0;
+
+        var rejected = LauncherModuleLoader.ConflictingAssemblyModules(
+            [("first", first), ("second", second)],
+            errors,
+            cached,
+            (_, _) => stores++);
+
+        rejected.Should().Equal("second");
+        errors.Should().ContainSingle().Which
+            .Should().Contain("first").And.Contain("second").And.Contain("same.dll");
+        stores.Should().Be(0, "the cached maps already equal the complete current maps");
+
+        var written = new List<IReadOnlyDictionary<string, string>>();
+        var freshErrors = new List<string>();
+        LauncherModuleLoader.ConflictingAssemblyModules(
+            [("first", first)],
+            freshErrors,
+            cachedIdentities: null,
+            (_, identities) => written.Add(identities));
+        freshErrors.Should().BeEmpty();
+        written.Should().ContainSingle();
+        written[0].Should().ContainKey("same.dll");
+    }
+
+    [Fact]
+    public void TamperedPersistentSnapshotIsRefusedEvenOnCacheHit()
+    {
+        using var tree = new TempTree();
+        var moduleDirectory = tree.PathFor("modules/external-sample");
+        CopySample(moduleDirectory);
+        var manifestPath = Path.Combine(moduleDirectory, "module.json");
+        var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(manifestPath))!.AsObject();
+        var assemblyName = manifest["assembly"]!.GetValue<string>();
+        manifest["sha256"] = ModuleTrustVerifier.ComputeSha256(
+            Path.Combine(moduleDirectory, assemblyName));
+        File.WriteAllText(manifestPath, manifest.ToJsonString());
+        var cacheRoot = tree.PathFor("cache");
+
+        using (var first = LauncherModuleLoader.Load(
+                   tree.PathFor("modules"), new ModuleServices(), snapshotCacheRoot: cacheRoot))
+        {
+            first.Errors.Should().BeEmpty(string.Join("; ", first.Errors));
+            first.Modules.Should().ContainSingle();
+        }
+
+        var generation = Directory.GetDirectories(
+            Path.Combine(cacheRoot, "external-sample")).Single();
+        var snapshotAssembly = Path.Combine(generation, assemblyName);
+        var bytes = File.ReadAllBytes(snapshotAssembly);
+        bytes[0] ^= 0xff;
+        File.WriteAllBytes(snapshotAssembly, bytes);
+
+        using (var second = LauncherModuleLoader.Load(
+                   tree.PathFor("modules"), new ModuleServices(), snapshotCacheRoot: cacheRoot))
+        {
+            second.Modules.Should().BeEmpty(
+                "a cache hit still verifies the snapshot bytes, even though source checks are skipped");
+            second.Errors.Should().Contain(error =>
+                error.Contains("digest mismatch", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public void LazyDeclaredRootDoesNotWarnAboutInactiveModules()
+    {
+        using var tree = new TempTree();
+        var active = tree.PathFor("modules/a-active");
+        CopySample(active);
+        var activeManifestPath = Path.Combine(active, "module.json");
+        var activeManifest = System.Text.Json.Nodes.JsonNode.Parse(
+            File.ReadAllText(activeManifestPath))!.AsObject();
+        activeManifest["schemaVersion"] = 3;
+        activeManifest["contributes"] = System.Text.Json.Nodes.JsonNode.Parse(
+            "{\"commandRoots\":[\"external\"]}");
+        File.WriteAllText(activeManifestPath, activeManifest.ToJsonString());
+
+        var inactive = tree.PathFor("modules/b-inactive");
+        Directory.CreateDirectory(inactive);
+        File.WriteAllText(
+            Path.Combine(inactive, "module.json"),
+            """{"schemaVersion":1,"id":"inactive","assembly":"missing.dll","entry":"Missing","minHostApi":2}""");
+        File.WriteAllBytes(Path.Combine(inactive, "Re.UnknownInactive.dll"), [0x4d, 0x5a]);
+
+        using var loaded = LauncherModuleLoader.Load(
+            tree.PathFor("modules"),
+            new ModuleServices(),
+            activeCommandRoot: "external");
+
+        loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
+        loaded.Modules.Should().ContainSingle()
+            .Which.Module.Id.Should().Be("external-sample");
+        loaded.Warnings.Should().NotContain(warning =>
+            warning.Contains("Re.UnknownInactive", StringComparison.Ordinal),
+            "inactive modules are filtered before the unclassified-assembly scan");
+    }
+
+    [Fact]
+    public void ModuleFingerprintIsStableAndSensitiveToMetadata()
+    {
+        using var tree = new TempTree();
+        var directory = tree.PathFor("fingerprint");
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, "module.json"), "{}");
+        var data = Path.Combine(directory, "data.txt");
+        File.WriteAllBytes(data, [1, 2, 3]);
+
+        var errors = new List<string>();
+        var baseline = LauncherModuleLoader.ModuleFingerprint(directory, errors);
+        baseline.Should().NotBeNull();
+        errors.Should().BeEmpty();
+        LauncherModuleLoader.ModuleFingerprint(directory, new List<string>()).Should().Be(baseline);
+
+        File.SetLastWriteTimeUtc(data, File.GetLastWriteTimeUtc(data).AddSeconds(2));
+        var mtimeChanged = LauncherModuleLoader.ModuleFingerprint(directory, new List<string>());
+        mtimeChanged.Should().NotBe(baseline);
+
+        File.WriteAllBytes(data, [1, 2, 3, 4]);
+        var contentChanged = LauncherModuleLoader.ModuleFingerprint(directory, new List<string>());
+        contentChanged.Should().NotBe(mtimeChanged);
+
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(data, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            var modeA = LauncherModuleLoader.ModuleFingerprint(directory, new List<string>());
+            File.SetUnixFileMode(
+                data,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            var modeB = LauncherModuleLoader.ModuleFingerprint(directory, new List<string>());
+            modeB.Should().NotBe(modeA);
+
+            var targetA = Path.Combine(directory, "target-a.txt");
+            var targetB = Path.Combine(directory, "target-b.txt");
+            File.WriteAllBytes(targetA, [9, 9]);
+            File.WriteAllBytes(targetB, [9, 9]);
+            var fixedTime = new DateTime(2021, 5, 6, 7, 8, 9, DateTimeKind.Utc);
+            File.SetLastWriteTimeUtc(targetA, fixedTime);
+            File.SetLastWriteTimeUtc(targetB, fixedTime);
+            var link = Path.Combine(directory, "link.txt");
+            File.CreateSymbolicLink(link, "target-a.txt");
+            var linkA = LauncherModuleLoader.ModuleFingerprint(directory, new List<string>());
+            File.Delete(link);
+            File.CreateSymbolicLink(link, "target-b.txt");
+            var linkB = LauncherModuleLoader.ModuleFingerprint(directory, new List<string>());
+            linkB.Should().NotBe(linkA, "the symlink target string is part of the fingerprint");
+
+            var outside = tree.PathFor("outside");
+            Directory.CreateDirectory(outside);
+            Directory.CreateSymbolicLink(Path.Combine(directory, "linked-dir"), outside);
+            var refusedErrors = new List<string>();
+            LauncherModuleLoader.ModuleFingerprint(directory, refusedErrors).Should().BeNull(
+                "a symlinked directory cannot be fingerprinted");
+            refusedErrors.Should().NotBeEmpty();
+        }
+    }
+
     private static ModuleManifest Manifest(
         string id,
         string[]? afterOptional = null) => new()

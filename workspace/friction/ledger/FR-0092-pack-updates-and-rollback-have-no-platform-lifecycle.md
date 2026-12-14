@@ -1,9 +1,14 @@
 # FR-0092: Pack updates and rollback have no platform lifecycle
 
-- **Status:** open
+- **Status:** fixed
 - **Severity:** p1
 - **Area:** game/minecraft
 - **Found:** 2026-12-13
+- **Fixed:** 2026-12-14
+- **Guard:** test: rook-games/games/minecraft/tests/Re.Module.Minecraft.Tests/MinecraftPackLifecycleTests.cs
+- **Guard:** test: rook-games/games/minecraft/tests/Re.Eco.Minecraft.Tests/Packs/PackStateMigrationTests.cs
+- **Guard:** test: rook/tests/Re.Application.Tests/ContentUpdates/ContentPackWorkflowTests.cs
+- **Guard:** test: rook/tests/Re.Cli.Tests/ContentPackCommandTests.cs
 - **Source:** `rook-games/games/minecraft/src/Re.Eco.Minecraft/Packs/PackModels.cs`; `rook-games/games/minecraft/modules/Re.Module.Minecraft/MinecraftContentUpdateGame.cs`; `rook/src/Re.Module.Contracts/Product/ContentUpdateContracts.cs`
 
 ## Symptom
@@ -20,8 +25,24 @@ the old archive. The same shape recurs in every pack-first game.
 rollback point. The platform has no pack-generation lifecycle contract, so each game invents its own
 registry state and cannot offer a uniform pin/check/apply/rollback.
 
-## Next
+## Resolution
 
-Add a platform pack-generation seam with pin, check, apply and rollback, or extend `IContentUpdate`
-to address a pack object rather than a single item. Migrate `PackModels`, `MinecraftPackRegistry`
-and the pack update adapter once the contract exists; do not build a second game-local history.
+The platform now defines `IContentPackLifecycle` with `ContentPackGeneration`, `ContentPackCheck`,
+pin/apply/rollback requests and results, and typed `ContentPackErrorCodes` in
+`ContentPackContracts.cs`. `ContentPackWorkflow` discovers the capability on a game contribution,
+requires confirmation for every mutation, passes the network grant through and normalizes failures;
+the CLI exposes `rl content pack list|check|pin|apply|rollback`. Minecraft migrates its durable
+desired state to schema 2 with retained generation history, active/previous/pending pointers and a
+durable `Pinned` flag (`PackDesiredStateMigration`), and `MinecraftPackLifecycle` implements apply,
+check, pin, update and rollback over those generations while preserving user-owned overrides and
+materializing through reconciliation/deployment. Local packs remain listable, checkable and
+rollbackable without inventing a remote provider; the pack update route delegates to the same
+lifecycle.
+
+## Prevention
+
+`MinecraftPackLifecycleTests` exercises pin blocking, apply/rollback history, side-effect-free
+local checks, confirmation/consent refusals and preservation of user files;
+`PackStateMigrationTests` locks schema-1 migration without inventing history.
+`ContentPackWorkflowTests` and `ContentPackCommandTests` cover confirmation, network grants,
+adapter refusal codes and CLI payloads.

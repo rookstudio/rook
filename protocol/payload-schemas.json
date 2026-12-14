@@ -36,6 +36,23 @@
         }
       }
     },
+    "ComponentListResult": {
+      "schemaVersion": 2,
+      "properties": {
+        "components": {
+          "type": "array",
+          "items": {
+            "ref": "ComponentView",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "installedCount": {
+          "type": "integer",
+          "nullable": false
+        }
+      }
+    },
     "ContentApplyResult": {
       "schemaVersion": 2,
       "properties": {
@@ -492,6 +509,92 @@
         }
       }
     },
+    "ContentPackCheck": {
+      "schemaVersion": 2,
+      "properties": {
+        "gameId": {
+          "type": "string",
+          "nullable": false
+        },
+        "instanceId": {
+          "type": "string",
+          "nullable": true
+        },
+        "packId": {
+          "type": "string",
+          "nullable": false
+        },
+        "currentVersion": {
+          "type": "string",
+          "nullable": true
+        },
+        "availableVersion": {
+          "type": "string",
+          "nullable": true
+        },
+        "available": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "pinned": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "summary": {
+          "type": "string",
+          "nullable": false
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "ContentPackResult": {
+      "schemaVersion": 2,
+      "properties": {
+        "succeeded": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "gameId": {
+          "type": "string",
+          "nullable": false
+        },
+        "instanceId": {
+          "type": "string",
+          "nullable": true
+        },
+        "packId": {
+          "type": "string",
+          "nullable": false
+        },
+        "fromVersion": {
+          "type": "string",
+          "nullable": true
+        },
+        "toVersion": {
+          "type": "string",
+          "nullable": true
+        },
+        "summary": {
+          "type": "string",
+          "nullable": false
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
     "ContentProfile": {
       "schemaVersion": 2,
       "properties": {
@@ -553,6 +656,10 @@
         },
         "edit": {
           "ref": "ContentEditView",
+          "nullable": false
+        },
+        "isActive": {
+          "type": "boolean",
           "nullable": false
         }
       }
@@ -771,6 +878,214 @@
         }
       }
     },
+    "DrgAuditView": {
+      "schemaVersion": 2,
+      "properties": {
+        "report": {
+          "ref": "DrgAuditReport",
+          "nullable": false
+        }
+      }
+    },
+    "DrgBackupsView": {
+      "schemaVersion": 2,
+      "properties": {
+        "backups": {
+          "type": "array",
+          "items": {
+            "ref": "DrgBackup",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "DrgDoctorView": {
+      "schemaVersion": 2,
+      "properties": {
+        "report": {
+          "ref": "DrgDoctorReport",
+          "nullable": false
+        }
+      }
+    },
+    "DrgGcView": {
+      "schemaVersion": 2,
+      "properties": {
+        "report": {
+          "ref": "DrgGcReport",
+          "nullable": false
+        }
+      }
+    },
+    "DrgIntegrationView": {
+      "schemaVersion": 2,
+      "properties": {
+        "apply": {
+          "ref": "DrgApplyResult",
+          "nullable": true
+        },
+        "uninstall": {
+          "ref": "DrgUninstallResult",
+          "nullable": true
+        },
+        "state": {
+          "ref": "DrgIntegrationState",
+          "nullable": false
+        }
+      }
+    },
+    "DrgModsView": {
+      "schemaVersion": 2,
+      "properties": {
+        "mods": {
+          "type": "array",
+          "items": {
+            "ref": "DrgInstalledMod",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "profile": {
+          "type": "string",
+          "nullable": false
+        },
+        "integration": {
+          "ref": "DrgIntegrationState",
+          "nullable": false
+        },
+        "add": {
+          "ref": "DrgModAddResult",
+          "nullable": true
+        },
+        "audit": {
+          "ref": "DrgAuditReport",
+          "nullable": true
+        },
+        "updates": {
+          "ref": "DrgModIoUpdateReport",
+          "nullable": true
+        }
+      }
+    },
+    "DrgPlayView": {
+      "schemaVersion": 2,
+      "properties": {
+        "accepted": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "preview": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "action": {
+          "type": "string",
+          "nullable": false
+        },
+        "command": {
+          "type": "string",
+          "nullable": true
+        },
+        "error": {
+          "type": "string",
+          "nullable": true
+        },
+        "next": {
+          "type": "string",
+          "nullable": true
+        },
+        "warning": {
+          "type": "string",
+          "nullable": true
+        },
+        "arguments": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "integration": {
+          "ref": "DrgIntegrationState",
+          "nullable": false
+        }
+      }
+    },
+    "DrgProfileView": {
+      "schemaVersion": 2,
+      "properties": {
+        "profile": {
+          "ref": "DrgProfileSummary",
+          "nullable": false
+        },
+        "previous": {
+          "type": "string",
+          "nullable": true
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "DrgProfilesView": {
+      "schemaVersion": 2,
+      "properties": {
+        "profiles": {
+          "type": "array",
+          "items": {
+            "ref": "DrgProfileSummary",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "active": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "DrgRollbackView": {
+      "schemaVersion": 2,
+      "properties": {
+        "result": {
+          "ref": "DrgRollbackResult",
+          "nullable": false
+        }
+      }
+    },
+    "DrgStatusView": {
+      "schemaVersion": 2,
+      "properties": {
+        "status": {
+          "ref": "DrgStatus",
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "DrgVerifyView": {
+      "schemaVersion": 2,
+      "properties": {
+        "report": {
+          "ref": "DrgVerifyReport",
+          "nullable": false
+        }
+      }
+    },
     "GameStats": {
       "schemaVersion": 2,
       "properties": {
@@ -977,6 +1292,1060 @@
         }
       }
     },
+    "HoYoOpenView": {
+      "schemaVersion": 2,
+      "properties": {
+        "action": {
+          "type": "string",
+          "nullable": false
+        },
+        "command": {
+          "type": "string",
+          "nullable": false
+        },
+        "started": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "detail": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "HoYoPlayView": {
+      "schemaVersion": 2,
+      "properties": {
+        "action": {
+          "type": "string",
+          "nullable": false
+        },
+        "command": {
+          "type": "string",
+          "nullable": false
+        },
+        "started": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "version": {
+          "type": "string",
+          "nullable": true
+        },
+        "next": {
+          "type": "string",
+          "nullable": true
+        },
+        "detail": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "HoYoSetupView": {
+      "schemaVersion": 2,
+      "properties": {
+        "gameDirectory": {
+          "type": "string",
+          "nullable": true
+        },
+        "latestVersionOverride": {
+          "type": "string",
+          "nullable": true
+        },
+        "found": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "ready": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "version": {
+          "type": "string",
+          "nullable": true
+        },
+        "next": {
+          "type": "string",
+          "nullable": true
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "HoYoStatusView": {
+      "schemaVersion": 2,
+      "properties": {
+        "installation": {
+          "type": "string",
+          "nullable": true
+        },
+        "source": {
+          "type": "string",
+          "nullable": true
+        },
+        "steamInstall": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "version": {
+          "type": "string",
+          "nullable": true
+        },
+        "channel": {
+          "type": "string",
+          "nullable": true
+        },
+        "subChannel": {
+          "type": "string",
+          "nullable": true
+        },
+        "cps": {
+          "type": "string",
+          "nullable": true
+        },
+        "sdkVersion": {
+          "type": "string",
+          "nullable": true
+        },
+        "branch": {
+          "type": "string",
+          "nullable": true
+        },
+        "explicitRoot": {
+          "type": "string",
+          "nullable": true
+        },
+        "latestVersionOverride": {
+          "type": "string",
+          "nullable": true
+        },
+        "userData": {
+          "type": "string",
+          "nullable": true
+        },
+        "next": {
+          "type": "string",
+          "nullable": true
+        },
+        "problems": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "HytaleDiscoveryView": {
+      "schemaVersion": 2,
+      "properties": {
+        "installations": {
+          "type": "array",
+          "items": {
+            "ref": "HytaleInstallView",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "searched": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "HytaleDoctorView": {
+      "schemaVersion": 2,
+      "properties": {
+        "discovery": {
+          "ref": "HytaleDiscoveryView",
+          "nullable": false
+        },
+        "instances": {
+          "type": "array",
+          "items": {
+            "ref": "HytaleInstanceView",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "profiles": {
+          "type": "array",
+          "items": {
+            "ref": "HytaleProfileView",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "selectedInstanceId": {
+          "type": "string",
+          "nullable": true
+        },
+        "selectedProfileId": {
+          "type": "string",
+          "nullable": true
+        },
+        "clientInstalled": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "assetsPresent": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "javaExecutable": {
+          "type": "string",
+          "nullable": true
+        },
+        "javaFound": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "javaCompatible": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "javaMajor": {
+          "type": "integer",
+          "nullable": true
+        },
+        "running": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "next": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
+    "HytaleImportView": {
+      "schemaVersion": 2,
+      "properties": {
+        "instancesAdded": {
+          "type": "integer",
+          "nullable": false
+        },
+        "instancesSkipped": {
+          "type": "integer",
+          "nullable": false
+        },
+        "profilesAdded": {
+          "type": "integer",
+          "nullable": false
+        },
+        "profilesSkipped": {
+          "type": "integer",
+          "nullable": false
+        },
+        "roots": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "HytaleInstallResultView": {
+      "schemaVersion": 2,
+      "properties": {
+        "version": {
+          "type": "string",
+          "nullable": false
+        },
+        "patchline": {
+          "type": "string",
+          "nullable": false
+        },
+        "gameDirectory": {
+          "type": "string",
+          "nullable": false
+        },
+        "clientExecutable": {
+          "type": "string",
+          "nullable": false
+        },
+        "hasAssets": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "archivePath": {
+          "type": "string",
+          "nullable": false
+        },
+        "archiveBytes": {
+          "type": "integer",
+          "nullable": false
+        },
+        "mirror": {
+          "type": "string",
+          "nullable": true
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": true
+        }
+      }
+    },
+    "HytaleInstanceEditView": {
+      "schemaVersion": 2,
+      "properties": {
+        "id": {
+          "type": "string",
+          "nullable": false
+        },
+        "name": {
+          "type": "string",
+          "nullable": false
+        },
+        "notes": {
+          "type": "string",
+          "nullable": true
+        },
+        "description": {
+          "type": "string",
+          "nullable": true
+        },
+        "iconPath": {
+          "type": "string",
+          "nullable": true
+        },
+        "environment": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": true
+        }
+      }
+    },
+    "HytaleInstanceList": {
+      "schemaVersion": 2,
+      "properties": {
+        "instances": {
+          "type": "array",
+          "items": {
+            "ref": "HytaleInstanceView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "HytaleInstanceRemoveView": {
+      "schemaVersion": 2,
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "deletedUserData": {
+          "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
+    "HytaleInstanceView": {
+      "schemaVersion": 2,
+      "properties": {
+        "id": {
+          "type": "string",
+          "nullable": false
+        },
+        "name": {
+          "type": "string",
+          "nullable": false
+        },
+        "kind": {
+          "type": "string",
+          "nullable": false
+        },
+        "source": {
+          "type": "string",
+          "nullable": false
+        },
+        "gameDirectory": {
+          "type": "string",
+          "nullable": false
+        },
+        "userDataDirectory": {
+          "type": "string",
+          "nullable": false
+        },
+        "ownsUserData": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "javaExecutable": {
+          "type": "string",
+          "nullable": true
+        },
+        "branch": {
+          "type": "string",
+          "nullable": false
+        },
+        "build": {
+          "type": "string",
+          "nullable": true
+        },
+        "versionName": {
+          "type": "string",
+          "nullable": true
+        },
+        "selected": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "installed": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "mods": {
+          "type": "integer",
+          "nullable": false
+        },
+        "worlds": {
+          "type": "integer",
+          "nullable": false
+        },
+        "playedSeconds": {
+          "type": "integer",
+          "nullable": false
+        },
+        "lastPlayed": {
+          "type": "string",
+          "nullable": true,
+          "format": null
+        },
+        "notes": {
+          "type": "string",
+          "nullable": true
+        },
+        "description": {
+          "type": "string",
+          "nullable": true
+        },
+        "iconPath": {
+          "type": "string",
+          "nullable": true
+        },
+        "environment": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": true
+        },
+        "running": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "sessionId": {
+          "type": "string",
+          "nullable": true
+        },
+        "sessionStartedAt": {
+          "type": "string",
+          "nullable": true,
+          "format": null
+        }
+      }
+    },
+    "HytaleJavaView": {
+      "schemaVersion": 2,
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "javaExecutable": {
+          "type": "string",
+          "nullable": true
+        },
+        "exists": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "compatible": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "major": {
+          "type": "integer",
+          "nullable": true
+        },
+        "detail": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "HytaleLogList": {
+      "schemaVersion": 2,
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "ref": "HytaleLogSource",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "HytaleLogTail": {
+      "schemaVersion": 2,
+      "properties": {
+        "sourceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "kind": {
+          "type": "string",
+          "nullable": false
+        },
+        "path": {
+          "type": "string",
+          "nullable": false
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "ref": "HytaleLogEntry",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "levels": {
+          "type": "array",
+          "items": {
+            "ref": "HytaleLogLevelCount",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "truncated": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "warning": {
+          "type": "string",
+          "nullable": true
+        },
+        "totalLines": {
+          "type": "integer",
+          "nullable": false
+        },
+        "startLine": {
+          "type": "integer",
+          "nullable": false
+        },
+        "nextCursor": {
+          "type": "integer",
+          "nullable": false
+        },
+        "reset": {
+          "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
+    "HytaleMirrorList": {
+      "schemaVersion": 2,
+      "properties": {
+        "mirrors": {
+          "type": "array",
+          "items": {
+            "ref": "HytaleMirrorView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "HytaleMirrorRemoveView": {
+      "schemaVersion": 2,
+      "properties": {
+        "mirrorId": {
+          "type": "string",
+          "nullable": false
+        },
+        "removed": {
+          "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
+    "HytaleMirrorSpeedList": {
+      "schemaVersion": 2,
+      "properties": {
+        "mirrors": {
+          "type": "array",
+          "items": {
+            "ref": "HytaleMirrorSpeedView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "HytaleMirrorView": {
+      "schemaVersion": 2,
+      "properties": {
+        "id": {
+          "type": "string",
+          "nullable": false
+        },
+        "name": {
+          "type": "string",
+          "nullable": false
+        },
+        "source": {
+          "type": "string",
+          "nullable": false
+        },
+        "addedAt": {
+          "type": "string",
+          "nullable": false,
+          "format": null
+        }
+      }
+    },
+    "HytaleModList": {
+      "schemaVersion": 2,
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "mods": {
+          "type": "array",
+          "items": {
+            "ref": "HytaleModInfo",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "HytaleModUpdatePlan": {
+      "schemaVersion": 2,
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "instanceName": {
+          "type": "string",
+          "nullable": false
+        },
+        "gameVersion": {
+          "type": "string",
+          "nullable": false
+        },
+        "selections": {
+          "type": "array",
+          "items": {
+            "ref": "HytaleModSelection",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "ref": "HytaleModUpdateChange",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "HytalePackageExportView": {
+      "schemaVersion": 2,
+      "properties": {
+        "kind": {
+          "type": "string",
+          "nullable": false
+        },
+        "format": {
+          "type": "string",
+          "nullable": false
+        },
+        "destination": {
+          "type": "string",
+          "nullable": false
+        },
+        "files": {
+          "type": "integer",
+          "nullable": false
+        },
+        "bytes": {
+          "type": "integer",
+          "nullable": false
+        }
+      }
+    },
+    "HytalePackageImportView": {
+      "schemaVersion": 2,
+      "properties": {
+        "format": {
+          "type": "string",
+          "nullable": false
+        },
+        "kind": {
+          "type": "string",
+          "nullable": false
+        },
+        "registered": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "instanceId": {
+          "type": "string",
+          "nullable": true
+        },
+        "instanceName": {
+          "type": "string",
+          "nullable": true
+        },
+        "gameDirectory": {
+          "type": "string",
+          "nullable": false
+        },
+        "userDataDirectory": {
+          "type": "string",
+          "nullable": true
+        },
+        "clientInstalled": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "files": {
+          "type": "integer",
+          "nullable": false
+        },
+        "next": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
+    "HytalePlayView": {
+      "schemaVersion": 2,
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "profileId": {
+          "type": "string",
+          "nullable": false
+        },
+        "preview": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "started": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "exitCode": {
+          "type": "integer",
+          "nullable": true
+        },
+        "launch": {
+          "type": "string",
+          "nullable": false
+        },
+        "online": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "accountId": {
+          "type": "string",
+          "nullable": true
+        },
+        "sessionId": {
+          "type": "string",
+          "nullable": true
+        },
+        "detached": {
+          "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
+    "HytaleProfileDeleteView": {
+      "schemaVersion": 2,
+      "properties": {
+        "profileId": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
+    "HytaleProfileList": {
+      "schemaVersion": 2,
+      "properties": {
+        "profiles": {
+          "type": "array",
+          "items": {
+            "ref": "HytaleProfileView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "HytaleProfileView": {
+      "schemaVersion": 2,
+      "properties": {
+        "id": {
+          "type": "string",
+          "nullable": false
+        },
+        "name": {
+          "type": "string",
+          "nullable": false
+        },
+        "uuid": {
+          "type": "string",
+          "nullable": false
+        },
+        "selected": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "createdAt": {
+          "type": "string",
+          "nullable": false,
+          "format": null
+        }
+      }
+    },
+    "HytaleRuntimeView": {
+      "schemaVersion": 2,
+      "properties": {
+        "version": {
+          "type": "string",
+          "nullable": false
+        },
+        "javaExecutable": {
+          "type": "string",
+          "nullable": false
+        },
+        "os": {
+          "type": "string",
+          "nullable": false
+        },
+        "arch": {
+          "type": "string",
+          "nullable": false
+        },
+        "installed": {
+          "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
+    "HytaleSetupView": {
+      "schemaVersion": 2,
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "profileId": {
+          "type": "string",
+          "nullable": false
+        },
+        "gameDirectory": {
+          "type": "string",
+          "nullable": false
+        },
+        "userDataDirectory": {
+          "type": "string",
+          "nullable": false
+        },
+        "javaExecutable": {
+          "type": "string",
+          "nullable": true
+        },
+        "next": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
+    "HytaleStatusView": {
+      "schemaVersion": 2,
+      "properties": {
+        "discovery": {
+          "ref": "HytaleDiscoveryView",
+          "nullable": false
+        },
+        "instances": {
+          "type": "array",
+          "items": {
+            "ref": "HytaleInstanceView",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "profiles": {
+          "type": "array",
+          "items": {
+            "ref": "HytaleProfileView",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "selectedInstanceId": {
+          "type": "string",
+          "nullable": true
+        },
+        "selectedProfileId": {
+          "type": "string",
+          "nullable": true
+        },
+        "clientExecutable": {
+          "type": "string",
+          "nullable": true
+        },
+        "clientInstalled": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "javaExecutable": {
+          "type": "string",
+          "nullable": true
+        },
+        "javaFound": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "running": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "next": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
+    "HytaleWorldDeleteView": {
+      "schemaVersion": 2,
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "name": {
+          "type": "string",
+          "nullable": false
+        },
+        "path": {
+          "type": "string",
+          "nullable": false
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "nullable": true
+        },
+        "deleted": {
+          "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
+    "HytaleWorldList": {
+      "schemaVersion": 2,
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "worlds": {
+          "type": "array",
+          "items": {
+            "ref": "HytaleWorldInfo",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "HytaleWorldView": {
+      "schemaVersion": 2,
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "name": {
+          "type": "string",
+          "nullable": false
+        },
+        "path": {
+          "type": "string",
+          "nullable": false
+        },
+        "lastWrite": {
+          "type": "string",
+          "nullable": true,
+          "format": null
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "nullable": true
+        },
+        "previewPath": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
     "LauncherAccountBindingsView": {
       "schemaVersion": 2,
       "properties": {
@@ -1162,6 +2531,19 @@
           "type": "array",
           "items": {
             "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherContentPackGenerationList": {
+      "schemaVersion": 2,
+      "properties": {
+        "generations": {
+          "type": "array",
+          "items": {
+            "ref": "ContentPackGeneration",
             "nullable": false
           },
           "nullable": false
@@ -1498,6 +2880,10 @@
         "requiresClosedGame": {
           "type": "boolean",
           "nullable": false
+        },
+        "activity": {
+          "ref": "LauncherInstanceActivity",
+          "nullable": true
         }
       }
     },
@@ -1534,6 +2920,298 @@
           "type": "array",
           "items": {
             "ref": "GameVersionInfo",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherInstallPlanView": {
+      "schemaVersion": 2,
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "stageCount": {
+          "type": "integer",
+          "nullable": false
+        },
+        "payloadBytes": {
+          "type": "integer",
+          "nullable": false
+        },
+        "networkBytes": {
+          "type": "integer",
+          "nullable": false
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherSourceView",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "stages": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherPlanStageView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherInstallResult": {
+      "schemaVersion": 2,
+      "properties": {
+        "operationId": {
+          "type": "string",
+          "nullable": false
+        },
+        "status": {
+          "type": "string",
+          "nullable": false
+        },
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "outcome": {
+          "type": "string",
+          "nullable": false
+        },
+        "applied": {
+          "type": "integer",
+          "nullable": false
+        },
+        "skipped": {
+          "type": "integer",
+          "nullable": false
+        },
+        "succeeded": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "failed": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherFailureView",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "declinedStages": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "recovered": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherRecoveryView",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "unconsentedSources": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherInstanceList": {
+      "schemaVersion": 2,
+      "properties": {
+        "instances": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherInstanceView",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "selectedInstanceId": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "LauncherInstanceView": {
+      "schemaVersion": 2,
+      "properties": {
+        "id": {
+          "type": "string",
+          "nullable": false
+        },
+        "name": {
+          "type": "string",
+          "nullable": false
+        },
+        "gameId": {
+          "type": "string",
+          "nullable": false
+        },
+        "gameVersion": {
+          "type": "string",
+          "nullable": true
+        },
+        "selected": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "installed": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "pendingInstall": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "accountId": {
+          "type": "string",
+          "nullable": true
+        },
+        "facts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "image": {
+          "ref": "ImageRef",
+          "nullable": true
+        },
+        "activity": {
+          "ref": "LauncherInstanceActivity",
+          "nullable": true
+        },
+        "metadata": {
+          "ref": "LauncherInstanceMetadata",
+          "nullable": true
+        }
+      }
+    },
+    "LauncherJavaRuntimeList": {
+      "schemaVersion": 2,
+      "properties": {
+        "runtimes": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherJavaRuntimeView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherLaunchResult": {
+      "schemaVersion": 2,
+      "properties": {
+        "operationId": {
+          "type": "string",
+          "nullable": false
+        },
+        "status": {
+          "type": "string",
+          "nullable": false
+        },
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "accountId": {
+          "type": "string",
+          "nullable": false
+        },
+        "approved": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "started": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "successful": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "consent": {
+          "type": "string",
+          "nullable": false
+        },
+        "refusal": {
+          "type": "string",
+          "nullable": true
+        },
+        "exitCode": {
+          "type": "integer",
+          "nullable": true
+        },
+        "error": {
+          "type": "string",
+          "nullable": true
+        },
+        "diagnostics": {
+          "type": "string",
+          "nullable": true
+        },
+        "caveat": {
+          "type": "string",
+          "nullable": true
+        },
+        "recovered": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherModList": {
+      "schemaVersion": 2,
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "mods": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherModView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherModSearchResult": {
+      "schemaVersion": 2,
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "query": {
+          "type": "string",
+          "nullable": false
+        },
+        "mods": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherModHit",
             "nullable": false
           },
           "nullable": false
@@ -1578,6 +3256,162 @@
         }
       }
     },
+    "LauncherPackExportView": {
+      "schemaVersion": 2,
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "file": {
+          "type": "string",
+          "nullable": false
+        },
+        "format": {
+          "type": "string",
+          "nullable": false
+        },
+        "generation": {
+          "type": "string",
+          "nullable": false
+        },
+        "downloads": {
+          "type": "integer",
+          "nullable": false
+        },
+        "overrides": {
+          "type": "integer",
+          "nullable": false
+        }
+      }
+    },
+    "LauncherPackImportView": {
+      "schemaVersion": 2,
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "operationId": {
+          "type": "string",
+          "nullable": false
+        },
+        "status": {
+          "type": "string",
+          "nullable": false
+        },
+        "outcome": {
+          "type": "string",
+          "nullable": false
+        },
+        "applied": {
+          "type": "integer",
+          "nullable": false
+        },
+        "skipped": {
+          "type": "integer",
+          "nullable": false
+        },
+        "succeeded": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "failed": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherFailureView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherPackView": {
+      "schemaVersion": 2,
+      "properties": {
+        "format": {
+          "type": "string",
+          "nullable": false
+        },
+        "name": {
+          "type": "string",
+          "nullable": false
+        },
+        "version": {
+          "type": "string",
+          "nullable": false
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "downloads": {
+          "type": "integer",
+          "nullable": false
+        },
+        "overrides": {
+          "type": "integer",
+          "nullable": false
+        },
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherPlayView": {
+      "schemaVersion": 2,
+      "properties": {
+        "accountId": {
+          "type": "string",
+          "nullable": false
+        },
+        "username": {
+          "type": "string",
+          "nullable": false
+        },
+        "provider": {
+          "type": "string",
+          "nullable": false
+        },
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "gameVersion": {
+          "type": "string",
+          "nullable": false
+        },
+        "loader": {
+          "ref": "LauncherLoaderView",
+          "nullable": true
+        },
+        "install": {
+          "type": "string",
+          "nullable": false
+        },
+        "launch": {
+          "type": "string",
+          "nullable": false
+        },
+        "launchResult": {
+          "ref": "LauncherLaunchResult",
+          "nullable": true
+        },
+        "next": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
     "LauncherSaveSetList": {
       "schemaVersion": 2,
       "properties": {
@@ -1603,6 +3437,35 @@
           "nullable": false
         },
         "next": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "LauncherServerJoin": {
+      "schemaVersion": 2,
+      "properties": {
+        "gameId": {
+          "type": "string",
+          "nullable": false
+        },
+        "serverId": {
+          "type": "string",
+          "nullable": false
+        },
+        "subjectKind": {
+          "type": "string",
+          "nullable": false
+        },
+        "subjectId": {
+          "type": "string",
+          "nullable": false
+        },
+        "command": {
+          "ref": "LauncherNextCommand",
+          "nullable": false
+        },
+        "summary": {
           "type": "string",
           "nullable": true
         }
@@ -2023,6 +3886,94 @@
         }
       }
     },
+    "LauncherSnapshotDeleteView": {
+      "schemaVersion": 2,
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "snapshotId": {
+          "type": "string",
+          "nullable": false
+        },
+        "deleted": {
+          "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
+    "LauncherSnapshotList": {
+      "schemaVersion": 2,
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "snapshots": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherSnapshotView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherSnapshotRestoreView": {
+      "schemaVersion": 2,
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "snapshotId": {
+          "type": "string",
+          "nullable": false
+        },
+        "files": {
+          "type": "integer",
+          "nullable": false
+        },
+        "safetySnapshot": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
+    "LauncherStoreCollectionView": {
+      "schemaVersion": 2,
+      "properties": {
+        "confirmed": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "reachable": {
+          "type": "integer",
+          "nullable": false
+        },
+        "collectable": {
+          "type": "integer",
+          "nullable": false
+        },
+        "reclaimableBytes": {
+          "type": "integer",
+          "nullable": false
+        },
+        "collected": {
+          "type": "integer",
+          "nullable": false
+        },
+        "reclaimedBytes": {
+          "type": "integer",
+          "nullable": false
+        },
+        "nothingToCollect": {
+          "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
     "LauncherUpdateApplyView": {
       "schemaVersion": 2,
       "properties": {
@@ -2093,6 +4044,1534 @@
           "nullable": false
         },
         "notes": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "LauncherVersionList": {
+      "schemaVersion": 2,
+      "properties": {
+        "versions": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherVersionView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LibraryArtworkResult": {
+      "schemaVersion": 2,
+      "properties": {
+        "action": {
+          "type": "string",
+          "nullable": false
+        },
+        "preview": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "total": {
+          "type": "integer",
+          "nullable": false
+        },
+        "cached": {
+          "type": "integer",
+          "nullable": false
+        },
+        "skipped": {
+          "type": "integer",
+          "nullable": false
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "ref": "LibraryArtworkEntry",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "detail": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "LibraryEntryDetail": {
+      "schemaVersion": 2,
+      "properties": {
+        "entry": {
+          "ref": "LibraryEntryView",
+          "nullable": false
+        }
+      }
+    },
+    "LibraryEntryList": {
+      "schemaVersion": 2,
+      "properties": {
+        "games": {
+          "type": "array",
+          "items": {
+            "ref": "LibraryEntryView",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "total": {
+          "type": "integer",
+          "nullable": false
+        }
+      }
+    },
+    "LibraryExport": {
+      "schemaVersion": 2,
+      "properties": {
+        "schemaVersion": {
+          "type": "integer",
+          "nullable": false
+        },
+        "games": {
+          "type": "array",
+          "items": {
+            "ref": "LocalGame",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LibraryImportResult": {
+      "schemaVersion": 2,
+      "properties": {
+        "source": {
+          "type": "string",
+          "nullable": false
+        },
+        "found": {
+          "type": "integer",
+          "nullable": false
+        },
+        "imported": {
+          "type": "integer",
+          "nullable": false
+        },
+        "skipped": {
+          "type": "integer",
+          "nullable": false
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "ref": "LibraryImportEntry",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "detail": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "LibraryInstallPlan": {
+      "schemaVersion": 2,
+      "properties": {
+        "recipeId": {
+          "type": "string",
+          "nullable": false
+        },
+        "name": {
+          "type": "string",
+          "nullable": false
+        },
+        "installRoot": {
+          "type": "string",
+          "nullable": false
+        },
+        "stageCount": {
+          "type": "integer",
+          "nullable": false
+        },
+        "payloadBytes": {
+          "type": "integer",
+          "nullable": false
+        },
+        "networkBytes": {
+          "type": "integer",
+          "nullable": false
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "ref": "InstallSource",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "stages": {
+          "type": "array",
+          "items": {
+            "ref": "InstallPlanStage",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "existing": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "existingStatus": {
+          "type": "string",
+          "nullable": true
+        },
+        "recipePath": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "LibraryInstallResult": {
+      "schemaVersion": 2,
+      "properties": {
+        "accepted": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "preview": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "action": {
+          "type": "string",
+          "nullable": false
+        },
+        "recipeId": {
+          "type": "string",
+          "nullable": false
+        },
+        "installRoot": {
+          "type": "string",
+          "nullable": false
+        },
+        "status": {
+          "type": "string",
+          "nullable": false
+        },
+        "stepsCompleted": {
+          "type": "integer",
+          "nullable": false
+        },
+        "stepsTotal": {
+          "type": "integer",
+          "nullable": false
+        },
+        "gameId": {
+          "type": "string",
+          "nullable": true
+        },
+        "errorCode": {
+          "type": "string",
+          "nullable": true
+        },
+        "error": {
+          "type": "string",
+          "nullable": true
+        },
+        "warning": {
+          "type": "string",
+          "nullable": true
+        },
+        "next": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "LibraryInstallStatus": {
+      "schemaVersion": 2,
+      "properties": {
+        "recipeId": {
+          "type": "string",
+          "nullable": false
+        },
+        "name": {
+          "type": "string",
+          "nullable": true
+        },
+        "installRoot": {
+          "type": "string",
+          "nullable": true
+        },
+        "status": {
+          "type": "string",
+          "nullable": false
+        },
+        "stageIndex": {
+          "type": "integer",
+          "nullable": false
+        },
+        "stepIndex": {
+          "type": "integer",
+          "nullable": false
+        },
+        "stepsCompleted": {
+          "type": "integer",
+          "nullable": false
+        },
+        "stepsTotal": {
+          "type": "integer",
+          "nullable": false
+        },
+        "startedAt": {
+          "type": "string",
+          "nullable": true,
+          "format": null
+        },
+        "updatedAt": {
+          "type": "string",
+          "nullable": true,
+          "format": null
+        },
+        "error": {
+          "type": "string",
+          "nullable": true
+        },
+        "recipePath": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "LibraryInstallUninstallResult": {
+      "schemaVersion": 2,
+      "properties": {
+        "accepted": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "preview": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "recipeId": {
+          "type": "string",
+          "nullable": false
+        },
+        "installRoot": {
+          "type": "string",
+          "nullable": false
+        },
+        "status": {
+          "type": "string",
+          "nullable": false
+        },
+        "removed": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "kept": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "warning": {
+          "type": "string",
+          "nullable": true
+        },
+        "next": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "LibraryInstallVerification": {
+      "schemaVersion": 2,
+      "properties": {
+        "recipeId": {
+          "type": "string",
+          "nullable": false
+        },
+        "name": {
+          "type": "string",
+          "nullable": true
+        },
+        "installRoot": {
+          "type": "string",
+          "nullable": false
+        },
+        "status": {
+          "type": "string",
+          "nullable": false
+        },
+        "clean": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "ownedFiles": {
+          "type": "integer",
+          "nullable": false
+        },
+        "ownedDirectories": {
+          "type": "integer",
+          "nullable": false
+        },
+        "missing": {
+          "type": "integer",
+          "nullable": false
+        },
+        "modified": {
+          "type": "integer",
+          "nullable": false
+        },
+        "unowned": {
+          "type": "integer",
+          "nullable": false
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "ref": "LibraryInstallVerificationIssue",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "unverifiable": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LibraryLaunchResult": {
+      "schemaVersion": 2,
+      "properties": {
+        "accepted": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "preview": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "action": {
+          "type": "string",
+          "nullable": false
+        },
+        "id": {
+          "type": "string",
+          "nullable": false
+        },
+        "profileId": {
+          "type": "string",
+          "nullable": true
+        },
+        "processId": {
+          "type": "string",
+          "nullable": true
+        },
+        "command": {
+          "type": "string",
+          "nullable": true
+        },
+        "errorCode": {
+          "type": "string",
+          "nullable": true
+        },
+        "error": {
+          "type": "string",
+          "nullable": true
+        },
+        "warning": {
+          "type": "string",
+          "nullable": true
+        },
+        "next": {
+          "type": "string",
+          "nullable": true
+        },
+        "status": {
+          "ref": "LibraryEntryView",
+          "nullable": true
+        },
+        "operationId": {
+          "type": "string",
+          "nullable": true
+        },
+        "exitCode": {
+          "type": "integer",
+          "nullable": true
+        },
+        "supervised": {
+          "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
+    "LibraryMetadataResult": {
+      "schemaVersion": 2,
+      "properties": {
+        "id": {
+          "type": "string",
+          "nullable": false
+        },
+        "provider": {
+          "type": "string",
+          "nullable": false
+        },
+        "preview": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "updated": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "artwork": {
+          "type": "array",
+          "items": {
+            "ref": "LibraryArtworkEntry",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "detail": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "LibraryRunnerList": {
+      "schemaVersion": 2,
+      "properties": {
+        "runners": {
+          "type": "array",
+          "items": {
+            "ref": "DiscoveredRunner",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LibraryScanResult": {
+      "schemaVersion": 2,
+      "properties": {
+        "source": {
+          "type": "string",
+          "nullable": false
+        },
+        "applied": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "directories": {
+          "type": "integer",
+          "nullable": false
+        },
+        "scanned": {
+          "type": "integer",
+          "nullable": false
+        },
+        "ignored": {
+          "type": "integer",
+          "nullable": false
+        },
+        "ready": {
+          "type": "integer",
+          "nullable": false
+        },
+        "imported": {
+          "type": "integer",
+          "nullable": false
+        },
+        "skipped": {
+          "type": "integer",
+          "nullable": false
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "ref": "LibraryScanEntry",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "detail": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "LibrarySessionActionResult": {
+      "schemaVersion": 2,
+      "properties": {
+        "accepted": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "preview": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "action": {
+          "type": "string",
+          "nullable": false
+        },
+        "sessionId": {
+          "type": "string",
+          "nullable": true
+        },
+        "gameId": {
+          "type": "string",
+          "nullable": false
+        },
+        "state": {
+          "type": "string",
+          "nullable": true
+        },
+        "message": {
+          "type": "string",
+          "nullable": true
+        },
+        "errorCode": {
+          "type": "string",
+          "nullable": true
+        },
+        "next": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "LibrarySessionList": {
+      "schemaVersion": 2,
+      "properties": {
+        "sessions": {
+          "type": "array",
+          "items": {
+            "ref": "LibrarySessionView",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "runningOnly": {
+          "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
+    "LocalGameActionResult": {
+      "schemaVersion": 2,
+      "properties": {
+        "accepted": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "preview": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "action": {
+          "type": "string",
+          "nullable": false
+        },
+        "id": {
+          "type": "string",
+          "nullable": false
+        },
+        "profileId": {
+          "type": "string",
+          "nullable": true
+        },
+        "processId": {
+          "type": "string",
+          "nullable": true
+        },
+        "command": {
+          "type": "string",
+          "nullable": true
+        },
+        "errorCode": {
+          "type": "string",
+          "nullable": true
+        },
+        "error": {
+          "type": "string",
+          "nullable": true
+        },
+        "warning": {
+          "type": "string",
+          "nullable": true
+        },
+        "next": {
+          "type": "string",
+          "nullable": true
+        },
+        "status": {
+          "ref": "LocalGameStatus",
+          "nullable": true
+        },
+        "operationId": {
+          "type": "string",
+          "nullable": true
+        },
+        "exitCode": {
+          "type": "integer",
+          "nullable": true
+        },
+        "supervised": {
+          "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
+    "LocalGameStatus": {
+      "schemaVersion": 2,
+      "properties": {
+        "id": {
+          "type": "string",
+          "nullable": false
+        },
+        "name": {
+          "type": "string",
+          "nullable": false
+        },
+        "sortName": {
+          "type": "string",
+          "nullable": true
+        },
+        "year": {
+          "type": "integer",
+          "nullable": true
+        },
+        "developer": {
+          "type": "string",
+          "nullable": true
+        },
+        "publisher": {
+          "type": "string",
+          "nullable": true
+        },
+        "platform": {
+          "type": "string",
+          "nullable": true
+        },
+        "description": {
+          "type": "string",
+          "nullable": true
+        },
+        "genres": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "categories": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "favorite": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "hidden": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "notes": {
+          "type": "string",
+          "nullable": true
+        },
+        "logoPath": {
+          "type": "string",
+          "nullable": true
+        },
+        "logoFound": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "coverPath": {
+          "type": "string",
+          "nullable": true
+        },
+        "coverFound": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "runner": {
+          "type": "string",
+          "nullable": false
+        },
+        "runnerKind": {
+          "type": "string",
+          "nullable": false
+        },
+        "runnerId": {
+          "type": "string",
+          "nullable": true
+        },
+        "wineArch": {
+          "type": "string",
+          "nullable": true
+        },
+        "dllOverrides": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "wrappers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "executable": {
+          "type": "string",
+          "nullable": false
+        },
+        "workingDirectory": {
+          "type": "string",
+          "nullable": true
+        },
+        "prefix": {
+          "type": "string",
+          "nullable": true
+        },
+        "arguments": {
+          "type": "string",
+          "nullable": true
+        },
+        "environmentKeys": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "executableFound": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "runnerFound": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "workingDirectoryFound": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "prefixFound": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "ready": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "summary": {
+          "type": "string",
+          "nullable": false
+        },
+        "next": {
+          "type": "string",
+          "nullable": true
+        },
+        "command": {
+          "type": "string",
+          "nullable": false
+        },
+        "defaultProfileId": {
+          "type": "string",
+          "nullable": true
+        },
+        "profiles": {
+          "type": "array",
+          "items": {
+            "ref": "LocalLaunchProfileStatus",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "addedAt": {
+          "type": "string",
+          "nullable": true,
+          "format": null
+        },
+        "lastLaunchedAt": {
+          "type": "string",
+          "nullable": true,
+          "format": null
+        },
+        "playtimeSeconds": {
+          "type": "integer",
+          "nullable": false
+        },
+        "launchCount": {
+          "type": "integer",
+          "nullable": false
+        },
+        "selectedProfileId": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "ManagedComponentActionResult": {
+      "schemaVersion": 2,
+      "properties": {
+        "accepted": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "preview": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "action": {
+          "type": "string",
+          "nullable": false
+        },
+        "kind": {
+          "type": "string",
+          "nullable": false
+        },
+        "componentId": {
+          "type": "string",
+          "nullable": true
+        },
+        "gameId": {
+          "type": "string",
+          "nullable": true
+        },
+        "profileId": {
+          "type": "string",
+          "nullable": true
+        },
+        "prefix": {
+          "type": "string",
+          "nullable": true
+        },
+        "files": {
+          "type": "integer",
+          "nullable": false
+        },
+        "bytes": {
+          "type": "integer",
+          "nullable": false
+        },
+        "errorCode": {
+          "type": "string",
+          "nullable": true
+        },
+        "error": {
+          "type": "string",
+          "nullable": true
+        },
+        "warning": {
+          "type": "string",
+          "nullable": true
+        },
+        "next": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "ManagedRunnerActionResult": {
+      "schemaVersion": 2,
+      "properties": {
+        "accepted": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "preview": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "action": {
+          "type": "string",
+          "nullable": false
+        },
+        "id": {
+          "type": "string",
+          "nullable": false
+        },
+        "root": {
+          "type": "string",
+          "nullable": true
+        },
+        "executable": {
+          "type": "string",
+          "nullable": true
+        },
+        "errorCode": {
+          "type": "string",
+          "nullable": true
+        },
+        "error": {
+          "type": "string",
+          "nullable": true
+        },
+        "next": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "MinecraftComponentChangeView": {
+      "schemaVersion": 2,
+      "properties": {
+        "instance": {
+          "type": "string",
+          "nullable": false
+        },
+        "action": {
+          "type": "string",
+          "nullable": false
+        },
+        "component": {
+          "ref": "MinecraftComponentView",
+          "nullable": false
+        },
+        "count": {
+          "type": "integer",
+          "nullable": false
+        }
+      }
+    },
+    "MinecraftComponentListView": {
+      "schemaVersion": 2,
+      "properties": {
+        "instance": {
+          "type": "string",
+          "nullable": false
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "ref": "MinecraftComponentView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "MinecraftContentPackListView": {
+      "schemaVersion": 2,
+      "properties": {
+        "instance": {
+          "type": "string",
+          "nullable": false
+        },
+        "kind": {
+          "type": "string",
+          "nullable": false
+        },
+        "packs": {
+          "type": "array",
+          "items": {
+            "ref": "MinecraftContentPackView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "MinecraftContentPackView": {
+      "schemaVersion": 2,
+      "properties": {
+        "name": {
+          "type": "string",
+          "nullable": false
+        },
+        "kind": {
+          "type": "string",
+          "nullable": false
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "nullable": false
+        },
+        "packFormat": {
+          "type": "integer",
+          "nullable": true
+        },
+        "description": {
+          "type": "string",
+          "nullable": true
+        },
+        "enabled": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "error": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "MinecraftCrashListView": {
+      "schemaVersion": 2,
+      "properties": {
+        "instance": {
+          "type": "string",
+          "nullable": false
+        },
+        "reports": {
+          "type": "array",
+          "items": {
+            "ref": "MinecraftCrashView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "MinecraftCrashView": {
+      "schemaVersion": 2,
+      "properties": {
+        "instance": {
+          "type": "string",
+          "nullable": false
+        },
+        "file": {
+          "type": "string",
+          "nullable": false
+        },
+        "description": {
+          "type": "string",
+          "nullable": true
+        },
+        "time": {
+          "type": "string",
+          "nullable": true
+        },
+        "minecraftVersion": {
+          "type": "string",
+          "nullable": true
+        },
+        "cause": {
+          "type": "string",
+          "nullable": true
+        },
+        "topFrame": {
+          "type": "string",
+          "nullable": true
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "nullable": false
+        },
+        "modifiedUtc": {
+          "type": "string",
+          "nullable": false,
+          "format": null
+        },
+        "report": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "MinecraftDefaultsView": {
+      "schemaVersion": 2,
+      "properties": {
+        "minimumMemoryMiB": {
+          "type": "integer",
+          "nullable": false
+        },
+        "maximumMemoryMiB": {
+          "type": "integer",
+          "nullable": false
+        },
+        "width": {
+          "type": "integer",
+          "nullable": false
+        },
+        "height": {
+          "type": "integer",
+          "nullable": false
+        },
+        "fullscreen": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "extraJvmArguments": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "javaMode": {
+          "type": "string",
+          "nullable": false
+        },
+        "javaTarget": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "MinecraftInstanceArchiveExportView": {
+      "schemaVersion": 2,
+      "properties": {
+        "instance": {
+          "type": "string",
+          "nullable": false
+        },
+        "file": {
+          "type": "string",
+          "nullable": false
+        },
+        "format": {
+          "type": "string",
+          "nullable": false
+        },
+        "gameVersion": {
+          "type": "string",
+          "nullable": false
+        },
+        "loader": {
+          "type": "string",
+          "nullable": true
+        },
+        "files": {
+          "type": "integer",
+          "nullable": false
+        },
+        "bytes": {
+          "type": "integer",
+          "nullable": false
+        },
+        "skippedLinks": {
+          "type": "integer",
+          "nullable": false
+        }
+      }
+    },
+    "MinecraftInstanceArchiveImportView": {
+      "schemaVersion": 2,
+      "properties": {
+        "instance": {
+          "type": "string",
+          "nullable": false
+        },
+        "name": {
+          "type": "string",
+          "nullable": false
+        },
+        "source": {
+          "type": "string",
+          "nullable": false
+        },
+        "gameVersion": {
+          "type": "string",
+          "nullable": false
+        },
+        "loader": {
+          "type": "string",
+          "nullable": true
+        },
+        "merged": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "files": {
+          "type": "integer",
+          "nullable": false
+        },
+        "bytes": {
+          "type": "integer",
+          "nullable": false
+        },
+        "skippedLinks": {
+          "type": "integer",
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "MinecraftLogListView": {
+      "schemaVersion": 2,
+      "properties": {
+        "instance": {
+          "type": "string",
+          "nullable": false
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "ref": "MinecraftLogFileView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "MinecraftLogTailView": {
+      "schemaVersion": 2,
+      "properties": {
+        "instance": {
+          "type": "string",
+          "nullable": false
+        },
+        "file": {
+          "type": "string",
+          "nullable": false
+        },
+        "lines": {
+          "type": "integer",
+          "nullable": false
+        },
+        "truncated": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "ref": "MinecraftLogEntry",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "levels": {
+          "type": "array",
+          "items": {
+            "ref": "MinecraftLogLevelCount",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "nextCursor": {
+          "type": "integer",
+          "nullable": false
+        }
+      }
+    },
+    "MinecraftPackSearchView": {
+      "schemaVersion": 2,
+      "properties": {
+        "hits": {
+          "type": "array",
+          "items": {
+            "ref": "ModpackSearchHit",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "MinecraftServerChangeView": {
+      "schemaVersion": 2,
+      "properties": {
+        "instance": {
+          "type": "string",
+          "nullable": false
+        },
+        "file": {
+          "type": "string",
+          "nullable": false
+        },
+        "name": {
+          "type": "string",
+          "nullable": false
+        },
+        "address": {
+          "type": "string",
+          "nullable": false
+        },
+        "hidden": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "acceptTextures": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "count": {
+          "type": "integer",
+          "nullable": false
+        }
+      }
+    },
+    "MinecraftServerListView": {
+      "schemaVersion": 2,
+      "properties": {
+        "instance": {
+          "type": "string",
+          "nullable": false
+        },
+        "file": {
+          "type": "string",
+          "nullable": false
+        },
+        "servers": {
+          "type": "array",
+          "items": {
+            "ref": "MinecraftServerView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "MinecraftWorldArchiveView": {
+      "schemaVersion": 2,
+      "properties": {
+        "instance": {
+          "type": "string",
+          "nullable": false
+        },
+        "world": {
+          "type": "string",
+          "nullable": false
+        },
+        "file": {
+          "type": "string",
+          "nullable": false
+        },
+        "files": {
+          "type": "integer",
+          "nullable": false
+        },
+        "bytes": {
+          "type": "integer",
+          "nullable": false
+        },
+        "skippedLinks": {
+          "type": "integer",
+          "nullable": false
+        }
+      }
+    },
+    "MinecraftWorldImportView": {
+      "schemaVersion": 2,
+      "properties": {
+        "instance": {
+          "type": "string",
+          "nullable": false
+        },
+        "world": {
+          "type": "string",
+          "nullable": false
+        },
+        "source": {
+          "type": "string",
+          "nullable": false
+        },
+        "path": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
+    "MinecraftWorldList": {
+      "schemaVersion": 2,
+      "properties": {
+        "instance": {
+          "type": "string",
+          "nullable": false
+        },
+        "worlds": {
+          "type": "array",
+          "items": {
+            "ref": "MinecraftWorldView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "MinecraftWorldView": {
+      "schemaVersion": 2,
+      "properties": {
+        "directory": {
+          "type": "string",
+          "nullable": false
+        },
+        "name": {
+          "type": "string",
+          "nullable": false
+        },
+        "version": {
+          "type": "string",
+          "nullable": true
+        },
+        "seed": {
+          "type": "integer",
+          "nullable": true
+        },
+        "gameType": {
+          "type": "integer",
+          "nullable": true
+        },
+        "difficulty": {
+          "type": "integer",
+          "nullable": true
+        },
+        "hardcore": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "lastPlayedMillis": {
+          "type": "integer",
+          "nullable": true
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "nullable": false
+        },
+        "readError": {
           "type": "string",
           "nullable": true
         }
@@ -2555,6 +6034,1779 @@
         }
       }
     },
+    "PrefixComponentStatus": {
+      "schemaVersion": 2,
+      "properties": {
+        "gameId": {
+          "type": "string",
+          "nullable": false
+        },
+        "profileId": {
+          "type": "string",
+          "nullable": false
+        },
+        "prefix": {
+          "type": "string",
+          "nullable": true
+        },
+        "prefixExists": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "initialized": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "arch": {
+          "type": "string",
+          "nullable": true
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "ref": "PrefixComponentView",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "dllOverrides": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "summary": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
+    "PrefixToolResult": {
+      "schemaVersion": 2,
+      "properties": {
+        "action": {
+          "type": "string",
+          "nullable": false
+        },
+        "gameId": {
+          "type": "string",
+          "nullable": false
+        },
+        "profileId": {
+          "type": "string",
+          "nullable": false
+        },
+        "tool": {
+          "type": "string",
+          "nullable": false
+        },
+        "prefix": {
+          "type": "string",
+          "nullable": true
+        },
+        "command": {
+          "type": "string",
+          "nullable": true
+        },
+        "preview": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "processId": {
+          "type": "string",
+          "nullable": true
+        },
+        "exitCode": {
+          "type": "integer",
+          "nullable": true
+        },
+        "errorCode": {
+          "type": "string",
+          "nullable": true
+        },
+        "error": {
+          "type": "string",
+          "nullable": true
+        },
+        "next": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "ProtonActionResult": {
+      "schemaVersion": 2,
+      "properties": {
+        "succeeded": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "action": {
+          "type": "string",
+          "nullable": false
+        },
+        "id": {
+          "type": "string",
+          "nullable": false
+        },
+        "path": {
+          "type": "string",
+          "nullable": true
+        },
+        "changed": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "detail": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
+    "ProtonCacheCleanResult": {
+      "schemaVersion": 2,
+      "properties": {
+        "preview": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "files": {
+          "type": "integer",
+          "nullable": false
+        },
+        "bytes": {
+          "type": "integer",
+          "nullable": false
+        },
+        "path": {
+          "type": "string",
+          "nullable": false
+        },
+        "detail": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
+    "ProtonCatalogRefreshResult": {
+      "schemaVersion": 2,
+      "properties": {
+        "preview": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "source": {
+          "type": "string",
+          "nullable": false
+        },
+        "path": {
+          "type": "string",
+          "nullable": true
+        },
+        "entries": {
+          "type": "integer",
+          "nullable": false
+        },
+        "detail": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
+    "ProtonCatalogResetResult": {
+      "schemaVersion": 2,
+      "properties": {
+        "removed": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "path": {
+          "type": "string",
+          "nullable": false
+        },
+        "detail": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
+    "ProtonCatalogView": {
+      "schemaVersion": 2,
+      "properties": {
+        "entries": {
+          "type": "array",
+          "items": {
+            "ref": "ProtonCatalogEntry",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "source": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
+    "ProtonGamesView": {
+      "schemaVersion": 2,
+      "properties": {
+        "steamFound": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "steamRoot": {
+          "type": "string",
+          "nullable": true
+        },
+        "games": {
+          "type": "array",
+          "items": {
+            "ref": "ProtonGameView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "ProtonLaunchOptionsBatchView": {
+      "schemaVersion": 2,
+      "properties": {
+        "preview": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "ref": "ProtonLaunchOptionsResult",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "ProtonMappingBatchView": {
+      "schemaVersion": 2,
+      "properties": {
+        "preview": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "ref": "ProtonMappingResult",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "ProtonMappingResult": {
+      "schemaVersion": 2,
+      "properties": {
+        "appId": {
+          "type": "integer",
+          "nullable": false
+        },
+        "global": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "tool": {
+          "type": "string",
+          "nullable": true
+        },
+        "previousTool": {
+          "type": "string",
+          "nullable": true
+        },
+        "changed": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "configPath": {
+          "type": "string",
+          "nullable": false
+        },
+        "backupPath": {
+          "type": "string",
+          "nullable": true
+        },
+        "preview": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "detail": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
+    "ProtonToolsView": {
+      "schemaVersion": 2,
+      "properties": {
+        "tools": {
+          "type": "array",
+          "items": {
+            "ref": "ProtonToolView",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "steamFound": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "steamRoot": {
+          "type": "string",
+          "nullable": true
+        },
+        "toolsRoot": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
+    "ProtonUpdateView": {
+      "schemaVersion": 2,
+      "properties": {
+        "preview": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "ref": "ProtonActionResult",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "RimWorldDependencyView": {
+      "schemaVersion": 2,
+      "properties": {
+        "missing": {
+          "type": "array",
+          "items": {
+            "ref": "RimWorldDependencyEntry",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "inactive": {
+          "type": "array",
+          "items": {
+            "ref": "RimWorldDependencyEntry",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "satisfied": {
+          "type": "array",
+          "items": {
+            "ref": "RimWorldDependencyEntry",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "ref": "RimWorldDiagnostic",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "downloadable": {
+          "type": "array",
+          "items": {
+            "ref": "RimWorldDependencyEntry",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "next": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
+    "RimWorldImportView": {
+      "schemaVersion": 2,
+      "properties": {
+        "source": {
+          "type": "string",
+          "nullable": false
+        },
+        "targetDir": {
+          "type": "string",
+          "nullable": false
+        },
+        "packageId": {
+          "type": "string",
+          "nullable": false
+        },
+        "name": {
+          "type": "string",
+          "nullable": false
+        },
+        "extracted": {
+          "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
+    "RimWorldModsView": {
+      "schemaVersion": 2,
+      "properties": {
+        "mods": {
+          "type": "array",
+          "items": {
+            "ref": "RimWorldMod",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "total": {
+          "type": "integer",
+          "nullable": false
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "ref": "RimWorldDiagnostic",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "includeInactive": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "query": {
+          "type": "string",
+          "nullable": true
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "ref": "RimWorldDiagnostic",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "autoEnabled": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "RimWorldPlayView": {
+      "schemaVersion": 2,
+      "properties": {
+        "action": {
+          "type": "string",
+          "nullable": false
+        },
+        "preview": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "launched": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "program": {
+          "type": "string",
+          "nullable": true
+        },
+        "arguments": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "steamFallback": {
+          "type": "string",
+          "nullable": true
+        },
+        "error": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "RimWorldProfileView": {
+      "schemaVersion": 2,
+      "properties": {
+        "action": {
+          "type": "string",
+          "nullable": false
+        },
+        "profile": {
+          "ref": "RimWorldProfile",
+          "nullable": false
+        },
+        "path": {
+          "type": "string",
+          "nullable": false
+        },
+        "missingMods": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "ref": "RimWorldDiagnostic",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "RimWorldProfilesView": {
+      "schemaVersion": 2,
+      "properties": {
+        "profiles": {
+          "type": "array",
+          "items": {
+            "ref": "RimWorldProfileSummary",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "directory": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
+    "RimWorldRulesImportView": {
+      "schemaVersion": 2,
+      "properties": {
+        "source": {
+          "type": "string",
+          "nullable": false
+        },
+        "target": {
+          "type": "string",
+          "nullable": false
+        },
+        "count": {
+          "type": "integer",
+          "nullable": false
+        },
+        "replaced": {
+          "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
+    "RimWorldRulesView": {
+      "schemaVersion": 2,
+      "properties": {
+        "count": {
+          "type": "integer",
+          "nullable": false
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "ref": "RimWorldRuleSummary",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "installedCount": {
+          "type": "integer",
+          "nullable": false
+        },
+        "activeCount": {
+          "type": "integer",
+          "nullable": false
+        }
+      }
+    },
+    "RimWorldSetupView": {
+      "schemaVersion": 2,
+      "properties": {
+        "gameDir": {
+          "type": "string",
+          "nullable": true
+        },
+        "configDir": {
+          "type": "string",
+          "nullable": true
+        },
+        "cleared": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "settingsFile": {
+          "type": "string",
+          "nullable": false
+        },
+        "note": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "RimWorldSortView": {
+      "schemaVersion": 2,
+      "properties": {
+        "applied": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "preview": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "order": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "ref": "RimWorldDiagnostic",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "cycleMembers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "missingDependencies": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "incompatiblePairs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "unsupportedVersions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "modsConfigPath": {
+          "type": "string",
+          "nullable": false
+        },
+        "missingActiveMods": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "rulesApplied": {
+          "type": "integer",
+          "nullable": false
+        }
+      }
+    },
+    "RimWorldStatus": {
+      "schemaVersion": 2,
+      "properties": {
+        "found": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "gameDir": {
+          "type": "string",
+          "nullable": true
+        },
+        "configDir": {
+          "type": "string",
+          "nullable": false
+        },
+        "version": {
+          "type": "string",
+          "nullable": true
+        },
+        "gameVersion": {
+          "type": "string",
+          "nullable": true
+        },
+        "installSource": {
+          "type": "string",
+          "nullable": false
+        },
+        "detail": {
+          "type": "string",
+          "nullable": true
+        },
+        "modsConfigPath": {
+          "type": "string",
+          "nullable": false
+        },
+        "modsConfigPresent": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "gameRunning": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "steamFound": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "modCount": {
+          "type": "integer",
+          "nullable": false
+        },
+        "activeCount": {
+          "type": "integer",
+          "nullable": false
+        },
+        "officialCount": {
+          "type": "integer",
+          "nullable": false
+        },
+        "localCount": {
+          "type": "integer",
+          "nullable": false
+        },
+        "workshopCount": {
+          "type": "integer",
+          "nullable": false
+        },
+        "mods": {
+          "type": "array",
+          "items": {
+            "ref": "RimWorldMod",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "ref": "RimWorldDiagnostic",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "next": {
+          "type": "string",
+          "nullable": false
+        },
+        "loadOrderClean": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "sortDiagnostics": {
+          "type": "array",
+          "items": {
+            "ref": "RimWorldDiagnostic",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "activeMods": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "rulesApplied": {
+          "type": "integer",
+          "nullable": false
+        },
+        "outdatedWorkshopItems": {
+          "type": "integer",
+          "nullable": false
+        },
+        "dlc": {
+          "type": "array",
+          "items": {
+            "ref": "RimWorldDlcContent",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "RimWorldValidationView": {
+      "schemaVersion": 2,
+      "properties": {
+        "valid": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "ref": "RimWorldDiagnostic",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "modCount": {
+          "type": "integer",
+          "nullable": false
+        },
+        "activeCount": {
+          "type": "integer",
+          "nullable": false
+        },
+        "duplicateCount": {
+          "type": "integer",
+          "nullable": false
+        },
+        "missingDependencyCount": {
+          "type": "integer",
+          "nullable": false
+        },
+        "cycleCount": {
+          "type": "integer",
+          "nullable": false
+        },
+        "incompatibleCount": {
+          "type": "integer",
+          "nullable": false
+        },
+        "unsupportedVersionCount": {
+          "type": "integer",
+          "nullable": false
+        },
+        "modsConfigPath": {
+          "type": "string",
+          "nullable": true
+        },
+        "rulesApplied": {
+          "type": "integer",
+          "nullable": false
+        },
+        "loadFolderIssues": {
+          "type": "integer",
+          "nullable": false
+        }
+      }
+    },
+    "RimWorldWorkshopIntegrityView": {
+      "schemaVersion": 2,
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "ref": "SteamWorkshopIntegrity",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "complete": {
+          "type": "integer",
+          "nullable": false
+        },
+        "incomplete": {
+          "type": "integer",
+          "nullable": false
+        },
+        "missing": {
+          "type": "integer",
+          "nullable": false
+        },
+        "extra": {
+          "type": "integer",
+          "nullable": false
+        },
+        "unknown": {
+          "type": "integer",
+          "nullable": false
+        }
+      }
+    },
+    "RunnerCatalog": {
+      "schemaVersion": 2,
+      "properties": {
+        "schemaVersion": {
+          "type": "integer",
+          "nullable": false
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "ref": "RunnerCatalogEntry",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "RunnerUpdateResult": {
+      "schemaVersion": 2,
+      "properties": {
+        "checkOnly": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "ref": "RunnerUpdateEntry",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "SS14AccountList": {
+      "schemaVersion": 2,
+      "properties": {
+        "accounts": {
+          "type": "array",
+          "items": {
+            "ref": "SS14AccountRow",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "selectedAccountId": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "SS14AccountRemoval": {
+      "schemaVersion": 2,
+      "properties": {
+        "accountId": {
+          "type": "string",
+          "nullable": false
+        },
+        "removed": {
+          "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
+    "SS14AccountRow": {
+      "schemaVersion": 2,
+      "properties": {
+        "id": {
+          "type": "string",
+          "nullable": false
+        },
+        "username": {
+          "type": "string",
+          "nullable": false
+        },
+        "userId": {
+          "type": "string",
+          "nullable": true
+        },
+        "expiresAt": {
+          "type": "string",
+          "nullable": true,
+          "format": null
+        },
+        "selected": {
+          "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
+    "SS14BundleView": {
+      "schemaVersion": 2,
+      "properties": {
+        "path": {
+          "type": "string",
+          "nullable": false
+        },
+        "sha256": {
+          "type": "string",
+          "nullable": false
+        },
+        "hasManifest": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "engineVersion": {
+          "type": "string",
+          "nullable": true
+        },
+        "baseForkId": {
+          "type": "string",
+          "nullable": true
+        },
+        "baseVersion": {
+          "type": "string",
+          "nullable": true
+        },
+        "serverGc": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "contentVersion": {
+          "type": "integer",
+          "nullable": true
+        },
+        "modules": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "overlayZip": {
+          "type": "string",
+          "nullable": true
+        },
+        "preview": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "started": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "successful": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "exitCode": {
+          "type": "integer",
+          "nullable": true
+        },
+        "error": {
+          "type": "string",
+          "nullable": true
+        },
+        "next": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "SS14ClientView": {
+      "schemaVersion": 2,
+      "properties": {
+        "exitCode": {
+          "type": "integer",
+          "nullable": false
+        },
+        "error": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "SS14ContentCleanView": {
+      "schemaVersion": 2,
+      "properties": {
+        "versionsRemoved": {
+          "type": "integer",
+          "nullable": false
+        },
+        "blobsRemoved": {
+          "type": "integer",
+          "nullable": false
+        },
+        "bytesReclaimed": {
+          "type": "integer",
+          "nullable": false
+        },
+        "protectedVersions": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "SS14ContentList": {
+      "schemaVersion": 2,
+      "properties": {
+        "versions": {
+          "type": "array",
+          "items": {
+            "ref": "SS14ContentRow",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "SS14ContentVerifyView": {
+      "schemaVersion": 2,
+      "properties": {
+        "healthy": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "versions": {
+          "type": "integer",
+          "nullable": false
+        },
+        "files": {
+          "type": "integer",
+          "nullable": false
+        },
+        "missingBlobs": {
+          "type": "integer",
+          "nullable": false
+        },
+        "corruptBlobs": {
+          "type": "integer",
+          "nullable": false
+        },
+        "problems": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "SS14DoctorView": {
+      "schemaVersion": 2,
+      "properties": {
+        "healthy": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "next": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "SS14EngineList": {
+      "schemaVersion": 2,
+      "properties": {
+        "engines": {
+          "type": "array",
+          "items": {
+            "ref": "SS14EngineRow",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "SS14EngineRemoval": {
+      "schemaVersion": 2,
+      "properties": {
+        "version": {
+          "type": "string",
+          "nullable": false
+        },
+        "removed": {
+          "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
+    "SS14EngineRow": {
+      "schemaVersion": 2,
+      "properties": {
+        "version": {
+          "type": "string",
+          "nullable": false
+        },
+        "path": {
+          "type": "string",
+          "nullable": false
+        },
+        "present": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "bytes": {
+          "type": "integer",
+          "nullable": false
+        },
+        "sha256": {
+          "type": "string",
+          "nullable": false
+        },
+        "installedAt": {
+          "type": "string",
+          "nullable": false,
+          "format": null
+        }
+      }
+    },
+    "SS14FavoriteList": {
+      "schemaVersion": 2,
+      "properties": {
+        "favorites": {
+          "type": "array",
+          "items": {
+            "ref": "SS14FavoriteRow",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "SS14FavoriteRemoval": {
+      "schemaVersion": 2,
+      "properties": {
+        "address": {
+          "type": "string",
+          "nullable": false
+        },
+        "removed": {
+          "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
+    "SS14FavoriteRow": {
+      "schemaVersion": 2,
+      "properties": {
+        "address": {
+          "type": "string",
+          "nullable": false
+        },
+        "name": {
+          "type": "string",
+          "nullable": true
+        },
+        "addedAt": {
+          "type": "string",
+          "nullable": false,
+          "format": null
+        }
+      }
+    },
+    "SS14HistoryCleared": {
+      "schemaVersion": 2,
+      "properties": {
+        "removed": {
+          "type": "integer",
+          "nullable": false
+        }
+      }
+    },
+    "SS14HistoryList": {
+      "schemaVersion": 2,
+      "properties": {
+        "history": {
+          "type": "array",
+          "items": {
+            "ref": "SS14HistoryRow",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "SS14HubList": {
+      "schemaVersion": 2,
+      "properties": {
+        "hubs": {
+          "type": "array",
+          "items": {
+            "ref": "SS14HubRow",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "SS14HubRemoval": {
+      "schemaVersion": 2,
+      "properties": {
+        "reference": {
+          "type": "string",
+          "nullable": false
+        },
+        "removed": {
+          "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
+    "SS14HubRow": {
+      "schemaVersion": 2,
+      "properties": {
+        "id": {
+          "type": "string",
+          "nullable": false
+        },
+        "name": {
+          "type": "string",
+          "nullable": false
+        },
+        "url": {
+          "type": "string",
+          "nullable": false
+        },
+        "fallbackUrl": {
+          "type": "string",
+          "nullable": true
+        },
+        "official": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "enabled": {
+          "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
+    "SS14LogView": {
+      "schemaVersion": 2,
+      "properties": {
+        "path": {
+          "type": "string",
+          "nullable": true
+        },
+        "text": {
+          "type": "string",
+          "nullable": false
+        },
+        "lines": {
+          "type": "integer",
+          "nullable": false
+        }
+      }
+    },
+    "SS14PlayView": {
+      "schemaVersion": 2,
+      "properties": {
+        "address": {
+          "type": "string",
+          "nullable": false
+        },
+        "name": {
+          "type": "string",
+          "nullable": true
+        },
+        "kind": {
+          "type": "string",
+          "nullable": false
+        },
+        "preview": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "started": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "successful": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "exitCode": {
+          "type": "integer",
+          "nullable": true
+        },
+        "error": {
+          "type": "string",
+          "nullable": true
+        },
+        "consent": {
+          "type": "string",
+          "nullable": true
+        },
+        "caveat": {
+          "type": "string",
+          "nullable": true
+        },
+        "next": {
+          "type": "string",
+          "nullable": true
+        },
+        "engineArguments": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "environment": {
+          "ref": "SS14PlayEnvironmentView",
+          "nullable": false
+        }
+      }
+    },
+    "SS14RedialView": {
+      "schemaVersion": 2,
+      "properties": {
+        "connect": {
+          "nullable": true
+        },
+        "reason": {
+          "type": "string",
+          "nullable": false
+        },
+        "spawned": {
+          "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
+    "SS14RepairView": {
+      "schemaVersion": 2,
+      "properties": {
+        "enginesRemoved": {
+          "type": "integer",
+          "nullable": false
+        },
+        "versionsRemoved": {
+          "type": "integer",
+          "nullable": false
+        },
+        "blobsRemoved": {
+          "type": "integer",
+          "nullable": false
+        },
+        "healthy": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "problems": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "SS14ServerDetail": {
+      "schemaVersion": 2,
+      "properties": {
+        "address": {
+          "type": "string",
+          "nullable": false
+        },
+        "name": {
+          "type": "string",
+          "nullable": false
+        },
+        "description": {
+          "type": "string",
+          "nullable": true
+        },
+        "players": {
+          "type": "integer",
+          "nullable": false
+        },
+        "softMaxPlayers": {
+          "type": "integer",
+          "nullable": false
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "authMode": {
+          "type": "string",
+          "nullable": false
+        },
+        "authPublicKey": {
+          "type": "string",
+          "nullable": true
+        },
+        "engineVersion": {
+          "type": "string",
+          "nullable": true
+        },
+        "forkId": {
+          "type": "string",
+          "nullable": true
+        },
+        "gameVersion": {
+          "type": "string",
+          "nullable": true
+        },
+        "downloadUrl": {
+          "type": "string",
+          "nullable": true
+        },
+        "manifestUrl": {
+          "type": "string",
+          "nullable": true
+        },
+        "manifestDownloadUrl": {
+          "type": "string",
+          "nullable": true
+        },
+        "manifestHash": {
+          "type": "string",
+          "nullable": true
+        },
+        "azc": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "privacyPolicyIdentifier": {
+          "type": "string",
+          "nullable": true
+        },
+        "privacyPolicyVersion": {
+          "type": "string",
+          "nullable": true
+        },
+        "privacyPolicyLink": {
+          "type": "string",
+          "nullable": true
+        },
+        "map": {
+          "type": "string",
+          "nullable": true
+        },
+        "runLevel": {
+          "type": "integer",
+          "nullable": true
+        },
+        "source": {
+          "type": "string",
+          "nullable": false
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "ref": "SS14ServerLink",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "SS14ServerList": {
+      "schemaVersion": 2,
+      "properties": {
+        "servers": {
+          "type": "array",
+          "items": {
+            "ref": "SS14ServerRow",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "SS14SessionList": {
+      "schemaVersion": 2,
+      "properties": {
+        "sessions": {
+          "type": "array",
+          "items": {
+            "ref": "SS14SessionRow",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "SS14SettingsView": {
+      "schemaVersion": 2,
+      "properties": {
+        "extraArguments": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "SS14StatusView": {
+      "schemaVersion": 2,
+      "properties": {
+        "engines": {
+          "type": "array",
+          "items": {
+            "ref": "SS14EngineRow",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "content": {
+          "type": "array",
+          "items": {
+            "ref": "SS14ContentRow",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "favorites": {
+          "type": "array",
+          "items": {
+            "ref": "SS14FavoriteRow",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "historyCount": {
+          "type": "integer",
+          "nullable": false
+        },
+        "selectedServer": {
+          "type": "string",
+          "nullable": true
+        },
+        "accountId": {
+          "type": "string",
+          "nullable": true
+        },
+        "accountName": {
+          "type": "string",
+          "nullable": true
+        },
+        "accountsAvailable": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "running": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "next": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
+    "SS14StopView": {
+      "schemaVersion": 2,
+      "properties": {
+        "stopped": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "kept": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "SS14StorageView": {
+      "schemaVersion": 2,
+      "properties": {
+        "databaseBytes": {
+          "type": "integer",
+          "nullable": false
+        },
+        "engineBytes": {
+          "type": "integer",
+          "nullable": false
+        },
+        "moduleBytes": {
+          "type": "integer",
+          "nullable": false
+        },
+        "cacheBytes": {
+          "type": "integer",
+          "nullable": false
+        },
+        "totalBytes": {
+          "type": "integer",
+          "nullable": false
+        },
+        "engineCount": {
+          "type": "integer",
+          "nullable": false
+        },
+        "contentVersionCount": {
+          "type": "integer",
+          "nullable": false
+        },
+        "blobCount": {
+          "type": "integer",
+          "nullable": false
+        }
+      }
+    },
     "SaveRestore": {
       "schemaVersion": 2,
       "properties": {
@@ -2621,6 +7873,741 @@
         },
         "automatic": {
           "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
+    "StatusView": {
+      "schemaVersion": 2,
+      "properties": {
+        "version": {
+          "type": "string",
+          "nullable": false
+        },
+        "dataDir": {
+          "type": "string",
+          "nullable": false
+        },
+        "account": {
+          "type": "string",
+          "nullable": true
+        },
+        "instance": {
+          "ref": "StatusInstance",
+          "nullable": true
+        },
+        "instanceCount": {
+          "type": "integer",
+          "nullable": false
+        },
+        "accountCount": {
+          "type": "integer",
+          "nullable": false
+        },
+        "installed": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "next": {
+          "type": "string",
+          "nullable": false
+        },
+        "notice": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
+    "SteamAppStatus": {
+      "schemaVersion": 2,
+      "properties": {
+        "steamFound": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "steamRoot": {
+          "type": "string",
+          "nullable": true
+        },
+        "client": {
+          "ref": "SteamClientState",
+          "nullable": false
+        },
+        "session": {
+          "ref": "SteamSessionState",
+          "nullable": false
+        },
+        "ownership": {
+          "ref": "SteamOwnershipState",
+          "nullable": false
+        },
+        "appId": {
+          "type": "integer",
+          "nullable": false
+        },
+        "appName": {
+          "type": "string",
+          "nullable": true
+        },
+        "installed": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "installState": {
+          "type": "string",
+          "nullable": false
+        },
+        "installDirectory": {
+          "type": "string",
+          "nullable": true
+        },
+        "libraryRoot": {
+          "type": "string",
+          "nullable": true
+        },
+        "buildId": {
+          "type": "string",
+          "nullable": true
+        },
+        "updatedAt": {
+          "type": "string",
+          "nullable": true,
+          "format": null
+        },
+        "launch": {
+          "ref": "SteamLaunchConfiguration",
+          "nullable": false
+        },
+        "prefixExists": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "prefixVersion": {
+          "type": "string",
+          "nullable": true
+        },
+        "next": {
+          "type": "string",
+          "nullable": false
+        },
+        "manifestIssues": {
+          "type": "array",
+          "items": {
+            "ref": "SteamManifestIssue",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "artwork": {
+          "ref": "SteamArtwork",
+          "nullable": true
+        },
+        "transfer": {
+          "ref": "SteamTransferProgress",
+          "nullable": true
+        },
+        "sizeOnDisk": {
+          "type": "integer",
+          "nullable": true
+        },
+        "targetBuildId": {
+          "type": "string",
+          "nullable": true
+        },
+        "installedDepots": {
+          "type": "array",
+          "items": {
+            "ref": "SteamDepot",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "sharedDepots": {
+          "type": "array",
+          "items": {
+            "ref": "SteamSharedDepot",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "dlcAppIds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "SteamAppView": {
+      "schemaVersion": 2,
+      "properties": {
+        "appId": {
+          "type": "integer",
+          "nullable": false
+        },
+        "name": {
+          "type": "string",
+          "nullable": false
+        },
+        "installed": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "installState": {
+          "type": "string",
+          "nullable": false
+        },
+        "buildId": {
+          "type": "string",
+          "nullable": true
+        },
+        "installDirectory": {
+          "type": "string",
+          "nullable": true
+        },
+        "libraryRoot": {
+          "type": "string",
+          "nullable": true
+        },
+        "updatedAt": {
+          "type": "string",
+          "nullable": true,
+          "format": null
+        },
+        "sizeOnDisk": {
+          "type": "integer",
+          "nullable": true
+        },
+        "targetBuildId": {
+          "type": "string",
+          "nullable": true
+        },
+        "transferPercent": {
+          "type": "integer",
+          "nullable": true
+        },
+        "installedDepots": {
+          "type": "array",
+          "items": {
+            "ref": "SteamDepot",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "sharedDepots": {
+          "type": "array",
+          "items": {
+            "ref": "SteamSharedDepot",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "dlcAppIds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "SteamDoctorView": {
+      "schemaVersion": 2,
+      "properties": {
+        "discovery": {
+          "ref": "SteamDiscoveryReport",
+          "nullable": false
+        },
+        "client": {
+          "ref": "SteamClientState",
+          "nullable": false
+        },
+        "session": {
+          "ref": "SteamSessionState",
+          "nullable": false
+        },
+        "apps": {
+          "type": "integer",
+          "nullable": false
+        },
+        "games": {
+          "type": "integer",
+          "nullable": false
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "ref": "SteamManifestIssue",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "SteamWorkshopDownloadView": {
+      "schemaVersion": 2,
+      "properties": {
+        "appId": {
+          "type": "integer",
+          "nullable": false
+        },
+        "requested": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "verified": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "ref": "SteamWorkshopDownloadItemView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "SteamWorkshopView": {
+      "schemaVersion": 2,
+      "properties": {
+        "appId": {
+          "type": "integer",
+          "nullable": false
+        },
+        "verified": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "ref": "SteamWorkshopItemView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "SunriseAccountView": {
+      "schemaVersion": 2,
+      "properties": {
+        "onlineReady": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "accountId": {
+          "type": "string",
+          "nullable": true
+        },
+        "message": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
+    "SunriseImportView": {
+      "schemaVersion": 2,
+      "properties": {
+        "id": {
+          "type": "string",
+          "nullable": false
+        },
+        "name": {
+          "type": "string",
+          "nullable": false
+        },
+        "kind": {
+          "type": "string",
+          "nullable": false
+        },
+        "home": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
+    "SunriseInstanceList": {
+      "schemaVersion": 2,
+      "properties": {
+        "instances": {
+          "type": "array",
+          "items": {
+            "ref": "SunriseInstanceView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "SunriseInstanceView": {
+      "schemaVersion": 2,
+      "properties": {
+        "id": {
+          "type": "string",
+          "nullable": false
+        },
+        "name": {
+          "type": "string",
+          "nullable": false
+        },
+        "kind": {
+          "type": "string",
+          "nullable": false
+        },
+        "home": {
+          "type": "string",
+          "nullable": false
+        },
+        "icon": {
+          "type": "string",
+          "nullable": true
+        },
+        "group": {
+          "type": "string",
+          "nullable": true
+        },
+        "selected": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "version": {
+          "type": "string",
+          "nullable": false
+        },
+        "versionLabel": {
+          "type": "string",
+          "nullable": true
+        },
+        "minecraft": {
+          "type": "string",
+          "nullable": true
+        },
+        "loader": {
+          "type": "string",
+          "nullable": true
+        },
+        "javaHome": {
+          "type": "string",
+          "nullable": true
+        },
+        "memoryMiB": {
+          "type": "integer",
+          "nullable": true
+        },
+        "jvmArguments": {
+          "type": "string",
+          "nullable": true
+        },
+        "window": {
+          "type": "string",
+          "nullable": true
+        },
+        "playedSeconds": {
+          "type": "integer",
+          "nullable": false
+        },
+        "lastPlayedMilliseconds": {
+          "type": "integer",
+          "nullable": true
+        }
+      }
+    },
+    "SunriseModList": {
+      "schemaVersion": 2,
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "mods": {
+          "type": "array",
+          "items": {
+            "ref": "SunriseModView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "SunrisePackList": {
+      "schemaVersion": 2,
+      "properties": {
+        "packs": {
+          "type": "array",
+          "items": {
+            "ref": "SunrisePackView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "SunriseResultView": {
+      "schemaVersion": 2,
+      "properties": {
+        "operation": {
+          "type": "string",
+          "nullable": false
+        },
+        "tag": {
+          "type": "string",
+          "nullable": false
+        },
+        "minecraft": {
+          "type": "string",
+          "nullable": true
+        },
+        "directory": {
+          "type": "string",
+          "nullable": true
+        },
+        "resources": {
+          "type": "string",
+          "nullable": true
+        },
+        "next": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "SunriseStatusView": {
+      "schemaVersion": 2,
+      "properties": {
+        "installation": {
+          "type": "string",
+          "nullable": false
+        },
+        "launcherVersion": {
+          "type": "string",
+          "nullable": false
+        },
+        "build": {
+          "type": "string",
+          "nullable": true
+        },
+        "prepared": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "selectedInstanceId": {
+          "type": "string",
+          "nullable": true
+        },
+        "playSession": {
+          "type": "string",
+          "nullable": false
+        },
+        "next": {
+          "type": "string",
+          "nullable": true
+        },
+        "instances": {
+          "type": "array",
+          "items": {
+            "ref": "SunriseInstanceView",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "notice": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
+    "SunriseVersionList": {
+      "schemaVersion": 2,
+      "properties": {
+        "versions": {
+          "type": "array",
+          "items": {
+            "ref": "SunriseVersionView",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "selected": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "TerrariaLocalListView": {
+      "schemaVersion": 2,
+      "properties": {
+        "kind": {
+          "type": "string",
+          "nullable": false
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "ref": "TerrariaLocalFile",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "TerrariaModSearchView": {
+      "schemaVersion": 2,
+      "properties": {
+        "mods": {
+          "type": "array",
+          "items": {
+            "ref": "TerrariaModInfo",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "source": {
+          "type": "string",
+          "nullable": false
+        },
+        "fetchedAt": {
+          "type": "string",
+          "nullable": true,
+          "format": null
+        },
+        "stale": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "installedTModLoaderVersion": {
+          "type": "string",
+          "nullable": true
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "TerrariaModsView": {
+      "schemaVersion": 2,
+      "properties": {
+        "mods": {
+          "type": "array",
+          "items": {
+            "ref": "TerrariaMod",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "ref": "TerrariaModIssue",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "TerrariaStatus": {
+      "schemaVersion": 2,
+      "properties": {
+        "steamFound": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "steamRoot": {
+          "type": "string",
+          "nullable": true
+        },
+        "steamClient": {
+          "ref": "SteamClientState",
+          "nullable": false
+        },
+        "steamSession": {
+          "ref": "SteamSessionState",
+          "nullable": false
+        },
+        "steamOwnership": {
+          "ref": "SteamOwnershipState",
+          "nullable": false
+        },
+        "vanilla": {
+          "ref": "TerrariaApp",
+          "nullable": false
+        },
+        "tModLoader": {
+          "ref": "TerrariaApp",
+          "nullable": false
+        },
+        "layout": {
+          "ref": "TerrariaLayout",
+          "nullable": false
+        },
+        "mods": {
+          "type": "array",
+          "items": {
+            "ref": "TerrariaMod",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "discovery": {
+          "ref": "SteamDiscoveryReport",
+          "nullable": true
+        },
+        "manifestIssues": {
+          "type": "array",
+          "items": {
+            "ref": "SteamManifestIssue",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "modIssues": {
+          "type": "array",
+          "items": {
+            "ref": "TerrariaModIssue",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "workshopIssues": {
+          "type": "array",
+          "items": {
+            "ref": "TerrariaWorkshopIssue",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "bootstrap": {
+          "ref": "TerrariaBootstrapState",
+          "nullable": false
+        },
+        "target": {
+          "ref": "TerrariaTarget",
+          "nullable": false
+        },
+        "preferredEdition": {
+          "type": "string",
+          "nullable": false,
+          "format": "enum"
+        },
+        "readyToPlay": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "tModLoaderPlayable": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "next": {
+          "type": "string",
           "nullable": false
         }
       }

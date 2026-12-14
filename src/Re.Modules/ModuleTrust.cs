@@ -602,20 +602,33 @@ public static class ModuleTrustVerifier
 
     /// <summary>Checks an assembly file against a manifest's declared digest. Returns null on a
     /// match, otherwise a human-readable diagnostic.</summary>
-    public static string? VerifyDigest(string assemblyPath, string? expectedSha256)
+    public static string? VerifyDigest(string assemblyPath, string? expectedSha256) =>
+        VerifyDigest(assemblyPath, expectedSha256, knownActualSha256: null);
+
+    private static string? VerifyDigest(
+        string assemblyPath,
+        string? expectedSha256,
+        string? knownActualSha256)
     {
         var expected = expectedSha256?.Trim() ?? string.Empty;
         if (!IsHexDigest(expected))
             return $"declared sha256 '{expected}' is not a 64-character hex digest.";
 
         string actual;
-        try
+        if (knownActualSha256 is not null)
         {
-            actual = ComputeSha256(assemblyPath);
+            actual = knownActualSha256;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        else
         {
-            return $"assembly '{assemblyPath}' could not be read for its digest: {exception.Message}";
+            try
+            {
+                actual = ComputeSha256(assemblyPath);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                return $"assembly '{assemblyPath}' could not be read for its digest: {exception.Message}";
+            }
         }
 
         return DigestsEqual(expected, actual)
@@ -1040,9 +1053,13 @@ public static class ModuleTrustVerifier
             }
         }
 
+        string? entryDigest = null;
         if (allFiles)
         {
-            var filesError = VerifySignedFiles(moduleDirectory, assembly, signedFiles);
+            // A whole-directory signature already hashes the entry assembly while checking the
+            // listed files; keep that digest for the manifest-level check instead of hashing it a
+            // second time. Version 1 and unsigned manifests still go through VerifyDigest alone.
+            var filesError = VerifySignedFiles(moduleDirectory, assembly, signedFiles, out entryDigest);
             if (filesError is not null)
                 return new ModuleTrustCheck($"Module '{id}' {filesError}", ModuleVerification.Unsigned);
         }
@@ -1051,7 +1068,8 @@ public static class ModuleTrustVerifier
         {
             var digestError = VerifyDigest(
                 Path.Combine(moduleDirectory, assembly),
-                digest);
+                digest,
+                entryDigest);
             if (digestError is not null)
                 return new ModuleTrustCheck(
                     $"Module '{id}' {digestError}",
@@ -1070,16 +1088,23 @@ public static class ModuleTrustVerifier
             && NeedsActualDigestForRevocation(revocations, id, version))
         {
             string actualDigest;
-            try
+            if (entryDigest is not null)
             {
-                actualDigest = ComputeSha256(Path.Combine(moduleDirectory, assembly));
+                actualDigest = entryDigest;
             }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            else
             {
-                return new ModuleTrustCheck(
-                    $"Module '{id}' assembly '{assembly}' could not be read for its revocation "
-                    + $"check: {exception.Message}",
-                    ModuleVerification.Unsigned);
+                try
+                {
+                    actualDigest = ComputeSha256(Path.Combine(moduleDirectory, assembly));
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    return new ModuleTrustCheck(
+                        $"Module '{id}' assembly '{assembly}' could not be read for its revocation "
+                        + $"check: {exception.Message}",
+                        ModuleVerification.Unsigned);
+                }
             }
 
             if (revocations.Match(id, version, actualDigest) is { } actualRevocation)
@@ -1285,8 +1310,10 @@ public static class ModuleTrustVerifier
     private static string? VerifySignedFiles(
         string moduleDirectory,
         string assembly,
-        IReadOnlyList<ModuleSignedFile> files)
+        IReadOnlyList<ModuleSignedFile> files,
+        out string? entryDigest)
     {
+        entryDigest = null;
         if (!files.Any(file => file is not null
                 && string.Equals(file.Path, assembly, StringComparison.Ordinal)))
         {
@@ -1404,6 +1431,9 @@ public static class ModuleTrustVerifier
             {
                 return $"file '{path}' could not be read for its digest: {exception.Message}";
             }
+
+            if (string.Equals(path, assembly, StringComparison.Ordinal))
+                entryDigest = actual;
 
             if (!DigestsEqual(declared, actual))
                 return $"file '{path}' digest mismatch: manifest declares {declared}, file is {actual}.";

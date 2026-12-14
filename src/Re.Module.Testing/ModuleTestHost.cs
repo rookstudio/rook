@@ -526,6 +526,7 @@ public sealed class ModuleTestHost : IAsyncDisposable
         IReadOnlyList<string> daemonKinds,
         AccountProviderRegistry accountProviders,
         ShareGameRegistry shareGames,
+        ContentSortProviderRegistry contentSortProviders,
         IGameStatusRegistry gameStatuses)
     {
         _host = host;
@@ -551,6 +552,7 @@ public sealed class ModuleTestHost : IAsyncDisposable
         DaemonKinds = daemonKinds;
         AccountProviders = accountProviders;
         ShareGames = shareGames;
+        ContentSortProviders = contentSortProviders;
         GameStatuses = gameStatuses;
     }
 
@@ -624,6 +626,10 @@ public sealed class ModuleTestHost : IAsyncDisposable
     /// <summary>The shared-profile adapter registry exposed to the module and seeded by the host.</summary>
     public ShareGameRegistry ShareGames { get; }
 
+    /// <summary>The neutral content-sort provider registry exposed to the module and seeded by the
+    /// host, with the loaded modules' <c>AddContentSortProvider</c> contributions applied.</summary>
+    public ContentSortProviderRegistry ContentSortProviders { get; }
+
     /// <summary>Loads one module through the real host and builds the real CLI surface.</summary>
     public static Task<ModuleTestHost> StartAsync(
         ILauncherModule module,
@@ -660,6 +666,8 @@ public sealed class ModuleTestHost : IAsyncDisposable
         var accountProviders = services.Find<AccountProviderRegistry>()
             ?? new AccountProviderRegistry();
         var shareGames = services.Find<ShareGameRegistry>() ?? new ShareGameRegistry();
+        var contentSortProviders = services.Find<ContentSortProviderRegistry>()
+            ?? new ContentSortProviderRegistry();
         var partyInvites = services.Find<PartyInviteRegistry>() ?? new PartyInviteRegistry();
         var serverBrowsers = services.Find<ServerBrowserRegistry>() ?? new ServerBrowserRegistry();
         var gameStatuses = services.Find<IGameStatusRegistry>() ?? new GameStatusRegistry();
@@ -670,6 +678,8 @@ public sealed class ModuleTestHost : IAsyncDisposable
             services.Provide(accountProviders);
         if (services.Find<ShareGameRegistry>() is null)
             services.Provide(shareGames);
+        if (services.Find<ContentSortProviderRegistry>() is null)
+            services.Provide(contentSortProviders);
         if (services.Find<PartyInviteRegistry>() is null)
             services.Provide(partyInvites);
         if (services.Find<ServerBrowserRegistry>() is null)
@@ -832,6 +842,7 @@ public sealed class ModuleTestHost : IAsyncDisposable
         var attachments = new List<(PluginId Plugin, IPluginAttachment Attachment)>();
         var accountProvidersContributed = new List<IAccountProvider>();
         var shareGamesContributed = new List<IShareGame>();
+        var contentSortProvidersContributed = new List<IContentSortProvider>();
         var daemonKinds = new List<string>();
         var moduleGroups = new List<ModuleCommandGroup>();
 
@@ -864,6 +875,7 @@ public sealed class ModuleTestHost : IAsyncDisposable
             attachments.AddRange(builder.Attachments);
             accountProvidersContributed.AddRange(builder.AccountProviders);
             shareGamesContributed.AddRange(builder.ShareGames);
+            contentSortProvidersContributed.AddRange(builder.ContentSortProviders);
             daemonKinds.AddRange(builder.DaemonKinds);
             moduleGroups.AddRange(module.Groups);
         }
@@ -872,6 +884,8 @@ public sealed class ModuleTestHost : IAsyncDisposable
             accountProviders.Register(provider);
         foreach (var game in shareGamesContributed)
             shareGames.Add(game);
+        foreach (var provider in contentSortProvidersContributed)
+            contentSortProviders.Add(provider);
         // Static AddGame contributions seed the same registry a module's provider targets, so a
         // test reads both through one snapshot. A named owner attaches after the plugin exists,
         // matching the production composition.
@@ -943,6 +957,7 @@ public sealed class ModuleTestHost : IAsyncDisposable
             daemonKinds,
             accountProviders,
             shareGames,
+            contentSortProviders,
             gameStatuses);
     }
 
@@ -1055,6 +1070,7 @@ public sealed class ModuleTestHost : IAsyncDisposable
         public List<(PluginId Plugin, IPluginAttachment Attachment)> Attachments { get; } = [];
         public List<IAccountProvider> AccountProviders { get; } = [];
         public List<IShareGame> ShareGames { get; } = [];
+        public List<IContentSortProvider> ContentSortProviders { get; } = [];
         public List<string> DaemonKinds { get; } = [];
 
         public void AddPlugin(PluginId id, IPlugin plugin)
@@ -1097,6 +1113,13 @@ public sealed class ModuleTestHost : IAsyncDisposable
         {
             ArgumentNullException.ThrowIfNull(game);
             ShareGames.Add(game);
+        }
+
+        public void AddContentSortProvider(IContentSortProvider provider)
+        {
+            ArgumentNullException.ThrowIfNull(provider);
+            ArgumentException.ThrowIfNullOrWhiteSpace(provider.GameId);
+            ContentSortProviders.Add(provider);
         }
 
         public void AddDaemonHandler(

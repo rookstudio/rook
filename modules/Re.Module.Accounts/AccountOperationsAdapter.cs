@@ -12,8 +12,11 @@ namespace Re.Module.Accounts;
 internal sealed class AccountOperationsAdapter(
     AccountRepository accounts,
     AccountService service,
-    AccountProviderRegistry providers) : IAccountOperations
+    AccountProviderRegistry providers,
+    IAccountSessionBroker? broker = null) : IAccountOperations
 {
+    private readonly IAccountSessionBroker _broker = broker ?? service;
+
     public async Task<ProductCommandResult> ExecuteAsync(
         string operation,
         object input,
@@ -115,18 +118,25 @@ internal sealed class AccountOperationsAdapter(
         var selected = await accounts.GetSelectedAsync("default", ct) is null;
         if (selected)
             await accounts.SelectAsync(account.Id, "default", ct);
+        var health = _broker.GetHealth(account);
 
+        var fields = new List<ResultField>
+        {
+            new("Account", account.Id),
+            new("Provider", account.Provider),
+            new("Profile", account.ProfileId ?? "unknown"),
+            new("Username", account.Username),
+            new("Expiry", account.ExpiryUtc?.ToString("O") ?? "unknown"),
+            new("Selected", selected ? "yes" : "no"),
+            new("Health", health.State),
+            new("CanRefresh", health.CanRefresh ? "yes" : "no"),
+        };
+        if (!string.IsNullOrWhiteSpace(health.Next))
+            fields.Add(new ResultField("AccountNext", health.Next));
         return new RichProductResult(
             true,
-            [
-                new ResultField("Account", account.Id),
-                new ResultField("Provider", account.Provider),
-                new ResultField("Profile", account.ProfileId ?? "unknown"),
-                new ResultField("Username", account.Username),
-                new ResultField("Expiry", account.ExpiryUtc?.ToString("O") ?? "unknown"),
-                new ResultField("Selected", selected ? "yes" : "no"),
-            ],
-            AccountDetail(account, selected), View(account, selected));
+            fields,
+            AccountDetail(account, selected, health), View(account, selected));
     }
 
     private static Task ShowChallengeAsync(
@@ -215,26 +225,40 @@ internal sealed class AccountOperationsAdapter(
         var data = new LauncherAccountList(
             found.Select(account => View(account, account.Id == selected)).ToArray(),
             selected);
+        var healthById = found.ToDictionary(
+            account => account.Id,
+            account => _broker.GetHealth(account),
+            StringComparer.Ordinal);
         const string offlineLogin = "rl account login offline --name <name>";
         var provider = providers.List().FirstOrDefault(candidate =>
             !string.Equals(candidate.Id, AccountProviders.Offline, StringComparison.Ordinal));
-        var fields = found.Count == 0
-            ? provider is null
-                ? [
-                    new ResultField("Accounts", "none"),
-                    new ResultField("Next", offlineLogin),
-                ]
-                : [
-                    new ResultField("Accounts", "none"),
-                    new ResultField("Next", offlineLogin),
-                    new ResultField(
-                        "Advice",
-                        $"A provider account can sign in with 'rl account login {provider.Id}'."),
-                ]
-            : found.Select(account => new ResultField(
-                account.Id,
-                $"{account.Username} — {account.Provider}"
-                + (account.Id == selected ? " (selected)" : string.Empty))).ToArray();
+        var fields = new List<ResultField>();
+        if (found.Count == 0)
+        {
+            fields.Add(new ResultField("Accounts", "none"));
+            fields.Add(new ResultField("Next", offlineLogin));
+            if (provider is not null)
+            {
+                fields.Add(new ResultField(
+                    "Advice",
+                    $"A provider account can sign in with 'rl account login {provider.Id}'."));
+            }
+        }
+        else
+        {
+            foreach (var account in found)
+            {
+                var health = healthById[account.Id];
+                fields.Add(new ResultField(
+                    account.Id,
+                    $"{account.Username} — {account.Provider}"
+                    + (account.Id == selected ? " (selected)" : string.Empty)));
+                fields.Add(new ResultField("Health", health.State));
+                fields.Add(new ResultField("CanRefresh", health.CanRefresh ? "yes" : "no"));
+                if (!string.IsNullOrWhiteSpace(health.Next))
+                    fields.Add(new ResultField("AccountNext", health.Next));
+            }
+        }
         var view = found.Count == 0
             ? PresentationView.Detail("Accounts", [
                 PresentedField.Of("", "No accounts yet."),
@@ -242,9 +266,10 @@ internal sealed class AccountOperationsAdapter(
                 .. providers.List().Where(item => !string.Equals(item.Id, AccountProviders.Offline, StringComparison.Ordinal))
                     .Select(item => PresentedField.Of(item.DisplayName, $"rl account login {item.Id}", Emphasis.Accent)),
             ])
-            : ProductPresentation.Table($"Accounts ({found.Count})", ["Name", "Provider", "Selection", "Account ID"],
+            : ProductPresentation.Table($"Accounts ({found.Count})", ["Name", "Provider", "Health", "Selection", "Account ID"],
                 data.Accounts.OrderByDescending(account => account.Selected).Select(account => (IReadOnlyList<PresentedValue>)[
                     new(account.Username, Emphasis.Accent), new(account.Provider),
+                    new(healthById[account.Id].State, Emphasis.Muted),
                     new(account.Selected ? "selected" : null, Emphasis.Positive),
                     new(account.Id, Emphasis.Muted),
                 ]));
@@ -360,24 +385,38 @@ internal sealed class AccountOperationsAdapter(
         providers.List().FirstOrDefault(provider => string.Equals(
             provider.Id, id, StringComparison.OrdinalIgnoreCase));
 
-    private static ProductCommandResult AccountResult(Account account, bool selected) =>
-        new RichProductResult(
-            true,
-            [
-                new ResultField("Account", account.Id),
-                new ResultField("Provider", account.Provider),
-                new ResultField("Profile", account.ProfileId ?? "unknown"),
-                new ResultField("Username", account.Username),
-                new ResultField("Selected", selected ? "yes" : "no"),
-            ],
-            AccountDetail(account, selected), View(account, selected));
+    private ProductCommandResult AccountResult(Account account, bool selected)
+    {
+        var health = _broker.GetHealth(account);
+        var fields = new List<ResultField>
+        {
+            new("Account", account.Id),
+            new("Provider", account.Provider),
+            new("Profile", account.ProfileId ?? "unknown"),
+            new("Username", account.Username),
+            new("Selected", selected ? "yes" : "no"),
+            new("Health", health.State),
+            new("CanRefresh", health.CanRefresh ? "yes" : "no"),
+        };
+        if (!string.IsNullOrWhiteSpace(health.Next))
+            fields.Add(new ResultField("AccountNext", health.Next));
+        return new RichProductResult(
+            true, fields, AccountDetail(account, selected, health), View(account, selected));
+    }
 
-    private static PresentationView AccountDetail(Account account, bool selected) =>
+    private static PresentationView AccountDetail(
+        Account account, bool selected, AccountHealth health) =>
         PresentationView.Detail(account.Username, [
             PresentedField.Of("Account", account.Id),
             PresentedField.Of("Provider", account.Provider, Emphasis.Accent),
             PresentedField.Of("Profile", account.ProfileId ?? "unknown"),
             PresentedField.Of("Selected", selected ? "yes" : "no", selected ? Emphasis.Positive : Emphasis.Muted),
+            PresentedField.Of("Health", health.State,
+                health.State == AccountHealthStates.Fresh ? Emphasis.Positive : Emphasis.Warning),
+            PresentedField.Of("CanRefresh", health.CanRefresh ? "yes" : "no", Emphasis.Muted),
+            .. string.IsNullOrWhiteSpace(health.Next)
+                ? Array.Empty<PresentedField>()
+                : [PresentedField.Of("AccountNext", health.Next, Emphasis.Accent)],
             .. account.IsOffline ? Array.Empty<PresentedField>() : [PresentedField.Of("Expiry", account.ExpiryUtc?.ToString("O") ?? "unknown")],
             PresentedField.Of("Next", selected ? "rl account bindings" : "rl account use --help"),
         ]);

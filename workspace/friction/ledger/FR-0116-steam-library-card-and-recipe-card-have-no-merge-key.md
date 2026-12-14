@@ -1,9 +1,14 @@
 # FR-0116: A Steam library card and a recipe card for the same app have no shared merge key
 
-- **Status:** open
+- **Status:** fixed
 - **Severity:** p2
 - **Area:** sdk/presentation
 - **Found:** 2026-12-13
+- **Fixed:** 2026-12-14
+- **Guard:** test: rook-modules/tests/Re.Module.Library.Tests/LibrarySnapshotTests.cs
+- **Guard:** test: rook-modules/tests/Re.Module.Library.Tests/LibraryModuleTests.cs
+- **Guard:** test: rook-modules/tests/Re.Module.Steam.Tests/SteamModuleTests.cs
+- **Guard:** test: rook/tests/Re.Cli.Tests/PlatformStatusCommandTests.cs
 - **Source:** `rook-modules/modules/Re.Module.Recipes/RecipeRuntime.cs`; `rook-modules/modules/Re.Module.Recipes/RecipeCommands.cs`
 
 ## Symptom
@@ -21,9 +26,22 @@ declared merge key or precedence, so the overlay cannot know the two cards descr
 Classifying a recipe card by `source`/`kind` distinguishes it from a Steam card but does not join
 the two.
 
-## Next
+## Resolution
 
-Add a shared external-identity/merge key to the card or Library contract (for example
-`steamAppId` with an explicit precedence and source order) and make the Library overlay
-deduplicate cards that share it. Until the contract exists, keep both cards visible and document
-the duplication instead of guessing a join in the UI.
+The card contract now has `GameExternalIdentity` (`GameExternalIdentityKinds.SteamApp`),
+`GameCardSources` (`module`, `recipe`, `local`, `store`) with explicit rank, and `OwningStore`,
+`Source`, `Kind` and `ExternalIdentity` on `GameStatus`/`LauncherGameView` and Library rows. Steam
+cards and recipe cards publish the Steam app identity; the Library catalog and the CLI status
+projection collapse healthy cards sharing an external identity, choosing the winner by source rank
+with deterministic source/game-id tie-breakers. The losing card becomes an alias that resolves to
+the winner, its user overlay fields merge under the winner with preserved precedence, overlay writes
+through an alias go to the canonical winner, and losing snapshots are deleted so a provider outage
+cannot resurrect the duplicate. Legacy name-based dedupe remains for cards without an identity.
+
+## Prevention
+
+`LibrarySnapshotTests` covers identity merge precedence, alias snapshot deletion and legacy cards
+without identity; `LibraryModuleTests` covers alias organize/write migration and overlay
+precedence; `SteamModuleTests` asserts the Steam card publishes its source, owning store and Steam
+app identity; `PlatformStatusCommandTests` locks identity-based card merging by source precedence
+and deterministic tie-breaking.

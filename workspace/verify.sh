@@ -72,6 +72,43 @@ if [ -n "$root" ]; then
   common=(--root "$root")
 fi
 
+check_script_syntax() {
+  local workspace_root manifest repo path file failed=0 shell_count=0 py_count=0 pycache
+  workspace_root=${root:-$(cd "$dir/../.." && pwd)}
+  manifest=$workspace_root/rook/workspace/workspace.json
+  [ -f "$manifest" ] || { echo "verify.sh: no workspace manifest at $manifest" >&2; exit 2; }
+  pycache=$(mktemp -d)
+  while IFS= read -r repo; do
+    path=$workspace_root/$(jq -r --arg name "$repo" '.repos[$name].path' "$manifest")
+    [ -d "$path/.git" ] || continue
+    while IFS= read -r file; do
+      case "$file" in
+        artifacts/*|*/artifacts/*|bin/*|*/bin/*|obj/*|*/obj/*) continue ;;
+      esac
+      shell_count=$((shell_count + 1))
+      if ! bash -n "$path/$file"; then
+        printf 'verify.sh: shell syntax check failed: %s/%s\n' "$repo" "$file" >&2
+        failed=1
+      fi
+    done < <(git -C "$path" ls-files '*.sh')
+    while IFS= read -r file; do
+      case "$file" in
+        artifacts/*|*/artifacts/*|bin/*|*/bin/*|obj/*|*/obj/*) continue ;;
+      esac
+      py_count=$((py_count + 1))
+      if ! PYTHONPYCACHEPREFIX="$pycache" python3 -m py_compile "$path/$file"; then
+        printf 'verify.sh: python syntax check failed: %s/%s\n' "$repo" "$file" >&2
+        failed=1
+      fi
+    done < <(git -C "$path" ls-files '*.py')
+  done < <(jq -r '.repos | keys[]' "$manifest")
+  rm -rf "$pycache"
+  [ "$failed" -eq 0 ] || exit 1
+  printf '  script syntax OK (%s shell, %s python files)\n' "$shell_count" "$py_count"
+}
+
+check_script_syntax
+
 if [ "$changed" = true ]; then
   for arg in "${state_args[@]}"; do
     if [ "$arg" != "--allow-dirty" ]; then

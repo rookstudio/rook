@@ -59,8 +59,9 @@ void main() {
                 "usesAccounts": true,
                 "hasMods": true,
                 "managesInstall": true,
-                "managesLaunch": true,
-                "externalStore": null
+                "canLaunch": true,
+                "supervisesProcess": true,
+                "externalStores": []
               },
               "installState": "installed",
               "installDetail": null,

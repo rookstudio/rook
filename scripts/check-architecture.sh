@@ -17,8 +17,13 @@ $core_offenders"
 
 step 'base source names no official game'
 # `modules/` here means the bundled modules; game modules live in rook-games and are discovered at
-# runtime. `Re.Steam` is a provider library name, not a game id, and is allowed.
-game_names='minecraft|valheim|terraria|rimworld|hytale|ss14|sunrise|drg|deep rock galactic'
+# runtime. `Re.Steam` is a provider library name, not a game id, and is allowed. The game-name set
+# is owned by workspace.json so this check and the workspace conductor cannot drift.
+manifest='workspace/workspace.json'
+[ -f "$manifest" ] || fail "missing $manifest; the game-free base list is owned by rook/workspace/workspace.json"
+command -v jq >/dev/null 2>&1 || fail "jq is required to read $manifest"
+game_names=$(jq -r '.gameNames | join("|")' "$manifest")
+[ -n "$game_names" ] || fail "$manifest gameNames is empty"
 game_offenders=$(grep -rniE "\b($game_names)\b" \
     src modules --include='*.cs' --include='*.json' --include='*.csproj' 2>/dev/null \
     | grep -vE '/(bin|obj)/' || true)

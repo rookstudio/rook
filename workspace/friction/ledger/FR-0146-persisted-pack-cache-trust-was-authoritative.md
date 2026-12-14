@@ -22,12 +22,14 @@ accepted.
 
 ## Resolution
 
-Cache schema 2 stores only the raw pack documents; every load recomputes trust from the signed
-embedded index and the actual bytes, discarding and rebuilding forged or legacy caches. The
-mutable registration-only cache path is removed.
+The persisted pack cache is removed. Every load reads the signed embedded pack resources, parses
+and validates them against the signed embedded index and the registered vocabulary, and deletes
+any legacy `packs-<mvid>.json` or `packs-<mvid>.reg.json` files in place. No mutable registration
+or document cache is read or written, so a forged cache cannot supply trust, digests or metadata.
 
 ## Prevention
 
-`GameCatalogTests` corrupts persisted trust/digest fields, legacy caches and malformed documents
-and asserts the rebuilt catalog stays unadmitted until signatures and digests pass;
-`rook-modules/gate.sh` runs the suite.
+`GameCatalogTests` seeds tampered cache bodies, forged unindexed packs and legacy cache files, and
+asserts they are discarded while the catalog loads only the signed embedded resources;
+`RecipePackFeedTests` verifies feed checks discard a tampered cache; `rook-modules/gate.sh` runs
+the suite.

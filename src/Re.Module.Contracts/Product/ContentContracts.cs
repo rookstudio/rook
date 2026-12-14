@@ -184,6 +184,10 @@ public sealed record ContentProfile(
         Conflicts.Where(conflict =>
                 string.Equals(conflict.PackageId, entryId, StringComparison.Ordinal))
             .ToArray();
+
+    /// <summary>Whether this is the active profile in a multi-profile game. A single-profile game
+    /// leaves the default <c>true</c>.</summary>
+    public bool IsActive { get; init; } = true;
 }
 
 /// <summary>What a game lets a surface change about its installed content. A game declares only
@@ -311,6 +315,100 @@ public sealed record ContentPlanRequest(
 /// <summary>One conflict or refusal found while resolving content. <see cref="Kind"/> is a stable
 /// token such as <c>missing</c>, <c>incompatible</c> or <c>cycle</c>.</summary>
 public sealed record ContentConflict(string PackageId, string Kind, string Message);
+
+/// <summary>Maps a game's own conflict codes to the platform's stable
+/// <see cref="ContentSortConflictKinds"/> tokens. Every target must be a known token and every game
+/// code must be unique; an unknown code is refused rather than passed through.</summary>
+public sealed class ContentConflictKindMap
+{
+    private readonly Dictionary<string, string> _aliases;
+
+    /// <summary>Creates a validated map from game codes to known conflict kind tokens. Throws
+    /// <see cref="ArgumentException"/> for a null aliases sequence, an empty game code, or a target
+    /// that is not a <see cref="ContentSortConflictKinds.IsKnown"/> token, and for a duplicate game
+    /// code.</summary>
+    public ContentConflictKindMap(IEnumerable<KeyValuePair<string, string>> aliases)
+    {
+        ArgumentNullException.ThrowIfNull(aliases);
+        _aliases = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var pair in aliases)
+        {
+            if (string.IsNullOrWhiteSpace(pair.Key))
+                throw new ArgumentException("A conflict kind game code must not be empty.", nameof(aliases));
+            if (!ContentSortConflictKinds.IsKnown(pair.Value))
+                throw new ArgumentException(
+                    $"Conflict kind target '{pair.Value}' for code '{pair.Key}' is not a known kind.",
+                    nameof(aliases));
+            if (!_aliases.TryAdd(pair.Key, pair.Value))
+                throw new ArgumentException(
+                    $"Conflict kind game code '{pair.Key}' is mapped twice.",
+                    nameof(aliases));
+        }
+    }
+
+    /// <summary>The shared map for the first-party and common game codes. A game with its own codes
+    /// builds an explicit map instead of relying on this one.</summary>
+    public static ContentConflictKindMap Default { get; } = new(
+        new KeyValuePair<string, string>[]
+        {
+            new("missing-dependency", ContentSortConflictKinds.MissingMaster),
+            new("missing-active-mod", ContentSortConflictKinds.MissingMaster),
+            new("missing-master", ContentSortConflictKinds.MissingMaster),
+            new("missing", ContentSortConflictKinds.Missing),
+            new("missing-reference", ContentSortConflictKinds.MissingReference),
+            new("duplicate-package-id", ContentSortConflictKinds.Duplicate),
+            new("duplicate", ContentSortConflictKinds.Duplicate),
+            new("cycle", ContentSortConflictKinds.Cycle),
+            new("incompatible", ContentSortConflictKinds.Incompatible),
+        });
+
+    /// <summary>The game-code to stable-kind aliases this map carries.</summary>
+    public IReadOnlyDictionary<string, string> Aliases => _aliases;
+
+    /// <summary>Maps one game code to its stable kind. Throws <see cref="ArgumentException"/> for an
+    /// empty game code and <see cref="KeyNotFoundException"/> for an unknown code.</summary>
+    public string Map(string gameCode)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(gameCode);
+        if (!_aliases.TryGetValue(gameCode, out var kind))
+            throw new KeyNotFoundException(
+                $"Conflict kind code '{gameCode}' is not mapped for this game.");
+        return kind;
+    }
+
+    /// <summary>Maps one game code when it is known, returning false for a null, empty or unknown
+    /// code.</summary>
+    public bool TryMap(string gameCode, out string kind)
+    {
+        if (string.IsNullOrWhiteSpace(gameCode))
+        {
+            kind = string.Empty;
+            return false;
+        }
+
+        if (_aliases.TryGetValue(gameCode, out var mapped))
+        {
+            kind = mapped;
+            return true;
+        }
+
+        kind = string.Empty;
+        return false;
+    }
+
+    /// <summary>Creates a conflict with <paramref name="packageId"/> and the stable kind mapped
+    /// from <paramref name="gameCode"/>. Throws as <see cref="Map"/> does for an unknown code.</summary>
+    public ContentConflict Conflict(string packageId, string gameCode, string message) =>
+        new(packageId, Map(gameCode), message);
+}
+
+/// <summary>A game contribution that supplies its conflict kind map, so a surface can show stable
+/// conflict tokens without game-specific parsing.</summary>
+public interface IContentConflictKindSource
+{
+    /// <summary>The validated mapping from this game's conflict codes to stable kinds.</summary>
+    ContentConflictKindMap ConflictKindMap { get; }
+}
 
 /// <summary>What a game would install for one request. <see cref="CanApply"/> is false when a
 /// conflict or a missing dependency makes the plan unsafe; the game's apply path may add stricter

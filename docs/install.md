@@ -1,5 +1,7 @@
 # Install and first launch on Linux
 
+Status: current · Owner: rook · Read next: [runbook.md](runbook.md)
+
 > **No supported public release exists yet.** Build the source launcher using the layout in
 > [`../CONTRIBUTING.md`](../CONTRIBUTING.md) and the `Build from source` section of
 > [`../README.md`](../README.md#build-from-source). Only the source contract-4 line is supported.
@@ -84,8 +86,9 @@ is per-user (`PrivilegesRequired=lowest`), so neither install nor update needs U
 | `%APPDATA%\rook` | small configuration only; binaries and runtime never roam |
 
 This Windows layout is new for the per-user package. A pre-release profile created under the old
-roaming data root (`%APPDATA%\rook`) is not migrated automatically; use a fresh profile or move the
-state deliberately before testing an upgrade.
+roaming data root (`%APPDATA%\rook`) is not migrated automatically; use a fresh profile or import
+the old root explicitly with `rl profile import --from <old-root>` (see
+[Importing an older launcher root](#importing-an-older-launcher-root)).
 
 `rook-launcher.exe` starts `rookd` beside itself, waits for the token and loopback port, starts the
 desktop shell, and stays alive as its parent. The edge autostarts the operation daemon on the first
@@ -148,6 +151,22 @@ On Unix, the CLI and the desktop app use separate install roots under the same X
 | Desktop bundle | `${XDG_DATA_HOME:-$HOME/.local/share}/rook/app` |
 
 They share product state, never each other's files.
+
+## Importing an older launcher root
+
+No startup path scans for or migrates an older root. Name it explicitly:
+
+```bash
+rl profile import --from /path/to/old-root [--backup-out DIR] [--yes]
+```
+
+Without `--yes` the command only inspects the source, detected files, database schema and planned
+backup. With `--yes` it writes a deterministic `tar.gz` backup with a SHA-256 sidecar, verifies the
+archive before touching the target, refuses a non-empty active profile, and stages the imported
+data. A legacy database must be schema 1 or a compatible schema 0 (upgraded only in staging); it is
+placed as `product.db.restore` for adoption on the next launcher start. The old tree is never
+modified. Newer or corrupt databases, overlapping roots and unsafe paths are refused before any
+target write.
 
 ## Requirements
 

@@ -254,6 +254,7 @@ public sealed class ShareManager
                     ShareCodes.ProfileNotFound,
                     $"{game.DisplayName} has no local target '{targetId}'. Run: rl share targets");
         }
+        EnsurePayloadContract(game);
         var adapterTarget = ToAdapterTarget(target);
         var effectiveName = string.IsNullOrWhiteSpace(name) ? target.Name : name.Trim();
         Report("capture", $"{game.DisplayName}: {target.Name}");
@@ -347,6 +348,7 @@ public sealed class ShareManager
             ?? throw new ShareException(
                 ShareCodes.GameUnsupported,
                 $"The '{record.Document.GameDisplayName()}' adapter is no longer installed.");
+        EnsurePayloadContract(game);
         var targets = await game.ListTargetsAsync(ct).ConfigureAwait(false) ?? [];
         var target = targets.FirstOrDefault(candidate => candidate is not null && string.Equals(
                 candidate.Id, record.LocalTarget, StringComparison.OrdinalIgnoreCase))
@@ -1590,12 +1592,34 @@ public sealed class ShareManager
         }
     }
 
-    private IShareGame RequireGame(ShareProfileDocument document) =>
-        _games.Find(document.GameId)
-        ?? throw new ShareException(
-            ShareCodes.GameUnsupported,
-            $"No share adapter is installed for game '{document.GameId}' "
-            + $"({document.GameName}). Install that game module first.");
+    private IShareGame RequireGame(ShareProfileDocument document)
+    {
+        var game = _games.Find(document.GameId)
+            ?? throw new ShareException(
+                ShareCodes.GameUnsupported,
+                $"No share adapter is installed for game '{document.GameId}' "
+                + $"({document.GameName}). Install that game module first.");
+        EnsurePayloadContract(game);
+        return game;
+    }
+
+    private static void EnsurePayloadContract(IShareGame game)
+    {
+        if (game is not IShareGamePayloadContract provider || provider.PayloadContract is not { } contract)
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                $"{game.DisplayName} does not declare a share payload contract. Update the game "
+                + "module to implement IShareGamePayloadContract.");
+        }
+
+        if (!contract.NormalizedReferences && string.IsNullOrWhiteSpace(contract.AcceptedGap))
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                $"{game.DisplayName} keeps its payload game-owned but declares no accepted gap.");
+        }
+    }
 
     /// <summary>Resolves a target through the platform catalog when one is composed. A legacy
     /// module with no platform target falls back to its own adapter list in the caller.</summary>

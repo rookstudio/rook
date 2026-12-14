@@ -112,6 +112,37 @@ public sealed class ProviderLifecycleTests
     }
 
     [Fact]
+    public void Module_generation_withdraws_its_content_sort_providers()
+    {
+        var registry = new ContentSortProviderRegistry();
+        var set = NewGeneration();
+        var provider = new FakeSortProvider("eco:sort");
+
+        ModuleContributionApplication.ApplyContentSortProviders(
+            registry, [provider], set.Track).Should().BeEmpty();
+        registry.Find("eco:sort").Should().BeSameAs(provider);
+
+        set.Unload().Should().BeTrue();
+        registry.Find("eco:sort").Should().BeNull();
+
+        var second = NewGeneration();
+        var replacement = new FakeSortProvider("eco:sort");
+        ModuleContributionApplication.ApplyContentSortProviders(
+            registry, [replacement], second.Track).Should().BeEmpty();
+        set.Unload().Should().BeFalse();
+        registry.Find("eco:sort").Should().BeSameAs(replacement);
+    }
+
+    private sealed class FakeSortProvider(string gameId) : IContentSortProvider
+    {
+        public string GameId => gameId;
+
+        public Task<ContentSortPlan> PlanAsync(
+            ContentSortProviderRequest request, CancellationToken ct = default) =>
+            Task.FromResult(new ContentSortPlan(request.InstanceId, [], [], []));
+    }
+
+    [Fact]
     public void Rejected_duplicate_is_not_tracked_and_does_not_withdraw_the_owner()
     {
         var accounts = new AccountProviderRegistry();
@@ -296,8 +327,10 @@ public sealed class ProviderLifecycleTests
             throw new NotSupportedException();
     }
 
-    private sealed class FakeShareGame(string gameId) : IShareGame
+    private sealed class FakeShareGame(string gameId) : IShareGame, IShareGamePayloadContract
     {
+        public SharePayloadContract PayloadContract => SharePayloadContract.Normalized;
+
         public string GameId => gameId;
 
         public string DisplayName => gameId;
@@ -367,6 +400,38 @@ public sealed class ProviderLifecycleTests
             IExecutionContext context,
             CancellationToken ct = default) =>
             Task.FromResult(ProductCommandResult.Success("Joined", code));
+    }
+
+    [Fact]
+    public void Server_browser_rollback_restores_a_join_capable_browser()
+    {
+        var registry = new ServerBrowserRegistry();
+        var original = new FakeJoinBrowser("eco:old");
+        registry.Add(original);
+        var before = registry.List().ToArray();
+
+        registry.Remove("eco:old").Should().BeTrue();
+        registry.Add(new FakeJoinBrowser("eco:old"));
+        registry.Add(new FakeJoinBrowser("eco:new"));
+
+        LauncherModuleLoader.RollbackServerBrowsers(registry, before);
+
+        var remaining = registry.List().Should().ContainSingle().Which;
+        remaining.Should().BeSameAs(original);
+        remaining.Should().BeAssignableTo<IServerBrowserJoin>();
+    }
+
+    private sealed class FakeJoinBrowser(string gameId) : IServerBrowser, IServerBrowserJoin
+    {
+        public string GameId => gameId;
+
+        public Task<LauncherServerBrowserList> ListAsync(
+            ServerBrowserQuery query, CancellationToken ct = default) =>
+            Task.FromResult(new LauncherServerBrowserList([]));
+
+        public Task<LauncherServerJoin> ResolveJoinAsync(
+            ServerBrowserJoinRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
     }
 
     [Fact]

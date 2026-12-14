@@ -105,6 +105,106 @@ public sealed class ShareCodecTests
     }
 
     [Fact]
+    public void ReferencesRoundTripInCanonicalIdOrder()
+    {
+        var document = SampleWithReferences(
+        [
+            Reference("mods/z.jar", new string('b', 64), 20),
+            Reference("mods/a.jar", new string('a', 64), 10),
+        ]);
+
+        var code = ShareCodec.Encode(document);
+        var decoded = ShareCodec.Decode(code);
+
+        decoded.Payload.References!.Select(reference => reference.Id)
+            .Should().Equal("mods/a.jar", "mods/z.jar");
+        decoded.RevisionId.Should().Be(document.RevisionId);
+        var first = decoded.Payload.References![0];
+        first.Provider.Should().Be("fake");
+        first.InstallHint.Should().Be("mods/a.jar");
+        first.Size.Should().Be(10);
+    }
+
+    [Fact]
+    public void ReferenceDeclarationOrderDoesNotChangeTheRevisionId()
+    {
+        var first = Reference("mods/a.jar", new string('a', 64), 10);
+        var second = Reference("mods/z.jar", new string('b', 64), 20);
+        var left = SampleWithReferences([first, second]);
+        var right = SampleWithReferences([second, first]);
+
+        left.RevisionId.Should().Be(right.RevisionId);
+        ShareCodec.Sort(left).Payload.References!.Select(reference => reference.Id)
+            .Should().Equal("mods/a.jar", "mods/z.jar");
+    }
+
+    [Fact]
+    public void LegacyDocumentsWithoutReferencesSerializeWithNoReferencesField()
+    {
+        var document = Sample();
+        document.Payload.References.Should().BeNull();
+        var decoded = ShareCodec.Decode(ShareCodec.Encode(document));
+
+        decoded.Payload.References.Should().BeNull();
+        decoded.RevisionId.Should().Be(document.RevisionId);
+        var json = JsonSerializer.Serialize(
+            document.Payload, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        json.Should().NotContain("references");
+    }
+
+    [Fact]
+    public void MalformedReferencesAreRefusedWithInvalidProfile()
+    {
+        var valid = Reference("mods/a.jar", new string('a', 64), 10);
+        var malformed = new (ShareContentEntry[] References, string Label)[]
+        {
+            ([valid, valid with { Name = "dup.jar" }], "duplicate"),
+            ([valid with { Id = " " }], "empty id"),
+            ([valid with { Provider = " " }], "empty provider"),
+            ([valid with { Provider = "bad\nprovider" }], "control provider"),
+            ([valid with { Sha256 = "abc" }], "bad hash"),
+            ([valid with { Size = -1 }], "negative size"),
+            ([valid with { InstallHint = "line1\nline2" }], "multiline hint"),
+            ([valid with { InstallHint = new string('x', 513) }], "long hint"),
+            ([valid, null!], "null entry"),
+        };
+
+        foreach (var (references, label) in malformed)
+        {
+            var document = SampleWithReferences(references);
+            var action = () => ShareCodec.Encode(document);
+            action.Should().Throw<ShareException>(label)
+                .Which.Code.Should().Be(ShareCodes.InvalidProfile);
+        }
+    }
+
+    private static ShareContentEntry Reference(string id, string sha256, long size) =>
+        new(
+            id,
+            Path.GetFileName(id),
+            ShareContentKinds.Mod,
+            Version: "1.0",
+            Provider: "fake",
+            Sha256: sha256,
+            Size: size,
+            Required: false)
+        {
+            InstallHint = id,
+        };
+
+    private static ShareProfileDocument SampleWithReferences(
+        IReadOnlyList<ShareContentEntry> references)
+    {
+        var baseDocument = Sample();
+        var document = baseDocument with
+        {
+            RevisionId = string.Empty,
+            Payload = baseDocument.Payload with { References = references },
+        };
+        return document with { RevisionId = ShareCodec.ComputeRevisionId(document) };
+    }
+
+    [Fact]
     public void DecodeRefusesAPathThatEscapesTheProfile()
     {
         var document = Sample() with

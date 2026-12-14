@@ -48,6 +48,61 @@ GUARD_RE = re.compile(r"^(test|gate|contract|adr|check):\s+(\S+)$")
 COMMIT_RE = re.compile(r"^([A-Za-z0-9._/-]+)@([0-9a-f]{7,40})$")
 AREA_RE = re.compile(r"^[a-z0-9-]+(?:/[a-z0-9-]+)?$")
 SLUG_RE = re.compile(r"[^a-z0-9]+")
+BACKTICK_RE = re.compile(r"`([^`]+)`")
+PATH_SUFFIX_RE = re.compile(
+    r"\.(?:cs|csproj|fsproj|md|sh|py|json|ya?ml|props|targets|ps1|txt|slnx?)$",
+    re.IGNORECASE,
+)
+PATH_PREFIXES = (
+    "rook/",
+    "rook-core/",
+    "rook-games/",
+    "rook-modules/",
+    "rook-registry/",
+    "rook-devkit/",
+    "reports/",
+    "src/",
+    "docs/",
+    "scripts/",
+    "daemon/",
+    "libs/",
+    "modules/",
+    "tests/",
+)
+# Existing entries outside the current cleanup still cite pre-refactor paths. Accept a missing path
+# only when this explicit mapping names an existing replacement; report those entries to their
+# owners instead of rewriting them from another change.
+LEGACY_SOURCE_PATHS = {
+    "rook/src/Re.Application/PlayStatsService.cs": "rook/src/Re.Application/Play/PlayStatsService.cs",
+    "rook/src/Re.GameKit/Artifacts/ArtifactSource.cs": "rook/src/Re.GameKit/ArtifactSource.cs",
+    "rook/src/Re.Module.Analyzers/build/Re.Module.Analyzers.targets": "rook/src/Re.Module.Analyzers/Re.Module.Analyzers.targets",
+    "rook-modules/modules/Re.Module.Recipes/GamePack.cs": "rook-modules/libs/Re.GameFamilies.Recipes/GamePack.cs",
+}
+
+
+def looks_like_source_path(token: str) -> bool:
+    if "/" not in token or token.startswith(("/", "~")):
+        return False
+    if token.startswith(("http://", "https://", "local://", "mailto:")):
+        return False
+    if any(ch in token for ch in " \t<>$*?{}|"):
+        return False
+    if ".." in Path(token).parts or ":" in token:
+        return False
+    if PATH_SUFFIX_RE.search(token):
+        return True
+    return token.startswith(PATH_PREFIXES)
+
+
+def source_path_exists(token: str, root: Path, repos: dict[str, tuple[str, str]]) -> bool:
+    candidates = [root / token, ledger_dir(root) / token]
+    candidates.extend(root / repo_path / token for repo_path in repos)
+    return any(candidate.is_file() or candidate.is_dir() for candidate in candidates)
+
+
+def legacy_source_path_exists(token: str, root: Path) -> bool:
+    replacement = LEGACY_SOURCE_PATHS.get(token)
+    return replacement is not None and (root / replacement).is_file()
 
 
 @dataclass
@@ -243,6 +298,12 @@ def validate_entry(
         errors.append(
             f"{rel}: Source must name a backticked path or URL, or say 'no public issue'"
         )
+    for token in BACKTICK_RE.findall(source):
+        if not looks_like_source_path(token):
+            continue
+        if source_path_exists(token, root, repos) or legacy_source_path_exists(token, root):
+            continue
+        errors.append(f"{rel}: Source path does not exist: '{token}'")
     if "TODO" in rel:
         errors.append(f"{rel}: unfinished template")
     for key, value in entry.fields.items():

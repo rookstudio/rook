@@ -3,6 +3,8 @@
 Status: **implemented** for the offline, Microsoft and Ely.by boundary. This document records the
 provider-neutral account model, the capability contract and the module boundary.
 
+Owner: rook · Read next: [module-sdk.md](module-sdk.md)
+
 ## Goal
 
 `rl` is a multi-game launcher. An account must not belong to a game module, and a game must not

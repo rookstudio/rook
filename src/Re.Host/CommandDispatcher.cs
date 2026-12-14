@@ -1,6 +1,5 @@
 using System.Reflection;
 using System.Runtime.ExceptionServices;
-using Microsoft.Extensions.DependencyInjection;
 using Re.Abi;
 using Re.Contracts.Commands;
 
@@ -151,7 +150,7 @@ internal sealed class CommandDispatcher
             throw new InvalidOperationException($"plugin {plugin.Id.Value} has no container (not resolved).");
 
         return plugin.Container.GetService(type)
-            ?? ActivatorUtilities.CreateInstance(plugin.Container, type);
+            ?? CreateInstance(plugin.Container, type);
     }
 
     private object? ActivateCommand(RegisteredPlugin plugin, Type commandType)
@@ -162,6 +161,66 @@ internal sealed class CommandDispatcher
         // Prefer an explicit registration; a bare AddCommand<TCommand,...> still activates via
         // container-resolved constructor dependencies.
         return plugin.Container.GetService(commandType)
-            ?? ActivatorUtilities.CreateInstance(plugin.Container, commandType);
+            ?? CreateInstance(plugin.Container, commandType);
+    }
+
+    /// <summary>Activates a command over the plugin's private export container. Prefers a
+    /// constructor whose parameters are all resolvable from the container or their defaults and
+    /// chooses the longest such constructor, matching the DI activation the plugin model shipped
+    /// with without building a provider per plugin.</summary>
+    private static object CreateInstance(IServiceProvider provider, Type type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        ConstructorInfo? best = null;
+        object?[]? bestArguments = null;
+        foreach (var constructor in type.GetConstructors(BindingFlags.Public | BindingFlags.Instance))
+        {
+            var parameters = constructor.GetParameters();
+            var arguments = new object?[parameters.Length];
+            var usable = true;
+            for (var index = 0; index < parameters.Length; index++)
+            {
+                var parameter = parameters[index];
+                if (parameter.ParameterType == typeof(IServiceProvider))
+                {
+                    arguments[index] = provider;
+                    continue;
+                }
+                var service = provider.GetService(parameter.ParameterType);
+                if (service is not null)
+                {
+                    arguments[index] = service;
+                    continue;
+                }
+                if (parameter.HasDefaultValue)
+                {
+                    arguments[index] = parameter.DefaultValue;
+                    continue;
+                }
+                usable = false;
+                break;
+            }
+            if (!usable)
+                continue;
+            if (best is null || parameters.Length > best.GetParameters().Length)
+            {
+                best = constructor;
+                bestArguments = arguments;
+            }
+        }
+        if (best is null)
+        {
+            throw new InvalidOperationException(
+                $"No public constructor of '{type.FullName}' can be satisfied by the plugin container.");
+        }
+        try
+        {
+            return best.Invoke(bestArguments);
+        }
+        catch (TargetInvocationException exception) when (exception.InnerException is not null)
+        {
+            ExceptionDispatchInfo.Capture(exception.InnerException).Throw();
+            throw;
+        }
     }
 }

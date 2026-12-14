@@ -1,5 +1,7 @@
 # Packaging
 
+Status: current · Owner: rook · Read next: [delivery.md](delivery.md), [releasing.md](releasing.md)
+
 ## CLI and module artifacts
 
 `scripts/package-cli.sh` owns the CLI packaging block: it cleans the Release trees, publishes `rl`
@@ -87,7 +89,7 @@ rl module verify <package.tar.gz> --trust-key publisher-public.pem --trust-mode 
 
 `check` reads the manifest with the host reader, builds or tests the tree and checks the entry and
 dependency ABI. `pack` publishes for the host RID, strips the same host-owned set as
-`check-module-provenance.sh`, writes `provenance.json`, signs version 3 when a key is supplied,
+`check-module-provenance.sh`, writes `provenance.json`, signs version 5 when a key is supplied,
 verifies the staged package and writes `<id>-<version>.tar.gz` with sorted entries and epoch
 timestamps. `--portable`, `--rid`, `--output` and `--from-publish` cover the cases the official
 scripts handled separately. `verify` is trust-only by default; `--load` runs the production loader.

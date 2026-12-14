@@ -58,7 +58,7 @@ internal sealed class ServerBrowserCommand(ServerBrowserSource source)
                         warnings.Add($"{browser.GameId}: browser returned a null server entry");
                         continue;
                     }
-                    servers.Add(server);
+                    servers.Add(server with { CanJoin = browser is IServerBrowserJoin });
                 }
                 if (result.Next is { Length: > 0 })
                     warnings.Add(result.Next);
@@ -98,6 +98,171 @@ internal sealed record ServerBrowserInput(
     [property: Option("--limit", help: "Maximum rows per browser.")]
     int Limit = 100);
 
+/// <summary>Resolves how a surface would join one server through the game's own join resolver. It
+/// returns the exact next command and never starts a process itself.</summary>
+[Payload(typeof(LauncherServerJoin))]
+[Command("re.platform/servers.join", Summary = "Resolve a server join command",
+    Description =
+        "Asks the selected game's server browser to resolve a join plan for one server. It "
+        + "returns the exact next command and never launches or downloads anything itself. A game "
+        + "that cannot join servers is refused with servers.join-unavailable.",
+    Examples = new[]
+    {
+        "rl servers join --game eco:example --server demo --confirm",
+        "rl servers join --game eco:example --server demo --confirm --allow-download --accept-policy",
+    })]
+internal sealed class ServerBrowserJoinCommand(ServerBrowserSource source)
+    : ICommand<ServerBrowserJoinInput, ProductCommandResult>
+{
+    public async Task<ProductCommandResult> HandleAsync(
+        ServerBrowserJoinInput input, IExecutionContext context, CancellationToken ct)
+    {
+        var browser = ResolveBrowser(source.Browsers, input.Game, out var refusal);
+        if (browser is null)
+            return refusal!;
+        if (browser is not IServerBrowserJoin join)
+        {
+            return Refusal(
+                ServerBrowserErrorCodes.JoinUnavailable,
+                $"'{browser.GameId}' cannot resolve a server join command.",
+                $"rl servers --game {browser.GameId}");
+        }
+        if (string.IsNullOrWhiteSpace(input.Server))
+        {
+            return Refusal(
+                ServerBrowserErrorCodes.JoinUnknown,
+                "Pass --server with a server id from 'rl servers'.",
+                $"rl servers --game {browser.GameId}");
+        }
+
+        var request = new ServerBrowserJoinRequest(
+            browser.GameId,
+            input.Server.Trim(),
+            string.IsNullOrWhiteSpace(input.Address) ? null : input.Address.Trim(),
+            input.Confirm,
+            input.AllowDownload,
+            input.AcceptPolicy);
+        LauncherServerJoin? plan;
+        try
+        {
+            plan = await join.ResolveJoinAsync(request, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            var declared = exception.GetType().GetProperty("Code")?.GetValue(exception) as string;
+            var code = declared is { Length: > 0 }
+                && declared.StartsWith("servers.", StringComparison.Ordinal)
+                ? declared
+                : ServerBrowserErrorCodes.JoinRefused;
+            return Refusal(code, exception.Message, $"rl servers --game {browser.GameId}");
+        }
+
+        if (plan is null)
+        {
+            return Refusal(
+                ServerBrowserErrorCodes.JoinRefused,
+                $"'{browser.GameId}' returned no join plan.",
+                $"rl servers --game {browser.GameId}");
+        }
+        if (!string.Equals(plan.GameId, browser.GameId, StringComparison.OrdinalIgnoreCase))
+        {
+            return Refusal(
+                ServerBrowserErrorCodes.JoinRefused,
+                $"'{browser.GameId}' returned a join plan for game '{plan.GameId}'.",
+                $"rl servers --game {browser.GameId}");
+        }
+        if (plan.Command is null || string.IsNullOrWhiteSpace(plan.Command.Route))
+        {
+            return Refusal(
+                ServerBrowserErrorCodes.JoinRefused,
+                $"'{browser.GameId}' returned a join plan with no command route.",
+                $"rl servers --game {browser.GameId}");
+        }
+
+        var next = plan.Command.ToCommandLine();
+        var fields = new List<ResultField>
+        {
+            new("Game", plan.GameId),
+            new("Server", plan.ServerId),
+            new("Subject", $"{plan.SubjectKind}:{plan.SubjectId}"),
+            new("Next", next),
+        };
+        if (!string.IsNullOrWhiteSpace(plan.Summary))
+            fields.Add(new ResultField("Summary", plan.Summary));
+        return new ProductCommandResult(true, fields, plan);
+    }
+
+    private static IServerBrowser? ResolveBrowser(
+        ServerBrowserRegistry browsers,
+        string? gameId,
+        out ProductCommandResult? refusal)
+    {
+        var all = browsers.List();
+        if (!string.IsNullOrWhiteSpace(gameId))
+        {
+            var named = all.FirstOrDefault(browser => string.Equals(
+                browser.GameId, gameId.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (named is not null)
+            {
+                refusal = null;
+                return named;
+            }
+            refusal = Refusal(
+                ServerBrowserErrorCodes.JoinUnavailable,
+                $"No installed game provides a server browser for '{gameId}'.",
+                $"rl servers --game {gameId.Trim()}");
+            return null;
+        }
+
+        if (all.Count == 1)
+        {
+            refusal = null;
+            return all[0];
+        }
+        refusal = all.Count == 0
+            ? Refusal(
+                ServerBrowserErrorCodes.JoinUnavailable,
+                "No installed game provides a server browser.",
+                "rl servers")
+            : Refusal(
+                ServerBrowserErrorCodes.JoinUnavailable,
+                "Several games provide a server browser; pass --game to choose one.",
+                "rl servers");
+        return null;
+    }
+
+    private static ProductCommandResult Refusal(string code, string message, string next) =>
+        new(
+            false,
+            [
+                new ResultField("Error code", code),
+                new ResultField("Error", message),
+                new ResultField("Next", next),
+            ])
+        {
+            Error = new ProductError(code, message, next),
+        };
+}
+
+internal sealed record ServerBrowserJoinInput(
+    [property: Option("--game", help: "Game whose browser resolves the join; inferred when one browser exists.")]
+    string? Game = null,
+    [property: Option("--server", help: "Server id from 'rl servers'.", required: true)]
+    string Server = "",
+    [property: Option("--address", help: "Server address when the adapter needs one.")]
+    string? Address = null,
+    [property: Flag("--confirm", help: "Acknowledge the join policy for this server.")]
+    bool Confirm = false,
+    [property: Flag("--allow-download", help: "Allow content downloads the server requires.",
+        Effect = ParamEffect.Network)]
+    bool AllowDownload = false,
+    [property: Flag("--accept-policy", help: "Accept the server's published rules.")]
+    bool AcceptPolicy = false);
+
 internal sealed class ServerBrowserProductPlugin(ServerBrowserRegistry browsers) : IPlugin
 {
     internal static readonly PluginId Id = new("re.platform.servers");
@@ -106,6 +271,7 @@ internal sealed class ServerBrowserProductPlugin(ServerBrowserRegistry browsers)
     {
         builder.Export(_ => new ServerBrowserSource(browsers));
         builder.AddCommand<ServerBrowserCommand, ServerBrowserInput, ProductCommandResult>();
+        builder.AddCommand<ServerBrowserJoinCommand, ServerBrowserJoinInput, ProductCommandResult>();
     }
 
     public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>

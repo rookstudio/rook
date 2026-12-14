@@ -1,5 +1,7 @@
 # Trusted extensions, not a sandbox
 
+Status: current · Owner: rook · Read next: [key-custody.md](key-custody.md)
+
 Rook modules are trusted startup code. This page is the authoritative boundary. Signatures,
 manifests and scoped services decide admission and accidental sharing; they are not a sandbox.
 A module may execute its command handlers in a worker process, but that worker has the same user,

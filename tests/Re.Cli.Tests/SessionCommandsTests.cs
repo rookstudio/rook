@@ -59,6 +59,38 @@ public sealed class SessionCommandsTests
     }
 
     [Fact]
+    public async Task StopFallsBackToExternalPlaySessionsWhenNoManagedProcessSessionExists()
+    {
+        var stats = new PlayStatsService(new InMemoryStore());
+        var external = new FakeExternalPlaySessions();
+
+        var output = await new SessionStopCommand(
+                new FakeSessions(), stats, stats, external)
+            .HandleAsync(
+                new SessionStopInput("ext-session"),
+                new NoContext(),
+                CancellationToken.None);
+
+        output.Stopped.Should().BeTrue();
+        output.PlaySessionFinished.Should().BeTrue();
+        output.Error.Should().BeNull();
+        output.Session.Should().NotBeNull();
+        output.Session!.SessionId.Should().Be("ext-session");
+        output.Session.State.Should().Be("stopped");
+        external.Stopped.Should().Equal("ext-session");
+
+        var refused = await new SessionStopCommand(
+                new FakeSessions(), stats, stats, new FakeExternalPlaySessions { Result = false })
+            .HandleAsync(
+                new SessionStopInput("missing"),
+                new NoContext(),
+                CancellationToken.None);
+        refused.Stopped.Should().BeFalse();
+        refused.Session.Should().BeNull();
+        refused.Error.Should().Be("No process session 'missing'.");
+    }
+
+    [Fact]
     public async Task ShowAndLogsReportAnUnknownSessionInsteadOfThrowing()
     {
         var sessions = new FakeSessions();
@@ -94,6 +126,22 @@ public sealed class SessionCommandsTests
         public IProcessSession? Find(string id) =>
             _sessions.FirstOrDefault(session =>
                 string.Equals(session.Id, id, StringComparison.Ordinal));
+    }
+
+    private sealed class FakeExternalPlaySessions : IExternalPlaySessions
+    {
+        public bool Result { get; init; } = true;
+        public List<string> Stopped { get; } = [];
+
+        public Task<PlaySession> BeginAsync(
+            ExternalPlayWatch watch, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<bool> StopAsync(string sessionId, CancellationToken ct = default)
+        {
+            Stopped.Add(sessionId);
+            return Task.FromResult(Result);
+        }
     }
 
     private sealed class FakeSession(string id) : IProcessSession

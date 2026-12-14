@@ -160,6 +160,21 @@ public sealed record GameStatus(
     /// the rest; it never parses them to make a launch decision.</summary>
     public IReadOnlyDictionary<string, string> Facts { get; init; } =
         new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>The external store that currently owns the install, such as <c>steam</c>, or null
+    /// when the launcher owns it or no store claims it.</summary>
+    public string? OwningStore { get; init; }
+
+    /// <summary>Where the contribution came from, one of <see cref="GameCardSources"/>, or null
+    /// when unknown.</summary>
+    public string? Source { get; init; }
+
+    /// <summary>The contribution's game kind token, when the game distinguishes kinds.</summary>
+    public string? Kind { get; init; }
+
+    /// <summary>The game's external-store identity, when it has one that is not an account or an
+    /// instance.</summary>
+    public GameExternalIdentity? ExternalIdentity { get; init; }
 }
 
 /// <summary>A neutral subject reference a game publishes without pretending it is an instance.</summary>

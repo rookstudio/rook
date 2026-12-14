@@ -23,10 +23,14 @@ grep -qF -- 'needs: approval' "$workflow" || {
     printf 'check-nuget-approval: publish job is not behind the approval job\n' >&2
     exit 1
 }
-grep -qF -- 'environment: production' "$workflow" || {
-    printf 'check-nuget-approval: publish job does not use the protected production environment\n' >&2
+grep -qF -- 'environment: nuget-production' "$workflow" || {
+    printf 'check-nuget-approval: publish job does not use the dedicated nuget-production environment\n' >&2
     exit 1
 }
+if grep -qF -- 'environment: production' "$workflow"; then
+    printf 'check-nuget-approval: sdk-release reuses environment: production; keep NuGet trusted publishing in nuget-production\n' >&2
+    exit 1
+fi
 grep -qF -- 'PLATFORM_RELEASED' "$workflow" || {
     printf 'check-nuget-approval: SDK release does not read PLATFORM_RELEASED\n' >&2
     exit 1

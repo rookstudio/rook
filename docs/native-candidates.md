@@ -5,8 +5,8 @@ Status: current · Owner: rook · Read next: [performance.md](performance.md), a
 A native helper is justified only when the kernel is large, stable enough to version, and does not
 move an admission, signature, path-safety or write decision out of C#. On the current install a new
 sidecar has no end-to-end win: process spawn is 2–5 ms and the measured commands are 0.3–0.6 s, while
-the largest per-command kernels are module load/JIT and a 1.5 MB JSON cache that a sidecar cannot
-avoid copying.
+the largest per-command kernels are module load/JIT and parsing/validating the 2.4 MB signed
+embedded pack catalog that a sidecar cannot avoid copying.
 
 ## Verdict
 
@@ -22,7 +22,7 @@ avoid copying.
 | SQLite product/journal | `SqliteAppStore`, `KernelWorkspaceInspection` | native SQLite; cost is open + PRAGMAs | — | — | **Do not extract** |
 | Process enumeration | `SystemProcessQuery` | one `/proc` name snapshot, 1 s TTL; direct `/proc/<pid>/comm` | — | ~1–5 ms | **Do not extract** |
 | DRG pak indexing | `DrgIntegrator`, `DrgAudit` | already native `repak_bind`; status uses marker/cached state | — | — | **Already native** |
-| Recipes pack cache parse | `PackCatalog` | 1.5 MB JSON per command; fix is a smaller in-process format | two 1.5 MB copies across IPC make a sidecar slower | — | **Do not extract** |
+| Recipes pack catalog parse | `PackCatalog` | 2.4 MB signed embedded JSON / 333 packs parsed and validated every command | helper could parse JSON, but C# still validates packs against registered vocabulary and decides admission; two copies across IPC make a sidecar slower | — | **Do not extract** |
 
 ## Rules for a future helper
 

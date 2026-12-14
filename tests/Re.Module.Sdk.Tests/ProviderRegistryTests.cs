@@ -162,6 +162,57 @@ public sealed class ProviderRegistryTests
     }
 
     [Fact]
+    public void EntrySnapshotIsCachedAndInvalidatedByEveryMutation()
+    {
+        var registry = new ProviderRegistry<string, Provider>();
+        var handle = registry.Register(
+            "one", new Provider("one"), new ProviderMetadata(Priority: 1), owner: "module.a");
+        var initial = registry.Entries();
+        initial.Select(entry => entry.Key).Should().Equal("one");
+        registry.Entries().Should().BeSameAs(initial, "an unchanged revision reuses the snapshot");
+
+        var beforeSuspend = initial;
+        handle.Suspend();
+        registry.Entries().Should().BeEmpty();
+        beforeSuspend.Select(entry => entry.Key).Should().Equal(["one"],
+            "a captured snapshot is immutable across later mutations");
+
+        handle.Resume();
+        var resumed = registry.Entries();
+        resumed.Select(entry => entry.Key).Should().Equal("one");
+        registry.Entries().Should().BeSameAs(resumed);
+
+        using var second = registry.Register(
+            "two", new Provider("two"), new ProviderMetadata(Priority: 9));
+        registry.Entries().Select(entry => entry.Key).Should().Equal("two", "one");
+        var afterSecond = registry.Entries();
+        registry.Entries().Should().BeSameAs(afterSecond);
+        afterSecond.Select(entry => entry.Key).Should().Equal("two", "one");
+
+        second.Dispose();
+        registry.Entries().Select(entry => entry.Key).Should().Equal("one");
+        registry.RemoveOwner("module.a").Should().Be(1);
+        registry.Entries().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ConflictSnapshotIsInvalidatedWhenADuplicateIsReported()
+    {
+        var registry = new ProviderRegistry<string, Provider>(
+            conflictPolicy: ProviderConflictPolicy.FirstWins);
+        registry.Register("one", new Provider("winner"));
+        var initial = registry.Conflicts;
+        initial.Should().BeEmpty();
+        registry.Conflicts.Should().BeSameAs(initial);
+
+        using var duplicate = registry.Register("one", new Provider("loser"));
+
+        var conflicts = registry.Conflicts;
+        conflicts.Should().ContainSingle().Which.Key.Should().Be("one");
+        registry.Conflicts.Should().BeSameAs(conflicts);
+    }
+
+    [Fact]
     public void RevisionAndChangedFireOnlyForRealMutations()
     {
         var registry = new ProviderRegistry<string, Provider>();

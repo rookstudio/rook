@@ -526,6 +526,17 @@ public sealed class DaemonCommandTests
         tail.Append(Encoding.ASCII.GetBytes("XY"));
         Encoding.ASCII.GetString(tail.ToArray()).Should().Be("abcdefXY");
 
+        var ring = new CommandSessionHost.ByteTail(5);
+        ring.Append(Encoding.ASCII.GetBytes("abc"));
+        ring.Append(Encoding.ASCII.GetBytes("def"));
+        Encoding.ASCII.GetString(ring.ToArray()).Should().Be("bcdef");
+
+        var lazy = new CommandSessionHost.ByteTail(4 * 1024 * 1024);
+        lazy.Append(Encoding.ASCII.GetBytes("small output"));
+        Encoding.ASCII.GetString(lazy.ToArray()).Should().Be("small output");
+        lazy.AllocatedCapacity.Should().BeLessThan(
+            1024 * 1024, "small output grows lazily instead of allocating the full cap up front");
+
         var lines = new CommandSessionHost.BoundedLines(1024);
         for (var index = 0; index < 100; index++)
             lines.Push($"line-{index:000}:{new string('y', 80)}");

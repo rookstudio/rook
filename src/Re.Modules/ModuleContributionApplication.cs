@@ -66,4 +66,33 @@ public static class ModuleContributionApplication
         }
         return errors;
     }
+
+    /// <summary>Registers every neutral content-sort provider, returning one message per refusal.
+    /// Each accepted registration is handed to <paramref name="track"/>, so the caller can
+    /// withdraw exactly the entries one module generation owns.</summary>
+    public static IReadOnlyList<string> ApplyContentSortProviders(
+        ContentSortProviderRegistry registry,
+        IEnumerable<IContentSortProvider> providers,
+        Action<IDisposable>? track = null)
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+        ArgumentNullException.ThrowIfNull(providers);
+        var errors = new List<string>();
+        foreach (var provider in providers)
+        {
+            ProviderRegistration<string, IContentSortProvider> registration;
+            try
+            {
+                registration = registry.AddWithOwner(provider);
+            }
+            catch (Exception exception) when (exception is InvalidOperationException
+                or ArgumentException)
+            {
+                errors.Add($"content sort provider '{provider.GameId}' rejected: {exception.Message}");
+                continue;
+            }
+            track?.Invoke(registration);
+        }
+        return errors;
+    }
 }

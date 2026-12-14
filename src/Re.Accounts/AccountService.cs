@@ -291,6 +291,69 @@ public sealed class AccountService(
     }
 
     /// <inheritdoc />
+    public AccountHealth GetHealth(Account account, string? capability = null)
+    {
+        ArgumentNullException.ThrowIfNull(account);
+        if (account.IsOffline)
+        {
+            return new AccountHealth(
+                AccountHealthStates.Offline, account.ExpiryUtc, CanRefresh: false);
+        }
+
+        var provider = providers.Find(account.Provider);
+        if (provider is null)
+        {
+            return new AccountHealth(
+                AccountHealthStates.ProviderUnavailable,
+                account.ExpiryUtc,
+                CanRefresh: false,
+                Next: $"rl account login {account.Provider}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(capability)
+            && !(provider.Capabilities?.Contains(capability, StringComparer.Ordinal) == true))
+        {
+            return new AccountHealth(
+                AccountHealthStates.CapabilityUnavailable,
+                account.ExpiryUtc,
+                CanRefresh: false);
+        }
+
+        if (string.IsNullOrWhiteSpace(account.CredentialHandle))
+        {
+            return new AccountHealth(
+                AccountHealthStates.NeedsSignIn,
+                account.ExpiryUtc,
+                CanRefresh: false,
+                Next: $"rl account login {account.Provider}");
+        }
+
+        if (account.ExpiryUtc is { } expiry)
+        {
+            var now = DateTimeOffset.UtcNow;
+            if (expiry <= now)
+            {
+                return new AccountHealth(
+                    AccountHealthStates.Expired,
+                    account.ExpiryUtc,
+                    CanRefresh: true,
+                    Next: $"rl account refresh {account.Id}");
+            }
+            if (expiry <= now.Add(ExpirySkew))
+            {
+                return new AccountHealth(
+                    AccountHealthStates.Expiring,
+                    account.ExpiryUtc,
+                    CanRefresh: true,
+                    Next: $"rl account refresh {account.Id}");
+            }
+        }
+
+        return new AccountHealth(
+            AccountHealthStates.Fresh, account.ExpiryUtc, CanRefresh: true);
+    }
+
+    /// <inheritdoc />
     public Task<string> ReadAccessTokenAsync(
         AccountSession session,
         CancellationToken ct = default)

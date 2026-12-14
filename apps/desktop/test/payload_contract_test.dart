@@ -79,8 +79,9 @@ void main() {
               'usesAccounts': false,
               'hasMods': true,
               'managesInstall': true,
-              'managesLaunch': true,
-              'externalStore': null,
+              'canLaunch': true,
+              'supervisesProcess': true,
+              'externalStores': const [],
             },
             'installState': 'installed',
             'installDetail': null,
@@ -115,9 +116,18 @@ void main() {
     );
   });
 
-  test('an external module payload stays raw', () {
+  test('an official module payload decodes from the generated union', () {
     final decoded = typedCommandPayload(result(
       type: 'TerrariaStatus',
+      version: payloadSchemaVersions['TerrariaStatus']!,
+      payload: const {'installed': true},
+    ));
+    expect(decoded, isA<TerrariaStatus>());
+  });
+
+  test('an unknown module payload stays raw', () {
+    final decoded = typedCommandPayload(result(
+      type: 'ExampleModulePayload',
       version: 1,
       payload: const {'installed': true},
     ));

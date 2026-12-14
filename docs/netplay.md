@@ -1,8 +1,10 @@
 # Netplay
 
-Status: **implemented (Linux TCP+UDP, foreground and daemon-owned sessions)**. The `rl party
-host|join` path, custom relays through `--relay`/`ROOK_NET_RELAY`, daemon-hosted `--background`
-sessions, `party status/leave`, the Rust `rook-net` iroh sidecar, the `RLPARTY1` envelope,
+Status: **implemented (Linux TCP+UDP, foreground and daemon-owned sessions)**.
+Owner: rook · Read next: [cli.md](cli.md), [sharing.md](sharing.md)
+
+The `rl party host|join` path, custom relays through `--relay`/`ROOK_NET_RELAY`, daemon-hosted
+`--background` sessions, `party status/leave`, the Rust `rook-net` iroh sidecar, the `RLPARTY1` envelope,
 Minecraft LAN discovery, Quick Play, live connection stats and the desktop Play together panel are
 implemented and tested. The module is a registry provider at
 `rook-modules/modules/Re.Module.Netplay`; the base launcher still ships only accounts and sharing.

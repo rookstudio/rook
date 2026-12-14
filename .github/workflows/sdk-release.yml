@@ -61,8 +61,9 @@ jobs:
     name: Pack and publish
     needs: approval
     runs-on: ubuntu-latest
-    # Trusted Publishing uses this environment; stable versions are gated by the approval job.
-    environment: production
+    # NuGet Trusted Publishing uses its dedicated environment; stable versions are gated by the
+    # approval job. The signing release jobs keep the protected `production` environment.
+    environment: nuget-production
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
@@ -81,6 +82,12 @@ jobs:
         with:
           repository: rookstudio/rook-modules
           path: rook-modules
+          ref: main
+
+      - uses: actions/checkout@v4
+        with:
+          repository: rookstudio/rook-games
+          path: rook-games
           ref: main
 
       - uses: actions/checkout@v4

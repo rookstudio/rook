@@ -16,7 +16,8 @@ namespace Re.Cli.App;
 internal sealed class PlayStatsProductPlugin(
     IPlayStats stats,
     IPlayTracker tracker,
-    bool daemon = false) : IPlugin
+    bool daemon = false,
+    IExternalPlaySessions? externalSessions = null) : IPlugin
 {
     internal static readonly PluginId Id = new("re.platform.playstats");
 
@@ -85,6 +86,22 @@ internal sealed class PlayStatsProductPlugin(
                 catch (Exception)
                 {
                     // A transient store failure must not stop the daemon's reconciler.
+                }
+
+                if (externalSessions is ExternalPlaySessionRunner runner)
+                {
+                    try
+                    {
+                        await runner.ReconcileAsync(ct).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
+                    catch (Exception)
+                    {
+                        // External process evidence is observability; a failed read is retried.
+                    }
                 }
             }
         }

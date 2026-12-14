@@ -93,12 +93,90 @@ public sealed class DiagnoseCommandTests
                 CancellationToken.None);
         source.Error!.Code.Should().Be(DiagnosticErrorCodes.NoSource);
 
-        var noInstance = await new DiagnosticOperationsAdapter(new DiagnosticsWorkflow(registry))
+        var omitted = await new DiagnosticOperationsAdapter(new DiagnosticsWorkflow(registry))
             .ExecuteAsync(
                 "diagnose", new DiagnoseInput(Game: "eco:test"), new NoContext(),
                 CancellationToken.None);
-        noInstance.Error!.Code.Should().Be(DiagnosticErrorCodes.NoInstance);
+        omitted.Succeeded.Should().BeTrue();
+        omitted.Payload.Should().BeOfType<DiagnosticReport>()
+            .Which.InstanceId.Should().Be(ContentInstanceIds.Single);
     }
+
+    [Fact]
+    public async Task OmittedInstanceResolvesSelectedOrSingleInstance()
+    {
+        var registry = new GameStatusRegistry();
+        registry.Add(new FakeGame
+        {
+            Instances =
+            [
+                Instance("main"),
+                Instance("alt"),
+            ],
+            SelectedInstanceId = "alt",
+        });
+        var adapter = new DiagnosticOperationsAdapter(new DiagnosticsWorkflow(registry));
+
+        var selected = await adapter.ExecuteAsync(
+            "diagnose", new DiagnoseInput(Game: "eco:test"),
+            new NoContext(), CancellationToken.None);
+
+        selected.Succeeded.Should().BeTrue();
+        selected.Payload.Should().BeOfType<DiagnosticReport>()
+            .Which.InstanceId.Should().Be("alt");
+
+        var singleRegistry = new GameStatusRegistry();
+        singleRegistry.Add(new FakeGame { Instances = [Instance("only")] });
+        var single = await new DiagnosticOperationsAdapter(new DiagnosticsWorkflow(singleRegistry))
+            .ExecuteAsync(
+                "diagnose", new DiagnoseInput(Game: "eco:test"),
+                new NoContext(), CancellationToken.None);
+        single.Succeeded.Should().BeTrue();
+        single.Payload.Should().BeOfType<DiagnosticReport>()
+            .Which.InstanceId.Should().Be("only");
+    }
+
+    [Fact]
+    public async Task AmbiguousAndExplicitUnknownInstancesAreRefused()
+    {
+        var registry = new GameStatusRegistry();
+        registry.Add(new FakeGame
+        {
+            Instances = [Instance("one"), Instance("two")],
+        });
+        var adapter = new DiagnosticOperationsAdapter(new DiagnosticsWorkflow(registry));
+
+        var ambiguous = await adapter.ExecuteAsync(
+            "diagnose", new DiagnoseInput(Game: "eco:test"),
+            new NoContext(), CancellationToken.None);
+        ambiguous.Succeeded.Should().BeFalse();
+        ambiguous.Error!.Code.Should().Be(DiagnosticErrorCodes.NoInstance);
+
+        var unknown = await adapter.ExecuteAsync(
+            "diagnose", new DiagnoseInput(Game: "eco:test", Instance: "missing"),
+            new NoContext(), CancellationToken.None);
+        unknown.Succeeded.Should().BeFalse();
+        unknown.Error!.Code.Should().Be(DiagnosticErrorCodes.NoInstance);
+    }
+
+    [Fact]
+    public async Task ReportForAnotherInstanceIsAnInvalidReport()
+    {
+        var registry = new GameStatusRegistry();
+        registry.Add(new FakeGame { ReportInstanceId = "other" });
+        var adapter = new DiagnosticOperationsAdapter(new DiagnosticsWorkflow(registry));
+
+        var result = await adapter.ExecuteAsync(
+            "diagnose", new DiagnoseInput(Game: "eco:test", Instance: "main"),
+            new NoContext(), CancellationToken.None);
+
+        result.Succeeded.Should().BeFalse();
+        result.Error!.Code.Should().Be(DiagnosticErrorCodes.InvalidReport);
+    }
+
+    private static LauncherInstanceView Instance(string id) => new(
+        id, id, "eco:test", null,
+        Selected: false, Installed: true, PendingInstall: false, AccountId: null);
 
     [Fact]
     public async Task NullSourceListBecomesAnEmptyListWithAWarning()
@@ -145,8 +223,18 @@ public sealed class DiagnoseCommandTests
 
         public bool NullSourceEntry { get; init; }
 
+        public IReadOnlyList<LauncherInstanceView> Instances { get; init; } = [];
+
+        public string? SelectedInstanceId { get; init; }
+
+        public string? ReportInstanceId { get; init; }
+
         public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
-            Task.FromResult(new GameStatus(Id, DisplayName, true, "ready", []));
+            Task.FromResult(new GameStatus(Id, DisplayName, true, "ready", [])
+            {
+                Instances = Instances,
+                SelectedInstanceId = SelectedInstanceId,
+            });
 
         public Task<IReadOnlyList<DiagnosticSource>> ListSourcesAsync(
             string instanceId,
@@ -192,7 +280,7 @@ public sealed class DiagnoseCommandTests
                 };
             return Task.FromResult(new DiagnosticReport(
                 GameId,
-                request.InstanceId,
+                ReportInstanceId ?? request.InstanceId,
                 "2026-01-01T00:00:00Z",
                 findings,
                 [])

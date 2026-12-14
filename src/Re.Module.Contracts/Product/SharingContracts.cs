@@ -69,7 +69,12 @@ public sealed record ShareContentEntry(
     long Size = 0,
     string? Side = null,
     bool Required = false,
-    string? Source = null);
+    string? Source = null)
+{
+    /// <summary>Game-owned install hint, such as a relative destination path, when the game needs
+    /// one beyond the common identity fields.</summary>
+    public string? InstallHint { get; init; }
+}
 
 /// <summary>The complete content view of one profile. An adapter that cannot describe its files
 /// omits the manifest; an importer then has no per-file selection for that profile.</summary>
@@ -110,7 +115,35 @@ public sealed record ShareFileChange(
 /// <summary>Game-owned payload inside a shared profile. The core never interprets
 /// <see cref="Json"/>; <see cref="Kind"/> is the adapter's schema name, so a future game format is
 /// a new string rather than a core change.</summary>
-public sealed record ShareGamePayload(string Kind, string Json);
+public sealed record ShareGamePayload(string Kind, string Json)
+{
+    /// <summary>Normalized content references the payload carries, when the adapter exposes
+    /// them separately from its opaque <see cref="Json"/>. Null when the payload has no reference
+    /// list.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ShareContentEntry>? References { get; init; }
+}
+
+/// <summary>How a game's share payload represents content references. A normalized payload carries
+/// references the core can compare and display; a game-owned payload keeps its own format and names
+/// the accepted gap.</summary>
+public sealed record SharePayloadContract(bool NormalizedReferences, string? AcceptedGap = null)
+{
+    /// <summary>The adapter publishes normalized references the core can rely on.</summary>
+    public static SharePayloadContract Normalized { get; } = new(true);
+
+    /// <summary>The adapter keeps references game-owned and documents the gap callers accept.</summary>
+    public static SharePayloadContract GameOwned(string gap) => new(false, gap);
+}
+
+/// <summary>A share adapter's payload contract. It is separate from <see cref="IShareGame"/> so a
+/// module must declare its payload shape explicitly and conformance can require it.</summary>
+public interface IShareGamePayloadContract
+{
+    /// <summary>Whether the adapter's payload carries normalized references and, when it does not,
+    /// the accepted gap.</summary>
+    SharePayloadContract PayloadContract { get; }
+}
 
 /// <summary>The portable profile document every surface and transport carries. It contains no
 /// credentials, no machine paths and no provider tokens: game adapters strip those at capture

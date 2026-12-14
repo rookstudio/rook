@@ -103,6 +103,8 @@ public sealed class DynamicCommandTests
         var source = Source();
         var (app, output, error) = await AppAsync(source);
 
+        source.ListCalls.Should().Be(1, "Create builds the dynamic surface once");
+
         var captured = await RunAsync(app, output, error, "--json", "hello", "hi");
 
         captured.Exit.Should().Be(0);

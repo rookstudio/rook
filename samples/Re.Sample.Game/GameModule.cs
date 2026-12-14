@@ -53,7 +53,8 @@ internal sealed class SampleGameStatus : IGameStatus
             {
                 ContributesInstances = true,
                 ManagesInstall = true,
-                ManagesLaunch = true,
+                CanLaunch = true,
+                SupervisesProcess = true,
             },
             Instances =
             [

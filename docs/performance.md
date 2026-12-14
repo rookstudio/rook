@@ -12,43 +12,43 @@ command's own reads. Measure the whole path before optimizing one phase.
 installed self-contained `rl` (the release profile is ReadyToRun and single-file); a
 framework-dependent debug publish measures the runtime, not the product.
 
-The table below is seven runs on this host with 18 modules, warm snapshots and a 12 KB product
-database. It is a budget, not a CI threshold.
+The table below is seven runs on this host with 18 modules, warm module snapshots and a 94 KB
+product database. It is a budget, not a CI threshold.
 
 | Command | Median | Dominant work |
 |---|---:|---|
-| `rl` (home) | ~0.35 s | full module composition + catalog, no game probe |
-| `rl module list` | ~0.38 s | full module composition + entry inspection |
-| `rl status` | ~0.60 s | composition plus every game's status and one batched stats read |
-| `rl doctor` | ~0.64 s | composition plus every doctor probe |
-| `rl drg status` | ~0.37 s | DRG + Mint composition plus profile/audit/integration reads |
-| `rl recipe status repo` | ~0.35 s | recipes + loaders + thunderstore composition plus one pack's inspection |
-| `rl proton list` | ~0.22 s | proton + library.local composition |
-| `rl steam list` | ~0.21 s | steam-only composition |
-| `rl library list` | ~0.66 s | aggregator: all game/status providers plus library, recipes, accounts, proton and steam |
-| shell completion | ~6 ms | AOT frontend reads the cached completion snapshot |
+| `rl` (home) | ~0.39 s | full module composition + catalog, no game probe |
+| `rl module list` | ~0.40 s | full module composition + entry inspection |
+| `rl status` | ~0.58 s | composition plus every game's status and one batched stats read |
+| `rl doctor` | ~0.58 s | composition plus every doctor probe |
+| `rl drg status` | ~0.36 s | DRG + Mint composition plus profile/audit/integration reads |
+| `rl recipe status repo` | ~0.37 s | recipes + loaders + thunderstore composition plus one pack's inspection |
+| `rl proton list` | ~0.25 s | proton + library.local composition |
+| `rl steam list` | ~0.22 s | steam-only composition |
+| `rl library list` | ~0.64 s | aggregator: all game/status providers plus library, recipes, accounts, proton and steam |
+| `rl completion bash` | ~0.37 s | full CLI composition to render the completion script |
 
 A representative `rl status` trace:
 
 ```
-store/jobs 21 ms
-settings   29 ms
-manifests  62 ms   (18 manifests)
-modules   240 ms   (admission, assembly load, Register)
-host      289 ms   (plugin Configure/activation/topology)
-catalog   308 ms   (routes, commands, groups)
-status    ~550 ms  (game cards and stats)
+store/jobs 27 ms
+settings   37 ms
+manifests  77 ms   (18 manifests)
+modules   290 ms   (admission, assembly load, Register)
+host      339 ms   (plugin Configure/activation/topology)
+catalog   356 ms   (routes, commands, groups)
+status    ~581 ms  (game cards and stats; command median)
 ```
 
 ## Heavy operations
 
 | Operation | Where | Quantity on this host | Notes |
 |---|---|---:|---|
-| Module manifest scan and fingerprint | `LauncherModuleLoader.Load`, `ModuleFingerprint` | 18 manifests, ~170 source files | Every command; a persistent snapshot avoids the tree copy but cannot skip the fingerprint |
-| Module assembly load + `Register` | `LauncherModuleLoader` admission loop | 18 assemblies, ~100–180 ms | Recipes, DRG, Thunderstore and Proton dominate; it is cold JIT plus registration I/O |
+| Module manifest scan and fingerprint | `LauncherModuleLoader.Load`, `ModuleFingerprint` | 18 manifests, ~170 source files | Every command; the metadata fingerprint is always recomputed, while a ready snapshot skips the source copy and source-side trust/ABI/dependency passes |
+| Module assembly load + `Register` | `LauncherModuleLoader` admission loop | 18 assemblies, ~100–190 ms | Recipes, DRG, Thunderstore and Proton dominate; it is cold JIT plus registration I/O |
 | Plugin resolution and activation | `Re.Host.PluginHost` | ~45 plugins | Commands are declarations on active plugins; the catalog cannot be built earlier |
-| CLI catalog | `Re.Cli.ReCliApplication` | ~250 static commands | Route/descriptor validation and group synthesis |
-| Recipes embedded pack cache | `Re.Module.Recipes.PackCatalog` | 2.0 MB JSON / 333 packs | Registration reads a 117 KB view; full packs load only when a command needs pack bodies |
+| CLI catalog | `Re.Cli.ReCliApplication` | ~250 static commands | Route/descriptor validation and group synthesis (~17 ms in the `status` trace) |
+| Recipes embedded pack catalog | `Re.Module.Recipes.PackCatalog` | 2.4 MB embedded JSON / 333 packs, 27,600 allowed paths | Parsed and re-validated from signed embedded resources on every startup (~80 ms with cold JIT); recipe-only registration is ~104 ms total |
 | Loader integrity | `LoaderInstaller.Inspect` | 22–26 files per installed pack | Full SHA-256 by design; required for install/remove/verify |
 | Steam launch config | `SteamLaunchConfigurationProbe` | 54.6 KB `config.vdf`, userdata docs | Memoized per process by `(path, length, mtime)`; no bridge between processes |
 | Play stats | `PlayStatsService` | one SQLite read per page | `status` batches all games through `ListGamesAsync`; no per-card scans |
@@ -62,18 +62,21 @@ Read-only commands still open SQLite in read-write mode because repair/quarantin
 write. They do not create the process-session directory, do not adopt the session ledger, do not
 flush a module snapshot, and do not take the daily database snapshot. The daily restore point is
 created immediately before the first mutation of an existing database; a pure read leaves the last
-snapshot untouched. `chmod` runs only when a mode is wrong, not on every healthy path.
+snapshot untouched. `chmod` runs only when a mode is wrong, not on every healthy path. The only
+read-only-command deletion is discarding obsolete recipes pack-cache files for the current module
+build.
 
 ## Decisions
 
-- **Persistent, fingerprinted module snapshots.** The source tree is still fingerprinted every
-  command, and the snapshot's trust/ABI/dependency checks still run every command. Only the copy is
+- **Persistent, fingerprinted module snapshots.** The source tree metadata is fingerprinted every
+  command. Source-side trust/ABI/dependency checks run when a snapshot is filled; the ready
+  snapshot's own trust, ABI, and dependency checks still run every command. Only the copy is
   reused. A source edit with unchanged size and mtime remains the documented fast-path risk.
   Ephemeral snapshots used by tests or a one-shot command are deleted on unload and again at process
   exit, so a set that is never disposed does not seed `/tmp`.
 - **Memoize read-only evidence, never admission decisions.** Steam VDF trees, process names,
-  deployment proofs and recipes caches are display/planning inputs. Signature, revocation, ABI and
-  deep-verify paths are not cached this way.
+  deployment proofs, pack art and feed state are display/planning inputs. Signature, revocation,
+  ABI and deep-verify paths are not cached this way.
 - **Batch reads at the surface.** `status` reads play stats once and projects every card from that
   snapshot; a broken ledger drops statistics, never a game card.
 - **Skip work that has no consumer.** Doctor does not walk the content store without a capacity
@@ -91,18 +94,20 @@ snapshot untouched. `chmod` runs only when a mode is wrong, not on every healthy
   modules, recipes, account providers, steam, proton and drg-mint also declare `library` in
   `contributes.commandRoots`, so the live library output is identical while unrelated `discord`,
   `netplay`, `dev` and `sharing` modules are skipped.
-- **Compact recipes registration cache.** `PackCatalog` caches `PackRegistration` records next to
-  the full pack document and reads them at startup. `Packs` stays lazy; `RecipeRuntime.RequirePack`
-  materializes one body on demand. A full-cache-only installation parses it once, writes the
-  compact view and uses the compact view afterwards. A corrupt full cache rebuilds and republishes
-  both cache files; an untrusted catalog never writes a cache.
+- **No persisted recipes pack cache.** `PackCatalog` parses and validates the signed embedded pack
+  resources against the signed index and the registered vocabulary on every startup; legacy cache
+  files are deleted in place. A persisted raw-document cache still needs the same full
+  re-validation, and measured slower than reading the embedded resources directly because it
+  parsed a larger escaped JSON copy (about 20 ms slower on the recipe-only path). The remove-in-place
+  behavior also keeps the catalog's trust source entirely inside the signed module.
 
 ## Rejected or deferred
 
-- **Source-generated JSON for `ModuleManifest` / the recipes pack cache.** Source generation chose a
+- **Source-generated JSON for `ModuleManifest` / `GamePack`.** Source generation chose a
   parameterized creator that passed `0` for omitted init properties, changing defaults such as
-  `SignatureVersion` and pack fields. The reflection readers stay until the DTOs are explicitly
-  shaped for source generation.
+  `SignatureVersion` and pack fields; a source-generated `GamePack` reader also measured slower on
+  the cold CLI path than the reflection reader. The reflection readers stay until the DTOs are
+  explicitly shaped for source generation.
 - **ReadyToRun for official modules.** Isolated module A/B is confounded by mixed dependency bytes;
   a module set must be rebuilt and provenance-checked together. The committed release path remains
   IL modules and a ReadyToRun host.
@@ -116,4 +121,6 @@ snapshot untouched. `chmod` runs only when a mode is wrong, not on every healthy
 ## Native boundary
 
 Only two kernels are credible native candidates, and both stay behind C# policy. See
-[native-candidates.md](native-candidates.md); no new sidecar is justified on the current profile.
+[native-candidates.md](native-candidates.md); no new sidecar is justified on the current profile,
+where the largest per-command kernels are module load/JIT and parsing/validating the 2.4 MB
+embedded pack catalog in-process.

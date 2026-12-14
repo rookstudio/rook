@@ -385,6 +385,69 @@ public sealed class ModuleSignatureVersionTests
         package.Error.Should().Contain("revocation");
     }
 
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    public void EntryTamperAndManifestDigestMismatchAreRefusedForEverySignedVersion(int version)
+    {
+        using var tree = new TempTree();
+        var directory = tree.PathFor($"entry-{version}");
+        Directory.CreateDirectory(directory);
+        var entryPath = Path.Combine(directory, "Entry.dll");
+        File.WriteAllBytes(entryPath, [0x4d, 0x5a, (byte)version]);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var digest = ModuleTrustVerifier.ComputeSha256(entryPath);
+        var files = new[] { new ModuleSignedFile("Entry.dll", digest) };
+        var platforms = version == ModuleSignaturePayload.PlatformsVersion
+            ? new[] { "linux" }
+            : Array.Empty<string>();
+        var declarations = version >= ModuleSignaturePayload.ManifestAndFilesVersion
+            ? Declarations("Re.Sample.Entry") with { Platforms = platforms }
+            : null;
+        var signature = Sign(key, BuildPayload(version, digest, files, declarations));
+        var policy = new ModuleTrustPolicy();
+
+        var accepted = ModuleTrustVerifier.VerifyManifest(
+            "entry", "1.0.0", "Entry.dll", digest, signature,
+            ModuleTrustVerifier.SignatureAlgorithm, 2, [], directory, policy,
+            key, null, version, files, declarations: declarations);
+        accepted.Error.Should().BeNull();
+        accepted.Verification.Should().Be(ModuleVerification.Signed);
+
+        var wrongDigest = new string('0', 64);
+        var mismatchSignature = Sign(
+            key, BuildPayload(version, wrongDigest, files, declarations));
+        var mismatch = ModuleTrustVerifier.VerifyManifest(
+            "entry", "1.0.0", "Entry.dll", wrongDigest, mismatchSignature,
+            ModuleTrustVerifier.SignatureAlgorithm, 2, [], directory, policy,
+            key, null, version, files, declarations: declarations);
+        mismatch.Verification.Should().Be(ModuleVerification.Unsigned);
+        mismatch.Error.Should().Contain("assembly digest mismatch")
+            .And.Contain($"file is {digest}");
+
+        File.WriteAllBytes(entryPath, [0x4d, 0x5a, 0xff]);
+        var tampered = ModuleTrustVerifier.VerifyManifest(
+            "entry", "1.0.0", "Entry.dll", digest, signature,
+            ModuleTrustVerifier.SignatureAlgorithm, 2, [], directory, policy,
+            key, null, version, files, declarations: declarations);
+        tampered.Verification.Should().Be(ModuleVerification.Unsigned);
+        tampered.Error.Should().Contain("Entry.dll").And.Contain("digest mismatch");
+    }
+
+    private static ModuleSignaturePayload BuildPayload(
+        int version,
+        string digest,
+        IReadOnlyList<ModuleSignedFile> files,
+        ModuleSignatureDeclarations? declarations) =>
+        new("entry", "1.0.0", digest, 2, [])
+        {
+            SignatureVersion = version,
+            Files = files,
+            Declarations = declarations,
+        };
+
     private static string Sign(ECDsa key, ModuleSignaturePayload payload) =>
         Convert.ToBase64String(
             key.SignData(

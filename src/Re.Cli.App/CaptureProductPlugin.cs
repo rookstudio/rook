@@ -28,7 +28,7 @@ internal sealed class CaptureListCommand(ICaptureOperations service)
 internal sealed record CaptureListInput(
     [property: Option("--game", help: "Only list captures from this game.")]
     string? Game = null,
-    [property: Option("--instance", help: "Only list this instance's captures.")]
+    [property: Option("--instance", help: "Only list this instance's captures; 'global' lists user-wide roots.")]
     string? Instance = null,
     [property: Option("--source", help: "Only list this declared capture root id.")]
     string? Source = null,
@@ -52,7 +52,7 @@ internal sealed record CaptureOpenInput(
     string Capture,
     [property: Option("--game", help: "Game that owns the capture.")]
     string? Game = null,
-    [property: Option("--instance", help: "Instance that owns the capture.")]
+    [property: Option("--instance", help: "Instance that owns the capture; 'global' for a user-wide capture.")]
     string? Instance = null,
     [property: Option("--source", help: "Declared capture root that holds the capture.")]
     string? Source = null,
@@ -78,7 +78,7 @@ internal sealed record CaptureShareInput(
     string? To = null,
     [property: Option("--game", help: "Game that owns the capture.")]
     string? Game = null,
-    [property: Option("--instance", help: "Instance that owns the capture.")]
+    [property: Option("--instance", help: "Instance that owns the capture; 'global' for a user-wide capture.")]
     string? Instance = null,
     [property: Option("--source", help: "Declared capture root that holds the capture.")]
     string? Source = null);
@@ -160,11 +160,12 @@ internal sealed class CaptureOperationsAdapter(CaptureWorkflow workflow) : ICapt
 
         // A single source needs one caption. Mixed results keep their chronological order.
         var first = rows[0];
-        var sameSource = rows.All(row => row.GameId == first.GameId && row.InstanceId == first.InstanceId
+        var sameSource = rows.All(row => row.GameId == first.GameId
+            && InstanceLabel(row) == InstanceLabel(first)
             && row.SourceId == first.SourceId);
         var title = $"Captures ({rows.Length})";
         if (sameSource)
-            title += $" · {first.GameId} / {first.InstanceId} / {first.SourceId}";
+            title += $" · {first.GameId} / {InstanceLabel(first)} / {first.SourceId}";
         var columns = new List<string> { "File", "Capture ID", "Modified", "Size" };
         if (!sameSource)
             columns.AddRange(["Game", "Instance", "Source"]);
@@ -176,7 +177,7 @@ internal sealed class CaptureOperationsAdapter(CaptureWorkflow workflow) : ICapt
                 new(DisplayModified(capture.ModifiedUtc), Emphasis.Muted), new(FormatSize(capture.Size)),
             };
             if (!sameSource)
-                cells.AddRange([new(capture.GameId), new(capture.InstanceId), new(capture.SourceId)]);
+                cells.AddRange([new(capture.GameId), new(InstanceLabel(capture)), new(capture.SourceId)]);
             return cells;
         }));
         notes.Add(PresentedField.Of("Next", $"rl captures open {first.CaptureId} --path"));
@@ -199,7 +200,7 @@ internal sealed class CaptureOperationsAdapter(CaptureWorkflow workflow) : ICapt
             new ResultField("Capture", capture.CaptureId),
             new ResultField("File", capture.FileName),
             new ResultField("Path", capture.Path),
-            new ResultField("Game", $"{capture.GameId}/{capture.InstanceId}"),
+            new ResultField("Game", $"{capture.GameId}/{InstanceLabel(capture)}"),
         };
         return new RichProductResult(
             true, fields, ProductPresentation.Panel("Capture resolved", fields), View(capture));
@@ -232,13 +233,18 @@ internal sealed class CaptureOperationsAdapter(CaptureWorkflow workflow) : ICapt
     private static LauncherCaptureView View(CaptureEntry capture) => new(
         capture.CaptureId,
         capture.GameId,
-        capture.InstanceId,
+        InstanceLabel(capture),
         capture.SourceId,
         capture.FileName,
         capture.Path,
         capture.MediaKind,
         capture.Size,
         capture.ModifiedUtc);
+
+    private static string InstanceLabel(CaptureEntry capture) =>
+        capture.InstanceId ?? CaptureInstanceIds.Global;
+
+    private static string InstanceLabel(LauncherCaptureView capture) => capture.InstanceId;
 
     private static void Open(string path)
     {

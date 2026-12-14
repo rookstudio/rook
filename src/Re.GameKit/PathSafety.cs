@@ -19,6 +19,11 @@ public static class PathSafety
             return false;
         if (value.Length > MaxRelativeLength)
             return false;
+        if (value.IndexOf('\\') < 0 && IsNormalizedRelative(value))
+        {
+            normalized = value;
+            return true;
+        }
 
         var text = value.Replace('\\', '/');
         if (text.StartsWith('/') || text.StartsWith('~'))
@@ -34,7 +39,7 @@ public static class PathSafety
                 continue;
             if (segment == "..")
                 return false;
-            if (!IsSafeSegment(segment))
+            if (!IsSafeSegment(segment.AsSpan()))
                 return false;
             kept.Add(segment);
         }
@@ -42,6 +47,24 @@ public static class PathSafety
         if (kept.Count == 0)
             return false;
         normalized = string.Join('/', kept);
+        return true;
+    }
+
+    private static bool IsNormalizedRelative(string value)
+    {
+        if (value[0] is '/' or '~')
+            return false;
+        if (value.Length >= 2 && char.IsAsciiLetter(value[0]) && value[1] == ':')
+            return false;
+        var start = 0;
+        for (var position = 0; position <= value.Length; position++)
+        {
+            if (position != value.Length && value[position] != '/')
+                continue;
+            if (position == start || !IsSafeSegment(value.AsSpan(start, position - start)))
+                return false;
+            start = position + 1;
+        }
         return true;
     }
 
@@ -115,7 +138,7 @@ public static class PathSafety
             reason = "The name ends with a space or dot, which Windows strips.";
             return false;
         }
-        if (IsReservedName(value))
+        if (IsReservedName(value.AsSpan()))
         {
             reason = "The name is a Windows reserved device name.";
             return false;
@@ -140,17 +163,18 @@ public static class PathSafety
         return value;
     }
 
-    private static bool IsSafeSegment(string segment)
+    private static bool IsSafeSegment(ReadOnlySpan<char> segment)
     {
-        if (segment.Length == 0 || segment == "." || segment == "..")
+        if (segment.Length == 0)
             return false;
         // Windows strips trailing spaces and dots per component, so a lexical segment such as
-        // ".. " would resolve to the parent even though it is not the exact ".." token.
+        // ".. " would resolve to the parent even though it is not the exact ".." token. This also
+        // rejects the exact "." and ".." tokens.
         if (segment[^1] is ' ' or '.')
             return false;
         if (IsReservedName(segment))
             return false;
-        if (segment is [var first, ..] && first == '~')
+        if (segment[0] == '~')
             return false;
         foreach (var character in segment)
         {
@@ -160,9 +184,9 @@ public static class PathSafety
         return true;
     }
 
-    private static bool IsReservedName(string value)
+    private static bool IsReservedName(ReadOnlySpan<char> value)
     {
-        var dot = value.IndexOf('.', StringComparison.Ordinal);
+        var dot = value.IndexOf('.');
         var stem = dot < 0 ? value : value[..dot];
         if (stem.Equals("CON", StringComparison.OrdinalIgnoreCase)
             || stem.Equals("PRN", StringComparison.OrdinalIgnoreCase)
@@ -175,8 +199,8 @@ public static class PathSafety
             return true;
         }
         if (stem.Length == 4
-            && (stem.StartsWith("COM", StringComparison.OrdinalIgnoreCase)
-                || stem.StartsWith("LPT", StringComparison.OrdinalIgnoreCase))
+            && (stem[..3].Equals("COM", StringComparison.OrdinalIgnoreCase)
+                || stem[..3].Equals("LPT", StringComparison.OrdinalIgnoreCase))
             && stem[3] is >= '1' and <= '9')
         {
             return true;

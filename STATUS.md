@@ -1,5 +1,7 @@
 # Project status
 
+Status: current · Owner: rook · Read next: [docs/README.md](docs/README.md)
+
 Rook is pre-release. There is no supported public release; build from source. The architecture,
 extension contracts, storage formats and integration boundaries are still being stabilized, so
 breaking changes are expected. This page is the source of truth for maturity.
@@ -11,7 +13,7 @@ breaking changes are expected. This page is the source of truth for maturity.
   gets an ADR. Freezing is a later, explicit step.
 - `ModuleContract.Version` is `4`, the current host API generation. A module built against another
   generation is refused before load and must be rebuilt.
-- `Re.Module.Contracts` and `Re.Module.Sdk` are `0.1.0-pre` with assembly version `3.0.0.0`.
+- `Re.Module.Contracts` and `Re.Module.Sdk` are `0.1.0-pre` with assembly version `4.0.0.0`.
   Package version and host API generation are different numbers on purpose.
 
 ## Platforms

@@ -5,8 +5,10 @@ using Re.Product;
 namespace Re.Module.Accounts;
 
 /// <summary>Supplies account completions from the live account directory. The description carries
-/// the display name and provider so a person does not have to copy an opaque id.</summary>
-internal sealed class AccountListing(AccountRepository accounts) : IAccountListing
+/// the display name, provider and health state so a person does not have to copy an opaque id.</summary>
+internal sealed class AccountListing(
+    AccountRepository accounts,
+    IAccountSessionBroker? broker = null) : IAccountListing
 {
     /// <inheritdoc />
     public async Task<IReadOnlyList<CompletionCandidate>> ListAsync(CancellationToken ct)
@@ -21,11 +23,13 @@ internal sealed class AccountListing(AccountRepository accounts) : IAccountListi
             .ToArray();
     }
 
-    private static string Describe(Account account, string? selectedId)
+    private string Describe(Account account, string? selectedId)
     {
         var description = $"{account.Username} — {account.Provider}";
         if (account.Id == selectedId)
             description += " (selected)";
+        if (broker is not null)
+            description += $" — {broker.GetHealth(account).State}";
         return description;
     }
 }

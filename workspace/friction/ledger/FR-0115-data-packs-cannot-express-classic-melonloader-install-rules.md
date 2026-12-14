@@ -1,10 +1,16 @@
 # FR-0115: Data packs cannot express classic MelonLoader install rules or another loader family
 
-- **Status:** open
+- **Status:** fixed
 - **Severity:** p2
 - **Area:** module/content
 - **Found:** 2026-12-13
-- **Source:** `rook-modules/modules/Re.Module.Recipes/GamePack.cs`; `rook-modules/modules/Re.Module.Recipes/catalog/thunderstore.json`
+- **Fixed:** 2026-12-14
+- **Guard:** test: rook-modules/tests/Re.Module.Recipes.Tests/CustomLoaderProviderTests.cs
+- **Guard:** test: rook-modules/tests/Re.GameFamilies.Loaders.Tests/LoaderInstallPlanTests.cs
+- **Guard:** test: rook-modules/tests/Re.GameFamilies.Loaders.Tests/ProfileOrderTests.cs
+- **Guard:** test: rook-modules/tests/Re.GameFamilies.Loaders.Tests/LoaderFamilyRegistryTests.cs
+- **Guard:** test: rook-modules/tests/Re.Module.Recipes.Tests/MelonLoaderTests.cs
+- **Source:** `rook-modules/libs/Re.GameFamilies.Recipes/GamePack.cs`; `rook-modules/libs/Re.GameFamilies.Loaders/LoaderFamilies.cs`; `rook-modules/modules/Re.Module.Loaders/LoadersModule.cs`; `rook-modules/registries/thunderstore/modules/thunderstore.json`
 
 ## Symptom
 
@@ -20,8 +26,20 @@ MelonLoader needs per-community placement rules, and another loader family needs
 layout and allowlist; both are compiled family behavior, not pack fields. A data pack can only pick
 an existing primitive, so adding these games requires runtime code and a reviewed loader mapping.
 
-## Next
+## Resolution
 
-Add compiled loader-family primitives for classic MelonLoader and the named families, with exact
-allowlists, digests and staged commits, then regenerate the affected packs. Keep the catalog
-reasons until the primitive exists; do not widen the pack schema into an install-rule language.
+Compiled loader-family primitives now live behind `ILoaderFamilyProvider` and
+`LoaderFamilyRegistry.FromProviders`: `LoaderFamily` owns the archive dialect, install rules,
+profile primitive/layout, activation writes and owned roots. `Re.Module.Loaders` provides
+BepInEx 5/6, recursive and classic MelonLoader, Northstar, GDWeave and Shimloader families.
+`Re.Module.Recipes` consumes the registry and has no family switch; packs still select a compiled
+primitive and carry no install-rule language, allowlists or paths.
+
+## Prevention
+
+`CustomLoaderProviderTests` proves a provider-supplied family drives the Recipes install chain and
+profile activation without editing Recipes; `LoaderInstallPlanTests` covers prioritized compiled
+rules, explicit choices and path validation; `ProfileOrderTests` covers profile schema and load
+order behavior; `LoaderFamilyRegistryTests` covers provider composition, contract-version refusal
+and removal; `MelonLoaderTests` covers the classic/recursive MelonLoader descriptors and embedded
+pack.

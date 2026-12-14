@@ -1,5 +1,7 @@
 # Portable profile
 
+Status: current · Owner: rook · Read next: [install.md](install.md)
+
 A portable root keeps every writable launcher file under one directory, so a USB stick or a
 self-contained test tree can move between machines without touching the per-user XDG/AppData
 locations.

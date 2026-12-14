@@ -19,6 +19,35 @@ public sealed record SteamManifestIssue(uint AppId, string Path, string Detail);
 /// manifests a launcher asks for. Discovery never launches Steam and never writes to it.</summary>
 public sealed class SteamEnvironment
 {
+    private static readonly TimeSpan DiscoveryCacheLifetime = TimeSpan.FromSeconds(4);
+    private static readonly Lock DiscoveryCacheGate = new();
+    private static readonly Dictionary<DiscoveryBaseKey, DiscoveryBaseEntry> BaseCache = new();
+    private static readonly Dictionary<DiscoveryCacheKey, EnvironmentCacheEntry> EnvironmentCache = new();
+
+    private readonly record struct DiscoveryBaseKey(
+        string Root,
+        string Home,
+        string XdgDataHome,
+        string ProgramFiles,
+        TimeProvider Clock);
+
+    private readonly record struct DiscoveryCacheKey(
+        DiscoveryBaseKey Base,
+        string Filter);
+
+    private sealed record DiscoveryBaseEntry(
+        TimeProvider Clock,
+        DateTimeOffset At,
+        IReadOnlyList<string> Searched,
+        string? Root,
+        IReadOnlyList<SteamLibrary> Libraries,
+        string Detail);
+
+    private sealed record EnvironmentCacheEntry(
+        TimeProvider Clock,
+        DateTimeOffset At,
+        SteamEnvironment? Environment);
+
     private readonly Dictionary<uint, SteamApp> _apps;
     private readonly Lock _stateGate = new();
     private SteamClientState? _clientState;
@@ -339,45 +368,204 @@ public sealed class SteamEnvironment
 
     /// <summary>Discovers Steam from explicit options, the environment, or the usual Linux roots.
     /// Reads only the requested app manifests. Returns null when no <c>steamapps</c> directory
-    /// exists.</summary>
+    /// exists. A short read-only cache keyed by normalized options and the app filter avoids
+    /// repeating the same filesystem scan for every module that starts in the same command.</summary>
     public static SteamEnvironment? Discover(
         IReadOnlyCollection<uint> appIds,
-        SteamDiscoveryOptions? options = null) =>
-        DiscoverCore(
-            options ?? new SteamDiscoveryOptions(),
-            libraries => ReadApps(libraries, appIds));
+        SteamDiscoveryOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(appIds);
+        options ??= new SteamDiscoveryOptions();
+        var ids = appIds.Distinct().Order().ToArray();
+        var filter = ids.Length == 0
+            ? "ids:"
+            : "ids:" + string.Join(",", ids);
+        return DiscoverCached(options, filter, libraries => ReadApps(libraries, ids));
+    }
 
     /// <summary>Discovers Steam and reads every app manifest in every library, so a generic
     /// surface can list the installed library without naming games in advance. Returns null when
     /// Steam is absent.</summary>
-    public static SteamEnvironment? DiscoverAll(SteamDiscoveryOptions? options = null) =>
-        DiscoverCore(options ?? new SteamDiscoveryOptions(), ReadAllApps);
+    public static SteamEnvironment? DiscoverAll(SteamDiscoveryOptions? options = null)
+    {
+        options ??= new SteamDiscoveryOptions();
+        return DiscoverCached(options, "all", ReadAllApps);
+    }
 
-    private static SteamEnvironment? DiscoverCore(
+    /// <summary>Clears the short discovery cache. Exposed internally for deterministic tests and
+    /// for a host that wants a fresh read after changing its test machine.</summary>
+    internal static void ClearDiscoveryCache()
+    {
+        lock (DiscoveryCacheGate)
+        {
+            BaseCache.Clear();
+            EnvironmentCache.Clear();
+        }
+    }
+
+    /// <summary>Removes every cached entry keyed by one normalized options value. Used by tests
+    /// that change a temporary machine between two reads without waiting for the TTL.</summary>
+    internal static void InvalidateDiscoveryCache(SteamDiscoveryOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        var key = NormalizeCacheKey(options);
+        lock (DiscoveryCacheGate)
+        {
+            BaseCache.Remove(key);
+            foreach (var cached in EnvironmentCache
+                .Where(pair => pair.Key.Base == key)
+                .Select(pair => pair.Key)
+                .ToArray())
+            {
+                EnvironmentCache.Remove(cached);
+            }
+        }
+    }
+
+    private static SteamEnvironment? DiscoverCached(
         SteamDiscoveryOptions options,
+        string filter,
         Func<IReadOnlyList<SteamLibrary>, AppRead> readApps)
     {
+        var clock = options.Clock ?? TimeProvider.System;
+        var cacheKey = new DiscoveryCacheKey(NormalizeCacheKey(options), filter);
+        lock (DiscoveryCacheGate)
+        {
+            if (EnvironmentCache.TryGetValue(cacheKey, out var cached)
+                && IsFresh(cached.Clock, cached.At))
+            {
+                return cached.Environment;
+            }
+        }
+
+        var baseEntry = ReadDiscoveryBase(options, out _);
+        SteamEnvironment? environment = null;
+        if (baseEntry.Root is { } root)
+        {
+            var executables = FindExecutables(root, options);
+            var appRead = readApps(baseEntry.Libraries);
+            environment = new SteamEnvironment(
+                root,
+                executables.Program,
+                executables.IsFlatpak,
+                options.Home,
+                baseEntry.Libraries,
+                appRead.Apps,
+                appRead.Issues,
+                baseEntry.Searched,
+                baseEntry.Detail);
+        }
+
+        lock (DiscoveryCacheGate)
+        {
+            PruneCaches();
+            EnvironmentCache[cacheKey] = new EnvironmentCacheEntry(
+                clock, clock.GetUtcNow(), environment);
+        }
+        return environment;
+    }
+
+    private static DiscoveryBaseEntry ReadDiscoveryBase(
+        SteamDiscoveryOptions options,
+        out DiscoveryBaseKey key)
+    {
+        var clock = options.Clock ?? TimeProvider.System;
+        key = NormalizeCacheKey(options);
+        lock (DiscoveryCacheGate)
+        {
+            if (BaseCache.TryGetValue(key, out var cached)
+                && IsFresh(cached.Clock, cached.At))
+            {
+                return cached;
+            }
+        }
+
         var searched = CandidateRoots(options);
         var root = searched.Select(NormalizeRoot).FirstOrDefault(candidate => candidate is not null);
+        DiscoveryBaseEntry entry;
         if (root is null)
-            return null;
+        {
+            entry = new DiscoveryBaseEntry(
+                clock,
+                clock.GetUtcNow(),
+                searched,
+                null,
+                [],
+                $"Steam was not found; searched {searched.Count} root(s): "
+                + string.Join(", ", searched));
+        }
+        else
+        {
+            var libraries = ReadLibraries(new SteamLibrary(root, Path.Combine(root, "steamapps")));
+            entry = new DiscoveryBaseEntry(
+                clock,
+                clock.GetUtcNow(),
+                searched,
+                root,
+                libraries,
+                $"Steam root {root}; {libraries.Count} library root(s): "
+                + string.Join(", ", libraries.Select(library => library.Root)));
+        }
 
-        // The library list used to be parsed once by Describe and again here. Discovery is on
-        // every module registration, so read libraryfolders.vdf once and reuse the same shape.
-        var libraries = ReadLibraries(new SteamLibrary(root, Path.Combine(root, "steamapps")));
-        var executables = FindExecutables(root, options);
-        var appRead = readApps(libraries);
-        return new SteamEnvironment(
-            root,
-            executables.Program,
-            executables.IsFlatpak,
-            options.Home,
-            libraries,
-            appRead.Apps,
-            appRead.Issues,
-            searched,
-            $"Steam root {root}; {libraries.Count} library root(s): "
-            + string.Join(", ", libraries.Select(library => library.Root)));
+        lock (DiscoveryCacheGate)
+        {
+            PruneCaches();
+            BaseCache[key] = entry;
+        }
+        return entry;
+    }
+
+    private static bool IsFresh(TimeProvider clock, DateTimeOffset at)
+    {
+        var now = clock.GetUtcNow();
+        return now >= at && now - at < DiscoveryCacheLifetime;
+    }
+
+    private static DiscoveryBaseKey NormalizeCacheKey(SteamDiscoveryOptions options) =>
+        new(
+            NormalizeOptionPath(options.Root),
+            NormalizeOptionPath(options.Home),
+            NormalizeOptionPath(options.XdgDataHome),
+            NormalizeOptionPath(options.ProgramFiles),
+            options.Clock ?? TimeProvider.System);
+
+    private static string NormalizeOptionPath(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return string.Empty;
+        var trimmed = value.Trim();
+        try
+        {
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(trimmed));
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException)
+        {
+            return trimmed;
+        }
+    }
+
+    private static void PruneCaches()
+    {
+        if (BaseCache.Count <= 64 && EnvironmentCache.Count <= 128)
+            return;
+        foreach (var pair in BaseCache
+            .Where(pair => !IsFresh(pair.Value.Clock, pair.Value.At))
+            .Select(pair => pair.Key)
+            .ToArray())
+        {
+            BaseCache.Remove(pair);
+        }
+        foreach (var pair in EnvironmentCache
+            .Where(pair => !IsFresh(pair.Value.Clock, pair.Value.At))
+            .Select(pair => pair.Key)
+            .ToArray())
+        {
+            EnvironmentCache.Remove(pair);
+        }
+        if (BaseCache.Count > 256)
+            BaseCache.Clear();
+        if (EnvironmentCache.Count > 512)
+            EnvironmentCache.Clear();
     }
 
     /// <summary>Describes discovery even when Steam is absent, so a status or doctor report can
@@ -385,25 +573,12 @@ public sealed class SteamEnvironment
     public static SteamDiscoveryReport Describe(SteamDiscoveryOptions? options = null)
     {
         options ??= new SteamDiscoveryOptions();
-        var searched = CandidateRoots(options);
-        var root = searched.Select(NormalizeRoot).FirstOrDefault(candidate => candidate is not null);
-        if (root is null)
-        {
-            return new SteamDiscoveryReport(
-                null,
-                searched,
-                [],
-                $"Steam was not found; searched {searched.Count} root(s): "
-                + string.Join(", ", searched));
-        }
-
-        var libraries = ReadLibraries(new SteamLibrary(root, Path.Combine(root, "steamapps")));
+        var entry = ReadDiscoveryBase(options, out _);
         return new SteamDiscoveryReport(
-            root,
-            searched,
-            libraries.Select(library => library.Root).ToArray(),
-            $"Steam root {root}; {libraries.Count} library root(s): "
-            + string.Join(", ", libraries.Select(library => library.Root)));
+            entry.Root,
+            entry.Searched,
+            entry.Libraries.Select(library => library.Root).ToArray(),
+            entry.Detail);
     }
 
     /// <summary>Finds the Steam root without reading app manifests. Exposed for a status report

@@ -414,20 +414,25 @@ class GameCapabilities {
     this.usesAccounts = false,
     this.hasMods = false,
     this.managesInstall = false,
-    this.managesLaunch = false,
+    this.canLaunch = false,
+    this.supervisesProcess = false,
+    List<String>? externalStores,
     this.requiresCurrentVersion = false,
-    this.externalStore = '',
-  });
+  }) : externalStores = externalStores ?? <String>[];
 
   final bool contributesInstances;
   final bool usesAccounts;
   final bool hasMods;
   final bool managesInstall;
-  final bool managesLaunch;
-  final bool requiresCurrentVersion;
+  final bool canLaunch;
 
-  /// Empty when the launcher owns install and launch.
-  final String externalStore;
+  /// True when the launcher supervises the launched process; false for a hand-off to an
+  /// external store or runtime.
+  final bool supervisesProcess;
+
+  /// Stores that own a copy of this game; empty when the launcher owns install and launch.
+  final List<String> externalStores;
+  final bool requiresCurrentVersion;
 
   factory GameCapabilities.fromJson(Object? json) {
     final value = _map(json);
@@ -436,9 +441,12 @@ class GameCapabilities {
       usesAccounts: _bool(value['usesAccounts']),
       hasMods: _bool(value['hasMods']),
       managesInstall: _bool(value['managesInstall']),
-      managesLaunch: _bool(value['managesLaunch']),
+      canLaunch: _bool(value['canLaunch']),
+      supervisesProcess: _bool(value['supervisesProcess']),
+      externalStores: [
+        for (final store in _list(value['externalStores'])) _string(store),
+      ],
       requiresCurrentVersion: _bool(value['requiresCurrentVersion']),
-      externalStore: _string(value['externalStore']),
     );
   }
 
@@ -447,9 +455,10 @@ class GameCapabilities {
     usesAccounts: usesAccounts,
     hasMods: hasMods,
     managesInstall: managesInstall,
-    managesLaunch: managesLaunch,
+    canLaunch: canLaunch,
+    supervisesProcess: supervisesProcess,
+    externalStores: List<String>.of(externalStores),
     requiresCurrentVersion: requiresCurrentVersion,
-    externalStore: externalStore,
   );
 }
 

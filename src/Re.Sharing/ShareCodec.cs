@@ -304,7 +304,83 @@ public static class ShareCodec
             Require(source.Prefix, "source prefix", 512);
             Require(source.Purpose, "source purpose", 512);
         }
+        ValidateReferences(document.Payload.References);
         ValidateManifest(document.Manifest);
+    }
+
+    private static void ValidateReferences(IReadOnlyList<ShareContentEntry>? references)
+    {
+        if (references is null)
+            return;
+        if (references.Count > MaximumManifestEntries)
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                $"The payload carries {references.Count} references, over the "
+                + $"{MaximumManifestEntries} entry limit.");
+        }
+
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var reference in references)
+        {
+            if (reference is null)
+            {
+                throw new ShareException(
+                    ShareCodes.InvalidProfile,
+                    "The payload reference list contains a null entry.");
+            }
+            RequirePrintable(reference.Id, "reference id", 200);
+            RequirePrintable(reference.Name, "reference name", 200);
+            RequirePrintable(reference.Kind, "reference kind", 64);
+            RequirePrintable(reference.Provider, "reference provider", 64);
+            if (!ids.Add(reference.Id))
+            {
+                throw new ShareException(
+                    ShareCodes.InvalidProfile,
+                    $"The payload contains reference '{reference.Id}' twice.");
+            }
+            if (reference.Size < 0)
+            {
+                throw new ShareException(
+                    ShareCodes.InvalidProfile,
+                    $"Reference '{reference.Id}' declares a negative size.");
+            }
+            if (reference.Sha256 is not null)
+                Hex(reference.Sha256);
+            RequireOptional(reference.Version, "reference version", 128);
+            RequireOptional(reference.ProjectId, "reference project id", 128);
+            RequireOptional(reference.FileId, "reference file id", 128);
+            RequireOptional(reference.Side, "reference side", 32);
+            RequireOptional(reference.Source, "reference source", 512);
+            if (reference.InstallHint is not null)
+            {
+                if (string.IsNullOrWhiteSpace(reference.InstallHint)
+                    || reference.InstallHint.Length > 512)
+                {
+                    throw new ShareException(
+                        ShareCodes.InvalidProfile,
+                        $"Reference '{reference.Id}' has an invalid install hint.");
+                }
+                if (reference.InstallHint.Any(char.IsControl))
+                {
+                    throw new ShareException(
+                        ShareCodes.InvalidProfile,
+                        $"Reference '{reference.Id}' install hint must be a single line without "
+                        + "control characters.");
+                }
+            }
+        }
+    }
+
+    private static void RequirePrintable(string? value, string label, int maximumLength)
+    {
+        Require(value, label, maximumLength);
+        if (value!.Any(char.IsControl))
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                $"The profile's {label} contains control characters.");
+        }
     }
 
     private static void ValidateManifest(ShareContentManifest? manifest)
@@ -364,6 +440,15 @@ public static class ShareCodec
                 .ThenBy(source => source.Prefix, StringComparer.Ordinal)
                 .ThenBy(source => source.Purpose, StringComparer.Ordinal)
                 .ToArray(),
+            Payload = document.Payload.References is null
+                ? document.Payload
+                : document.Payload with
+                {
+                    References = document.Payload.References
+                        .Where(reference => reference is not null)
+                        .OrderBy(reference => reference.Id, StringComparer.Ordinal)
+                        .ToArray(),
+                },
             Manifest = document.Manifest is null
                 ? null
                 : document.Manifest with

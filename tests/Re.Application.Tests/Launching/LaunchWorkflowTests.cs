@@ -105,6 +105,160 @@ public sealed class LaunchWorkflowTests
 
 
     [Fact]
+    public async Task SupervisedFailedLaunchRecordsReadableOutputAndExitCode()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"re-launch-output-{Guid.NewGuid():N}");
+        try
+        {
+            var store = new LaunchSessionOutputStore(Path.Combine(root, "outputs"));
+            var stats = new PlayStatsService(new InMemoryStore());
+            var runner = new RecordingLaunch
+            {
+                Play = new PlayDescriptor(
+                    "eco:test", "Test game", InstanceId: "main", InstanceName: "Main"),
+                OutcomeOverride = new ProcessOutcome(
+                    Started: true,
+                    Successful: false,
+                    ExitCode: 7,
+                    StandardOutput: "game stdout line",
+                    StandardError: "game stderr line",
+                    Error: "process failed",
+                    Duration: TimeSpan.FromSeconds(1)),
+            };
+            var (workflow, _) = await CreateAsync(
+                runner, playTracker: stats, sessionOutputs: store);
+
+            var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+                new LaunchTarget("subject", Kind), AllowLaunch: true));
+
+            result.Approved.Should().BeTrue();
+            result.Started.Should().BeTrue();
+            result.Successful.Should().BeFalse();
+            result.ExitCode.Should().Be(7);
+            var latest = await store.LatestAsync("eco:test", "main");
+            latest.Should().NotBeNull();
+            latest!.ExitCode.Should().Be(7);
+            latest.Error.Should().Be("process failed");
+            latest.EndedAt.Should().NotBeNull();
+            latest.SessionId.Should().NotBeNullOrWhiteSpace();
+            File.Exists(latest.Path).Should().BeTrue();
+            var log = await File.ReadAllTextAsync(latest.Path);
+            log.Should().Contain("game stdout line")
+                .And.Contain("game stderr line")
+                .And.Contain("--- stderr ---");
+        }
+        finally
+        {
+            TestDirectory.Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task SupervisedSuccessRecordsSessionMetadataAndOutput()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"re-launch-output-{Guid.NewGuid():N}");
+        try
+        {
+            var store = new LaunchSessionOutputStore(Path.Combine(root, "outputs"));
+            var stats = new PlayStatsService(new InMemoryStore());
+            var runner = new RecordingLaunch
+            {
+                OutcomeOverride = new ProcessOutcome(
+                    Started: true,
+                    Successful: true,
+                    ExitCode: 0,
+                    StandardOutput: "started cleanly",
+                    StandardError: null,
+                    Error: null,
+                    Duration: TimeSpan.FromMilliseconds(10)),
+            };
+            var (workflow, _) = await CreateAsync(
+                runner, playTracker: stats, sessionOutputs: store);
+
+            var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+                new LaunchTarget("subject", Kind), AllowLaunch: true));
+
+            result.Succeeded.Should().BeTrue();
+            result.ExitCode.Should().Be(0);
+            var latest = await store.LatestAsync("eco:test");
+            latest.Should().NotBeNull();
+            latest!.GameId.Should().Be("eco:test");
+            latest.InstanceId.Should().Be("subject");
+            latest.ExitCode.Should().Be(0);
+            latest.Error.Should().BeNull();
+            latest.EndedAt.Should().NotBeNull();
+            (await File.ReadAllTextAsync(latest.Path)).Should().Contain("started cleanly");
+        }
+        finally
+        {
+            TestDirectory.Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task SessionOutputStoreFailureDoesNotAlterTheLaunchResult()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"re-launch-output-{Guid.NewGuid():N}");
+        try
+        {
+            Directory.CreateDirectory(root);
+            var blocked = Path.Combine(root, "not-a-directory");
+            await File.WriteAllTextAsync(blocked, "file");
+            var store = new LaunchSessionOutputStore(blocked);
+            var runner = new RecordingLaunch
+            {
+                OutcomeOverride = new ProcessOutcome(
+                    Started: true,
+                    Successful: true,
+                    ExitCode: 0,
+                    StandardOutput: "ok",
+                    StandardError: null,
+                    Error: null,
+                    Duration: TimeSpan.FromMilliseconds(5)),
+            };
+            var (workflow, _) = await CreateAsync(runner, sessionOutputs: store);
+
+            var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+                new LaunchTarget("subject", Kind), AllowLaunch: true));
+
+            result.Succeeded.Should().BeTrue();
+            result.Started.Should().BeTrue();
+            result.Successful.Should().BeTrue();
+            result.ExitCode.Should().Be(0);
+            result.Error.Should().BeNull();
+        }
+        finally
+        {
+            TestDirectory.Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task DetachedLaunchDoesNotCaptureSessionOutput()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"re-launch-output-{Guid.NewGuid():N}");
+        try
+        {
+            var store = new LaunchSessionOutputStore(Path.Combine(root, "outputs"));
+            var stats = new PlayStatsService(new InMemoryStore());
+            var managed = new RecordingManagedHost();
+            var runner = new RecordingLaunch();
+            var (workflow, _) = await CreateAsync(
+                runner, stats, managed, sessionOutputs: store);
+
+            var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+                new LaunchTarget("subject", Kind), AllowLaunch: true, Detach: true));
+
+            result.Detached.Should().BeTrue();
+            (await store.LatestAsync("eco:test")).Should().BeNull();
+        }
+        finally
+        {
+            TestDirectory.Delete(root);
+        }
+    }
+
+    [Fact]
     public async Task ApprovedLaunchCarriesNativePresenceIntoTheSession()
     {
         var store = new Re.Testing.InMemoryStore();
@@ -670,7 +824,8 @@ public sealed class LaunchWorkflowTests
         RecordingLaunch runner,
         IPlayTracker? playTracker = null,
         IManagedProcessHost? managedHost = null,
-        bool defaultDetach = false)
+        bool defaultDetach = false,
+        LaunchSessionOutputStore? sessionOutputs = null)
     {
         var host = new PluginHost(
             new InMemoryStore(), new InMemoryEvents(), new InMemoryJobs(), new InMemorySecretVault());
@@ -685,7 +840,8 @@ public sealed class LaunchWorkflowTests
             workspace,
             playTracker: playTracker,
             managedHost: managedHost,
-            defaultDetach: defaultDetach), workspace);
+            defaultDetach: defaultDetach,
+            sessionOutputs: sessionOutputs), workspace);
     }
 
     private static async Task<StepEnvelope> WriteInterruptedIntentAsync(
@@ -857,6 +1013,7 @@ public sealed class LaunchWorkflowTests
         public Func<CancellationToken, Task>? BeforeStartAsync { get; init; }
         public PlayDescriptor? Play { get; init; }
         public LaunchDescription? DescribedOverride { get; init; }
+        public ProcessOutcome? OutcomeOverride { get; init; }
         public bool ReturnNullDescription { get; init; }
 
         public Task<LaunchDescription> DescribeAsync(
@@ -901,6 +1058,8 @@ public sealed class LaunchWorkflowTests
             Approved = approved;
             if (BeforeStartAsync is not null)
                 await BeforeStartAsync(ct);
+            if (OutcomeOverride is { } outcome)
+                return outcome;
             var spec = new ProcessSpec(
                 approved.Executable,
                 approved.Arguments,

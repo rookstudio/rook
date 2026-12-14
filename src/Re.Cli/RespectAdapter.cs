@@ -67,10 +67,10 @@ internal static class RespectAdapter
             switch (p.Kind)
             {
                 case ParamKind.Argument:
-                    arguments.Add(ToArgument(pluginId, decl.Id, p));
+                    arguments.Add(ToArgument(pluginId, route.Id, p));
                     break;
                 case ParamKind.Option:
-                    options.Add(ToOption(pluginId, decl.Id, p));
+                    options.Add(ToOption(pluginId, route.Id, p));
                     break;
                 case ParamKind.Flag:
                     options.Add(ToFlag(p));
@@ -171,7 +171,11 @@ internal static class RespectAdapter
     /// is written into the descriptor's hint and used to register the provider. The plugin is part
     /// of it because provider names are one flat namespace while command ids are per plugin.</summary>
     public static string ProviderName(PluginId pluginId, AbiCommandId id, string paramName)
-        => $"{pluginId.Value}:{ToRespectId(id).Value}:{paramName}";
+        => ProviderName(pluginId, ToRespectId(id), paramName);
+
+    private static string ProviderName(
+        PluginId pluginId, RespectCommandId id, string paramName)
+        => $"{pluginId.Value}:{id.Value}:{paramName}";
 
     private static string Compose(string prefix, IEnumerable<string> segments)
     {
@@ -180,7 +184,7 @@ internal static class RespectAdapter
     }
 
     private static ArgumentDescriptor ToArgument(
-        PluginId pluginId, AbiCommandId commandId, ParamDeclaration p) => new()
+        PluginId pluginId, RespectCommandId commandId, ParamDeclaration p) => new()
     {
         Name = p.Name,
         ValueType = MapWireType(p),
@@ -191,7 +195,7 @@ internal static class RespectAdapter
     };
 
     private static OptionDescriptor ToOption(
-        PluginId pluginId, AbiCommandId commandId, ParamDeclaration p) => new()
+        PluginId pluginId, RespectCommandId commandId, ParamDeclaration p) => new()
     {
         Name = p.Name,
         Short = ShortName(p),
@@ -252,7 +256,7 @@ internal static class RespectAdapter
     /// <summary>The hint naming the provider registered for this parameter, or none when the
     /// parameter declares no completer; the completer's type name is not part of the key.</summary>
     private static CompletionHint? MapCompletionHint(
-        PluginId pluginId, AbiCommandId commandId, ParamDeclaration p)
+        PluginId pluginId, RespectCommandId commandId, ParamDeclaration p)
         => string.IsNullOrEmpty(p.CompleterTypeName)
             ? null
             : new CompletionHint
@@ -587,13 +591,17 @@ internal static class RespectAdapter
         private readonly string _paramName;
 
         public CompletionProviderAdapter(
-            PluginHost host, PluginId pluginId, AbiCommandId commandId, string paramName)
+            PluginHost host,
+            PluginId pluginId,
+            AbiCommandId commandId,
+            string paramName,
+            RespectCommandId respectId)
         {
             _host = host;
             _pluginId = pluginId;
             _commandId = commandId;
             _paramName = paramName;
-            Name = ProviderName(pluginId, commandId, paramName);
+            Name = ProviderName(pluginId, respectId, paramName);
         }
 
         public string Name { get; }
@@ -621,12 +629,15 @@ internal static class RespectAdapter
         private readonly ParamDeclaration _parameter;
 
         public DynamicCompletionProvider(
-            IDynamicCommandSource source, AbiCommandId commandId, ParamDeclaration parameter)
+            IDynamicCommandSource source,
+            AbiCommandId commandId,
+            ParamDeclaration parameter,
+            RespectCommandId respectId)
         {
             _source = source;
             _commandId = commandId;
             _parameter = parameter;
-            Name = ProviderName(new PluginId(source.Id), commandId, parameter.Name);
+            Name = ProviderName(new PluginId(source.Id), respectId, parameter.Name);
         }
 
         public string Name { get; }
@@ -691,15 +702,18 @@ internal static class RespectAdapter
 
     internal sealed class PluginCommandProvider : ICommandProvider
     {
-        private readonly PluginHost _host;
-        private readonly PluginId _pluginId;
+        private readonly IReadOnlyList<CommandContribution> _contributions;
         private readonly string? _invocationTarget;
 
+        /// <summary>Uses the contributions the surface already admitted for this plugin, avoiding
+        /// a second declaration read, route parse and descriptor validation on every catalog
+        /// build. The list is the snapshot taken once when the application surface was built.</summary>
         public PluginCommandProvider(
-            PluginHost host, PluginId pluginId, string? invocationTarget = null)
+            PluginId pluginId,
+            IReadOnlyList<CommandContribution> contributions,
+            string? invocationTarget = null)
         {
-            _host = host;
-            _pluginId = pluginId;
+            _contributions = contributions;
             _invocationTarget = invocationTarget;
             SourceId = pluginId.Value;
         }
@@ -709,15 +723,16 @@ internal static class RespectAdapter
         public ValueTask<IReadOnlyList<CommandContribution>> GetCommandsAsync(
             CancellationToken cancellationToken)
         {
-            var declarations = _host.Declarations(_pluginId);
-            var contributions = ToContributions(_pluginId, declarations);
-            if (_invocationTarget is null)
-                return ValueTask.FromResult(contributions);
+            if (_invocationTarget is null || _contributions.Count == 0)
+                return ValueTask.FromResult(_contributions);
 
-            return ValueTask.FromResult<IReadOnlyList<CommandContribution>>(
-                [.. contributions.Select(contribution =>
-                    contribution with { InvocationTarget = _invocationTarget })]);
-
+            var targeted = new CommandContribution[_contributions.Count];
+            for (var index = 0; index < targeted.Length; index++)
+                targeted[index] = _contributions[index] with
+                {
+                    InvocationTarget = _invocationTarget,
+                };
+            return ValueTask.FromResult<IReadOnlyList<CommandContribution>>(targeted);
         }
     }
 }

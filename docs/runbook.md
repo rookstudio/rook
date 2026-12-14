@@ -1,5 +1,7 @@
 # Release and operations runbook
 
+Status: current · Owner: rook · Read next: [releasing.md](releasing.md)
+
 ## Linux x64 (verified on this host)
 
 ```bash

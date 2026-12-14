@@ -1,5 +1,7 @@
 # Data-only asset packages
 
+Status: current · Owner: rook · Read next: [packaging.md](packaging.md)
+
 Rook can install a theme or a locale as a signed-registry package without loading code. The package
 is a normal archive, but its payload is JSON and the launcher refuses every executable file before
 the package becomes visible.

@@ -2711,6 +2711,8 @@ internal sealed partial class ModuleManagementOperations(
     {
         AddConflicts("Account provider", services.Find<AccountProviderRegistry>()?.Conflicts);
         AddConflicts("Share adapter", services.Find<ShareGameRegistry>()?.Conflicts);
+        AddConflicts("Content sort provider",
+            services.Find<ContentSortProviderRegistry>()?.Conflicts);
         AddConflicts("Netplay adapter", services.Find<NetplayGameRegistry>()?.Conflicts);
         AddConflicts("Server browser", services.Find<ServerBrowserRegistry>()?.Conflicts);
         AddConflicts("Party provider", services.Find<PartyInviteRegistry>()?.Conflicts);

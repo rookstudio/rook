@@ -112,4 +112,25 @@ public interface IAccountSessionBroker
         string capability,
         IReadOnlyDictionary<string, string>? parameters = null,
         CancellationToken ct = default);
+
+    /// <summary>Reports conservative account health without refreshing or revealing a credential.
+    /// The default treats offline accounts as offline, accounts without a credential handle as
+    /// needing sign-in, and every other account as fresh and refreshable; a provider-aware broker
+    /// overrides it with expiry and capability checks.</summary>
+    AccountHealth GetHealth(Account account, string? capability = null)
+    {
+        ArgumentNullException.ThrowIfNull(account);
+        if (account.IsOffline)
+            return new AccountHealth(AccountHealthStates.Offline, account.ExpiryUtc, CanRefresh: false);
+        if (string.IsNullOrWhiteSpace(account.CredentialHandle))
+        {
+            return new AccountHealth(
+                AccountHealthStates.NeedsSignIn,
+                account.ExpiryUtc,
+                CanRefresh: false,
+                Next: $"rl account login {account.Provider}");
+        }
+
+        return new AccountHealth(AccountHealthStates.Fresh, account.ExpiryUtc, CanRefresh: true);
+    }
 }

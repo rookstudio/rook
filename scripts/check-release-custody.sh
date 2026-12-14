@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Static release-custody policy: official signing happens only in the tag-triggered release jobs,
-# and those jobs declare the protected `production` environment. This check cannot configure the
-# GitHub environment; it proves the repository side and fails when a normal workflow starts
-# carrying a signing secret or calling a signing script.
+# and those jobs declare the protected `production` environment. NuGet package publication is not
+# signing: `sdk-release.yml` uses its own `nuget-production` trusted-publishing environment and must
+# not reuse `production`. This check cannot configure the GitHub environments; it proves the
+# repository side and fails when a normal workflow starts carrying a signing secret or calling a
+# signing script.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -40,6 +42,12 @@ grep -qF 'secrets.MODULE_SIGNING_KEY' "$feed" || {
     printf 'check-release-custody: pack-feed.yml does not read the module key\n' >&2
     exit 1
 }
+
+sdk="$root/.github/workflows/sdk-release.yml"
+if [ -f "$sdk" ] && grep -qF 'environment: production' "$sdk"; then
+    printf 'check-release-custody: sdk-release.yml reuses the signing production environment; use nuget-production\n' >&2
+    exit 1
+fi
 
 # The release job must declare the environment before any step runs. A job-level `environment:`
 # is the only place GitHub applies required reviewers to the whole job.

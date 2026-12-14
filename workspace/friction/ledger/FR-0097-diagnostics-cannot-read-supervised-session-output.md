@@ -1,9 +1,13 @@
 # FR-0097: Diagnostics cannot read supervised session output
 
-- **Status:** open
+- **Status:** fixed
 - **Severity:** p1
 - **Area:** sdk/diagnostics
 - **Found:** 2026-12-13
+- **Fixed:** 2026-12-14
+- **Guard:** test: rook/tests/Re.Application.Tests/Launching/LaunchSessionOutputStoreTests.cs
+- **Guard:** test: rook/tests/Re.Application.Tests/Launching/LaunchWorkflowTests.cs
+- **Guard:** test: rook-games/games/hytale/tests/Re.Eco.Hytale.Tests/HytaleCapabilityTests.cs
 - **Source:** `rook-games/games/hytale/modules/Re.Module.Hytale/HytaleDiagnosticGame.cs`, `rook-games/games/hytale/src/Re.Eco.Hytale/HytaleLaunch.cs`, `rook/src/Re.Module.Contracts/Product/DiagnosticContracts.cs`
 
 ## Symptom
@@ -23,8 +27,21 @@ already exposes `OutputPath` and `ReadOutputAsync` for module-owned processes, b
 game-launch path owns its output in the kernel and never hands that path to the game contribution.
 Every native game therefore loses the earliest crash evidence and the exit code.
 
-## Next
+## Resolution
 
-Add a session-output diagnostic source (or a platform-owned per-session log path a game can
-declare) to the diagnostics contract, and have the launch supervisor publish the output path and
-exit code to the same contribution. Then Hytale can list the supervised output beside the game log.
+The diagnostics contract now has `DiagnosticSourceKinds.SessionOutput`, `LaunchSessionOutput` and
+`ILaunchSessionOutputs.LatestAsync`. The platform's `LaunchSessionOutputStore` records bounded
+combined stdout/stderr (256 KiB) plus metadata under the runtime `launch-outputs` directory using
+hash-derived file names, atomic temp-file publication, user-only permissions and tolerant latest
+lookup that skips corrupt records. `LaunchWorkflow` records every supervised session through that
+store and `Program` registers the store for modules. `HytaleDiagnosticGame` takes an optional
+`ILaunchSessionOutputs`, declares a `launch-output` source when the log file exists, and emits a
+`hytale.launch.failed` error finding with the exit code/error and output tail; a missing log file
+still reports the recorded exit metadata without claiming a readable path.
+
+## Prevention
+
+`LaunchSessionOutputStoreTests` covers latest filtering, traversal-safe names, corrupt-record
+tolerance and atomic/permission behavior; `LaunchWorkflowTests` covers supervised output recording;
+`HytaleCapabilityTests` covers the declared session-output source, failed-exit finding,
+missing-file metadata finding and null-output fallback.

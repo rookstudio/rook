@@ -1,5 +1,7 @@
 # GUI contract
 
+Status: current · Owner: rook · Read next: [game-module.md](game-module.md)
+
 This document is the seam a GUI builds on. The Flutter shell in `apps/desktop` and the Rust gRPC
 adapter in `daemon` drive the real `rl` core end to end; this is still an early product surface, not a
 stable release. The contract fixes the machine surface so a graphical client does not have to parse
@@ -122,9 +124,11 @@ The generated Dart models and the JSON schema live in
 `apps/desktop/lib/src/domain/payloads.g.dart` and `protocol/payload-schemas.json`; both are produced
 by `tools/Re.PayloadGen` from the declared payload records and checked in the gate with
 `scripts/check-gui-payloads.sh`. The generator follows nested records, arrays and dictionaries and
-emits one `fromJson`/`toJson` class per reachable type plus the payload dispatcher. An external
-module payload is not in that registry; `typedCommandPayload` returns its raw map for the module's
-own adapter, while a built-in type with a newer `schemaVersion` is refused rather than coerced.
+emits one `fromJson`/`toJson` class per reachable type plus the payload dispatcher. The generator
+reads the launcher assemblies and every official module manifest/assembly discovered from the
+sibling `rook-modules` and `rook-games` checkouts and unions their declared payload roots. A
+third-party module payload not in that union stays a raw map for its own adapter; a known type with
+a newer `schemaVersion` is refused rather than coerced.
 
 A game module contributes this metadata through its normal command declarations. A typed payload
 is declared with `[Payload(typeof(...))]`; the catalog carries the resulting type name.

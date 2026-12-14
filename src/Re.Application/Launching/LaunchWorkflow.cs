@@ -22,6 +22,7 @@ public sealed class LaunchWorkflow
     private readonly IPlayTracker? _playTracker;
     private readonly IManagedProcessHost? _managedHost;
     private readonly bool _defaultDetach;
+    private readonly LaunchSessionOutputStore? _sessionOutputs;
 
     /// <summary>Creates a launch workflow over the host and kernel surroundings.</summary>
     /// <param name="host">The host whose plugins contribute ecosystems.</param>
@@ -36,6 +37,8 @@ public sealed class LaunchWorkflow
     /// daemon sets this so a submitted launch returns once the OS accepted the process; the CLI
     /// leaves it false so a plain <c>rl launch</c> keeps the supervised contract, hooks
     /// included.</param>
+    /// <param name="sessionOutputs">Captures the bounded combined output and metadata of a
+    /// completed supervised launch; null disables capture. Detached launches never capture.</param>
     public LaunchWorkflow(
         PluginHost host,
         KernelWorkspace? workspace = null,
@@ -44,7 +47,8 @@ public sealed class LaunchWorkflow
         Func<string>? operationNonce = null,
         IPlayTracker? playTracker = null,
         IManagedProcessHost? managedHost = null,
-        bool defaultDetach = false)
+        bool defaultDetach = false,
+        LaunchSessionOutputStore? sessionOutputs = null)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _workspace = workspace ?? KernelWorkspace.Default();
@@ -55,6 +59,7 @@ public sealed class LaunchWorkflow
         _playTracker = playTracker;
         _managedHost = managedHost;
         _defaultDetach = defaultDetach;
+        _sessionOutputs = sessionOutputs;
     }
 
     /// <summary>Describes and, after explicit approval, starts one subject.</summary>
@@ -237,6 +242,7 @@ public sealed class LaunchWorkflow
         using var heartbeatCts = new CancellationTokenSource();
         Task? heartbeat = null;
         ProcessOutcome outcome;
+        var launchStartedAt = DateTimeOffset.UtcNow;
         try
         {
             play = await BeginPlayAsync(route, description, operation, detach, ct);
@@ -265,6 +271,11 @@ public sealed class LaunchWorkflow
 
         if (play is not null)
             await CompletePlayAsync(play, outcome);
+        if (!detach)
+        {
+            await RecordSessionOutputAsync(
+                route, description, operation, play, outcome, launchStartedAt);
+        }
 
         // Post-exit hooks run only once the main process actually started; a launch that never
         // started has no exit to react to. A failing post-exit hook does not unstart the game, but
@@ -308,6 +319,39 @@ public sealed class LaunchWorkflow
         };
     }
 
+    private async Task RecordSessionOutputAsync(
+        RoutedLaunch route,
+        LaunchDescription description,
+        OperationId operation,
+        PlayHandle? play,
+        ProcessOutcome outcome,
+        DateTimeOffset launchStartedAt)
+    {
+        if (_sessionOutputs is null)
+            return;
+        try
+        {
+            var output = new LaunchSessionOutput(
+                GameIdFor(route, description),
+                description.Play?.InstanceId ?? route.Subject.Id,
+                outcome.SessionId ?? operation.Value,
+                string.Empty,
+                outcome.ExitCode,
+                play?.Session.StartedAt ?? launchStartedAt,
+                DateTimeOffset.UtcNow,
+                outcome.Error);
+            await _sessionOutputs.RecordAsync(
+                output,
+                outcome.StandardOutput,
+                outcome.StandardError,
+                CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Capturing output is observability, never a launch result gate.
+        }
+    }
+
     private async Task<PlayHandle?> BeginPlayAsync(
         RoutedLaunch route,
         LaunchDescription description,
@@ -329,9 +373,10 @@ public sealed class LaunchWorkflow
         if (tracking == PlayTracking.External)
             return null;
 
+        var gameId = GameIdFor(route, description);
         var start = new PlaySessionStart(
-            descriptor?.GameId ?? route.Subject.Kind,
-            descriptor?.GameName ?? route.Subject.Kind,
+            gameId,
+            descriptor?.GameName ?? gameId,
             SessionId: operation.Value,
             InstanceId: descriptor?.InstanceId ?? route.Subject.Id,
             InstanceName: descriptor?.InstanceName ?? route.Subject.Id,
@@ -355,6 +400,15 @@ public sealed class LaunchWorkflow
             // not stop the game the person already approved.
             return null;
         }
+    }
+
+    private static string GameIdFor(RoutedLaunch route, LaunchDescription description)
+    {
+        if (!string.IsNullOrWhiteSpace(description.Play?.GameId))
+            return description.Play.GameId;
+        var kind = route.Subject.Kind;
+        var separator = kind.IndexOf('/');
+        return separator > 0 ? kind[..separator] : kind;
     }
 
     private async Task CompletePlayAsync(PlayHandle handle, ProcessOutcome outcome)

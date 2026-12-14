@@ -1,5 +1,6 @@
 using System.Globalization;
 using Re.Abi;
+using Re.Application.Product;
 using Re.Product;
 using Re.Vocab.Core;
 
@@ -70,7 +71,7 @@ public sealed class PlatformStatusCommand(PlatformStatusSource source)
         // catalogue; a dedicated module's one "not installed" card stays actionable.
         var catalogIds = views
             .Where(IsStorefrontRow)
-            .GroupBy(game => game.Capabilities.ExternalStore!.Trim(), StringComparer.OrdinalIgnoreCase)
+            .GroupBy(game => StoreOf(game)!, StringComparer.OrdinalIgnoreCase)
             .Where(group => group.Count() >= CatalogGroupThreshold)
             .SelectMany(group => group.Select(game => game.Id))
             .ToHashSet(StringComparer.Ordinal);
@@ -109,7 +110,7 @@ public sealed class PlatformStatusCommand(PlatformStatusSource source)
         if (catalog.Count > 0)
         {
             var store = catalog
-                .Select(game => game.Capabilities.ExternalStore)
+                .Select(StoreOf)
                 .Where(name => !string.IsNullOrWhiteSpace(name))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToArray();
@@ -131,7 +132,7 @@ public sealed class PlatformStatusCommand(PlatformStatusSource source)
     private static bool IsStorefrontRow(LauncherGameView game) =>
         !game.Ready
         && game.InstallState == LauncherGameInstallState.NotInstalled
-        && !string.IsNullOrWhiteSpace(game.Capabilities.ExternalStore)
+        && StoreOf(game) is not null
         && game.Stats is null
         && game.Instances.Count == 0
         && string.IsNullOrWhiteSpace(game.SelectedInstanceId);
@@ -143,13 +144,13 @@ public sealed class PlatformStatusCommand(PlatformStatusSource source)
         game.Ready
         && !game.Capabilities.HasMods
         && !game.Capabilities.ManagesInstall
-        && !game.Capabilities.ManagesLaunch
-        && !string.IsNullOrWhiteSpace(game.Capabilities.ExternalStore);
+        && !game.Capabilities.CanLaunch
+        && StoreOf(game) is not null;
 
     private static FieldsSection PassiveStoreSection(IReadOnlyList<LauncherGameView> games)
     {
         var store = games
-            .Select(game => game.Capabilities.ExternalStore)
+            .Select(StoreOf)
             .Where(name => !string.IsNullOrWhiteSpace(name))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
@@ -207,6 +208,20 @@ public sealed class PlatformStatusCommand(PlatformStatusSource source)
     private static string StoreName(string value) =>
         char.ToUpperInvariant(value[0]) + value[1..];
 
+    /// <summary>The store label a card groups under: the store that owns the install when named,
+    /// otherwise the first external store the game declares.</summary>
+    internal static string? StoreOf(LauncherGameView game)
+    {
+        if (!string.IsNullOrWhiteSpace(game.OwningStore))
+            return game.OwningStore.Trim();
+        foreach (var store in game.Capabilities.ExternalStores ?? [])
+        {
+            if (!string.IsNullOrWhiteSpace(store))
+                return store.Trim();
+        }
+        return null;
+    }
+
     /// <summary>The next thing a person should run: the first undone step that names a command,
     /// otherwise the last step that names one, otherwise <c>ready</c>.</summary>
     internal static string Next(GameStatus status) => GameStatusProjection.Next(status);
@@ -248,7 +263,7 @@ internal static class GameStatusProjection
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(games);
-        var statsById = await StatsByIdAsync(stats, ct).ConfigureAwait(false);
+        var statsById = await GameStatusPlayProjection.ReadAllAsync(stats, ct).ConfigureAwait(false);
         var views = await Task.WhenAll(games.Select(game => InspectAsync(game, statsById, ct)))
             .ConfigureAwait(false);
         return Deduplicate(views);
@@ -259,11 +274,18 @@ internal static class GameStatusProjection
     internal static async Task<LauncherGameView> InspectAsync(
         IGameStatus game,
         IPlayStats? stats,
-        CancellationToken ct) =>
-        await InspectAsync(
-            game,
-            await StatsByIdAsync(stats, ct).ConfigureAwait(false),
-            ct).ConfigureAwait(false);
+        CancellationToken ct)
+    {
+        var gameStats = await GameStatusPlayProjection.ReadGameAsync(stats, game.Id, ct)
+            .ConfigureAwait(false);
+        var statsById = gameStats is null
+            ? EmptyStats
+            : new Dictionary<string, GameStats>(StringComparer.Ordinal)
+            {
+                [gameStats.GameId] = gameStats,
+            };
+        return await InspectAsync(game, statsById, ct).ConfigureAwait(false);
+    }
 
     private static async Task<LauncherGameView> InspectAsync(
         IGameStatus game,
@@ -272,34 +294,18 @@ internal static class GameStatusProjection
     {
         try
         {
-            var view = Project(await game.InspectAsync(ct).ConfigureAwait(false));
-            return view with
+            var status = await game.InspectAsync(ct).ConfigureAwait(false);
+            var gameStats = statsById.GetValueOrDefault(status.Id)
+                ?? statsById.GetValueOrDefault(game.Id);
+            var projected = GameStatusPlayProjection.Apply(status, gameStats);
+            return Project(projected) with
             {
-                Stats = StatsView(statsById.GetValueOrDefault(view.Id)),
+                Stats = StatsView(gameStats),
             };
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             return Failed(game.Id, game.DisplayName, exception.Message);
-        }
-    }
-
-    /// <summary>Reads the play-time surface once for a status page. A broken ledger must not hide
-    /// a working game; the surfaces then render without statistics, as they did per card.</summary>
-    private static async Task<IReadOnlyDictionary<string, GameStats>> StatsByIdAsync(
-        IPlayStats? stats,
-        CancellationToken ct)
-    {
-        if (stats is null)
-            return EmptyStats;
-        try
-        {
-            var games = await stats.ListGamesAsync(ct).ConfigureAwait(false);
-            return games.ToDictionary(game => game.GameId, StringComparer.Ordinal);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            return EmptyStats;
         }
     }
 
@@ -333,32 +339,9 @@ internal static class GameStatusProjection
         string gameId,
         CancellationToken ct)
     {
-        if (stats is null)
-            return null;
-        try
-        {
-            var game = await stats.GetGameAsync(gameId, ct).ConfigureAwait(false);
-            if (game is null)
-                return null;
-            var currentSeconds = game.CurrentSession is { } current
-                ? Math.Max(0, (long)(DateTimeOffset.UtcNow - current.StartedAt).TotalSeconds)
-                : 0;
-            return new LauncherPlayGameStatsView(
-                game.GameId,
-                game.TotalSeconds,
-                game.SessionCount,
-                game.FirstPlayedAt,
-                game.LastPlayedAt,
-                game.LastSessionSeconds,
-                game.LongestSessionSeconds,
-                game.Instances,
-                game.CurrentSession is not null,
-                currentSeconds);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            return null;
-        }
+        var game = await GameStatusPlayProjection.ReadGameAsync(stats, gameId, ct)
+            .ConfigureAwait(false);
+        return StatsView(game);
     }
 
     /// <summary>A compact human duration. The typed payload keeps raw seconds.</summary>
@@ -388,7 +371,9 @@ internal static class GameStatusProjection
         status.SelectedInstanceId,
         status.SelectedAccountId)
     {
-        Targets = status.Targets.Select(GameTargetTokens.View).ToArray(),
+        Targets = status.Targets
+            .Select(target => GameTargetTokens.View(target) with { Activity = target.Activity })
+            .ToArray(),
         Capabilities = status.Capabilities,
         InstallState = status.InstallState,
         InstallDetail = status.InstallDetail,
@@ -398,6 +383,10 @@ internal static class GameStatusProjection
         SelectedIdentity = status.SelectedIdentity,
         NextCommand = status.NextCommand,
         Facts = status.Facts,
+        OwningStore = status.OwningStore,
+        Source = status.Source,
+        Kind = status.Kind,
+        ExternalIdentity = status.ExternalIdentity,
     };
 
     /// <summary>A failed inspection is a typed unavailable row, not a failed platform read.</summary>
@@ -437,15 +426,37 @@ internal static class GameStatusProjection
         return command.ToCommandLine();
     }
 
-    /// <summary>A Steam card and a dedicated game module can describe the same installed game.
-    /// Keep one card, preferring the game module; the external store surface remains reachable by
-    /// its own command. The match is the display name, because the launcher has no cross-module
-    /// app-id mapping and names are the user-visible identity here.</summary>
+    /// <summary>Two cards that name the same external identity describe one game; keep the winner
+    /// by source rank, then source token and game id ordinal. Other cards still collapse by the
+    /// legacy display-name rule, preferring a dedicated module over an external storefront card.
+    /// </summary>
     private static LauncherGameView[] Deduplicate(LauncherGameView[] games)
     {
-        var result = new List<LauncherGameView>(games.Length);
-        var byName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var ordered = new List<LauncherGameView>(games.Length);
+        var byIdentity = new Dictionary<(string Kind, string Value), int>();
         foreach (var game in games)
+        {
+            if (game.ExternalIdentity is not { } identity)
+            {
+                ordered.Add(game);
+                continue;
+            }
+
+            var key = (identity.Kind ?? string.Empty, identity.Value ?? string.Empty);
+            if (!byIdentity.TryGetValue(key, out var index))
+            {
+                byIdentity[key] = ordered.Count;
+                ordered.Add(game);
+                continue;
+            }
+
+            if (Precedes(game, ordered[index]))
+                ordered[index] = game;
+        }
+
+        var result = new List<LauncherGameView>(ordered.Count);
+        var byName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var game in ordered)
         {
             if (!byName.TryGetValue(game.DisplayName, out var index))
             {
@@ -461,6 +472,21 @@ internal static class GameStatusProjection
         return result.ToArray();
     }
 
+    private static bool Precedes(LauncherGameView candidate, LauncherGameView current)
+    {
+        var rank = GameCardSources.Rank(candidate.Source)
+            .CompareTo(GameCardSources.Rank(current.Source));
+        if (rank != 0)
+            return rank < 0;
+        var source = StringComparer.Ordinal.Compare(
+            candidate.Source ?? string.Empty, current.Source ?? string.Empty);
+        return source != 0
+            ? source < 0
+            : StringComparer.Ordinal.Compare(candidate.Id, current.Id) < 0;
+    }
+
     private static bool IsExternal(LauncherGameView game) =>
-        !string.IsNullOrWhiteSpace(game.Capabilities.ExternalStore);
+        !string.Equals(game.Source, GameCardSources.Module, StringComparison.OrdinalIgnoreCase)
+        && (PlatformStatusCommand.StoreOf(game) is not null
+            || GameCardSources.Rank(game.Source) >= GameCardSources.Rank(GameCardSources.Store));
 }

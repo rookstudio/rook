@@ -1,5 +1,6 @@
 using Re.Abi;
 using Re.Application;
+using Re.Application.Product;
 using Re.Contracts.Commands;
 using Re.Product;
 using Re.Module.Sdk;
@@ -276,19 +277,24 @@ internal sealed partial class ContentOperationsAdapter(
         var profiles = new List<ContentProfile>();
         foreach (var game in candidates)
         {
-            foreach (var profile in await game.ListProfilesAsync(ct).ConfigureAwait(false) ?? [])
+            var gameProfiles = (await game.ListProfilesAsync(ct).ConfigureAwait(false) ?? [])
+                .Where(profile => profile is not null)
+                .ToArray();
+            if (input.Instance is { Length: > 0 } requested)
             {
-                if (profile is null)
-                    continue;
-                if (input.Instance is { Length: > 0 }
-                    && !string.Equals(
-                        profile.InstanceId, input.Instance, StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                profiles.Add(StampEdits(game, profile));
+                var trimmed = requested.Trim();
+                var match = FindProfile(
+                    gameProfiles,
+                    trimmed,
+                    allowActiveFallback: string.Equals(
+                        trimmed, ContentInstanceIds.Single, StringComparison.OrdinalIgnoreCase));
+                if (match is not null)
+                    profiles.Add(StampEdits(game, match));
+                continue;
             }
+
+            foreach (var profile in gameProfiles)
+                profiles.Add(StampEdits(game, profile));
         }
 
         var fields = profiles.Count == 0
@@ -794,19 +800,38 @@ internal sealed partial class ContentOperationsAdapter(
         string? instanceId,
         CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(instanceId))
-        {
-            throw new ContentCapabilityException(
-                ContentErrorCodes.NoInstance,
-                "Pass --instance so the game version and loader are never guessed.");
-        }
-
+        var candidates = await CandidatesAsync(gameId, ct).ConfigureAwait(false);
+        var statuses = (await games.ListAsync(ct).ConfigureAwait(false))
+            .Where(status => status is not null)
+            .GroupBy(status => status.Id, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+        var requestedExplicit = !string.IsNullOrWhiteSpace(instanceId);
+        var requested = requestedExplicit ? instanceId!.Trim() : null;
         var matches = new List<(IContentGame Game, ContentProfile Profile)>();
-        foreach (var game in await CandidatesAsync(gameId, ct).ConfigureAwait(false))
+        var unresolvedDefault = new List<string>();
+        foreach (var game in candidates)
         {
-            var profile = (await game.ListProfilesAsync(ct).ConfigureAwait(false) ?? [])
-                .FirstOrDefault(item => item is not null && string.Equals(
-                    item.InstanceId, instanceId, StringComparison.OrdinalIgnoreCase));
+            var profiles = (await game.ListProfilesAsync(ct).ConfigureAwait(false) ?? [])
+                .Where(item => item is not null)
+                .ToArray();
+            var target = requested;
+            if (target is null)
+            {
+                if (!statuses.TryGetValue(game.GameId, out var status))
+                    continue;
+                var inspected = await status.InspectAsync(ct).ConfigureAwait(false);
+                target = GameInstanceResolver.ResolveDefault(inspected);
+                if (string.IsNullOrWhiteSpace(target))
+                {
+                    unresolvedDefault.Add(game.GameId);
+                    continue;
+                }
+            }
+
+            var explicitInstall = requested is not null
+                && string.Equals(
+                    requested, ContentInstanceIds.Single, StringComparison.OrdinalIgnoreCase);
+            var profile = FindProfile(profiles, target, explicitInstall);
             if (profile is not null)
                 matches.Add((game, profile));
         }
@@ -816,11 +841,56 @@ internal sealed partial class ContentOperationsAdapter(
             1 => matches[0],
             0 => throw new ContentCapabilityException(
                 ContentErrorCodes.NoInstance,
-                $"No installed game has content for instance '{instanceId}'."),
+                NoInstanceMessage(gameId, requested, unresolvedDefault)),
             _ => throw new ContentCapabilityException(
                 ContentErrorCodes.Ambiguous,
-                $"Several games expose instance '{instanceId}'; pass --game to choose one."),
+                $"Several games expose instance '{requested ?? "default"}'; pass --game to choose one."),
         };
+    }
+
+    private static ContentProfile? FindProfile(
+        IReadOnlyList<ContentProfile> profiles,
+        string requested,
+        bool allowActiveFallback)
+    {
+        if (string.Equals(requested, ContentInstanceIds.Single, StringComparison.OrdinalIgnoreCase))
+        {
+            if (allowActiveFallback)
+            {
+                var active = profiles.Where(profile => profile.IsActive).ToArray();
+                if (active.Length == 1)
+                    return active[0];
+            }
+            return profiles.FirstOrDefault(profile => string.Equals(
+                profile.InstanceId, ContentInstanceIds.Single, StringComparison.OrdinalIgnoreCase));
+        }
+
+        return profiles.FirstOrDefault(profile => string.Equals(
+            profile.InstanceId, requested, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string NoInstanceMessage(
+        string? gameId,
+        string? requested,
+        IReadOnlyList<string> unresolvedDefault)
+    {
+        if (!string.IsNullOrWhiteSpace(gameId))
+        {
+            if (requested is null && unresolvedDefault.Count > 0)
+            {
+                return $"Game '{gameId}' has multiple instances and no default; pass --instance "
+                    + "to choose one.";
+            }
+            if (requested is not null)
+                return $"No installed game has content for instance '{requested}'.";
+            return $"Game '{gameId}' exposes no content profile.";
+        }
+
+        if (requested is null && unresolvedDefault.Count > 0)
+            return "No installed game resolves a default content instance; pass --instance.";
+        if (requested is null)
+            return "Pass --instance so the game version and loader are never guessed.";
+        return $"No installed game has content for instance '{requested}'.";
     }
 }
 

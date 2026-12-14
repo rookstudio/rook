@@ -65,6 +65,7 @@ if (args.Contains("--version") && args.All(arg => arg is "--version" or "--json"
     return await versionApp.RunAsync(args);
 }
 var paths = ProductPaths.FromEnvironment(rootOption, null, profileRoot);
+StartupTrace.Mark("paths");
 var moduleWorker = string.Equals(
     Environment.GetEnvironmentVariable("RL_MODULE_WORKER"), "1", StringComparison.Ordinal);
 var workspace = new KernelWorkspace(paths.KernelWorkspace)
@@ -102,6 +103,7 @@ catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or I
     return await failed.RunAsync(args);
 }
 var jobs = new LocalJobs();
+StartupTrace.Mark("store/jobs");
 var secrets = new SecretServiceVault();
 var promptBridge = HasFlag(args, "--json")
     && Environment.GetEnvironmentVariable("RL_PROMPT_STREAM") == "1";
@@ -345,6 +347,7 @@ var moduleRoot = hasConfiguredModuleRoot
 var bundledModuleRoot = Path.Combine(AppContext.BaseDirectory, "modules");
 var productSettings = new ProductSettingsService(store, paths);
 var settingsSnapshot = await productSettings.ListAsync(CancellationToken.None);
+StartupTrace.Mark("settings");
 string? Setting(string key) => settingsSnapshot.Settings
     .FirstOrDefault(item => string.Equals(item.Key, key, StringComparison.Ordinal))
     ?.Value;
@@ -436,11 +439,14 @@ if (DaemonInvocation.IsRun(args))
 
 var moduleServices = CreateModuleServices(
     productSettings, daemonMode: false, moduleTrust, startupRevocations, startupRevocationError);
-var modules = LauncherModuleLoader.Load(
+StartupTrace.Mark("pre-load");
+using var modules = LauncherModuleLoader.Load(
     moduleDeployment.LoadRoots,
     moduleServices,
     moduleTrust,
-    revocations: startupRevocations);
+    revocations: startupRevocations,
+    snapshotCacheRoot: Path.Combine(paths.Cache, "module-snapshots"));
+StartupTrace.Mark("modules loaded");
 moduleServices.Require<ModuleHealthRegistry>().Observe(modules);
 ReportModuleDiagnostics(modules);
 var accountProviders = moduleServices.Require<AccountProviderRegistry>();
@@ -671,6 +677,7 @@ foreach (var (plugin, attachment) in modules.Attachments)
 }
 
 await host.BuildAsync();
+StartupTrace.Mark("host built");
 moduleServices.Require<ModuleHealthRegistry>().ObserveHost(host, modules);
 moduleServices.Require<ModuleHealthRegistry>().ObserveDiagnostics(host, modules);
 
@@ -714,6 +721,7 @@ var app = ReCliApplication.Create(
     isolatedInvoker,
     dynamicSources);
 completionCache.Attach(app);
+StartupTrace.Mark("catalog");
 if (LauncherGuide.IsHome(args))
     return await LauncherGuide.ShowAsync(app, args, modules.GameCommandRoots, modules.Modules.Count);
 var exitCode = await CommandManual.RunAsync(app, args);
@@ -1003,7 +1011,11 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
         moduleReconciliation: moduleReconciliation,
         moduleLaunch: moduleLaunch);
     var loaded = LauncherModuleLoader.Load(
-        moduleDeployment.LoadRoots, services, generationTrust, revocations: revocations);
+        moduleDeployment.LoadRoots,
+        services,
+        generationTrust,
+        revocations: revocations,
+        snapshotCacheRoot: Path.Combine(paths.Cache, "module-snapshots"));
     ReportModuleDiagnostics(loaded);
     try
     {

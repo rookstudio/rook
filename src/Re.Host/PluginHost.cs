@@ -38,6 +38,12 @@ public sealed class PluginHost
     private readonly SemaphoreSlim _applyGate = new(1, 1);
     private bool _configured;
     private int _order;
+    // Most plugins declare commands but no services. Building a provider per such plugin is pure
+    // startup cost: an empty provider resolves nothing, and ActivatorUtilities only needs a
+    // provider to satisfy constructor dependencies, which cannot exist in an empty collection.
+    private static readonly IServiceProvider EmptyContainer =
+        new ServiceCollection().BuildServiceProvider();
+
     private long _contributionSequence;
 
     internal IStore Store => _store;
@@ -706,7 +712,9 @@ public sealed class PluginHost
                 plugin.Plugin.Configure(builder);
                 foreach (var (type, factory) in builder.Exports)
                     builder.Services.AddTransient(type, sp => factory(sp));
-                plugin.Container = builder.Services.BuildServiceProvider();
+                plugin.Container = builder.Services.Count == 0
+                    ? EmptyContainer
+                    : builder.Services.BuildServiceProvider();
             }
             catch (Exception ex)
             {

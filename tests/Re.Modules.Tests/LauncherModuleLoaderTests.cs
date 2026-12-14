@@ -297,6 +297,70 @@ public sealed class LauncherModuleLoaderTests
         ordered.Should().BeEmpty();
     }
 
+    [Fact]
+    public void PersistentSnapshotIsReusedAndSurvivesUnload()
+    {
+        using var tree = new TempTree();
+        var moduleDirectory = tree.PathFor("modules/external-sample");
+        CopySample(moduleDirectory);
+        var cacheRoot = tree.PathFor("cache");
+
+        using (var first = LauncherModuleLoader.Load(
+                   tree.PathFor("modules"), new ModuleServices(), snapshotCacheRoot: cacheRoot))
+        {
+            first.Errors.Should().BeEmpty(string.Join("; ", first.Errors));
+            first.Modules.Should().ContainSingle();
+        }
+
+        var generations = Directory.GetDirectories(
+            Path.Combine(cacheRoot, "external-sample"));
+        generations.Should().ContainSingle("a first load fills exactly one snapshot generation");
+        var firstGeneration = generations.Single();
+
+        using (var second = LauncherModuleLoader.Load(
+                   tree.PathFor("modules"), new ModuleServices(), snapshotCacheRoot: cacheRoot))
+        {
+            second.Errors.Should().BeEmpty(string.Join("; ", second.Errors));
+            second.Modules.Should().ContainSingle();
+        }
+
+        Directory.GetDirectories(Path.Combine(cacheRoot, "external-sample"))
+            .Should().ContainSingle("the unchanged module reuses the existing bytes")
+            .Which.Should().Be(firstGeneration);
+        Directory.Exists(firstGeneration).Should()
+            .BeTrue("a persistent snapshot is not deleted when the generation unloads");
+
+        File.SetLastWriteTimeUtc(
+            Path.Combine(moduleDirectory, "module.json"),
+            DateTime.UtcNow.AddMinutes(5));
+        using (var third = LauncherModuleLoader.Load(
+                   tree.PathFor("modules"), new ModuleServices(), snapshotCacheRoot: cacheRoot))
+        {
+            third.Errors.Should().BeEmpty(string.Join("; ", third.Errors));
+            third.Modules.Should().ContainSingle();
+        }
+
+        Directory.GetDirectories(Path.Combine(cacheRoot, "external-sample"))
+            .Should().HaveCount(2, "a changed module fills a new generation and keeps the previous one");
+    }
+
+    [Fact]
+    public void EphemeralSnapshotIsDeletedWhenTheSetUnloads()
+    {
+        using var tree = new TempTree();
+        CopySample(tree.PathFor("modules/external-sample"));
+        var loaded = LauncherModuleLoader.Load(
+            tree.PathFor("modules"), new ModuleServices());
+        loaded.SnapshotsForTests.Should().ContainSingle();
+        var snapshot = loaded.SnapshotsForTests.Single();
+        Directory.Exists(snapshot).Should().BeTrue();
+
+        loaded.Dispose();
+
+        Directory.Exists(snapshot).Should().BeFalse(
+            "the one-shot composition must dispose its generation instead of leaking /tmp trees");
+    }
+
     private static ModuleManifest Manifest(
         string id,
         string[]? afterOptional = null) => new()

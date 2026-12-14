@@ -2526,9 +2526,16 @@ internal sealed partial class ModuleManagementOperations(
     {
         // Validation executes package code. Give it a fork so a package that calls Provide cannot
         // leave a service object in the live bag, and unload the staging context before returning.
+        // The live process already loaded the installed generation; its dynamic command sources
+        // are live registrations, not host state. A staging copy must start from an empty source
+        // registry or replacing a module that owns a source (recipes) fails its own validation with
+        // a duplicate id before the package is ever considered.
+        var validationServices = services.Fork();
+        if (validationServices.Find<DynamicCommandSourceRegistry>() is not null)
+            validationServices.ReplaceForHost(new DynamicCommandSourceRegistry());
         using var loaded = LauncherModuleLoader.Load(
             stagingRoot,
-            services.Fork(),
+            validationServices,
             deployment.TrustPolicy,
             availableModuleIds: availableModuleIds,
             revocations: revocations);

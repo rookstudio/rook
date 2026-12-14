@@ -355,7 +355,7 @@ public sealed class ContentDeploymentEngineTests
     }
 
     [Fact]
-    public async Task ShallowInspectionStaysUnhashedButPlanningProvesTheRecordedBytes()
+    public async Task ShallowInspectionReusesTheRecordedProofOverTheReadBudget()
     {
         using var fixture = new DeploymentFixture();
         var engine = fixture.Engine(
@@ -367,14 +367,11 @@ public sealed class ContentDeploymentEngineTests
 
         var state = await engine.InspectAsync("instance");
         state.Files.Should().ContainSingle()
-            .Which.State.Should().Be(ContentDeploymentStates.Unhashed);
+            .Which.State.Should().Be(ContentDeploymentStates.Deployed);
+        state.Files.Single().Sha256.Should().Be(AtomicFile.Sha256File(source));
 
         var shallow = await engine.PlanAsync("instance", [desired]);
         shallow.Operations.Should().BeEmpty();
-
-        var changed = new DateTime(
-            2030, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-        File.SetLastWriteTimeUtc(fixture.Target("a.bin"), changed);
 
         var plan = await engine.PlanAsync("instance", [desired]);
         plan.Operations.Should().BeEmpty(
@@ -384,6 +381,30 @@ public sealed class ContentDeploymentEngineTests
             "instance", [desired], DeploymentFixture.Confirmed());
         applied.BackedUp.Should().Be(0);
         File.Exists(fixture.Target("a.bin")).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ShallowInspectionDoesNotReuseAProofAfterTheTargetTimestampChanges()
+    {
+        using var fixture = new DeploymentFixture();
+        var engine = fixture.Engine(
+            new ContentDeploymentLimits { MaxHashedFileBytes = 1, MaxHashedBytes = 1 },
+            defaultMethod: ContentDeploymentMethods.Copy);
+        var source = fixture.WriteSource("a.bin", "0123456789");
+        await engine.ApplyAsync(
+            "instance", [fixture.Desired("a.bin", source)], DeploymentFixture.Confirmed());
+
+        (await engine.InspectAsync("instance")).Files.Single().State
+            .Should().Be(ContentDeploymentStates.Deployed);
+
+        File.SetLastWriteTimeUtc(
+            fixture.Target("a.bin"),
+            new DateTime(2030, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        var changed = await engine.InspectAsync("instance");
+
+        changed.Files.Single().State.Should().Be(ContentDeploymentStates.Unhashed);
+        changed.Files.Single().Sha256.Should().BeNull(
+            "a stale size/timestamp proof cannot stand in for the new bytes");
     }
 
     [Fact]
@@ -400,7 +421,8 @@ public sealed class ContentDeploymentEngineTests
         var shallow = await engine.InspectAsync("instance");
         var deep = await engine.InspectAsync("instance", deep: true);
 
-        shallow.Files.Single().State.Should().Be(ContentDeploymentStates.Unhashed);
+        shallow.Files.Single().State.Should().Be(ContentDeploymentStates.Deployed);
+        shallow.Files.Single().Sha256.Should().Be(AtomicFile.Sha256File(source));
         deep.Files.Single().State.Should().Be(ContentDeploymentStates.Deployed);
         deep.Files.Single().Sha256.Should().Be(AtomicFile.Sha256File(source));
     }

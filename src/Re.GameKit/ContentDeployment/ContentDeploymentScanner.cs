@@ -151,56 +151,65 @@ internal static class ContentDeploymentScanner
 
                     string? sha256 = null;
                     var unreadable = false;
-                    if (hashedFiles >= limits.MaxHashedFiles && !hashCapReported)
-                    {
-                        hashCapReported = true;
-                        tree.Warnings.Add(
-                            $"The roots hold more than {limits.MaxHashedFiles} files; only the "
-                            + "first files are hashed.");
-                    }
                     var isRequired = requiredHashes?.Contains(
                         ScannedTree.Key(rootId, safe)) == true;
-                    var withinBudget = hashedFiles < limits.MaxHashedFiles
-                        && (deep
-                            ? requiredHashes is null || isRequired
-                            : isRequired
-                                ? size <= limits.MaxHashedFileBytes
-                                    && hashedBytes + size <= limits.MaxHashedBytes
-                                : size <= limits.MaxHashedFileBytes
-                                    && hashedBytes + size <= limits.MaxHashedBytes);
-                    if (withinBudget
-                        && !deep
-                        && metadataProofs is not null
+                    var hasProof = false;
+                    ContentLockedFile? proof = null;
+                    if (!deep && metadataProofs is not null
                         && metadataProofs.TryGetValue(
-                            ScannedTree.Key(rootId, safe), out var proof)
-                        && proof.Size == size
-                        && proof.ModifiedUtc == lastWrite
-                        && proof.Sha256.Length == 64)
+                            ScannedTree.Key(rootId, safe), out proof))
+                    {
+                        hasProof = proof.Size == size
+                            && proof.ModifiedUtc == lastWrite
+                            && proof.Sha256.Length == 64;
+                    }
+                    if (hasProof)
                     {
                         // The ownership record is a hash cache keyed by the file's size and
                         // modification time. A shallow inspection may reuse that proof instead of
                         // reading every byte; a deep verify deliberately bypasses it. A same-size,
                         // same-timestamp edit is the accepted fast-path risk, and doctor/verify
-                        // provide the byte-proof path.
-                        sha256 = proof.Sha256;
+                        // provide the byte-proof path. The proof is consulted before the hash
+                        // budget: reusing a recorded digest costs no bytes, and a large tracked
+                        // artifact must not become permanently "unhashed" merely because it is
+                        // over the per-file read limit.
+                        sha256 = proof!.Sha256;
                     }
-                    else if (withinBudget)
+                    else
                     {
-                        hashedFiles++;
-                        try
+                        if (hashedFiles >= limits.MaxHashedFiles && !hashCapReported)
                         {
-                            sha256 = await AtomicFile.Sha256Async(entry.FullName, ct)
-                                .ConfigureAwait(false);
-                            if (!deep)
-                                hashedBytes += size;
-                        }
-                        catch (Exception exception) when (exception is IOException
-                            or UnauthorizedAccessException)
-                        {
-                            unreadable = true;
+                            hashCapReported = true;
                             tree.Warnings.Add(
-                                $"The file '{Describe(safe)}' could not be hashed: "
-                                + exception.Message);
+                                $"The roots hold more than {limits.MaxHashedFiles} files; only the "
+                                + "first files are hashed.");
+                        }
+                        var withinBudget = hashedFiles < limits.MaxHashedFiles
+                            && (deep
+                                ? requiredHashes is null || isRequired
+                                : isRequired
+                                    ? size <= limits.MaxHashedFileBytes
+                                        && hashedBytes + size <= limits.MaxHashedBytes
+                                    : size <= limits.MaxHashedFileBytes
+                                        && hashedBytes + size <= limits.MaxHashedBytes);
+                        if (withinBudget)
+                        {
+                            hashedFiles++;
+                            try
+                            {
+                                sha256 = await AtomicFile.Sha256Async(entry.FullName, ct)
+                                    .ConfigureAwait(false);
+                                if (!deep)
+                                    hashedBytes += size;
+                            }
+                            catch (Exception exception) when (exception is IOException
+                                or UnauthorizedAccessException)
+                            {
+                                unreadable = true;
+                                tree.Warnings.Add(
+                                    $"The file '{Describe(safe)}' could not be hashed: "
+                                    + exception.Message);
+                            }
                         }
                     }
 

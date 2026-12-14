@@ -17,6 +17,20 @@ public sealed class PlatformServicesTests
     }
 
     [Fact]
+    public void ProcessQueryFindsTheCurrentProcessAndReusesTheSnapshot()
+    {
+        var query = new SystemProcessQuery();
+        var name = System.Diagnostics.Process.GetCurrentProcess().ProcessName;
+
+        var first = query.Find(name);
+        var second = query.Find(name);
+
+        first.Running.Should().BeTrue();
+        first.ProcessIds.Should().Contain(Environment.ProcessId);
+        second.Should().Be(first);
+    }
+
+    [Fact]
     public void ProcessQueryReportsAnAbsentProcess()
     {
         var query = new SystemProcessQuery();

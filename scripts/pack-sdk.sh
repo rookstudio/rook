@@ -35,34 +35,27 @@ done
 mkdir -p "$feed"
 rm -f "$feed/Re.Module.Sdk.$version.nupkg" "$feed/Re.Module.Contracts.$version.nupkg" \
     "$feed/Re.Module.Testing.$version.nupkg" "$feed/Re.Module.Analyzers.$version.nupkg"
-dotnet pack "$sdk_project" \
-    --configuration Release \
-    --output "$feed" \
-    -p:Version="$version" \
-    -p:PackageVersion="$version" \
-    -p:ContinuousIntegrationBuild=true \
-    --nologo >/dev/null
-dotnet pack "$contracts_project" \
-    --configuration Release \
-    --output "$feed" \
-    -p:Version="$version" \
-    -p:PackageVersion="$version" \
-    -p:ContinuousIntegrationBuild=true \
-    --nologo >/dev/null
-dotnet pack "$testing_project" \
-    --configuration Release \
-    --output "$feed" \
-    -p:Version="$version" \
-    -p:PackageVersion="$version" \
-    -p:ContinuousIntegrationBuild=true \
-    --nologo >/dev/null
-dotnet pack "$analyzers_project" \
-    --configuration Release \
-    --output "$feed" \
-    -p:Version="$version" \
-    -p:PackageVersion="$version" \
-    -p:ContinuousIntegrationBuild=true \
-    --nologo >/dev/null
+pack() {
+    local project=$1 log
+    log=$(mktemp "${TMPDIR:-/tmp}/rook-pack-sdk.XXXXXX")
+    if ! dotnet pack "$project" \
+        --configuration Release \
+        --output "$feed" \
+        -p:Version="$version" \
+        -p:PackageVersion="$version" \
+        -p:ContinuousIntegrationBuild=true \
+        --nologo >"$log" 2>&1; then
+        cat "$log" >&2
+        rm -f "$log"
+        return 1
+    fi
+    rm -f "$log"
+}
+
+pack "$sdk_project"
+pack "$contracts_project"
+pack "$testing_project"
+pack "$analyzers_project"
 
 cp "$schema_file" "$feed/module.schema.json"
 [ -s "$feed/module.schema.json" ] || {

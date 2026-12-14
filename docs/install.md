@@ -20,6 +20,46 @@ the release pipeline signs it. macOS has a native Apple-silicon CLI/daemon build
 but no signed bundle, desktop startup or live game check. The Unix-only installer, tar layout and
 `0600`/`0700` rules below do not describe a Windows install.
 
+## From a source checkout
+
+`scripts/install-local.sh` is the developer install path. It packages the current checkout with the
+same script the gate uses, verifies the sibling `.sha256`, and installs the CLI tree and
+`~/.local/bin/rl` exactly like a release:
+
+```bash
+scripts/install-local.sh
+scripts/install-local.sh --completion bash
+```
+
+`scripts/package-cli.sh` performs only the packaging half and leaves
+`artifacts/rl-linux-x64.tar.gz` plus its checksum; `gate.sh` calls it after its checks. To reinstall
+an archive the gate already produced without rebuilding:
+
+```bash
+scripts/install-local.sh --archive artifacts/rl-linux-x64.tar.gz
+```
+
+Assemble a development profile from locally built modules as well:
+
+```bash
+(cd ../rook-modules && scripts/package-module.sh)
+(cd ../rook-games && ./gate.sh --game drg)
+scripts/install-local.sh --with-modules
+```
+
+`--with-modules` reads `artifacts/modules/*.tar.gz` from sibling `rook-games`/`rook-modules`
+checkouts, picks the newest package per module id, skips ids already bundled in the base archive,
+and installs the rest with `rl module install --replace`. A package is otherwise installed by path:
+
+```bash
+rl module install ../rook-games/games/drg/artifacts/modules/drg-0.1.0-pre.tar.gz --replace
+```
+
+The local installer refreshes the completion script for the current shell (`zsh`, `bash`, `fish` or
+PowerShell) by default; pass `--completion none` to skip it. An older completion generated before
+the AOT frontend called the live CLI on every Tab; regenerating it makes completion answer from the
+snapshot in milliseconds.
+
 ## Windows package
 
 Build the per-user package and installer from a Windows checkout:

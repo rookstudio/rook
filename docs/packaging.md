@@ -2,6 +2,12 @@
 
 ## CLI and module artifacts
 
+`scripts/package-cli.sh` owns the CLI packaging block: it cleans the Release trees, publishes `rl`
+and `rl-complete`, publishes the bundled base modules, strips host-owned assemblies, packs the SDK
+feed and writes the archive with its checksum. `gate.sh` calls it after its checks, and
+`scripts/install-local.sh` calls it to install the current checkout without a full gate run, so both
+paths produce and validate one artifact shape.
+
 `./gate.sh` produces the game-free base:
 
 - `artifacts/rl-linux-x64.tar.gz`: self-contained `rl`, `modules/accounts`, `modules/sharing`,

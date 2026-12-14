@@ -53,13 +53,17 @@ list: [`docs/support-matrix.md`](docs/support-matrix.md).
 
 ## Install
 
-There is no supported public release yet. Build from source using [`docs/install.md`](docs/install.md):
+There is no supported public release yet. Build and install the current checkout in one step:
 
 ```bash
-./gate.sh
-./scripts/install.sh artifacts/rl-linux-x64.tar.gz
+./scripts/install-local.sh
 rl --version
 ```
+
+The script packages the same archive `./gate.sh` publishes and installs it under
+`${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli`. `--with-modules` also installs every module package
+built in sibling `rook-games`/`rook-modules` checkouts. Run `./gate.sh` before a push; the packaging
+and install details are in [`docs/install.md`](docs/install.md).
 
 Game modules install into the launcher's module root and add their own command group.
 `rl --help` lists the commands; `--json` returns structured output; `--no-color` removes styling.

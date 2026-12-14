@@ -5,7 +5,7 @@
 ```bash
 cd rook
 ./gate.sh                         # core gate, build, tests, publish, smoke, desktop package
-./scripts/install.sh artifacts/rl-linux-x64.tar.gz
+./scripts/install-local.sh --archive artifacts/rl-linux-x64.tar.gz
 rl --version
 rl module audit
 ./scripts/check-linux-package.sh artifacts/rl-linux-x64.tar.gz
@@ -14,6 +14,10 @@ rl module audit
 XDG_DATA_HOME=/tmp/rook-desktop-test \
   ./scripts/install-desktop.sh artifacts/rook-desktop-linux-x64
 ```
+
+Without a full gate run, `./scripts/install-local.sh` packages the checkout with
+`scripts/package-cli.sh` and installs it; `--with-modules` also installs module packages built in
+sibling `rook-games`/`rook-modules` checkouts.
 
 `gate.sh` writes `artifacts/rl-linux-x64.tar.gz.sha256`; the installer verifies that sibling file
 when it is present and fails closed on a mismatch. Publish or distribute the archive and its

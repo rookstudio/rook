@@ -282,90 +282,21 @@ printf 'test baseline holds for %s assemblies\n' "$(grep -vc '^#\|^$' "$TEST_BAS
 step 'daemon tests'
 cargo test --locked --manifest-path daemon/Cargo.toml --quiet || fail 'daemon tests'
 
-# Every assembly carries the same fixed 1.0.0 identity. Clean both solutions before the release
-# publish so no stale copied contract or incremental output can disagree with it.
-step 'clean release outputs'
-dotnet clean rook.slnx --configuration Release --nologo >/dev/null || \
-  fail 'clean launcher release outputs'
-dotnet clean ../rook-core/rook-core.slnx --configuration Release --nologo >/dev/null || \
-  fail 'clean core release outputs'
-# `dotnet clean --runtime` needs a RID-specific restore that not every project declares. Remove
-# only the RID release output trees; the next publish restores them at the fixed 1.0.0 identity.
-find . ../rook-core -type d \
-  \( -path '*/bin/Release/net10.0/linux-x64' -o -path '*/obj/Release/net10.0/linux-x64' \) \
-  -prune -exec rm -rf {} +
-
-step 'publish rl (self-contained single-file linux-x64)'
+# One packaging owner: the release archive is built and checked exactly as `install-local.sh`
+# builds it, so a local developer install cannot drift from the gate's artifact.
+step 'package release archive'
+# The publish, base-module, SDK-feed and archive steps live in one script so the local install path
+# produces the same tree and checks the same invariants as the gate.
+./scripts/package-cli.sh || fail 'package the CLI archive'
 publish_dir=artifacts/rl-publish
 archive=artifacts/rl-linux-x64.tar.gz
-rm -rf "$publish_dir" "$archive" "$archive.sha256"
-rm -f artifacts/SHA256SUMS artifacts/SHA256SUMS.sig
-mkdir -p "$publish_dir/modules"
-dotnet publish src/Re.Cli.App/Re.Cli.App.csproj \
-  --configuration Release \
-  -p:PublishProfile=linux-x64 \
-  --output "$publish_dir" \
-  --nologo || fail 'publish rl'
-dotnet publish tools/Re.Cli.Completion/Re.Cli.Completion.csproj \
-  --configuration Release \
-  --runtime linux-x64 \
-  -p:PublishAot=true \
-  -p:NuGetAudit=false \
-  --output "$publish_dir" \
-  --nologo || fail 'publish rl-complete'
-[ -x "$publish_dir/rl" ] || fail 'published rl is missing or not executable'
-[ -x "$publish_dir/rl-complete" ] || fail 'published rl-complete is missing or not executable'
-[ "$(find "$publish_dir" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 3 ] || \
-  fail 'publish output must contain rl, rl-complete and modules/'
-find "$publish_dir" -type f -name '*.pdb' -print -quit | \
-  grep -q . && fail 'publish output contains debug symbols'
-find "$publish_dir" -type f -name '*.cs' -print -quit | \
-  grep -q . && fail 'publish output contains source files'
-strings -a "$publish_dir/rl" | grep -Eq 'Re\.Sample\.[[:alnum:]_.-]+\.pdb' && \
-  fail 'sample plugin assembly was bundled into rl'
-
-step 'publish base modules'
-./scripts/publish-modules.sh "$publish_dir" || fail 'publish modules'
-[ -f "$publish_dir/modules/accounts/module.json" ] || fail 'base is missing accounts'
-[ -f "$publish_dir/modules/sharing/module.json" ] || fail 'base is missing sharing'
-[ -f "$publish_dir/modules/library/module.json" ] || fail 'base is missing library'
-[ -f "$publish_dir/modules/library.local/module.json" ] || fail 'base is missing library.local'
-for manifest in "$publish_dir"/modules/*/module.json; do
-  [ "$(jq -r '.kind // "extension"' "$manifest")" = game ] && \
-    fail "base artifact contains game module $manifest"
-done
-[ "$(find "$publish_dir/modules" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 4 ] || \
-  fail 'base artifact must contain accounts, sharing, library and library.local'
-
-step 'module provenance'
-./scripts/check-module-provenance.sh "$publish_dir" || fail 'base module provenance'
-
-step 'public SDK package build'
-./scripts/pack-sdk.sh || fail 'public SDK packages did not build'
-./scripts/check-testing-package.sh || fail 'the module test-host package did not work outside the checkout'
-./scripts/check-analyzer-package.sh || fail 'the module analyzer package did not work outside the checkout'
 sdk_version=$(sed -n 's:.*<Version>\([^<]*\)</Version>.*:\1:p' \
   src/Re.Module.Sdk/Re.Module.Sdk.csproj | head -1)
 [ -n "$sdk_version" ] || fail 'Re.Module.Sdk has no version'
-mkdir -p "$publish_dir/sdk-feed"
-for package in Re.Module.Contracts Re.Module.Sdk Re.Module.Testing Re.Module.Analyzers; do
-  cp "artifacts/sdk-feed/$package.$sdk_version.nupkg" "$publish_dir/sdk-feed/" || \
-    fail "release sdk-feed is missing $package.$sdk_version"
-done
-[ "$(find "$publish_dir" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 4 ] || \
-  fail 'publish output must contain rl, rl-complete, modules/ and sdk-feed/'
-# A module publish can leave MSBuild copy/hardlink work settling for a moment after
-# the command returns. Archive the completed tree, and retry once if a stable tree was
-# not yet observable; a second failure is real and remains fatal.
-tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
-  -C "$publish_dir" -czf "$archive" rl rl-complete modules sdk-feed && archived=true || archived=false
-if [ "$archived" != true ]; then
-  sleep 1
-  tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
-    -C "$publish_dir" -czf "$archive" rl rl-complete modules sdk-feed || fail 'archive rl, rl-complete, modules and sdk-feed'
-fi
-sha256sum "$archive" >"$archive.sha256" || fail 'checksum the archive'
-[ -s "$archive.sha256" ] || fail 'archive checksum is empty'
+
+step 'public SDK package consumers'
+./scripts/check-testing-package.sh || fail 'the module test-host package did not work outside the checkout'
+./scripts/check-analyzer-package.sh || fail 'the module analyzer package did not work outside the checkout'
 
 step 'smoke published rl'
 # A self-contained startup can extract and JIT for several seconds on a loaded machine.

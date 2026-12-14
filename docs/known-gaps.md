@@ -209,7 +209,6 @@ supported.
   choices, mod types and activation/order files; profile schema 2 records the rule, type, answers,
   plan hash and explicit load order. FOMOD and manual mapping are compiled provider helpers over
   the neutral `Re.GameKit` planner, so a provider adds either without a Recipes change. The
-  published registry set is signed and a fresh-root install resolves `loaders 0.6.0-pre` +
   published registry set is signed and a fresh-root install resolves `loaders 0.6.1-pre` +
   `thunderstore 0.2.0-pre` + `recipes 0.9.0-pre` with no dependency error. Classic MelonLoader,
   UnityModManager, Northstar, GDWeave and Shimloader now have first-party descriptors and install

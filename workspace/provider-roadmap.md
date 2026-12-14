@@ -3,7 +3,6 @@
 Status: **published through the signed `registry` branch**. The public pack contract, provider
 contract admission, neutral loader defaults, module ownership admission, provider
 withdrawal/restore integration and the signed child/root set are published as
-`registry-v2026-12-14.12`. New public installs resolve the provider set from that branch. Owner:
 `registry-v2026-12-14.13`. New public installs resolve the provider set from that branch. Owner:
 workspace. Read next: [`extension-model.md`](extension-model.md),
 [`../docs/module-sdk.md`](../docs/module-sdk.md),

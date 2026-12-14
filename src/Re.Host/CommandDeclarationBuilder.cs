@@ -15,6 +15,14 @@ internal static class CommandDeclarationBuilder
     /// property: exactly one binding attribute, a supported wire type, no wire-name or position
     /// collisions; identity, summary and stability come from <paramref name="command"/>.</summary>
     public static CommandDeclaration Build<TIn>(CommandAttribute command, Type? commandType = null)
+        => Build<TIn>(command, commandType, out _);
+
+    /// <summary>Builds the declaration and returns the first completer config from the same
+    /// property walk, so registration does not reflect over every input property twice.</summary>
+    public static CommandDeclaration Build<TIn>(
+        CommandAttribute command,
+        Type? commandType,
+        out object? completerConfig)
     {
         // The id is the command's address, so a malformed one is a registration fault for this
         // module, raised before the command can ever be routed — the surface still lets the
@@ -27,9 +35,14 @@ internal static class CommandDeclarationBuilder
         var declarations = new List<ParamDeclaration>(properties.Length);
         var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var passthrough = 0;
+        object? detectedCompleterConfig = null;
 
         foreach (var property in properties)
         {
+            var completer = property.GetCustomAttribute<CompleterAttribute>();
+            if (detectedCompleterConfig is null && completer?.Config is not null)
+                detectedCompleterConfig = completer.Config;
+
             if (property.GetCustomAttribute<PassthroughAttribute>() is not null)
             {
                 ValidatePassthrough(property, ref passthrough);
@@ -38,6 +51,8 @@ internal static class CommandDeclarationBuilder
 
             declarations.Add(BuildParam(property, seenNames));
         }
+
+        completerConfig = detectedCompleterConfig;
 
         AssignArgumentPositions(declarations);
         return new CommandDeclaration(

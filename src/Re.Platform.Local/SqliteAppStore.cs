@@ -21,7 +21,11 @@ public sealed class SqliteAppStore : IStore, IStoreAtomic
         UnixFileMode.UserRead | UnixFileMode.UserWrite;
 
     private readonly string _connectionString;
+    private readonly string _path;
+    private readonly bool _backupEligible;
     private readonly JsonSerializerOptions _json;
+    private readonly Lock _backupGate = new();
+    private bool _backupChecked;
 
     /// <summary>Opens or creates a product-state database at <paramref name="path"/>.</summary>
     public SqliteAppStore(string path, JsonSerializerOptions? json = null)
@@ -42,6 +46,8 @@ public sealed class SqliteAppStore : IStore, IStoreAtomic
         }
 
         var existed = File.Exists(fullPath);
+        _path = fullPath;
+        _backupEligible = existed;
         _connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = fullPath,
@@ -75,6 +81,7 @@ public sealed class SqliteAppStore : IStore, IStoreAtomic
         ArgumentNullException.ThrowIfNull(value);
         var json = JsonSerializer.Serialize(value, _json);
         await using var connection = await OpenAsync(ct);
+        await PrepareWriteAsync(connection, ct);
         await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(ct);
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
@@ -100,6 +107,7 @@ public sealed class SqliteAppStore : IStore, IStoreAtomic
         where T : class
     {
         await using var connection = await OpenAsync(ct);
+        await PrepareWriteAsync(connection, ct);
         await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(ct);
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
@@ -120,6 +128,7 @@ public sealed class SqliteAppStore : IStore, IStoreAtomic
         ArgumentNullException.ThrowIfNull(value);
         var json = JsonSerializer.Serialize(value, _json);
         await using var connection = await OpenAsync(ct);
+        await PrepareWriteAsync(connection, ct);
         await using var command = connection.CreateCommand();
         command.CommandText =
             """
@@ -145,6 +154,7 @@ public sealed class SqliteAppStore : IStore, IStoreAtomic
     {
         ArgumentNullException.ThrowIfNull(update);
         await using var connection = await OpenAsync(ct);
+        await PrepareWriteAsync(connection, ct);
         // The read and the write share one immediate transaction: two CLI processes cannot both
         // read the same revision and then overwrite each other's result.
         using var transaction = connection.BeginTransaction(deferred: false);
@@ -342,8 +352,22 @@ public sealed class SqliteAppStore : IStore, IStoreAtomic
         }
 
         ValidateSchema(connection);
-        if (existed)
-            ProductStoreBackup.CreateIfDue(fullPath, connection, DateTimeOffset.UtcNow);
+    }
+
+    /// <summary>Takes the once-per-day restore point immediately before the first write, not when a
+    /// read-only command opens the database. The snapshot still precedes every mutation it is meant
+    /// to protect; a fresh database has no prior state to copy.</summary>
+    private void EnsureBackupBeforeWrite(SqliteConnection connection)
+    {
+        if (!_backupEligible || _backupChecked)
+            return;
+        lock (_backupGate)
+        {
+            if (_backupChecked)
+                return;
+            ProductStoreBackup.CreateIfDue(_path, connection, DateTimeOffset.UtcNow);
+            _backupChecked = true;
+        }
     }
 
     private static void CreateComponentSchema(
@@ -500,11 +524,18 @@ public sealed class SqliteAppStore : IStore, IStoreAtomic
         Execute(connection, "PRAGMA synchronous=FULL");
     }
 
+    private async Task PrepareWriteAsync(SqliteConnection connection, CancellationToken ct)
+    {
+        EnsureBackupBeforeWrite(connection);
+        // journal_mode is persistent in the file; synchronous is per connection. A read must not
+        // pay a file-locking pragma, while a write keeps the same WAL + FULL durability as before.
+        await ExecuteAsync(connection, "PRAGMA journal_mode=WAL", ct);
+        await ExecuteAsync(connection, "PRAGMA synchronous=FULL", ct);
+    }
+
     private static async Task ConfigureAsync(SqliteConnection connection, CancellationToken ct)
     {
         await ExecuteAsync(connection, $"PRAGMA busy_timeout={BusyTimeoutMilliseconds}", ct);
-        await ExecuteAsync(connection, "PRAGMA journal_mode=WAL", ct);
-        await ExecuteAsync(connection, "PRAGMA synchronous=FULL", ct);
     }
 
     private static void Execute(SqliteConnection connection, string sql)
@@ -541,21 +572,19 @@ public sealed class SqliteAppStore : IStore, IStoreAtomic
 
     private static void CreatePrivateDirectory(string directory)
     {
-        if (OperatingSystem.IsLinux())
-        {
-            Directory.CreateDirectory(directory, PrivateDirectoryMode);
-            // Set the mode explicitly as well: mkdir honours the process umask, and an existing data
-            // root that predates this hardening should still end up private.
-            File.SetUnixFileMode(directory, PrivateDirectoryMode);
+        if (!Directory.Exists(directory))
+            Directory.CreateDirectory(directory);
+        if (!OperatingSystem.IsLinux())
             return;
-        }
-
-        Directory.CreateDirectory(directory);
+        // An existing data root must still be repaired, but the common read path must not issue a
+        // chmod syscall (and metadata write) on every command.
+        if (File.GetUnixFileMode(directory) != PrivateDirectoryMode)
+            File.SetUnixFileMode(directory, PrivateDirectoryMode);
     }
 
     private static void RestrictFile(string path)
     {
-        if (OperatingSystem.IsLinux())
+        if (OperatingSystem.IsLinux() && File.GetUnixFileMode(path) != PrivateFileMode)
             File.SetUnixFileMode(path, PrivateFileMode);
     }
 

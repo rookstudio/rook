@@ -158,6 +158,10 @@ public sealed class KernelWorkspaceInspection
     public Task<IReadOnlyList<ContentStoreRootUsage>> ReadRootUsageAsync(CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        // The only consumer compares usage against a soft target. With no targets configured,
+        // walking every blob to produce an unused number is pure doctor latency.
+        if (_storeCapacities.Count == 0)
+            return Task.FromResult<IReadOnlyList<ContentStoreRootUsage>>([]);
         return Task.FromResult(
             ContentStore.OpenExisting(_storeRoots, _storeCapacities).RootUsage());
     }

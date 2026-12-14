@@ -20,6 +20,9 @@ public sealed record SteamManifestIssue(uint AppId, string Path, string Detail);
 public sealed class SteamEnvironment
 {
     private readonly Dictionary<uint, SteamApp> _apps;
+    private readonly Lock _stateGate = new();
+    private SteamClientState? _clientState;
+    private SteamSessionState? _session;
 
     private SteamEnvironment(
         string root,
@@ -70,12 +73,28 @@ public sealed class SteamEnvironment
     /// roots when Steam was not found.</summary>
     public string DiscoveryDetail { get; }
 
-    /// <summary>The client process state, read without starting Steam.</summary>
-    public SteamClientState ClientState => SteamClientProbe.Inspect(Root, home: Home);
+    /// <summary>The client process state, read once per discovery snapshot without starting
+    /// Steam. A status page asks for it once per Steam card; the client cannot change between
+    /// those reads within one command.</summary>
+    public SteamClientState ClientState
+    {
+        get
+        {
+            lock (_stateGate)
+                return _clientState ??= SteamClientProbe.Inspect(Root, home: Home);
+        }
+    }
 
     /// <summary>Whether a remembered local login exists. Identity is deliberately not read:
     /// SteamID and account names are personal data and are not needed for launch or install.</summary>
-    public SteamSessionState Session => SteamSessionProbe.InspectWithoutIdentity(Root);
+    public SteamSessionState Session
+    {
+        get
+        {
+            lock (_stateGate)
+                return _session ??= SteamSessionProbe.InspectWithoutIdentity(Root);
+        }
+    }
 
     /// <summary>Ownership cannot be proven from local Steam files; expose the honest unknown.</summary>
     public SteamOwnershipState Ownership => SteamOwnershipState.Unknown;
@@ -338,13 +357,14 @@ public sealed class SteamEnvironment
         SteamDiscoveryOptions options,
         Func<IReadOnlyList<SteamLibrary>, AppRead> readApps)
     {
-        var report = Describe(options);
-        if (report.Root is null)
+        var searched = CandidateRoots(options);
+        var root = searched.Select(NormalizeRoot).FirstOrDefault(candidate => candidate is not null);
+        if (root is null)
             return null;
 
-        var root = report.Root;
-        var primary = new SteamLibrary(root, Path.Combine(root, "steamapps"));
-        var libraries = ReadLibraries(primary);
+        // The library list used to be parsed once by Describe and again here. Discovery is on
+        // every module registration, so read libraryfolders.vdf once and reuse the same shape.
+        var libraries = ReadLibraries(new SteamLibrary(root, Path.Combine(root, "steamapps")));
         var executables = FindExecutables(root, options);
         var appRead = readApps(libraries);
         return new SteamEnvironment(
@@ -355,8 +375,9 @@ public sealed class SteamEnvironment
             libraries,
             appRead.Apps,
             appRead.Issues,
-            report.Searched,
-            report.Detail);
+            searched,
+            $"Steam root {root}; {libraries.Count} library root(s): "
+            + string.Join(", ", libraries.Select(library => library.Root)));
     }
 
     /// <summary>Describes discovery even when Steam is absent, so a status or doctor report can

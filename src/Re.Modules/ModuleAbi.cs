@@ -68,50 +68,8 @@ public static class ModuleAbi
         var required = ModuleContract.Version;
         try
         {
-            using var stream = RegularFile.OpenRead(assemblyPath);
-            using var peReader = new PEReader(stream);
-            if (!peReader.HasMetadata)
-            {
-                return new ModuleAbiCheck(
-                    required,
-                    null,
-                    MismatchCode,
-                    MismatchDiagnosticCode,
-                    "has no managed metadata");
-            }
-
-            var metadata = peReader.GetMetadataReader();
-            Version? referenced = null;
-            foreach (var handle in metadata.AssemblyReferences)
-            {
-                var reference = metadata.GetAssemblyReference(handle);
-                if (!metadata.StringComparer.Equals(reference.Name, ContractAssembly))
-                    continue;
-
-                referenced = reference.Version;
-                break;
-            }
-
-            if (referenced is null)
-            {
-                return requireReference
-                    ? new ModuleAbiCheck(
-                        required,
-                        null,
-                        MismatchCode,
-                        MismatchDiagnosticCode,
-                        $"references no {ContractAssembly} assembly")
-                    : new ModuleAbiCheck(required, null, null, null, null);
-            }
-
-            return referenced.Major == required
-                ? new ModuleAbiCheck(required, referenced, null, null, null)
-                : new ModuleAbiCheck(
-                    required,
-                    referenced,
-                    MismatchCode,
-                    MismatchDiagnosticCode,
-                    $"references {ContractAssembly} {referenced}");
+            using var stream = RegularFile.OpenRead(assemblyPath, bufferSize: 4096);
+            return Inspect(stream, assemblyPath, requireReference);
         }
         catch (Exception exception) when (exception is IOException
             or UnauthorizedAccessException
@@ -126,6 +84,65 @@ public static class ModuleAbi
                 $"assembly '{assemblyPath}' could not be read for its contract reference: "
                 + exception.Message);
         }
+    }
+
+    private static ModuleAbiCheck Inspect(
+        Stream stream,
+        string assemblyPath,
+        bool requireReference)
+    {
+        using var peReader = new PEReader(stream);
+        return Inspect(peReader, assemblyPath, requireReference);
+    }
+
+    private static ModuleAbiCheck Inspect(
+        PEReader peReader,
+        string assemblyPath,
+        bool requireReference)
+    {
+        var required = ModuleContract.Version;
+        if (!peReader.HasMetadata)
+        {
+            return new ModuleAbiCheck(
+                required,
+                null,
+                MismatchCode,
+                MismatchDiagnosticCode,
+                "has no managed metadata");
+        }
+
+        var metadata = peReader.GetMetadataReader();
+        Version? referenced = null;
+        foreach (var handle in metadata.AssemblyReferences)
+        {
+            var reference = metadata.GetAssemblyReference(handle);
+            if (!metadata.StringComparer.Equals(reference.Name, ContractAssembly))
+                continue;
+
+            referenced = reference.Version;
+            break;
+        }
+
+        if (referenced is null)
+        {
+            return requireReference
+                ? new ModuleAbiCheck(
+                    required,
+                    null,
+                    MismatchCode,
+                    MismatchDiagnosticCode,
+                    $"references no {ContractAssembly} assembly")
+                : new ModuleAbiCheck(required, null, null, null, null);
+        }
+
+        return referenced.Major == required
+            ? new ModuleAbiCheck(required, referenced, null, null, null)
+            : new ModuleAbiCheck(
+                required,
+                referenced,
+                MismatchCode,
+                MismatchDiagnosticCode,
+                $"references {ContractAssembly} {referenced}");
     }
 
     /// <summary>Checks every managed DLL a module directory can resolve, not just its entry
@@ -158,10 +175,23 @@ public static class ModuleAbi
                 continue;
             try
             {
-                using var stream = RegularFile.OpenRead(file);
+                using var stream = RegularFile.OpenRead(file, bufferSize: 4096);
                 using var peReader = new PEReader(stream);
                 if (!peReader.HasMetadata)
                     continue;
+
+                try
+                {
+                    var check = Inspect(peReader, file, requireReference: false);
+                    if (!check.Admitted)
+                        errors.Add((file, check.Error ?? "references an incompatible module contract"));
+                }
+                catch (BadImageFormatException exception)
+                {
+                    // A managed PE that passed the metadata check but cannot be read is a broken
+                    // dependency, not a native DLL to ignore.
+                    errors.Add((file, $"dependency could not be read: {exception.Message}"));
+                }
             }
             catch (BadImageFormatException)
             {
@@ -175,10 +205,6 @@ public static class ModuleAbi
                 errors.Add((file, $"dependency could not be read: {exception.Message}"));
                 continue;
             }
-
-            var check = Inspect(file, requireReference: false);
-            if (!check.Admitted)
-                errors.Add((file, check.Error ?? "references an incompatible module contract"));
         }
         return errors;
     }

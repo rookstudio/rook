@@ -248,7 +248,8 @@ internal static class GameStatusProjection
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(games);
-        var views = await Task.WhenAll(games.Select(game => InspectAsync(game, stats, ct)))
+        var statsById = await StatsByIdAsync(stats, ct).ConfigureAwait(false);
+        var views = await Task.WhenAll(games.Select(game => InspectAsync(game, statsById, ct)))
             .ConfigureAwait(false);
         return Deduplicate(views);
     }
@@ -258,17 +259,71 @@ internal static class GameStatusProjection
     internal static async Task<LauncherGameView> InspectAsync(
         IGameStatus game,
         IPlayStats? stats,
+        CancellationToken ct) =>
+        await InspectAsync(
+            game,
+            await StatsByIdAsync(stats, ct).ConfigureAwait(false),
+            ct).ConfigureAwait(false);
+
+    private static async Task<LauncherGameView> InspectAsync(
+        IGameStatus game,
+        IReadOnlyDictionary<string, GameStats> statsById,
         CancellationToken ct)
     {
         try
         {
             var view = Project(await game.InspectAsync(ct).ConfigureAwait(false));
-            return view with { Stats = await StatsAsync(stats, view.Id, ct).ConfigureAwait(false) };
+            return view with
+            {
+                Stats = StatsView(statsById.GetValueOrDefault(view.Id)),
+            };
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             return Failed(game.Id, game.DisplayName, exception.Message);
         }
+    }
+
+    /// <summary>Reads the play-time surface once for a status page. A broken ledger must not hide
+    /// a working game; the surfaces then render without statistics, as they did per card.</summary>
+    private static async Task<IReadOnlyDictionary<string, GameStats>> StatsByIdAsync(
+        IPlayStats? stats,
+        CancellationToken ct)
+    {
+        if (stats is null)
+            return EmptyStats;
+        try
+        {
+            var games = await stats.ListGamesAsync(ct).ConfigureAwait(false);
+            return games.ToDictionary(game => game.GameId, StringComparer.Ordinal);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            return EmptyStats;
+        }
+    }
+
+    private static readonly IReadOnlyDictionary<string, GameStats> EmptyStats =
+        new Dictionary<string, GameStats>(StringComparer.Ordinal);
+
+    private static LauncherPlayGameStatsView? StatsView(GameStats? game)
+    {
+        if (game is null)
+            return null;
+        var currentSeconds = game.CurrentSession is { } current
+            ? Math.Max(0, (long)(DateTimeOffset.UtcNow - current.StartedAt).TotalSeconds)
+            : 0;
+        return new LauncherPlayGameStatsView(
+            game.GameId,
+            game.TotalSeconds,
+            game.SessionCount,
+            game.FirstPlayedAt,
+            game.LastPlayedAt,
+            game.LastSessionSeconds,
+            game.LongestSessionSeconds,
+            game.Instances,
+            game.CurrentSession is not null,
+            currentSeconds);
     }
 
     /// <summary>The play-time block for one game, isolated from its own status read: a broken

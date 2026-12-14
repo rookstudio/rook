@@ -120,7 +120,6 @@ var host = new PluginHost(
 using var fetcher = new HttpFetcher();
 var reconciliation = new ReconciliationWorkflow(host, workspace, fetcher);
 var playStats = new PlayStatsService(store);
-Directory.CreateDirectory(paths.RuntimeRoot);
 // One durable session ledger for the CLI and the daemon. Leaving running children alive on
 // disposal is what makes a detached launch outlive the process that started it; a supervised launch
 // has already exited by then.

@@ -13,6 +13,7 @@ One map. Pick one route and stop when the task is clear.
 | Add a game module | [`../../rook-games/docs/adding-a-game.md`](../../rook-games/docs/adding-a-game.md) | [`game-module.md`](game-module.md), [`module-sdk.md`](module-sdk.md) |
 | Add a module or provider | [`../../rook-devkit/docs/ONBOARDING.md`](../../rook-devkit/docs/ONBOARDING.md) | [`module-sdk.md`](module-sdk.md), [`../../rook-modules/docs/loader-provider.md`](../../rook-modules/docs/loader-provider.md) |
 | Work on the platform | [`architecture.md`](architecture.md), [`app-invariants.md`](app-invariants.md) | [`../workspace/README.md`](../workspace/README.md) |
+| Work on CLI performance | [`performance.md`](performance.md) | [`native-candidates.md`](native-candidates.md), [`runbook.md`](runbook.md) |
 | Change a contract | [`../../rook-core/docs/canon.md`](../../rook-core/docs/canon.md) | [`../../rook-core/docs/versioning.md`](../../rook-core/docs/versioning.md), [`../../rook-core/docs/adr/`](../../rook-core/docs/adr/) |
 | Check host/module compatibility | [`compatibility-matrix.md`](compatibility-matrix.md) | [`COMPATIBILITY.md`](COMPATIBILITY.md), [`module-schema.md`](module-schema.md), [`../../rook-core/docs/versioning.md`](../../rook-core/docs/versioning.md) |
 | Cut a release | [`releasing.md`](releasing.md) | [`delivery.md`](delivery.md), [`packaging.md`](packaging.md), [`key-custody.md`](key-custody.md), [`runbook.md`](runbook.md) |
@@ -49,6 +50,8 @@ Open by section, not end to end:
 - Distribution and packaging: [`delivery.md`](delivery.md), [`packaging.md`](packaging.md)
 - Registry install proof: [`cli.md`](cli.md#registry-install-proof)
 - Integration evidence: [`integration-matrix.md`](integration-matrix.md)
+- CLI performance budget: [`performance.md`](performance.md)
+- Native/native-helper candidates: [`native-candidates.md`](native-candidates.md)
 - Provider continuation roadmap: [`../workspace/provider-roadmap.md`](../workspace/provider-roadmap.md)
 
 ## Skeptic route

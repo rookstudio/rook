@@ -58,19 +58,26 @@ internal static class RegularFile
         return bytes;
     }
 
-    /// <summary>Opens a regular file for reading; a FIFO or device is refused before open.</summary>
-    public static FileStream OpenRead(string path, long limit = 0)
+    /// <summary>Opens a regular file for reading; a FIFO or device is refused before open.
+    /// <paramref name="bufferSize"/> lets a metadata reader avoid a 64 KiB buffer per small
+    /// assembly; the verification path is unchanged.</summary>
+    public static FileStream OpenRead(string path, long limit = 0, int bufferSize = 64 * 1024)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(bufferSize, 1);
         EnsureRegular(path, limit);
         if (!OperatingSystem.IsLinux())
-            return File.OpenRead(path);
-        return OpenVerified(path, limit);
+        {
+            return new FileStream(
+                path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize);
+        }
+        return OpenVerified(path, limit, bufferSize);
     }
 
     /// <summary>Opens and verifies the object behind the descriptor, without trusting the path
     /// check that ran before it. Internal so the descriptor-level guard is testable against a
     /// real FIFO without the advisory path check hiding the race.</summary>
-    internal static FileStream OpenVerified(string path, long limit = 0)
+    internal static FileStream OpenVerified(
+        string path, long limit = 0, int bufferSize = 64 * 1024)
     {
         var descriptor = OpenReadOnlyNonBlocking(path);
         try
@@ -78,7 +85,7 @@ internal static class RegularFile
             var stream = new FileStream(
                 descriptor,
                 FileAccess.Read,
-                bufferSize: 64 * 1024,
+                bufferSize,
                 isAsync: false);
             try
             {

@@ -136,12 +136,16 @@ public sealed class SqliteAppStoreTests : IDisposable
         var backups = path + ".backups";
         Directory.Exists(backups).Should().BeFalse("a fresh database has no state to snapshot");
 
-        _ = new SqliteAppStore(path);
+        var second = new SqliteAppStore(path);
+        Directory.Exists(backups).Should().BeFalse(
+            "opening for a read must not write a daily snapshot");
+
+        await second.SetAsync(new EntityRef("test.profile", "second"), new Profile("beta", 2));
 
         var files = Directory.GetFiles(backups, "product-*.db");
         files.Should().ContainSingle();
         ReadVersion(files[0]).Should().Be(1);
-        RowCount(files[0]).Should().Be(1);
+        RowCount(files[0]).Should().Be(1, "the snapshot precedes the first write");
 
         _ = new SqliteAppStore(path);
         Directory.GetFiles(backups, "product-*.db").Should().ContainSingle();

@@ -43,6 +43,43 @@ public sealed record SteamLaunchConfiguration(
 /// missing or malformed optional file: a game status must still work when Steam has never run.</summary>
 public static class SteamLaunchConfigurationProbe
 {
+    private const int MaximumCachedDocuments = 8;
+    private static readonly Lock DocumentGate = new();
+    private static readonly Dictionary<string, CachedDocument> Documents = new(StringComparer.Ordinal);
+
+    private sealed record CachedDocument(
+        long Length,
+        long LastWriteTicks,
+        IReadOnlyDictionary<string, object> Root);
+
+    /// <summary>Parses one optional Steam VDF document once per process and reuses it while its
+    /// size and mtime identify the same bytes. The result is display evidence, never admission;
+    /// a status page still tolerates a malformed or disappearing file through the caller's catch.</summary>
+    private static IReadOnlyDictionary<string, object> ReadDocument(string path)
+    {
+        var info = new FileInfo(path);
+        var length = info.Length;
+        var ticks = info.LastWriteTimeUtc.Ticks;
+        lock (DocumentGate)
+        {
+            if (Documents.TryGetValue(path, out var cached)
+                && cached.Length == length
+                && cached.LastWriteTicks == ticks)
+            {
+                return cached.Root;
+            }
+        }
+
+        var root = ValveKeyValues.Parse(RegularFile.ReadAllText(path));
+        lock (DocumentGate)
+        {
+            if (Documents.Count >= MaximumCachedDocuments)
+                Documents.Clear();
+            Documents[path] = new CachedDocument(length, ticks, root);
+        }
+        return root;
+    }
+
     /// <summary>Inspects one Steam root for an app's launch options and compatibility mapping.</summary>
     public static SteamLaunchConfiguration Inspect(
         string root,
@@ -90,7 +127,7 @@ public static class SteamLaunchConfigurationProbe
 
         try
         {
-            var document = ValveKeyValues.Parse(RegularFile.ReadAllText(file));
+            var document = ReadDocument(file);
             var steam = Section(document, "InstallConfigStore")
                 ?? SteamFrom(document);
             var mapping = ValveKeyValues.Object(steam, "CompatToolMapping");
@@ -157,7 +194,7 @@ public static class SteamLaunchConfigurationProbe
         {
             try
             {
-                var document = ValveKeyValues.Parse(RegularFile.ReadAllText(candidate.File));
+                var document = ReadDocument(candidate.File);
                 var steam = Section(document, "UserLocalConfigStore")
                     ?? Section(document, "InstallConfigStore")
                     ?? SteamFrom(document);

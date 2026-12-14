@@ -62,10 +62,10 @@ internal sealed class PluginBuilder : IPluginBuilder
         var attribute = typeof(TCommand).GetCustomAttribute<CommandAttribute>()
             ?? throw new InvalidOperationException(
                 $"{typeof(TCommand).Name} is registered as a command but lacks a [Command] attribute.");
-        var declaration = CommandDeclarationBuilder.Build<TIn>(attribute, typeof(TCommand));
+        var declaration = CommandDeclarationBuilder.Build<TIn>(
+            attribute, typeof(TCommand), out var completerConfig);
         var registration = new CommandRegistration(
-            declaration, typeof(TCommand), typeof(TIn), typeof(TOut),
-            CommandDeclarationBuilder.CompleterConfig<TIn>());
+            declaration, typeof(TCommand), typeof(TIn), typeof(TOut), completerConfig);
         Commands[new CommandId(attribute.Id)] = registration;
     }
 

@@ -1581,8 +1581,6 @@ public static class LauncherModuleLoader
             if (fingerprint is null)
                 return null;
             var moduleRoot = Path.Combine(Path.GetFullPath(cacheRoot), manifest.Id);
-            Directory.CreateDirectory(moduleRoot);
-            RestrictDirectory(moduleRoot);
             var final = Path.Combine(moduleRoot, fingerprint);
             var ready = final + ".ready";
             if (IsSnapshotReady(final, ready, fingerprint))
@@ -1592,6 +1590,10 @@ public static class LauncherModuleLoader
                 return final;
             }
 
+            // Permission hardening belongs to creation. A cache hit must not mkdir/chmod the same
+            // two paths on every command.
+            Directory.CreateDirectory(moduleRoot);
+            RestrictDirectory(moduleRoot);
             temporary = Path.Combine(
                 moduleRoot,
                 "." + fingerprint + "." + Guid.NewGuid().ToString("n") + ".tmp");

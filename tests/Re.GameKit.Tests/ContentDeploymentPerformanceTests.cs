@@ -59,6 +59,25 @@ public sealed class ContentDeploymentPerformanceTests
     }
 
     [Fact]
+    public async Task ShallowScanDoesNotHashUntrackedFilesUnderTheReadBudget()
+    {
+        using var fixture = new DeploymentFixture();
+        Directory.CreateDirectory(fixture.Root);
+        File.WriteAllText(Path.Combine(fixture.Root, "untracked.bin"), "person's bytes");
+
+        var tree = await ContentDeploymentScanner.ScanAsync(
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["game"] = fixture.Root },
+            [],
+            new ContentDeploymentLimits(),
+            requiredHashes: null,
+            deep: false,
+            metadataProofs: new Dictionary<string, ContentLockedFile>(StringComparer.Ordinal));
+
+        tree.Files.Values.Single().Sha256.Should().BeNull(
+            "an untracked file never gains a proof, so hashing it on a shallow scan buys no decision");
+    }
+
+    [Fact]
     public async Task ApplyingOneThousandCopiesCompletesWithinTheGateBudget()
     {
         using var fixture = new DeploymentFixture();

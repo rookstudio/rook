@@ -261,6 +261,30 @@ public sealed class SteamLaunchConfigurationTests : IDisposable
         configuration.CompatToolInstalled.Should().BeTrue();
     }
 
+    [Fact]
+    public void RereadsAConfigAfterItsStampChanges()
+    {
+        WriteConfig(
+            """
+            "InstallConfigStore" { "Software" { "Valve" { "Steam" { "CompatToolMapping" {
+                "4508340" { "name" "proton_experimental" } } } } } }
+            """);
+        SteamLaunchConfigurationProbe.Inspect(_root, 4508340)
+            .CompatTool.Should().Be("proton_experimental");
+
+        WriteConfig(
+            """
+            "InstallConfigStore" { "Software" { "Valve" { "Steam" { "CompatToolMapping" {
+                "4508340" { "name" "proton_hotfix" } } } } } }
+            """);
+        File.SetLastWriteTimeUtc(
+            Path.Combine(_root, "config", "config.vdf"),
+            DateTime.UtcNow.AddMinutes(1));
+
+        SteamLaunchConfigurationProbe.Inspect(_root, 4508340)
+            .CompatTool.Should().Be("proton_hotfix");
+    }
+
     private void WriteConfig(string text)
     {
         var directory = Path.Combine(_root, "config");

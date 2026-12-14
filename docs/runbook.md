@@ -33,13 +33,13 @@ Install roots are separate:
 `scripts/install-desktop.sh --uninstall` removes only `app`, the desktop entry and the icon. Both
 preserve product data and `rook/user-modules`.
 
-On the first open of an existing product database each UTC day, the launcher writes a SQLite
-snapshot to `product.db.backups/product-YYYYMMDD.db` and keeps the newest seven. This is a backup,
-not a migration: it copies the already-validated current schema. To restore one, stop the launcher
-and daemon, copy the chosen snapshot over `product.db`, and remove the stale `product.db-wal` and
-`product.db-shm` files. The snapshot contains product state (accounts, settings, instances,
-snapshots and module records); game files, the content store and ledger files have their own roots
-and are not part of it.
+Immediately before the first write to an existing product database each UTC day, the launcher
+writes a SQLite snapshot to `product.db.backups/product-YYYYMMDD.db` and keeps the newest seven. A
+read-only command does not create the daily snapshot. This is a backup, not a migration: it copies
+the already-validated current schema. To restore one, stop the launcher and daemon, copy the chosen
+snapshot over `product.db`, and remove the stale `product.db-wal` and `product.db-shm` files. The
+snapshot contains product state (accounts, settings, instances, snapshots and module records); game
+files, the content store and ledger files have their own roots and are not part of it.
 
 ### Backup
 

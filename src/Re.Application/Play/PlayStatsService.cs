@@ -418,20 +418,22 @@ public sealed class PlayStatsService : IPlayStats, IPlayTracker
         var currentByGame = running
             .GroupBy(session => session.GameId, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        var instancesByGame = new Dictionary<string, List<PlayInstanceStats>>(StringComparer.Ordinal);
+        await foreach (var (_, instance) in _store.QueryAsync<PlayInstanceRecord>(ct)
+            .ConfigureAwait(false))
+        {
+            if (!instancesByGame.TryGetValue(instance.GameId, out var instances))
+                instancesByGame[instance.GameId] = instances = [];
+            instances.Add(Map(instance));
+        }
+
         var games = new List<GameStats>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         await foreach (var (_, record) in _store.QueryAsync<PlayGameRecord>(ct)
             .ConfigureAwait(false))
         {
             seen.Add(record.GameId);
-            var instances = new List<PlayInstanceStats>();
-            await foreach (var (_, instance) in _store.QueryAsync<PlayInstanceRecord>(ct)
-                .ConfigureAwait(false))
-            {
-                if (string.Equals(instance.GameId, record.GameId, StringComparison.Ordinal))
-                    instances.Add(Map(instance));
-            }
-
+            var instances = instancesByGame.GetValueOrDefault(record.GameId) ?? [];
             var current = currentByGame.GetValueOrDefault(record.GameId);
             games.Add(new GameStats(
                 record.GameId,

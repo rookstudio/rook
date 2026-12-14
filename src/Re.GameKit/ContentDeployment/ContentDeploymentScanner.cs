@@ -155,11 +155,13 @@ internal static class ContentDeploymentScanner
                         ScannedTree.Key(rootId, safe)) == true;
                     var hasProof = false;
                     ContentLockedFile? proof = null;
-                    if (!deep && metadataProofs is not null
-                        && metadataProofs.TryGetValue(
-                            ScannedTree.Key(rootId, safe), out proof))
+                    var hasRecord = false;
+                    if (!deep && metadataProofs is not null)
                     {
-                        hasProof = proof.Size == size
+                        hasRecord = metadataProofs.TryGetValue(
+                            ScannedTree.Key(rootId, safe), out proof);
+                        hasProof = hasRecord
+                            && proof!.Size == size
                             && proof.ModifiedUtc == lastWrite
                             && proof.Sha256.Length == 64;
                     }
@@ -184,14 +186,16 @@ internal static class ContentDeploymentScanner
                                 $"The roots hold more than {limits.MaxHashedFiles} files; only the "
                                 + "first files are hashed.");
                         }
-                        var withinBudget = hashedFiles < limits.MaxHashedFiles
+                        // An untracked file never gains a proof: the planner leaves it alone, so
+                        // hashing its bytes on every shallow inspection buys no decision and can
+                        // consume the whole budget before tracked files are reached.
+                        var untracked = !deep && metadataProofs is not null && !hasRecord;
+                        var withinBudget = !untracked
+                            && hashedFiles < limits.MaxHashedFiles
                             && (deep
                                 ? requiredHashes is null || isRequired
-                                : isRequired
-                                    ? size <= limits.MaxHashedFileBytes
-                                        && hashedBytes + size <= limits.MaxHashedBytes
-                                    : size <= limits.MaxHashedFileBytes
-                                        && hashedBytes + size <= limits.MaxHashedBytes);
+                                : size <= limits.MaxHashedFileBytes
+                                    && hashedBytes + size <= limits.MaxHashedBytes);
                         if (withinBudget)
                         {
                             hashedFiles++;

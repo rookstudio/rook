@@ -42,12 +42,17 @@ public sealed class LocalProcessSessions : IProcessSessions, IAsyncDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(logRoot);
         _logRoot = Path.GetFullPath(logRoot);
         _leaveRunningOnDispose = leaveRunningOnDispose;
+    }
+
+    /// <summary>Creates the ledger only when a session actually needs to write. Read-only commands
+    /// construct this host but must not pay for a directory and a chmod.</summary>
+    private void EnsureRoot()
+    {
         Directory.CreateDirectory(_logRoot);
         if (!OperatingSystem.IsWindows())
             File.SetUnixFileMode(
                 _logRoot,
                 UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        AdoptRecords();
     }
 
     /// <inheritdoc />
@@ -139,6 +144,7 @@ public sealed class LocalProcessSessions : IProcessSessions, IAsyncDisposable
         ArgumentNullException.ThrowIfNull(spec);
         ObjectDisposedException.ThrowIf(_disposed, this);
         ct.ThrowIfCancellationRequested();
+        EnsureRoot();
         var id = $"proc-{Guid.NewGuid():N}";
         var session = new LocalProcessSession(
             id, _logRoot, spec, _leaveRunningOnDispose, Persist);
@@ -220,21 +226,13 @@ public sealed class LocalProcessSessions : IProcessSessions, IAsyncDisposable
 
     private void Prune()
     {
-        var records = new List<ProcessSessionRecord>();
-        if (!Directory.Exists(_logRoot))
-            return;
-        foreach (var path in Directory.EnumerateFiles(_logRoot, "*.json"))
-        {
-            var stem = Path.GetFileNameWithoutExtension(path);
-            if (TryReadRecord(path, out var record)
-                && string.Equals(stem, record.Id, StringComparison.Ordinal)
-                && IsSafeId(record.Id)
-                && IsConfinedLogPath(record.LogPath)
-                && !string.Equals(record.State, RunningState, StringComparison.Ordinal))
-                records.Add(record);
-        }
-
-        if (records.Count <= TerminalRetention)
+        // Callers have just adopted or written the ledger, so the in-memory records are the same
+        // files a second directory walk would parse again.
+        var records = _sessions.Values
+            .Select(session => session.Record)
+            .Where(record => !string.Equals(record.State, RunningState, StringComparison.Ordinal))
+            .ToArray();
+        if (records.Length <= TerminalRetention)
             return;
         foreach (var record in records
             .OrderByDescending(item => item.StartedAt)
@@ -440,6 +438,8 @@ internal sealed class LocalProcessSession : IProcessSession
         };
 
     public string Id { get; }
+
+    internal ProcessSessionRecord Record => _record;
 
     public int? ProcessId => _record.ProcessId;
 

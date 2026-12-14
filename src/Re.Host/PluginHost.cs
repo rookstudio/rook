@@ -20,6 +20,7 @@ public sealed class PluginHost
     private readonly ILogger _logger;
     private readonly IPrompt _prompt;
     private readonly List<RegisteredPlugin> _plugins = new();
+    private readonly Dictionary<PluginId, RegisteredPlugin> _pluginsById = new();
     private readonly Dictionary<ExtensionPointId, ExtensionPointState> _extensionPoints = new();
     private readonly Dictionary<PluginId, List<ContributionStatus>> _diagnostics = new();
 
@@ -83,24 +84,23 @@ public sealed class PluginHost
     {
         ArgumentNullException.ThrowIfNull(plugin);
         ArgumentException.ThrowIfNullOrWhiteSpace(id.Value);
-        if (_plugins.Any(existing => existing.Id == id))
-        {
-            throw new InvalidOperationException(
-                $"Plugin '{id.Value}' is already registered; plugin ids are unique.");
-        }
-
-        var version = plugin.GetType().Assembly.GetName().Version?.ToString() ?? "0.0.0";
-        _plugins.Add(new RegisteredPlugin
+        var registered = new RegisteredPlugin
         {
             Plugin = plugin,
             Id = id,
-            Version = version,
+            Version = plugin.GetType().Assembly.GetName().Version?.ToString() ?? "0.0.0",
             Trust = trust,
             Origin = origin,
             State = PluginState.Discovered,
             Builder = new PluginBuilder(id),
             Events = new PluginEvents(this, id),
-        });
+        };
+        if (!_pluginsById.TryAdd(id, registered))
+        {
+            throw new InvalidOperationException(
+                $"Plugin '{id.Value}' is already registered; plugin ids are unique.");
+        }
+        _plugins.Add(registered);
         _diagnostics[id] = new List<ContributionStatus>();
     }
 
@@ -312,7 +312,7 @@ public sealed class PluginHost
             var available = _exports.TryGetValue(import.ServiceType, out var entries)
                 && entries.Any(entry =>
                     !disabled.Contains(entry.Source)
-                    && (IsActivationLive(_plugins.First(plugin => plugin.Id == entry.Source))
+                    && (IsActivationLive(RequirePlugin(entry.Source))
                         || desired.Contains(entry.Source)));
             if (!available)
                 return false;
@@ -368,18 +368,18 @@ public sealed class PluginHost
 
     /// <summary>A plugin's private container.</summary>
     public IServiceProvider Services(PluginId id) =>
-        _plugins.First(p => p.Id == id).Container!;
+        RequirePlugin(id).Container!;
 
     /// <summary>Returns the secret view owned by <paramref name="id"/>. The underlying vault is
     /// never exposed, and this view refuses every reference belonging to another plugin.</summary>
     public ISecretVault SecretsFor(PluginId id)
     {
-        _ = _plugins.First(p => p.Id == id);
+        _ = RequirePlugin(id);
         return new ScopedSecretVault(_secrets, id);
     }
 
     /// <summary>A plugin's current lifecycle state.</summary>
-    public PluginState State(PluginId id) => _plugins.First(p => p.Id == id).State;
+    public PluginState State(PluginId id) => RequirePlugin(id).State;
 
     /// <summary>Read-only snapshot of every registered plugin, including deactivated and failed
     /// ones.</summary>
@@ -390,7 +390,7 @@ public sealed class PluginHost
     /// <see cref="IPluginBuilder.AddCommand{TCommand,TIn,TOut}"/>.</summary>
     public IReadOnlyList<CommandId> CommandIds(PluginId id)
     {
-        var plugin = _plugins.First(p => p.Id == id);
+        var plugin = RequirePlugin(id);
         return plugin.State == PluginState.Active
             ? plugin.Builder.Commands.Keys.ToList()
             : [];
@@ -400,7 +400,7 @@ public sealed class PluginHost
     /// surface parses and renders from.</summary>
     public IReadOnlyList<CommandDeclaration> Declarations(PluginId id)
     {
-        var plugin = _plugins.First(p => p.Id == id);
+        var plugin = RequirePlugin(id);
         return plugin.State == PluginState.Active
             ? plugin.Builder.Commands.Values.Select(r => r.Declaration).ToList()
             : [];
@@ -410,7 +410,7 @@ public sealed class PluginHost
     /// <see cref="CommandResolutionException"/> when the plugin registered no such command.</summary>
     public CommandDescriptor CommandDescriptor(PluginId id, CommandId commandId)
     {
-        var plugin = _plugins.First(p => p.Id == id);
+        var plugin = RequirePlugin(id);
         if (plugin.State != PluginState.Active)
             throw new CommandResolutionException(
                 commandId,
@@ -482,7 +482,7 @@ public sealed class PluginHost
     /// <see cref="PluginState.Failed"/>; reconciliation never retries on its own.</summary>
     public Task RetryAsync(PluginId id, CancellationToken ct = default)
     {
-        var plugin = _plugins.First(p => p.Id == id);
+        var plugin = RequirePlugin(id);
 
         if (plugin.State == PluginState.Quarantined)
             throw new InvalidOperationException(
@@ -500,7 +500,7 @@ public sealed class PluginHost
     /// quarantined.</summary>
     public void LiftQuarantine(PluginId id)
     {
-        var plugin = _plugins.First(p => p.Id == id);
+        var plugin = RequirePlugin(id);
         if (plugin.State != PluginState.Quarantined)
             return;
 
@@ -531,7 +531,7 @@ public sealed class PluginHost
             return NoopDisposable.Instance;
         }
 
-        var sourcePlugin = _plugins.First(p => p.Id == source);
+        var sourcePlugin = RequirePlugin(source);
         if (!IsActivationLive(sourcePlugin))
         {
             RefuseRuntime(state, Status(
@@ -596,7 +596,7 @@ public sealed class PluginHost
     public void Attach(PluginId source, IPluginAttachment attachment)
     {
         ArgumentNullException.ThrowIfNull(attachment);
-        var plugin = _plugins.First(p => p.Id == source);
+        var plugin = RequirePlugin(source);
         if (!plugin.Attachments.Any(existing => ReferenceEquals(existing, attachment)))
             plugin.Attachments.Add(attachment);
 
@@ -677,7 +677,7 @@ public sealed class PluginHost
     internal IDisposable SubscribeEvents<TEvent>(PluginId plugin, Func<TEvent, CancellationToken, Task> handler)
         where TEvent : class
     {
-        var owner = _plugins.First(p => p.Id == plugin);
+        var owner = RequirePlugin(plugin);
         if (!IsActivationLive(owner))
             return NoopDisposable.Instance;
         var handle = _events.Subscribe(handler);
@@ -1029,7 +1029,7 @@ public sealed class PluginHost
         var eligible = new List<PendingContribution>();
         foreach (var pending in state.Pending.Where(p => _enabled.Contains(p.Source)))
         {
-            var sourcePlugin = _plugins.First(p => p.Id == pending.Source);
+            var sourcePlugin = RequirePlugin(pending.Source);
             if (state.Policy.MinimumTrust > sourcePlugin.Trust)
             {
                 _diagnostics[pending.Source].Add(Status(
@@ -1162,7 +1162,7 @@ public sealed class PluginHost
         string? reason,
         string reasonCode)
     {
-        var origin = _plugins.FirstOrDefault(plugin => plugin.Id == source)?.Origin;
+        var origin = _pluginsById.TryGetValue(source, out var sourcePlugin) ? sourcePlugin.Origin : null;
         return new ContributionStatus(point, source, verdict, reason)
         {
             ModuleId = origin?.ModuleId,
@@ -1192,9 +1192,14 @@ public sealed class PluginHost
                     ? ExtensionPointStatus.Misconfigured
                     : ExtensionPointStatus.Ready;
 
-    private IServiceProvider Container(PluginId id) => _plugins.First(p => p.Id == id).Container!;
+    private RegisteredPlugin RequirePlugin(PluginId id) =>
+        _pluginsById.TryGetValue(id, out var plugin)
+            ? plugin
+            : throw new InvalidOperationException($"Plugin '{id.Value}' is not registered.");
 
-    internal RegisteredPlugin Plugin(PluginId id) => _plugins.First(p => p.Id == id);
+    private IServiceProvider Container(PluginId id) => RequirePlugin(id).Container!;
+
+    internal RegisteredPlugin Plugin(PluginId id) => RequirePlugin(id);
 
     internal ILogger PluginLogger(PluginId id) => _logger;
 
@@ -1205,7 +1210,7 @@ public sealed class PluginHost
 
         if (_exports.TryGetValue(serviceType, out var entries))
             foreach (var entry in entries)
-                if (IsActivationLive(_plugins.First(plugin => plugin.Id == entry.Source))
+                if (IsActivationLive(RequirePlugin(entry.Source))
                     && entry.Factory(entry.Owner) is { } value)
                 {
                     return value;

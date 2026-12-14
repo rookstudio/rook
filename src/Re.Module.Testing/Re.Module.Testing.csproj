@@ -5,7 +5,7 @@
     <RootNamespace>Re.Module.Testing</RootNamespace>
     <IsPackable>true</IsPackable>
     <PackageId>Re.Module.Testing</PackageId>
-    <Version>0.1.0-pre.1</Version>
+    <Version>0.1.0-pre</Version>
     <PackageLicenseExpression>MPL-2.0 AND Apache-2.0</PackageLicenseExpression>
     <PackageDescription>Test host for Rook game modules: a real host and command runner over in-memory store, jobs, events, secrets, prompt and progress, plus module declaration capture. The package carries the CLI and test-host assemblies needed to run a module's real command surface without a source checkout.</PackageDescription>
     <NoWarn>$(NoWarn);NU5128</NoWarn>

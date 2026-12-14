@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:rook_desktop/src/domain/payloads.g.dart';
+import 'package:rook_desktop/src/domain/recipe_plan.dart';
 import 'package:rook_desktop/src/state/command_data.dart';
 import 'package:rook_desktop/src/state/launcher_controller.dart';
 import 'package:rook_desktop/src/ui/components.dart';
@@ -713,11 +716,40 @@ class _AddModSheetState extends State<_AddModSheet> {
   ContentResolution? _resolution;
   ContentPackage? _plannedPackage;
   var _searched = false;
+  String? _recipePackId;
+  RecipeInstallPlan? _recipePlan;
+  String? _recipeToken;
+  Map<String, Set<String>> _choiceSelections = {};
+  late final Future<void> _recipeDetection;
+
+  @override
+  void initState() {
+    super.initState();
+    _recipeDetection = _detectRecipePack();
+  }
 
   @override
   void dispose() {
     _query.dispose();
     super.dispose();
+  }
+
+  /// Checks once whether this profile's game is served by a recipe pack. A
+  /// missing result or an unreadable payload keeps the neutral content path.
+  Future<void> _detectRecipePack() async {
+    final raw = widget.profile.gameId.trim();
+    final candidate = raw.startsWith('eco:') ? raw.substring(4).trim() : raw;
+    if (candidate.isEmpty) return;
+    final result = await widget.controller.runCommand([
+      'recipe',
+      'packs',
+      'list',
+    ]);
+    if (!mounted || !result.succeeded) return;
+    final payload = _decodeResultPayload(result.dataJson, result.payloadJson);
+    if (!_packListContains(payload, candidate)) return;
+    if (!mounted) return;
+    setState(() => _recipePackId = candidate);
   }
 
   Future<void> _search() async {
@@ -749,6 +781,9 @@ class _AddModSheetState extends State<_AddModSheet> {
       _results = packages;
       _resolution = null;
       _plannedPackage = null;
+      _recipePlan = null;
+      _recipeToken = null;
+      _choiceSelections = {};
       if (!result.succeeded) _error = result.error;
       if (result.succeeded && packages.isEmpty) {
         _error = 'No compatible result. The catalog may be unavailable for '
@@ -760,6 +795,8 @@ class _AddModSheetState extends State<_AddModSheet> {
   /// Resolves the complete package closure before any byte is downloaded. The
   /// install command has no plan-hash flag, so this preview is advisory; the
   /// deployment engine still refuses a file plan that changed underneath it.
+  /// A recipe pack additionally previews its loader plan, including any choice
+  /// groups the provider needs before files can be selected.
   Future<void> _plan(ContentPackage package) async {
     if (_planning || _installing) return;
     setState(() {
@@ -767,6 +804,9 @@ class _AddModSheetState extends State<_AddModSheet> {
       _error = null;
       _resolution = null;
       _plannedPackage = package;
+      _recipePlan = null;
+      _recipeToken = null;
+      _choiceSelections = {};
     });
     final result = await widget.controller.runCommand([
       'content',
@@ -779,17 +819,166 @@ class _AddModSheetState extends State<_AddModSheet> {
     ]);
     if (!mounted) return;
     final payload = result.succeeded ? commandPayload(result) : null;
-    setState(() {
-      _planning = false;
-      if (payload == null) {
+    if (payload == null) {
+      setState(() {
+        _planning = false;
         _plannedPackage = null;
         _error = result.error.isEmpty
             ? 'The launcher core could not resolve this package.'
             : result.error;
-        return;
+      });
+      return;
+    }
+    final resolution = ContentResolution.fromJson(payload);
+    await _recipeDetection;
+    if (!mounted) return;
+    final recipePackId = _recipePackId;
+    if (recipePackId == null) {
+      setState(() {
+        _planning = false;
+        _resolution = resolution;
+      });
+      return;
+    }
+    final token = _recipeTokenFor(package, resolution);
+    if (token == null) {
+      setState(() {
+        _planning = false;
+        _resolution = resolution;
+        _error = 'The selected package has no recipe namespace/name.';
+      });
+      return;
+    }
+    final recipeResult = await widget.controller.runCommand([
+      'recipe',
+      'mods',
+      'plan',
+      recipePackId,
+      token,
+      '--allow-network',
+    ]);
+    if (!mounted) return;
+    if (!recipeResult.succeeded) {
+      setState(() {
+        _planning = false;
+        _resolution = resolution;
+        _recipeToken = token;
+        _recipePlan = null;
+        _error = recipeResult.error.isEmpty
+            ? 'The recipe plan could not be resolved.'
+            : recipeResult.error;
+      });
+      return;
+    }
+    final raw = _decodeResultPayload(
+      recipeResult.dataJson,
+      recipeResult.payloadJson,
+    );
+    final plan = raw is Map<String, dynamic>
+        ? RecipeInstallPlan.fromJson(raw)
+        : null;
+    setState(() {
+      _planning = false;
+      _resolution = resolution;
+      _recipeToken = token;
+      _recipePlan = plan;
+      _choiceSelections = {};
+      if (plan == null) {
+        _error = 'The recipe plan payload was not readable.';
       }
-      _resolution = ContentResolution.fromJson(payload);
     });
+  }
+
+  void _selectChoice(RecipeChoiceGroup group, String optionId) {
+    setState(() {
+      final selected = {...?_choiceSelections[group.id]};
+      if (group.multiple) {
+        if (!selected.remove(optionId)) selected.add(optionId);
+      } else {
+        selected
+          ..clear()
+          ..add(optionId);
+      }
+      _choiceSelections[group.id] = selected;
+    });
+  }
+
+  String? _recipeTokenFor(
+    ContentPackage selected,
+    ContentResolution resolution,
+  ) {
+    final selectedKey = _recipeKey(selected);
+    ContentPackage? exact;
+    for (final candidate in resolution.packages) {
+      if (candidate.id == selected.id ||
+          (selectedKey != null && _recipeKey(candidate) == selectedKey)) {
+        exact = candidate;
+        break;
+      }
+    }
+    var namespace = selected.facts['namespace']?.trim() ?? '';
+    var name = selected.facts['name']?.trim() ?? '';
+    if (namespace.isEmpty || name.isEmpty) {
+      namespace = exact?.facts['namespace']?.trim() ?? '';
+      name = exact?.facts['name']?.trim() ?? '';
+    }
+    if (namespace.isEmpty || name.isEmpty) {
+      final parsed = _splitRecipePackageId(exact?.id ?? selected.id);
+      namespace = parsed.$1;
+      name = parsed.$2;
+    }
+    if (namespace.isEmpty || name.isEmpty) return null;
+    final version = exact?.version?.trim().isNotEmpty == true
+        ? exact!.version!.trim()
+        : selected.version?.trim();
+    return '$namespace/$name'
+        '${version != null && version.isNotEmpty ? '@$version' : ''}';
+  }
+
+  static String? _recipeKey(ContentPackage package) {
+    final namespace = package.facts['namespace']?.trim() ?? '';
+    final name = package.facts['name']?.trim() ?? '';
+    return namespace.isEmpty || name.isEmpty ? null : '$namespace/$name';
+  }
+
+  static (String, String) _splitRecipePackageId(String id) {
+    final colon = id.indexOf(':');
+    final qualified = colon >= 0 ? id.substring(colon + 1) : id;
+    final slash = qualified.indexOf('/');
+    if (slash <= 0 || slash == qualified.length - 1) {
+      return ('', '');
+    }
+    return (
+      qualified.substring(0, slash).trim(),
+      qualified.substring(slash + 1).trim(),
+    );
+  }
+
+  String _choicesArgument(RecipeInstallPlan plan) {
+    final parts = <String>[];
+    final seen = <String>{};
+    for (final group in plan.choiceGroups) {
+      if (!seen.add(group.id)) continue;
+      final selected = _choiceSelections[group.id];
+      if (selected == null || selected.isEmpty) continue;
+      final value = group.multiple
+          ? [
+              for (final option in group.options)
+                if (selected.contains(option.id)) option.id,
+            ].join(',')
+          : selected.first;
+      if (value.isEmpty) continue;
+      parts.add('${group.id}=$value');
+    }
+    return parts.join(';');
+  }
+
+  bool _choicesComplete(RecipeInstallPlan plan) {
+    for (final group in plan.choiceGroups) {
+      final selected = _choiceSelections[group.id];
+      if (selected == null || selected.isEmpty) return false;
+    }
+    return true;
   }
 
   Future<void> _install() async {
@@ -799,6 +988,28 @@ class _AddModSheetState extends State<_AddModSheet> {
         package == null ||
         resolution == null ||
         !resolution.canApply) {
+      return;
+    }
+    final recipePackId = _recipePackId;
+    if (recipePackId != null) {
+      final plan = _recipePlan;
+      final token = _recipeToken;
+      if (plan == null || token == null || !_choicesComplete(plan)) return;
+      _installing = true;
+      final choices = _choicesArgument(plan);
+      final argv = [
+        'recipe',
+        'mods',
+        'install',
+        recipePackId,
+        token,
+        if (choices.isNotEmpty) ...['--choices', choices],
+        '--allow-network',
+        '--allow-write',
+      ];
+      await widget.controller.startCommand(argv, label: 'rl ${argv.join(' ')}');
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
       return;
     }
     _installing = true;
@@ -877,6 +1088,10 @@ class _AddModSheetState extends State<_AddModSheet> {
                   selector: _plannedPackage?.id ?? '',
                   busy: _planning || _installing,
                   onInstall: _install,
+                  recipeMode: _recipePackId != null,
+                  recipePlan: _recipePlan,
+                  selections: _choiceSelections,
+                  onSelectChoice: _selectChoice,
                 ),
               ],
               const SizedBox(height: 8),
@@ -980,16 +1195,38 @@ class _ResolutionReview extends StatelessWidget {
     required this.selector,
     required this.busy,
     required this.onInstall,
+    this.recipeMode = false,
+    this.recipePlan,
+    this.selections = const {},
+    this.onSelectChoice,
   });
 
   final ContentResolution resolution;
   final String selector;
   final bool busy;
   final VoidCallback onInstall;
+  final bool recipeMode;
+  final RecipeInstallPlan? recipePlan;
+  final Map<String, Set<String>> selections;
+  final void Function(RecipeChoiceGroup group, String optionId)?
+  onSelectChoice;
+
+  bool _choicesComplete(RecipeInstallPlan plan) {
+    for (final group in plan.choiceGroups) {
+      final selected = selections[group.id];
+      if (selected == null || selected.isEmpty) return false;
+    }
+    return true;
+  }
 
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
+    final plan = recipePlan;
+    final ready =
+        !busy &&
+        resolution.canApply &&
+        (!recipeMode || (plan != null && _choicesComplete(plan)));
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
@@ -1059,11 +1296,103 @@ class _ResolutionReview extends StatelessWidget {
                     .copyWith(color: scheme.tertiary),
               ),
             ),
+          if (plan != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Recipe plan · ${plan.packages.length} package(s)',
+              style: AppTextStyle.caption1
+                  .of(context)
+                  .copyWith(color: scheme.onSurfaceVariant),
+            ),
+            for (final package in plan.packages.take(8))
+              Padding(
+                padding: const EdgeInsets.only(top: 3),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${package.key}'
+                      '${package.version.isEmpty ? '' : ' · ${package.version}'}'
+                      ' · ${package.files.length} file(s)',
+                      style: AppTextStyle.caption1.of(context),
+                    ),
+                    if ([
+                      package.ruleId,
+                      package.modType,
+                      package.installer,
+                    ].where((value) => value.isNotEmpty).isNotEmpty)
+                      Text(
+                        [
+                          package.ruleId,
+                          package.modType,
+                          package.installer,
+                        ].where((value) => value.isNotEmpty).join(' · '),
+                        style: AppTextStyle.caption1
+                            .of(context)
+                            .copyWith(color: scheme.onSurfaceVariant),
+                      ),
+                  ],
+                ),
+              ),
+            if (plan.packages.length > 8)
+              Text(
+                '… ${plan.packages.length - 8} more package(s)',
+                style: AppTextStyle.caption1
+                    .of(context)
+                    .copyWith(color: scheme.onSurfaceVariant),
+              ),
+            for (final warning in [
+              ...plan.warnings,
+              ...plan.packages.expand((package) => package.warnings),
+            ].take(4))
+              Padding(
+                padding: const EdgeInsets.only(top: 3),
+                child: Text(
+                  warning,
+                  style: AppTextStyle.caption1
+                      .of(context)
+                      .copyWith(color: scheme.tertiary),
+                ),
+              ),
+            for (final group in plan.choiceGroups)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${group.displayLabel} · '
+                      '${group.multiple ? 'choose any' : 'choose one'}',
+                      style: AppTextStyle.caption1.of(context).copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final option in group.options)
+                          Chip(
+                            label: option.displayLabel,
+                            selected:
+                                selections[group.id]?.contains(option.id) ??
+                                false,
+                            onPressed: busy
+                                ? null
+                                : () => onSelectChoice?.call(group, option.id),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+          ],
           const SizedBox(height: 6),
           Align(
             alignment: Alignment.centerRight,
             child: FilledButton(
-              onPressed: !busy && resolution.canApply ? onInstall : null,
+              onPressed: ready ? onInstall : null,
               child: Text(
                 resolution.canApply
                     ? 'Install ${resolution.packages.length} package(s)'
@@ -1087,4 +1416,43 @@ List<String> orderWith(List<String> ids, String draggedId, String? beforeId) {
   final index = beforeId == null ? next.length : next.indexOf(beforeId);
   next.insert(index < 0 ? next.length : index, draggedId);
   return next;
+}
+
+/// Reads a dynamic command payload from the envelope `data` first, falling back
+/// to `payloadJson`. Dynamic commands such as `recipe packs list` and
+/// `recipe mods plan` return raw arrays/objects that `decodeTypedPayload` does
+/// not know, and the adapter exposes them as `dataJson` rather than a typed
+/// payload object.
+Object? _decodeResultPayload(String dataJson, String payloadJson) {
+  for (final raw in [dataJson, payloadJson]) {
+    final text = raw.trim();
+    if (text.isEmpty) continue;
+    Object? decoded;
+    try {
+      decoded = jsonDecode(text);
+    } catch (_) {
+      continue;
+    }
+    if (decoded is Map<String, dynamic> &&
+        decoded['fields'] is List &&
+        decoded.containsKey('succeeded')) {
+      if (decoded['payload'] != null) return decoded['payload'];
+      continue;
+    }
+    return decoded;
+  }
+  return null;
+}
+
+bool _packListContains(Object? payload, String packId) {
+  Object? rows = payload;
+  if (payload is Map<String, dynamic>) {
+    rows = payload['packs'] ?? payload['rows'] ?? payload['items'];
+  }
+  if (rows is! List) return false;
+  for (final row in rows) {
+    if (row is String && row == packId) return true;
+    if (row is Map && '${row['id'] ?? ''}' == packId) return true;
+  }
+  return false;
 }

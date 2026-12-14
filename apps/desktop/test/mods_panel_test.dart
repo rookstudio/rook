@@ -184,7 +184,228 @@ class _PlanGateway extends FakeLauncherGateway {
   }
 }
 
+class _RecipeGateway extends FakeLauncherGateway {
+  final List<List<String>> started = [];
+  final List<List<String>> ran = [];
+
+  @override
+  Future<CommandResult> runCommand(List<String> argv) async {
+    if (argv.length >= 3 &&
+        argv[0] == 'recipe' &&
+        argv[1] == 'packs' &&
+        argv[2] == 'list') {
+      ran.add(List<String>.from(argv));
+      return CommandResult(
+        succeeded: true,
+        dataJson: jsonEncode([
+          {
+            'id': 'repo',
+            'displayName': 'Repo',
+            'version': '1.0.0',
+            'family': 'unity',
+            'launch': 'direct',
+            'community': 'repo',
+            'provenance': 'bundled',
+          },
+        ]),
+      );
+    }
+    if (argv.length >= 2 && argv[0] == 'content' && argv[1] == 'search') {
+      ran.add(List<String>.from(argv));
+      return CommandResult(
+        succeeded: true,
+        payloadType: 'LauncherContentPackageList',
+        schemaVersion: 2,
+        payloadJson: jsonEncode({
+          'packages': [
+            {
+              'id': 'thunderstore:Author/Mod',
+              'name': 'Author-Mod',
+              'kind': 'mod',
+              'facts': {'namespace': 'Author', 'name': 'Mod'},
+            },
+          ],
+        }),
+      );
+    }
+    if (argv.length >= 2 && argv[0] == 'content' && argv[1] == 'plan') {
+      ran.add(List<String>.from(argv));
+      return CommandResult(
+        succeeded: true,
+        payloadType: 'ContentResolution',
+        schemaVersion: 2,
+        payloadJson: jsonEncode({
+          'canApply': true,
+          'packages': [
+            {
+              'id': 'thunderstore:Author/Mod',
+              'name': 'Author-Mod',
+              'version': '1.2.3',
+              'facts': {'namespace': 'Author', 'name': 'Mod'},
+            },
+          ],
+          'conflicts': [],
+          'warnings': <String>[],
+        }),
+      );
+    }
+    if (argv.length >= 3 &&
+        argv[0] == 'recipe' &&
+        argv[1] == 'mods' &&
+        argv[2] == 'plan') {
+      ran.add(List<String>.from(argv));
+      return CommandResult(
+        succeeded: true,
+        dataJson: jsonEncode({
+          'pack': 'repo',
+          'packages': [
+            {
+              'key': 'Author/Mod',
+              'version': '1.2.3',
+              'ruleId': 'fomod.main',
+              'modType': 'mod',
+              'installer': 'fomod',
+              'planHash': 'plan-1',
+              'needsChoice': true,
+              'choices': [
+                {
+                  'id': 'variant',
+                  'label': 'Choose a variant',
+                  'multiple': false,
+                  'options': [
+                    {'id': 'a', 'label': 'Variant A'},
+                    {'id': 'b', 'label': 'Variant B'},
+                  ],
+                },
+              ],
+              'files': <String>[],
+              'warnings': <String>[],
+            },
+          ],
+          'warnings': <String>[],
+          'needsChoice': true,
+        }),
+      );
+    }
+    return super.runCommand(argv);
+  }
+
+  @override
+  Future<String> startCommand(List<String> argv) async {
+    started.add(List<String>.from(argv));
+    return 'install-op';
+  }
+}
+
 void _installPlanTests() {
+  testWidgets('Recipe pack requires a choice and installs via recipe mods', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final gateway = _RecipeGateway();
+    final controller = LauncherController(gateway);
+    final profile = ContentProfile.fromJson(
+      _json(
+        _profileJson.replaceFirst(
+          '"gameId":"eco:test"',
+          '"gameId":"eco:repo"',
+        ),
+      ),
+    );
+    await tester.pumpWidget(
+      PrismApp(
+        theme: buildLauncherTheme(),
+        localizationsDelegates: const [LauncherUiDelegate()],
+        builder: (context, child) => ViewScope(
+          size: const Size(1200, 1000),
+          isMobile: false,
+          child: child ?? const SizedBox.shrink(),
+        ),
+        home: SingleChildScrollView(
+          child: ModsPanel(
+            controller: controller,
+            profile: profile,
+            onChanged: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.text('Add mod'));
+    await tester.pumpAndSettle();
+    expect(
+      gateway.ran.where(
+        (argv) =>
+            argv.length >= 3 &&
+            argv[0] == 'recipe' &&
+            argv[1] == 'packs' &&
+            argv[2] == 'list',
+      ),
+      hasLength(1),
+    );
+    await tester.enterText(find.byType(EditableText), 'mod');
+    await tester.tap(find.text('Search'));
+    await tester.pumpAndSettle();
+    expect(gateway.started, isEmpty);
+
+    await tester.tap(find.text('Review'));
+    await tester.pumpAndSettle();
+    final planCalls = gateway.ran
+        .where(
+          (argv) =>
+              argv.length >= 4 &&
+              argv[0] == 'recipe' &&
+              argv[1] == 'mods' &&
+              argv[2] == 'plan',
+        )
+        .toList();
+    expect(planCalls.single, [
+      'recipe',
+      'mods',
+      'plan',
+      'repo',
+      'Author/Mod@1.2.3',
+      '--allow-network',
+    ]);
+    expect(find.text('Variant A'), findsOneWidget);
+    expect(find.text('Variant B'), findsOneWidget);
+
+    final installButton = find.widgetWithText(
+      FilledButton,
+      'Install 1 package(s)',
+    );
+    expect(tester.widget<FilledButton>(installButton).onPressed, isNull);
+
+    await tester.tap(find.text('Variant B'));
+    await tester.pump();
+    expect(tester.widget<FilledButton>(installButton).onPressed, isNotNull);
+
+    await tester.tap(installButton);
+    await tester.pump();
+    expect(gateway.started.single, [
+      'recipe',
+      'mods',
+      'install',
+      'repo',
+      'Author/Mod@1.2.3',
+      '--choices',
+      'variant=b',
+      '--allow-network',
+      '--allow-write',
+    ]);
+    expect(
+      gateway.started.where(
+        (argv) =>
+            argv.length >= 2 && argv[0] == 'content' && argv[1] == 'install',
+      ),
+      isEmpty,
+    );
+  });
+
   testWidgets('Add mod resolves a full plan before starting install', (
     tester,
   ) async {

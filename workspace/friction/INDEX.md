@@ -6,21 +6,21 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-136 entries: 103 fixed, 27 open, 6 accepted.
+137 entries: 104 fixed, 27 open, 6 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 136 |
-| Fixed | 103 |
+| Entries | 137 |
+| Fixed | 104 |
 | Open | 27 |
 | Accepted | 6 |
 | Open P0 | 0 |
 | Open P1 | 8 |
-| Guard references | 163 |
-| Distinct guards | 117 |
+| Guard references | 166 |
+| Distinct guards | 120 |
 
 ## Open
 
@@ -71,6 +71,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
+| [FR-0137](ledger/FR-0137-loader-provider-could-map-but-not-describe-installs.md) | 2026-12-14 | p1 | module/recipes | A loader provider could map bytes but not describe an install |  | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.GameFamilies.Loaders.Tests/LoaderInstallPlanTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.GameFamilies.Loaders.Tests/ProfileOrderTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/CustomLoaderProviderTests.cs) |
 | [FR-0136](ledger/FR-0136-every-command-fsynced-every-module-file-during-admission.md) | 2026-12-14 | p1 | launcher/startup | Every command fsynced every module file during admission |  | [`test`](../../tests/Re.Modules.Tests/ModuleAbiTests.cs)<br>[`test`](../../tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs) |
 | [FR-0135](ledger/FR-0135-recipes-embedded-providers.md) | 2026-12-14 | p1 | module/recipes | Recipes embedded its loader families and package source |  | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/ProviderContractTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/RecipeModuleTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/MelonLoaderTests.cs) |
 | [FR-0134](ledger/FR-0134-policy-fields-had-no-runtime-behavior.md) | 2026-12-13 | p1 | module/extension | Wire and conflict policy fields had no runtime behavior |  | [`test`](../../tests/Re.Host.Tests/BrokerTests.cs)<br>[`test`](../../tests/Re.Cli.Tests/PromptConflictDemandTests.cs) |
@@ -180,7 +181,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | Root | Entries | Fixed | Open | Accepted |
 |---|---:|---:|---:|---:|
 | game | 32 | 18 | 13 | 1 |
-| module | 31 | 25 | 3 | 3 |
+| module | 32 | 26 | 3 | 3 |
 | sdk | 31 | 19 | 11 | 1 |
 | launcher | 20 | 19 | 0 | 1 |
 | tooling | 17 | 17 | 0 | 0 |
@@ -223,7 +224,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs`](../../tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs) | test | [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-86 guards protect a single entry and are linked from that entry.
+89 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

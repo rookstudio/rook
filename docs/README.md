@@ -11,7 +11,7 @@ One map. Pick one route and stop when the task is clear.
 | Evaluate Rook | [`../STATUS.md`](../STATUS.md), [`vision.md`](vision.md) | [`support-matrix.md`](support-matrix.md), [`install.md`](install.md) |
 | Install and use the CLI | [`install.md`](install.md), [`cli.md`](cli.md) | [`accounts.md`](accounts.md), [`sharing.md`](sharing.md), [`netplay.md`](netplay.md) |
 | Add a game module | [`../../rook-games/docs/adding-a-game.md`](../../rook-games/docs/adding-a-game.md) | [`game-module.md`](game-module.md), [`module-sdk.md`](module-sdk.md) |
-| Add a module or provider | [`../../rook-devkit/docs/ONBOARDING.md`](../../rook-devkit/docs/ONBOARDING.md) | [`module-sdk.md`](module-sdk.md) |
+| Add a module or provider | [`../../rook-devkit/docs/ONBOARDING.md`](../../rook-devkit/docs/ONBOARDING.md) | [`module-sdk.md`](module-sdk.md), [`../../rook-modules/docs/loader-provider.md`](../../rook-modules/docs/loader-provider.md) |
 | Work on the platform | [`architecture.md`](architecture.md), [`app-invariants.md`](app-invariants.md) | [`../workspace/README.md`](../workspace/README.md) |
 | Change a contract | [`../../rook-core/docs/canon.md`](../../rook-core/docs/canon.md) | [`../../rook-core/docs/versioning.md`](../../rook-core/docs/versioning.md), [`../../rook-core/docs/adr/`](../../rook-core/docs/adr/) |
 | Check host/module compatibility | [`compatibility-matrix.md`](compatibility-matrix.md) | [`COMPATIBILITY.md`](COMPATIBILITY.md), [`module-schema.md`](module-schema.md), [`../../rook-core/docs/versioning.md`](../../rook-core/docs/versioning.md) |
@@ -44,6 +44,7 @@ Open by section, not end to end:
 - Sharing: [`sharing.md`](sharing.md)
 - Netplay: [`netplay.md`](netplay.md)
 - Data-only packages: [`asset-packages.md`](asset-packages.md)
+- Loader providers and install plans: [`../../rook-modules/docs/loader-provider.md`](../../rook-modules/docs/loader-provider.md)
 - Portable root: [`portable.md`](portable.md)
 - Distribution and packaging: [`delivery.md`](delivery.md), [`packaging.md`](packaging.md)
 - Registry install proof: [`cli.md`](cli.md#registry-install-proof)

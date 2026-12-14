@@ -307,6 +307,96 @@ public sealed class ConfinedFileSetTests
         new FileInfo(Path.Combine(tree.Root, "l39")).LinkTarget.Should().Be("base");
     }
 
+    [Fact]
+    public void PortableDeleteRefusesALinkedParent()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var tree = new TempTree();
+        using var outside = new TempTree();
+        var sentinel = Path.Combine(outside.Root, "sentinel.txt");
+        File.WriteAllBytes(sentinel, [9, 9, 9]);
+        Directory.CreateSymbolicLink(Path.Combine(tree.Root, "linked"), outside.Root);
+        using var set = new ConfinedFileSet(
+            tree.Root, sealedRoots: null, forcePortableDeletes: true);
+        set.Remove("linked/sentinel.txt");
+
+        var act = () => set.Commit();
+
+        act.Should().Throw<PathSafetyException>();
+        File.ReadAllBytes(sentinel).Should().Equal(9, 9, 9);
+    }
+
+    [Fact]
+    public void PortableDeleteRefusesADanglingLinkedParent()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var tree = new TempTree();
+        using var outside = new TempTree();
+        var missing = Path.Combine(outside.Root, "missing");
+        Directory.CreateSymbolicLink(Path.Combine(tree.Root, "linked"), missing);
+        using var set = new ConfinedFileSet(
+            tree.Root, sealedRoots: null, forcePortableDeletes: true);
+        set.Remove("linked/sentinel.txt");
+
+        var act = () => set.Commit();
+
+        act.Should().Throw<PathSafetyException>();
+        File.Exists(missing).Should().BeFalse();
+    }
+
+    [Fact]
+    public void PortableStagedTempCleanupRefusesALinkedParent()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var tree = new TempTree();
+        using var outside = new TempTree();
+        var parent = Path.Combine(tree.Root, "parent");
+        Directory.CreateDirectory(parent);
+        using var set = new ConfinedFileSet(
+            tree.Root, sealedRoots: null, forcePortableDeletes: true);
+        using var source = new MemoryStream([1, 2, 3]);
+        set.Write("parent/file.txt", source);
+        var staged = Directory.GetFiles(parent).Should().ContainSingle().Subject;
+        var parked = Path.Combine(outside.Root, "parked");
+        Directory.Move(parent, parked);
+        Directory.CreateSymbolicLink(parent, parked);
+        var outsideTemp = Path.Combine(parked, Path.GetFileName(staged));
+
+        set.Dispose();
+
+        File.Exists(outsideTemp).Should().BeTrue(
+            "staged cleanup must not follow a swapped parent");
+    }
+
+    [Fact]
+    public void PortableDeleteRemovesAFileAndUnlinksASymbolicLinkTarget()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var tree = new TempTree();
+        using var outside = new TempTree();
+        var referent = Path.Combine(outside.Root, "referent.txt");
+        File.WriteAllBytes(referent, [7]);
+        var target = Path.Combine(tree.Root, "link.txt");
+        File.CreateSymbolicLink(target, referent);
+        Directory.CreateDirectory(Path.Combine(tree.Root, "nested"));
+        var ordinary = Path.Combine(tree.Root, "nested", "ordinary.txt");
+        File.WriteAllBytes(ordinary, [5]);
+        using var set = new ConfinedFileSet(
+            tree.Root, sealedRoots: null, forcePortableDeletes: true);
+        set.Remove("link.txt");
+        set.Remove("nested/ordinary.txt");
+
+        set.Commit();
+
+        File.Exists(target).Should().BeFalse();
+        File.Exists(ordinary).Should().BeFalse();
+        File.ReadAllBytes(referent).Should().Equal(7);
+    }
+
     private static void StageChain(ConfinedFileSet set, int count, bool reverse)
     {
         for (var index = 0; index < count; index++)

@@ -30,12 +30,23 @@ public sealed class ConfinedFileSet : IDisposable
     private readonly List<string> _directories = [];
     private readonly List<string> _deletes = [];
     private readonly HashSet<string> _targets = new(TargetComparison);
+    private readonly bool _portableDeletes;
     private bool _committed;
 
     /// <summary>Creates a set over <paramref name="root"/>. Every target is relative to it.</summary>
     /// <param name="root">The absolute or relative directory every write stays below.</param>
     /// <param name="sealedRoots">Directories nothing may write or delete below.</param>
     public ConfinedFileSet(string root, IEnumerable<string>? sealedRoots = null)
+        : this(root, sealedRoots, forcePortableDeletes: false)
+    {
+    }
+
+    // Test seam: lets a Linux test exercise the non-Linux delete and staged-temp cleanup path
+    // without changing production selection or using an environment variable.
+    internal ConfinedFileSet(
+        string root,
+        IEnumerable<string>? sealedRoots,
+        bool forcePortableDeletes)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         _root = Path.GetFullPath(root);
@@ -43,6 +54,7 @@ public sealed class ConfinedFileSet : IDisposable
             .Where(seal => !string.IsNullOrWhiteSpace(seal))
             .Select(Path.GetFullPath)
             .ToArray();
+        _portableDeletes = forcePortableDeletes;
     }
 
     /// <summary>The root every target is relative to.</summary>
@@ -318,14 +330,15 @@ public sealed class ConfinedFileSet : IDisposable
         for (var index = 0; index < segments.Length - 1; index++)
         {
             current = Path.Combine(current, segments[index]);
-            if (!Directory.Exists(current))
-                return;
-            if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0
-                || new DirectoryInfo(current).LinkTarget is not null)
+            if (new DirectoryInfo(current).LinkTarget is not null
+                || (Directory.Exists(current)
+                    && (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0))
             {
                 throw new PathSafetyException(
-                    $"'{relative}' would be written through a symbolic link.");
+                    $"'{relative}' would be accessed through a symbolic link.");
             }
+            if (!Directory.Exists(current))
+                return;
         }
     }
 
@@ -853,13 +866,15 @@ public sealed class ConfinedFileSet : IDisposable
         Directory.CreateDirectory(target);
     }
 
-    private static void DeletePortable(string target)
+    private static void DeletePortable(string root, string relative)
     {
+        RefuseLinkedParent(root, relative);
+        var target = Path.Combine(root, relative);
         if (!File.Exists(target) && !Directory.Exists(target))
             return;
-        if ((File.GetAttributes(target) & FileAttributes.ReparsePoint) != 0
-            || new DirectoryInfo(target).LinkTarget is not null)
+        if (IsLinked(target))
         {
+            // Remove the link itself; never traverse it into its target.
             File.Delete(target);
             return;
         }
@@ -890,11 +905,10 @@ public sealed class ConfinedFileSet : IDisposable
 
     private void DeleteTarget(string relative)
     {
-        var target = Path.Combine(_root, relative);
-        if (OperatingSystem.IsLinux())
-            DeleteLinux(target, _root);
+        if (OperatingSystem.IsLinux() && !_portableDeletes)
+            DeleteLinux(Path.Combine(_root, relative), _root);
         else
-            DeletePortable(target);
+            DeletePortable(_root, relative);
     }
 
     private string StageStreamLinux(string relative, Stream source, UnixFileMode? mode)
@@ -1110,7 +1124,7 @@ public sealed class ConfinedFileSet : IDisposable
             return;
         var target = Path.Combine(_root, write.Relative);
         var directory = Path.GetDirectoryName(target)!;
-        if (OperatingSystem.IsLinux())
+        if (OperatingSystem.IsLinux() && !_portableDeletes)
         {
             int parent;
             try
@@ -1131,6 +1145,16 @@ public sealed class ConfinedFileSet : IDisposable
             {
                 _ = Native.close(parent);
             }
+            return;
+        }
+        try
+        {
+            RefuseLinkedParent(_root, write.Relative);
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or PathSafetyException)
+        {
             return;
         }
         TryDeletePath(Path.Combine(directory, write.TempName));

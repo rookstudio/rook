@@ -9,16 +9,16 @@ using Re.Product.Sharing;
 
 namespace Re.Module.Sdk;
 
-/// <summary>The module contract version. This is the third module contract; a module built
+/// <summary>The module contract version. This is the fourth module contract; a module built
 /// against another version is refused before any of its types are constructed. The SDK is a
 /// compile and registration boundary, not a sandbox: modules are trusted startup code.</summary>
 public static class ModuleContract
 {
-    /// <summary>The only contract version this host understands. Version 3 adds multi-material
-    /// launch projection and provider-derived account session material, so a game can start with
-    /// several operation-scoped secrets without owning a credential vault. A module built against
-    /// an older or newer contract is refused before its types are constructed.</summary>
-    public const int Version = 3;
+    /// <summary>The only contract version this host understands. Version 4 adds distinct
+    /// command roots to the contribution catalog, so lazy CLI composition is declared by field
+    /// instead of overloading capabilities. A module built against an older or newer contract is
+    /// refused before its types are constructed.</summary>
+    public const int Version = 4;
 }
 
 /// <summary>What a module contributes to the launcher. A <see cref="Game"/> module must give the
@@ -72,9 +72,14 @@ public sealed record ModuleGameContribution(
     IReadOnlyList<string>? Tools = null);
 
 /// <summary>The declarative section of a module manifest. It is additive and may be absent; a
-/// module that declares games is checked against its runtime <c>AddGame</c> calls.</summary>
+/// module that declares games is checked against its runtime <c>AddGame</c> calls.
+/// <see cref="CommandRoots"/> names the CLI command roots for which the loader must compose this
+/// module; a command root may be declared by several modules that participate in the same surface
+/// (for example the library aggregator). The root still has to be registered as a runtime
+/// <c>ModuleCommandGroup</c> by at least one admitted module.</summary>
 public sealed record ModuleContributions(
-    IReadOnlyList<ModuleGameContribution>? Games = null);
+    IReadOnlyList<ModuleGameContribution>? Games = null,
+    IReadOnlyList<string>? CommandRoots = null);
 
 /// <summary>Stamped on a module assembly so the loader can reject an incompatible contract before
 /// it enumerates or constructs any module type.</summary>

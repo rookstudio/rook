@@ -59,7 +59,7 @@ alternate screen, pager or icon font is required.
 
 ## Version and snapshots
 
-`rl --version` prints the launcher version, the module contract version (`3`) and the bundled
+`rl --version` prints the launcher version, the module contract version (`4`) and the bundled
 contracts assembly version.
 `rl kernel snapshot SUBJECT --kind KIND` reports what a snapshot would cover for any ecosystem that
 claims the snapshotable verb.

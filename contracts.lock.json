@@ -3,14 +3,14 @@
   "contracts": {
     "Re.Module.Contracts": {
       "state": "unstable",
-      "version": 20,
+      "version": 22,
       "file": "tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Contracts.txt",
-      "sha256": "5b2221de3396be8f6735c6f397c09f2cd85f4fceb7024c7392307ffadc2cf6de",
+      "sha256": "cf19b3b6eb85ccc0fc998d37613752931b133238615c89cc9c2e1806a056c7e1",
       "lastDecision": {
         "date": "2026-12-14",
-        "reason": "Add opt-in deployment conflict policy, file priority/owner and blocking conflict flag",
+        "reason": "Bump module contract to 4 for contributes.commandRoots",
         "adr": "",
-        "version": 20
+        "version": 22
       }
     }
   }

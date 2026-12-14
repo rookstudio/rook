@@ -53,7 +53,7 @@ supported.
   key.
 - Launcher, SDK and module versions are owned by their manifests and `Directory.Build.props`; do
   not repeat the numbers here. `scripts/release.sh check` is the one release-identity check and
-  runs in the launcher gate. `ModuleContract.Version` is `3`: multi-material launch projection,
+  runs in the launcher gate. `ModuleContract.Version` is `4`: declarative command roots, multi-material launch projection,
   provider-derived account session material, typed account challenges, optional ordering, content
   query/apply and typed selected identity extend the contribution model, so a module built against
   an older contract is refused before load and must be rebuilt. Kernel-contract additions remain

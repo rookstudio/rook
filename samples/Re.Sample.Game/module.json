@@ -10,7 +10,7 @@
   "version": "1.0.0",
   "assembly": "Re.Sample.Game.dll",
   "entry": "Re.Sample.Game.GameModule",
-  "minHostApi": 3,
+  "minHostApi": 4,
   "permissions": [],
   "settings": [],
   "capabilities": [

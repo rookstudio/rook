@@ -51,8 +51,8 @@ missing means 1, `kind` missing means an extension, `distribution` missing means
 | `permissions` | Declared permissions; admission metadata, not a sandbox. |
 | `settings` | Deployment setting names the module may read. |
 | `platforms` | Supported operating systems; empty means all. |
-| `capabilities` | Lowercase `domain:name` names; descriptive except the reserved `command:<root>` lazy-composition namespace. |
-| `contributes` | Schema 3. Games a surface can show without loading the assembly. |
+| `capabilities` | Lowercase `domain:name` names; descriptive only. |
+| `contributes` | Schema 3. Games a surface can show without loading the assembly, and `commandRoots` for lazy composition. |
 | `sha256` | Entry assembly digest, 64 hexadecimal characters. |
 | `signature`, `signatureAlgorithm`, `signatureVersion` | Admission signature and the canonical text it covers. |
 | `files` | Files covered by signature version 2, 3 or 4, each with its SHA-256. |
@@ -67,11 +67,13 @@ dependency is ordered when present but never skips its dependent.
 `tools` are optional and bounded exactly as the host validates them. A game `roots` entry names a
 CLI command root owned by that game.
 
-The reserved `command:<root>` capability declares that a module participates in lazy composition
-for that CLI root. The loader admits participating modules and their manifest dependency closure;
-the root must still be registered as a command group by one admitted module. Signed modules must
-use signature version 3 or later (which binds the capability list); unbound version-1/2
-capabilities are ignored for routing. Platform command roots are never narrowed.
+`contributes.commandRoots[]` names CLI command roots the module participates in for lazy
+composition (for example `recipe`, `proton`, `library`). The loader admits every participating
+module plus its manifest dependency closure; one admitted module must still register the root as a
+command group. A root may be shared by several modules when they form one surface (the library
+aggregator). Duplicate or malformed roots are refused, a root cannot also appear in
+`contributes.games[].roots`, and platform command roots are never narrowed. Signed manifests must
+use signature version 3 or later, which binds `contributes.commandRoots`.
 
 Pinned trust requires signature version 4: versions 1-3 do not bind the normalized dependency
 graph, so a signature could be carried over to a different `requires` range.

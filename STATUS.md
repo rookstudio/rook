@@ -9,7 +9,7 @@ breaking changes are expected. This page is the source of truth for maturity.
 - Workspace contract mode is `stabilizing` (`workspace/workspace.json`). Public surface changes
   update the approval baseline and `contracts.lock.json` with a recorded reason; a decision also
   gets an ADR. Freezing is a later, explicit step.
-- `ModuleContract.Version` is `3`, the current host API generation. A module built against another
+- `ModuleContract.Version` is `4`, the current host API generation. A module built against another
   generation is refused before load and must be rebuilt.
 - `Re.Module.Contracts` and `Re.Module.Sdk` are `0.1.0-pre` with assembly version `3.0.0.0`.
   Package version and host API generation are different numbers on purpose.

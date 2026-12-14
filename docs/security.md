@@ -39,13 +39,13 @@ Private-key custody and CI-only release signing are covered in [key-custody.md](
   later module but cannot replace paths, the product store, jobs or account providers. A registration
   failure is a load diagnostic, not a platform crash.
 - A lazy command root narrows which modules are composed, never which checks an active module
-  passes. Only roots declared by `contributes.games[].roots` or the reserved
-  `command:<root>` capability are eligible; platform roots, home, help, completion and unknown
-  roots compose the full set. The capability is honored only for unsigned modules or signature
-  version 3+ (which binds capabilities); an unbound version-1/2 capability is ignored for routing.
-  Every admitted module still gets the full trust, revocation, ABI and dependency checks, the
-  declared root must be registered as a command group, and `module list`, `doctor` and other
-  diagnostics always load everything. Skipped modules are never executed for that invocation.
+  passes. Only roots declared by `contributes.games[].roots` or `contributes.commandRoots` are
+  eligible; platform roots, home, help, completion and unknown roots compose the full set.
+  `contributes` requires signature version 3+ when signed (version 4 under pinned trust), so adding
+  or changing a root requires re-signing. Every admitted module still gets the full trust,
+  revocation, ABI and dependency checks, the declared root must be registered as a command group,
+  and `module list`, `doctor` and other diagnostics always load everything. Skipped modules are
+  never executed for that invocation.
 - `module install`/`update`/`rollback` stage and validate through the production loader, which
   executes the package's module code (`Register`/`Configure`) before the tree is moved into place.
   That is an intentional part of installation, not a verification-only step; `module verify` is the

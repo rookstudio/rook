@@ -80,18 +80,17 @@ snapshot untouched. `chmod` runs only when a mode is wrong, not on every healthy
   target; catalogue packs without a local install do not inspect loader files; untracked deployment
   files are not hashed on a shallow scan.
 - **Lazy declared-root composition.** A game manifest names its command roots in
-  `contributes.games[].roots`; an extension module declares participation with the reserved,
-  signed `command:<root>` capability. When the first positional argument is a declared root, the
-  loader admits only the participating modules and their manifest dependency closure; other
-  modules are never verified, loaded or registered for that invocation. Platform roots (`status`,
-  `module`, `doctor`, `overview`, …), home, `--help`, completion and unknown roots keep the full
-  composition. A module capability is honored only when the module is unsigned or its signature
-  is version 3+ (the version that binds capabilities); unbound version-1/2 capabilities are
-  ignored for routing. Account providers participate in the account-using game roots
-  (`minecraft`, `hytale`, `ss14`, `sunrise`) and `drg-mint` participates in `drg`. A `library`
-  command is an aggregator: game modules, recipes, account providers, steam, proton and drg-mint
-  also declare `command:library`, so the live library output is identical while unrelated
-  `discord`, `netplay`, `dev` and `sharing` modules are skipped.
+  `contributes.games[].roots`; any module (including an extension) declares participation in
+  `contributes.commandRoots`. When the first positional argument is a declared root, the loader
+  admits only the participating modules and their manifest dependency closure; other modules are
+  never verified, loaded or registered for that invocation. Platform roots (`status`, `module`,
+  `doctor`, `overview`, …), home, `--help`, completion and unknown roots keep the full
+  composition. `contributes` is bound by signature version 3+ (version 4 under pinned trust).
+  Account providers participate in the account-using game roots (`minecraft`, `hytale`, `ss14`,
+  `sunrise`) and `drg-mint` participates in `drg`. A `library` command is an aggregator: game
+  modules, recipes, account providers, steam, proton and drg-mint also declare `library` in
+  `contributes.commandRoots`, so the live library output is identical while unrelated `discord`,
+  `netplay`, `dev` and `sharing` modules are skipped.
 - **Compact recipes registration cache.** `PackCatalog` caches `PackRegistration` records next to
   the full pack document and reads them at startup. `Packs` stays lazy; `RecipeRuntime.RequirePack`
   materializes one body on demand. A full-cache-only installation parses it once, writes the

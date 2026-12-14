@@ -40,6 +40,9 @@ public sealed record ModuleTrustAuditEntry(
     /// <summary>Games the manifest declares without loading the assembly. Empty when the
     /// manifest has no schema-3 catalog.</summary>
     public IReadOnlyList<ModuleGameContribution> Games { get; init; } = [];
+
+    /// <summary>CLI command roots this module participates in for lazy composition.</summary>
+    public IReadOnlyList<string> CommandRoots { get; init; } = [];
 }
 
 /// <summary>The result of auditing installed manifests without executing module code.</summary>
@@ -247,6 +250,7 @@ public static class ModuleTrustAudit
                     : ModuleDistributions.Bundled,
                 Execution = ModuleExecution.Normalize(manifest.Execution),
                 Games = manifest.Contributes?.Games?.ToArray() ?? [],
+                CommandRoots = manifest.Contributes?.CommandRoots?.ToArray() ?? [],
                 Error = trust.Error,
             });
             if (trust.Error is not null)

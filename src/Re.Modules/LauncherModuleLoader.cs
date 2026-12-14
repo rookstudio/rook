@@ -481,9 +481,9 @@ public static class LauncherModuleLoader
         if (manifests.Count == 0)
             return result;
 
-        // A declared command root can be served without registering every other module. Game
-        // roots live in contributes.games[].roots; extension roots use the reserved signed
-        // `command:<root>` capability. Unknown and platform roots keep the full composition.
+        // A declared command root can be served without registering every other module. Roots
+        // live in contributes.games[].roots and contributes.commandRoots; unknown and platform
+        // roots keep the full composition.
         var activeModuleIds = ActiveModuleIds(manifests, activeCommandRoot);
         if (activeModuleIds is not null && StartupTrace.IsEnabled)
             StartupTrace.Mark($"loader: active modules {activeModuleIds.Count}");
@@ -2269,29 +2269,7 @@ public static class LauncherModuleLoader
         {
             return true;
         }
-
-        // Capabilities are bound by signature version 3+. A version-1/2 signed manifest keeps
-        // loading, but its unbound capabilities must never steer composition.
-        if (!string.IsNullOrWhiteSpace(manifest.Signature)
-            && manifest.SignatureVersion < ModuleSignaturePayload.ManifestAndFilesVersion)
-        {
-            return false;
-        }
-
-        foreach (var capability in manifest.Capabilities ?? [])
-        {
-            const string prefix = "command:";
-            if (capability.Length > prefix.Length
-                && capability.StartsWith(prefix, StringComparison.Ordinal)
-                && string.Equals(
-                    capability[prefix.Length..],
-                    root,
-                    StringComparison.Ordinal))
-            {
-                return true;
-            }
-        }
-        return false;
+        return manifest.Contributes?.CommandRoots?.Contains(root, StringComparer.Ordinal) == true;
     }
 
     private sealed class ModuleBuilder(ModuleServices services) : IModuleBuilder

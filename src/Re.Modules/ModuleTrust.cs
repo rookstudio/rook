@@ -393,6 +393,10 @@ public sealed record ModuleSignatureDeclarations(
     /// text. Absent on manifests without a schema-3 catalog.</summary>
     public IReadOnlyList<ModuleGameContribution> Games { get; init; } = [];
 
+    /// <summary>CLI command roots this module participates in for lazy composition, ordered in the
+    /// canonical text. Signature version 3 binds them when present.</summary>
+    public IReadOnlyList<string> CommandRoots { get; init; } = [];
+
     /// <summary>The normalized dependency graph, ordered by id in the canonical text. Signature
     /// version 4 binds this; earlier versions leave it unbound.</summary>
     public IReadOnlyList<ModuleRequirement> Requires { get; init; } = [];
@@ -450,7 +454,8 @@ public sealed record ModuleSignaturePayload(
     /// schemaVersion, normalized kind, normalized distribution, assembly, entry, normalized
     /// execution, contractVersion (or empty), declared-after order, declared-optional order, sorted
     /// settings and sorted capabilities, then one `game` line per contributed game (id, name,
-    /// sorted store ids, executable, roots, tools). Version 4 adds one `requires` line per
+    /// sorted store ids, executable, roots, tools), then one `commandRoot` line per contributed
+    /// command root in ordinal order. Version 4 adds one `requires` line per
     /// normalized dependency (id, range, optional flag) in ordinal id order. Permissions,
     /// capability and store lists are sorted ordinally and joined with commas; an empty set leaves
     /// an empty line.</summary>
@@ -503,6 +508,12 @@ public sealed record ModuleSignaturePayload(
                     .Append(game.Executable ?? string.Empty).Append('\t')
                     .Append(string.Join(",", game.Roots ?? [])).Append('\t')
                     .Append(string.Join(",", game.Tools ?? [])).Append('\n');
+            }
+            foreach (var root in (declarations.CommandRoots ?? [])
+                         .Distinct(StringComparer.Ordinal)
+                         .OrderBy(root => root, StringComparer.Ordinal))
+            {
+                builder.Append("commandRoot\t").Append(root).Append('\n');
             }
 
             if (SignatureVersion >= DependencyGraphVersion)

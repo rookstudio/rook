@@ -33,7 +33,10 @@
       "description": "Required. Full type name of the ILauncherModule implementation in the entry assembly. The loader refuses an empty value, more than 260 characters or control characters."
     },
     "after": {
-      "type": ["array", "null"],
+      "type": [
+        "array",
+        "null"
+      ],
       "maxItems": 64,
       "uniqueItems": true,
       "items": {
@@ -42,7 +45,10 @@
       "description": "Optional. Hard ordering dependencies: each module id must already be installed and is loaded before this one. Absent or empty means no hard dependencies. The loader refuses more than 64 entries, an id that is not a valid module token, a duplicate or a self-reference."
     },
     "afterOptional": {
-      "type": ["array", "null"],
+      "type": [
+        "array",
+        "null"
+      ],
       "maxItems": 64,
       "uniqueItems": true,
       "items": {
@@ -51,7 +57,10 @@
       "description": "Optional, schema 2 and later. Ordering hints, not dependencies: an id that is present is ordered before this module, while an absent id is ignored and never skips this module. The same 64-entry, token, duplicate and self-reference rules as 'after' apply."
     },
     "requires": {
-      "type": ["array", "null"],
+      "type": [
+        "array",
+        "null"
+      ],
       "maxItems": 64,
       "items": {
         "$ref": "#/$defs/requirement"
@@ -60,23 +69,50 @@
     },
     "schemaVersion": {
       "type": "integer",
-      "enum": [1, 2, 3, 4],
+      "enum": [
+        1,
+        2,
+        3,
+        4
+      ],
       "default": 1,
       "description": "Optional. Manifest schema version this file follows. The host supports 1 through 4 and refuses anything outside that range. Missing means 1. Schema 2 introduced optional ordering; schema 3 introduced 'contributes'; schema 4 introduced 'requires'."
     },
     "kind": {
-      "type": ["string", "null"],
-      "enum": ["game", "extension", null],
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "game",
+        "extension",
+        null
+      ],
       "description": "Optional. What the module is for: 'game' for a playable ecosystem, 'extension' or absent for account providers, tools and shared services. The host compares case-insensitively and refuses any other value. A schema-3 or later game must declare contributes.games."
     },
     "distribution": {
-      "type": ["string", "null"],
-      "enum": ["bundled", "registry", null],
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "bundled",
+        "registry",
+        null
+      ],
       "description": "Optional. How the module ships: 'bundled' beside the launcher or 'registry' as a separate package discovered through the signed registry. Missing means 'bundled' (extends existing manifests). The host compares case-insensitively and refuses any other value."
     },
     "execution": {
-      "type": ["string", "null"],
-      "enum": ["in-process", "isolated", "", null],
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "in-process",
+        "isolated",
+        "",
+        null
+      ],
       "description": "Optional. Where the module's commands run: 'in-process' (absent or empty also means in-process) inside the host, or 'isolated' in a worker process. The host trims and lower-cases the value and refuses an unknown mode before any assembly is loaded."
     },
     "version": {
@@ -94,12 +130,18 @@
       "description": "Optional. Minimum host API the module requires. The host refuses a value below 1 or above the API its own build provides. Missing means 1."
     },
     "contractVersion": {
-      "type": ["integer", "null"],
+      "type": [
+        "integer",
+        "null"
+      ],
       "minimum": 1,
       "description": "Optional and descriptive only. The Re.Module.Contracts version the module claims it was built against. The loader reads the authoritative reference from the assembly's PE metadata instead."
     },
     "permissions": {
-      "type": ["array", "null"],
+      "type": [
+        "array",
+        "null"
+      ],
       "uniqueItems": true,
       "items": {
         "$ref": "#/$defs/settingName"
@@ -107,7 +149,10 @@
       "description": "Optional. Permission names the manifest declares. They are admission metadata, not a sandbox. The loader refuses an empty, whitespace-only, over-128-character or control-bearing entry, an entry containing ',', '=' or a tab, and a duplicate."
     },
     "settings": {
-      "type": ["array", "null"],
+      "type": [
+        "array",
+        "null"
+      ],
       "uniqueItems": true,
       "items": {
         "$ref": "#/$defs/settingName"
@@ -115,17 +160,30 @@
       "description": "Optional. Deployment setting names the module may read through ModuleOptions. The host exposes only keys listed here; absent or empty means none. The same per-entry and duplicate rules as permissions apply."
     },
     "platforms": {
-      "type": ["array", "null"],
+      "type": [
+        "array",
+        "null"
+      ],
       "maxItems": 6,
       "uniqueItems": true,
       "items": {
         "type": "string",
-        "enum": ["linux", "windows", "macos", "freebsd", "android", "ios"]
+        "enum": [
+          "linux",
+          "windows",
+          "macos",
+          "freebsd",
+          "android",
+          "ios"
+        ]
       },
       "description": "Optional. Operating systems this module supports. Absent or empty means every platform. The loader refuses an unknown token, a duplicate or more than six entries, and refuses to load the module when the current host platform is not listed."
     },
     "capabilities": {
-      "type": ["array", "null"],
+      "type": [
+        "array",
+        "null"
+      ],
       "maxItems": 32,
       "uniqueItems": true,
       "items": {
@@ -136,43 +194,79 @@
       "description": "Optional. Lowercase 'domain:name' capability names declared for non-executing surfaces such as module list. They are descriptive, not permission grants, and the host does not enforce them. Each segment starts with a lowercase letter, contains lowercase letters, digits, '.' or '-' and has no leading, trailing or doubled separator; the first segment is at most 48 characters and the second at most 47. More than 32 entries or a duplicate is refused."
     },
     "contributes": {
-      "type": ["object", "null"],
+      "type": [
+        "object",
+        "null"
+      ],
       "additionalProperties": false,
       "properties": {
         "games": {
-          "type": ["array", "null"],
+          "type": [
+            "array",
+            "null"
+          ],
           "maxItems": 32,
           "items": {
             "$ref": "#/$defs/game"
           },
           "description": "Optional. Catalog entries a surface can show without loading the assembly. A game module's runtime AddGame set is checked against these ids."
+        },
+        "commandRoots": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+          },
+          "description": "Optional. CLI command roots this module participates in for lazy composition. At most 32 roots of at most 64 characters; each starts with an ASCII letter or digit and uses letters, digits, \"-\", \"_\", \".\", or \":\". A duplicate or a root also listed in contributes.games[].roots is refused. One admitted module must register the root as a command group."
         }
       },
-      "description": "Optional, schema 3 and later. Declarative catalog contributions. A manifest that declares contributes must use schema 3, and under pinned trust it must also carry signature version 4. A schema-3-or-later module with kind 'game' must declare at least one contributes.games entry."
+      "description": "Optional, schema 3 and later. Declarative catalog contributions: game catalog entries and lazy command-root participation. A manifest that declares contributes must use schema 3, and under pinned trust it must also carry signature version 4. A schema-3-or-later module with kind 'game' must declare at least one contributes.games entry."
     },
     "sha256": {
-      "type": ["string", "null"],
+      "type": [
+        "string",
+        "null"
+      ],
       "pattern": "^[0-9a-fA-F]{64}$",
       "description": "Optional. SHA-256 digest of the entry assembly, as 64 hexadecimal characters. Pinned trust requires this field together with signature; permissive trust verifies it when present."
     },
     "signature": {
-      "type": ["string", "null"],
+      "type": [
+        "string",
+        "null"
+      ],
       "description": "Optional. Base64 ECDSA P-256 SHA-256 signature over the canonical signature payload. Pinned trust requires it together with sha256; a signature without a digest is refused."
     },
     "signatureAlgorithm": {
       "type": "string",
-      "enum": ["ecdsa-p256-sha256"],
+      "enum": [
+        "ecdsa-p256-sha256"
+      ],
       "default": "ecdsa-p256-sha256",
       "description": "Optional. Algorithm of 'signature'. Missing defaults to 'ecdsa-p256-sha256'. When a signature is present the host compares the value case-insensitively and refuses any other algorithm."
     },
     "signatureVersion": {
       "type": "integer",
-      "enum": [1, 2, 3, 4],
+      "enum": [
+        1,
+        2,
+        3,
+        4
+      ],
       "default": 1,
       "description": "Optional. Which canonical text the signature covers: 1 (or absent) signs the identity and entry assembly digest only; 2 additionally signs every file named in files; 3 also signs the loader-relevant manifest declarations; 4 also signs the normalized requires dependency graph. The host refuses any other value. Pinned trust admits only version 4."
     },
     "files": {
-      "type": ["array", "null"],
+      "type": [
+        "array",
+        "null"
+      ],
       "items": {
         "$ref": "#/$defs/signedFile"
       },
@@ -189,13 +283,18 @@
     "requirement": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id"],
+      "required": [
+        "id"
+      ],
       "properties": {
         "id": {
           "$ref": "#/$defs/dependency"
         },
         "range": {
-          "type": ["string", "null"],
+          "type": [
+            "string",
+            "null"
+          ],
           "maxLength": 128,
           "description": "Optional. Semantic version range: exact versions, '*', comma/space separated comparisons, caret and tilde. Missing or empty means '*'."
         },
@@ -217,7 +316,10 @@
     "signedFile": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["path", "sha256"],
+      "required": [
+        "path",
+        "sha256"
+      ],
       "properties": {
         "path": {
           "type": "string",
@@ -236,7 +338,10 @@
     "game": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "name"],
+      "required": [
+        "id",
+        "name"
+      ],
       "properties": {
         "id": {
           "type": "string",
@@ -253,7 +358,10 @@
           "description": "Required. Display name shown before the assembly loads."
         },
         "storeIds": {
-          "type": ["object", "null"],
+          "type": [
+            "object",
+            "null"
+          ],
           "maxProperties": 16,
           "propertyNames": {
             "type": "string",
@@ -269,13 +377,19 @@
           "description": "Optional. Store slug (for example 'steam') to store id. At most 16 entries; each key is a store token and each value a non-whitespace value of at most 128 characters without ',', '=', tab or control characters."
         },
         "executable": {
-          "type": ["string", "null"],
+          "type": [
+            "string",
+            "null"
+          ],
           "maxLength": 512,
           "pattern": "^[^\\u0000-\\u001F\\u007F]*$",
           "description": "Optional. Executable path or name used to detect the game, at most 512 characters without control characters."
         },
         "roots": {
-          "type": ["array", "null"],
+          "type": [
+            "array",
+            "null"
+          ],
           "maxItems": 32,
           "items": {
             "$ref": "#/$defs/catalogPath"
@@ -283,7 +397,10 @@
           "description": "Optional. Candidate game roots, at most 32 non-whitespace values of at most 512 characters without ',', '=', tab or control characters."
         },
         "tools": {
-          "type": ["array", "null"],
+          "type": [
+            "array",
+            "null"
+          ],
           "maxItems": 32,
           "items": {
             "$ref": "#/$defs/catalogPath"

@@ -38,15 +38,15 @@ public sealed class ModuleContributesTests
     }
 
     [Fact]
-    public void CommandCapabilitySelectsTheModuleAndItsDependencyClosure()
+    public void CommandRootsSelectTheModuleAndItsDependencyClosure()
     {
         var manifests = new[]
         {
             new ModuleManifest
             {
                 Id = "recipe",
-                SchemaVersion = 2,
-                Capabilities = ["command:recipe"],
+                SchemaVersion = 3,
+                Contributes = new ModuleContributions(CommandRoots: ["recipe"]),
                 After = ["loaders"],
             },
             new ModuleManifest { Id = "loaders" },
@@ -60,21 +60,36 @@ public sealed class ModuleContributesTests
     }
 
     [Fact]
-    public void UnboundCommandCapabilityDoesNotSelectAComposition()
+    public void CommandRootsRequireSchemaThreeAndRejectDuplicates()
     {
-        var manifests = new[]
-        {
-            new ModuleManifest
+        using var tree = new TempTree();
+        var directory = tree.PathFor("old");
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, "module.json"), """
             {
-                Id = "legacy",
-                SchemaVersion = 2,
-                Signature = "signed",
-                SignatureVersion = ModuleSignaturePayload.AllFilesVersion,
-                Capabilities = ["command:legacy"],
-            },
-        };
+              "schemaVersion": 1,
+              "id": "old",
+              "assembly": "Old.dll",
+              "entry": "Old.Module",
+              "contributes": { "commandRoots": ["old"] }
+            }
+            """);
+        ModuleManifestReader.TryRead(directory, out _, out var schemaError).Should().BeFalse();
+        schemaError.Should().Contain("contributes requires schema 3");
 
-        LauncherModuleLoader.ActiveModuleIds(manifests, "legacy").Should().BeNull();
+        var duplicate = tree.PathFor("due");
+        Directory.CreateDirectory(duplicate);
+        File.WriteAllText(Path.Combine(duplicate, "module.json"), """
+            {
+              "schemaVersion": 3,
+              "id": "due",
+              "assembly": "Due.dll",
+              "entry": "Due.Module",
+              "contributes": { "commandRoots": ["recipe", "recipe"] }
+            }
+            """);
+        ModuleManifestReader.TryRead(duplicate, out _, out var rootError).Should().BeFalse();
+        rootError.Should().Contain("declares command root 'recipe' twice");
     }
 
     [Fact]

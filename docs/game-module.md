@@ -38,7 +38,7 @@ Add `module.json` next to the project and copy it to the output:
   "kind": "game",
   "id": "terraria",
   "version": "0.1.0-pre",
-  "minHostApi": 3,
+  "minHostApi": 4,
   "distribution": "registry",
   "assembly": "Re.Module.Terraria.dll",
   "entry": "Re.Module.Terraria.TerrariaModule",

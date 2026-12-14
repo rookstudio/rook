@@ -102,10 +102,7 @@ internal sealed record ModuleManifest
 
     /// <summary>Module-owned capability names this manifest declares for non-executing surfaces
     /// such as <c>module list</c>. Names are lowercase <c>domain:name</c> tokens; they are
-    /// descriptive, not permission grants, and the host does not enforce them. One reserved
-    /// namespace is routed by the loader: <c>command:&lt;root&gt;</c> declares that the module
-    /// participates in a lazy composition for that CLI root. It is honored only when the
-    /// capability is signed (signature version 3+) or the module is unsigned.</summary>
+    /// descriptive, not permission grants, and the host does not enforce them.</summary>
     public IReadOnlyList<string>? Capabilities { get; init; }
 
     /// <summary>Declarative catalog contributions. Schema 3; absent on older manifests. A game
@@ -151,6 +148,7 @@ internal sealed record ModuleManifest
         Capabilities?.ToArray() ?? [])
     {
         Games = Contributes?.Games?.ToArray() ?? [],
+        CommandRoots = Contributes?.CommandRoots?.ToArray() ?? [],
         Requires = Requirements(),
     };
 
@@ -577,6 +575,21 @@ internal static class ModuleCompatibility
 
     private static string? ValidateContributions(ModuleManifest manifest)
     {
+        var commandRootSet = new HashSet<string>(StringComparer.Ordinal);
+        var commandRoots = manifest.Contributes?.CommandRoots;
+        if (commandRoots is not null)
+        {
+            if (commandRoots.Count > 32)
+                return $"Module '{manifest.Id}' declares {commandRoots.Count} command roots; "
+                    + "the maximum is 32.";
+            foreach (var root in commandRoots)
+            {
+                if (!IsContributionToken(root) || root.Length > 64)
+                    return $"Module '{manifest.Id}' has an invalid command root '{root}'.";
+                if (!commandRootSet.Add(root))
+                    return $"Module '{manifest.Id}' declares command root '{root}' twice.";
+            }
+        }
         var games = manifest.Contributes?.Games;
         if (games is null || games.Count == 0)
             return null;
@@ -620,6 +633,11 @@ internal static class ModuleCompatibility
                     || HasCanonicalDelimiter(root))
                 {
                     return $"Module '{manifest.Id}' game '{game.Id}' has an invalid root.";
+                }
+                if (commandRootSet.Contains(root))
+                {
+                    return $"Module '{manifest.Id}' declares root '{root}' in both "
+                        + "contributes.commandRoots and contributes.games.";
                 }
             }
             foreach (var tool in game.Tools ?? [])

@@ -37,7 +37,7 @@ manifest="$root/output/$module/module.json"
 }
 id=$(jq -r '.id' "$manifest")
 jq -e '.schemaVersion == 4
-    and .minHostApi == 3
+    and .minHostApi == 4
     and (.contributes.games | length) == 1
     and .contributes.games[0].id == ("eco:" + .id)' "$manifest" >/dev/null || {
     printf 'module new did not produce a schema-4 game catalog\n' >&2

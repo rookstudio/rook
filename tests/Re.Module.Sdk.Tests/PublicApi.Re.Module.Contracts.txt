@@ -590,9 +590,9 @@ type Re.Module.Sdk.ModuleConformanceReport
   property System.Collections.Generic.IReadOnlyList<System.Type> Commands
   property System.String ModuleId
 type Re.Module.Sdk.ModuleContract
-  field System.Int32 Version = 3
+  field System.Int32 Version = 4
 type Re.Module.Sdk.ModuleContributions
-  ctor(System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.ModuleGameContribution>)
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.ModuleGameContribution>, System.Collections.Generic.IReadOnlyList<System.String>)
   method Re.Module.Sdk.ModuleContributions <Clone>$()
   method System.Boolean Equals(Re.Module.Sdk.ModuleContributions)
   method System.Boolean Equals(System.Object)
@@ -600,8 +600,9 @@ type Re.Module.Sdk.ModuleContributions
   method System.Boolean op_Inequality(Re.Module.Sdk.ModuleContributions, Re.Module.Sdk.ModuleContributions)
   method System.Int32 GetHashCode()
   method System.String ToString()
-  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.ModuleGameContribution>)
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.ModuleGameContribution>, ref System.Collections.Generic.IReadOnlyList<System.String>)
   property System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.ModuleGameContribution> Games
+  property System.Collections.Generic.IReadOnlyList<System.String> CommandRoots
 type Re.Module.Sdk.ModuleGameContribution
   ctor(System.String, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>)
   method Re.Module.Sdk.ModuleGameContribution <Clone>$()

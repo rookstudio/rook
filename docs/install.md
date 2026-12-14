@@ -2,7 +2,7 @@
 
 > **No supported public release exists yet.** Build the source launcher using the layout in
 > [`../CONTRIBUTING.md`](../CONTRIBUTING.md) and the `Build from source` section of
-> [`../README.md`](../README.md#build-from-source). Only the source contract-3 line is supported.
+> [`../README.md`](../README.md#build-from-source). Only the source contract-4 line is supported.
 
 A release tarball is a self-contained Linux x86-64 archive containing `rl`, its bundled
 `modules/` and `sdk-feed/`. Games are separate module packages and are not in the launcher archive.

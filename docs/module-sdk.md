@@ -34,11 +34,11 @@ that experiments and first-party modules use the same surface. See
 
 ## Contract version
 
-`ModuleContract.Version` is **3**. It is the contribution model that replaced the split readiness
-and launcher-game surfaces: one `IGameStatus` per game, a game-neutral `LauncherInstanceView`,
-typed launch refusals and a seeded platform service set. A module compiled against contract 1 or
-any other stamp is refused and must be rebuilt against host contract 3
-(`Re.Module.Contracts` package 0.1.0-pre, assembly 3.0.0.0).
+`ModuleContract.Version` is **4**. It carries the contribution model: one `IGameStatus` per game,
+a game-neutral `LauncherInstanceView`, typed launch refusals, a seeded platform service set and
+the declarative `contributes` catalog (`games`, `commandRoots`). A module compiled against any
+other stamp is refused and must be rebuilt against host contract 4
+(`Re.Module.Contracts` package 0.1.0-pre, assembly 4.0.0.0).
 
 Admission happens twice, in this order:
 
@@ -57,8 +57,8 @@ fields are rejected. A missing `schemaVersion` means 1, so existing manifests ke
 The optional `platforms` list (`linux`, `windows`, `macos`, `freebsd`, `android`, `ios`) is also
 validated; absent or empty means every platform. The signed registry carries the same field for
 discovery, and the loaded manifest is checked again before an assembly is loaded.
-Rebuilt modules declare `"minHostApi": 3`; a module that names `minHostApi` 3 on a host that speaks
-contract 3 loads, and one that still names 1 is accepted by the manifest check but then refused by
+Rebuilt modules declare `"minHostApi": 4`; a module that names `minHostApi` 4 on a host that speaks
+contract 4 loads, and one that still names 1 is accepted by the manifest check but then refused by
 the assembly check if it was built against the old contract.
 
 ## Reference
@@ -81,8 +81,8 @@ declarations, the module contract stamp and direct host references without addin
 changing the compile surface. See [`module-analyzers.md`](module-analyzers.md) for the rule IDs,
 the MSBuild `ROOK0001` check and suppression guidance.
 
-Pin the version you tested. The current source line is `0.1.0-pre` with assembly version `3.0.0.0` and
-host contract 3. `dotnet add package` resolves the newest published version, which may not be this
+Pin the version you tested. The current source line is `0.1.0-pre` with assembly version `4.0.0.0` and
+host contract 4. `dotnet add package` resolves the newest published version, which may not be this
 line; use an explicit version in the project file.
 
 `FetchView`, `FetchArt`, `ProductPresentation` and the `Launcher*` payloads live in
@@ -574,7 +574,7 @@ The extended schema is optional; `platforms` restricts the host where the module
   "assembly": "Re.Sample.ExternalModule.dll",
   "entry": "Re.Sample.ExternalModule.ExternalModule",
   "after": [],
-  "minHostApi": 3,
+  "minHostApi": 4,
   "permissions": ["network", "process"],
   "settings": ["RELIB_MY_CLIENT_ID"],
   "platforms": ["linux"],
@@ -601,11 +601,10 @@ assembly. It is **not** a permission grant and is not enforced. Signature versio
 the capability list, so changing it requires re-signing, but it still grants nothing.
 An invalid or duplicate capability declaration is refused before assembly load.
 
-The reserved `command:<root>` capability namespace is the one routing exception: it tells the
-loader that this module must participate when `rl <root> ...` is invoked, so unrelated modules can
-stay unloaded. The capability selects composition only; the command root still has to be registered
-as a `ModuleCommandGroup`. Routing honors unsigned modules and signature-version-3+ modules only;
-platform roots always compose the full module set.
+Capabilities are not routing. Lazy composition is declared in
+`contributes.commandRoots`: the loader composes every module naming `rl <root> ...` plus its
+manifest dependency closure, and one admitted module must still register that root as a
+`ModuleCommandGroup`. Platform roots always compose the full module set.
 
 `execution` is `in-process` (the default) or `isolated`. In `isolated` mode the host still loads
 the module to own its command declarations, help and completion, then runs each command in a child
@@ -638,7 +637,8 @@ Schema 3 adds an optional declarative catalog:
 "contributes": {
   "games": [
     { "id": "eco:example", "name": "Example", "storeIds": { "steam": "123" } }
-  ]
+  ],
+  "commandRoots": ["example"]
 }
 ```
 
@@ -658,20 +658,21 @@ not a malicious module.
 
 ## Compatibility policy
 
-- Assembly contract: the pre-load PE reference must name `Re.Module.Contracts` major 3, and the
-  post-load assembly stamp must equal `ModuleContract.Version` (3) exactly. Either mismatch is
+- Assembly contract: the pre-load PE reference must name `Re.Module.Contracts` major 4, and the
+  post-load assembly stamp must equal `ModuleContract.Version` (4) exactly. Either mismatch is
   refused before the module type is constructed; rebuild the module against the current Contracts
   package. There is no binary fallback or negotiation.
 - Manifest schema: this host accepts schema 1, 2, 3 and 4. A missing `schemaVersion` means 1.
-  Schema 2 adds `afterOptional`; schema 3 adds `contributes`; schema 4 adds `requires`. A future
-  format must add a new schema version rather than silently reusing this one.
+  Schema 2 adds `afterOptional`; schema 3 adds `contributes` (`games` and `commandRoots`);
+  schema 4 adds `requires`. A future format must add a new schema version rather than silently
+  reusing this one.
 - Dependency graph: `requires` carries an id, an optional semantic version range and an optional
   flag. `after` and `afterOptional` remain the legacy spelling and are normalized into the same
   list. Pinned trust requires signature version 4, which binds that normalized list; versions 1-3
   are refused because a `requires` range could otherwise change after signing.
 - Host API: `minHostApi` is the minimum assembly API a module needs. Values below 1 or above
-  `ModuleContract.Version` (3) are refused with a named diagnostic. Rebuilt in-tree modules declare
-  3; the scaffold writes `minHostApi: 3`, schema 4 with `contributes.games`, and package version
+  `ModuleContract.Version` (4) are refused with a named diagnostic. Rebuilt in-tree modules declare
+  4; the scaffold writes `minHostApi: 4`, schema 4 with `contributes.games`, and package version
   `0.1.0-pre` by default. That package version is published; see [Scaffold](#scaffold).
 - Fields: unknown manifest fields are rejected instead of ignored. Renaming or removing a field is
   a schema change, not a compatibility shim.
@@ -682,12 +683,12 @@ not a malicious module.
 
 - `Re.Module.Contracts`, `Re.Module.Sdk`, `Re.Module.Testing` and the opt-in
   `Re.Module.Analyzers` are released together at the SDK package version;
-  `ModuleContract.Version` is `3`.
+  `ModuleContract.Version` is `4`.
 - `.github/workflows/sdk-release.yml` runs the gate, packs all four packages and publishes them from an
   `sdk-vX.Y.Z` tag. It uses NuGet Trusted Publishing with the `NUGET_USER` secret and a policy for
   `rookstudio/rook` + `sdk-release.yml`; `NUGET_SOURCE` can point at a mirror or a staging feed.
-- A module built against contract 3 may run on any host that still speaks contract 3 and satisfies
-  the manifest's `minHostApi`. A module built against contract 1 is refused before load and must be
+- A module built against contract 4 may run on any host that still speaks contract 4 and satisfies
+  the manifest's `minHostApi`. A module built against an older contract is refused before load and must be
   rebuilt; the package version is not a runtime selector: the loader checks the PE reference, the
   assembly stamp and the manifest, not the NuGet version string.
 - A change to the module entry surface increments `ModuleContract.Version` and requires a module
@@ -726,13 +727,14 @@ ordinal path:
 ```
 
 Version 3 appends the declaration lines before the file lines; version 4 adds the normalized
-`requires` lines after the game lines:
+`requires` lines after the game and command-root lines:
 
 ```text
 <id>\n<version>\n<sha256>\n<minHostApi>\n<comma-joined permissions>\n3\n
 <schemaVersion>\n<kind>\n<distribution>\n<assembly>\n<entry>\n<execution>\n
 <contractVersion-or-empty>\n<after-joined>\n<afterOptional-joined>\n<sorted settings>\n<sorted capabilities>\n
 <game>\t<id>\t<name>\t<store-id=value,...>\t<executable>\t<roots-joined>\t<tools-joined>\n (one per game, sorted by id)
+commandRoot\t<root>\n (one per contributes.commandRoots entry, sorted)
 requires\t<id>\t<range>\t<0-or-1>\n (version 4 only, one per requirement, sorted by id)
 <path>\t<sha256>\n...
 ```
@@ -740,7 +742,8 @@ requires\t<id>\t<range>\t<0-or-1>\n (version 4 only, one per requirement, sorted
 Version 3 covers every file and the manifest declarations the loader acts on: schema version,
 kind, distribution, assembly, entry, execution mode, contract version, `after` order, settings and
 capabilities, plus one `game` line per `contributes.games` entry (id, name, store ids sorted by
-key, executable, roots and tools). Version 4 also binds the normalized dependency graph: every
+key, executable, roots and tools) and one `commandRoot` line per `contributes.commandRoots` entry.
+Version 4 also binds the normalized dependency graph: every
 `requires`, `after` and `afterOptional` entry with its range and optional flag, sorted by id.
 Changing any of them requires re-signing. Version 4 is the signer default; a signed module that
 declares `contributes` must use version 3 or later.
@@ -838,8 +841,8 @@ cannot brick an otherwise valid installation.
 
 ## Publishing checklist
 
-- Build the module against `Re.Module.Sdk` contract version 3; publish the SDK package version
-  and declare `minHostApi: 3` in the manifest (the scaffold does both by default). Use schema 4
+- Build the module against `Re.Module.Sdk` contract version 4; publish the SDK package version
+  and declare `minHostApi: 4` in the manifest (the scaffold does both by default). Use schema 4
   with `contributes.games` for a game catalog and `requires` for typed dependencies; schema 1
   remains valid for a module with no catalog or dependencies.
 - Run `ModuleConformance.Inspect` in CI and keep the report empty.

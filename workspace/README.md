@@ -109,8 +109,9 @@ gate because the lock no longer matches. The lock lives in the owning repository
 
 ### Stabilizing mode (current)
 
-`workspace.json` sets `contractMode: stabilizing`; each lock records a per-package state. Public
-surfaces may change, but every change must be recorded:
+`workspace.json` sets `contractMode: stabilizing`; each lock records a per-package state. Rook is
+pre-release with no external users: break any public or manifest contract directly when a cleaner
+shape is better; do not carry compatibility shims. Every change is recorded:
 
 ```bash
 # 1. regenerate the approval baseline deliberately

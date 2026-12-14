@@ -15,14 +15,14 @@ machine-read copy; edit the constant and this row in the same change.
 
 | Surface | Current value |
 |---|---|
-| Host module API (`ModuleContract.Version`) | `3` <!-- check: module.contract=3 --> |
+| Host module API (`ModuleContract.Version`) | `4` <!-- check: module.contract=4 --> |
 | Contract assembly (`ModuleAbi.ContractAssembly`) | `Re.Module.Contracts` <!-- check: module.contract-assembly=Re.Module.Contracts --> |
 | Assembly contract stamp (`LauncherModuleContractAttribute`) | `LauncherModuleContract` <!-- check: module.contract-stamp=LauncherModuleContract --> |
 | Manifest file (`ModuleManifest.FileName`) | `module.json` <!-- check: manifest.file=module.json --> |
 | Manifest schema, current (`ModuleManifest.CurrentSchemaVersion`) | `4` <!-- check: manifest.schema.current=4 --> |
 | Manifest schema, minimum accepted (`ModuleManifest.MinimumSchemaVersion`) | `1` <!-- check: manifest.schema.minimum=1 --> |
 | `minHostApi` default (`ModuleManifest.MinHostApi`) | `1` <!-- check: manifest.minhostapi.default=1 --> |
-| Generated module `minHostApi` (`ModuleTemplate.MinimumHostApi`) | `3` <!-- check: template.minimum-host-api=3 --> |
+| Generated module `minHostApi` (`ModuleTemplate.MinimumHostApi`) | `4` <!-- check: template.minimum-host-api=4 --> |
 | SDK package line (`ModuleTemplate.DefaultContractsVersion`) | `0.1.0-pre` <!-- check: sdk.package-line=0.1.0-pre --> |
 | Signature version, entry assembly only (`ModuleSignaturePayload.EntryOnlyVersion`) | `1` <!-- check: signature.entry-only=1 --> |
 | Signature version, all files (`ModuleSignaturePayload.AllFilesVersion`) | `2` <!-- check: signature.all-files=2 --> |
@@ -50,7 +50,8 @@ against another contract is refused before any of its types run.
 |---|---|---|
 | 1 | `minHostApi` may be omitted (the default in the table above); any supported schema; no catalog entry is required | The PE reference and stamp still require the current contract |
 | 2 | `"minHostApi": 2`; `afterOptional` requires schema 2 or newer | The PE reference and stamp still require the current contract |
-| 3 | `"minHostApi": 3` (generated default); schema 4 for a game, with `contributes.games`; typed `requires`; signature version 4 under pinned trust | The PE reference and stamp still require the current contract |
+| 3 | `"minHostApi": 3`; schema 4 for a game, with `contributes.games`; typed `requires`; signature version 4 under pinned trust | The PE reference and stamp still require the current contract |
+| 4 | `"minHostApi": 4` (generated default); schema 4 for a game, with `contributes.games`; `contributes.commandRoots` for lazy command participation; typed `requires`; signature version 4 under pinned trust | The PE reference and stamp still require the current contract |
 
 ## Checked manifests
 

@@ -7,7 +7,7 @@
     <PackageId>Re.Module.Contracts</PackageId>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <Version>0.1.0-pre</Version>
-    <AssemblyVersion>3.0.0.0</AssemblyVersion>
+    <AssemblyVersion>4.0.0.0</AssemblyVersion>
     <FileVersion>0.1.0.0</FileVersion>
     <PackageDescription>The module compile surface: entry contract, conformance, product command ergonomics, account and share seams, progress and daemon submit contracts. No host, kernel implementation, UI toolkit or native dependency.</PackageDescription>
     <NoWarn>$(NoWarn);NU5128</NoWarn>

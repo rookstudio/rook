@@ -80,7 +80,7 @@ public sealed class ModuleSignatureVersionTests
     }
 
     [Fact]
-    public void CanonicalV4BindsCommandCapabilities()
+    public void CanonicalV4BindsCommandRoots()
     {
         var declarations = new ModuleSignatureDeclarations(
             SchemaVersion: 4,
@@ -93,7 +93,10 @@ public sealed class ModuleSignatureVersionTests
             After: [],
             AfterOptional: [],
             Settings: [],
-            Capabilities: ["command:recipe", "recipe:packs"]);
+            Capabilities: ["recipe:packs"])
+        {
+            CommandRoots = ["z-root", "recipe"],
+        };
         var payload = new ModuleSignaturePayload("fake", "1.0.0", "abc", 1, [])
         {
             SignatureVersion = ModuleSignaturePayload.DependencyGraphVersion,
@@ -101,13 +104,14 @@ public sealed class ModuleSignatureVersionTests
             Declarations = declarations,
         };
 
-        payload.Canonical().Should().Contain("command:recipe,recipe:packs\n");
+        var canonical = payload.Canonical();
+        canonical.Should().Contain("commandRoot\trecipe\ncommandRoot\tz-root\n");
 
         var changed = payload with
         {
-            Declarations = declarations with { Capabilities = ["command:other", "recipe:packs"] },
+            Declarations = declarations with { CommandRoots = ["other"] },
         };
-        changed.Canonical().Should().NotBe(payload.Canonical());
+        changed.Canonical().Should().NotBe(canonical);
     }
 
     [Fact]

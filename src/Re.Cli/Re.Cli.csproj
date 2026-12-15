@@ -26,10 +26,10 @@
     <ProjectReference Include="..\..\..\rook-core\src\Re.Vocab.Core\Re.Vocab.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="$(RespectRoot)\src\Respect.CommandLine.Abstractions\Respect.CommandLine.Abstractions.csproj" />
-    <ProjectReference Include="$(RespectRoot)\src\Respect.CommandLine\Respect.CommandLine.csproj" />
-    <ProjectReference Include="$(RespectRoot)\src\Respect.CommandLine.Completion\Respect.CommandLine.Completion.csproj" />
-    <ProjectReference Include="$(RespectRoot)\src\Respect.CommandLine.Process\Respect.CommandLine.Process.csproj" />
+    <PackageReference Include="Respect.CommandLine.Abstractions" />
+    <PackageReference Include="Respect.CommandLine" />
+    <PackageReference Include="Respect.CommandLine.Completion" />
+    <PackageReference Include="Respect.CommandLine.Process" />
     <PackageReference Include="Spectre.Console" />
   </ItemGroup>
 </Project>

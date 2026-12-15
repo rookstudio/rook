@@ -118,7 +118,8 @@ public static class SurfaceFixture
             FailedOutcomeInput input,
             IExecutionContext context,
             CancellationToken ct) =>
-            Task.FromResult(Re.Product.ProductCommandResult.Failure(input.Message));
+            Task.FromResult(Re.Product.ProductCommandResult.Failed(
+                new Re.Product.ProductError("test.failed", input.Message, Next: "rl echo next")));
     }
 
     public sealed record FailedOutcomeInput(

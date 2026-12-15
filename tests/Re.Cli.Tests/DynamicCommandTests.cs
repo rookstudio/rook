@@ -112,6 +112,16 @@ public sealed class DynamicCommandTests
         captured.Written.Should().Contain("\"payloadType\":\"DynHello\"");
         captured.Written.Should().Contain("\"schemaVersion\"");
 
+        var catalog = await app.Registry.GetCatalogAsync();
+        catalog.TryGetRoot("hello", out var hello).Should().BeTrue();
+        hello!.Descriptor.PayloadType.Should().Be("DynHello");
+        hello.Descriptor.Effects.Should().Be(CommandEffect.FileWrite);
+        hello.Descriptor.Options.Should().ContainSingle(option =>
+            option.Name == "item" && option.Effects == CommandEffect.FileWrite);
+        catalog.TryGetRoot("tool", out var tool).Should().BeTrue();
+        tool!.TryGetChild("cache", out var cache).Should().BeTrue();
+        cache!.Descriptor.Execution.Should().Be(CommandExecutionMode.ReadOnly);
+
         var invocation = source.LastInvocation;
         invocation.Should().NotBeNull();
         invocation!.CommandId.Should().Be("dyn.test/hello");
@@ -288,7 +298,8 @@ public sealed class DynamicCommandTests
             new ParamDeclaration(
                 "item", ParamKind.Option, WireType.String, Required: false, Position: null,
                 LongName: "--item", ShortName: null, Help: null,
-                CompleterTypeName: "dyn.items", Dependencies: null, IdTypeName: null),
+                CompleterTypeName: "dyn.items", Dependencies: null, IdTypeName: null,
+                Effect: ParamEffect.Write),
             new ParamDeclaration(
                 "verbose", ParamKind.Flag, WireType.Boolean, Required: false, Position: null,
                 LongName: "--verbose", ShortName: null, Help: null, CompleterTypeName: null,
@@ -300,7 +311,8 @@ public sealed class DynamicCommandTests
         new Re.Abi.CommandId("dyn.test/tool.cache"),
         Summary: "Clear the tool cache",
         Stability: Stability.Stable,
-        Params: []);
+        Params: [],
+        Execution: CommandExecution.ReadOnly);
 
     public sealed record EchoResult(string Message);
 

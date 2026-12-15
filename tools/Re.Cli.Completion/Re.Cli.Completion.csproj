@@ -20,7 +20,7 @@
     <!-- The published binary is the frontend the installed shell script tries before rl. It must
          stay a tiny AOT executable: a framework-dependent frontend costs more to start than the
          live CLI composition it is meant to avoid. -->
-    <ProjectReference Include="$(RespectRoot)/src/Respect.CommandLine.Completion/Respect.CommandLine.Completion.csproj" />
+    <PackageReference Include="Respect.CommandLine.Completion" />
     <!-- Same SDK toolchain advisory as the AOT samples. -->
     <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-p3jp-9v83-76w9" />
   </ItemGroup>

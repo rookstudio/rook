@@ -160,6 +160,11 @@ public class CliAppTests
         captured.Exit.Should().Be(1);
         using var doc = ParseWholeOutput(captured);
         doc.RootElement.GetProperty("status").GetString().Should().Be("Failure");
+        var next = doc.RootElement.GetProperty("nextCommands").EnumerateArray().Should()
+            .ContainSingle().Which;
+        next.GetProperty("command").GetString().Should().Be("echo");
+        next.GetProperty("arguments").EnumerateArray().Select(value => value.GetString())
+            .Should().Equal("next");
         captured.Error.Should().Contain("rl: error:")
             .And.Contain("the package was revoked");
     }

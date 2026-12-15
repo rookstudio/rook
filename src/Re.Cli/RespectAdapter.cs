@@ -97,6 +97,11 @@ internal static class RespectAdapter
             DeprecationMessage = decl.Visibility == AbiVisibility.Deprecated
                 || decl.Stability == Stability.Deprecated
                 ? "This command is deprecated." : null,
+            PayloadType = string.IsNullOrWhiteSpace(decl.PayloadType) ? null : decl.PayloadType,
+            Execution = decl.Execution == CommandExecution.ReadOnly
+                ? CommandExecutionMode.ReadOnly
+                : CommandExecutionMode.Standard,
+            Effects = MapEffects(decl),
             Arguments = [.. arguments],
             Options = [.. options],
         };
@@ -192,6 +197,7 @@ internal static class RespectAdapter
         AllowedValues = AllowedValues(p),
         Summary = p.Help,
         Completion = MapCompletionHint(pluginId, commandId, p),
+        Effects = MapEffect(p.Effect),
     };
 
     private static OptionDescriptor ToOption(
@@ -208,6 +214,7 @@ internal static class RespectAdapter
         Summary = p.Help,
         Completion = MapCompletionHint(pluginId, commandId, p),
         DependsOn = Requirements(p),
+        Effects = MapEffect(p.Effect),
     };
 
     private static ImmutableArray<string> Requirements(ParamDeclaration p) =>
@@ -225,7 +232,30 @@ internal static class RespectAdapter
         Arity = Arity.Zero,
         Summary = p.Help,
         DependsOn = Requirements(p),
+        Effects = MapEffect(p.Effect),
     };
+
+    private static CommandEffect MapEffects(CommandDeclaration declaration)
+    {
+        var effects = CommandEffect.None;
+        foreach (var parameter in declaration.Params)
+            effects |= MapEffect(parameter.Effect);
+        return effects;
+    }
+
+    private static CommandEffect MapEffect(ParamEffect effect)
+    {
+        var mapped = CommandEffect.None;
+        if ((effect & ParamEffect.Network) != 0)
+            mapped |= CommandEffect.Network;
+        if ((effect & ParamEffect.Process) != 0)
+            mapped |= CommandEffect.Process;
+        if ((effect & ParamEffect.Write) != 0)
+            mapped |= CommandEffect.FileWrite;
+        if ((effect & ParamEffect.Delete) != 0)
+            mapped |= CommandEffect.FileDelete;
+        return mapped;
+    }
 
     /// <summary>The short alias as a bare character; the ABI documents it with its dash, which is
     /// trimmed here.</summary>
@@ -278,8 +308,8 @@ internal static class RespectAdapter
     /// <summary>Machine-readable stdout is the envelope: the result is handed over as data and
     /// nothing is drawn there. The declaration's payload type is part of that data, so a surface
     /// never has to infer which shape it received from the command it happened to run.</summary>
-    private static void RenderMachineResult(
-        object result, CommandDeclaration declaration, IOutput output)
+    private static CommandResult RenderMachineResult(
+        CommandContext context, ApplicationOptions options, CommandDeclaration declaration, object result)
     {
         var node = JsonSerializer.SerializeToNode(result, result.GetType(), MachineJson);
         if (node is JsonObject obj && declaration.PayloadType is { Length: > 0 } payloadType)
@@ -288,18 +318,15 @@ internal static class RespectAdapter
             if (!obj.ContainsKey("schemaVersion"))
                 obj["schemaVersion"] = LauncherContract.Version;
         }
-        output.SetData(node);
-        WriteMachineFailure(result, output);
+        WriteMachineFailure(result, context.Output);
+        return CompleteResult(result, options.Name).WithData(node);
     }
 
-    private static async Task RenderResultAsync(CommandContext context, ApplicationOptions options,
+    private static async Task<CommandResult> RenderResultAsync(CommandContext context, ApplicationOptions options,
         CommandDeclaration declaration, object result, CancellationToken ct)
     {
         if (context.Output.IsMachineReadable)
-        {
-            RenderMachineResult(result, declaration, context.Output);
-            return;
-        }
+            return RenderMachineResult(context, options, declaration, result);
 
         using var writer = new StringWriter();
         var console = PageChrome.ConsoleFor(writer, context.Output.Width, context.Output.SupportsColor);
@@ -338,6 +365,41 @@ internal static class RespectAdapter
         // The renderer writes one complete page; sending it through IOutput keeps a worker
         // process independent of the host's stdout and preserves --json/redirection semantics.
         context.Output.Write(writer.ToString());
+        return CompleteResult(result, options.Name);
+    }
+
+    private static CommandResult CompleteResult(object result, string applicationName)
+    {
+        var outcome = result is ICommandOutcome { Succeeded: false }
+            ? CommandResult.FromExitCode(ExitCodes.Failure)
+            : CommandResult.Success;
+        if (result is ProductCommandResult { Error.Next: { Length: > 0 } next }
+            && TryNextCommand(next, applicationName, out var continuation))
+            outcome = outcome.WithNext(continuation);
+        return outcome;
+    }
+
+    /// <summary>Turns a product error's <c>Next</c> command line into Respect's structured
+    /// continuation hint only when it is an invocation of this program; prose advice stays in the
+    /// result fields instead of being guessed into argv.</summary>
+    private static bool TryNextCommand(string text, string applicationName, out NextCommand command)
+    {
+        command = null!;
+        var trimmed = text.Trim();
+        if (!trimmed.StartsWith(applicationName + " ", StringComparison.Ordinal)
+            && !trimmed.StartsWith("rl ", StringComparison.Ordinal))
+            return false;
+        var tokens = CommandLineTokenizer.Split(trimmed);
+        if (tokens.Length < 2
+            || (!string.Equals(tokens[0], applicationName, StringComparison.Ordinal)
+                && !string.Equals(tokens[0], "rl", StringComparison.Ordinal)))
+            return false;
+        command = new NextCommand
+        {
+            Command = tokens[1],
+            Arguments = [.. tokens.Skip(2)],
+        };
+        return true;
     }
 
     /// <summary>Machine-readable stdout is the envelope; a failed outcome still needs one
@@ -397,11 +459,9 @@ internal static class RespectAdapter
             var result = await _source.ExecuteAsync(invocation, cancellationToken);
 
             if (result is not null)
-                await RenderResultAsync(context, _options, _declaration, result, cancellationToken);
+                return await RenderResultAsync(context, _options, _declaration, result, cancellationToken);
 
-            return result is ICommandOutcome { Succeeded: false }
-                ? CommandResult.FromExitCode(ExitCodes.Failure)
-                : CommandResult.Success;
+            return CommandResult.Success;
         }
 
         /// <summary>Collects every declared parameter, keeping the parsed wire value where one is
@@ -475,15 +535,11 @@ internal static class RespectAdapter
                 _pluginId, _commandId, input, cancellationToken);
 
             if (result is not null)
-                await RenderResultAsync(context, _options, _declaration, result, cancellationToken);
+                return await RenderResultAsync(context, _options, _declaration, result, cancellationToken);
 
-            // Rendered first, decided second. A caller has to be able to read why something failed,
-            // so the exit code is the last thing this handler does and never a reason to skip the
-            // output. A result that does not claim an outcome succeeded: read-only commands cannot
-            // fail without throwing, and nothing should have to opt in to being fine.
-            return result is ICommandOutcome { Succeeded: false }
-                ? CommandResult.FromExitCode(ExitCodes.Failure)
-                : CommandResult.Success;
+            // A result that does not claim an outcome succeeded: read-only commands cannot fail
+            // without throwing, and nothing should have to opt in to being fine.
+            return CommandResult.Success;
         }
 
         /// <summary>Builds <c>TIn</c> from parsed values: each constructor parameter pairs with

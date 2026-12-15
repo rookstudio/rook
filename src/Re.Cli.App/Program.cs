@@ -145,9 +145,10 @@ var externalPlay = new ExternalPlaySessionRunner(
     playStats, playStats, processQuery,
     Path.Combine(paths.RuntimeRoot, "external-sessions"));
 var managedProcesses = new ManagedProcessHost(processSessions);
+var launchExtensions = new LaunchExtensionRegistry();
 var launch = new LaunchWorkflow(
     host, workspace, reconciliation, playTracker: playStats, managedHost: managedProcesses,
-    sessionOutputs: launchOutputs);
+    sessionOutputs: launchOutputs, extensions: launchExtensions);
 using var http = new HttpClient();
 // The pack-feed installer enforces its own redirect cap and scheme check, which needs a client
 // that does not follow redirects behind its back. The shared client above keeps its defaults for
@@ -215,9 +216,12 @@ ModuleServices CreateModuleServices(
     string? revocationError,
     PluginHost? moduleHost = null,
     ReconciliationWorkflow? moduleReconciliation = null,
-    LaunchWorkflow? moduleLaunch = null)
+    LaunchWorkflow? moduleLaunch = null,
+    LaunchExtensionRegistry? moduleLaunchExtensions = null)
 {
     var services = new ModuleServices();
+    if (moduleLaunchExtensions is not null)
+        services.Provide(moduleLaunchExtensions);
     services.Provide(new ModuleHealthRegistry());
     services.Provide(new DynamicCommandSourceRegistry());
     services.Provide(new AccountProviderRegistry());
@@ -404,7 +408,12 @@ if (DaemonInvocation.IsRun(args))
     return await RunDaemonAsync();
 
 var moduleServices = CreateModuleServices(
-    productSettings, daemonMode: false, moduleTrust, startupRevocations, startupRevocationError);
+    productSettings,
+    daemonMode: false,
+    moduleTrust,
+    startupRevocations,
+    startupRevocationError,
+    moduleLaunchExtensions: launchExtensions);
 StartupTrace.Mark("pre-load");
 using var modules = LauncherModuleLoader.Load(
     moduleDeployment.LoadRoots,
@@ -434,6 +443,8 @@ foreach (var error in ModuleContributionApplication.ApplyContentSortProviders(
 {
     Console.Error.WriteLine($"module: {error}");
 }
+ApplyLaunchExtensions(moduleServices, modules);
+ApplyStoreIntegrations(moduleServices, modules);
 var deferredModulePlugins =
     new List<(PluginId Id, IPlugin Plugin, TrustLevel Trust, ModuleOrigin? Origin)>();
 foreach (var (id, plugin) in modules.Plugins)
@@ -994,6 +1005,7 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
             playStats, playStats, daemon: true, externalSessions: externalPlay),
         TrustLevel.Trusted);
     var moduleReconciliation = new ReconciliationWorkflow(moduleHost, workspace, fetcher);
+    var moduleLaunchExtensions = new LaunchExtensionRegistry();
     var moduleLaunch = new LaunchWorkflow(
         moduleHost,
         workspace,
@@ -1001,7 +1013,8 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
         playTracker: playStats,
         managedHost: managedProcesses,
         defaultDetach: true,
-        sessionOutputs: launchOutputs);
+        sessionOutputs: launchOutputs,
+        extensions: moduleLaunchExtensions);
     // A reload is a new admission decision. Re-read the verified revocation cache so a module
     // withdrawn since startup cannot enter the next generation on the startup snapshot.
     var (revocations, revocationError) = ReadRevocations();
@@ -1019,7 +1032,8 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
         revocationError,
         moduleHost: moduleHost,
         moduleReconciliation: moduleReconciliation,
-        moduleLaunch: moduleLaunch);
+        moduleLaunch: moduleLaunch,
+        moduleLaunchExtensions: moduleLaunchExtensions);
     var loaded = LauncherModuleLoader.Load(
         moduleDeployment.LoadRoots,
         services,
@@ -1047,6 +1061,8 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
         {
             Console.Error.WriteLine($"module: {error}");
         }
+        ApplyLaunchExtensions(services, loaded);
+        ApplyStoreIntegrations(services, loaded);
 
         foreach (var (id, plugin) in loaded.Plugins)
         {
@@ -1191,6 +1207,42 @@ void ReportModuleDiagnostics(LauncherModuleSet set)
         Console.Error.WriteLine($"module: {error}");
     foreach (var warning in set.Warnings)
         Console.Error.WriteLine($"module: warning: {warning}");
+}
+
+void ApplyLaunchExtensions(ModuleServices services, LauncherModuleSet modules)
+{
+    var registry = services.Require<LaunchExtensionRegistry>();
+    foreach (var extension in modules.LaunchExtensions)
+    {
+        try
+        {
+            modules.Track(registry.AddWithOwner(extension));
+        }
+        catch (Exception exception) when (exception is InvalidOperationException
+            or ArgumentException)
+        {
+            Console.Error.WriteLine(
+                $"module: launch extension '{extension.Id}' rejected: {exception.Message}");
+        }
+    }
+}
+
+void ApplyStoreIntegrations(ModuleServices services, LauncherModuleSet modules)
+{
+    var registry = services.Require<StoreIntegrationRegistry>();
+    foreach (var integration in modules.StoreIntegrations)
+    {
+        try
+        {
+            modules.Track(registry.AddWithOwner(integration));
+        }
+        catch (Exception exception) when (exception is InvalidOperationException
+            or ArgumentException)
+        {
+            Console.Error.WriteLine(
+                $"module: store integration '{integration.Kind}' rejected: {exception.Message}");
+        }
+    }
 }
 
 static async Task<SubmitResolution> ResolveSubmit(

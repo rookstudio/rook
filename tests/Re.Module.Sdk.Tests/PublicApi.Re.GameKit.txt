@@ -1130,6 +1130,14 @@ type Re.GameKit.PathSafetyException
 type Re.GameKit.ProcessProbe
   method System.Boolean IsRunning(Re.Platform.IProcessQuery, Re.Platform.ProcessQuerySpec, System.Boolean)
   method System.Boolean IsRunning(Re.Platform.IProcessQuery, System.Collections.Generic.IEnumerable<System.String>, System.Boolean)
+type Re.GameKit.RegularFile
+  field System.Int32 DefaultTextLimit = 67108864
+  method System.Byte[] ReadAllBytes(System.String, System.Int64)
+  method System.IO.FileStream OpenRead(System.String, System.Int64, System.Int32)
+  method System.String ReadAllText(System.String, System.Int32)
+  method System.Threading.Tasks.Task<System.Byte[]> ReadAllBytesAsync(System.String, System.Threading.CancellationToken, System.Int64)
+  method System.Threading.Tasks.Task<System.String> ReadAllTextAsync(System.String, System.Threading.CancellationToken, System.Int32)
+  method System.Void EnsureRegular(System.String, System.Int64)
 type Re.GameKit.SignedManifestVerifier
   ctor(System.Collections.Generic.IReadOnlyList<System.String>)
   method System.Boolean Verify(System.ReadOnlySpan<System.Byte>, System.String, System.String, System.String)

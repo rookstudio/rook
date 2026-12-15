@@ -192,6 +192,14 @@ public sealed class LauncherModuleSet : IDisposable
     /// composition applies them to the seeded registry after the load succeeds.</summary>
     public List<IContentSortProvider> ContentSortProviders { get; } = [];
 
+    /// <summary>Generic launch extensions contributed by modules, in load order. The composition
+    /// applies them to the seeded registry after the load succeeds.</summary>
+    public List<ILaunchExtension> LaunchExtensions { get; } = [];
+
+    /// <summary>Generic store integrations contributed by modules, in load order. The composition
+    /// applies them to the seeded registry after the load succeeds.</summary>
+    public List<IStoreIntegration> StoreIntegrations { get; } = [];
+
     /// <summary>Human-readable load failures, surfaced as startup diagnostics.</summary>
     public List<string> Errors { get; } = [];
 
@@ -278,6 +286,8 @@ public sealed class LauncherModuleSet : IDisposable
         AccountProviders.Clear();
         ShareGames.Clear();
         ContentSortProviders.Clear();
+        LaunchExtensions.Clear();
+        StoreIntegrations.Clear();
         IDynamicCommandSource[] contributed;
         lock (_dynamicGrantGate)
             contributed = _contributedDynamicSources.ToArray();
@@ -482,6 +492,10 @@ public static class LauncherModuleLoader
             services.Provide(new ShareGameRegistry());
         if (services.Find<ContentSortProviderRegistry>() is null)
             services.Provide(new ContentSortProviderRegistry());
+        if (services.Find<LaunchExtensionRegistry>() is null)
+            services.Provide(new LaunchExtensionRegistry());
+        if (services.Find<StoreIntegrationRegistry>() is null)
+            services.Provide(new StoreIntegrationRegistry());
         if (services.Find<PartyInviteRegistry>() is null)
             services.Provide(new PartyInviteRegistry());
 
@@ -624,6 +638,8 @@ public static class LauncherModuleLoader
         var seenAccountProviderIds = new HashSet<string>(StringComparer.Ordinal);
         var seenShareGameIds = new HashSet<string>(StringComparer.Ordinal);
         var seenContentSortProviderIds = new HashSet<string>(StringComparer.Ordinal);
+        var seenLaunchExtensionIds = new HashSet<string>(StringComparer.Ordinal);
+        var seenStoreIntegrationKinds = new HashSet<string>(StringComparer.Ordinal);
         var paths = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var manifest in ordered)
         {
@@ -1349,6 +1365,42 @@ public static class LauncherModuleLoader
                             continue;
                         }
                         result.ContentSortProviders.Add(provider);
+                    }
+                    foreach (var extension in builder.LaunchExtensions)
+                    {
+                        if (string.IsNullOrWhiteSpace(extension.Id))
+                        {
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' registers a launch extension with an "
+                                + "empty id.");
+                            continue;
+                        }
+                        if (!seenLaunchExtensionIds.Add(extension.Id))
+                        {
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' launch extension '{extension.Id}' is "
+                                + "declared twice; the later declaration is ignored.");
+                            continue;
+                        }
+                        result.LaunchExtensions.Add(extension);
+                    }
+                    foreach (var integration in builder.StoreIntegrations)
+                    {
+                        if (string.IsNullOrWhiteSpace(integration.Kind))
+                        {
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' registers a store integration with an "
+                                + "empty kind.");
+                            continue;
+                        }
+                        if (!seenStoreIntegrationKinds.Add(integration.Kind))
+                        {
+                            result.Errors.Add(
+                                $"Module '{manifest.Id}' store integration '{integration.Kind}' is "
+                                + "declared twice; the later declaration is ignored.");
+                            continue;
+                        }
+                        result.StoreIntegrations.Add(integration);
                     }
                     foreach (var (kind, handler) in builder.DaemonHandlers)
                     {
@@ -2481,6 +2533,10 @@ public static class LauncherModuleLoader
 
         public List<IContentSortProvider> ContentSortProviders { get; } = [];
 
+        public List<ILaunchExtension> LaunchExtensions { get; } = [];
+
+        public List<IStoreIntegration> StoreIntegrations { get; } = [];
+
         public Dictionary<string, Func<DaemonRequest, CancellationToken, Task<SubmitResolution>>>
             DaemonHandlers { get; } = new(StringComparer.Ordinal);
 
@@ -2539,6 +2595,20 @@ public static class LauncherModuleLoader
             ArgumentNullException.ThrowIfNull(provider);
             ArgumentException.ThrowIfNullOrWhiteSpace(provider.GameId);
             ContentSortProviders.Add(provider);
+        }
+
+        public void AddLaunchExtension(ILaunchExtension extension)
+        {
+            ArgumentNullException.ThrowIfNull(extension);
+            ArgumentException.ThrowIfNullOrWhiteSpace(extension.Id);
+            LaunchExtensions.Add(extension);
+        }
+
+        public void AddStoreIntegration(IStoreIntegration integration)
+        {
+            ArgumentNullException.ThrowIfNull(integration);
+            ArgumentException.ThrowIfNullOrWhiteSpace(integration.Kind);
+            StoreIntegrations.Add(integration);
         }
 
         public void AddDaemonHandler(

@@ -21,7 +21,6 @@ public sealed class BundledContractApiTests
     [InlineData("Re.Platform.Local")]
     [InlineData("Re.Cli.UiKit")]
     [InlineData("Re.GameKit")]
-    [InlineData("Re.Steam")]
     public void BundledContractSurfaceMatchesBaseline(string assemblyName)
     {
         var assembly = Surface(assemblyName);
@@ -39,6 +38,19 @@ public sealed class BundledContractApiTests
         actual.TrimEnd().Should().Be(
             expected,
             $"{assemblyName} is bundled in the SDK package; update its baseline deliberately");
+    }
+
+    [Fact]
+    public void SteamToolkitIsNotBundledInTheSdk()
+    {
+        var sdk = Assembly.Load(new AssemblyName("Re.Module.Sdk"));
+        sdk.GetReferencedAssemblies()
+            .Select(reference => reference.Name)
+            .Should().NotContain("Re.Steam");
+        File.Exists(Path.Combine(AppContext.BaseDirectory, "Re.Steam.dll"))
+            .Should().BeFalse("the Steam toolkit ships with modules, not the SDK package");
+        var load = () => Assembly.Load(new AssemblyName("Re.Steam"));
+        load.Should().Throw<FileNotFoundException>();
     }
 
     private static Assembly Surface(string assemblyName) =>

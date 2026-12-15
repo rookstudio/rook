@@ -341,9 +341,9 @@ public sealed class PlatformStatusCommandTests
             InstallState = LauncherGameInstallState.Installed,
             OwningStore = "steam",
             Source = GameCardSources.Store,
-            Kind = "steam-app",
+            Kind = "store-app",
             ExternalIdentity = new GameExternalIdentity(
-                GameExternalIdentityKinds.SteamApp, "100"),
+                "store-app", "100"),
             Capabilities = new GameCapabilities { ExternalStores = ["steam"] },
         };
         var harness = await BuildAsync([new FakeGameStatus(status)]);
@@ -356,9 +356,9 @@ public sealed class PlatformStatusCommandTests
             .GetProperty("payload").GetProperty("games")[0];
         game.GetProperty("owningStore").GetString().Should().Be("steam");
         game.GetProperty("source").GetString().Should().Be(GameCardSources.Store);
-        game.GetProperty("kind").GetString().Should().Be("steam-app");
+        game.GetProperty("kind").GetString().Should().Be("store-app");
         var identity = game.GetProperty("externalIdentity");
-        identity.GetProperty("kind").GetString().Should().Be(GameExternalIdentityKinds.SteamApp);
+        identity.GetProperty("kind").GetString().Should().Be("store-app");
         identity.GetProperty("value").GetString().Should().Be("100");
     }
 
@@ -425,14 +425,14 @@ public sealed class PlatformStatusCommandTests
             OwningStore = "steam",
             Source = GameCardSources.Store,
             ExternalIdentity = new GameExternalIdentity(
-                GameExternalIdentityKinds.SteamApp, "100"),
+                "store-app", "100"),
             Capabilities = new GameCapabilities { ExternalStores = ["steam"] },
         };
         var module = Status("eco:app", "Module Name", ready: true, "Module card") with
         {
             Source = GameCardSources.Module,
             ExternalIdentity = new GameExternalIdentity(
-                GameExternalIdentityKinds.SteamApp, "100"),
+                "store-app", "100"),
         };
         var harness = await BuildAsync([
             new FakeGameStatus(store),
@@ -457,13 +457,13 @@ public sealed class PlatformStatusCommandTests
         {
             Source = GameCardSources.Store,
             ExternalIdentity = new GameExternalIdentity(
-                GameExternalIdentityKinds.SteamApp, "900"),
+                "store-app", "900"),
         };
         var first = Status("steam:a", "Alpha Card", ready: true, "Alpha") with
         {
             Source = GameCardSources.Store,
             ExternalIdentity = new GameExternalIdentity(
-                GameExternalIdentityKinds.SteamApp, "900"),
+                "store-app", "900"),
         };
         var harness = await BuildAsync([
             new FakeGameStatus(second),

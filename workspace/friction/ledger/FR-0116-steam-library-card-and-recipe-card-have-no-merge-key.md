@@ -28,7 +28,7 @@ the two.
 
 ## Resolution
 
-The card contract now has `GameExternalIdentity` (`GameExternalIdentityKinds.SteamApp`),
+The card contract now has `GameExternalIdentity` (provider-owned `Re.Steam.SteamIdentity.AppKind`),
 `GameCardSources` (`module`, `recipe`, `local`, `store`) with explicit rank, and `OwningStore`,
 `Source`, `Kind` and `ExternalIdentity` on `GameStatus`/`LauncherGameView` and Library rows. Steam
 cards and recipe cards publish the Steam app identity; the Library catalog and the CLI status

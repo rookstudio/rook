@@ -26,6 +26,12 @@ public sealed record ModuleConformanceReport(
     /// <summary>Content-sort provider game ids registered through <see cref="IModuleBuilder"/>.</summary>
     public IReadOnlyList<string> ContentSortProviders { get; init; } = [];
 
+    /// <summary>Launch extension ids registered through <see cref="IModuleBuilder"/>.</summary>
+    public IReadOnlyList<string> LaunchExtensions { get; init; } = [];
+
+    /// <summary>Store integration kinds registered through <see cref="IModuleBuilder"/>.</summary>
+    public IReadOnlyList<string> StoreIntegrations { get; init; } = [];
+
     /// <summary>True when registration, plugin configuration and declaration checks all passed.</summary>
     public bool IsValid => Issues.Count == 0;
 }
@@ -122,6 +128,14 @@ public static class ModuleConformance
             value => $"Content sort provider for game '{value}' is added twice.", issues);
         CheckRequired(moduleBuilder.ContentSortProviderIds, "content-sort-provider.id-empty",
             "A content sort provider has an empty game id.", issues);
+        CheckUnique(moduleBuilder.LaunchExtensionIds, "launch-extension.duplicate",
+            value => $"Launch extension '{value}' is added twice.", issues);
+        CheckRequired(moduleBuilder.LaunchExtensionIds, "launch-extension.id-empty",
+            "A launch extension has an empty id.", issues);
+        CheckUnique(moduleBuilder.StoreIntegrationKinds, "store-integration.duplicate",
+            value => $"Store integration '{value}' is added twice.", issues);
+        CheckRequired(moduleBuilder.StoreIntegrationKinds, "store-integration.kind-empty",
+            "A store integration has an empty kind.", issues);
         var contentSortProviderIds = new HashSet<string>(
             moduleBuilder.ContentSortProviderIds, StringComparer.Ordinal);
         foreach (var game in moduleBuilder.Games)
@@ -234,6 +248,8 @@ public static class ModuleConformance
             AccountProviders = moduleBuilder.AccountProviderIds,
             ShareGames = moduleBuilder.ShareGameIds,
             ContentSortProviders = moduleBuilder.ContentSortProviderIds,
+            LaunchExtensions = moduleBuilder.LaunchExtensionIds,
+            StoreIntegrations = moduleBuilder.StoreIntegrationKinds,
         };
     }
 
@@ -291,6 +307,10 @@ public static class ModuleConformance
         public List<IShareGame> ShareGames { get; } = [];
         public List<string> ContentSortProviderIds { get; } = [];
         public List<IContentSortProvider> ContentSortProviders { get; } = [];
+        public List<string> LaunchExtensionIds { get; } = [];
+        public List<ILaunchExtension> LaunchExtensions { get; } = [];
+        public List<string> StoreIntegrationKinds { get; } = [];
+        public List<IStoreIntegration> StoreIntegrations { get; } = [];
         public List<string> DaemonKinds { get; } = [];
         public Dictionary<IGameStatus, PluginId> GameOwners { get; } =
             new(ReferenceEqualityComparer.Instance);
@@ -332,6 +352,18 @@ public static class ModuleConformance
         {
             ContentSortProviderIds.Add(provider.GameId);
             ContentSortProviders.Add(provider);
+        }
+
+        public void AddLaunchExtension(ILaunchExtension extension)
+        {
+            LaunchExtensionIds.Add(extension.Id);
+            LaunchExtensions.Add(extension);
+        }
+
+        public void AddStoreIntegration(IStoreIntegration integration)
+        {
+            StoreIntegrationKinds.Add(integration.Kind);
+            StoreIntegrations.Add(integration);
         }
 
         public void AddDaemonHandler(

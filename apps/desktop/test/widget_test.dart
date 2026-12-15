@@ -14,6 +14,8 @@ import 'package:rook_desktop/src/ui/prompt_banner.dart';
 import 'package:rook_desktop/src/ui/theme.dart';
 import 'package:rook_desktop/src/version.dart';
 
+import 'support/demo_launcher_gateway.dart';
+
 Future<void> _pumpApp(WidgetTester tester, FakeLauncherGateway gateway) async {
   tester.view.physicalSize = const Size(1440, 1000);
   tester.view.devicePixelRatio = 1;
@@ -147,7 +149,7 @@ void main() {
   testWidgets('home renders module cards and opens a game workspace', (
     tester,
   ) async {
-    final gateway = FakeLauncherGateway();
+    final gateway = DemoLauncherGateway();
     await _pumpApp(tester, gateway);
 
     expect(find.text('Rook'), findsOneWidget);
@@ -169,7 +171,7 @@ void main() {
   testWidgets('game workspace generates a form and runs a command', (
     tester,
   ) async {
-    final gateway = FakeLauncherGateway();
+    final gateway = DemoLauncherGateway();
     await _pumpApp(tester, gateway);
     await _openGame(tester, 'Minecraft');
 
@@ -203,10 +205,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Waiting for input'), findsOneWidget);
-    expect(find.text('Pick a loader'), findsOneWidget);
-    expect(find.textContaining('fabric'), findsOneWidget);
+    expect(find.text('Pick an option'), findsOneWidget);
+    expect(find.textContaining('second'), findsOneWidget);
 
-    await tester.tap(find.textContaining('fabric'));
+    await tester.tap(find.textContaining('second'));
     await tester.pumpAndSettle();
 
     expect(gateway.promptAnswers, hasLength(1));
@@ -319,7 +321,7 @@ void main() {
   testWidgets('each module gets its own workspace and commands', (
     tester,
   ) async {
-    final gateway = FakeLauncherGateway();
+    final gateway = DemoLauncherGateway();
     await _pumpApp(tester, gateway);
 
     await tester.tap(find.text('Sunrise').first);
@@ -334,7 +336,7 @@ void main() {
   testWidgets('a third module gets a workspace without Dart changes', (
     tester,
   ) async {
-    final gateway = FakeLauncherGateway();
+    final gateway = DemoLauncherGateway();
     await _pumpApp(tester, gateway);
 
     await tester.tap(find.text('Terraria').first);
@@ -351,7 +353,7 @@ void main() {
   testWidgets('generated form warns about a selected process effect', (
     tester,
   ) async {
-    final gateway = FakeLauncherGateway();
+    final gateway = DemoLauncherGateway();
     await _pumpApp(tester, gateway);
 
     await tester.tap(find.text('Sunrise').first);
@@ -377,7 +379,7 @@ void main() {
   testWidgets('generated form submits a consented command as a stream', (
     tester,
   ) async {
-    final gateway = FakeLauncherGateway();
+    final gateway = DemoLauncherGateway();
     await _pumpApp(tester, gateway);
 
     await tester.tap(find.text('Sunrise').first);
@@ -400,7 +402,7 @@ void main() {
   testWidgets('preflight is required before a network consent submit', (
     tester,
   ) async {
-    final gateway = FakeLauncherGateway();
+    final gateway = DemoLauncherGateway();
     await _pumpApp(tester, gateway);
     await _openGame(tester, 'Minecraft');
     await _openCommandForm(tester, 'minecraft instance install');
@@ -430,7 +432,7 @@ void main() {
   testWidgets('accounts page lists accounts and creates an offline player', (
     tester,
   ) async {
-    final gateway = FakeLauncherGateway();
+    final gateway = DemoLauncherGateway();
     await _pumpApp(tester, gateway);
 
     await tester.tap(find.text('Accounts'));
@@ -464,7 +466,7 @@ void main() {
   });
 
   testWidgets('tools page runs doctor and the command runner', (tester) async {
-    final gateway = FakeLauncherGateway();
+    final gateway = DemoLauncherGateway();
     await _pumpApp(tester, gateway);
 
     await tester.tap(find.text('Tools'));
@@ -549,7 +551,7 @@ void main() {
   });
 
   testWidgets('modules page lists modules and trust labels', (tester) async {
-    final gateway = FakeLauncherGateway();
+    final gateway = DemoLauncherGateway();
     await _pumpApp(tester, gateway);
 
     await tester.tap(
@@ -587,7 +589,7 @@ void main() {
   testWidgets('library renders local recipes and opens a detail page', (
     tester,
   ) async {
-    final gateway = FakeLauncherGateway();
+    final gateway = DemoLauncherGateway();
     await _pumpApp(tester, gateway);
 
     await tester.tap(
@@ -641,7 +643,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    final controller = LauncherController(FakeLauncherGateway(seeded: false));
+    final controller = LauncherController(FakeLauncherGateway());
     final games = [
       for (var index = 0; index < 70; index++)
         LocalLibraryGame(
@@ -683,8 +685,37 @@ void main() {
     expect(find.text('Show 10 more'), findsNothing);
   });
 
-  testWidgets('empty backend points at the accounts surface', (tester) async {
-    final gateway = FakeLauncherGateway(seeded: false);
+  testWidgets('empty backend shows the neutral no-modules state', (
+    tester,
+  ) async {
+    final gateway = FakeLauncherGateway();
+    await _pumpApp(tester, gateway);
+
+    expect(find.text('No game is installed'), findsOneWidget);
+    expect(find.text('Discover games'), findsWidgets);
+    expect(find.text('Create a player first'), findsNothing);
+
+    await tester.tap(find.text('Accounts'));
+    await tester.pumpAndSettle();
+    expect(find.text('Saved accounts'), findsOneWidget);
+    expect(find.text('Create an offline player'), findsOneWidget);
+  });
+
+  testWidgets('a module that uses accounts without one asks for an account', (
+    tester,
+  ) async {
+    final gateway = FakeLauncherGateway(
+      overview: Overview(
+        games: [
+          Game(
+            id: 'sample:game',
+            name: 'Sample Game',
+            ready: false,
+            capabilities: GameCapabilities(usesAccounts: true),
+          ),
+        ],
+      ),
+    );
     await _pumpApp(tester, gateway);
 
     expect(find.text('Create a player first'), findsOneWidget);
@@ -698,7 +729,7 @@ void main() {
   testWidgets('discover page lists registry offers and optional modules', (
     tester,
   ) async {
-    final gateway = FakeLauncherGateway();
+    final gateway = DemoLauncherGateway();
     await _pumpApp(tester, gateway);
 
     await tester.tap(find.text('Discover'));

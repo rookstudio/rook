@@ -13,6 +13,8 @@ import 'package:rook_desktop/src/ui/local_library_view.dart';
 import 'package:rook_desktop/src/ui/localizations.dart';
 import 'package:rook_desktop/src/ui/theme.dart';
 
+import 'support/demo_launcher_gateway.dart';
+
 LocalLibraryGame _local(String id, String name) =>
     LocalLibraryGame(id: id, name: name, ready: true);
 
@@ -228,7 +230,7 @@ void main() {
   testWidgets('the grid shows source and kind badges for every entry', (
     tester,
   ) async {
-    final controller = LauncherController(FakeLauncherGateway(seeded: false));
+    final controller = LauncherController(FakeLauncherGateway());
     await _pump(
       tester,
       LocalLibraryBrowser(
@@ -265,7 +267,7 @@ void main() {
   testWidgets('a stale row shows STALE and skips local-only actions', (
     tester,
   ) async {
-    final controller = LauncherController(FakeLauncherGateway(seeded: false));
+    final controller = LauncherController(FakeLauncherGateway());
     final opened = <String>[];
     final workspaces = <String>[];
     await _pump(
@@ -302,7 +304,7 @@ void main() {
   testWidgets('local rows open their detail and module rows their workspace', (
     tester,
   ) async {
-    final controller = LauncherController(FakeLauncherGateway(seeded: false));
+    final controller = LauncherController(FakeLauncherGateway());
     final opened = <String>[];
     final workspaces = <String>[];
     await _pump(
@@ -332,7 +334,7 @@ void main() {
   testWidgets('a module row without a workspace never opens the local detail', (
     tester,
   ) async {
-    final controller = LauncherController(FakeLauncherGateway(seeded: false));
+    final controller = LauncherController(FakeLauncherGateway());
     final opened = <String>[];
     await _pump(
       tester,
@@ -436,7 +438,7 @@ void main() {
   });
 }
 
-class _UnifiedLibraryGateway extends FakeLauncherGateway {
+class _UnifiedLibraryGateway extends DemoLauncherGateway {
   @override
   Future<CommandResult> runCommand(List<String> argv) async {
     if (argv.length >= 2 && argv[0] == 'library' && argv[1] == 'list') {

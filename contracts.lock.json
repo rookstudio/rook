@@ -3,14 +3,14 @@
   "contracts": {
     "Re.Module.Contracts": {
       "state": "unstable",
-      "version": 25,
+      "version": 26,
       "file": "tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Contracts.txt",
-      "sha256": "25ac21fa1e01abfae7866718338c620c4a2a7022a95bd3b933b45beddaf22247",
+      "sha256": "a74b227ef4adb5493a87e87fbefc7177881401c7972a5a097073d0c79cd61dd5",
       "lastDecision": {
         "date": "2026-12-15",
-        "reason": "Remove optional provider IDs from base contracts; add provider discovery payload and shared game-id alias contract",
+        "reason": "Add launch extension and store integration seams; remove provider-specific external identity vocabulary; rename generic store icon",
         "adr": "",
-        "version": 25
+        "version": 26
       }
     }
   }

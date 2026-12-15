@@ -35,8 +35,10 @@ public sealed record LaunchRefusal(
     string? Next = null);
 
 /// <summary>The exact process a launch would start, plus the effects and consent text a surface
-/// shows before asking for approval. The same <see cref="Description"/> is passed to the
-/// ecosystem's <c>StartAsync</c>, so a preview and an approved launch cannot diverge.</summary>
+/// shows before asking for approval. When no extension changes the process, the same
+/// <see cref="Description"/> is passed to the ecosystem's <c>StartAsync</c>; when an extension
+/// changes process fields, the workflow still hands the ecosystem its original resolution for
+/// consistency checks and applies this effective description at the process boundary.</summary>
 public sealed record LaunchPreview(
     PluginId Source,
     EntityRef Subject,

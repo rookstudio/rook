@@ -50,7 +50,6 @@ contracts; a game name does not appear in core or in the launcher's shared compo
 | `src/Re.Application` | internal, bundled in SDK | Product workflows for reconciliation, supervised launch, background operations, progress models and diagnostics. |
 | `src/Re.Platform.Local` | internal, bundled in SDK | XDG-aware SQLite state, local jobs and Linux Secret Service credentials. |
 | `src/Re.Kernel` | internal, bundled in SDK | Neutral effect execution: journal, capabilities, realms, content store, recovery, bounded fetch, archive projection and process supervision. |
-| `src/Re.Steam` | internal | Game-neutral Steam discovery: libraries, app manifests, Workshop content and client commands. |
 | `src/Re.Accounts` | internal | Provider-neutral account records, capabilities, credential bundles, selectors and session broker. |
 | `modules/Re.Module.Accounts` | module | Offline identity, durable account storage, per-consumer selection and the global `rl account` surface. |
 | `modules/Re.Module.Sharing` | module | The global `rl share` surface: shared game profiles, codes, feeds and synchronisation. |

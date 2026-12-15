@@ -12,8 +12,8 @@ exposes `ILogger` on activation and execution contexts).
 
 `Re.Module.Sdk` is the full package for a game module that opens a `KernelWorkspace`, uses local
 path services or renders terminal UI: Contracts plus `Re.Host`, `Re.Application`, `Re.Accounts`,
-`Re.Product`, `Re.Kernel`, `Re.Platform.Local`, `Re.Cli.UiKit`, `Re.GameKit`, `Re.Steam` and their
-public dependencies. Its
+`Re.Product`, `Re.Kernel`, `Re.Platform.Local`, `Re.Cli.UiKit`, `Re.GameKit` and their
+public dependencies. The Steam toolkit is provider-owned under `rook-modules/libs/Re.Steam`. Its
 `Re.Module.Sdk.dll` is a compatibility shim that forwards the old module entry names to Contracts,
 so a module built against the previous layout still resolves.
 
@@ -89,8 +89,10 @@ line; use an explicit version in the project file.
 
 `FetchView`, `FetchArt`, `ProductPresentation` and the `Launcher*` payloads live in
 `Re.Module.Contracts`; a game's mandatory status page therefore needs no host or UI assembly.
-`Re.GameKit` and `Re.Steam` are compile surfaces shipped in `Re.Module.Sdk`; at runtime the loader
-treats them as module-owned, so a package carries the copy it was built against.
+`Re.GameKit` is a compile surface shipped in `Re.Module.Sdk`; the Steam toolkit lives with the
+Steam provider at `rook-modules/libs/Re.Steam` and modules reference it through `$(ModulesRoot)`.
+At runtime the loader treats both as module-owned, so a package carries the copy it was built
+against.
 
 The release line publishes `Re.Module.Contracts`, `Re.Module.Sdk`, `Re.Module.Testing` and the
 opt-in `Re.Module.Analyzers` at the same version through
@@ -174,8 +176,9 @@ reports:
 
 - a registration or plugin-configuration exception;
 - empty or duplicate module groups;
-- duplicate plugin, game-status, account-provider, share-game or daemon-operation ids;
-- an empty account-provider or share-game id;
+- duplicate plugin, game-status, account-provider, share-game, launch-extension,
+  store-integration or daemon-operation ids;
+- an empty account-provider, share-game, launch-extension or store-integration id;
 - a game module that contributes no `IGameStatus` (`game.no-presence`);
 - a command type without `[Command]`, an empty id, or a duplicate id;
 - an invalid typed payload (generic, abstract, interface, by-ref-like or `void`);
@@ -197,9 +200,31 @@ the shape check.
 - read-only doctor probes (`AddDoctorProbe`) and daemon operation handlers (`AddDaemonHandler`);
 - account providers (`AddAccountProvider`), shared-profile adapters (`AddShareGame`) and
   server browsers through the seeded `ServerBrowserRegistry`;
+- content-sort providers (`AddContentSortProvider`), launch extensions (`AddLaunchExtension`) and
+  store integrations (`AddStoreIntegration`);
 - no process-session registration: `IProcessSessions` is host-owned and available through
   `ModuleServices` for a module-owned long-lived process. The kernel's approved launch workflow
   remains the only path for a consented game launch.
+
+A store integration implements `IStoreIntegration` for one store kind (for example a client
+library with app discovery, handoff launch, compatibility prefix, capture roots and external
+identity). The loader stages it in `StoreIntegrationRegistry`; generic consumers such as the
+Recipes module resolve it by pack-declared store kind and never reference a store toolkit or type.
+A pack keeps its generic `game.stores` entry and `<kind>.discover`/`<kind>.handoff` primitives;
+a missing integration leaves the pack visible but refuses store-dependent actions cleanly.
+
+A launch extension implements `ILaunchExtension` and is not filtered by game id in the host: it
+receives a generic `LaunchExtensionContext` (target, resolved subject, request and derived game
+identity) and decides whether to act. `ExtendAsync` shapes the description shown in preview and
+consent; the host runs extensions in deterministic id order and always restores the ecosystem's
+`Secrets` and `Ownership`. `PrepareAsync` may patch files only after explicit approval, recovery
+and approval of the plan, before any pre-launch hook or main process starts; an extension failure
+returns `launch.extension-failed` before a process effect. The game still validates its own
+re-resolution in `StartAsync`, while the host starts the effective extension-transformed process
+at the kernel boundary, so a side module can add access or launch behavior without editing the
+game module. Consent text names the applied extension ids. Registering an unofficial access
+module is therefore an installed `IAccountProvider` plus optional `ILaunchExtension`, not a
+conditional branch inside a game package.
 
 A game module must call `AddGame`; the loader refuses a `kind: "game"` manifest that contributes
 no game status, and conformance reports `game.no-presence`. Passing the owning plugin id

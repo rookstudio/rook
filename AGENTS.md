@@ -41,7 +41,7 @@ Dependency rule: **SDK never references the app; the app references the SDK** â€
 at `../../../rook-core/src/...` (relative to `src/<proj>/`) in development, by nupkg on publish.
 `Re.Cli.App` uses app-local in-memory services (`Re.Cli.App.InMemory`), never `Re.Testing`. The
 gated app tests are `Re.Host.Tests`, `Re.Cli.Tests`, `Re.Kernel.Tests`, `Re.Platform.Local.Tests`,
-`Re.Sharing.Tests`, `Re.Steam.Tests`, `Re.Application.Tests`, `Re.Module.Sdk.Tests`,
+`Re.Sharing.Tests`, `Re.Application.Tests`, `Re.Module.Sdk.Tests`,
 `Re.Module.Testing.Tests`, `Re.Sample.Game.Tests` and `Re.Acceptance.Tests`.
 
 ## Build and test

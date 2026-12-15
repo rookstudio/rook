@@ -17,8 +17,8 @@ $core_offenders"
 
 step 'base source names no official game'
 # `modules/` here means the bundled modules; game modules live in rook-games and are discovered at
-# runtime. `Re.Steam` is a provider library name, not a game id, and is allowed. The game-name set
-# is owned by workspace.json so this check and the workspace conductor cannot drift.
+# runtime. The game-name set is owned by workspace.json so this check and the workspace conductor
+# cannot drift.
 manifest='workspace/workspace.json'
 [ -f "$manifest" ] || fail "missing $manifest; the game-free base list is owned by rook/workspace/workspace.json"
 command -v jq >/dev/null 2>&1 || fail "jq is required to read $manifest"

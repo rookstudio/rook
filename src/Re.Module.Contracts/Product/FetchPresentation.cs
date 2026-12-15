@@ -109,8 +109,8 @@ public sealed record FetchArtRun(string Text, string? Color = null)
 /// <param name="ColorSeed">A stable seed — the ecosystem id — for the emblem's accent colour.</param>
 public sealed record FetchEmblem(string Name, string ColorSeed);
 
-/// <summary>One group of facts under a shared heading, such as every Steam fact of a
-/// Steam-owned game.</summary>
+/// <summary>One group of facts under a shared heading, such as every store fact of a
+/// store-owned game.</summary>
 /// <param name="Title">The heading for this group.</param>
 /// <param name="Facts">The labelled facts in display order.</param>
 public sealed record FetchSection(string Title, IReadOnlyList<FetchFact> Facts);
@@ -176,8 +176,8 @@ public enum FetchIcon
     /// <summary>A credential or ownership fact.</summary>
     Key,
 
-    /// <summary>A Steam client or library fact.</summary>
-    Steam,
+    /// <summary>A store client or library fact.</summary>
+    Store,
 
     /// <summary>The host target a game is installed for.</summary>
     Target,

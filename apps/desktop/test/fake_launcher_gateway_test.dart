@@ -5,9 +5,11 @@ import 'package:rook_desktop/src/backend/fake_launcher_gateway.dart';
 import 'package:rook_desktop/src/protocol/rook/v1/launcher.pb.dart';
 import 'package:rook_desktop/src/state/launcher_controller.dart';
 
+import 'support/demo_launcher_gateway.dart';
+
 void main() {
   test('overview reports modules and their capabilities', () async {
-    final gateway = FakeLauncherGateway();
+    final gateway = DemoLauncherGateway();
     final overview = await gateway.getOverview();
 
     expect(overview.accounts.single.username, 'Steve');
@@ -57,7 +59,7 @@ void main() {
   test(
     'runCommand returns the declaration catalog and account payload',
     () async {
-      final gateway = FakeLauncherGateway();
+      final gateway = DemoLauncherGateway();
       final commands = await gateway.runCommand(['commands']);
       expect(commands.succeeded, isTrue);
       expect(commands.payloadJson, contains('"commands"'));

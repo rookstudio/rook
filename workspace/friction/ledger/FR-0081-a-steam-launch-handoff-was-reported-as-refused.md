@@ -6,7 +6,7 @@
 - **Found:** 2026-12-12
 - **Fixed:** 2026-12-12
 - **Guard:** test: rook-games/games/rimworld/tests/Re.Eco.RimWorld.Tests/RimWorldWorkspaceTests.cs
-- **Source:** `rook-games/games/rimworld/src/Re.Eco.RimWorld/RimWorldWorkspace.cs`; `rook/src/Re.Steam/SteamClient.cs`
+- **Source:** `rook-games/games/rimworld/src/Re.Eco.RimWorld/RimWorldWorkspace.cs`; `rook-modules/libs/Re.Steam/SteamClient.cs`
 
 ## Symptom
 

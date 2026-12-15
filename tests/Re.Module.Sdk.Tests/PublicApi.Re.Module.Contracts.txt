@@ -556,8 +556,10 @@ type Re.Module.Sdk.IModuleBuilder
   method System.Void AddDoctorProbe(Re.Application.Doctor.IDoctorProbe)
   method System.Void AddGame(Re.Product.IGameStatus)
   method System.Void AddGame(Re.Product.IGameStatus, Re.Abi.PluginId)
+  method System.Void AddLaunchExtension(Re.Product.ILaunchExtension)
   method System.Void AddPlugin(Re.Abi.PluginId, Re.Abi.IPlugin)
   method System.Void AddShareGame(Re.Product.Sharing.IShareGame)
+  method System.Void AddStoreIntegration(Re.Product.IStoreIntegration)
   method System.Void Attach(Re.Abi.PluginId, Re.Abi.IPluginAttachment)
   property Re.Module.Sdk.ModuleServices Services
 type Re.Module.Sdk.INetplayGame
@@ -608,7 +610,9 @@ type Re.Module.Sdk.ModuleConformanceReport
   property System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.ModuleConformanceIssue> Issues
   property System.Collections.Generic.IReadOnlyList<System.String> AccountProviders
   property System.Collections.Generic.IReadOnlyList<System.String> ContentSortProviders
+  property System.Collections.Generic.IReadOnlyList<System.String> LaunchExtensions
   property System.Collections.Generic.IReadOnlyList<System.String> ShareGames
+  property System.Collections.Generic.IReadOnlyList<System.String> StoreIntegrations
   property System.Collections.Generic.IReadOnlyList<System.Type> Commands
   property System.String ModuleId
 type Re.Module.Sdk.ModuleContract
@@ -2358,7 +2362,7 @@ type Re.Product.FetchIcon
   field Re.Product.FetchIcon Session = 13
   field Re.Product.FetchIcon Shield = 22
   field Re.Product.FetchIcon State = 17
-  field Re.Product.FetchIcon Steam = 15
+  field Re.Product.FetchIcon Store = 15
   field Re.Product.FetchIcon Target = 16
   field Re.Product.FetchIcon Version = 7
   field Re.Product.FetchIcon Warning = 18
@@ -2438,8 +2442,6 @@ type Re.Product.GameExternalIdentity
   method System.Void Deconstruct(ref System.String, ref System.String)
   property System.String Kind
   property System.String Value
-type Re.Product.GameExternalIdentityKinds
-  field System.String SteamApp = steam-app
 type Re.Product.GameIdAliases
   field System.String EcosystemPrefix = eco:
   method System.Boolean Matches(System.String, System.String)
@@ -2956,6 +2958,10 @@ type Re.Product.IGameVersions
   property System.String GameId
 type Re.Product.IInstanceOperations
 type Re.Product.IJavaOperations
+type Re.Product.ILaunchExtension
+  method System.Threading.Tasks.Task PrepareAsync(Re.Product.LaunchExtensionContext, Re.Vocab.Core.LaunchDescription, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Vocab.Core.LaunchDescription> ExtendAsync(Re.Product.LaunchExtensionContext, Re.Vocab.Core.LaunchDescription, System.Threading.CancellationToken)
+  property System.String Id
 type Re.Product.ILaunchSessionOutputs
   method System.Threading.Tasks.Task<Re.Product.LaunchSessionOutput> LatestAsync(System.String, System.String, System.Threading.CancellationToken)
 type Re.Product.IModOperations
@@ -2998,8 +3004,60 @@ type Re.Product.IServerBrowser
 type Re.Product.IServerBrowserJoin
   method System.Threading.Tasks.Task<Re.Product.LauncherServerJoin> ResolveJoinAsync(Re.Product.ServerBrowserJoinRequest, System.Threading.CancellationToken)
 type Re.Product.ISnapshotOperations
+type Re.Product.IStoreIntegration
+  method Re.Product.GameExternalIdentity ExternalIdentity(System.String)
+  method Re.Product.StoreApp FindApp(System.String)
+  method Re.Product.StoreLaunchCommand BuildLaunchCommand(Re.Product.StoreLaunchRequest)
+  method System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> LaunchEnvironment(Re.Product.StoreApp)
+  method System.Collections.Generic.IReadOnlyList<Re.Product.CaptureRoot> CaptureRoots(System.String, System.String)
+  method System.Collections.Generic.IReadOnlyList<Re.Product.StoreApp> Discover(System.Collections.Generic.IReadOnlyCollection<System.String>)
+  method System.String CompatibilityPrefix(Re.Product.StoreApp)
+  method System.String DescribeInstall(Re.Product.StoreApp)
+  method System.Threading.Tasks.Task<Re.Product.StoreLaunchResult> LaunchAsync(Re.Product.StoreLaunchRequest, System.Threading.CancellationToken)
+  property System.Boolean IsAvailable
+  property System.String DisplayName
+  property System.String InstallEvidenceKind
+  property System.String Kind
+  property System.String Root
 type Re.Product.IStoreOperations
 type Re.Product.IVersionOperations
+type Re.Product.LaunchExtensionContext
+  ctor(Re.Product.LaunchExtensionTarget, Re.Abi.EntityRef, Re.Vocab.Core.LaunchRequest, System.String)
+  method Re.Product.LaunchExtensionContext <Clone>$()
+  method System.Boolean Equals(Re.Product.LaunchExtensionContext)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LaunchExtensionContext, Re.Product.LaunchExtensionContext)
+  method System.Boolean op_Inequality(Re.Product.LaunchExtensionContext, Re.Product.LaunchExtensionContext)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Product.LaunchExtensionTarget, ref Re.Abi.EntityRef, ref Re.Vocab.Core.LaunchRequest, ref System.String)
+  property Re.Abi.EntityRef Subject
+  property Re.Product.LaunchExtensionTarget Target
+  property Re.Vocab.Core.LaunchRequest Request
+  property System.String GameId
+type Re.Product.LaunchExtensionRegistry
+  ctor()
+  method Re.Product.ILaunchExtension Find(System.String)
+  method Re.Product.ProviderRegistration<System.String, Re.Product.ILaunchExtension> AddWithOwner(Re.Product.ILaunchExtension, System.String)
+  method System.Boolean Remove(System.String)
+  method System.Boolean Remove(System.String, Re.Product.ILaunchExtension)
+  method System.Collections.Generic.IReadOnlyList<Re.Product.ILaunchExtension> List()
+  method System.Collections.Generic.IReadOnlyList<Re.Product.ILaunchExtension> Snapshot()
+  method System.Int32 RemoveOwner(System.String)
+  method System.Void Add(Re.Product.ILaunchExtension)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ProviderConflict<System.String>> Conflicts
+type Re.Product.LaunchExtensionTarget
+  ctor(System.String, System.String)
+  method Re.Product.LaunchExtensionTarget <Clone>$()
+  method System.Boolean Equals(Re.Product.LaunchExtensionTarget)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LaunchExtensionTarget, Re.Product.LaunchExtensionTarget)
+  method System.Boolean op_Inequality(Re.Product.LaunchExtensionTarget, Re.Product.LaunchExtensionTarget)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String)
+  property System.String Kind
+  property System.String Subject
 type Re.Product.LaunchGateDecision
   ctor(System.Boolean, System.String, System.String)
   method Re.Product.LaunchGateDecision <Clone>$()
@@ -4660,3 +4718,76 @@ type Re.Product.Sharing.ShareStatuses
   field System.String RolledBack = rolled-back
   field System.String UpdateAvailable = update-available
   field System.String Updated = updated
+type Re.Product.StoreApp
+  ctor(System.String, System.String, System.String, System.Boolean, System.String, System.String, System.Boolean, System.String, System.Nullable<System.DateTimeOffset>)
+  method Re.Product.StoreApp <Clone>$()
+  method System.Boolean Equals(Re.Product.StoreApp)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.StoreApp, Re.Product.StoreApp)
+  method System.Boolean op_Inequality(Re.Product.StoreApp, Re.Product.StoreApp)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Boolean, ref System.String, ref System.String, ref System.Boolean, ref System.String, ref System.Nullable<System.DateTimeOffset>)
+  property System.Boolean Installed
+  property System.Boolean Running
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Facts
+  property System.Nullable<System.DateTimeOffset> UpdatedAt
+  property System.String BuildId
+  property System.String Id
+  property System.String InstallDetail
+  property System.String InstallDirectory
+  property System.String InstallState
+  property System.String Kind
+  property System.String LibraryRoot
+  property System.String Name
+type Re.Product.StoreIntegrationRegistry
+  ctor()
+  method Re.Product.IStoreIntegration Find(System.String)
+  method Re.Product.ProviderRegistration<System.String, Re.Product.IStoreIntegration> AddWithOwner(Re.Product.IStoreIntegration, System.String)
+  method System.Boolean Remove(System.String)
+  method System.Boolean Remove(System.String, Re.Product.IStoreIntegration)
+  method System.Collections.Generic.IReadOnlyList<Re.Product.IStoreIntegration> List()
+  method System.Collections.Generic.IReadOnlyList<Re.Product.IStoreIntegration> Snapshot()
+  method System.Int32 RemoveOwner(System.String)
+  method System.Void Add(Re.Product.IStoreIntegration)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ProviderConflict<System.String>> Conflicts
+type Re.Product.StoreLaunchCommand
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.StoreLaunchCommand <Clone>$()
+  method System.Boolean Equals(Re.Product.StoreLaunchCommand)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.StoreLaunchCommand, Re.Product.StoreLaunchCommand)
+  method System.Boolean op_Inequality(Re.Product.StoreLaunchCommand, Re.Product.StoreLaunchCommand)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Collections.Generic.IReadOnlyList<System.String> Arguments
+  property System.String CommandLine
+  property System.String Program
+type Re.Product.StoreLaunchRequest
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.StoreLaunchRequest <Clone>$()
+  method System.Boolean Equals(Re.Product.StoreLaunchRequest)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.StoreLaunchRequest, Re.Product.StoreLaunchRequest)
+  method System.Boolean op_Inequality(Re.Product.StoreLaunchRequest, Re.Product.StoreLaunchRequest)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Collections.Generic.IReadOnlyList<System.String> Arguments
+  property System.String AppId
+type Re.Product.StoreLaunchResult
+  ctor(System.Boolean, System.String, System.String, System.String, System.Nullable<System.Int32>)
+  method Re.Product.StoreLaunchResult <Clone>$()
+  method System.Boolean Equals(Re.Product.StoreLaunchResult)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.StoreLaunchResult, Re.Product.StoreLaunchResult)
+  method System.Boolean op_Inequality(Re.Product.StoreLaunchResult, Re.Product.StoreLaunchResult)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Boolean, ref System.String, ref System.String, ref System.String, ref System.Nullable<System.Int32>)
+  property System.Boolean Started
+  property System.Nullable<System.Int32> ExitCode
+  property System.String Error
+  property System.String ErrorCode
+  property System.String Output

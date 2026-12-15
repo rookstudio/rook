@@ -30,6 +30,21 @@ dotnet pack src/Re.Module.Sdk/Re.Module.Sdk.csproj \
     exit 1
 }
 
+python3 - "$feed/Re.Module.Sdk.$version.nupkg" <<'PY'
+import pathlib
+import sys
+import zipfile
+
+with zipfile.ZipFile(pathlib.Path(sys.argv[1])) as archive:
+    bundled = {pathlib.PurePosixPath(name).name for name in archive.namelist()}
+if "Re.Steam.dll" in bundled:
+    print("SDK consumer check: Re.Steam.dll must not be bundled in Re.Module.Sdk", file=sys.stderr)
+    raise SystemExit(1)
+if "Re.GameKit.dll" not in bundled:
+    print("SDK consumer check: Re.GameKit.dll is missing from Re.Module.Sdk", file=sys.stderr)
+    raise SystemExit(1)
+PY
+
 cat >"$consumer/NuGet.config" <<EOF
 <?xml version="1.0" encoding="utf-8"?>
 <configuration>
@@ -79,7 +94,6 @@ using Re.Module.Sdk;
 using Re.Platform.Local;
 using Re.Product;
 using Re.Product.Sharing;
-using Re.Steam;
 
 [assembly: LauncherModuleContract(ModuleContract.Version)]
 
@@ -117,9 +131,9 @@ internal static class SurfaceProbe
         GameDefinition game,
         DaemonRequest request,
         ArchiveLimits archiveLimits,
-        SteamEnvironment steam) =>
+        ConfinedFileSet confined) =>
         _ = (paths, options, progress, theme, host, launch, account, effect, game, request,
-            archiveLimits, steam);
+            archiveLimits, confined);
 }
 
 internal sealed class ConsumerProvider : IAccountProvider

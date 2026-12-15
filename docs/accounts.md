@@ -170,6 +170,13 @@ and Ely.by implement `IAccountSessionProvider` for the generic `minecraft:game-s
 contract, while Microsoft also supplies the official `minecraft:java-session` capability. Sunrise
 does the same through `SunrisePlatformSessions`.
 
+An alternative access provider is an installed module, not a branch in a game package. It
+contributes an `IAccountProvider`/`IAccountSessionProvider` advertising the game's session
+capability; when it also needs launch arguments, environment or client-file patching, it
+contributes an `ILaunchExtension`. The host runs launch extensions generically in preview,
+consent and the approved process boundary, so the game module has no trace of the side module.
+See [`module-sdk.md`](module-sdk.md#contributions) for the launch extension contract.
+
 ## Commands
 
 Account login and inspection are global:

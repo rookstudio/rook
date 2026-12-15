@@ -329,7 +329,7 @@ internal static class FetchRenderer
         FetchIcon.Installed => "\uf00c",  // check
         FetchIcon.Session => "\uf084",    // key
         FetchIcon.Key => "\uf084",        // key
-        FetchIcon.Steam => "\uf1b6",      // steam
+        FetchIcon.Store => "\uf1b6",      // store
         FetchIcon.Target => "\uf05b",     // crosshairs
         FetchIcon.State => "\uf192",      // dot-circle-o
         FetchIcon.Warning => "\uf071",    // exclamation-triangle
@@ -353,7 +353,7 @@ internal static class FetchRenderer
             or FetchIcon.Clock => Tone.Muted,
         FetchIcon.Version or FetchIcon.Installed or FetchIcon.Package or FetchIcon.Play
             or FetchIcon.Shield => Tone.Positive,
-        FetchIcon.Build or FetchIcon.Target or FetchIcon.Steam or FetchIcon.Loader
+        FetchIcon.Build or FetchIcon.Target or FetchIcon.Store or FetchIcon.Loader
             or FetchIcon.Download => Tone.Info,
         FetchIcon.Java or FetchIcon.Session or FetchIcon.Key or FetchIcon.Warning => Tone.Warning,
         _ => Tone.Neutral,

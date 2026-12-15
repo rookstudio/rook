@@ -419,7 +419,7 @@ type Re.Application.Launching.LaunchTarget
   property System.String Kind
   property System.String Subject
 type Re.Application.Launching.LaunchWorkflow
-  ctor(Re.Host.PluginHost, Re.Kernel.KernelWorkspace, Re.Application.Reconciliation.ReconciliationWorkflow, Re.Host.LaunchSecretBroker, System.Func<System.String>, Re.Product.IPlayTracker, Re.Kernel.Contracts.IManagedProcessHost, System.Boolean, Re.Application.Launching.LaunchSessionOutputStore)
+  ctor(Re.Host.PluginHost, Re.Kernel.KernelWorkspace, Re.Application.Reconciliation.ReconciliationWorkflow, Re.Host.LaunchSecretBroker, System.Func<System.String>, Re.Product.IPlayTracker, Re.Kernel.Contracts.IManagedProcessHost, System.Boolean, Re.Application.Launching.LaunchSessionOutputStore, Re.Product.LaunchExtensionRegistry)
   method System.Threading.Tasks.Task<Re.Application.Launching.ApplicationLaunchResult> LaunchAsync(Re.Application.Launching.ApplicationLaunchRequest, Re.Application.Launching.LaunchSecretMaterial, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Application.Launching.ApplicationLaunchResult> LaunchAsync(Re.Application.Launching.ApplicationLaunchRequest, System.Collections.Generic.IReadOnlyList<Re.Application.Launching.LaunchSecretMaterial>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Application.Launching.ApplicationLaunchResult> LaunchAsync(Re.Application.Launching.ApplicationLaunchRequest, System.Threading.CancellationToken)

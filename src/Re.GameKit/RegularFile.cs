@@ -12,7 +12,7 @@ namespace Re.GameKit;
 /// <para>On Linux the descriptor is opened non-blocking and inspected again with <c>statx</c>.
 /// The second check closes the window between the path check and the open: a path swapped for a
 /// FIFO after the first check is still refused without waiting for a writer.</para></summary>
-internal static class RegularFile
+public static class RegularFile
 {
     /// <summary>Text this boundary will read into memory in one call.</summary>
     public const int DefaultTextLimit = 64 * 1024 * 1024;

@@ -154,11 +154,12 @@ supported.
   `ILibraryMetadataProvider` on `library/import@1` and `library/metadata@1`; the owner resolves
   them from the broker. The installer engine has no provider point: its typed recipe steps are a
   closed data/effect vocabulary with one engine, not a family of implementations.
-- `Re.Module.Sdk` bundles `Re.Cli.UiKit`, `Re.GameKit` and `Re.Steam`, and the Minecraft module
-  references the UI surface assembly directly. Progress rendering lives in `Re.Cli`; `Re.Product`
-  carries only the progress contract and an injected `IProgress` seam. GameKit and Steam are
-  compile surfaces, not host-shared assemblies: the loader treats them as module-owned, so each
-  package carries the copy it was built against.
+- `Re.Module.Sdk` bundles `Re.Cli.UiKit` and `Re.GameKit`; the Steam toolkit lives with the
+  Steam provider under `rook-modules/libs/Re.Steam` and modules reference it through
+  `$(ModulesRoot)`. The Minecraft module references the UI surface assembly directly. Progress
+  rendering lives in `Re.Cli`; `Re.Product` carries only the progress contract and an injected
+  `IProgress` seam. GameKit and Re.Steam are compile surfaces, not host-shared assemblies: the
+  loader treats them as module-owned, so each package carries the copy it was built against.
 - A scaffold still gets conformance only by default; `--testing-version` selects the packaged test
   host, while a local `--contracts-project` infers the sibling project.
 - A `signatureVersion: 2` signature covers every regular file in the module directory except

@@ -27,7 +27,6 @@ public sealed class HostReferenceTargetTests
               <PackageReference Include="Re.Module.Contracts" Version="1.0.0" />
               <PackageReference Include="Re.Module.Sdk" Version="1.0.0" />
               <PackageReference Include="Re.GameKit" Version="1.0.0" />
-              <PackageReference Include="Re.Steam" Version="1.0.0" />
               <ProjectReference Include="../Re.Kernel.Contracts/Re.Kernel.Contracts.csproj" />
             </ItemGroup>
             """);

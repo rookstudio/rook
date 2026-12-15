@@ -35,7 +35,7 @@ Overview _overview({required bool installed}) => Overview(
 class _RefreshGateway extends FakeLauncherGateway {
   _RefreshGateway({required Overview overview})
     : _current = overview,
-      super(seeded: false);
+      super();
 
   Overview _current;
   int overviewReads = 0;

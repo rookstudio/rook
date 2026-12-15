@@ -23,6 +23,7 @@ public sealed class LaunchWorkflow
     private readonly IManagedProcessHost? _managedHost;
     private readonly bool _defaultDetach;
     private readonly LaunchSessionOutputStore? _sessionOutputs;
+    private readonly LaunchExtensionRegistry _extensions;
 
     /// <summary>Creates a launch workflow over the host and kernel surroundings.</summary>
     /// <param name="host">The host whose plugins contribute ecosystems.</param>
@@ -39,6 +40,9 @@ public sealed class LaunchWorkflow
     /// included.</param>
     /// <param name="sessionOutputs">Captures the bounded combined output and metadata of a
     /// completed supervised launch; null disables capture. Detached launches never capture.</param>
+    /// <param name="extensions">The composition's launch extension registry; null starts with an
+    /// empty registry. A module's extensions transform the description before preview and consent
+    /// and run their approved preparation steps before any process starts.</param>
     public LaunchWorkflow(
         PluginHost host,
         KernelWorkspace? workspace = null,
@@ -48,7 +52,8 @@ public sealed class LaunchWorkflow
         IPlayTracker? playTracker = null,
         IManagedProcessHost? managedHost = null,
         bool defaultDetach = false,
-        LaunchSessionOutputStore? sessionOutputs = null)
+        LaunchSessionOutputStore? sessionOutputs = null,
+        LaunchExtensionRegistry? extensions = null)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _workspace = workspace ?? KernelWorkspace.Default();
@@ -60,6 +65,7 @@ public sealed class LaunchWorkflow
         _managedHost = managedHost;
         _defaultDetach = defaultDetach;
         _sessionOutputs = sessionOutputs;
+        _extensions = extensions ?? new LaunchExtensionRegistry();
     }
 
     /// <summary>Describes and, after explicit approval, starts one subject.</summary>
@@ -99,10 +105,10 @@ public sealed class LaunchWorkflow
             input.Offline,
             input.ServerAddress,
             input.ServerPort);
-        LaunchDescription description;
+        LaunchDescription described;
         try
         {
-            description = await route.Runner.DescribeAsync(route.Subject, request, ct);
+            described = await route.Runner.DescribeAsync(route.Subject, request, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -110,6 +116,64 @@ public sealed class LaunchWorkflow
                 "launch.undescribable",
                 "No process effect can be proposed until the launch is describable.",
                 ex.Message));
+        }
+        if (described is null)
+        {
+            return Refused(route, new LaunchRefusal(
+                "launch.undescribable",
+                "No process effect can be proposed until the launch is describable.",
+                "the runner returned no launch description"));
+        }
+
+        // Extensions transform the ecosystem's description before validation, preview and consent.
+        // They run in deterministic id order, see a generic context, and cannot take over the
+        // host-owned secret references or process ownership.
+        var registeredExtensions = _extensions.List();
+        var baselineValid = false;
+        var baseline = described;
+        var description = described;
+        LaunchExtensionContext? extensionContext = null;
+        string[] extensionIds = [];
+        if (registeredExtensions.Count > 0)
+        {
+            if (DescriptionProblem(described) is null)
+            {
+                baseline = Snapshot(described);
+                baselineValid = true;
+            }
+            description = baseline;
+            extensionContext = new LaunchExtensionContext(
+                new LaunchExtensionTarget(input.Target.Subject, input.Target.Kind),
+                route.Subject,
+                request,
+                GameIdFor(route, described));
+            foreach (var extension in registeredExtensions)
+            {
+                LaunchDescription extended;
+                try
+                {
+                    extended = await extension.ExtendAsync(extensionContext, description, ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    return Refused(route, new LaunchRefusal(
+                        "launch.extension-failed",
+                        $"Launch extension '{extension.Id}' failed to extend the launch description.",
+                        ex.Message));
+                }
+                if (extended is null)
+                {
+                    return Refused(route, new LaunchRefusal(
+                        "launch.extension-failed",
+                        $"Launch extension '{extension.Id}' returned no launch description."));
+                }
+                description = extended with
+                {
+                    Secrets = described.Secrets,
+                    Ownership = described.Ownership,
+                };
+            }
+            extensionIds = [.. registeredExtensions.Select(extension => extension.Id)];
         }
         if (DescriptionProblem(description) is { } descriptionProblem)
         {
@@ -156,7 +220,7 @@ public sealed class LaunchWorkflow
         {
             var dryPlan = Plan(operation, description);
             var dryProposal = new Proposal(operation, dryPlan.All);
-            var dryConsent = Consent(dryProposal);
+            var dryConsent = Consent(dryProposal, extensionIds);
             return Result(route, dryConsent) with
             {
                 Preview = Preview(route, description, dryPlan.All, dryConsent),
@@ -187,13 +251,30 @@ public sealed class LaunchWorkflow
 
         description = Snapshot(description);
 
+        // Ecosystems validate the description they were given against a fresh resolution before
+        // starting. Keep the fields they compare (executable, arguments, working area, areas,
+        // environment) as originally described while extensions are applied at the final process
+        // boundary, so a launch extension works for every game without game changes.
+        var runnerDescription = description;
+        if (baselineValid && HasProcessChange(baseline, description))
+        {
+            runnerDescription = description with
+            {
+                Executable = baseline.Executable,
+                Arguments = baseline.Arguments,
+                WorkingArea = baseline.WorkingArea,
+                Areas = baseline.Areas,
+                Environment = baseline.Environment,
+            };
+        }
+
         // A launch is one operation whose steps run in order: any pre-launch hooks, the main
         // process, then any post-exit hooks. Each is a declared, journalled process the supervisor
         // grants and starts on its own single-use boundary — a hook is not ReLib's blind shell but a
         // kernel step exactly like the game, save that it carries no launch secret.
         var plan = Plan(operation, description);
         var proposal = new Proposal(operation, plan.All);
-        var consent = Consent(proposal);
+        var consent = Consent(proposal, extensionIds);
         var preview = Preview(route, description, plan.All, consent);
 
         await using var session = new KernelSession(
@@ -226,6 +307,33 @@ public sealed class LaunchWorkflow
         foreach (var stage in proposal.Stages)
             proposal.Approve(stage.Id);
 
+        // Approved extensions prepare side effects (for example patching files) after recovery is
+        // established and before any hook or the main process can start. A failure refuses the
+        // launch while no process effect exists.
+        if (extensionContext is not null)
+        {
+            foreach (var extension in registeredExtensions)
+            {
+                try
+                {
+                    await extension.PrepareAsync(extensionContext, description, ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    return Result(route, consent) with
+                    {
+                        Refusal = new LaunchRefusal(
+                            "launch.extension-failed",
+                            $"Launch extension '{extension.Id}' failed to prepare the launch.",
+                            ex.Message),
+                        Caveat = description.Caveat,
+                        Recovered = recoveryDiagnostics,
+                        Preview = preview,
+                    };
+                }
+            }
+        }
+
         // A pre-launch hook gates the launch: a non-zero exit means the environment the user asked
         // for is not ready, so the main process must not start and no post-exit hook runs.
         foreach (var (hookStep, hook) in plan.Pre)
@@ -248,11 +356,15 @@ public sealed class LaunchWorkflow
             play = await BeginPlayAsync(route, description, operation, detach, ct);
             if (play is not null && play.Tracking == PlayTracking.Supervised)
                 heartbeat = HeartbeatLoopAsync(play.Session.SessionId, heartbeatCts.Token);
-            var starter = new ApprovedStarter(session.Supervisor.Bind(operation, plan.Main), description, detach);
+            var starter = new ApprovedStarter(
+                session.Supervisor.Bind(operation, plan.Main),
+                runnerDescription,
+                description,
+                detach);
             outcome = await route.Runner.StartAsync(
                 route.Subject,
                 request,
-                description,
+                runnerDescription,
                 starter,
                 ct);
         }
@@ -804,8 +916,27 @@ public sealed class LaunchWorkflow
 
     // One consent text per stage; irreversible launch steps each form their own stage, so a launch
     // with hooks shows a line per process a human is asked to allow.
-    private static string Consent(Proposal proposal) =>
-        string.Join("\n", proposal.Stages.Select(stage => proposal.ConsentText(stage.Id)));
+    private static string Consent(Proposal proposal, IReadOnlyList<string> extensionIds)
+    {
+        var text = string.Join("\n", proposal.Stages.Select(stage => proposal.ConsentText(stage.Id)));
+        return extensionIds.Count == 0
+            ? text
+            : text + "\nlaunch extensions: " + string.Join(", ", extensionIds);
+    }
+
+    private static bool HasProcessChange(LaunchDescription baseline, LaunchDescription effective) =>
+        !string.Equals(baseline.Executable, effective.Executable, StringComparison.Ordinal)
+        || !string.Equals(baseline.WorkingArea, effective.WorkingArea, StringComparison.Ordinal)
+        || !baseline.Arguments.SequenceEqual(effective.Arguments, StringComparer.Ordinal)
+        || !SameContent(baseline.Areas, effective.Areas)
+        || !SameContent(baseline.Environment, effective.Environment);
+
+    private static bool SameContent<T>(
+        IReadOnlyDictionary<string, T> requested,
+        IReadOnlyDictionary<string, T> expected) =>
+        requested.Count == expected.Count && requested.All(pair =>
+            expected.TryGetValue(pair.Key, out var value)
+            && EqualityComparer<T>.Default.Equals(pair.Value, value));
 
     private static ApplicationLaunchResult Result(RoutedLaunch route, string consent) => new(
         route.Source,
@@ -912,10 +1043,15 @@ public sealed class LaunchWorkflow
             Environment = hook.Environment.ToFrozenDictionary(StringComparer.Ordinal),
         }).ToArray());
 
-    // Only the host may change ownership, for an explicit or daemon-default detach. Forward
-    // the immutable approved values, not the runner's collection instances.
-    private sealed class ApprovedStarter(IProcessStarter inner, LaunchDescription approved, bool detach)
-        : IProcessStarter
+    // Only the host may change ownership, for an explicit or daemon-default detach. The ecosystem
+    // must reproduce exactly the description it was handed, including its re-resolution checks;
+    // the approved effective description is substituted only at the process boundary so a launch
+    // extension can change the executable, arguments, environment or areas without game edits.
+    private sealed class ApprovedStarter(
+        IProcessStarter inner,
+        LaunchDescription expected,
+        LaunchDescription approved,
+        bool detach) : IProcessStarter
     {
         private int _used;
 
@@ -924,15 +1060,15 @@ public sealed class LaunchWorkflow
             if (Interlocked.Exchange(ref _used, 1) != 0)
                 throw new InvalidOperationException("the launch already reached its process boundary");
 
-            if (!string.Equals(spec.Executable, approved.Executable, StringComparison.Ordinal)
-                || !string.Equals(spec.WorkingArea, approved.WorkingArea, StringComparison.Ordinal)
-                || spec.Ownership != approved.Ownership
-                || spec.WaitForExit != (approved.Ownership == ProcessOwnership.Platform)
+            if (!string.Equals(spec.Executable, expected.Executable, StringComparison.Ordinal)
+                || !string.Equals(spec.WorkingArea, expected.WorkingArea, StringComparison.Ordinal)
+                || spec.Ownership != expected.Ownership
+                || spec.WaitForExit != (expected.Ownership == ProcessOwnership.Platform)
                 || !spec.ScrubSensitiveEnvironment
-                || !spec.Arguments.SequenceEqual(approved.Arguments, StringComparer.Ordinal)
-                || !Matches(spec.Areas, approved.Areas)
-                || !Matches(spec.Environment, approved.Environment)
-                || !Matches(spec.Secrets, approved.Secrets))
+                || !spec.Arguments.SequenceEqual(expected.Arguments, StringComparer.Ordinal)
+                || !SameContent(spec.Areas, expected.Areas)
+                || !SameContent(spec.Environment, expected.Environment)
+                || !SameContent(spec.Secrets, expected.Secrets))
             {
                 return Task.FromResult(new ProcessOutcome(false, false, null, null, null,
                     "launch.process-not-approved", TimeSpan.Zero));
@@ -944,10 +1080,6 @@ public sealed class LaunchWorkflow
                 spec.Censor.ToFrozenDictionary(StringComparer.Ordinal),
                 detach ? ProcessOwnership.Detached : approved.Ownership), ct);
         }
-
-        private static bool Matches<T>(IReadOnlyDictionary<string, T> requested, IReadOnlyDictionary<string, T> expected)
-            => requested.Count == expected.Count && requested.All(pair =>
-                expected.TryGetValue(pair.Key, out var value) && EqualityComparer<T>.Default.Equals(pair.Value, value));
     }
 
     private sealed record RoutedLaunch(

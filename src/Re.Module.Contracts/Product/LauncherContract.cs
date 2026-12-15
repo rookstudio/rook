@@ -73,16 +73,9 @@ public static class LauncherIdentityKinds
 /// material.</summary>
 public sealed record LauncherIdentityView(string Kind, string Id, string DisplayName);
 
-/// <summary>The stable kind tokens a game's external identity may carry. A surface renders the
-/// kind and never infers a store from the value.</summary>
-public static class GameExternalIdentityKinds
-{
-    /// <summary>A store application id, for example a Steam app id.</summary>
-    public const string SteamApp = "steam-app";
-}
-
-/// <summary>A game's identity in an external store. The pair <see cref="Kind"/> and
-/// <see cref="Value"/> is stable and opaque; a surface never parses the value.</summary>
+/// <summary>A game's identity in an external store. <see cref="Kind"/> is an open provider-owned
+/// token, and the pair with <see cref="Value"/> is stable and opaque; a surface renders the kind
+/// and never parses the value or infers a store from it.</summary>
 public sealed record GameExternalIdentity(string Kind, string Value);
 
 /// <summary>The stable tokens naming where a game card came from. Lower rank wins when two sources
@@ -223,8 +216,8 @@ public sealed record LauncherGameView(
     /// <summary>The platform's play-time block for this game, or null when it has no history.</summary>
     public LauncherPlayGameStatsView? Stats { get; init; }
 
-    /// <summary>The external store that currently owns the install, such as <c>steam</c>, or null
-    /// when the launcher owns it or no store claims it.</summary>
+    /// <summary>The external store that currently owns the install, such as <c>example-store</c>,
+    /// or null when the launcher owns it or no store claims it.</summary>
     public string? OwningStore { get; init; }
 
     /// <summary>Where the card came from, one of <see cref="GameCardSources"/>, or null when
@@ -567,8 +560,8 @@ public sealed record GameCapabilities
     /// code. False for a hand-off launch the launcher cannot observe.</summary>
     public bool SupervisesProcess { get; init; }
 
-    /// <summary>The external stores that may own an install of this game, such as <c>steam</c> or
-    /// <c>hoyoplay</c>. Empty when no store owns installs.</summary>
+    /// <summary>The external stores that may own an install of this game, such as
+    /// <c>example-store</c>. Empty when no store owns installs.</summary>
     public IReadOnlyList<string> ExternalStores { get; init; } = [];
 
     /// <summary>Whether the game refuses to run on a version other than the server's. The

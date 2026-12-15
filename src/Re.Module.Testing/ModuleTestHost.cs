@@ -527,6 +527,8 @@ public sealed class ModuleTestHost : IAsyncDisposable
         AccountProviderRegistry accountProviders,
         ShareGameRegistry shareGames,
         ContentSortProviderRegistry contentSortProviders,
+        LaunchExtensionRegistry launchExtensions,
+        StoreIntegrationRegistry storeIntegrations,
         IGameStatusRegistry gameStatuses)
     {
         _host = host;
@@ -553,6 +555,8 @@ public sealed class ModuleTestHost : IAsyncDisposable
         AccountProviders = accountProviders;
         ShareGames = shareGames;
         ContentSortProviders = contentSortProviders;
+        LaunchExtensions = launchExtensions;
+        StoreIntegrations = storeIntegrations;
         GameStatuses = gameStatuses;
     }
 
@@ -630,6 +634,15 @@ public sealed class ModuleTestHost : IAsyncDisposable
     /// host, with the loaded modules' <c>AddContentSortProvider</c> contributions applied.</summary>
     public ContentSortProviderRegistry ContentSortProviders { get; }
 
+    /// <summary>The launch extension registry exposed to the module and shared with
+    /// <see cref="Launch"/>, with the loaded modules' <c>AddLaunchExtension</c> contributions
+    /// applied.</summary>
+    public LaunchExtensionRegistry LaunchExtensions { get; }
+
+    /// <summary>The store integration registry exposed to the module, with the loaded modules'
+    /// <c>AddStoreIntegration</c> contributions applied.</summary>
+    public StoreIntegrationRegistry StoreIntegrations { get; }
+
     /// <summary>Loads one module through the real host and builds the real CLI surface.</summary>
     public static Task<ModuleTestHost> StartAsync(
         ILauncherModule module,
@@ -668,6 +681,10 @@ public sealed class ModuleTestHost : IAsyncDisposable
         var shareGames = services.Find<ShareGameRegistry>() ?? new ShareGameRegistry();
         var contentSortProviders = services.Find<ContentSortProviderRegistry>()
             ?? new ContentSortProviderRegistry();
+        var launchExtensions = services.Find<LaunchExtensionRegistry>()
+            ?? new LaunchExtensionRegistry();
+        var storeIntegrations = services.Find<StoreIntegrationRegistry>()
+            ?? new StoreIntegrationRegistry();
         var partyInvites = services.Find<PartyInviteRegistry>() ?? new PartyInviteRegistry();
         var serverBrowsers = services.Find<ServerBrowserRegistry>() ?? new ServerBrowserRegistry();
         var gameStatuses = services.Find<IGameStatusRegistry>() ?? new GameStatusRegistry();
@@ -680,6 +697,10 @@ public sealed class ModuleTestHost : IAsyncDisposable
             services.Provide(shareGames);
         if (services.Find<ContentSortProviderRegistry>() is null)
             services.Provide(contentSortProviders);
+        if (services.Find<LaunchExtensionRegistry>() is null)
+            services.Provide(launchExtensions);
+        if (services.Find<StoreIntegrationRegistry>() is null)
+            services.Provide(storeIntegrations);
         if (services.Find<PartyInviteRegistry>() is null)
             services.Provide(partyInvites);
         if (services.Find<ServerBrowserRegistry>() is null)
@@ -794,7 +815,12 @@ public sealed class ModuleTestHost : IAsyncDisposable
         if (services.Find<IPlayTracker>() is null)
             services.Provide<IPlayTracker>(playStats);
         var launch = services.Find<LaunchWorkflow>()
-            ?? new LaunchWorkflow(host, workspace, reconciliation, playTracker: playStats);
+            ?? new LaunchWorkflow(
+                host,
+                workspace,
+                reconciliation,
+                playTracker: playStats,
+                extensions: launchExtensions);
         if (services.Find<LaunchWorkflow>() is null)
             services.Provide(launch);
 
@@ -843,6 +869,8 @@ public sealed class ModuleTestHost : IAsyncDisposable
         var accountProvidersContributed = new List<IAccountProvider>();
         var shareGamesContributed = new List<IShareGame>();
         var contentSortProvidersContributed = new List<IContentSortProvider>();
+        var launchExtensionsContributed = new List<ILaunchExtension>();
+        var storeIntegrationsContributed = new List<IStoreIntegration>();
         var daemonKinds = new List<string>();
         var moduleGroups = new List<ModuleCommandGroup>();
 
@@ -876,6 +904,8 @@ public sealed class ModuleTestHost : IAsyncDisposable
             accountProvidersContributed.AddRange(builder.AccountProviders);
             shareGamesContributed.AddRange(builder.ShareGames);
             contentSortProvidersContributed.AddRange(builder.ContentSortProviders);
+            launchExtensionsContributed.AddRange(builder.LaunchExtensions);
+            storeIntegrationsContributed.AddRange(builder.StoreIntegrations);
             daemonKinds.AddRange(builder.DaemonKinds);
             moduleGroups.AddRange(module.Groups);
         }
@@ -886,6 +916,10 @@ public sealed class ModuleTestHost : IAsyncDisposable
             shareGames.Add(game);
         foreach (var provider in contentSortProvidersContributed)
             contentSortProviders.Add(provider);
+        foreach (var extension in launchExtensionsContributed)
+            launchExtensions.Add(extension);
+        foreach (var integration in storeIntegrationsContributed)
+            storeIntegrations.Add(integration);
         // Static AddGame contributions seed the same registry a module's provider targets, so a
         // test reads both through one snapshot. A named owner attaches after the plugin exists,
         // matching the production composition.
@@ -958,6 +992,8 @@ public sealed class ModuleTestHost : IAsyncDisposable
             accountProviders,
             shareGames,
             contentSortProviders,
+            launchExtensions,
+            storeIntegrations,
             gameStatuses);
     }
 
@@ -1071,6 +1107,8 @@ public sealed class ModuleTestHost : IAsyncDisposable
         public List<IAccountProvider> AccountProviders { get; } = [];
         public List<IShareGame> ShareGames { get; } = [];
         public List<IContentSortProvider> ContentSortProviders { get; } = [];
+        public List<ILaunchExtension> LaunchExtensions { get; } = [];
+        public List<IStoreIntegration> StoreIntegrations { get; } = [];
         public List<string> DaemonKinds { get; } = [];
 
         public void AddPlugin(PluginId id, IPlugin plugin)
@@ -1120,6 +1158,20 @@ public sealed class ModuleTestHost : IAsyncDisposable
             ArgumentNullException.ThrowIfNull(provider);
             ArgumentException.ThrowIfNullOrWhiteSpace(provider.GameId);
             ContentSortProviders.Add(provider);
+        }
+
+        public void AddLaunchExtension(ILaunchExtension extension)
+        {
+            ArgumentNullException.ThrowIfNull(extension);
+            ArgumentException.ThrowIfNullOrWhiteSpace(extension.Id);
+            LaunchExtensions.Add(extension);
+        }
+
+        public void AddStoreIntegration(IStoreIntegration integration)
+        {
+            ArgumentNullException.ThrowIfNull(integration);
+            ArgumentException.ThrowIfNullOrWhiteSpace(integration.Kind);
+            StoreIntegrations.Add(integration);
         }
 
         public void AddDaemonHandler(

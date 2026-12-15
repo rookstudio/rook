@@ -228,6 +228,23 @@ public interface IModuleBuilder
     /// <see cref="ContentEditView.Sort"/> must register one.</summary>
     void AddContentSortProvider(IContentSortProvider provider);
 
+    /// <summary>Registers one generic launch extension. The loader stages the contribution with
+    /// the rest of the module and the composition seeds a <see cref="LaunchExtensionRegistry"/>
+    /// shared with <c>LaunchWorkflow</c>; extensions run in deterministic id order for every
+    /// launch. A duplicate id is a load error. The host does not filter by game id.</summary>
+    void AddLaunchExtension(ILaunchExtension extension)
+    {
+        _ = extension;
+    }
+
+    /// <summary>Registers one generic store integration. The loader stages the contribution with
+    /// the rest of the module and the composition seeds a <see cref="StoreIntegrationRegistry"/>
+    /// shared with generic consumers; a duplicate store kind is a load error.</summary>
+    void AddStoreIntegration(IStoreIntegration integration)
+    {
+        _ = integration;
+    }
+
     /// <summary>Registers one plugin under an explicit identity.</summary>
     void AddPlugin(PluginId id, IPlugin plugin);
 
@@ -251,11 +268,14 @@ public sealed class ModuleServices
     /// unowned; each per-module fork names its module.</summary>
     public ModuleOrigin? Origin { get; internal set; }
 
-    /// <summary>Seeds the game-adapter registry every composition gets, even when neither the
-    /// netplay provider nor a game adapter is installed. The optional modules register into it.</summary>
+    /// <summary>Seeds the game-adapter, launch-extension and store-integration registries every
+    /// composition gets, even when none of those providers is installed. The optional modules
+    /// register into them.</summary>
     public ModuleServices()
     {
         _services[typeof(NetplayGameRegistry)] = new NetplayGameRegistry();
+        _services[typeof(LaunchExtensionRegistry)] = new LaunchExtensionRegistry();
+        _services[typeof(StoreIntegrationRegistry)] = new StoreIntegrationRegistry();
     }
 
     /// <summary>Prevents modules from replacing services the host already seeded. New service

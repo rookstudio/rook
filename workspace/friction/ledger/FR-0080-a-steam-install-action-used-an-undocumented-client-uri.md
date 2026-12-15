@@ -5,9 +5,9 @@
 - **Area:** launcher/steam
 - **Found:** 2026-12-12
 - **Fixed:** 2026-12-12
-- **Guard:** test: rook/tests/Re.Steam.Tests/SteamClientTests.cs
+- **Guard:** test: rook-modules/tests/Re.Steam.Tests/SteamClientTests.cs
 - **Guard:** test: rook-games/games/drg/tests/Re.Module.Drg.Tests/DrgModuleHostTests.cs
-- **Source:** `rook/src/Re.Steam/SteamClient.cs`; `rook-modules/modules/Re.Module.Steam/SteamCatalog.cs`; `rook-games/games/drg/modules/Re.Module.Drg/DrgCommands.cs`
+- **Source:** `rook-modules/libs/Re.Steam/SteamClient.cs`; `rook-modules/modules/Re.Module.Steam/SteamCatalog.cs`; `rook-games/games/drg/modules/Re.Module.Drg/DrgCommands.cs`
 
 ## Symptom
 

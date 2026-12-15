@@ -5,10 +5,10 @@
 - **Area:** sdk/steam
 - **Found:** 2026-12-13
 - **Fixed:** 2026-12-14
-- **Guard:** test: rook/tests/Re.Steam.Tests/SteamDiscoveryTests.cs
+- **Guard:** test: rook-modules/tests/Re.Steam.Tests/SteamDiscoveryTests.cs
 - **Guard:** test: rook-games/games/terraria/tests/Re.Eco.Terraria.Tests/TerrariaLayoutTests.cs
 - **Guard:** gate: rook-games/gate.sh
-- **Source:** `rook/src/Re.Steam/SteamEnvironment.cs`; `rook/src/Re.Steam/SteamModels.cs`; `rook-games/games/terraria/src/Re.Eco.Terraria/TerrariaLayout.cs`
+- **Source:** `rook-modules/libs/Re.Steam/SteamEnvironment.cs`; `rook-modules/libs/Re.Steam/SteamModels.cs`; `rook-games/games/terraria/src/Re.Eco.Terraria/TerrariaLayout.cs`
 
 ## Symptom
 

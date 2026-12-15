@@ -50,14 +50,6 @@
     }
   },
   "externalRepos": {
-    "Respect.CommandLine": {
-      "path": "Respect.CommandLine",
-      "url": "https://github.com/Hoxiee/Respect.CommandLine.git",
-      "usedBy": [
-        "rook"
-      ],
-      "ref": "71d9a8a2fadac46a515d3bd84285619eceda1e1f"
-    },
     "ReLib": {
       "path": "libs/ReLib",
       "url": "https://github.com/rookstudio/ReLib.git",

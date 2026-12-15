@@ -90,11 +90,11 @@ One commit = one logical change; commit or leave working debris alone. Format:
   which references `Re.Cli.UiKit`; do not spread that pattern. `Re.Product` itself no longer
   references `Re.Cli.UiKit` and uses Spectre directly.
 - Wire-first: immutable positional records, no setters, CancellationToken in async.
-- **`Re.Cli` and `Re.Cli.UiKit` are not standalone packages; Respect.CommandLine arrives through
-  three `ProjectReference`s into `../../Respect.CommandLine` and `Re.Cli` also references the
-  non-packable `Re.Product`.** A cross-repository project reference does not survive packing:
-  before publishing either one, replace the project references with matching `PackageReference`
-  entries in `Directory.Packages.props`.
+- **`Re.Cli` and `Re.Cli.UiKit` are not standalone packages; `Re.Cli` consumes Respect.CommandLine
+  from pinned `PackageReference`s and also references the non-packable `Re.Product`.** A
+  cross-repository project reference does not survive packing: before publishing either one,
+  replace the project references with matching `PackageReference` entries in
+  `Directory.Packages.props`.
 
 ## Project docs
 

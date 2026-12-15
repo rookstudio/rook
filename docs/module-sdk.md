@@ -119,8 +119,8 @@ src/Re.Module.Sdk/Re.Module.Sdk.csproj -c Release` produces the full package: th
 assemblies, the compatibility shim and the host, kernel, local path, UI kit and product
 implementation assemblies with their public NuGet dependencies. `dotnet pack
 src/Re.Module.Testing/Re.Module.Testing.csproj -c Release` produces the test-host package; it
-depends on `Re.Module.Sdk` and carries `Re.Cli`, `Re.Testing` and the Respect.CommandLine
-assemblies that the SDK does not bundle.
+depends on `Re.Module.Sdk` and the published Respect.CommandLine packages, and carries `Re.Cli`
+and `Re.Testing`, which are not standalone packages.
 
 `scripts/check-sdk-consumer.sh` publishes the Contracts and SDK packages at the exact `<Version>` into
 `artifacts/sdk-feed`, restores each from a fresh package cache with source mapping, and compiles a

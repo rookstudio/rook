@@ -111,8 +111,7 @@ $hard$hard_env
 A managed sibling checkout must use 'ref: main' (or an expression); external repositories
 listed in workspace.json externalRepos may be pinned."
     relib_ref=$(ws_manifest '.externalRepos.ReLib.ref // empty')
-    respect_ref=$(ws_manifest '.externalRepos["Respect.CommandLine"].ref // empty')
-    pin_bad=$(awk -v relib="$relib_ref" -v respect="$respect_ref" '
+    pin_bad=$(awk -v relib="$relib_ref" '
       /^[[:space:]]*-?[[:space:]]*repository:/ {
         repo = $0
         sub(/^.*repository:[[:space:]]*/, "", repo)
@@ -125,7 +124,6 @@ listed in workspace.json externalRepos may be pinned."
         sub(/[[:space:]]*$/, "", ref)
         expected = ""
         if (repo ~ /(^|\/)ReLib$/) expected = relib
-        else if (repo ~ /(^|\/)Respect\.CommandLine$/) expected = respect
         if (expected != "" && ref !~ /^\$\{\{/ && ref != expected)
           print FILENAME ":" NR ": " repo " -> " ref " (expected " expected ")"
         repo = ""

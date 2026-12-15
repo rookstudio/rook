@@ -19,8 +19,6 @@ jobs:
   daemon:
     name: Build and test the Windows daemon
     runs-on: windows-latest
-    env:
-      RespectRoot: ${{ github.workspace }}\respect
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,12 +30,6 @@ jobs:
           repository: rookstudio/rook-core
           path: rook-core
           ref: main
-
-      - uses: actions/checkout@v4
-        with:
-          repository: Hoxiee/Respect.CommandLine
-          path: respect
-          ref: 71d9a8a2fadac46a515d3bd84285619eceda1e1f
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -149,8 +141,6 @@ jobs:
   suite:
     name: Test the full Windows suite
     runs-on: windows-latest
-    env:
-      RespectRoot: ${{ github.workspace }}\respect
     steps:
       - uses: actions/checkout@v4
         with:
@@ -162,12 +152,6 @@ jobs:
           repository: rookstudio/rook-core
           path: rook-core
           ref: main
-
-      - uses: actions/checkout@v4
-        with:
-          repository: Hoxiee/Respect.CommandLine
-          path: respect
-          ref: 71d9a8a2fadac46a515d3bd84285619eceda1e1f
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -227,8 +211,6 @@ jobs:
   package:
     name: Build the Windows package and installer
     runs-on: windows-latest
-    env:
-      RespectRoot: ${{ github.workspace }}\respect
     steps:
       - uses: actions/checkout@v4
         with:
@@ -240,12 +222,6 @@ jobs:
           repository: rookstudio/rook-core
           path: rook-core
           ref: main
-
-      - uses: actions/checkout@v4
-        with:
-          repository: Hoxiee/Respect.CommandLine
-          path: respect
-          ref: 71d9a8a2fadac46a515d3bd84285619eceda1e1f
 
       - uses: actions/setup-dotnet@v4
         with:

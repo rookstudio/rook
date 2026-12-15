@@ -42,7 +42,8 @@ stale `ref:`, fails `workspace`.
 | `rook/workspace/apply-protection.sh` | seconds | Once, after the workflows that report `gate`/`workspace` are on `main`. |
 
 `workspace.json` is the source of truth: managed repository paths, URLs, gates, solutions, the
-`dependsOn` graph used to build consumers, and the external dependencies (`ReLib`, `Respect`).
+`dependsOn` graph used to build consumers, and the external source dependency (`ReLib`).
+Respect.CommandLine is a NuGet package pinned in each repository's `Directory.Packages.props`.
 
 ### Build lock
 
@@ -68,12 +69,12 @@ and then requires the same lock to be immediately acquirable.
 Sibling checkouts in workflows use `ref: main`. A 40-character pin is rejected by
 `check-state.sh`, because a pin that stops moving hides the next incompatibility until release day.
 The commit actually tested is not lost: `gate.sh` writes `artifacts/BUILD-STAMP` with the launcher
-commit, `core_commit=`, `respect_commit=` and dirty state, and the full train records every gate
+commit, `core_commit=`, `respect_version=` and dirty state, and the full train records every gate
 commit in `rook/artifacts/workspace/train.json`.
 
 `workspace` jobs only check out managed siblings. Before building consumers, the conductor action
-runs `checkout-externals.sh` to materialize every `externalRepos` entry (`ReLib`, `Respect`) at the
-manifest ref, so a pin refresh lives in `workspace.json` alone instead of one commit per repository.
+runs `checkout-externals.sh` to materialize every `externalRepos` entry (`ReLib`) at the manifest
+ref, so a pin refresh lives in `workspace.json` alone instead of one commit per repository.
 A `rook-core` workspace job therefore names no external library, and core's own `gate` job checks
 out nothing outside its repository. Workflows that build an external consumer directly still pin
 the checkout; `check-state.sh` allows those 40-character pins only for `externalRepos` entries and

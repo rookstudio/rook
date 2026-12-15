@@ -65,7 +65,7 @@ compiled update anchor before the gate; the registry release verifies its key ag
 6. **Offline backup (process).** Keep encrypted offline copies with split custody, outside CI and
    home directories; record and rehearse the public fingerprint. No backup automation exists here.
 7. **Audit trail (partly implemented).** `artifacts/BUILD-STAMP` records commit, dirty flag and
-   `core_commit=`/`respect_commit=`; releases are immutable; `rl module audit` reports a
+   `core_commit=`/`respect_version=`; releases are immutable; `rl module audit` reports a
    signer-change finding without a fingerprint; `revocations.json` is the public withdrawal record.
    Keep an external log of date, operators, role, fingerprint, tag, digests and verification output.
 

@@ -73,4 +73,5 @@ as errors, runs the hermetic suites, holds the zero-skip baseline in both direct
 each assembly's passed+skipped total with `tests/test-baseline.txt`, publishes the self-contained
 `linux-x64` `rl`, and smoke-tests it without a system .NET runtime. After a deliberate test change,
 regenerate the baseline with `scripts/update-test-baseline.sh` and commit it on its own. CI runs the
-same script with exact core, Respect and ReLib revisions where it checks those siblings out.
+same script with the exact core and ReLib revisions where it checks those siblings out; the
+Respect.CommandLine package version comes from `Directory.Packages.props`.

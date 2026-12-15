@@ -41,10 +41,10 @@ Two independent release lines exist:
 | Module SDK | `sdk-vX.Y.Z` | `.github/workflows/sdk-release.yml` | `Re.Module.Contracts`, `Re.Module.Sdk` and `Re.Module.Testing` NuGet packages |
 
 The launcher release is a tag-triggered release; do not upload a hand-built archive and call it a
-release. The workflow checks out `rook-core` and the pinned `Respect.CommandLine` revision, runs
-`./gate.sh` on the tagged commit, signs the checksums, writes the signed update manifest, and
-creates one immutable GitHub release. The `rook-core` and
-`Respect.CommandLine` commits are recorded as `core_commit=` / `respect_commit=` in
+release. The workflow checks out `rook-core` and the sibling module/game repositories used by the
+gate, runs `./gate.sh` on the tagged commit, signs the checksums, writes the signed update
+manifest, and creates one immutable GitHub release. The `rook-core` commit and the pinned
+`Respect.CommandLine` package version are recorded as `core_commit=` / `respect_version=` in
 `artifacts/BUILD-STAMP`, which travels with the release assets.
 
 ## Launcher release

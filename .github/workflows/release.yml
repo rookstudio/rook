@@ -58,12 +58,6 @@ jobs:
           path: rook-games
           ref: main
 
-      - uses: actions/checkout@v4
-        with:
-          repository: Hoxiee/Respect.CommandLine
-          path: respect
-          ref: 71d9a8a2fadac46a515d3bd84285619eceda1e1f
-
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: rook/global.json
@@ -179,7 +173,6 @@ jobs:
       - name: Gate the tagged commit
         working-directory: rook
         env:
-          RespectRoot: ${{ github.workspace }}/respect
           RL_DESKTOP_VERSION: ${{ steps.identity.outputs.version }}
           RL_REQUIRE_SIGNED_MODULES: 1
         run: ./gate.sh

@@ -176,7 +176,7 @@ The launcher release is tag-triggered through `.github/workflows/release.yml`; t
 tag-triggered through `.github/workflows/sdk-release.yml`. The full procedure and asset list live in
 [`releasing.md`](releasing.md).
 
-1. App and core gates green on the tagged commit, with the `core_commit=` / `respect_commit=`
+1. App and core gates green on the tagged commit, with the `core_commit=` / `respect_version=`
    lines recorded in `artifacts/BUILD-STAMP`; the nightly workspace train is green on the same
    `main`.
 2. `VERSION`, `rookd --version`, desktop settings and the packaged `rl --version` agree where

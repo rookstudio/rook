@@ -21,13 +21,13 @@ You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0); `
 pins `10.0.100` with `rollForward: latestFeature`. The repository is net10.0-only — that is
 deliberate, not an oversight; please do not send multi-targeting PRs.
 
-The app build uses two source dependencies; the game and module builds add ReLib:
+The app build uses one source dependency; the game and module builds add ReLib:
 
 - **Rook Core** provides `Re.Abi`, the contract packages and conformance tools at
   `../rook-core`;
-- **Respect.CommandLine** provides parsing, routing, help and completion through `RespectRoot`
-  ([repository](https://github.com/Hoxiee/Respect.CommandLine)); the default is
-  `../../Respect.CommandLine`, override it per machine;
+- **Respect.CommandLine** provides parsing, routing, help and completion as NuGet packages pinned
+  in `Directory.Packages.props`
+  ([repository](https://github.com/Hoxiee/Respect.CommandLine));
 - **ReLib** provides Minecraft metadata resolution and launch assembly through `ReLibRoot`; the
   default is `../libs/ReLib` for the game and module builds.
 

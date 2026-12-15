@@ -97,9 +97,9 @@ The boundary is [`docs/security.md`](docs/security.md).
 Prerequisites: .NET 10 SDK, Rust with `protoc`, Python 3, `jq`, `bc`, `strings`, `tar`, `sha256sum`,
 `openssl`; Flutter plus X11/Wayland for the desktop package.
 
-The build expects `rook-core` at `../rook-core`, `Respect.CommandLine` at
-`../../Respect.CommandLine` and ReLib at `../libs/ReLib`. Override `RespectRoot` or `ReLibRoot` for
-another layout.
+The build expects `rook-core` at `../rook-core` and ReLib at `../libs/ReLib`. Override `ReLibRoot`
+for another layout; Respect.CommandLine is restored from NuGet at the version pinned in
+`Directory.Packages.props`.
 
 ```bash
 ./gate.sh              # build, test, package and smoke-test rl

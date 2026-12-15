@@ -1,8 +1,8 @@
 name: SDK Release
 
 # Publishes the module compile contracts as NuGet packages. The app release and the SDK release
-# are separate because a module does not need the launcher's release cadence, but both use the same
-# pinned source revisions and the same gate.
+# are separate because a module does not need the launcher's release cadence, but both use the
+# same pinned dependencies and the same gate.
 on:
   push:
     tags: ['sdk-v*']
@@ -90,12 +90,6 @@ jobs:
           path: rook-games
           ref: main
 
-      - uses: actions/checkout@v4
-        with:
-          repository: Hoxiee/Respect.CommandLine
-          path: respect
-          ref: 71d9a8a2fadac46a515d3bd84285619eceda1e1f
-
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: rook/global.json
@@ -125,15 +119,12 @@ jobs:
 
       - name: Gate the SDK checkout
         working-directory: rook
-        env:
-          RespectRoot: ${{ github.workspace }}/respect
         run: ./gate.sh
 
       - name: Pack the public packages
         working-directory: rook
         env:
           VERSION: ${{ steps.version.outputs.version }}
-          RespectRoot: ${{ github.workspace }}/respect
         run: ./scripts/pack-sdk.sh "$VERSION"
 
       - name: NuGet login (Trusted Publishing)

@@ -68,7 +68,6 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1
 export MSBUILDDISABLENODEREUSE=1
 export RookRoot=$workspace_root/rook
 export CoreRoot=$workspace_root/rook-core
-export RespectRoot=$workspace_root/Respect.CommandLine
 export ReLibRoot=$workspace_root/libs/ReLib
 export ReLibMetaSourcesRoot=$workspace_root/libs/ReLib
 export ReLibModsRoot=$workspace_root/libs/ReLib

@@ -51,13 +51,13 @@ enforce_skip_baseline() {
 # and durable storage: the hermetic smoke below scrubs them for the published binary, but the gate
 # itself still inherits them.
 write_build_stamp() {
-    local commit core_commit respect_commit status dirty rl_modules home archive_sha
+    local commit core_commit respect_version status dirty rl_modules home archive_sha
     commit=$(git rev-parse HEAD 2>/dev/null || true)
     commit=${commit:-unknown}
     core_commit=$(git -C ../rook-core rev-parse HEAD 2>/dev/null || true)
     core_commit=${core_commit:-unknown}
-    respect_commit=$(git -C "${RespectRoot:-../Respect.CommandLine}" rev-parse HEAD 2>/dev/null || true)
-    respect_commit=${respect_commit:-unknown}
+    respect_version=$(sed -n 's:.*<PackageVersion Include="Respect\.CommandLine" Version="\([^"]*\)".*:\1:p' Directory.Packages.props | head -1)
+    respect_version=${respect_version:-unknown}
     status=$(git status --porcelain 2>/dev/null || true)
     if [ -n "$status" ]; then dirty=yes; else dirty=no; fi
     if [ -n "${RL_MODULES+x}" ]; then rl_modules=inherited; else rl_modules=unset; fi
@@ -72,7 +72,7 @@ write_build_stamp() {
     {
         printf 'commit=%s\n' "$commit"
         printf 'core_commit=%s\n' "$core_commit"
-        printf 'respect_commit=%s\n' "$respect_commit"
+        printf 'respect_version=%s\n' "$respect_version"
         printf 'worktree_dirty=%s\n' "$dirty"
         printf 'rl_modules=%s\n' "$rl_modules"
         printf 'home=%s\n' "$home"
@@ -98,8 +98,8 @@ verify_build_stamp() {
       fail "BUILD-STAMP at $stamp has no commit= provenance line"
     grep -q '^core_commit=' "$stamp" || \
       fail "BUILD-STAMP at $stamp has no core_commit= provenance line"
-    grep -q '^respect_commit=' "$stamp" || \
-      fail "BUILD-STAMP at $stamp has no respect_commit= provenance line"
+    grep -q '^respect_version=' "$stamp" || \
+      fail "BUILD-STAMP at $stamp has no respect_version= provenance line"
 }
 
 # Compare the current per-assembly totals with the checked-in baseline. Both sides are
@@ -156,7 +156,7 @@ case "${1:-}" in
         if (verify_build_stamp "$probe_dir/BUILD-STAMP") >/dev/null 2>&1; then
             fail 'build-stamp self-check accepted a stamp without core_commit='
         fi
-        printf 'commit=deadbeef\ncore_commit=deadbeef\nrespect_commit=deadbeef\nworktree_dirty=no\n' \
+        printf 'commit=deadbeef\ncore_commit=deadbeef\nrespect_version=1.0.0\nworktree_dirty=no\n' \
             >"$probe_dir/BUILD-STAMP"
         (verify_build_stamp "$probe_dir/BUILD-STAMP") >/dev/null 2>&1 || \
             fail 'build-stamp self-check rejected a stamp with full provenance'

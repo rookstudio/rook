@@ -238,6 +238,9 @@ step 'module manifest schema'
 step 'build (warnings are errors)'
 dotnet build --nologo || fail 'build'
 
+step 'sandbox laboratory fixture checks'
+./scripts/sandbox-lab.sh check || fail 'sandbox experiment controls'
+
 step 'SDK package consumer'
 ./scripts/check-sdk-consumer.sh || fail 'SDK package is not self-contained'
 

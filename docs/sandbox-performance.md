@@ -1,6 +1,6 @@
 # Module performance and activation
 
-Status: proposed targets, no sandbox measurements · Owner: rook · Read next: [Protocol](sandbox-protocol.md), [qualification](sandbox-platforms.md)
+Status: proposed targets, no qualified runtime · Owner: rook · Read next: [Experiment results](sandbox-lab.md), [Protocol](sandbox-protocol.md), [qualification](sandbox-platforms.md)
 
 [ADR 0002](adr/0002-module-isolation.md) separates installation, display and execution.
 [CLI performance](performance.md) describes the running launcher. The requirements here apply to

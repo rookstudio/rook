@@ -475,8 +475,8 @@ approval/lock migration is scheduled as one coordinated change.
    path does not need `kind: library` or `provides`.
 5. **Open, deferred:** NuGet contract pack or loader-owned shared allowlist? Recommendation:
    loader-owned allowlist plus signed file digests; no manifest self-declaration.
-6. **Resolved:** stay at `ModuleContract.Version` 3; only a breaking positional contract change
-   justifies 4.
+6. **Resolved:** `ModuleContract.Version` is 4; only a breaking contract change that requires it
+   justifies another bump.
 
 ## Evidence index
 

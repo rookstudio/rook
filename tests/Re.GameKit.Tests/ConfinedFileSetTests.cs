@@ -32,13 +32,12 @@ public sealed class ConfinedFileSetTests
     [Fact]
     public void AcceptsAConfiguredRootBehindALink()
     {
-        if (!OperatingSystem.IsLinux())
-            return;
         using var tree = new TempTree();
         var real = Path.Combine(tree.Root, "real-root");
         Directory.CreateDirectory(real);
         var linked = Path.Combine(tree.Root, "linked-root");
-        Directory.CreateSymbolicLink(linked, real);
+        if (!LinkedDirectory.TryCreate(linked, real))
+            return;
         using var set = new ConfinedFileSet(linked);
         set.Write("nested/file.txt", [1]);
         set.Commit();
@@ -61,13 +60,12 @@ public sealed class ConfinedFileSetTests
     [Fact]
     public void RefusesADanglingParentLink()
     {
-        if (!OperatingSystem.IsLinux())
-            return;
         using var tree = new TempTree();
         var outside = Path.Combine(tree.Root, "outside");
         Directory.CreateDirectory(outside);
         var link = Path.Combine(tree.Root, "linked");
-        Directory.CreateSymbolicLink(link, Path.Combine(outside, "missing"));
+        if (!LinkedDirectory.TryCreate(link, Path.Combine(outside, "missing")))
+            return;
         using var set = new ConfinedFileSet(tree.Root);
         set.Write("linked/file.txt", [1]);
 
@@ -79,17 +77,17 @@ public sealed class ConfinedFileSetTests
     [Fact]
     public void RefusesAParentSwappedToALinkBeforeCommit()
     {
-        if (!OperatingSystem.IsLinux())
-            return;
         using var tree = new TempTree();
         var outside = Path.Combine(tree.Root, "outside");
         Directory.CreateDirectory(outside);
-        Directory.CreateDirectory(Path.Combine(tree.Root, "parent"));
+        var parent = Path.Combine(tree.Root, "parent");
+        Directory.CreateDirectory(parent);
         using var set = new ConfinedFileSet(tree.Root);
         set.Write("parent/file.txt", [1]);
 
-        Directory.Delete(Path.Combine(tree.Root, "parent"));
-        Directory.CreateSymbolicLink(Path.Combine(tree.Root, "parent"), outside);
+        Directory.Delete(parent);
+        if (!LinkedDirectory.TryCreate(parent, outside))
+            return;
 
         var act = () => set.Commit();
         act.Should().Throw<IOException>();
@@ -163,18 +161,18 @@ public sealed class ConfinedFileSetTests
     [Fact]
     public void RefusesAParentSwappedToALinkAfterStreamStaging()
     {
-        if (!OperatingSystem.IsLinux())
-            return;
         using var tree = new TempTree();
         var outside = Path.Combine(tree.Root, "outside");
         Directory.CreateDirectory(outside);
-        Directory.CreateDirectory(Path.Combine(tree.Root, "parent"));
+        var parent = Path.Combine(tree.Root, "parent");
+        Directory.CreateDirectory(parent);
         using var set = new ConfinedFileSet(tree.Root);
         using var source = new MemoryStream([7]);
         set.Write("parent/file.txt", source);
 
-        TestDirectory.Delete(Path.Combine(tree.Root, "parent"));
-        Directory.CreateSymbolicLink(Path.Combine(tree.Root, "parent"), outside);
+        TestDirectory.Delete(parent);
+        if (!LinkedDirectory.TryCreate(parent, outside))
+            return;
 
         var act = () => set.Commit();
         act.Should().Throw<IOException>();
@@ -254,12 +252,11 @@ public sealed class ConfinedFileSetTests
     [InlineData(true)]
     public void RefusesALinkBelowAnUnpublishableStagedLink(bool linkStagedFirst)
     {
-        if (!OperatingSystem.IsLinux())
-            return;
         using var tree = new TempTree();
         using var outside = new TempTree();
         Directory.CreateDirectory(Path.Combine(tree.Root, "dir"));
-        Directory.CreateSymbolicLink(Path.Combine(tree.Root, "dir", "sub"), outside.Root);
+        if (!LinkedDirectory.TryCreate(Path.Combine(tree.Root, "dir", "sub"), outside.Root))
+            return;
         using var set = new ConfinedFileSet(tree.Root);
         if (linkStagedFirst)
         {
@@ -305,6 +302,83 @@ public sealed class ConfinedFileSetTests
 
         new FileInfo(Path.Combine(tree.Root, "l0")).LinkTarget.Should().Be("l1");
         new FileInfo(Path.Combine(tree.Root, "l39")).LinkTarget.Should().Be("base");
+    }
+
+    [Fact]
+    public void RemoveDeletesAFileAndUnlinksASymbolicLinkOnEveryPlatform()
+    {
+        using var tree = new TempTree();
+        using var outside = new TempTree();
+        var referent = Path.Combine(outside.Root, "referent.txt");
+        File.WriteAllBytes(referent, [7]);
+        var link = Path.Combine(tree.Root, "link.txt");
+        var linkCreated = true;
+        try
+        {
+            File.CreateSymbolicLink(link, referent);
+        }
+        catch (Exception exception) when (exception is UnauthorizedAccessException
+            or IOException
+            or PlatformNotSupportedException)
+        {
+            linkCreated = false;
+        }
+        Directory.CreateDirectory(Path.Combine(tree.Root, "nested"));
+        var ordinary = Path.Combine(tree.Root, "nested", "ordinary.txt");
+        File.WriteAllBytes(ordinary, [5]);
+        using var set = new ConfinedFileSet(tree.Root);
+        if (linkCreated)
+            set.Remove("link.txt");
+        set.Remove("nested/ordinary.txt");
+
+        set.Commit();
+
+        if (linkCreated)
+            File.Exists(link).Should().BeFalse("the link itself must be removed");
+        File.Exists(ordinary).Should().BeFalse();
+        File.ReadAllBytes(referent).Should().Equal(7);
+    }
+
+    [Fact]
+    public void DeleteRefusesASwappedParentOnEveryPlatform()
+    {
+        using var tree = new TempTree();
+        using var outside = new TempTree();
+        var sentinel = Path.Combine(outside.Root, "sentinel.txt");
+        File.WriteAllBytes(sentinel, [9, 9, 9]);
+        var linked = Path.Combine(tree.Root, "linked");
+        if (!LinkedDirectory.TryCreate(linked, outside.Root))
+            return;
+        using var set = new ConfinedFileSet(tree.Root);
+        set.Remove("linked/sentinel.txt");
+
+        var act = () => set.Commit();
+
+        act.Should().Throw<IOException>();
+        File.ReadAllBytes(sentinel).Should().Equal(9, 9, 9);
+    }
+
+    [Fact]
+    public void StagedTempCleanupRefusesASwappedParentOnEveryPlatform()
+    {
+        using var tree = new TempTree();
+        using var outside = new TempTree();
+        var parent = Path.Combine(tree.Root, "parent");
+        Directory.CreateDirectory(parent);
+        using var set = new ConfinedFileSet(tree.Root);
+        using var source = new MemoryStream([1, 2, 3]);
+        set.Write("parent/file.txt", source);
+        var staged = Directory.GetFiles(parent).Should().ContainSingle().Subject;
+        var parked = Path.Combine(outside.Root, "parked");
+        Directory.Move(parent, parked);
+        if (!LinkedDirectory.TryCreate(parent, parked))
+            return;
+        var outsideTemp = Path.Combine(parked, Path.GetFileName(staged));
+
+        set.Dispose();
+
+        File.Exists(outsideTemp).Should().BeTrue(
+            "staged cleanup must not follow a swapped parent");
     }
 
     [Fact]

@@ -16,10 +16,11 @@ public static class AtomicFile
     };
 
     /// <summary>Writes bytes through a sibling temporary file and replaces the destination.
-    /// The final file is published by <see cref="ConfinedFileSet"/>; on Linux that uses a no-follow
-    /// parent descriptor, and on Windows/macOS it refuses a reparse-point parent before the move.
-    /// The parent directory is the caller-selected root. The destination is replaced even when it
-    /// is a symbolic link, and no write follows the link.</summary>
+    /// The final file is published by <see cref="ConfinedFileSet"/>; Linux and macOS use a no-follow
+    /// parent descriptor and Windows uses a parent handle opened relative to the root, so a parent
+    /// swapped for a link cannot redirect the write. The parent directory is the caller-selected
+    /// root. The destination is replaced even when it is a symbolic link, and no write follows the
+    /// link.</summary>
     public static void Write(
         string path,
         ReadOnlySpan<byte> bytes,

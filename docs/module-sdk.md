@@ -301,10 +301,13 @@ and one lifecycle.
   `rl game update apply --install-version` are the neutral surfaces, and a game that cannot provide the
   requested version refuses with `game-update.version-unsupported`.
 - `IGameLaunchGate.PrepareLaunchAsync` composes the content policy and the mandatory install check
-  into one `LaunchGateDecision`. A game's play path calls it once; content failures are warnings and
-  only a mandatory install update blocks. `GameUpdateSettingKeys.Strict` turns a failed mandatory
-  check into a block for games that declare `IGameUpdate.RequiresCurrentVersion`; the default stays
-  fail-open so an unreachable update source never strands a player.
+  into one `LaunchGateDecision`. A game's play path calls it once before starting a process or a
+  Steam handoff; a preview without `--allow-launch` does not call it. Content failures are warnings
+  and only a mandatory install update blocks. `GameUpdateSettingKeys.Strict` turns a failed
+  mandatory check into a block for games that declare `IGameUpdate.RequiresCurrentVersion`; the
+  default stays fail-open so an unreachable update source never strands a player. The CLI provides
+  the gate to every official game module and the recipes runtime; `LaunchWorkflow` does not call it
+  on the module's behalf.
 - `GameVerifyResult.ChecksKind` names what `Checked` counted (`files`, `presence`, `manifest`).
   Two games' counts are not comparable, so a surface shows the token instead of summing numbers.
 - `rl game update list|check|apply` and `rl game verify|repair` are the neutral surfaces. Content

@@ -6,13 +6,15 @@ using Microsoft.Win32.SafeHandles;
 namespace Re.GameKit;
 
 /// <summary>A set of writes, directories, relative symbolic links and deletions confined to one
-/// root and committed without following a symbolic link. On Linux every parent directory is opened
-/// with <c>O_DIRECTORY|O_NOFOLLOW</c> and the final rename happens through that descriptor, so replacing
-/// a parent with a link between the check and the write is refused rather than followed. Other
-/// platforms keep the lexical check and reparse-point refusal. Sealed roots are refused before the
-/// first byte, independently of the caller's own consent flags. Streamed writes are staged into a
-/// sibling temporary file inside the target directory, so a target never appears before commit and
-/// disposal removes the staged temporary files.</summary>
+/// root and committed without following a symbolic link. On Linux and macOS every parent directory
+/// is opened with <c>O_DIRECTORY|O_NOFOLLOW</c> and the final rename happens through that descriptor;
+/// on Windows every parent is opened relative to the root handle with
+/// <c>FILE_OPEN_REPARSE_POINT</c> and the temporary file, rename and delete run against that parent
+/// handle. Replacing a parent with a link therefore cannot redirect the write outside the root.
+/// Unsupported platforms keep the lexical check and reparse-point refusal. Sealed roots are refused
+/// before the first byte, independently of the caller's own consent flags. Streamed writes are
+/// staged into a sibling temporary file inside the target directory, so a target never appears
+/// before commit and disposal removes the staged temporary files.</summary>
 public sealed class ConfinedFileSet : IDisposable
 {
     private static readonly StringComparison PathComparison =
@@ -24,6 +26,9 @@ public sealed class ConfinedFileSet : IDisposable
         OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
             ? StringComparer.OrdinalIgnoreCase
             : StringComparer.Ordinal;
+
+    private static bool UsesUnixDescriptors =>
+        OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
 
     private readonly string _root;
     private readonly string[] _seals;
@@ -111,9 +116,11 @@ public sealed class ConfinedFileSet : IDisposable
         var normalized = TargetUnique(relative);
         try
         {
-            var temporary = OperatingSystem.IsLinux()
-                ? StageStreamLinux(normalized, source, mode)
-                : StageStreamPortable(normalized, source, mode);
+            var temporary = UsesUnixDescriptors
+                ? StageStreamUnix(normalized, source, mode)
+                : OperatingSystem.IsWindows()
+                    ? WindowsConfinedFile.StageStream(_root, normalized, source)
+                    : StageStreamPortable(normalized, source, mode);
             _writes.Add(new StagedWrite(normalized, null, temporary, mode, replace));
         }
         catch
@@ -158,9 +165,12 @@ public sealed class ConfinedFileSet : IDisposable
         try
         {
             ct.ThrowIfCancellationRequested();
-            var temporary = OperatingSystem.IsLinux()
-                ? await StageStreamLinuxAsync(normalized, source, mode, ct).ConfigureAwait(false)
-                : await StageStreamPortableAsync(normalized, source, mode, ct).ConfigureAwait(false);
+            var temporary = UsesUnixDescriptors
+                ? await StageStreamUnixAsync(normalized, source, mode, ct).ConfigureAwait(false)
+                : OperatingSystem.IsWindows()
+                    ? await WindowsConfinedFile
+                        .StageStreamAsync(_root, normalized, source, ct).ConfigureAwait(false)
+                    : await StageStreamPortableAsync(normalized, source, mode, ct).ConfigureAwait(false);
             _writes.Add(new StagedWrite(normalized, null, temporary, mode, replace));
         }
         catch
@@ -240,8 +250,16 @@ public sealed class ConfinedFileSet : IDisposable
             foreach (var write in _writes)
             {
                 ct.ThrowIfCancellationRequested();
-                if (OperatingSystem.IsLinux())
-                    await CommitWriteLinuxAsync(write, ct).ConfigureAwait(false);
+                if (UsesUnixDescriptors)
+                    await CommitWriteUnixAsync(write, ct).ConfigureAwait(false);
+                else if (OperatingSystem.IsWindows())
+                    await WindowsConfinedFile.CommitWriteAsync(
+                        _root,
+                        write.Relative,
+                        write.Bytes,
+                        write.TempName,
+                        write.Replace,
+                        ct).ConfigureAwait(false);
                 else
                     await CommitWritePortableAsync(write, ct).ConfigureAwait(false);
             }
@@ -356,13 +374,16 @@ public sealed class ConfinedFileSet : IDisposable
 
     private void CommitWrite(StagedWrite write)
     {
-        if (OperatingSystem.IsLinux())
-            CommitWriteLinux(write);
+        if (UsesUnixDescriptors)
+            CommitWriteUnix(write);
+        else if (OperatingSystem.IsWindows())
+            WindowsConfinedFile.CommitWrite(
+                _root, write.Relative, write.Bytes, write.TempName, write.Replace);
         else
             CommitWritePortable(write);
     }
 
-    private void CommitWriteLinux(StagedWrite write)
+    private void CommitWriteUnix(StagedWrite write)
     {
         var target = Path.Combine(_root, write.Relative);
         var (directory, name) = Split(target);
@@ -413,7 +434,7 @@ public sealed class ConfinedFileSet : IDisposable
         }
     }
 
-    private async Task CommitWriteLinuxAsync(StagedWrite write, CancellationToken ct)
+    private async Task CommitWriteUnixAsync(StagedWrite write, CancellationToken ct)
     {
         var target = Path.Combine(_root, write.Relative);
         var (directory, name) = Split(target);
@@ -780,13 +801,15 @@ public sealed class ConfinedFileSet : IDisposable
 
     private void CommitLink(StagedLink link)
     {
-        if (OperatingSystem.IsLinux())
-            CommitLinkLinux(link);
+        if (UsesUnixDescriptors)
+            CommitLinkUnix(link);
+        else if (OperatingSystem.IsWindows())
+            WindowsConfinedFile.CommitLink(_root, link.Relative, link.Target);
         else
             CommitLinkPortable(link);
     }
 
-    private void CommitLinkLinux(StagedLink link)
+    private void CommitLinkUnix(StagedLink link)
     {
         var target = Path.Combine(_root, link.Relative);
         var (directory, name) = Split(target);
@@ -876,10 +899,15 @@ public sealed class ConfinedFileSet : IDisposable
     private void CreateDirectoryTarget(string relative)
     {
         var target = Path.Combine(_root, relative);
-        if (OperatingSystem.IsLinux())
+        if (UsesUnixDescriptors)
         {
             var handle = OpenParent(_root, target);
             _ = Native.close(handle);
+            return;
+        }
+        if (OperatingSystem.IsWindows())
+        {
+            WindowsConfinedFile.CreateDirectory(_root, relative);
             return;
         }
         RefuseLinkedParent(_root, relative);
@@ -908,7 +936,7 @@ public sealed class ConfinedFileSet : IDisposable
         }
     }
 
-    private static void DeleteLinux(string target, string root)
+    private static void DeleteUnix(string target, string root)
     {
         var (directory, name) = Split(target);
         var parent = OpenParent(root, directory, create: false);
@@ -935,13 +963,15 @@ public sealed class ConfinedFileSet : IDisposable
 
     private void DeleteTarget(string relative)
     {
-        if (OperatingSystem.IsLinux() && !_portableDeletes)
-            DeleteLinux(Path.Combine(_root, relative), _root);
+        if (UsesUnixDescriptors && !_portableDeletes)
+            DeleteUnix(Path.Combine(_root, relative), _root);
+        else if (OperatingSystem.IsWindows() && !_portableDeletes)
+            WindowsConfinedFile.Delete(_root, relative);
         else
             DeletePortable(_root, relative);
     }
 
-    private string StageStreamLinux(string relative, Stream source, UnixFileMode? mode)
+    private string StageStreamUnix(string relative, Stream source, UnixFileMode? mode)
     {
         var target = Path.Combine(_root, relative);
         var (directory, name) = Split(target);
@@ -983,7 +1013,7 @@ public sealed class ConfinedFileSet : IDisposable
         }
     }
 
-    private async Task<string> StageStreamLinuxAsync(
+    private async Task<string> StageStreamUnixAsync(
         string relative,
         Stream source,
         UnixFileMode? mode,
@@ -1154,7 +1184,12 @@ public sealed class ConfinedFileSet : IDisposable
             return;
         var target = Path.Combine(_root, write.Relative);
         var directory = Path.GetDirectoryName(target)!;
-        if (OperatingSystem.IsLinux() && !_portableDeletes)
+        if (OperatingSystem.IsWindows() && !_portableDeletes)
+        {
+            WindowsConfinedFile.DeleteStagedTemp(_root, write.Relative, write.TempName);
+            return;
+        }
+        if (UsesUnixDescriptors && !_portableDeletes)
         {
             int parent;
             try
@@ -1303,11 +1338,12 @@ public sealed class ConfinedFileSet : IDisposable
     {
         internal const int OReadOnly = 0;
         internal const int OWriteOnly = 1;
-        internal const int OCreate = 0x40;
-        internal const int OExclusive = 0x80;
-        internal const int ODirectory = 0x10000;
-        internal const int ONoFollow = 0x20000;
-        internal const int OCloseOnExec = 0x80000;
+        internal static readonly int OCreate = OperatingSystem.IsMacOS() ? 0x200 : 0x40;
+        internal static readonly int OExclusive = OperatingSystem.IsMacOS() ? 0x800 : 0x80;
+        internal static readonly int ODirectory = OperatingSystem.IsMacOS() ? 0x100000 : 0x10000;
+        internal static readonly int ONoFollow = OperatingSystem.IsMacOS() ? 0x100 : 0x20000;
+        internal static readonly int OCloseOnExec =
+            OperatingSystem.IsMacOS() ? 0x1000000 : 0x80000;
         internal const int Mode0600 = 0x180;
         internal const int Mode0755 = 0x1ED;
         internal const int ENoEnt = 2;

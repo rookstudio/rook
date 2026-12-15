@@ -1,15 +1,17 @@
 # Dev module architecture
 
-Status: **proposal; profile/port foundation implemented 2026-12-13**. This is the post-compaction
-task record for the developer toolchain. Do not treat the temporary `rook-devkit` shell wrappers as
-the target design.
+Status: **implemented; the devkit retains thin wrappers over the optional `dev` module**. This is
+the design record for the developer toolchain. Do not treat the temporary `rook-devkit` shell
+wrappers as the target design.
 
-Implemented in the foundation slice: `rl --profile`/`RL_PROFILE`, propagation to detached daemons
-and isolated command workers, `rookd --port`/`--token-file`, profile-owned daemon socket/token/pid,
-desktop `ROOKD_PORT` plus profile token discovery, and `IHostInfo`/`TestHostInfo` so a module can
-re-enter the same launcher and read its active profile. The optional `re.dev` package now exists in
-`rook-modules` with `dev profile`, `dev environment` and `dev doctor`; its registry entry is local
-until the signed central registry release. `dev run`, `dev audit` and `dev gui` remain next.
+Implemented: `rl --profile`/`RL_PROFILE`, propagation to detached daemons and isolated command
+workers, `rookd --port`/`--token-file`, profile-owned daemon socket/token/pid, desktop
+`ROOKD_PORT` plus profile token discovery, and `IHostInfo`/`TestHostInfo` so a module can re-enter
+the same launcher and read its active profile. The optional `dev` module in `rook-modules` ships
+`dev profile`, `dev environment`, `dev doctor`, `dev inspect`, `dev diff`, `dev verify`, `dev run`,
+`dev scenario`, `dev test`, `dev audit`, `dev gui`, `dev fixture`, `dev registry`, `dev compat`,
+`dev logs`, `dev watch` and `dev bench`; it is published in the signed central registry. The
+`rook-devkit` wrappers delegate to `rl dev` instead of implementing a second development host.
 
 ## Decision
 

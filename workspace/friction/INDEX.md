@@ -6,21 +6,21 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-160 entries: 154 fixed, 0 open, 6 accepted.
+161 entries: 155 fixed, 0 open, 6 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 160 |
-| Fixed | 154 |
+| Entries | 161 |
+| Fixed | 155 |
 | Open | 0 |
 | Accepted | 6 |
 | Open P0 | 0 |
 | Open P1 | 0 |
-| Guard references | 335 |
-| Distinct guards | 211 |
+| Guard references | 337 |
+| Distinct guards | 212 |
 
 ## Open
 
@@ -44,6 +44,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
+| [FR-0161](ledger/FR-0161-account-provider-roots-loaded-unrelated-game-commands.md) | 2026-12-15 | p2 | module/accounts | Account provider roots loaded unrelated game commands |  | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Accounts.Tests/AccountModuleTests.cs)<br>[`gate`](https://github.com/rookstudio/rook-modules/blob/main/gate.sh) |
 | [FR-0160](ledger/FR-0160-netplay-invite-v2-and-sidecar-accepted-malformed-ports-token.md) | 2026-12-15 | p1 | module/netplay | Netplay invite v2 and sidecar accepted malformed ports, tokens and prefixes |  | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Netplay.Tests/PartyCodecTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Netplay.Tests/PartySessionTests.cs)<br>[`gate`](https://github.com/rookstudio/rook-modules/blob/main/gate.sh) |
 | [FR-0159](ledger/FR-0159-share-adapters-lacked-truthful-manifests-and-config-selectio.md) | 2026-12-15 | p1 | game/sharing | Share adapters lacked truthful manifests and config selection |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/rimworld/tests/Re.Module.RimWorld.Tests/RimWorldShareTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/terraria/tests/Re.Module.Terraria.Tests/TerrariaModuleTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/RecipeShareTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/ss14/tests/Re.Eco.SS14.Tests/SS14ShareTests.cs)<br>[`gate`](https://github.com/rookstudio/rook-games/blob/main/gate.sh)<br>[`gate`](https://github.com/rookstudio/rook-modules/blob/main/gate.sh) |
 | [FR-0158](ledger/FR-0158-prefixed-game-ids-missed-netplay-adapters-and-discord-join-s.md) | 2026-12-15 | p1 | module/netplay | Prefixed game ids missed netplay adapters and Discord join secrets |  | [`test`](../../tests/Re.Module.Sdk.Tests/NetplayRegistryTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Discord.Tests/DiscordTests.cs)<br>[`gate`](../../gate.sh) |
@@ -203,7 +204,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | Root | Entries | Fixed | Open | Accepted |
 |---|---:|---:|---:|---:|
-| module | 44 | 40 | 0 | 4 |
+| module | 45 | 41 | 0 | 4 |
 | game | 34 | 33 | 0 | 1 |
 | sdk | 34 | 33 | 0 | 1 |
 | launcher | 24 | 24 | 0 | 0 |
@@ -216,7 +217,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | Guard | Kind | Protects |
 |---|---|---|
 | [`rook/gate.sh`](../../gate.sh) | gate | [FR-0022](ledger/FR-0022-release-gate-loaded-no-modules.md), [FR-0091](ledger/FR-0091-module-payloads-never-enter-the-generated-desktop-schema.md), [FR-0104](ledger/FR-0104-an-external-store-install-cannot-compose-with-a-launcher-own.md), [FR-0105](ledger/FR-0105-deployment-plan-identity-is-not-enforced-by-the-platform.md), [FR-0111](ledger/FR-0111-a-managed-game-runs-as-dotnet-tmodloader-dll-but-the-process.md), [FR-0141](ledger/FR-0141-revocation-cache-accepted-a-signed-rollback.md), [FR-0144](ledger/FR-0144-deployment-backups-trusted-bytes-and-unanchored-paths.md), [FR-0145](ledger/FR-0145-pinned-startup-could-skip-revocation-and-mix-key-roles.md), [FR-0151](ledger/FR-0151-portable-confined-commit-followed-a-swapped-parent.md), [FR-0153](ledger/FR-0153-sandbox-lab-accepted-incomplete-replies.md), [FR-0154](ledger/FR-0154-platform-share-targets-hid-adapter-targets-and-failures.md), [FR-0155](ledger/FR-0155-share-apply-did-not-compensate-post-apply-failures-or-reclai.md), [FR-0158](ledger/FR-0158-prefixed-game-ids-missed-netplay-adapters-and-discord-join-s.md) |
-| [`rook-modules/gate.sh`](https://github.com/rookstudio/rook-modules/blob/main/gate.sh) | gate | [FR-0139](ledger/FR-0139-wine-backup-names-collided-in-the-same-millisecond.md), [FR-0142](ledger/FR-0142-profile-changes-were-not-transactional.md), [FR-0143](ledger/FR-0143-wine-and-loader-mutations-lacked-atomic-recovery.md), [FR-0146](ledger/FR-0146-persisted-pack-cache-trust-was-authoritative.md), [FR-0147](ledger/FR-0147-artwork-download-had-no-size-or-media-bound.md), [FR-0148](ledger/FR-0148-valid-pack-feed-state-fell-back-to-the-legacy-flat-feed.md), [FR-0150](ledger/FR-0150-launch-gate-was-opt-in-per-game.md), [FR-0156](ledger/FR-0156-netplay-party-status-used-an-undeclared-payload-and-raw-desk.md), [FR-0157](ledger/FR-0157-invite-relay-hints-bypassed-revocations-and-revocation-cache.md), [FR-0159](ledger/FR-0159-share-adapters-lacked-truthful-manifests-and-config-selectio.md), [FR-0160](ledger/FR-0160-netplay-invite-v2-and-sidecar-accepted-malformed-ports-token.md) |
+| [`rook-modules/gate.sh`](https://github.com/rookstudio/rook-modules/blob/main/gate.sh) | gate | [FR-0139](ledger/FR-0139-wine-backup-names-collided-in-the-same-millisecond.md), [FR-0142](ledger/FR-0142-profile-changes-were-not-transactional.md), [FR-0143](ledger/FR-0143-wine-and-loader-mutations-lacked-atomic-recovery.md), [FR-0146](ledger/FR-0146-persisted-pack-cache-trust-was-authoritative.md), [FR-0147](ledger/FR-0147-artwork-download-had-no-size-or-media-bound.md), [FR-0148](ledger/FR-0148-valid-pack-feed-state-fell-back-to-the-legacy-flat-feed.md), [FR-0150](ledger/FR-0150-launch-gate-was-opt-in-per-game.md), [FR-0156](ledger/FR-0156-netplay-party-status-used-an-undeclared-payload-and-raw-desk.md), [FR-0157](ledger/FR-0157-invite-relay-hints-bypassed-revocations-and-revocation-cache.md), [FR-0159](ledger/FR-0159-share-adapters-lacked-truthful-manifests-and-config-selectio.md), [FR-0160](ledger/FR-0160-netplay-invite-v2-and-sidecar-accepted-malformed-ports-token.md), [FR-0161](ledger/FR-0161-account-provider-roots-loaded-unrelated-game-commands.md) |
 | [`rook-games/gate.sh`](https://github.com/rookstudio/rook-games/blob/main/gate.sh) | gate | [FR-0028](ledger/FR-0028-checking-one-game-required-rebuilding-every-game.md), [FR-0029](ledger/FR-0029-a-host-api-bump-was-rejected-by-three-registry-builders.md), [FR-0108](ledger/FR-0108-published-checksums-are-verified-but-not-authenticated.md), [FR-0112](ledger/FR-0112-a-steam-beta-branch-changes-the-save-root-but-steam-discover.md), [FR-0150](ledger/FR-0150-launch-gate-was-opt-in-per-game.md), [FR-0155](ledger/FR-0155-share-apply-did-not-compensate-post-apply-failures-or-reclai.md), [FR-0159](ledger/FR-0159-share-adapters-lacked-truthful-manifests-and-config-selectio.md) |
 | [`rook/workspace/check-state.sh`](../../workspace/check-state.sh) | check | [FR-0021](ledger/FR-0021-cross-repository-guarantees-lived-in-prose.md), [FR-0023](ledger/FR-0023-base-launcher-had-to-know-every-game.md), [FR-0029](ledger/FR-0029-a-host-api-bump-was-rejected-by-three-registry-builders.md), [FR-0083](ledger/FR-0083-a-shared-base-reader-named-a-game.md), [FR-0123](ledger/FR-0123-a-source-msbuild-target-lived-under-a-generated-output-dire.md) |
 | [`rook-core/contracts.lock.json`](https://github.com/rookstudio/rook-core/blob/main/contracts.lock.json) | contract | [FR-0001](ledger/FR-0001-no-pre-load-abi-admission.md), [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0005](ledger/FR-0005-credentials-travelled-through-the-environment.md), [FR-0007](ledger/FR-0007-module-state-was-process-local.md), [FR-0014](ledger/FR-0014-dynamic-commands-needed-a-live-source.md) |
@@ -287,7 +288,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Sharing.Tests/ShareAdapterBoundaryTests.cs`](../../tests/Re.Sharing.Tests/ShareAdapterBoundaryTests.cs) | test | [FR-0102](ledger/FR-0102-shared-profiles-carry-opaque-game-json-with-no-normalized-co.md), [FR-0154](ledger/FR-0154-platform-share-targets-hid-adapter-targets-and-failures.md) |
 | [`rook/tests/Re.Sharing.Tests/ShareRobustnessTests.cs`](../../tests/Re.Sharing.Tests/ShareRobustnessTests.cs) | test | [FR-0154](ledger/FR-0154-platform-share-targets-hid-adapter-targets-and-failures.md), [FR-0155](ledger/FR-0155-share-apply-did-not-compensate-post-apply-failures-or-reclai.md) |
 
-140 guards protect a single entry and are linked from that entry.
+141 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

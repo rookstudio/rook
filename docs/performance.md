@@ -89,15 +89,17 @@ build.
   never verified, loaded or registered for that invocation. Platform roots (`status`, `module`,
   `doctor`, `overview`, …), home, `--help`, completion and unknown roots keep the full
   composition. `contributes` is bound by signature version 3+ (version 4 under pinned trust).
-  Account providers participate in the account-using game roots (`minecraft`, `hytale`, `ss14`,
-  `sunrise`) and `drg-mint` participates in `drg`. The official sharing and netplay modules declare
-  `share` and `party`; every official `IShareGame` adapter declares `share`, and the Minecraft,
-  Terraria and SS14 netplay adapters plus the account providers declare `party` so
-  `rl party join --launch` composes the launch path; a third-party adapter declares the same root
-  in its manifest. A `library` command is an aggregator: game modules, recipes, account providers,
-  steam, proton and drg-mint also declare `library` in `contributes.commandRoots`, so the live
-  library output is identical while unrelated `discord`, `netplay`, `dev` and `sharing` modules are
-  skipped.
+  Account providers declare only the roots that need them: Microsoft in `library`, `minecraft`,
+  `sunrise` and `party`; Ely.by in `library`, `minecraft` and `party`. Hytale and SS14 register
+  their own account providers inside their game modules, so the Minecraft-only providers are not
+  loaded for their roots. `drg-mint` participates in `drg`. The official sharing and netplay modules
+  declare `share` and `party`; every official `IShareGame` adapter declares `share`, and the
+  Minecraft, Terraria and SS14 netplay adapters plus the account providers needed by the Minecraft
+  launch path declare `party` so `rl party join --launch` composes the launch path; a third-party
+  adapter declares the same root in its manifest. A `library` command is an aggregator: game
+  modules, recipes, account providers, steam, proton and drg-mint also declare `library` in
+  `contributes.commandRoots`, so the live library output is identical while unrelated `discord`,
+  `netplay`, `dev` and `sharing` modules are skipped.
 - **No persisted recipes pack cache.** `PackCatalog` parses and validates the signed embedded pack
   resources against the signed index and the registered vocabulary on every startup; legacy cache
   files are deleted in place. A persisted raw-document cache still needs the same full

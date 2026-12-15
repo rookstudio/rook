@@ -6,21 +6,21 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-152 entries: 146 fixed, 0 open, 6 accepted.
+153 entries: 147 fixed, 0 open, 6 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 152 |
-| Fixed | 146 |
+| Entries | 153 |
+| Fixed | 147 |
 | Open | 0 |
 | Accepted | 6 |
 | Open P0 | 0 |
 | Open P1 | 0 |
-| Guard references | 304 |
-| Distinct guards | 200 |
+| Guard references | 306 |
+| Distinct guards | 201 |
 
 ## Open
 
@@ -44,6 +44,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
+| [FR-0153](ledger/FR-0153-sandbox-lab-accepted-incomplete-replies.md) | 2026-12-15 | p2 | tooling/sandbox | The sandbox lab accepted incomplete replies and miscounted chunks |  | [`check`](../../tools/Re.SandboxLab/lab.py)<br>[`gate`](../../gate.sh) |
 | [FR-0152](ledger/FR-0152-release-origin-hid-guest-placement.md) | 2026-12-15 | p2 | tooling/sandbox | The sandbox model excluded guests shipped in a release |  | [`check`](../../workspace/sandbox-model.py)<br>[`gate`](../../workspace/verify.sh) |
 | [FR-0151](ledger/FR-0151-portable-confined-commit-followed-a-swapped-parent.md) | 2026-12-15 | p1 | sdk/content | Portable confined commit followed a swapped parent |  | [`test`](../../tests/Re.GameKit.Tests/ConfinedFileSetTests.cs)<br>[`test`](../../tests/Re.GameKit.Tests/ConfinedFileSetHardwareTests.cs)<br>[`test`](../../tests/Re.GameKit.Tests/AtomicFileTests.cs)<br>[`gate`](../../gate.sh) |
 | [FR-0150](ledger/FR-0150-launch-gate-was-opt-in-per-game.md) | 2026-12-15 | p1 | game/launch | Launch gate was opt-in per game and bypassed by recipes |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/HytaleModuleTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/terraria/tests/Re.Module.Terraria.Tests/TerrariaModuleTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/rimworld/tests/Re.Module.RimWorld.Tests/RimWorldModuleGapTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/ss14/tests/Re.Module.SS14.Tests/SS14ModuleSurfaceTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/sunrise/tests/Re.Module.Sunrise.Tests/SunriseModuleTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/RecipePlayGateTests.cs)<br>[`gate`](https://github.com/rookstudio/rook-games/blob/main/gate.sh)<br>[`gate`](https://github.com/rookstudio/rook-modules/blob/main/gate.sh) |
@@ -199,7 +200,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | sdk | 34 | 33 | 0 | 1 |
 | game | 33 | 32 | 0 | 1 |
 | launcher | 24 | 24 | 0 | 0 |
-| tooling | 18 | 18 | 0 | 0 |
+| tooling | 19 | 19 | 0 | 0 |
 | contracts | 4 | 4 | 0 | 0 |
 | conductor | 1 | 1 | 0 | 0 |
 
@@ -207,7 +208,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | Guard | Kind | Protects |
 |---|---|---|
-| [`rook/gate.sh`](../../gate.sh) | gate | [FR-0022](ledger/FR-0022-release-gate-loaded-no-modules.md), [FR-0091](ledger/FR-0091-module-payloads-never-enter-the-generated-desktop-schema.md), [FR-0104](ledger/FR-0104-an-external-store-install-cannot-compose-with-a-launcher-own.md), [FR-0105](ledger/FR-0105-deployment-plan-identity-is-not-enforced-by-the-platform.md), [FR-0111](ledger/FR-0111-a-managed-game-runs-as-dotnet-tmodloader-dll-but-the-process.md), [FR-0141](ledger/FR-0141-revocation-cache-accepted-a-signed-rollback.md), [FR-0144](ledger/FR-0144-deployment-backups-trusted-bytes-and-unanchored-paths.md), [FR-0145](ledger/FR-0145-pinned-startup-could-skip-revocation-and-mix-key-roles.md), [FR-0151](ledger/FR-0151-portable-confined-commit-followed-a-swapped-parent.md) |
+| [`rook/gate.sh`](../../gate.sh) | gate | [FR-0022](ledger/FR-0022-release-gate-loaded-no-modules.md), [FR-0091](ledger/FR-0091-module-payloads-never-enter-the-generated-desktop-schema.md), [FR-0104](ledger/FR-0104-an-external-store-install-cannot-compose-with-a-launcher-own.md), [FR-0105](ledger/FR-0105-deployment-plan-identity-is-not-enforced-by-the-platform.md), [FR-0111](ledger/FR-0111-a-managed-game-runs-as-dotnet-tmodloader-dll-but-the-process.md), [FR-0141](ledger/FR-0141-revocation-cache-accepted-a-signed-rollback.md), [FR-0144](ledger/FR-0144-deployment-backups-trusted-bytes-and-unanchored-paths.md), [FR-0145](ledger/FR-0145-pinned-startup-could-skip-revocation-and-mix-key-roles.md), [FR-0151](ledger/FR-0151-portable-confined-commit-followed-a-swapped-parent.md), [FR-0153](ledger/FR-0153-sandbox-lab-accepted-incomplete-replies.md) |
 | [`rook-modules/gate.sh`](https://github.com/rookstudio/rook-modules/blob/main/gate.sh) | gate | [FR-0139](ledger/FR-0139-wine-backup-names-collided-in-the-same-millisecond.md), [FR-0142](ledger/FR-0142-profile-changes-were-not-transactional.md), [FR-0143](ledger/FR-0143-wine-and-loader-mutations-lacked-atomic-recovery.md), [FR-0146](ledger/FR-0146-persisted-pack-cache-trust-was-authoritative.md), [FR-0147](ledger/FR-0147-artwork-download-had-no-size-or-media-bound.md), [FR-0148](ledger/FR-0148-valid-pack-feed-state-fell-back-to-the-legacy-flat-feed.md), [FR-0150](ledger/FR-0150-launch-gate-was-opt-in-per-game.md) |
 | [`rook/workspace/check-state.sh`](../../workspace/check-state.sh) | check | [FR-0021](ledger/FR-0021-cross-repository-guarantees-lived-in-prose.md), [FR-0023](ledger/FR-0023-base-launcher-had-to-know-every-game.md), [FR-0029](ledger/FR-0029-a-host-api-bump-was-rejected-by-three-registry-builders.md), [FR-0083](ledger/FR-0083-a-shared-base-reader-named-a-game.md), [FR-0123](ledger/FR-0123-a-source-msbuild-target-lived-under-a-generated-output-dire.md) |
 | [`rook-core/contracts.lock.json`](https://github.com/rookstudio/rook-core/blob/main/contracts.lock.json) | contract | [FR-0001](ledger/FR-0001-no-pre-load-abi-admission.md), [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0005](ledger/FR-0005-credentials-travelled-through-the-environment.md), [FR-0007](ledger/FR-0007-module-state-was-process-local.md), [FR-0014](ledger/FR-0014-dynamic-commands-needed-a-live-source.md) |
@@ -272,7 +273,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs`](../../tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs) | test | [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-136 guards protect a single entry and are linked from that entry.
+137 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

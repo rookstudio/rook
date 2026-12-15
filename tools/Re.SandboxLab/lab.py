@@ -1,13 +1,17 @@
 """Measure built-in fixtures only. No user modules, profiles, credentials or network."""
 import argparse
+from concurrent.futures import ProcessPoolExecutor
 import contextlib
 import hashlib
+import io
 import json
 import math
+import multiprocessing
 import os
 from pathlib import Path
 import platform
 import random
+import resource
 import shutil
 import signal
 import sqlite3
@@ -41,14 +45,17 @@ def single(*args, data=b"", refused=False):
 
 
 @contextlib.contextmanager
-def child(cmd):
-    proc = sp.Popen(cmd, stdin=sp.PIPE, stdout=sp.PIPE, env=ENV, start_new_session=True)
+def child(cmd, *, exit_code=0, expected_error=None):
+    proc = sp.Popen(cmd, stdin=sp.PIPE, stdout=sp.PIPE, env=ENV, start_new_session=True,
+                    stderr=sp.PIPE if expected_error is not None else None)
     try:
         yield proc
         proc.stdin.close()
         with deadline():
             require(not proc.stdout.read(1), "trailing output")
-            require(proc.wait() == 0, f"child failed: {cmd}")
+            require(proc.wait() == exit_code, f"unexpected exit {proc.returncode}: {cmd}")
+            if proc.stderr:
+                require(proc.stderr.read() == expected_error, "unexpected refusal")
     finally:
         if proc.poll() is None:
             with contextlib.suppress(ProcessLookupError):
@@ -56,6 +63,8 @@ def child(cmd):
             proc.wait()
         proc.stdout.close()
         proc.stdin.close()
+        if proc.stderr:
+            proc.stderr.close()
 
 
 def timeout(*_):
@@ -89,16 +98,27 @@ def frame(values):
     return struct.pack(">I", len(body)) + body
 
 
-def receive(proc):
-    size, = struct.unpack(">I", proc.stdout.read(4))
+def receive(stream):
+    header = stream.read(4)
+    require(len(header) == 4, "incomplete frame header")
+    size, = struct.unpack(">I", header)
     require(0 < size <= 65536, "bad length")
-    return json.loads(proc.stdout.read(size))
+    body = stream.read(size)
+    require(len(body) == size, "incomplete frame body")
+    return json.loads(body.decode("utf-8"))
+
+
+def expect_cursor(stream, expected):
+    reply = receive(stream)
+    require(isinstance(reply, list) and len(reply) == 1 and
+            type(reply[0]) is int and reply[0] == expected, f"invalid cursor, expected {expected}")
 
 
 def graph(size, chunks):
+    require(size in (1000, 10000) and 1 <= chunks <= 100, "invalid assignment")
     masters = [*range(1, size), -1]
-    width = size // chunks
-    return frame([size, chunks]), [frame(masters[i:i + width]) for i in range(0, size, width)]
+    return frame([size, chunks]), [frame(masters[i * size // chunks:(i + 1) * size // chunks])
+                                  for i in range(chunks)]
 
 
 def validate_order(order, size):
@@ -111,6 +131,14 @@ def validate_order(order, size):
 def catalog_checks(work):
     db = work / "controls.db"
     single("seed", db, "1000")
+    with contextlib.closing(sqlite3.connect(db)) as conn:
+        owners = ["accounts", "library", "library.local", "sharing",
+                  *(f"vendor-{i:04}" for i in range(4, 1004))]
+        expected = sorted((key, owner, "r1", "Card " + key, int(i < 4 or i % 7 != 0))
+                          for i, owner in enumerate(owners)
+                          for key in (f"{owner}/item-{j:02}" for j in range(16)))
+        require(list(conn.execute("SELECT * FROM cards ORDER BY route")) == expected,
+                "incomplete projection or incorrect visibility")
     with child([*APP, "serve", db]) as proc, deadline():
         plan = request(proc, "explain")
         require(len(plan) == 1 and "SEARCH cards USING INDEX visible" in plan[0][0], plan)
@@ -139,23 +167,43 @@ def catalog_checks(work):
 
 
 def worker_checks():
+    expect_cursor(io.BytesIO(frame([1])), 1)
+    for bad in (b"", b"\x00\x01", struct.pack(">I", 0), struct.pack(">I", 65537),
+                struct.pack(">I", 4) + b"[1]", frame([True]), frame([1.0]),
+                frame([2]), frame([]), frame([1, 1]), frame(1)):
+        try:
+            expect_cursor(io.BytesIO(bad), 1)
+        except RuntimeError:
+            continue
+        raise RuntimeError("invalid acknowledgement accepted")
+    for size in (1000, 10000):
+        for parts in range(1, 101):
+            invocation, payload = graph(size, parts)
+            require(invocation == frame([size, parts]) and len(payload) == parts, "chunk count")
+            values = [value for part in payload for value in receive(io.BytesIO(part))]
+            require(values == [*range(1, size), -1], "chunk contents")
     header, chunks = graph(1000, 1)
-    for bad in (b"", b"\x00\x01", struct.pack(">I", 65537), frame([1000, 101]),
-                header + frame([]), header + chunks[0][:-1]):
+    for bad in (b"", b"\x00\x01", struct.pack(">I", 0), struct.pack(">I", 65537),
+                frame([1000, 101]), frame([1000, 0]), frame([1000, True]), frame([1000, 1.0]),
+                header + frame([]), header + frame([0] * 1001), header + chunks[0][:-1]):
         require(single("worker", data=bad, refused=True) == frame([1]), "unexpected result")
     require(single("worker", data=header + frame([0] * 1000), refused=True)
             == frame([1]) + frame([1000]), "invalid graph accepted")
-    try:
-        validate_order(list(range(1000)), 1000)
-    except RuntimeError:
-        pass
-    else:
+    for bad in ([0, 1], [1, 1], [1], [2, 0], [True, 0], [1.0, 0]):
+        try:
+            validate_order(bad, 2)
+        except RuntimeError:
+            continue
         raise RuntimeError("incorrect order accepted")
-    # Two assignments on one channel can yield only one result.
     job = header + chunks[0]
-    require(single("worker", data=job + job) == frame([1]) + frame([1000]) + frame(list(reversed(range(1000)))),
-            "worker reuse")
-    for parts in (1, 10, 100):
+    reply = frame([1]) + frame([1000]) + frame(list(reversed(range(1000))))
+    padded = struct.pack(">I", 65536) + header[4:].ljust(65536)
+    require(single("worker", data=padded + chunks[0]) == reply, "maximum frame refused")
+    # Two assignments on one channel can yield only one result.
+    require(single("worker", data=job + job) == reply, "worker reuse")
+    for sequence in range(4):
+        interrupt_upload(APP, sequence)
+    for parts in (1, 10, 99, 100):
         run_worker(APP, 10000, parts)
     run_worker(APP, 1000, 1, "primed")
 
@@ -179,15 +227,15 @@ def run_worker(command, size, parts, mode="worker"):
     with deadline():
         start = CLOCK()
         with child([*command, mode]) as proc:
-            require(receive(proc) == [1], "worker not ready")
+            expect_cursor(proc.stdout, 1)
             ready = CLOCK()
             proc.stdin.write(header)
             for i, chunk in enumerate(chunks, 1):
                 proc.stdin.write(chunk)
                 proc.stdin.flush()
-                require(receive(proc) == [i * (size // parts)], "bad cursor")
+                expect_cursor(proc.stdout, i * size // parts)
             uploaded = CLOCK()
-            validate_order(receive(proc), size)
+            validate_order(receive(proc.stdout), size)
             done = CLOCK()
         end = CLOCK()
     return dict(fresh=(done-start)/1e6, assigned=(done-ready)/1e6, bootstrap=(ready-start)/1e6,
@@ -210,13 +258,13 @@ def footprint(pid):
 
 def observe_reservation(ns, mode):
     with child([*ns, mode]) as proc, deadline():
-        require(receive(proc) == [1], "worker not ready")
+        expect_cursor(proc.stdout, 1)
         memory = footprint(proc.pid)
         header, chunks = graph(1000, 1)
         proc.stdin.write(header + chunks[0])
         proc.stdin.flush()
-        require(receive(proc) == [1000], "bad cursor")
-        validate_order(receive(proc), 1000)
+        expect_cursor(proc.stdout, 1000)
+        validate_order(receive(proc.stdout), 1000)
         return memory
 
 
@@ -286,6 +334,100 @@ def measure(work, report, rounds):
     report["summary_ms"] = {name: summarize([r[name] for r in rows]) for name in sorted(rows[0])}
 
 
+def interrupt_upload(ns, sequence):
+    # EOF at a protocol barrier must refuse cleanly. Only kill the direct trusted fixture
+    # for the crash control so the harness can reap it and verify its exact wait status.
+    kind = ("ready", "header", "chunk", "kill")[sequence % 4]
+    crash = kind == "kill"
+    header, chunks = graph(10000, 100)
+    cmd = [*(APP if crash else ns), "worker"]
+    with child(cmd, exit_code=-signal.SIGKILL if crash else 1,
+               expected_error=None if crash else b"EndOfStreamException\n") as proc, deadline():
+        expect_cursor(proc.stdout, 1)
+        if kind != "ready":
+            proc.stdin.write(header)
+        if kind in ("chunk", "kill"):
+            sent = 1 + sequence // 4 % 99
+            for i in range(sent):
+                proc.stdin.write(chunks[i])
+                proc.stdin.flush()
+                expect_cursor(proc.stdout, (i + 1) * 100)
+            if crash:
+                proc.kill()
+            else:
+                proc.stdin.write(chunks[sent][:-1])
+        start = CLOCK()
+    return kind, (CLOCK() - start) / 1e6
+
+
+def stress_job(ns, index, submitted):
+    queue = (CLOCK() - submitted) / 1e6
+    size = 1000 if index % 2 == 0 else 10000
+    mode = "worker" if index % 4 < 2 else "primed"
+    parts = 1 + index // 4 % 100
+    result = run_worker(ns, size, parts, mode)
+    return dict(size=size, mode=mode, parts=parts, queue=queue, **result)
+
+
+def stress(work, report, rounds, clients):
+    ns = namespace_command()
+    db = work / "live.db"
+    pending = work / "pending.db"
+    sources = {n: work / f"{n}.db" for n in (0, 1000)}
+    report["fixtures"] = {n: single("seed", path, str(n)).decode().strip()
+                          for n, path in sources.items()}
+    shutil.copyfile(sources[1000], db)
+    tail = [[f"vendor-1003/item-{i:02}", "vendor-1003", "r1", f"Card vendor-1003/item-{i:02}"]
+            for i in range(16)]
+    report["clients"] = clients
+    rows = report["samples_ms"]
+    rng = random.Random(42)
+    # Each client needs its own SIGALRM deadline. Only the Python drivers are reused.
+    with ProcessPoolExecutor(clients + 1, mp_context=multiprocessing.get_context("spawn"),
+                             initializer=signal.signal, initargs=(signal.SIGALRM, timeout)) as pool, \
+            child([*APP, "serve", db]) as pinned:
+        with deadline():
+            require(request(pinned, "tail") == tail, "initial snapshot")
+        variants = list(range(400))
+        rng.shuffle(variants)
+        for i in range(-WARMUPS, rounds):
+            generation = 0 if (i + WARMUPS) % 2 == 0 else 1000
+            shutil.copyfile(sources[generation], pending)
+            indices = [variants[j % len(variants)] for j in range(i * clients, (i + 1) * clients)]
+            start = CLOCK()
+            fault = pool.submit(interrupt_upload, ns, i)
+            jobs = [pool.submit(stress_job, ns, j, CLOCK()) for j in indices]
+            pending.replace(db)
+            with child([*APP, "serve", db]) as fresh, deadline():
+                pages = [measure_catalog(db, pinned, "page") for _ in range(16)]
+                require(request(pinned, "tail") == tail, "pinned snapshot changed")
+                require(request(fresh, "tail") == (tail if generation else []), "stale snapshot")
+                page(request(fresh, "page"))
+            kind, drain = fault.result(timeout=30)
+            results = [job.result(timeout=30) for job in jobs]
+            if i >= 0:
+                rows.append(dict(jobs=results, pages=pages, generation=generation,
+                                 interruption=kind, drain=drain, burst=(CLOCK() - start) / 1e6))
+                if (i + 1) % 20 == 0:
+                    print(f"{i+1}/{rounds} bursts", flush=True)
+        # A fresh assignment after the last interruption must still succeed.
+        run_worker(ns, 1000, 1)
+    jobs = [job for row in rows for job in row["jobs"]]
+    summary = report["summary_ms"] = {
+        "catalog.page.1000": summarize([p for row in rows for p in row["pages"]]),
+        "burst": summarize([row["burst"] for row in rows]),
+        "interruption.drain": summarize([row["drain"] for row in rows]),
+        "queue": summarize([j["queue"] for j in jobs]),
+    }
+    for size, mode in sorted({(j["size"], j["mode"]) for j in jobs}):
+        subset = [j for j in jobs if j["size"] == size and j["mode"] == mode]
+        for phase in ("fresh", "assigned", "upload", "reap", "total"):
+            summary[f"ns.{size}.{mode}.{phase}"] = summarize([j[phase] for j in subset])
+    report["totals"] = dict(sorts=len(jobs), chunks=sum(j["parts"] for j in jobs),
+                            items=sum(j["size"] for j in jobs), swaps=len(rows),
+                            interruptions=len(rows), pages=sum(len(r["pages"]) for r in rows))
+
+
 def metadata():
     def git(*args):
         return sp.check_output(["git", "-C", ROOT, *args], text=True).strip()
@@ -305,9 +447,12 @@ def metadata():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["check", "bench"])
+    parser.add_argument("mode", choices=["check", "bench", "stress"])
     parser.add_argument("--rounds", default=100, type=int, choices=range(1, 1001), metavar="N")
+    parser.add_argument("--clients", type=int, choices=range(1, 17), metavar="N")
     args = parser.parse_args()
+    if args.clients and args.mode != "stress":
+        parser.error("--clients requires stress")
     signal.signal(signal.SIGALRM, timeout)
     with tempfile.TemporaryDirectory(prefix="rook-lab-") as directory:
         work = Path(directory)
@@ -316,17 +461,27 @@ def main():
         print("Fixture checks passed", flush=True)
         if args.mode == "check":
             return
-        report = {"environment": metadata(), "rounds": args.rounds, "samples_ms": []}
+        report = {"environment": metadata(), "mode": args.mode, "rounds": args.rounds, "samples_ms": []}
         output = ROOT / "artifacts/sandbox-lab" / f"{time.time_ns()}.json"
         output.parent.mkdir(exist_ok=True, parents=True)
+        start = CLOCK()
+        usage = resource.getrusage(resource.RUSAGE_CHILDREN)
         try:
-            measure(work, report, args.rounds)
+            if args.mode == "stress":
+                stress(work, report, args.rounds, args.clients or 4)
+            else:
+                measure(work, report, args.rounds)
         except Exception as error:
             report["failure"] = str(error)
             raise
         finally:
+            end = resource.getrusage(resource.RUSAGE_CHILDREN)
+            report["elapsed_s"] = (CLOCK() - start) / 1e9
+            report["child_cpu_s"] = end.ru_utime + end.ru_stime - usage.ru_utime - usage.ru_stime
             output.write_text(json.dumps(report, indent=2) + "\n")
             print(output)
+        if "totals" in report:
+            print(report["totals"])
         for name, stats in report["summary_ms"].items():
             print(f"{name:<32}", *(f"{k}={v:.3f}" for k, v in stats.items()))
 

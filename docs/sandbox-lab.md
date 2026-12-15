@@ -5,13 +5,14 @@ Status: experimental, trusted fixtures only · Owner: rook · Read next: [Perfor
 ## Reproduce
 
 From the launcher checkout on Linux with the workspace .NET SDK, Python 3.10+ and SQLite
-support in Python, run the deterministic checks or the full benchmark. The benchmark also
-requires bubblewrap, user namespaces and readable process memory statistics in procfs.
+support in Python, run the deterministic checks, benchmark or stress test. Both measurements
+require bubblewrap and user namespaces. The benchmark also reads memory statistics in procfs.
 The script takes the workspace build lock and builds a separate Release executable.
 
 ```bash
 ./scripts/sandbox-lab.sh check
 ./scripts/sandbox-lab.sh bench
+./scripts/sandbox-lab.sh stress --clients 4 --rounds 100
 ```
 
 Use `bench --rounds 2` for a smoke run. The default benchmark discards five warm-ups, then
@@ -22,10 +23,33 @@ percentiles. Compare runs with matching inputs and runtime. A failure stops the 
 a nonzero exit. Never use a partial report to judge a target.
 
 [The gate](../gate.sh) runs `check` without timing thresholds or a bubblewrap dependency.
-It covers signature rejection, indexed reads, the first and last pages, duplicate keys,
-a pinned reader during generation replacement, missing, corrupt and incompatible databases,
-truncated and oversized frames, incorrect graphs and result order, and a second assignment
+It checks signature rejection, all projected rows, indexed reads, duplicate keys, a pinned
+reader during generation replacement and missing, corrupt or incompatible databases.
+Worker controls cover frame limits, short reads, integer cursors, all 100 chunk counts at
+both graph sizes, invalid graphs and orders, interrupted uploads and a second assignment
 on a single-use channel. Each experiment has a private temporary directory.
+
+## Concurrent load
+
+`stress` submits 1–16 concurrent sorts per burst (default 4). After five warm-ups, every
+400 consecutive jobs cover both graph sizes, normal and primed workers and 1–100 chunks
+in a seeded shuffle. Only Python drivers persist across assignments. Each burst also runs
+one interruption and atomically switches between copies of the 0 and 1,000 optional module
+catalogs. A pinned reader checks 16 first pages and its original tail. A new reader checks
+the published generation's tail and first page.
+
+Three interruption cases close the input at readiness, after the header or inside a chunk.
+The namespaced worker must report EOF, emit no further frame and exit with code 1. The
+fourth case kills a direct trusted worker mid-upload and checks its exit signal. A final
+namespaced sort checks recovery. The run stops on any unexpected response, exit or timeout.
+
+The report excludes warm-ups and the final recovery sort from totals and percentiles.
+`queue` times submission to driver entry. `interruption.drain` measures cleanup after the
+interruption. `burst` includes the concurrent jobs, publication, readers and interruption.
+Elapsed and child CPU seconds include setup and warm-ups. Child CPU counts only usage
+returned to the driver through `RUSAGE_CHILDREN`. It can miss descendants and excludes
+the main driver. Stress timings are absolute latencies. Use `bench` for paired overhead
+against the local planner.
 
 ## What the numbers mean
 
@@ -117,3 +141,24 @@ The 100-frame transfer beat one large frame in all 100 rounds for upload and 76 
 end to end. Preserve a single logical operation while tuning frame size independently.
 This result covers one specific JSON shape and pipe implementation. Repeat with representative
 graphs, real broker checks, callbacks and concurrent clients before choosing transport defaults.
+
+## Concurrent results
+
+On the reference machine above, a Release lab build over launcher `c5b6174` and core
+`f68dba5` used driver SHA-256 prefix `1a05291c9003898f`. Repeat with
+`./scripts/sandbox-lab.sh stress --clients N --rounds R` using the table values.
+The last run prefixes the command with `taskset -c 0,1` to restrict the entire experiment
+to two logical CPUs. All columns after rounds are p95 milliseconds.
+
+| Clients | Rounds | Pinned page | 1k fresh | 1k after ready | 1k primed after ready | 10k fresh | Interruption cleanup |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 4 | 100 | 0.247 | 48.20 | 20.71 | 17.35 | 87.77 | 7.09 |
+| 8 | 100 | 0.282 | 64.81 | 25.23 | 22.21 | 111.11 | 11.25 |
+| 16 | 400 | 0.489 | 127.57 | 46.80 | 42.10 | 174.68 | 22.08 |
+| 4 on two CPUs | 100 | 1.785 | 134.21 | 51.84 | 47.48 | 191.69 | 28.65 |
+
+Across the four measured runs, 8,000 validated sorts covered 44 million items and 404,000
+acknowledged chunks. All 700 generation swaps and 700 deliberate interruptions completed
+without an unexpected exit, timeout or mismatched response. Each interruption case ran
+175 times. Latency rose sharply with CPU contention even with decoder priming. Evaluate
+a concurrency limit against foreground latency on each target before enabling reservations.

@@ -13,12 +13,13 @@ Linux TCP and UDP host/join are proven end to end. The Windows x64 sidecar is cr
 `cargo-xwin`, packaged beside the Linux binary, and exercised by a native `windows-latest` job that
 hosts and joins a local echo server; a native Windows game-client run remains open. Per-guest
 admission and guest reconnect are implemented, and `scripts/test-net-live.py` proves admission,
-drop/reconnect, echo and kick/denial against real iroh sockets on Linux. Terraria and Valheim
-netplay adapters are implemented with hermetic launch tests; their live client runs are unverified.
-A signed relay directory is published by `rook-registry` and can be read from a local file or
-fetched from its registry URL with a verified cache and measured TCP selection. A live
-relayed-path proof, relay-operated token brokering, QUIC Datagram, and the remaining game adapters
-(RimWorld, Hytale dedicated) remain open.
+drop/reconnect, echo and kick/denial against real iroh sockets on Linux. Minecraft, Terraria and
+SS14 netplay adapters are implemented with hermetic launch tests; their live client runs are
+unverified. Valheim has no netplay adapter: its recipes pack exposes no join address and the
+Steam-backend `+connect host:port` path is unproven. A signed relay directory is published by
+`rook-registry` and can be read from a local file or fetched from its registry URL with a verified
+cache and measured TCP selection. A live relayed-path proof, relay-operated token brokering, QUIC
+Datagram, and the remaining game adapters (RimWorld, Hytale dedicated, Valheim) remain open.
 
 ## 1. Decision
 
@@ -28,8 +29,8 @@ Rook should ship a game-neutral **party/session layer**, not a VPN:
   streams for TCP game flows and length-prefixed UDP frames over per-source QUIC streams, with
   relay fallback. UDP never relies on QUIC datagram MTU.
 - **Room model:** a short-lived `RLPARTY1:` invite code that carries a session id, the host's
-  endpoint key, relay hints, the declared game port/protocol, a TTL and a password flag. It is a
-  discovery hint, never a bearer credential.
+  endpoint key, relay hints, the declared game port/protocol and a TTL (password proof remains
+  planned). It is a discovery hint, never a bearer credential.
 - **Game adapters:** each game module implements `INetplayGame` to discover the host endpoint and
   inject the guest's join address. The base launcher stays game-free.
 - **Product relay:** a self-hosted `iroh-relay` on a small VPS is the product-safe default; iroh
@@ -95,14 +96,18 @@ product, not a virtual LAN. None is a generic free game relay.
    set `ROOK_NET_RELAY` to seed the relay map, or point `ROOK_NET_RELAY_DIRECTORY` at a signed
    local directory or `ROOK_NET_RELAY_DIRECTORY_URL` at the registry copy; a private relay also
    needs `ROOK_NET_RELAY_TOKEN`. A registry-published revocation feed is fetched from the sibling
-   `relay-revocations.json` or `ROOK_NET_RELAY_REVOCATIONS_URL`; revoked URLs are removed before
-   measurement. The invite carries the
-   host's relay hints so a guest can reach the same relay without local configuration.
+   `relay-revocations.json` or `ROOK_NET_RELAY_REVOCATIONS_URL`; revoked canonical URLs are removed
+   before measurement and from invite hints; a malformed or untrusted revocation source refuses
+   with no relays instead of falling through to hints. The `issuedAt` watermark refuses older
+   signed documents and rolled-back caches. The invite carries relay hints for a guest with no
+   local configuration.
 3. Guest runs `rl party join <code> --launch --yes`; the sidecar connects, and the Minecraft module
    launches the selected instance with `--quickPlayMultiplayer 127.0.0.1:<local-port>`. Without
    `--launch`, Rook prints the address to enter manually. Relay precedence is explicit `--relay`,
    then `ROOK_NET_RELAY`, then a configured signed directory (measured), then the invite's relay
-   hints; with none of those the join uses iroh's public relays. A guest reconnects after a dropped connection by default: it retries the same
+   hints filtered by any configured revocation feed; with none of those the join uses iroh's public
+   relays. Explicit `--relay`/`ROOK_NET_RELAY` bypass directory and revocation loading. A guest
+   reconnects after a dropped connection by default: it retries the same
    endpoint with exponential backoff (1, 2, 4, 8, 16, then 30 seconds per attempt) until ten
    minutes or the session TTL passes. `--no-reconnect` restores the single-attempt behavior.
 4. Only the declared TCP/UDP ports are forwarded. By default possession of the code is the session
@@ -131,8 +136,10 @@ RLPARTY1:<base64url(gzip(canonical JSON))>
 ```
 
 Fields implemented in v1: session id, iroh endpoint ticket, game id, TCP/UDP ports, expiry, relay
-hints and a per-session tunnel token. Roster cap, password proof and `shareProfile` are planned,
-not present in the current envelope.
+hints and a per-session tunnel token. Protocol v2 is used whenever an invite carries a UDP port;
+decoding requires a valid UDP port for `udp` and `tcp+udp`, refuses `tcp` with a UDP port and
+rejects control characters in session and game ids. Roster cap, password proof and `shareProfile`
+are planned, not present in the current envelope.
 
 Treat the code as a secret: the token is a bearer capability for the tunnel until its expiry. The
 host checks it before accepting flows; there is no account identity or password proof. Admission is
@@ -156,18 +163,19 @@ one 300 MB pack to six players is ~1.8 GB, more than a day of gameplay egress.
 | RimWorld | Modded client listen server; no dedicated server | TCP | Direct-connect address; manual UI | 1.5 |
 | Space Station 14 | Launcher-started server | UDP 1212 + TCP 1212 status | `ss14://host:1212` via the redial/play path | **1.5 adapter; live client unverified** |
 | Hytale dedicated | Launcher/host-started server | UDP/QUIC 5520 | Direct connect / server list | 1.5 |
-| Valheim (Steam backend) | Dedicated server or Steam P2P | UDP 2456–2457 for dedicated | `+connect host:port` (Steam backend) | **1.5 adapter; live client unverified** |
+| Valheim (Steam backend) | Dedicated server or Steam P2P | UDP 2456–2457 for dedicated | No `INetplayGame` adapter; `+connect host:port` is documented for the Steam backend but unproven | **Phase 2; not implemented** |
 | Hytale friend world | In-game share code | UDP/QUIC + candidate list | Rewrite/append a candidate pointing at the tunnel; **test** | 2 (experiment) |
 | Minecraft Bedrock | BDS/Geyser or in-game | TCP signaling + one multiplexed UDP media port | `minecraft://connect?serverUrl=…&serverPort=…`; public candidate advertisement | 2 |
 | Deep Rock Galactic | Steam lobby | — | Steam lobby only | Non-goal |
 | Valheim Crossplay | PlayFab relay | — | PlayFab join; no local/loopback address | Non-goal |
 | Steam/EOS matchmaking-only | — | — | Game-owned control plane | Non-goal |
 
-Terraria and Valheim register `INetplayGame` adapters that launch the client with the documented
-argument pair; SS14 registers an adapter that hands `ss14://127.0.0.1:<proxy>` to the existing
-redial/play path. The adapter paths and refusals are tested with fake launches, but none has been
-proven against a live game client yet. RimWorld has no CLI join, and Hytale dedicated still needs
-its launcher-specific connect flow, so those remain manual-UI joins.
+Minecraft, Terraria and SS14 register `INetplayGame` adapters: Terraria launches the client with
+the documented `-join host -port port` pair, and SS14 hands `ss14://127.0.0.1:<proxy>` to the
+existing redial/play path. The adapter paths and refusals are tested with fake launches, but none
+has been proven against a live game client yet. Valheim ships no adapter; RimWorld has no CLI
+join, and Hytale dedicated still needs its launcher-specific connect flow, so those remain
+manual-UI joins.
 
 Minecraft Bedrock is not "impossible": current BDS multiplexes players onto one UDP port and
 serves HTTP signaling on TCP, so a TCP+UDP forward plus a public candidate advertisement can work.
@@ -197,7 +205,13 @@ public interface INetplayGame
 
 `NetplayGameRegistry` is seeded in every `ModuleServices`, so a game module and the provider may
 load in either order. A game module registers its adapter during `Register`; the base launcher
-still knows nothing about specific games.
+still knows nothing about specific games. `Find` prefers an exact game id and then accepts the
+`eco:`-qualified alias (and its inverse short form), so an invite naming `eco:minecraft` finds the
+Minecraft adapter without changing adapter ids or the wire format. The official netplay module
+declares `contributes.commandRoots: ["party"]`; Minecraft, Terraria, SS14 and the first-party
+account providers declare `party` as well so `rl party join --launch` composes the adapter and
+account path without loading unrelated modules. A third-party adapter must declare `party` in its
+manifest to participate in that lazy composition.
 
 `rl party host|join --background` submits an ordinary daemon command session. The daemon owns the
 command child; the sidecar it starts is a durable process session in the shared process ledger.
@@ -219,8 +233,11 @@ A separate Rust helper (`rook-net`) is the lowest-risk path:
 The helper speaks newline-delimited JSON events on stdout and receives a per-session token through
 `ROOK_NET_TOKEN`. The control stream carries `ROOKNET1 <token>` for raw TCP or
 `ROOKNET2 <token>` for typed flows; only the declared TCP/UDP ports are forwarded and the sidecar
-enforces the session TTL and parent death. A UDP flow is one QUIC bidirectional stream carrying
-length-prefixed datagrams, keyed by the local or remote UDP source.
+enforces the session TTL and parent death. The sidecar validates the token with a bounded,
+constant-time comparison, refuses empty guest prefixes and rejects a UDP-only `ROOKNET1` flow
+before admission; a copy error in either direction aborts the flow even across half-close. A UDP
+flow is one QUIC bidirectional stream carrying length-prefixed datagrams, keyed by the local or
+remote UDP source.
 
 Relays come from `--relay`/`ROOK_NET_RELAY`: the launcher splits a comma/space/semicolon
 separated list and passes each URL as a repeated `--relay`, with `ROOK_NET_RELAY_TOKEN` forwarded
@@ -231,10 +248,12 @@ embedded official registry key), rejects an expired or malformed document, cache
 bytes for 15 minutes, and orders the entries by a bounded TCP probe before passing them to the
 sidecar. Invite hints are supplied by the join code and come last. A signed relay-revocation
 feed (`ROOK_NET_RELAY_REVOCATIONS` locally, or `ROOK_NET_RELAY_REVOCATIONS_URL`; derived from the
-directory URL when unset) removes exact revoked URLs before measurement and caches only verified
-bytes for 15 minutes. An unsigned directory is refused unless `ROOK_NET_ALLOW_UNSIGNED_RELAY_DIRECTORY=1`
-is set for local development; that opt-in is not a production mode, and unsigned revocations are
-always refused. For a
+directory URL when unset) removes canonically matching revoked URLs before measurement and from
+invite hints, and caches only verified bytes for 15 minutes with a sibling `.watermark` holding the
+accepted `issuedAt`; an older signed document or rolled-back cache is refused, and a malformed or
+untrusted revocation source fails closed with no relays. An unsigned directory is refused unless
+`ROOK_NET_ALLOW_UNSIGNED_RELAY_DIRECTORY=1` is set for local development; that opt-in is not a
+production mode, and unsigned revocations are always refused. For a
 `--background` session the command child belongs to the daemon, so it inherits the daemon's
 environment: export `ROOK_NET_RELAY_TOKEN` before starting the daemon (the CLI never puts the
 secret into the submit argv). A foreground session takes the token from the CLI environment. The sidecar
@@ -277,8 +296,10 @@ Each status row carries `path`, `rttMs`, `sentBytes`, `receivedBytes`, `lostPack
 (`connected` or `reconnecting`), `reconnects` and a `peers` array of
 `{"id","state","connected"}` where `state` is `pending`, `approved` or `denied`. The host sidecar
 reports its guests in `peers`; a guest row may leave the array empty. Fields the daemon did not
-report are omitted. The desktop Play together panel uses the same commands and its typed `party status`
-payload; it has no separate RPC. It exposes host, join, copy, UDP ports, launch, stop, an
+report are omitted. Host, join, status, leave and peer actions declare typed payloads
+(`NetplayHostView`, `NetplayJoinView`, `NetplaySessionsView`, `NetplayLeaveView`,
+`NetplayPeerActionView`); the desktop Play together panel decodes those generated models instead
+of raw maps and has no separate RPC. It exposes host, join, copy, UDP ports, launch, stop, an
 "Ask me to approve guests" switch that adds `--admission`, a "Reconnect after a drop" switch that
 adds `--no-reconnect` when off, one compact telemetry line per session
 (`direct · 24 ms · 1 peer · 1.2 MB ↑ / 4.5 MB ↓`) and a compact peer list (short id plus state)
@@ -350,8 +371,11 @@ record's id and pid are a durable process session. Its TTL and an explicit `part
 lifetime bounds; `party status` resolves the record's process session id and reports a live
 sidecar as `running`, an exited or unknown one as `not-running`, and a recorded failure as
 `failed`. `party leave` stops the process session (best effort) and cancels the daemon operation
-when it still exists, then removes the record. A record written before the ledger carried the id
-has no verified process start time, so it is only cleared.
+when it still exists, then removes the record even if cancel throws. A timed-out background submit
+cancels its daemon operation, and a reused session id whose recorded process has exited is cleared
+instead of being mistaken for the new session. A foreground join writes its record while running
+so `party status` sees it and removes it when the command exits. A record written before the
+ledger carried the id has no verified process start time, so it is only cleared.
 
 The host sidecar also owns the session's admission state: approved endpoints, pending decisions and
 the denied set live in the sidecar process. `deny` and `kick` add to that set and close the live
@@ -418,25 +442,35 @@ zero-config default only because they are rate-limited and unauthenticated.
 
 Hermetic:
 
-- Invite envelope round-trip, expiry, tampered/malformed/oversized codes and duplicate-adapter refusal.
+- Invite envelope round-trip, expiry, tampered/malformed/oversized codes, v2 TCP/UDP port
+  combinations, control-character ids and duplicate-adapter refusal.
+- Game-id alias matching (exact/`eco:`/inverse) and eco-alias Discord join-secret publication.
 - Minecraft `224.0.2.60:4445` parser, local-source filter, loopback TCP probe, port-change retry.
 - Multicast-blocked fallback: Minecraft status ping of local TCP listeners, with a bounded reader
   and refusal of unrelated services.
 - Version-gated launch args: Quick Play on 1.20+, legacy `--server/--port` on ≤1.19.4.
 - Per-launch join address/port pairing; an address from netplay never inherits an instance's old port.
-- TCP and UDP proxy: partial reads/writes, half-close, idle timeout, backpressure, max flow size.
+- TCP and UDP proxy: partial reads/writes, half-close, backpressure and copy-error propagation
+  across half-close.
+- Sidecar token bounds/constant-time compare, empty prefix and UDP-only `ROOKNET1` refusal.
 - UDP framing: datagram boundaries, zero-length datagrams, oversized-frame refusal and stream
   cancellation without losing a header.
-- Daemon background session: submit, ready record, status, cancel and cleanup across CLI exit.
+- Daemon background session: submit, ready record, status, cancel and cleanup across CLI exit;
+  foreground join record lifecycle, stale-record handling, timed-out submit cancel and leave cleanup.
+- Typed host/join/status/leave/peer payloads and telemetry timestamp range refusal.
 - Netns NAT matrix: full-cone, restricted, port-restricted, symmetric, CGNAT (RFC 6598), IPv6;
   assert direct vs relay and measure setup time.
 - Relay fallback: force relay, kill direct path, verify reconnect and ciphertext-only relay.
 - Relay resolution: explicit `--relay` beats `ROOK_NET_RELAY`, which beats a signed measured
-  directory, which beats invite hints; a comma-separated list and `ROOK_NET_RELAY_TOKEN` reach the
-  sidecar; default stays public relays.
+  directory, which beats invite hints; explicit relays bypass directory/revocation work; hints are
+  filtered by the configured revocation feed; a comma-separated list and `ROOK_NET_RELAY_TOKEN`
+  reach the sidecar; default stays public relays.
 - Relay directory: valid ES256 signature, expired/wrong-key/unsigned/tampered files refused,
-  remote fetch/cache, local-file precedence, revocation filtering and fail-closed cache covered,
-  measured reachable-before-unreachable ordering, and fail-closed behavior before the sidecar starts.
+  remote fetch/cache, local-file precedence, measured reachable-before-unreachable ordering and
+  fail-closed behavior before the sidecar starts. Revocations compare canonical URLs while
+  preserving original strings, filter directory entries and invite hints, fail closed on invalid
+  local/remote sources, and refuse older fetched documents or rolled-back caches by `issuedAt`
+  watermark.
 - Stats: `stats` event parse, absent-field omission, host five-second aggregation, and telemetry
   recovery from the durable log tail after the command process exits.
 - Admission state machine: pending → approved/denied/kicked, approve clearing a denial, unique
@@ -451,7 +485,8 @@ Live:
 
 - Two machines on the same LAN; two on different NATs; one CGNAT/mobile.
 - Minecraft Java: host opens LAN, guest joins by code; check world load, chunk streaming, ping.
-- Terraria, RimWorld, SS14, Hytale dedicated, Valheim Steam dedicated as adapters land.
+- Terraria and SS14 adapters with a live client; RimWorld, Hytale dedicated and Valheim adapters as
+  they land.
 - Soak: 2-hour session, module reload, daemon restart, network change (Wi-Fi → wired).
 - Admission and reconnect: `scripts/test-net-live.py` starts a real host and guest over the public
   relays, approves the pending endpoint through the control socket, echoes through the tunnel,
@@ -471,7 +506,7 @@ reconnects. Code replay within the TTL is accepted in v1. The Linux TCP and UDP 
 end-to-end through the CLI, and the live smoke proves admission, drop/reconnect and kick/denial
 over real iroh sockets. The Windows sidecar TCP/UDP host/join is proven by the native CI job; its
 smoke now also drives admission, drop/reconnect and kick. A native Windows game run, a live
-relayed-path proof and a live Terraria/Valheim client join remain open.
+relayed-path proof, live Terraria/SS14 client joins and any Valheim adapter remain open.
 
 ## 9. Roadmap
 
@@ -479,7 +514,7 @@ relayed-path proof and a live Terraria/Valheim client join remain open.
 |---|---|---|
 | 0 | ReLib Quick Play + version gate; fix launch tests — **implemented** | ~1 week |
 | 1 | `Re.Module.Netplay` provider package, `rook-net` iroh helper, `RLPARTY1`, Minecraft LAN discovery/status fallback and Quick Play launch, TCP+UDP CLI host/join, daemon-owned background sessions, `party status/leave`, custom relays (`--relay`/`ROOK_NET_RELAY`/token), live stats and desktop telemetry, desktop Play together panel, per-guest admission prompt/revocation and guest reconnect — **implemented on Linux and native-Windows-CI-sidecar-tested**; native Windows game run and a live relayed-path proof remain | 2–4 weeks |
-| 2 | Self-hosted relay + token broker; Terraria/Valheim live client proof and RimWorld/SS14/Hytale dedicated adapters; e4mc/Auto LAN opt-in fallback | 2–4 weeks |
+| 2 | Self-hosted relay + token broker; Terraria/SS14 live client proof and Valheim/RimWorld/Hytale dedicated adapters; e4mc/Auto LAN opt-in fallback | 2–4 weeks |
 | 3 | Bedrock TCP+UDP forward + candidate advertisement; Hytale share-code candidate rewrite; optional BYO ZeroTier L2; MC dedicated autopilot | 3–6 weeks |
 
 Non-goals: DRG (Steam lobby), Valheim Crossplay (PlayFab), Steam/EOS matchmaking-only games, a
@@ -501,8 +536,9 @@ generic "all games" badge, and bundling a VPN driver/controller.
 - Explicit custom relays, live stats, per-guest admission/revocation and guest reconnect are
   implemented; `scripts/test-net-live.py` proves the admission/reconnect/kick path on Linux.
   A signed relay directory is published by `rook-registry` and can be read locally or fetched with
-  a verified cache and exact-URL revocations; a live relayed-path proof, QUIC Datagram, and live
-  Terraria/Valheim/SS14 joins remain open; RimWorld and Hytale dedicated still use manual-UI joins.
+  a verified cache and canonical revocations carrying an `issuedAt` watermark; a live relayed-path
+  proof, QUIC Datagram, live Terraria/SS14 joins and any Valheim adapter remain open; RimWorld and
+  Hytale dedicated still use manual-UI joins.
 - Relay egress for modpack/world transfers; cap or bypass before a public launch.
 
 ## 11. Community relays, sidecar ownership, and adjacent ideas
@@ -518,7 +554,8 @@ A community relay model fits Rook's registry better than "players are the relays
 `ROOK_NET_RELAY_DIRECTORY_URL`, with `ROOK_NET_RELAY_DIRECTORY_KEY` or the embedded official key,
 a verified 15-minute cache and bounded TCP measurement. The registry publishes `relays.json` from
 `relays/source.json` and `relay-revocations.json` from `relays/revoked.json`; the launcher filters
-exact revoked URLs. A relay-operated token broker remains future work.
+canonical revoked URLs from both the directory and invite hints, with an `issuedAt` watermark that
+refuses rollback. A relay-operated token broker remains future work.
 
 - Publish a signed `relays.json` through `rook-registry`, using the same jsDelivr mirror and
   offline-grace behavior as the module index. A dedicated relay key, separate from the release

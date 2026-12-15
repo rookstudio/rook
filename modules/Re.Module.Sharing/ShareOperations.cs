@@ -572,7 +572,7 @@ internal sealed class ShareOperations(
         if (item.Status is ShareStatuses.Failed or ShareStatuses.ConsentRequired)
         {
             var code = item.Status == ShareStatuses.Failed
-                ? ShareCodes.ApplyFailed
+                ? item.Code ?? ShareCodes.ApplyFailed
                 : ShareCodes.SourcesNotAllowed;
             var message = item.Detail ?? (item.Status == ShareStatuses.Failed
                 ? "The update failed."

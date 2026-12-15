@@ -83,12 +83,26 @@ public sealed class NetplayGameRegistry
     /// <summary>Duplicate decisions recorded by the underlying registry.</summary>
     public IReadOnlyList<ProviderConflict<string>> Conflicts => _games.Conflicts;
 
-    /// <summary>Finds the adapter for a game id, case-insensitively, or null.</summary>
+    /// <summary>Finds the adapter for a game id, case-insensitively, or null. An exact id always
+    /// wins; when none is registered, the documented <c>eco:</c> alias matches a short id with its
+    /// ecosystem-qualified form.</summary>
     public INetplayGame? Find(string? gameId)
     {
         if (string.IsNullOrWhiteSpace(gameId))
             return null;
-        return _games.Find(gameId);
+        if (_games.Find(gameId) is { } exact)
+            return exact;
+        if (gameId.StartsWith("eco:", StringComparison.OrdinalIgnoreCase))
+        {
+            var alias = gameId[4..];
+            if (alias.Length > 0 && _games.Find(alias) is { } shortMatch)
+                return shortMatch;
+        }
+        else if (_games.Find("eco:" + gameId) is { } qualifiedMatch)
+        {
+            return qualifiedMatch;
+        }
+        return null;
     }
 
     /// <summary>A snapshot of the registered adapters, in registration order.</summary>

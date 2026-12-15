@@ -226,6 +226,167 @@ public sealed class ShareCodecTests
             .Which.Code.Should().Be(ShareCodes.InvalidProfile);
     }
 
+    [Fact]
+    public void AttachmentPathsMustUseCanonicalForwardSlashes()
+    {
+        var bytes = Encoding.UTF8.GetBytes("abc");
+        var document = Sample() with
+        {
+            Attachments =
+            [
+                new ShareAttachment(
+                    "config\\a.txt",
+                    Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)),
+                    bytes.LongLength,
+                    Convert.ToBase64String(bytes)),
+            ],
+        };
+
+        var action = () => ShareCodec.Validate(document, requireAttachmentData: true);
+
+        action.Should().Throw<ShareException>()
+            .Which.Code.Should().Be(ShareCodes.InvalidProfile);
+    }
+
+    [Fact]
+    public void AttachmentPathsRefuseControlCharacters()
+    {
+        var bytes = Encoding.UTF8.GetBytes("abc");
+        var document = Sample() with
+        {
+            Attachments =
+            [
+                new ShareAttachment(
+                    "config/a\n.txt",
+                    Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)),
+                    bytes.LongLength,
+                    Convert.ToBase64String(bytes)),
+            ],
+        };
+
+        var action = () => ShareCodec.Validate(document, requireAttachmentData: true);
+
+        action.Should().Throw<ShareException>()
+            .Which.Code.Should().Be(ShareCodes.InvalidProfile);
+    }
+
+    [Fact]
+    public void ValidationRefusesControlCharactersInProfileSourceAndManifestFields()
+    {
+        var sample = Sample();
+        var entry = sample.Manifest!.Entries[0];
+        var source = sample.Sources[0];
+        var invalid = new (ShareProfileDocument Document, string Label)[]
+        {
+            (sample with { ProfileId = "bad\nid" }, "profile id"),
+            (sample with { Name = "bad\tname" }, "name"),
+            (sample with { GameId = "eco\nfake" }, "game id"),
+            (sample with { GameName = "Fake\u007fGame" }, "game name"),
+            (sample with { Payload = sample.Payload with { Kind = "bad\nkind" } }, "payload kind"),
+            (sample with { Sources = [source with { Kind = "net\n" }] }, "source kind"),
+            (sample with { Sources = [source with { Prefix = "https://bad\n/" }] }, "source prefix"),
+            (sample with { Sources = [source with { Purpose = "bad\npurpose" }] }, "source purpose"),
+            (sample with
+            {
+                Manifest = sample.Manifest with { Policy = "exact\n" },
+            }, "manifest policy"),
+            (sample with
+            {
+                Manifest = sample.Manifest with { GameVersion = "1.0\n" },
+            }, "manifest game version"),
+            (sample with
+            {
+                Manifest = sample.Manifest with { Loader = "loader\n" },
+            }, "manifest loader"),
+            (sample with
+            {
+                Manifest = sample.Manifest with
+                {
+                    Entries = [entry with { Id = "mods/a\n.jar" }],
+                },
+            }, "entry id"),
+            (sample with
+            {
+                Manifest = sample.Manifest with
+                {
+                    Entries = [entry with { Name = "a\n.jar" }],
+                },
+            }, "entry name"),
+            (sample with
+            {
+                Manifest = sample.Manifest with
+                {
+                    Entries = [entry with { Kind = "mod\n" }],
+                },
+            }, "entry kind"),
+            (sample with
+            {
+                Manifest = sample.Manifest with
+                {
+                    Entries = [entry with { Provider = "fake\n" }],
+                },
+            }, "entry provider"),
+        };
+
+        foreach (var (document, label) in invalid)
+        {
+            var action = () => ShareCodec.Validate(document, requireAttachmentData: false);
+            action.Should().Throw<ShareException>(label)
+                .Which.Code.Should().Be(ShareCodes.InvalidProfile);
+        }
+    }
+
+    [Fact]
+    public void ManifestInstallHintsAreValidatedLikeReferences()
+    {
+        var sample = Sample();
+        var entry = sample.Manifest!.Entries[0];
+        var invalid = new[]
+        {
+            " ",
+            "line1\nline2",
+            new string('x', 513),
+        };
+
+        foreach (var hint in invalid)
+        {
+            var document = sample with
+            {
+                Manifest = sample.Manifest with
+                {
+                    Entries = [entry with { InstallHint = hint }],
+                },
+            };
+            var action = () => ShareCodec.Validate(document, requireAttachmentData: false);
+            action.Should().Throw<ShareException>()
+                .Which.Code.Should().Be(ShareCodes.InvalidProfile);
+        }
+    }
+
+    [Fact]
+    public void ValidationRefusesUnboundedAttachmentAndSourceCounts()
+    {
+        var sample = Sample();
+        var tooManyAttachments = sample with
+        {
+            Attachments = Enumerable.Repeat(
+                sample.Attachments[0], ShareCodec.MaximumManifestEntries + 1).ToArray(),
+        };
+        var tooManySources = sample with
+        {
+            Sources = Enumerable.Repeat(
+                sample.Sources[0], ShareCodec.MaximumManifestEntries + 1).ToArray(),
+        };
+
+        var attachments = () => ShareCodec.Validate(tooManyAttachments, requireAttachmentData: false);
+        var sources = () => ShareCodec.Validate(tooManySources, requireAttachmentData: false);
+
+        attachments.Should().Throw<ShareException>()
+            .Which.Code.Should().Be(ShareCodes.InvalidProfile);
+        sources.Should().Throw<ShareException>()
+            .Which.Code.Should().Be(ShareCodes.InvalidProfile);
+    }
+
     private static ShareProfileDocument Sample()
     {
         var bytes = Encoding.UTF8.GetBytes("abc");

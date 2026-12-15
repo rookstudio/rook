@@ -609,7 +609,10 @@ An invalid or duplicate capability declaration is refused before assembly load.
 Capabilities are not routing. Lazy composition is declared in
 `contributes.commandRoots`: the loader composes every module naming `rl <root> ...` plus its
 manifest dependency closure, and one admitted module must still register that root as a
-`ModuleCommandGroup`. Platform roots always compose the full module set.
+`ModuleCommandGroup`. Platform roots always compose the full module set. The official platform
+uses `share` for the sharing module and every `IShareGame` adapter, and `party` for the netplay
+module, its game adapters and the account providers needed by `party join --launch`; a
+third-party adapter must declare the matching root to be composed for that command.
 
 `execution` is `in-process` (the default) or `isolated`. In `isolated` mode the host still loads
 the module to own its command declarations, help and completion; it routes, parses and binds on the

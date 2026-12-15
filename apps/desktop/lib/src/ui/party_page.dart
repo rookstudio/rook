@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
+import 'package:rook_desktop/src/domain/payloads.g.dart';
 import 'package:rook_desktop/src/state/command_data.dart';
 import 'package:rook_desktop/src/state/launcher_controller.dart';
 import 'package:rook_desktop/src/ui/components.dart';
@@ -15,11 +16,8 @@ class _NetplayPeer {
     required this.connected,
   });
 
-  factory _NetplayPeer.fromJson(Map<String, dynamic> json) => _NetplayPeer(
-    id: text(json['id']),
-    state: text(json['state']),
-    connected: boolean(json['connected']),
-  );
+  factory _NetplayPeer.fromView(NetplayPeerView view) =>
+      _NetplayPeer(id: view.id, state: view.state, connected: view.connected);
 
   final String id;
   final String state;
@@ -58,37 +56,33 @@ class _NetplaySession {
     required this.peers,
   });
 
-  factory _NetplaySession.fromJson(
-    Map<String, dynamic> json,
-  ) => _NetplaySession(
-    sessionId: text(json['sessionId']),
-    role: text(json['role']),
-    gameId: text(json['gameId']),
-    operationId: text(json['operationId']),
-    code: text(json['code']),
-    address: text(json['address']),
-    port: json['port'] is num ? (json['port'] as num).toInt() : 0,
-    udpPort: json['udpPort'] is num ? (json['udpPort'] as num).toInt() : null,
-    expiresAt: text(json['expiresAt']),
-    status: text(json['status']),
-    error: text(json['error']),
-    rttMs: _number(json['rttMs']),
-    path: text(json['path']),
-    relay: text(json['relay']),
-    sentBytes: _number(json['sentBytes']),
-    receivedBytes: _number(json['receivedBytes']),
-    lostPackets: _number(json['lostPackets']),
-    connections: _number(json['connections']),
-    telemetryAt: text(json['telemetryAt']),
-    connectionState: text(json['connectionState']),
-    reconnects: _number(json['reconnects']) ?? 0,
+  factory _NetplaySession.fromView(NetplaySessionView view) => _NetplaySession(
+    sessionId: view.sessionId,
+    role: view.role,
+    gameId: view.gameId,
+    operationId: view.operationId,
+    code: view.code ?? '',
+    address: view.address ?? '',
+    port: view.port,
+    udpPort: view.udpPort,
+    expiresAt: view.expiresAt,
+    status: view.status,
+    error: view.error ?? '',
+    rttMs: view.rttMs,
+    path: view.path ?? '',
+    relay: view.relay ?? '',
+    sentBytes: view.sentBytes,
+    receivedBytes: view.receivedBytes,
+    lostPackets: view.lostPackets,
+    connections: view.connections,
+    telemetryAt: view.telemetryAt ?? '',
+    connectionState: view.connectionState ?? '',
+    reconnects: view.reconnects ?? 0,
     peers: [
-      for (final item in objectList(json['peers'])) _NetplayPeer.fromJson(item),
+      for (final item in view.peers ?? const <NetplayPeerView>[])
+        _NetplayPeer.fromView(item),
     ],
   );
-
-  static int? _number(Object? value) =>
-      value is num ? value.toInt() : int.tryParse(value is String ? value : '');
 
   final String sessionId;
   final String role;
@@ -187,7 +181,7 @@ class PartyPage extends StatefulWidget {
 }
 
 class _PartyPageState extends State<PartyPage> {
-  final _hostGame = TextEditingController(text: 'minecraft');
+  final _hostGame = TextEditingController();
   final _hostPort = TextEditingController();
   final _hostUdp = TextEditingController();
   final _hostTtl = TextEditingController(text: '7200');
@@ -235,12 +229,18 @@ class _PartyPageState extends State<PartyPage> {
     setState(() {
       _loading = false;
       if (result.succeeded) {
-        final payload = commandPayload(result);
-        _sessions = [
-          for (final item in objectList(payload?['sessions']))
-            _NetplaySession.fromJson(item),
-        ];
-        _error = null;
+        try {
+          final payload = typedCommandPayload(result);
+          final view = payload is NetplaySessionsView ? payload : null;
+          _sessions = [
+            for (final item in view?.sessions ?? const <NetplaySessionView>[])
+              _NetplaySession.fromView(item),
+          ];
+          _error = null;
+        } on PayloadContractException catch (exception) {
+          _sessions = const [];
+          _error = exception.message;
+        }
       } else {
         _error = result.error.isEmpty
             ? 'The netplay module is not available in this profile.'
@@ -534,8 +534,9 @@ class _PartyPageState extends State<PartyPage> {
           ),
           const SizedBox(height: 12),
           TextField(
+            key: const Key('host-game'),
             controller: _hostGame,
-            decoration: const InputDecoration(hintText: 'Game id (minecraft)'),
+            decoration: const InputDecoration(hintText: 'Game id'),
           ),
           const SizedBox(height: 10),
           Row(

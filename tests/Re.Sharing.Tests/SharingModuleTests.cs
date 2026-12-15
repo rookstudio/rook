@@ -283,6 +283,35 @@ public sealed class SharingModuleTests : IDisposable
         brokenUpdate.ExitCode.Should().Be(1);
     }
 
+    [Fact]
+    public async Task UpdateReturnsTheOriginalFeedRefusalCode()
+    {
+        await using var owner = await ModuleTestHost.StartAsync(
+            new SharingModule(),
+            new ModuleTestHostOptions { Services = Services("update-code-owner") });
+        await using var follower = await ModuleTestHost.StartAsync(
+            new SharingModule(),
+            new ModuleTestHostOptions { Services = Services("update-code-follower") });
+
+        var feed = Path.Combine(_root, "update-code-feed", "coop.rlshare");
+        var create = await owner.RunAsync(
+            "--json", "share", "create", "demo", "--game", "eco:fake", "--name", "Coop");
+        create.Succeeded.Should().BeTrue(create.StandardError);
+        var publish = await owner.RunAsync("--json", "share", "publish", "Coop", "--to", feed);
+        publish.Succeeded.Should().BeTrue(publish.StandardError);
+        var import = await follower.RunAsync(
+            "--json", "share", "import", feed, "--yes", "--allow-sources", "all", "--follow");
+        import.Succeeded.Should().BeTrue(import.StandardError);
+
+        File.Delete(feed);
+        var update = await follower.RunAsync("--json", "share", "update", "Coop");
+
+        update.ExitCode.Should().Be(1);
+        using var document = JsonDocument.Parse(update.StandardOutput);
+        document.RootElement.GetProperty("data").GetProperty("error")
+            .GetProperty("code").GetString().Should().Be(ShareCodes.FeedUnreachable);
+    }
+
     private ModuleServices Services(
         string name, FakeShareGame? game = null, RecordingShareConsole? console = null)
     {

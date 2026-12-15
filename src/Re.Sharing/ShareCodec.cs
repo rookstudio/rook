@@ -211,17 +211,24 @@ public static class ShareCodec
                 $"Share profile schema {document.SchemaVersion} is not supported; this build "
                 + $"writes and reads schema {SchemaVersion}.");
         }
-        Require(document.ProfileId, "profile id", 128);
-        Require(document.Name, "name", 160);
-        Require(document.GameId, "game id", 96);
-        Require(document.GameName, "game name", 96);
-        Require(document.Payload.Kind, "payload kind", 96);
+        RequirePrintable(document.ProfileId, "profile id", 128);
+        RequirePrintable(document.Name, "name", 160);
+        RequirePrintable(document.GameId, "game id", 96);
+        RequirePrintable(document.GameName, "game name", 96);
+        RequirePrintable(document.Payload.Kind, "payload kind", 96);
         Require(document.Payload.Json, "payload");
         RequireOptional(document.Description, "description", 4096);
         RequireOptional(document.Author, "author", 160);
         if (document.Revision < 1)
         {
             throw new ShareException(ShareCodes.InvalidProfile, "A share revision must be positive.");
+        }
+        if (document.Attachments.Count > MaximumManifestEntries)
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                $"The profile carries {document.Attachments.Count} attachments, over the "
+                + $"{MaximumManifestEntries} attachment limit.");
         }
 
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -298,11 +305,24 @@ public static class ShareCodec
                 ShareCodes.InvalidProfile,
                 "The profile declares a negative download size.");
         }
+        if (document.Sources.Count > MaximumManifestEntries)
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                $"The profile carries {document.Sources.Count} sources, over the "
+                + $"{MaximumManifestEntries} source limit.");
+        }
         foreach (var source in document.Sources)
         {
-            Require(source.Kind, "source kind", 32);
-            Require(source.Prefix, "source prefix", 512);
-            Require(source.Purpose, "source purpose", 512);
+            if (source is null)
+            {
+                throw new ShareException(
+                    ShareCodes.InvalidProfile,
+                    "The profile source list contains a null entry.");
+            }
+            RequirePrintable(source.Kind, "source kind", 32);
+            RequirePrintable(source.Prefix, "source prefix", 512);
+            RequirePrintable(source.Purpose, "source purpose", 512);
         }
         ValidateReferences(document.Payload.References);
         ValidateManifest(document.Manifest);
@@ -347,28 +367,12 @@ public static class ShareCodec
             }
             if (reference.Sha256 is not null)
                 Hex(reference.Sha256);
-            RequireOptional(reference.Version, "reference version", 128);
-            RequireOptional(reference.ProjectId, "reference project id", 128);
-            RequireOptional(reference.FileId, "reference file id", 128);
-            RequireOptional(reference.Side, "reference side", 32);
-            RequireOptional(reference.Source, "reference source", 512);
-            if (reference.InstallHint is not null)
-            {
-                if (string.IsNullOrWhiteSpace(reference.InstallHint)
-                    || reference.InstallHint.Length > 512)
-                {
-                    throw new ShareException(
-                        ShareCodes.InvalidProfile,
-                        $"Reference '{reference.Id}' has an invalid install hint.");
-                }
-                if (reference.InstallHint.Any(char.IsControl))
-                {
-                    throw new ShareException(
-                        ShareCodes.InvalidProfile,
-                        $"Reference '{reference.Id}' install hint must be a single line without "
-                        + "control characters.");
-                }
-            }
+            RequireOptionalPrintable(reference.Version, "reference version", 128);
+            RequireOptionalPrintable(reference.ProjectId, "reference project id", 128);
+            RequireOptionalPrintable(reference.FileId, "reference file id", 128);
+            RequireOptionalPrintable(reference.Side, "reference side", 32);
+            RequireOptionalPrintable(reference.Source, "reference source", 512);
+            ValidateInstallHint(reference.InstallHint, $"Reference '{reference.Id}'");
         }
     }
 
@@ -395,15 +399,21 @@ public static class ShareCodec
                 + $"{MaximumManifestEntries} entry limit.");
         }
 
-        Require(manifest.Policy, "manifest policy", 64);
-        RequireOptional(manifest.GameVersion, "manifest game version", 128);
-        RequireOptional(manifest.Loader, "manifest loader", 128);
+        RequirePrintable(manifest.Policy, "manifest policy", 64);
+        RequireOptionalPrintable(manifest.GameVersion, "manifest game version", 128);
+        RequireOptionalPrintable(manifest.Loader, "manifest loader", 128);
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in manifest.Entries)
         {
-            Require(entry.Id, "content id", 200);
-            Require(entry.Name, "content name", 200);
-            Require(entry.Kind, "content kind", 64);
+            if (entry is null)
+            {
+                throw new ShareException(
+                    ShareCodes.InvalidProfile,
+                    "The content manifest contains a null entry.");
+            }
+            RequirePrintable(entry.Id, "content id", 200);
+            RequirePrintable(entry.Name, "content name", 200);
+            RequirePrintable(entry.Kind, "content kind", 64);
             if (!ids.Add(entry.Id))
             {
                 throw new ShareException(
@@ -418,12 +428,42 @@ public static class ShareCodec
             }
             if (entry.Sha256 is not null)
                 Hex(entry.Sha256);
-            RequireOptional(entry.Version, "content version", 128);
-            RequireOptional(entry.Provider, "content provider", 64);
-            RequireOptional(entry.ProjectId, "content project id", 128);
-            RequireOptional(entry.FileId, "content file id", 128);
-            RequireOptional(entry.Side, "content side", 32);
-            RequireOptional(entry.Source, "content source", 512);
+            RequireOptionalPrintable(entry.Version, "content version", 128);
+            RequireOptionalPrintable(entry.Provider, "content provider", 64);
+            RequireOptionalPrintable(entry.ProjectId, "content project id", 128);
+            RequireOptionalPrintable(entry.FileId, "content file id", 128);
+            RequireOptionalPrintable(entry.Side, "content side", 32);
+            RequireOptionalPrintable(entry.Source, "content source", 512);
+            ValidateInstallHint(entry.InstallHint, $"Content entry '{entry.Id}'");
+        }
+    }
+
+    private static void ValidateInstallHint(string? installHint, string subject)
+    {
+        if (installHint is null)
+            return;
+        if (string.IsNullOrWhiteSpace(installHint) || installHint.Length > 512)
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                $"{subject} has an invalid install hint.");
+        }
+        if (installHint.Any(char.IsControl))
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                $"{subject} install hint must be a single line without control characters.");
+        }
+    }
+
+    private static void RequireOptionalPrintable(string? value, string label, int maximumLength)
+    {
+        RequireOptional(value, label, maximumLength);
+        if (value is not null && value.Any(char.IsControl))
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                $"The profile's {label} contains control characters.");
         }
     }
 
@@ -459,32 +499,41 @@ public static class ShareCodec
                 },
         };
 
-    /// <summary>Normalizes one attachment path into the `/` form used on the wire and refuses an
-    /// absolute, traversing or otherwise unportable name.</summary>
+    /// <summary>Validates one attachment path in the canonical `/` form used on the wire and
+    /// refuses a backslash, absolute, traversing or otherwise unportable name.</summary>
     public static string ValidatePath(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        var normalized = path.Replace('\\', '/');
-        if (normalized.Length > 512)
+        if (path.Contains('\\'))
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                $"Attachment path '{path}' must use '/' separators; backslashes are not portable.");
+        }
+        if (path.Length > 512)
         {
             throw new ShareException(ShareCodes.InvalidProfile, "An attachment path is too long.");
         }
-        if (normalized.StartsWith('/') || normalized.Contains(':', StringComparison.Ordinal))
+        if (path.Any(char.IsControl))
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                $"Attachment path '{path}' contains control characters.");
+        }
+        if (path.StartsWith('/') || path.Contains(':', StringComparison.Ordinal))
         {
             throw new ShareException(
                 ShareCodes.InvalidProfile,
                 $"Attachment path '{path}' must be relative and portable.");
         }
-        var segments = normalized.Split('/', StringSplitOptions.None);
-        if (segments.Any(segment =>
-                segment.Length == 0 || segment is "." or ".."
-                || segment.Contains('\0')))
+        var segments = path.Split('/', StringSplitOptions.None);
+        if (segments.Any(segment => segment.Length == 0 || segment is "." or ".."))
         {
             throw new ShareException(
                 ShareCodes.InvalidProfile,
                 $"Attachment path '{path}' contains an empty, dot or reserved segment.");
         }
-        return normalized;
+        return path;
     }
 
     private static byte[] Decompress(byte[] compressed)

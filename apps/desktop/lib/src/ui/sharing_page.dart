@@ -2,258 +2,59 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
+import 'package:rook_desktop/src/domain/payloads.g.dart';
 import 'package:rook_desktop/src/state/command_data.dart';
 import 'package:rook_desktop/src/state/launcher_controller.dart';
 import 'package:rook_desktop/src/ui/components.dart';
 import 'package:rook_desktop/src/ui/launcher_glyphs.dart';
 import 'package:rook_desktop/src/ui/path_picker.dart';
 
-/// One durable share record as the profile list renders it.
-class _ShareProfile {
-  const _ShareProfile({
-    required this.id,
-    required this.name,
-    required this.gameName,
-    required this.revision,
-    required this.revisionId,
-    required this.role,
-    required this.policy,
-    required this.autoApply,
-    required this.localTarget,
-    required this.feed,
-    required this.sourceKind,
-    required this.approximateBytes,
-    required this.description,
-    required this.lastError,
-    required this.publishedPath,
-    required this.history,
-  });
+/// Convenience view helpers over the generated share profile payload.
+extension _ShareProfileViewX on LauncherShareProfileView {
+  /// The profile's name, falling back to its legacy profile name then id.
+  String get displayName {
+    if (name.isNotEmpty) return name;
+    if (profileName.isNotEmpty) return profileName;
+    return profileId;
+  }
 
-  factory _ShareProfile.fromJson(Map<String, dynamic> json) => _ShareProfile(
-    id: text(json['profileId']),
-    name: text(json['name']).isEmpty
-        ? text(json['profileName'])
-        : text(json['name']),
-    gameName: text(json['gameName']),
-    revision: integer(json['revision']),
-    revisionId: text(json['revisionId']),
-    role: text(json['role']),
-    policy: text(json['policy']),
-    autoApply: boolean(json['autoApply']),
-    localTarget: text(json['localTarget']),
-    feed: text(json['feed']),
-    sourceKind: text(json['sourceKind']),
-    approximateBytes: integer(json['approximateBytes']),
-    description: text(json['description']),
-    lastError: text(json['lastError']),
-    publishedPath: text(json['publishedPath']),
-    history: [
-      for (final item in objectList(json['history']))
-        _ShareRevision(
-          revision: integer(item['revision']),
-          revisionId: text(item['revisionId']),
-          hasSnapshot: boolean(item['hasSnapshot']),
-        ),
-    ],
-  );
-
-  final String id;
-  final String name;
-  final String gameName;
-  final int revision;
-  final String revisionId;
-  final String role;
-  final String policy;
-  final bool autoApply;
-  final String localTarget;
-  final String feed;
-  final String sourceKind;
-  final int approximateBytes;
-  final String description;
-  final String lastError;
-  final String publishedPath;
-  final List<_ShareRevision> history;
-
-  String get reference => name.isNotEmpty ? name : id;
+  String get reference => displayName;
   bool get owned =>
       role.toLowerCase() == 'owner' || role.toLowerCase() == 'owned';
 
-  _ShareRevision? get previousRevision {
+  LauncherShareRevisionView? get previousRevision {
     for (var index = history.length - 1; index >= 0; index--) {
       final entry = history[index];
       if (entry.hasSnapshot && entry.revisionId != revisionId) return entry;
     }
     return null;
   }
+
+  String get localTargetText => localTarget ?? '';
+  String get feedText => feed ?? '';
+  String get descriptionText => description ?? '';
+  String get lastErrorText => lastError ?? '';
+  String get publishedPathText => publishedPath ?? '';
 }
 
-class _ShareRevision {
-  const _ShareRevision({
-    required this.revision,
-    required this.revisionId,
-    required this.hasSnapshot,
-  });
-
-  final int revision;
-  final String revisionId;
-  final bool hasSnapshot;
+/// Convenience label over the generated local target payload.
+extension _ShareTargetViewX on LauncherShareTargetView {
+  String get label {
+    final versionText = version ?? '';
+    return versionText.isEmpty ? name : '$name · $versionText';
+  }
 }
 
-class _ShareTarget {
-  const _ShareTarget({
-    required this.gameId,
-    required this.gameName,
-    required this.id,
-    required this.name,
-    required this.version,
-    required this.detail,
-    required this.contentCount,
-  });
-
-  factory _ShareTarget.fromJson(Map<String, dynamic> json) => _ShareTarget(
-    gameId: text(json['gameId']),
-    gameName: text(json['gameName']),
-    id: text(json['id']),
-    name: text(json['name']),
-    version: text(json['version']),
-    detail: text(json['detail']),
-    contentCount: integer(json['contentCount']),
-  );
-
-  final String gameId;
-  final String gameName;
-  final String id;
-  final String name;
-  final String version;
-  final String detail;
-  final int contentCount;
-
-  String get label => version.isEmpty ? name : '$name · $version';
+/// Null-safe feed text for the generated preview payload.
+extension _SharePreviewViewX on LauncherSharePreviewView {
+  String get feedText => feed ?? '';
 }
 
-class _ShareSource {
-  const _ShareSource({
-    required this.kind,
-    required this.prefix,
-    required this.purpose,
-  });
-
-  final String kind;
-  final String prefix;
-  final String purpose;
+/// Null-safe file row strings for the generated preview file payload.
+extension _ShareFileViewX on LauncherShareFileView {
+  String get versionText => version ?? '';
+  String get reasonText => reason ?? '';
 }
-
-class _ShareFile {
-  const _ShareFile({
-    required this.id,
-    required this.change,
-    required this.name,
-    required this.version,
-    required this.size,
-    required this.required,
-    required this.trusted,
-    required this.reason,
-  });
-
-  factory _ShareFile.fromJson(Map<String, dynamic> json) => _ShareFile(
-    id: text(json['id']),
-    change: text(json['change']),
-    name: text(json['name']),
-    version: text(json['version']),
-    size: integer(json['size']),
-    required: boolean(json['required']),
-    trusted: boolean(json['trusted']),
-    reason: text(json['reason']),
-  );
-
-  final String id;
-  final String change;
-  final String name;
-  final String version;
-  final int size;
-  final bool required;
-  final bool trusted;
-  final String reason;
-}
-
-class _SharePreview {
-  const _SharePreview({
-    required this.name,
-    required this.gameName,
-    required this.revision,
-    required this.canApply,
-    required this.summary,
-    required this.steps,
-    required this.sources,
-    required this.downloadBytes,
-    required this.conflicts,
-    required this.warnings,
-    required this.sourceKind,
-    required this.feed,
-    required this.planId,
-    required this.files,
-  });
-
-  factory _SharePreview.fromJson(Map<String, dynamic> json) => _SharePreview(
-    name: text(json['name']),
-    gameName: text(json['gameName']),
-    revision: integer(json['revision']),
-    canApply: boolean(json['canApply']),
-    summary: text(json['summary']),
-    steps: _strings(json['steps']),
-    sources: [
-      for (final source in objectList(json['sources']))
-        _ShareSource(
-          kind: text(source['kind']),
-          prefix: text(source['prefix']),
-          purpose: text(source['purpose']),
-        ),
-    ],
-    downloadBytes: integer(json['downloadBytes']),
-    conflicts: _strings(json['conflicts']),
-    warnings: _strings(json['warnings']),
-    sourceKind: text(json['sourceKind']),
-    feed: text(json['feed']),
-    planId: text(json['planId']),
-    files: [
-      for (final file in objectList(json['files'])) _ShareFile.fromJson(file),
-    ],
-  );
-
-  final String name;
-  final String gameName;
-  final int revision;
-  final bool canApply;
-  final String summary;
-  final List<String> steps;
-  final List<_ShareSource> sources;
-  final int downloadBytes;
-  final List<String> conflicts;
-  final List<String> warnings;
-  final String sourceKind;
-  final String feed;
-  final String planId;
-  final List<_ShareFile> files;
-}
-
-class _SyncItem {
-  const _SyncItem({
-    required this.name,
-    required this.status,
-    required this.revision,
-    required this.detail,
-  });
-
-  final String name;
-  final String status;
-  final int revision;
-  final String detail;
-}
-
-List<String> _strings(Object? value) => [
-  for (final item in value is List ? value : const [])
-    if (item != null) item.toString(),
-];
 
 class SharingPage extends StatefulWidget {
   const SharingPage({super.key, required this.controller});
@@ -269,19 +70,21 @@ class _SharingPageState extends State<SharingPage> {
   final _name = TextEditingController();
   final _description = TextEditingController();
 
-  List<_ShareProfile> _profiles = const [];
-  List<_ShareTarget> _targets = const [];
+  List<LauncherShareProfileView> _profiles = const [];
+  List<LauncherShareTargetView> _targets = const [];
   List<String> _targetErrors = const [];
-  List<_SyncItem> _sync = const [];
-  _ShareTarget? _target;
-  _SharePreview? _preview;
+  List<LauncherShareSyncItemView> _sync = const [];
+  LauncherShareTargetView? _target;
+  LauncherSharePreviewView? _preview;
   String? _previewedCode;
   final Set<String> _skipped = {};
   bool _follow = false;
+  bool _autoApply = false;
   String? _previewError;
   String? _listError;
+  String? _syncError;
   String? _actionMessage;
-  Map<String, dynamic>? _createdProfile;
+  LauncherShareProfileView? _createdProfile;
   String? _createdCode;
   bool _loading = true;
   bool _busy = false;
@@ -318,43 +121,71 @@ class _SharingPageState extends State<SharingPage> {
     if (showLoading && mounted) setState(() => _loading = true);
     final result = await widget.controller.runCommand(['share', 'list']);
     if (!mounted) return;
-    final payload = commandPayload(result);
-    setState(() {
-      if (result.succeeded) {
-        _profiles = [
-          for (final profile in objectList(payload?['profiles']))
-            _ShareProfile.fromJson(profile),
-        ];
-        _listError = null;
-      } else {
+    if (!result.succeeded) {
+      setState(() {
         _listError = result.error.isEmpty
             ? 'The launcher core refused to list shared profiles.'
             : result.error;
-      }
-      _loading = false;
-    });
+        _loading = false;
+      });
+      return;
+    }
+    try {
+      final payload = typedCommandPayload(result);
+      if (!mounted) return;
+      setState(() {
+        if (payload is LauncherShareProfileList) {
+          _profiles = payload.profiles;
+          _listError = null;
+        } else {
+          _listError =
+              'The launcher core returned an unexpected shared-profile list '
+              'payload.';
+        }
+        _loading = false;
+      });
+    } on PayloadContractException catch (exception) {
+      if (!mounted) return;
+      setState(() {
+        _listError = exception.toString();
+        _loading = false;
+      });
+    }
   }
 
   Future<void> _loadTargets() async {
     final result = await widget.controller.runCommand(['share', 'targets']);
     if (!mounted) return;
-    final payload = commandPayload(result);
-    setState(() {
-      if (result.succeeded) {
-        _targets = [
-          for (final target in objectList(payload?['targets']))
-            _ShareTarget.fromJson(target),
-        ];
-        _targetErrors = _strings(payload?['errors']);
-        _target ??= _targets.isEmpty ? null : _targets.first;
-      } else {
+    if (!result.succeeded) {
+      setState(() {
         _targetErrors = [
           result.error.isEmpty
               ? 'The launcher core could not list local targets.'
               : result.error,
         ];
-      }
-    });
+      });
+      return;
+    }
+    try {
+      final payload = typedCommandPayload(result);
+      if (!mounted) return;
+      setState(() {
+        if (payload is LauncherShareTargetList) {
+          _targets = payload.targets;
+          _targetErrors = payload.errors;
+          _target ??= _targets.isEmpty ? null : _targets.first;
+        } else {
+          _targetErrors = [
+            'The launcher core returned an unexpected local-target payload.',
+          ];
+        }
+      });
+    } on PayloadContractException catch (exception) {
+      if (!mounted) return;
+      setState(() {
+        _targetErrors = [exception.toString()];
+      });
+    }
   }
 
   Future<void> _checkFeeds() async {
@@ -364,19 +195,33 @@ class _SharingPageState extends State<SharingPage> {
       '--check',
     ]);
     if (!mounted) return;
-    final payload = commandPayload(result);
-    if (!result.succeeded) return;
-    setState(() {
-      _sync = [
-        for (final item in objectList(payload?['items']))
-          _SyncItem(
-            name: text(item['name']),
-            status: text(item['status']),
-            revision: integer(item['revision']),
-            detail: text(item['detail']),
-          ),
-      ];
-    });
+    if (!result.succeeded) {
+      setState(() {
+        _syncError = result.error.isEmpty
+            ? 'The launcher core could not check shared-profile feeds.'
+            : result.error;
+      });
+      return;
+    }
+    try {
+      final payload = typedCommandPayload(result);
+      if (!mounted) return;
+      setState(() {
+        if (payload is LauncherShareSyncView) {
+          _sync = payload.items;
+          _syncError = null;
+        } else {
+          _sync = const [];
+          _syncError =
+              'The launcher core returned an unexpected feed-check payload.';
+        }
+      });
+    } on PayloadContractException catch (exception) {
+      if (!mounted) return;
+      setState(() {
+        _syncError = exception.toString();
+      });
+    }
   }
 
   Future<void> _reload() async {
@@ -396,34 +241,51 @@ class _SharingPageState extends State<SharingPage> {
     });
   }
 
-  Future<void> _copyCode(_ShareProfile profile) async {
+  Future<void> _copyCode(LauncherShareProfileView profile) async {
     setState(() => _busy = true);
     final result = await widget.controller.runCommand([
       'share',
       'code',
       profile.reference,
     ]);
-    final payload = commandPayload(result);
-    final code = text(payload?['code']);
     if (!mounted) return;
-    if (result.succeeded && code.isNotEmpty) {
-      await Clipboard.setData(ClipboardData(text: code));
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _actionMessage = 'Code for ${profile.name} copied to the clipboard.';
-      });
-    } else {
+    if (!result.succeeded) {
       setState(() {
         _busy = false;
         _actionMessage = result.error.isEmpty
             ? 'The launcher core could not produce a code.'
             : result.error;
       });
+      return;
+    }
+    try {
+      final payload = typedCommandPayload(result);
+      if (!mounted) return;
+      final code = payload is LauncherShareCodeView ? payload.code : '';
+      if (code.isEmpty) {
+        setState(() {
+          _busy = false;
+          _actionMessage = 'The launcher core could not produce a code.';
+        });
+        return;
+      }
+      await Clipboard.setData(ClipboardData(text: code));
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _actionMessage =
+            'Code for ${profile.displayName} copied to the clipboard.';
+      });
+    } on PayloadContractException catch (exception) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _actionMessage = exception.toString();
+      });
     }
   }
 
-  Future<void> _publish(_ShareProfile profile) async {
+  Future<void> _publish(LauncherShareProfileView profile) async {
     final destination = await showSheet<String>(
       context: context,
       props: SheetProps(backgroundColor: context.colorScheme.surface),
@@ -439,25 +301,41 @@ class _SharingPageState extends State<SharingPage> {
       destination.trim(),
     ]);
     if (!mounted) return;
-    final payload = commandPayload(result);
-    final profileJson = payload?['profile'];
-    final revision = profileJson is Map<String, dynamic>
-        ? integer(profileJson['revision'])
-        : profile.revision;
-    final refreshed = boolean(payload?['refreshed']);
-    setState(() {
-      _busy = false;
-      _actionMessage = result.succeeded
-          ? 'Published ${profile.name} to ${text(payload?['path'], destination.trim())} '
-                '(revision $revision${refreshed ? ', refreshed from the local target' : ''}).'
-          : (result.error.isEmpty
-                ? 'The launcher core refused to publish ${profile.name}.'
-                : result.error);
-    });
-    if (result.succeeded) await _loadList();
+    if (!result.succeeded) {
+      setState(() {
+        _busy = false;
+        _actionMessage = result.error.isEmpty
+            ? 'The launcher core refused to publish ${profile.displayName}.'
+            : result.error;
+      });
+      return;
+    }
+    try {
+      final payload = typedCommandPayload(result);
+      if (!mounted) return;
+      final published = payload is LauncherSharePublishView ? payload : null;
+      final revision = published?.profile.revision ?? profile.revision;
+      final path = published != null && published.path.isNotEmpty
+          ? published.path
+          : destination.trim();
+      final refreshed = published?.refreshed ?? false;
+      setState(() {
+        _busy = false;
+        _actionMessage =
+            'Published ${profile.displayName} to $path '
+            '(revision $revision${refreshed ? ', refreshed from the local target' : ''}).';
+      });
+      await _loadList();
+    } on PayloadContractException catch (exception) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _actionMessage = exception.toString();
+      });
+    }
   }
 
-  Future<void> _checkUpdate(_ShareProfile profile) async {
+  Future<void> _checkUpdate(LauncherShareProfileView profile) async {
     setState(() {
       _busy = true;
       _actionMessage = null;
@@ -469,18 +347,32 @@ class _SharingPageState extends State<SharingPage> {
       '--check',
     ]);
     if (!mounted) return;
-    final payload = commandPayload(result);
-    final status = text(payload?['status']);
-    final remote = integer(payload?['remoteRevision']);
     if (!result.succeeded) {
       setState(() {
         _busy = false;
         _actionMessage = result.error.isEmpty
-            ? 'The launcher core could not check ${profile.name}.'
+            ? 'The launcher core could not check ${profile.displayName}.'
             : result.error;
       });
       return;
     }
+    var status = '';
+    var remote = 0;
+    try {
+      final payload = typedCommandPayload(result);
+      if (payload is LauncherShareCheckView) {
+        status = payload.status;
+        remote = payload.remoteRevision;
+      }
+    } on PayloadContractException catch (exception) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _actionMessage = exception.toString();
+      });
+      return;
+    }
+    if (!mounted) return;
     if (status == 'update-available') {
       setState(() => _busy = false);
       final approved = await showSheet<bool>(
@@ -491,7 +383,7 @@ class _SharingPageState extends State<SharingPage> {
       if (!mounted || approved != true) {
         setState(() {
           _actionMessage =
-              'Revision $remote is available for ${profile.name}; not applied.';
+              'Revision $remote is available for ${profile.displayName}; not applied.';
         });
         return;
       }
@@ -505,12 +397,15 @@ class _SharingPageState extends State<SharingPage> {
     setState(() {
       _busy = false;
       _actionMessage = remote > 0
-          ? '${profile.name}: ${_statusLabel(status)} (revision $remote).'
-          : '${profile.name}: ${_statusLabel(status)}.';
+          ? '${profile.displayName}: ${_statusLabel(status)} (revision $remote).'
+          : '${profile.displayName}: ${_statusLabel(status)}.';
     });
   }
 
-  Future<void> _setAutoApply(_ShareProfile profile, bool enabled) async {
+  Future<void> _setAutoApply(
+    LauncherShareProfileView profile,
+    bool enabled,
+  ) async {
     setState(() {
       _busy = true;
       _actionMessage = null;
@@ -526,18 +421,18 @@ class _SharingPageState extends State<SharingPage> {
       _busy = false;
       _actionMessage = result.succeeded
           ? enabled
-                ? 'Auto-apply is on for ${profile.name}; newer revisions can be applied '
+                ? 'Auto-apply is on for ${profile.displayName}; newer revisions can be applied '
                       'by the background check.'
-                : 'Auto-apply is off for ${profile.name}; the background check will only '
+                : 'Auto-apply is off for ${profile.displayName}; the background check will only '
                       'report newer revisions.'
           : (result.error.isEmpty
-                ? 'The launcher core refused the policy change for ${profile.name}.'
+                ? 'The launcher core refused the policy change for ${profile.displayName}.'
                 : result.error);
     });
     if (result.succeeded) await _loadList();
   }
 
-  Future<void> _rollback(_ShareProfile profile) async {
+  Future<void> _rollback(LauncherShareProfileView profile) async {
     final target = profile.previousRevision;
     if (target == null) return;
     final approved = await showSheet<bool>(
@@ -559,21 +454,38 @@ class _SharingPageState extends State<SharingPage> {
       '--yes',
     ]);
     if (!mounted) return;
-    final payload = commandPayload(result);
-    final toRevision = integer(payload?['toRevision'], target.revision);
-    setState(() {
-      _busy = false;
-      _actionMessage = result.succeeded
-          ? 'Rolled ${profile.name} back to revision $toRevision. Auto-apply is off; '
-                'the next check will only report newer revisions.'
-          : (result.error.isEmpty
-                ? 'The launcher core refused to roll back ${profile.name}.'
-                : result.error);
-    });
-    if (result.succeeded) await _loadList();
+    if (!result.succeeded) {
+      setState(() {
+        _busy = false;
+        _actionMessage = result.error.isEmpty
+            ? 'The launcher core refused to roll back ${profile.displayName}.'
+            : result.error;
+      });
+      return;
+    }
+    try {
+      final payload = typedCommandPayload(result);
+      if (!mounted) return;
+      final toRevision = payload is LauncherShareRollbackView
+          ? payload.toRevision
+          : target.revision;
+      setState(() {
+        _busy = false;
+        _actionMessage =
+            'Rolled ${profile.displayName} back to revision $toRevision. '
+            'Auto-apply is off; the next check will only report newer revisions.';
+      });
+      await _loadList();
+    } on PayloadContractException catch (exception) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _actionMessage = exception.toString();
+      });
+    }
   }
 
-  Future<void> _remove(_ShareProfile profile) async {
+  Future<void> _remove(LauncherShareProfileView profile) async {
     final approved = await showSheet<bool>(
       context: context,
       props: SheetProps(backgroundColor: context.colorScheme.surface),
@@ -591,9 +503,9 @@ class _SharingPageState extends State<SharingPage> {
     setState(() {
       _busy = false;
       _actionMessage = removed.succeeded
-          ? 'Forgot the local share record for ${profile.name}.'
+          ? 'Forgot the local share record for ${profile.displayName}.'
           : (removed.error.isEmpty
-                ? 'The launcher core refused to remove ${profile.name}.'
+                ? 'The launcher core refused to remove ${profile.displayName}.'
                 : removed.error);
     });
     if (removed.succeeded) await _loadList();
@@ -617,6 +529,9 @@ class _SharingPageState extends State<SharingPage> {
     if (value.isEmpty) {
       setState(() {
         _preview = null;
+        _skipped.clear();
+        _follow = false;
+        _autoApply = false;
         _previewError =
             'Paste a share code, a .rlshare path or an http(s) URL.';
       });
@@ -631,30 +546,59 @@ class _SharingPageState extends State<SharingPage> {
     if (skipped.isNotEmpty) argv.addAll(['--skip', skipped.join(',')]);
     final result = await widget.controller.runCommand(argv);
     if (!mounted) return;
-    final payload = commandPayload(result);
-    setState(() {
-      _previewing = false;
-      if (result.succeeded && payload != null) {
-        final preview = _SharePreview.fromJson(payload);
-        _preview = preview;
-        _skipped.removeWhere(
-          (id) => !preview.files.any((file) => file.id == id && !file.required),
-        );
-        _previewedCode = value;
-        _follow = false;
-      } else {
+    if (!result.succeeded) {
+      setState(() {
+        _previewing = false;
         _preview = null;
         _previewedCode = null;
         _skipped.clear();
         _follow = false;
+        _autoApply = false;
         _previewError = result.error.isEmpty
             ? 'The launcher core could not preview this profile.'
             : result.error;
-      }
-    });
+      });
+      return;
+    }
+    try {
+      final payload = typedCommandPayload(result);
+      if (!mounted) return;
+      setState(() {
+        _previewing = false;
+        if (payload is LauncherSharePreviewView) {
+          final preview = payload;
+          _preview = preview;
+          _skipped.removeWhere(
+            (id) =>
+                !preview.files.any((file) => file.id == id && !file.required),
+          );
+          _previewedCode = value;
+          _follow = false;
+          _autoApply = false;
+        } else {
+          _preview = null;
+          _previewedCode = null;
+          _skipped.clear();
+          _follow = false;
+          _autoApply = false;
+          _previewError = 'The launcher core could not preview this profile.';
+        }
+      });
+    } on PayloadContractException catch (exception) {
+      if (!mounted) return;
+      setState(() {
+        _previewing = false;
+        _preview = null;
+        _previewedCode = null;
+        _skipped.clear();
+        _follow = false;
+        _autoApply = false;
+        _previewError = exception.toString();
+      });
+    }
   }
 
-  void _toggleFile(_ShareFile file, bool included) {
+  void _toggleFile(LauncherShareFileView file, bool included) {
     if (file.required || _locked || _previewing) return;
     setState(() {
       if (included) {
@@ -685,8 +629,10 @@ class _SharingPageState extends State<SharingPage> {
         preview.sources.map((source) => source.prefix).join(','),
       ]);
     }
-    if (_follow && !_isBareCode(value)) {
+    final canFollow = !_isBareCode(value) && preview.feedText.isNotEmpty;
+    if (_follow && canFollow) {
       argv.add('--follow');
+      if (_autoApply) argv.add('--auto-apply');
     }
     final skipped = _skipped.toList()..sort();
     if (skipped.isNotEmpty) {
@@ -720,7 +666,6 @@ class _SharingPageState extends State<SharingPage> {
       _actionMessage = null;
     });
     final result = await widget.controller.runCommand(argv);
-    final payload = commandPayload(result);
     if (!mounted) return;
     if (!result.succeeded) {
       setState(() {
@@ -731,27 +676,61 @@ class _SharingPageState extends State<SharingPage> {
       });
       return;
     }
-    final profileName = text(payload?['name']);
-    String? code;
-    if (profileName.isNotEmpty) {
-      final codeResult = await widget.controller.runCommand([
-        'share',
-        'code',
-        profileName,
-      ]);
-      code = text(commandPayload(codeResult)?['code']);
-      if (code.isEmpty) code = null;
+    try {
+      final payload = typedCommandPayload(result);
+      if (!mounted) return;
+      if (payload is! LauncherShareProfileView) {
+        setState(() {
+          _creating = false;
+          _actionMessage = 'The launcher core returned an unexpected created-profile payload.';
+        });
+        return;
+      }
+      final profileName = payload.name;
+      String? code;
+      if (profileName.isNotEmpty) {
+        final codeResult = await widget.controller.runCommand([
+          'share',
+          'code',
+          profileName,
+        ]);
+        if (!mounted) return;
+        if (codeResult.succeeded) {
+          try {
+            final codePayload = typedCommandPayload(codeResult);
+            if (codePayload is LauncherShareCodeView &&
+                codePayload.code.isNotEmpty) {
+              code = codePayload.code;
+            }
+          } on PayloadContractException catch (exception) {
+            if (!mounted) return;
+            setState(() {
+              _creating = false;
+              _createdProfile = payload;
+              _createdCode = null;
+              _actionMessage = exception.toString();
+            });
+            return;
+          }
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _creating = false;
+        _createdProfile = payload;
+        _createdCode = code;
+        _actionMessage = code == null
+            ? 'Created $profileName. Run "share code" to get its transfer code.'
+            : null;
+      });
+      await _loadList();
+    } on PayloadContractException catch (exception) {
+      if (!mounted) return;
+      setState(() {
+        _creating = false;
+        _actionMessage = exception.toString();
+      });
     }
-    if (!mounted) return;
-    setState(() {
-      _creating = false;
-      _createdProfile = payload;
-      _createdCode = code;
-      _actionMessage = code == null
-          ? 'Created $profileName. Run "share code" to get its transfer code.'
-          : null;
-    });
-    await _loadList();
   }
 
   Future<void> _chooseTarget() async {
@@ -875,7 +854,7 @@ class _SharingPageState extends State<SharingPage> {
           ),
         ),
         const SizedBox(height: 10),
-        if (_sync.isNotEmpty) ...[
+        if (_sync.isNotEmpty || _syncError != null) ...[
           _syncCard(context),
           const SizedBox(height: 10),
         ],
@@ -961,6 +940,24 @@ class _SharingPageState extends State<SharingPage> {
             ],
           ),
           const SizedBox(height: 8),
+          if (_syncError != null) ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                GlyphIcon(LauncherGlyphs.info, size: 14, color: scheme.error),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    _syncError!,
+                    style: AppTextStyle.caption1
+                        .of(context)
+                        .copyWith(color: scheme.error),
+                  ),
+                ),
+              ],
+            ),
+            if (_sync.isNotEmpty) const SizedBox(height: 6),
+          ],
           for (final item in _sync)
             Padding(
               padding: const EdgeInsets.only(bottom: 5),
@@ -968,7 +965,7 @@ class _SharingPageState extends State<SharingPage> {
                 children: [
                   Expanded(
                     child: Text(
-                      item.name.isEmpty ? item.detail : item.name,
+                      item.name.isEmpty ? (item.detail ?? '') : item.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyle.caption1.of(context),
@@ -992,6 +989,11 @@ class _SharingPageState extends State<SharingPage> {
   Widget _joinPanel(BuildContext context) {
     final scheme = context.colorScheme;
     final preview = _preview;
+    final previewedCode = _previewedCode ?? _code.text.trim();
+    final followAvailable =
+        preview != null &&
+        preview.feedText.isNotEmpty &&
+        !_isBareCode(previewedCode);
     final canJoin =
         preview != null &&
         preview.canApply &&
@@ -1053,25 +1055,52 @@ class _SharingPageState extends State<SharingPage> {
           if (preview != null) ...[
             const SizedBox(height: 14),
             _previewBody(context, preview),
-            if (preview.feed.isNotEmpty) ...[
+            if (followAvailable) ...[
               const SizedBox(height: 10),
               Row(
                 children: [
                   Expanded(
                     child: Text(
-                      'Keep this build updated. The launcher will check the '
-                      'folder or URL while it runs and apply newer revisions '
-                      'under the consent you grant now.',
+                      'Follow this feed. Rook checks the folder or URL while it '
+                      'runs and reports newer revisions without writing them.',
                       style: AppTextStyle.caption2
                           .of(context)
                           .copyWith(color: scheme.onSurfaceVariant),
                     ),
                   ),
                   Switch(
+                    key: const ValueKey('sharing-follow-switch'),
                     value: _follow,
                     onChanged: _locked
                         ? null
-                        : (value) => setState(() => _follow = value),
+                        : (value) => setState(() {
+                            _follow = value;
+                            if (!value) _autoApply = false;
+                          }),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _follow
+                          ? 'Auto-apply newer revisions. Local edits still stop '
+                                'an automatic apply.'
+                          : 'Turn on following to enable auto-apply. Local edits '
+                                'still stop an automatic apply.',
+                      style: AppTextStyle.caption2
+                          .of(context)
+                          .copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                  ),
+                  Switch(
+                    key: const ValueKey('sharing-auto-apply-switch'),
+                    value: _autoApply,
+                    onChanged: _locked || !_follow
+                        ? null
+                        : (value) => setState(() => _autoApply = value),
                   ),
                 ],
               ),
@@ -1082,7 +1111,7 @@ class _SharingPageState extends State<SharingPage> {
     );
   }
 
-  Widget _previewBody(BuildContext context, _SharePreview preview) {
+  Widget _previewBody(BuildContext context, LauncherSharePreviewView preview) {
     final scheme = context.colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1186,7 +1215,7 @@ class _SharingPageState extends State<SharingPage> {
     );
   }
 
-  Widget _fileReview(BuildContext context, _SharePreview preview) {
+  Widget _fileReview(BuildContext context, LauncherSharePreviewView preview) {
     final scheme = context.colorScheme;
     final selected = preview.files
         .where((file) => file.required || !_skipped.contains(file.id))
@@ -1225,7 +1254,7 @@ class _SharingPageState extends State<SharingPage> {
     );
   }
 
-  Widget _fileRow(BuildContext context, _ShareFile file) {
+  Widget _fileRow(BuildContext context, LauncherShareFileView file) {
     final scheme = context.colorScheme;
     final included = file.required || !_skipped.contains(file.id);
     final tone = switch (file.change) {
@@ -1236,11 +1265,11 @@ class _SharingPageState extends State<SharingPage> {
       _ => scheme.onSurfaceVariant,
     };
     final details = [
-      if (file.version.isNotEmpty) file.version,
+      if (file.versionText.isNotEmpty) file.versionText,
       if (file.size > 0) formatBytes(file.size),
       if (file.required) 'required',
       file.trusted ? 'hash verified' : 'unverified',
-      if (file.reason.isNotEmpty) file.reason,
+      if (file.reasonText.isNotEmpty) file.reasonText,
     ].join(' · ');
     return GestureDetector(
       onTap: file.required || _locked || _previewing
@@ -1499,7 +1528,7 @@ class _SharingPageState extends State<SharingPage> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Created ${text(profile['name'], 'profile')}',
+                  'Created ${profile.name.isEmpty ? 'profile' : profile.name}',
                   style: AppTextStyle.subheadline.of(context, emphasized: true),
                 ),
               ),
@@ -1543,13 +1572,50 @@ class _SharingPageState extends State<SharingPage> {
 
   Widget _importResultCard(BuildContext context) {
     final scheme = context.colorScheme;
-    final payload = widget.controller.lastCommandPayload;
-    if (payload == null || !payload.containsKey('applied')) {
-      return const SizedBox.shrink();
+    final last = widget.controller.lastCommand;
+    if (last == null) return const SizedBox.shrink();
+    LauncherShareImportView? payload;
+    String? contractError;
+    try {
+      final decoded = typedCommandPayload(last);
+      if (decoded is LauncherShareImportView) payload = decoded;
+    } on PayloadContractException catch (exception) {
+      contractError = exception.toString();
     }
-    final applied = _strings(payload['applied']);
-    final warnings = _strings(payload['warnings']);
-    final updated = boolean(payload['updated']);
+    if (contractError != null) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 16),
+        child: Card(
+          fill: scheme.surfaceContainerHigh,
+          radius: 20,
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              GlyphIcon(LauncherGlyphs.info, size: 16, color: scheme.error),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  contractError,
+                  style: AppTextStyle.caption1
+                      .of(context)
+                      .copyWith(color: scheme.error),
+                ),
+              ),
+              IconButton(
+                onPressed: () => setState(() => _awaitingImport = false),
+                icon: GlyphIcon(Glyphs.close, size: 14),
+                tooltip: 'Dismiss',
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (payload == null) return const SizedBox.shrink();
+    final applied = payload.applied;
+    final warnings = payload.warnings;
+    final updated = payload.updated;
     return Padding(
       padding: const EdgeInsets.only(top: 16),
       child: Card(
@@ -1648,7 +1714,7 @@ class _ProfileCard extends StatelessWidget {
     required this.onRemove,
   });
 
-  final _ShareProfile profile;
+  final LauncherShareProfileView profile;
   final bool busy;
   final VoidCallback onCopy;
   final VoidCallback onPublish;
@@ -1660,7 +1726,8 @@ class _ProfileCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
-    final tone = profile.lastError.isEmpty ? scheme.primary : scheme.error;
+    final lastError = profile.lastErrorText;
+    final tone = lastError.isEmpty ? scheme.primary : scheme.error;
     return Card(
       fill: scheme.surfaceContainer,
       radius: 22,
@@ -1687,7 +1754,7 @@ class _ProfileCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      profile.name.isEmpty ? profile.id : profile.name,
+                      profile.displayName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyle.headline.of(
@@ -1716,32 +1783,32 @@ class _ProfileCard extends StatelessWidget {
               ),
             ],
           ),
-          if (profile.description.isNotEmpty) ...[
+          if (profile.descriptionText.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text(
-              profile.description,
+              profile.descriptionText,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: AppTextStyle.footnote.of(context),
             ),
           ],
           const SizedBox(height: 10),
-          _fact(context, 'Target', profile.localTarget, fallback: 'none'),
-          _fact(context, 'Feed', profile.feed, fallback: 'not following'),
-          if (profile.publishedPath.isNotEmpty)
-            _fact(context, 'Published', profile.publishedPath),
+          _fact(context, 'Target', profile.localTargetText, fallback: 'none'),
+          _fact(context, 'Feed', profile.feedText, fallback: 'not following'),
+          if (profile.publishedPathText.isNotEmpty)
+            _fact(context, 'Published', profile.publishedPathText),
           if (profile.approximateBytes > 0)
             _fact(context, 'Content', formatBytes(profile.approximateBytes)),
-          if (profile.lastError.isNotEmpty)
+          if (lastError.isNotEmpty)
             Text(
-              profile.lastError,
+              lastError,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: AppTextStyle.caption1
                   .of(context)
                   .copyWith(color: scheme.error),
             ),
-          if (!profile.owned && profile.feed.isNotEmpty) ...[
+          if (!profile.owned && profile.feedText.isNotEmpty) ...[
             const SizedBox(height: 6),
             Row(
               children: [
@@ -1790,7 +1857,7 @@ class _ProfileCard extends StatelessWidget {
                 label: const Text('Publish'),
               ),
               OutlinedButton.icon(
-                onPressed: busy || profile.owned || profile.feed.isEmpty
+                onPressed: busy || profile.owned || profile.feedText.isEmpty
                     ? null
                     : onCheck,
                 icon: GlyphIcon(LauncherGlyphs.refresh, size: 14),
@@ -1925,7 +1992,7 @@ class _NoticeCard extends StatelessWidget {
 class _TargetSheet extends StatelessWidget {
   const _TargetSheet({required this.targets});
 
-  final List<_ShareTarget> targets;
+  final List<LauncherShareTargetView> targets;
 
   @override
   Widget build(BuildContext context) {
@@ -2106,7 +2173,7 @@ class _PublishSheetState extends State<_PublishSheet> {
 class _UpdateSheet extends StatelessWidget {
   const _UpdateSheet({required this.profile, required this.revision});
 
-  final _ShareProfile profile;
+  final LauncherShareProfileView profile;
   final int revision;
 
   @override
@@ -2119,7 +2186,7 @@ class _UpdateSheet extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'Update ${profile.name}?',
+            'Update ${profile.displayName}?',
             style: AppTextStyle.title2.of(context, emphasized: true),
           ),
           const SizedBox(height: 8),
@@ -2158,8 +2225,8 @@ class _UpdateSheet extends StatelessWidget {
 class _RollbackSheet extends StatelessWidget {
   const _RollbackSheet({required this.profile, required this.target});
 
-  final _ShareProfile profile;
-  final _ShareRevision target;
+  final LauncherShareProfileView profile;
+  final LauncherShareRevisionView target;
 
   @override
   Widget build(BuildContext context) {
@@ -2171,7 +2238,7 @@ class _RollbackSheet extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'Roll back ${profile.name}?',
+            'Roll back ${profile.displayName}?',
             style: AppTextStyle.title2.of(context, emphasized: true),
           ),
           const SizedBox(height: 8),
@@ -2211,7 +2278,7 @@ class _RollbackSheet extends StatelessWidget {
 class _RemoveSheet extends StatelessWidget {
   const _RemoveSheet({required this.profile});
 
-  final _ShareProfile profile;
+  final LauncherShareProfileView profile;
 
   @override
   Widget build(BuildContext context) {
@@ -2223,7 +2290,7 @@ class _RemoveSheet extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'Forget ${profile.name}?',
+            'Forget ${profile.displayName}?',
             style: AppTextStyle.title2.of(context, emphasized: true),
           ),
           const SizedBox(height: 8),

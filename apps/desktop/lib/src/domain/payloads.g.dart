@@ -361,6 +361,16 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
       return ModuleSchemaView.fromJson(json);
     case 'ModuleShowView':
       return ModuleShowView.fromJson(json);
+    case 'NetplayHostView':
+      return NetplayHostView.fromJson(json);
+    case 'NetplayJoinView':
+      return NetplayJoinView.fromJson(json);
+    case 'NetplayLeaveView':
+      return NetplayLeaveView.fromJson(json);
+    case 'NetplayPeerActionView':
+      return NetplayPeerActionView.fromJson(json);
+    case 'NetplaySessionsView':
+      return NetplaySessionsView.fromJson(json);
     case 'PackFeedInstall':
       return PackFeedInstall.fromJson(json);
     case 'PlaySessionList':
@@ -716,6 +726,11 @@ const Map<String, int> payloadSchemaVersions = {
   'ModuleRegistryView': 2,
   'ModuleSchemaView': 2,
   'ModuleShowView': 2,
+  'NetplayHostView': 2,
+  'NetplayJoinView': 2,
+  'NetplayLeaveView': 2,
+  'NetplayPeerActionView': 2,
+  'NetplaySessionsView': 2,
   'PackFeedInstall': 2,
   'PlaySessionList': 2,
   'PlayStatsClearView': 2,
@@ -12116,6 +12131,302 @@ class ModuleShowView {
   Map<String, dynamic> toJson() => {
         'module': module.toJson(),
         'games': [for (final item in games) item.toJson()],
+      };
+}
+
+class NetplayHostView {
+  const NetplayHostView({
+    this.sessionId = '',
+    this.role = '',
+    this.gameId = '',
+    this.operationId = '',
+    this.code = null,
+    this.address = null,
+    this.port = 0,
+    this.udpPort = null,
+    this.transport = '',
+    this.expiresAt = '',
+    this.status = '',
+  });
+  final String sessionId;
+  final String role;
+  final String gameId;
+  final String operationId;
+  final String? code;
+  final String? address;
+  final int port;
+  final int? udpPort;
+  final String transport;
+  final String expiresAt;
+  final String status;
+
+  factory NetplayHostView.fromJson(Map<String, dynamic> json) =>
+      NetplayHostView(
+        sessionId: _string(json['sessionId']),
+        role: _string(json['role']),
+        gameId: _string(json['gameId']),
+        operationId: _string(json['operationId']),
+        code: _stringOrNull(json['code']),
+        address: _stringOrNull(json['address']),
+        port: _int(json['port']),
+        udpPort: _intOrNull(json['udpPort']),
+        transport: _string(json['transport']),
+        expiresAt: _string(json['expiresAt']),
+        status: _string(json['status']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'sessionId': sessionId,
+        'role': role,
+        'gameId': gameId,
+        'operationId': operationId,
+        'code': code,
+        'address': address,
+        'port': port,
+        'udpPort': udpPort,
+        'transport': transport,
+        'expiresAt': expiresAt,
+        'status': status,
+      };
+}
+
+class NetplayJoinView {
+  const NetplayJoinView({
+    this.sessionId = '',
+    this.role = '',
+    this.gameId = '',
+    this.operationId = '',
+    this.address = '',
+    this.port = 0,
+    this.udpPort = null,
+    this.transport = '',
+    this.expiresAt = '',
+    this.status = '',
+  });
+  final String sessionId;
+  final String role;
+  final String gameId;
+  final String operationId;
+  final String address;
+  final int port;
+  final int? udpPort;
+  final String transport;
+  final String expiresAt;
+  final String status;
+
+  factory NetplayJoinView.fromJson(Map<String, dynamic> json) =>
+      NetplayJoinView(
+        sessionId: _string(json['sessionId']),
+        role: _string(json['role']),
+        gameId: _string(json['gameId']),
+        operationId: _string(json['operationId']),
+        address: _string(json['address']),
+        port: _int(json['port']),
+        udpPort: _intOrNull(json['udpPort']),
+        transport: _string(json['transport']),
+        expiresAt: _string(json['expiresAt']),
+        status: _string(json['status']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'sessionId': sessionId,
+        'role': role,
+        'gameId': gameId,
+        'operationId': operationId,
+        'address': address,
+        'port': port,
+        'udpPort': udpPort,
+        'transport': transport,
+        'expiresAt': expiresAt,
+        'status': status,
+      };
+}
+
+class NetplayLeaveView {
+  const NetplayLeaveView({
+    this.stopped = 0,
+    this.cleared = 0,
+  });
+  final int stopped;
+  final int cleared;
+
+  factory NetplayLeaveView.fromJson(Map<String, dynamic> json) =>
+      NetplayLeaveView(
+        stopped: _int(json['stopped']),
+        cleared: _int(json['cleared']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'stopped': stopped,
+        'cleared': cleared,
+      };
+}
+
+class NetplayPeerActionView {
+  const NetplayPeerActionView({
+    this.action = '',
+    this.outcome = '',
+    this.sessionId = '',
+    this.guest = '',
+  });
+  final String action;
+  final String outcome;
+  final String sessionId;
+  final String guest;
+
+  factory NetplayPeerActionView.fromJson(Map<String, dynamic> json) =>
+      NetplayPeerActionView(
+        action: _string(json['action']),
+        outcome: _string(json['outcome']),
+        sessionId: _string(json['sessionId']),
+        guest: _string(json['guest']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'action': action,
+        'outcome': outcome,
+        'sessionId': sessionId,
+        'guest': guest,
+      };
+}
+
+class NetplayPeerView {
+  const NetplayPeerView({
+    this.id = '',
+    this.state = '',
+    this.connected = false,
+  });
+  final String id;
+  final String state;
+  final bool connected;
+
+  factory NetplayPeerView.fromJson(Map<String, dynamic> json) =>
+      NetplayPeerView(
+        id: _string(json['id']),
+        state: _string(json['state']),
+        connected: _bool(json['connected']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'state': state,
+        'connected': connected,
+      };
+}
+
+class NetplaySessionView {
+  const NetplaySessionView({
+    this.sessionId = '',
+    this.role = '',
+    this.gameId = '',
+    this.operationId = '',
+    this.code = null,
+    this.address = null,
+    this.port = 0,
+    this.udpPort = null,
+    this.expiresAt = '',
+    this.status = '',
+    this.error = null,
+    this.rttMs = null,
+    this.path = null,
+    this.relay = null,
+    this.sentBytes = null,
+    this.receivedBytes = null,
+    this.lostPackets = null,
+    this.connections = null,
+    this.telemetryAt = null,
+    this.peers = null,
+    this.connectionState = null,
+    this.reconnects = null,
+  });
+  final String sessionId;
+  final String role;
+  final String gameId;
+  final String operationId;
+  final String? code;
+  final String? address;
+  final int port;
+  final int? udpPort;
+  final String expiresAt;
+  final String status;
+  final String? error;
+  final int? rttMs;
+  final String? path;
+  final String? relay;
+  final int? sentBytes;
+  final int? receivedBytes;
+  final int? lostPackets;
+  final int? connections;
+  final String? telemetryAt;
+  final List<NetplayPeerView>? peers;
+  final String? connectionState;
+  final int? reconnects;
+
+  factory NetplaySessionView.fromJson(Map<String, dynamic> json) =>
+      NetplaySessionView(
+        sessionId: _string(json['sessionId']),
+        role: _string(json['role']),
+        gameId: _string(json['gameId']),
+        operationId: _string(json['operationId']),
+        code: _stringOrNull(json['code']),
+        address: _stringOrNull(json['address']),
+        port: _int(json['port']),
+        udpPort: _intOrNull(json['udpPort']),
+        expiresAt: _string(json['expiresAt']),
+        status: _string(json['status']),
+        error: _stringOrNull(json['error']),
+        rttMs: _intOrNull(json['rttMs']),
+        path: _stringOrNull(json['path']),
+        relay: _stringOrNull(json['relay']),
+        sentBytes: _intOrNull(json['sentBytes']),
+        receivedBytes: _intOrNull(json['receivedBytes']),
+        lostPackets: _intOrNull(json['lostPackets']),
+        connections: _intOrNull(json['connections']),
+        telemetryAt: _stringOrNull(json['telemetryAt']),
+        peers: json['peers'] == null ? null : _list(json['peers'], (item) => NetplayPeerView.fromJson(_object(item))),
+        connectionState: _stringOrNull(json['connectionState']),
+        reconnects: _intOrNull(json['reconnects']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'sessionId': sessionId,
+        'role': role,
+        'gameId': gameId,
+        'operationId': operationId,
+        'code': code,
+        'address': address,
+        'port': port,
+        'udpPort': udpPort,
+        'expiresAt': expiresAt,
+        'status': status,
+        'error': error,
+        'rttMs': rttMs,
+        'path': path,
+        'relay': relay,
+        'sentBytes': sentBytes,
+        'receivedBytes': receivedBytes,
+        'lostPackets': lostPackets,
+        'connections': connections,
+        'telemetryAt': telemetryAt,
+        'peers': [for (final item in peers ?? const []) item.toJson()],
+        'connectionState': connectionState,
+        'reconnects': reconnects,
+      };
+}
+
+class NetplaySessionsView {
+  const NetplaySessionsView({
+    this.sessions = const [],
+  });
+  final List<NetplaySessionView> sessions;
+
+  factory NetplaySessionsView.fromJson(Map<String, dynamic> json) =>
+      NetplaySessionsView(
+        sessions: _list(json['sessions'], (item) => NetplaySessionView.fromJson(_object(item))),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'sessions': [for (final item in sessions) item.toJson()],
       };
 }
 

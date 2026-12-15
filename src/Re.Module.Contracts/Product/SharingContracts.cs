@@ -354,7 +354,17 @@ public sealed class ShareGameRegistry
         var matches = new List<IShareGame>();
         foreach (var game in Games)
         {
-            var targets = await game.ListTargetsAsync(ct).ConfigureAwait(false) ?? [];
+            IReadOnlyList<ShareLocalTarget> targets;
+            try
+            {
+                targets = await game.ListTargetsAsync(ct).ConfigureAwait(false) ?? [];
+            }
+            catch (Exception exception)
+                when (exception is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                // One broken adapter must not hide the healthy adapters' targets.
+                continue;
+            }
             if (targets.Any(target => target is not null && string.Equals(
                     target.Id, targetId, StringComparison.OrdinalIgnoreCase)))
             {

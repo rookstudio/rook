@@ -350,8 +350,14 @@ supported.
   instance reachability, so a snapshot's bytes are not reclaimed while its manifest exists.
 - `rl diagnose` is local and read-only. It reports only the causes a game adapter encodes; it does
   not upload logs or infer a rule from a file name.
-- `RLSHARE1` schema 2 can carry a content manifest and per-file review. A game without a manifest
-  cannot be filtered with `--only`/`--skip`; the platform does not parse a game's archive.
+- `RLSHARE1` schema 2 carries an optional content manifest and per-file review. Minecraft, Hytale,
+  RimWorld, Terraria and Recipes emit one; SS14 shares server state and intentionally has no
+  manifest, so it cannot be filtered with `--only`/`--skip`. The platform does not parse a game's
+  archive.
+- Netplay game adapters exist for Minecraft, Terraria and SS14 with hermetic launch tests; no live
+  game-client join is verified. Valheim has no netplay adapter: its recipes pack exposes no join
+  address and the Steam-backend `+connect` path is unproven. RimWorld and Hytale dedicated remain
+  manual-UI joins.
 - Discord join publishes an `RLPARTY1` secret only after `rl discord join --enable`; a delivered
   invite is stored until `rl discord join --yes`. There is no Discord OAuth, friend graph or
   automatic join.

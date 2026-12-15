@@ -90,12 +90,15 @@ void main() {
       isTrue,
     );
 
+    await tester.enterText(find.byKey(const Key('host-game')), 'minecraft');
+    await tester.pump();
     await tester.tap(find.text('Host in daemon'));
     await tester.pump(const Duration(milliseconds: 500));
 
     final host = gateway.partyCommands.firstWhere((argv) => argv[1] == 'host');
     expect(host, contains('--background'));
     expect(host, contains('--game'));
+    expect(host, contains('minecraft'));
     expect(host, contains('--admission'));
     expect(find.textContaining('Invite created'), findsOneWidget);
     expect(find.textContaining('RLPARTY1:test'), findsWidgets);

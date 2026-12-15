@@ -15,7 +15,10 @@ builder.AddShareGame(new AcmeShareGame(/* the module's own services */));
 ```
 
 The rest of the surface appears automatically under `rl share`, and the desktop shell renders it
-from the declared command catalog and typed payloads.
+from the declared command catalog and typed payloads. The official sharing module and every
+official adapter declare `contributes.commandRoots: ["share"]`, so `rl share` composes only the
+sharing path and its declared dependencies; a third-party adapter must declare `share` in its
+manifest too.
 
 ## Transfer without a launcher server
 
@@ -191,13 +194,16 @@ outcome without treating every drift as an error.
   run only; it is never stored on the record or inherited by a later sync.
 - **A failed apply keeps the previous generation.** For a first import the adapter may publish a
   `ShareStagePlan`; the platform creates that fresh target through the game's target lifecycle,
-  passes its id to the adapter, and deletes it when the adapter refuses. A successful apply keeps
-  the staged target and records its platform kind. Before a write to an existing target, the
-  platform takes a checkpoint from the target's declared backup sets
-  and records its id on the applied generation. A failed adapter write restores that checkpoint;
-  a target that changes shared state but declares no checkpoint is refused. The checkpoint is
-  platform-owned and game-neutral; the game only supplies `IBackupGame` sets. `rl content install`
-  uses the same checkpoint service around a content target that declares `Backup`.
+  passes its id to the adapter, and deletes it when the adapter refuses or any later step fails.
+  A successful apply keeps the staged target and records its platform kind. Before a write to an
+  existing target, the platform takes a checkpoint from the target's declared backup sets and
+  records its id on the applied generation. A failed adapter write, cancellation, or post-apply
+  fingerprint or record-store failure restores that checkpoint and removes a staged target; cleanup
+  uses a live token rather than the canceled one. Checkpoints dropped by history trimming or
+  `share remove` are reclaimed only after the record store commits. A target that changes shared
+  state but declares no checkpoint is refused. The checkpoint is platform-owned and game-neutral;
+  the game only supplies `IBackupGame` sets. `rl content install` uses the same checkpoint service
+  around a content target that declares `Backup`.
 - **A feed read failure is reported per profile and does not blank other results.** Feed reads
   use the redirect-safe client: at most three redirects, only `http`/`https`, a 30-second deadline
   and the existing body cap. A redirect to a file or another scheme is refused before it is read.
@@ -205,8 +211,9 @@ outcome without treating every drift as an error.
   refuses a selection that leaves one out. The adapter still owns what "required" means; the core
   rejects a selection that contradicts the declared manifest.
 - **Removing a record reclaims its bytes.** `share remove` deletes the durable record, scans every
-  remaining current and historical document, and removes only blob files no record references. The
-  local game target is still untouched.
+  remaining current and historical document, removes only blob files no record references, and
+  deletes checkpoint snapshots referenced by the removed record. The local game target is still
+  untouched.
 - **A feed cannot silently change identity.** A feed serving a different profile id than the
   record is refused as invalid. A feed that switches to another game id or moves the local target
   to another platform target kind (`instance`, `profile`, `global`) is refused as
@@ -217,8 +224,10 @@ outcome without treating every drift as an error.
 - **Consent is explicit and prefix-scoped.** `--yes` covers local writes; `--allow-sources`
   accepts the exact prefixes `preview` printed (or the explicit broad shortcut `all`). A prefix the
   document does not declare is refused rather than granted, and a prefix added by a later revision
-  needs a new grant. The game adapter still uses its own bounded installer and its own source
-  declarations; the share consent does not widen what the ecosystem can reach.
+  needs a new grant. Re-importing a followed record from a different feed resets the inherited
+  auto-apply, user-data and replace consent and source-prefix grants unless they are granted again.
+  The game adapter still uses its own bounded installer and its own source declarations; the share
+  consent does not widen what the ecosystem can reach.
 - **No credentials travel.** Adapters strip sessions, tokens and machine paths at capture time.
   The core has no secret field.
 
@@ -226,9 +235,12 @@ outcome without treating every drift as an error.
 
 | Game | Targets | Content | User files |
 |---|---|---|---|
-| Minecraft | named instances | game version, loader and an embedded `.mrpack` generation; overrides travel in the pack | only what the pack's overrides already carry |
-| RimWorld | saved load-order profiles | ordered `ActiveMods` and game version | none; mods must already be installed and missing ids are reported |
-| Terraria | the `install` state | Workshop ids, names, versions and enabled state | none |
+| Minecraft | named instances | game version, loader and an embedded `.mrpack` generation with a content manifest and per-file rows; overrides travel in the pack | only what the pack's overrides already carry |
+| Hytale | named instances | catalog mods with an exact manifest and per-file preview; local file-only mods warn and stay local | none |
+| RimWorld | saved load-order profiles | ordered `ActiveMods`, game version, an optional exact manifest and per-file rows | none; mods must already be installed and missing ids are reported |
+| Terraria | the `install` state | Workshop ids, names, versions, enabled state, an optional exact manifest and per-file rows | none |
+| Space Station 14 | the server profile | favorites and user hubs (local official hubs are preserved on `--replace`); game-owned server-state payload with no content manifest | none |
+| Recipes profiles | recipe profiles | exact packages, load order and config attachments with a content manifest and per-file rows | optional config files under the pack's config roots (requires user-data consent) |
 
 A game that has no adapter still works normally; it simply has no `rl share` target. Removing the
 game module removes its adapter, and the core's sharing module keeps working for every other game.
@@ -275,8 +287,12 @@ custom asset pack belongs in the game's own distribution, not in a share code.
 
 The Sharing page is generated from the same commands the terminal uses: a profile list, a target
 picker for capture, a code preview with sources and byte counts, one-click copy, join, check,
-auto-apply switch, rollback and publish. It runs `rl share sync --check` when it opens for a
-read-only status. "Check for updates" asks before applying a newer revision; "Sync now" is the
-explicit manual apply for every tracked profile. The desktop's `rookd` daemon runs a tracked-profile
-check every fifteen minutes, but applies only profiles whose auto-apply switch is on; a one-shot
-CLI process schedules nothing.
+rollback and publish. It decodes every command through the generated `LauncherShare*` models and
+shows contract errors in the page rather than crashing. Join exposes separate Follow and
+Auto-apply switches; `--auto-apply` is only passed when Follow is enabled, and both reset on each
+new preview, because auto-apply without follow has nothing to poll. It runs `rl share sync --check`
+when it opens for a read-only status; a failed feed check stays visible in the Feed check card
+until the next successful check. "Check for updates" asks before applying a newer revision; "Sync
+now" is the explicit manual apply for every tracked profile. The desktop's `rookd` daemon runs a
+tracked-profile check every fifteen minutes, but applies only profiles whose auto-apply switch is
+on; a one-shot CLI process schedules nothing.

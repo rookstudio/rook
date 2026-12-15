@@ -28,6 +28,41 @@ public sealed class NetplayRegistryTests
     }
 
     [Fact]
+    public void Registry_MatchesTheDocumentedEcoAliasAfterAnExactId()
+    {
+        var registry = new NetplayGameRegistry();
+        var shortAdapter = new Adapter("minecraft");
+        registry.Register(shortAdapter);
+
+        registry.Find("eco:minecraft").Should().BeSameAs(shortAdapter);
+        registry.Find("ECO:MINECRAFT").Should().BeSameAs(shortAdapter);
+
+        var qualified = new Adapter("eco:other");
+        registry.Register(qualified);
+        registry.Find("other").Should().BeSameAs(qualified);
+
+        // An exact registration always wins over the alias.
+        var exact = new Adapter("eco:minecraft");
+        registry.Register(exact);
+        registry.Find("eco:minecraft").Should().BeSameAs(exact);
+        registry.Find("minecraft").Should().BeSameAs(shortAdapter);
+        registry.Find("eco:").Should().BeNull();
+        registry.Find("eco:none").Should().BeNull();
+    }
+
+    [Fact]
+    public void Registry_RemoveStaysExact()
+    {
+        var registry = new NetplayGameRegistry();
+        var adapter = new Adapter("minecraft");
+        registry.Register(adapter);
+
+        registry.Remove("eco:minecraft").Should().BeFalse();
+        registry.Find("minecraft").Should().BeSameAs(adapter);
+        registry.Remove("minecraft").Should().BeTrue();
+    }
+
+    [Fact]
     public void Registry_RejectsDuplicateGameAdapters()
     {
         var registry = new NetplayGameRegistry();

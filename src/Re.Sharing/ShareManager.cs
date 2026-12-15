@@ -54,7 +54,11 @@ public sealed record ShareSyncItem(
     string Name,
     string Status,
     int Revision,
-    string? Detail);
+    string? Detail)
+{
+    /// <summary>The stable refusal code when the item failed with a <see cref="ShareException"/>.</summary>
+    public string? Code { get; init; }
+}
 
 /// <summary>The whole synchronisation result. A failure in one profile is data, not an exception
 /// that hides the others.</summary>
@@ -154,25 +158,40 @@ public sealed class ShareManager
         var shareGameIds = _games.Games
             .Select(game => game.GameId)
             .ToHashSet(StringComparer.Ordinal);
-        var platform = _targets is null
-            ? []
-            : (await _targets.ListAsync(null, ct).ConfigureAwait(false))
-                .Where(target => shareGameIds.Contains(target.GameId)
-                    && target.HasCapability(GameTargetCapabilities.Share))
-                .ToArray();
-        if (platform.Length > 0)
-            return new ShareTargetListing(platform, []);
-
         var targets = new List<GameTarget>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (_targets is not null)
+        {
+            foreach (var target in await _targets.ListAsync(null, ct).ConfigureAwait(false))
+            {
+                if (target is null
+                    || !shareGameIds.Contains(target.GameId)
+                    || !target.HasCapability(GameTargetCapabilities.Share))
+                {
+                    continue;
+                }
+                if (seen.Add(TargetKey(target.GameId, target.Id)))
+                    targets.Add(target);
+            }
+        }
+
         var errors = new List<string>();
         foreach (var game in _games.Games)
         {
             try
             {
-                var local = await game.ListTargetsAsync(ct).ConfigureAwait(false);
-                targets.AddRange(local.Select(target => FromAdapter(game, target)));
+                var local = await game.ListTargetsAsync(ct).ConfigureAwait(false) ?? [];
+                foreach (var adapterTarget in local)
+                {
+                    if (adapterTarget is null)
+                        continue;
+                    var target = FromAdapter(game, adapterTarget);
+                    if (seen.Add(TargetKey(target.GameId, target.Id)))
+                        targets.Add(target);
+                }
             }
-            catch (Exception exception) when (exception is not OperationCanceledException)
+            catch (Exception exception)
+                when (exception is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 errors.Add($"{game.DisplayName}: {exception.Message}");
             }
@@ -180,6 +199,7 @@ public sealed class ShareManager
         return new ShareTargetListing(
             targets.OrderBy(target => target.GameId, StringComparer.Ordinal)
                 .ThenBy(target => target.Name, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(target => target.Id, StringComparer.Ordinal)
                 .ToArray(),
             errors);
     }
@@ -386,6 +406,17 @@ public sealed class ShareManager
         document = document with { RevisionId = ShareCodec.ComputeRevisionId(document) };
         var stored = await _blobs.SaveAsync(document.Attachments, ct).ConfigureAwait(false);
         document = document with { Attachments = stored };
+        var history = Append(
+            record.History,
+            new ShareAppliedRevision(
+                revision,
+                document.RevisionId,
+                target.Id,
+                now)
+            {
+                Document = document,
+            },
+            out var droppedCheckpoints);
         var refreshed = record with
         {
             Document = document,
@@ -393,16 +424,10 @@ public sealed class ShareManager
             CaptureWarning = capture.Warning,
             UpdatedAt = now,
             LastError = null,
-            History = Append(record.History, new ShareAppliedRevision(
-                revision,
-                document.RevisionId,
-                target.Id,
-                now)
-            {
-                Document = document,
-            }),
+            History = history,
         };
         await _store.SaveAsync(refreshed, ct).ConfigureAwait(false);
+        await RemoveCheckpointsAsync(droppedCheckpoints).ConfigureAwait(false);
         return refreshed;
     }
 
@@ -507,7 +532,9 @@ public sealed class ShareManager
                 + "'rl share publish' instead of importing it.");
         }
 
-        var consentPrefixes = ResolveImportConsent(document, options, existing);
+        var feedChanged = !string.IsNullOrWhiteSpace(source.Feed)
+            && !SameFeed(existing?.Feed, source.Feed);
+        var consentPrefixes = ResolveImportConsent(document, options, existing, feedChanged);
         EnsureSelection(document, options.Include, options.Exclude);
         if (existing is not null)
         {
@@ -561,17 +588,27 @@ public sealed class ShareManager
                     : preview.Summary + " " + string.Join("; ", preview.Conflicts));
         }
 
+        var stored = await _blobs.SaveAsync(document.Attachments, ct).ConfigureAwait(false);
         var staged = existing is null
             ? await StageAsync(document, preview, ct).ConfigureAwait(false)
             : null;
         var applyTarget = staged?.Id ?? existing?.LocalTarget;
-        var checkpointId = staged is null
-            ? await CheckpointAsync(
-                document.GameId,
-                applyTarget,
-                $"share import {document.Name} r{document.Revision}",
-                ct).ConfigureAwait(false)
-            : null;
+        string? checkpointId;
+        try
+        {
+            checkpointId = staged is null
+                ? await CheckpointAsync(
+                    document.GameId,
+                    applyTarget,
+                    $"share import {document.Name} r{document.Revision}",
+                    ct).ConfigureAwait(false)
+                : null;
+        }
+        catch
+        {
+            await DeleteStageAsync(staged, CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
         Report("apply", $"{document.GameName}: {document.Name} r{document.Revision}");
         ShareApplyResult applied;
         try
@@ -601,76 +638,98 @@ public sealed class ShareManager
                         : applied.Detail);
             }
         }
+        catch (OperationCanceledException)
+        {
+            await CompensateAsync(checkpointId, staged).ConfigureAwait(false);
+            throw;
+        }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            var restore = await RestoreCheckpointAsync(checkpointId, ct).ConfigureAwait(false);
-            restore += await DeleteStageAsync(staged, ct).ConfigureAwait(false);
+            var restore = await CompensateAsync(checkpointId, staged).ConfigureAwait(false);
             throw AsApplyFailure(exception, restore);
         }
 
-        if (staged is not null
-            && !string.Equals(staged.Id, applied.LocalTargetId, StringComparison.Ordinal))
+        try
         {
-            await DeleteStageAsync(staged, ct).ConfigureAwait(false);
-        }
-
-        var fingerprint = await game.FingerprintAsync(applied.LocalTargetId, ct)
-            .ConfigureAwait(false);
-        var resolvedTargetKind = await ResolveTargetKindAsync(
-            document.GameId, applied.LocalTargetId, ct).ConfigureAwait(false);
-        if (resolvedTargetKind is null && staged is not null)
-            resolvedTargetKind = GameTargetTokens.Kind(staged.Kind);
-        var now = DateTimeOffset.UtcNow;
-        var stored = await _blobs.SaveAsync(document.Attachments, ct).ConfigureAwait(false);
-        var recordDocument = ShareCodec.Sort(document with { Attachments = stored });
-        var record = new ShareRecord
-        {
-            Id = document.ProfileId,
-            Name = existing is null
-                ? await UniqueNameAsync(document.ProfileId, options.Name ?? document.Name, ct)
-                    .ConfigureAwait(false)
-                : DisplayName(existing),
-            Role = ShareRole.Followed,
-            Document = recordDocument,
-            LocalTarget = applied.LocalTargetId,
-            LocalTargetName = applied.LocalTargetId,
-            TargetKind = resolvedTargetKind ?? existing?.TargetKind,
-            Feed = source.Feed ?? existing?.Feed,
-            Policy = options.Follow
-                ? PolicyNames.Track
-                : existing?.Policy ?? PolicyNames.Pinned,
-            AutoApply = options.AutoApply || existing?.AutoApply == true,
-            Fingerprint = fingerprint,
-            SourceKind = source.SourceKind,
-            ConsentSources = false,
-            ConsentSourcePrefixes = consentPrefixes,
-            ConsentWrite = options.AllowWrite || existing?.ConsentWrite == true,
-            ConsentUserData = options.AllowUserData || existing?.ConsentUserData == true,
-            ConsentReplace = options.Replace || existing?.ConsentReplace == true,
-            Include = options.Include ?? existing?.Include ?? [],
-            Exclude = options.Exclude ?? existing?.Exclude ?? [],
-            CreatedAt = existing?.CreatedAt ?? now,
-            UpdatedAt = now,
-            LastCheckedAt = now,
-            LastError = null,
-            PublishedRevisionId = existing?.PublishedRevisionId,
-            PublishedPath = existing?.PublishedPath,
-            History = Append(existing?.History ?? [], new ShareAppliedRevision(
-                document.Revision,
-                document.RevisionId,
-                applied.LocalTargetId,
-                now)
+            var fingerprint = await game.FingerprintAsync(applied.LocalTargetId, ct)
+                .ConfigureAwait(false);
+            var resolvedTargetKind = await ResolveTargetKindAsync(
+                document.GameId, applied.LocalTargetId, ct).ConfigureAwait(false);
+            if (resolvedTargetKind is null && staged is not null)
+                resolvedTargetKind = GameTargetTokens.Kind(staged.Kind);
+            var now = DateTimeOffset.UtcNow;
+            var recordDocument = ShareCodec.Sort(document with { Attachments = stored });
+            var history = Append(
+                existing?.History ?? [],
+                new ShareAppliedRevision(
+                    document.Revision,
+                    document.RevisionId,
+                    applied.LocalTargetId,
+                    now)
+                {
+                    Document = recordDocument,
+                    CheckpointId = checkpointId,
+                },
+                out var droppedCheckpoints);
+            var record = new ShareRecord
             {
+                Id = document.ProfileId,
+                Name = existing is null
+                    ? await UniqueNameAsync(document.ProfileId, options.Name ?? document.Name, ct)
+                        .ConfigureAwait(false)
+                    : DisplayName(existing),
+                Role = ShareRole.Followed,
                 Document = recordDocument,
-                CheckpointId = checkpointId,
-            }),
-        };
-        await _store.SaveAsync(record, ct).ConfigureAwait(false);
-        return new ShareImportResult(
-            record,
-            Updated: existing is not null,
-            applied.Applied,
-            applied.Warnings);
+                LocalTarget = applied.LocalTargetId,
+                LocalTargetName = applied.LocalTargetId,
+                TargetKind = resolvedTargetKind ?? existing?.TargetKind,
+                Feed = source.Feed ?? existing?.Feed,
+                Policy = options.Follow
+                    ? PolicyNames.Track
+                    : existing?.Policy ?? PolicyNames.Pinned,
+                AutoApply = options.AutoApply || (!feedChanged && existing?.AutoApply == true),
+                Fingerprint = fingerprint,
+                SourceKind = source.SourceKind,
+                ConsentSources = false,
+                ConsentSourcePrefixes = consentPrefixes,
+                ConsentWrite = options.AllowWrite || existing?.ConsentWrite == true,
+                ConsentUserData = options.AllowUserData
+                    || (!feedChanged && existing?.ConsentUserData == true),
+                ConsentReplace = options.Replace
+                    || (!feedChanged && existing?.ConsentReplace == true),
+                Include = options.Include ?? existing?.Include ?? [],
+                Exclude = options.Exclude ?? existing?.Exclude ?? [],
+                CreatedAt = existing?.CreatedAt ?? now,
+                UpdatedAt = now,
+                LastCheckedAt = now,
+                LastError = null,
+                PublishedRevisionId = existing?.PublishedRevisionId,
+                PublishedPath = existing?.PublishedPath,
+                History = history,
+            };
+            await _store.SaveAsync(record, ct).ConfigureAwait(false);
+            if (staged is not null
+                && !string.Equals(staged.Id, applied.LocalTargetId, StringComparison.Ordinal))
+            {
+                await DeleteStageAsync(staged, CancellationToken.None).ConfigureAwait(false);
+            }
+            await RemoveCheckpointsAsync(droppedCheckpoints).ConfigureAwait(false);
+            return new ShareImportResult(
+                record,
+                Updated: existing is not null,
+                applied.Applied,
+                applied.Warnings);
+        }
+        catch (OperationCanceledException)
+        {
+            await CompensateAsync(checkpointId, staged).ConfigureAwait(false);
+            throw;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            var restore = await CompensateAsync(checkpointId, staged).ConfigureAwait(false);
+            throw AsApplyFailure(exception, restore);
+        }
     }
 
     /// <summary>Checks one followed profile's feed without applying anything.</summary>
@@ -846,7 +905,10 @@ public sealed class ShareManager
             {
                 items.Add(new ShareSyncItem(
                     record.Id, DisplayName(record), ShareStatuses.Failed,
-                    record.Document.Revision, $"{exception.Code}: {exception.Message}"));
+                    record.Document.Revision, $"{exception.Code}: {exception.Message}")
+                {
+                    Code = exception.Code,
+                });
                 if (!checkOnly)
                 {
                     await _store.SaveAsync(record with
@@ -1049,45 +1111,68 @@ public sealed class ShareManager
                         : applied.Detail);
             }
         }
+        catch (OperationCanceledException)
+        {
+            await CompensateAsync(checkpointId, null).ConfigureAwait(false);
+            throw;
+        }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            var restore = await RestoreCheckpointAsync(checkpointId, ct).ConfigureAwait(false);
+            var restore = await CompensateAsync(checkpointId, null).ConfigureAwait(false);
             throw AsApplyFailure(exception, restore);
         }
 
-        var fingerprint = await game.FingerprintAsync(applied.LocalTargetId, ct)
-            .ConfigureAwait(false);
-        var now = DateTimeOffset.UtcNow;
-        var recordDocument = ShareCodec.Sort(snapshot);
-        var updated = record with
+        try
         {
-            Document = recordDocument,
-            AutoApply = false,
-            LocalTarget = applied.LocalTargetId,
-            TargetKind = await ResolveTargetKindAsync(
-                recordDocument.GameId, applied.LocalTargetId, ct).ConfigureAwait(false)
-                ?? record.TargetKind,
-            Fingerprint = fingerprint,
-            UpdatedAt = now,
-            LastCheckedAt = now,
-            LastError = null,
-            History = Append(record.History, new ShareAppliedRevision(
-                recordDocument.Revision,
-                recordDocument.RevisionId,
-                applied.LocalTargetId,
-                now)
+            var fingerprint = await game.FingerprintAsync(applied.LocalTargetId, ct)
+                .ConfigureAwait(false);
+            var now = DateTimeOffset.UtcNow;
+            var recordDocument = ShareCodec.Sort(snapshot);
+            var history = Append(
+                record.History,
+                new ShareAppliedRevision(
+                    recordDocument.Revision,
+                    recordDocument.RevisionId,
+                    applied.LocalTargetId,
+                    now)
+                {
+                    Document = recordDocument,
+                    CheckpointId = checkpointId,
+                },
+                out var droppedCheckpoints);
+            var updated = record with
             {
                 Document = recordDocument,
-                CheckpointId = checkpointId,
-            }),
-        };
-        await _store.SaveAsync(updated, ct).ConfigureAwait(false);
-        return new ShareRollbackResult(
-            updated,
-            fromRevision,
-            recordDocument.Revision,
-            applied.Applied,
-            applied.Warnings);
+                AutoApply = false,
+                LocalTarget = applied.LocalTargetId,
+                TargetKind = await ResolveTargetKindAsync(
+                    recordDocument.GameId, applied.LocalTargetId, ct).ConfigureAwait(false)
+                    ?? record.TargetKind,
+                Fingerprint = fingerprint,
+                UpdatedAt = now,
+                LastCheckedAt = now,
+                LastError = null,
+                History = history,
+            };
+            await _store.SaveAsync(updated, ct).ConfigureAwait(false);
+            await RemoveCheckpointsAsync(droppedCheckpoints).ConfigureAwait(false);
+            return new ShareRollbackResult(
+                updated,
+                fromRevision,
+                recordDocument.Revision,
+                applied.Applied,
+                applied.Warnings);
+        }
+        catch (OperationCanceledException)
+        {
+            await CompensateAsync(checkpointId, null).ConfigureAwait(false);
+            throw;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            var restore = await CompensateAsync(checkpointId, null).ConfigureAwait(false);
+            throw AsApplyFailure(exception, restore);
+        }
     }
 
     /// <summary>Writes an owned profile's newest code to a file, or into a folder as
@@ -1169,7 +1254,14 @@ public sealed class ShareManager
     {
         await using var lease = await AcquireAsync(ct).ConfigureAwait(false);
         var record = await RequireAsync(reference, ct).ConfigureAwait(false);
+        var checkpointIds = record.History
+            .Select(entry => entry.CheckpointId)
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Select(id => id!)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
         await _store.DeleteAsync(record.Id, ct).ConfigureAwait(false);
+        await RemoveCheckpointsAsync(checkpointIds).ConfigureAwait(false);
         var referenced = new HashSet<string>(StringComparer.Ordinal);
         foreach (var remaining in await _store.ListAsync(ct).ConfigureAwait(false))
         {
@@ -1251,13 +1343,23 @@ public sealed class ShareManager
         var path = Path.GetFullPath(feed);
         if (Directory.Exists(path))
         {
-            var named = Path.Combine(path, Slug(DisplayName(record)) + ".rlshare");
-            if (File.Exists(named))
-                return new ShareSourceRead(
-                    ShareCodec.Decode(await RegularFile.ReadAllTextAsync(named, ct)
-                        .ConfigureAwait(false)),
-                    "file",
-                    path);
+            var slugs = new[]
+            {
+                Slug(record.Document.Name),
+                Slug(DisplayName(record)),
+            }.Distinct(StringComparer.Ordinal).ToArray();
+            foreach (var slug in slugs)
+            {
+                var named = Path.Combine(path, slug + ".rlshare");
+                if (File.Exists(named))
+                {
+                    return new ShareSourceRead(
+                        ShareCodec.Decode(await RegularFile.ReadAllTextAsync(named, ct)
+                            .ConfigureAwait(false)),
+                        "file",
+                        path);
+                }
+            }
             var files = Directory.EnumerateFiles(path, "*.rlshare", SearchOption.TopDirectoryOnly)
                 .OrderBy(file => file, StringComparer.Ordinal)
                 .ToArray();
@@ -1269,7 +1371,9 @@ public sealed class ShareManager
                     path);
             throw new ShareException(
                 ShareCodes.FeedUnreachable,
-                $"The feed folder '{path}' has no '{Slug(DisplayName(record))}.rlshare' and "
+                $"The feed folder '{path}' has no "
+                + string.Join(" or ", slugs.Select(slug => $"'{slug}.rlshare'"))
+                + " and "
                 + (files.Length == 0
                     ? "no other profile to read."
                     : $"{files.Length} candidates; publish with the same profile name."));
@@ -1314,6 +1418,7 @@ public sealed class ShareManager
                     ? preview.Summary
                     : preview.Summary + " " + string.Join("; ", preview.Conflicts));
         }
+        var stored = await _blobs.SaveAsync(remote.Attachments, ct).ConfigureAwait(false);
         var checkpointId = await CheckpointAsync(
             remote.GameId,
             record.LocalTarget,
@@ -1348,41 +1453,64 @@ public sealed class ShareManager
                         : applied.Detail);
             }
         }
+        catch (OperationCanceledException)
+        {
+            await CompensateAsync(checkpointId, null).ConfigureAwait(false);
+            throw;
+        }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            var restore = await RestoreCheckpointAsync(checkpointId, ct).ConfigureAwait(false);
+            var restore = await CompensateAsync(checkpointId, null).ConfigureAwait(false);
             throw AsApplyFailure(exception, restore);
         }
-        var fingerprint = await game.FingerprintAsync(applied.LocalTargetId, ct)
-            .ConfigureAwait(false);
-        var now = DateTimeOffset.UtcNow;
-        var stored = await _blobs.SaveAsync(remote.Attachments, ct).ConfigureAwait(false);
-        var recordDocument = ShareCodec.Sort(remote with { Attachments = stored });
-        var updated = record with
+
+        try
         {
-            Document = recordDocument,
-            ConsentSources = false,
-            ConsentSourcePrefixes = sourcePrefixes,
-            LocalTarget = applied.LocalTargetId,
-            TargetKind = await ResolveTargetKindAsync(
-                recordDocument.GameId, applied.LocalTargetId, ct).ConfigureAwait(false)
-                ?? record.TargetKind,
-            Fingerprint = fingerprint,
-            UpdatedAt = now,
-            LastCheckedAt = now,
-            LastError = null,
-            History = Append(record.History, new ShareAppliedRevision(
-                remote.Revision,
-                remote.RevisionId,
-                applied.LocalTargetId,
-                now)
+            var fingerprint = await game.FingerprintAsync(applied.LocalTargetId, ct)
+                .ConfigureAwait(false);
+            var now = DateTimeOffset.UtcNow;
+            var recordDocument = ShareCodec.Sort(remote with { Attachments = stored });
+            var history = Append(
+                record.History,
+                new ShareAppliedRevision(
+                    remote.Revision,
+                    remote.RevisionId,
+                    applied.LocalTargetId,
+                    now)
+                {
+                    Document = recordDocument,
+                    CheckpointId = checkpointId,
+                },
+                out var droppedCheckpoints);
+            var updated = record with
             {
                 Document = recordDocument,
-                CheckpointId = checkpointId,
-            }),
-        };
-        await _store.SaveAsync(updated, ct).ConfigureAwait(false);
-        return updated;
+                ConsentSources = false,
+                ConsentSourcePrefixes = sourcePrefixes,
+                LocalTarget = applied.LocalTargetId,
+                TargetKind = await ResolveTargetKindAsync(
+                    recordDocument.GameId, applied.LocalTargetId, ct).ConfigureAwait(false)
+                    ?? record.TargetKind,
+                Fingerprint = fingerprint,
+                UpdatedAt = now,
+                LastCheckedAt = now,
+                LastError = null,
+                History = history,
+            };
+            await _store.SaveAsync(updated, ct).ConfigureAwait(false);
+            await RemoveCheckpointsAsync(droppedCheckpoints).ConfigureAwait(false);
+            return updated;
+        }
+        catch (OperationCanceledException)
+        {
+            await CompensateAsync(checkpointId, null).ConfigureAwait(false);
+            throw;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            var restore = await CompensateAsync(checkpointId, null).ConfigureAwait(false);
+            throw AsApplyFailure(exception, restore);
+        }
     }
 
     private async Task EnsureNoLocalChangesAsync(
@@ -1438,7 +1566,10 @@ public sealed class ShareManager
     }
 
     private static IReadOnlyList<string> ResolveImportConsent(
-        ShareProfileDocument document, ShareImportOptions options, ShareRecord? existing)
+        ShareProfileDocument document,
+        ShareImportOptions options,
+        ShareRecord? existing,
+        bool feedChanged)
     {
         if (!options.AllowWrite)
         {
@@ -1451,7 +1582,7 @@ public sealed class ShareManager
         var declared = DeclaredSourcePrefixes(document);
         var requested = ResolveRequestedPrefixes(
             options.Sources ?? ShareSourceConsent.None, declared);
-        IReadOnlyList<string> prior = existing is null
+        IReadOnlyList<string> prior = existing is null || feedChanged
             ? []
             : StoredSourcePrefixes(existing);
         var effective = prior
@@ -1741,13 +1872,44 @@ public sealed class ShareManager
             await _targets.DeleteAsync(staged.GameId, staged.Id, ct).ConfigureAwait(false);
             return $" The staged target '{staged.Name}' was removed.";
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
         }
         catch (Exception exception)
         {
             return $" The staged target '{staged.Name}' could not be removed: {exception.Message}";
+        }
+    }
+
+    /// <summary>Runs both compensation steps with a live token so cancellation after apply never
+    /// skips restoring the target or removing a staging target. Failures are returned as a suffix.</summary>
+    private async Task<string> CompensateAsync(string? checkpointId, GameTarget? staged)
+    {
+        var restore = await RestoreCheckpointAsync(checkpointId, CancellationToken.None)
+            .ConfigureAwait(false);
+        restore += await DeleteStageAsync(staged, CancellationToken.None).ConfigureAwait(false);
+        return restore;
+    }
+
+    /// <summary>Best-effort checkpoint removal; a missing service or a failed removal never hides
+    /// the record operation that prompted it.</summary>
+    private async Task RemoveCheckpointsAsync(IReadOnlyList<string> checkpointIds)
+    {
+        if (_checkpoints is null || checkpointIds.Count == 0)
+            return;
+        foreach (var checkpointId in checkpointIds)
+        {
+            try
+            {
+                await _checkpoints.RemoveAsync(checkpointId, CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // Best effort: the record no longer references this checkpoint, and a failed
+                // cleanup must not turn a completed record operation into a refusal.
+            }
         }
     }
 
@@ -1831,7 +1993,7 @@ public sealed class ShareManager
                 return " The pre-apply checkpoint was restored.";
             return " Checkpoint restore reported: " + string.Join("; ", restored.Failures);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
         }
@@ -1921,10 +2083,62 @@ public sealed class ShareManager
         return null;
     }
 
+    private const int MaximumHistoryEntries = 20;
+
     private static IReadOnlyList<ShareAppliedRevision> Append(
         IReadOnlyList<ShareAppliedRevision> history,
-        ShareAppliedRevision entry) =>
-        history.Append(entry).TakeLast(20).ToArray();
+        ShareAppliedRevision entry,
+        out IReadOnlyList<string> droppedCheckpoints)
+    {
+        var combined = history.Append(entry).ToArray();
+        if (combined.Length <= MaximumHistoryEntries)
+        {
+            droppedCheckpoints = [];
+            return combined;
+        }
+        var retained = combined[^MaximumHistoryEntries..];
+        var retainedCheckpoints = retained
+            .Select(item => item.CheckpointId)
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .ToHashSet(StringComparer.Ordinal);
+        droppedCheckpoints = combined[..^MaximumHistoryEntries]
+            .Select(item => item.CheckpointId)
+            .Where(id => !string.IsNullOrWhiteSpace(id) && !retainedCheckpoints.Contains(id!))
+            .Select(id => id!)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        return retained;
+    }
+
+    private static string TargetKey(string gameId, string targetId) =>
+        gameId.ToUpperInvariant() + "\u0000" + targetId.ToUpperInvariant();
+
+    private static bool SameFeed(string? existing, string? incoming) =>
+        string.Equals(
+            NormalizeFeed(existing),
+            NormalizeFeed(incoming),
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+    private static string? NormalizeFeed(string? feed)
+    {
+        if (string.IsNullOrWhiteSpace(feed))
+            return null;
+        var trimmed = feed.Trim();
+        if (Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)
+            && uri.Scheme is "http" or "https")
+        {
+            return uri.AbsoluteUri;
+        }
+        try
+        {
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(trimmed));
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException
+            or PathTooLongException)
+        {
+            return trimmed;
+        }
+    }
 
     private async Task<string> ReadHttpTextAsync(Uri uri, CancellationToken ct)
     {
@@ -2036,7 +2250,17 @@ public sealed class ShareManager
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_lockPath)!);
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(_lockPath)!);
+            }
+            catch (IOException exception)
+            {
+                throw new ShareException(
+                    ShareCodes.ApplyFailed,
+                    $"The sharing lock directory could not be created for '{_lockPath}'. "
+                    + $"Check that the launcher data directory is writable. {exception.Message}");
+            }
             var deadline = DateTimeOffset.UtcNow + TimeSpan.FromMinutes(30);
             while (true)
             {
@@ -2051,8 +2275,16 @@ public sealed class ShareManager
                         FileOptions.None);
                     return new ShareLease(stream, _gate);
                 }
-                catch (IOException) when (DateTimeOffset.UtcNow < deadline)
+                catch (IOException exception)
                 {
+                    if (DateTimeOffset.UtcNow >= deadline)
+                    {
+                        throw new ShareException(
+                            ShareCodes.ApplyFailed,
+                            "Another sharing operation still holds the sharing lock after waiting "
+                            + $"30 minutes ('{_lockPath}'). Wait for it to finish or close the "
+                            + $"other launcher process, then run the command again. {exception.Message}");
+                    }
                     await Task.Delay(TimeSpan.FromMilliseconds(250), ct).ConfigureAwait(false);
                 }
             }

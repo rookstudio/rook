@@ -5917,6 +5917,147 @@
         }
       }
     },
+    "NetplayHostView": {
+      "schemaVersion": 2,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "nullable": false
+        },
+        "role": {
+          "type": "string",
+          "nullable": false
+        },
+        "gameId": {
+          "type": "string",
+          "nullable": false
+        },
+        "operationId": {
+          "type": "string",
+          "nullable": false
+        },
+        "code": {
+          "type": "string",
+          "nullable": true
+        },
+        "address": {
+          "type": "string",
+          "nullable": true
+        },
+        "port": {
+          "type": "integer",
+          "nullable": false
+        },
+        "udpPort": {
+          "type": "integer",
+          "nullable": true
+        },
+        "transport": {
+          "type": "string",
+          "nullable": false
+        },
+        "expiresAt": {
+          "type": "string",
+          "nullable": false
+        },
+        "status": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
+    "NetplayJoinView": {
+      "schemaVersion": 2,
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "nullable": false
+        },
+        "role": {
+          "type": "string",
+          "nullable": false
+        },
+        "gameId": {
+          "type": "string",
+          "nullable": false
+        },
+        "operationId": {
+          "type": "string",
+          "nullable": false
+        },
+        "address": {
+          "type": "string",
+          "nullable": false
+        },
+        "port": {
+          "type": "integer",
+          "nullable": false
+        },
+        "udpPort": {
+          "type": "integer",
+          "nullable": true
+        },
+        "transport": {
+          "type": "string",
+          "nullable": false
+        },
+        "expiresAt": {
+          "type": "string",
+          "nullable": false
+        },
+        "status": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
+    "NetplayLeaveView": {
+      "schemaVersion": 2,
+      "properties": {
+        "stopped": {
+          "type": "integer",
+          "nullable": false
+        },
+        "cleared": {
+          "type": "integer",
+          "nullable": false
+        }
+      }
+    },
+    "NetplayPeerActionView": {
+      "schemaVersion": 2,
+      "properties": {
+        "action": {
+          "type": "string",
+          "nullable": false
+        },
+        "outcome": {
+          "type": "string",
+          "nullable": false
+        },
+        "sessionId": {
+          "type": "string",
+          "nullable": false
+        },
+        "guest": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
+    "NetplaySessionsView": {
+      "schemaVersion": 2,
+      "properties": {
+        "sessions": {
+          "type": "array",
+          "items": {
+            "ref": "NetplaySessionView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
     "PackFeedInstall": {
       "schemaVersion": 2,
       "properties": {

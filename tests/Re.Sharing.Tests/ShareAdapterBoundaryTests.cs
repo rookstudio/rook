@@ -20,6 +20,19 @@ public sealed class ShareAdapterBoundaryTests
     }
 
     [Fact]
+    public async Task ThrowingTargetListDoesNotHideAnotherAdapter()
+    {
+        var registry = new ShareGameRegistry();
+        var targetGame = new TargetGame();
+        registry.Add(new ThrowingListGame());
+        registry.Add(targetGame);
+
+        var found = await registry.FindByTargetAsync("demo");
+
+        found.Should().BeSameAs(targetGame);
+    }
+
+    [Fact]
     public async Task NullCaptureIsARefusalNotANullReference()
     {
         var root = Path.Combine(
@@ -108,6 +121,16 @@ public sealed class ShareAdapterBoundaryTests
         public override Task<IReadOnlyList<ShareLocalTarget>> ListTargetsAsync(
             CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<ShareLocalTarget>>(null!);
+    }
+
+    private sealed class ThrowingListGame : BaseGame
+    {
+        public override string GameId => "eco:throwing-list";
+        public override string DisplayName => "Throwing list";
+
+        public override Task<IReadOnlyList<ShareLocalTarget>> ListTargetsAsync(
+            CancellationToken ct = default) =>
+            throw new InvalidOperationException("list exploded");
     }
 
     private sealed class TargetGame : BaseGame

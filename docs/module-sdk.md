@@ -1,6 +1,6 @@
 # External module SDK
 
-Status: current · Owner: rook · Read next: [game-module.md](game-module.md)
+Status: current · Owner: rook · Read next: [game-module.md](game-module.md), [proposed guest contract](sandbox-protocol.md)
 
 `Re.Module.Contracts` is the contract assembly and package. It owns the module entry contract
 (`ILauncherModule`, `IModuleBuilder`, `ModuleCommandGroup`, `ModuleServices`, `ModuleOptions`,

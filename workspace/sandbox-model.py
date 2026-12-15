@@ -12,25 +12,32 @@ def check(condition, evidence):
 @dataclass(frozen=True)
 class Evidence:
     origin: str
-    valid: bool  # Includes structure, identity, signature claims and revocation policy.
-    inventory_match: bool  # Exact release, RID, host role and dependency closure.
+    payload: str
+    inventory_role: str  # From the protected release inventory, never the descriptor.
+    valid: bool  # Structure, identity, signature claims, revocation and accepted origin.
+    inventory_match: bool  # Exact release, RID, bytes and dependency closure.
     publisher: bool
     disposable_profile: bool
-    qualified: bool  # All controls required by this invocation are present.
+    qualified: bool  # Controls required for this invocation.
 
 
 def placement(e):
-    if not e.valid:
+    if not e.valid or e.origin not in ("release", "installed", "dev"):
         return "deny"
     if e.origin == "release":
-        return "host" if e.inventory_match else "deny"
-    if e.origin == "passive":
-        return "data"
-    if not e.qualified:
+        if not e.inventory_match:
+            return "deny"
+        if e.inventory_role == "data":
+            return "data" if e.payload == "passive" else "deny"
+        if e.inventory_role == "host":
+            return "host" if e.payload == "code" else "deny"
+        if e.inventory_role != "guest" or e.payload != "code":
+            return "deny"
+    if e.origin == "dev" and not e.disposable_profile:
         return "deny"
-    if e.origin == "installed" and e.publisher:
-        return "guest"
-    if e.origin == "dev" and e.disposable_profile:
+    if e.payload == "passive":
+        return "data"
+    if e.payload == "code" and e.qualified and (e.publisher or e.origin == "dev"):
         return "guest"
     return "deny"
 
@@ -38,26 +45,78 @@ def placement(e):
 def check_placement():
     count = 0
     observed = set()
-    for origin in ("release", "installed", "dev", "passive", "unknown"):
+    for origin, payload, role in product(("release", "installed", "dev", "unknown"),
+                                         ("code", "passive", "unknown"),
+                                         ("host", "guest", "data", "missing")):
         for bits in product((False, True), repeat=5):
-            e = Evidence(origin, *bits)
+            e = Evidence(origin, payload, role, *bits)
             decision = placement(e)
-            observed.add(decision)
-            check((decision == "host") == (e.valid and origin == "release" and e.inventory_match), e)
+            observed.add((origin, decision))
+            release = origin == "release" and e.inventory_match
+            local = origin == "dev" and e.disposable_profile
+            external = origin == "installed"
+            permitted = {
+                "data": payload == "passive" and (local or external or (release and role == "data")),
+                "host": payload == "code" and release and role == "host",
+                "guest": payload == "code" and e.qualified and (
+                    local or (e.publisher and (external or (release and role == "guest")))),
+            }
+            expected = [name for name, allowed in permitted.items() if allowed and e.valid]
+            check(expected == ([] if decision == "deny" else [decision]), (e, decision))
             if origin != "release":
                 check(placement(replace(e, inventory_match=not e.inventory_match)) == decision, e)
-            if decision == "guest":
-                check(e.valid and e.qualified, e)
-                check((origin == "installed" and e.publisher)
-                      or (origin == "dev" and e.disposable_profile), e)
-            if origin == "passive":
-                check(decision == ("data" if e.valid else "deny"), e)
-            if not e.valid or origin == "unknown":
-                check(decision == "deny", e)
             count += 1
-    check(observed == {"deny", "host", "guest", "data"}, observed)
-    check(placement(Evidence("dev", True, False, False, True, True)) == "guest", "dev")
-    check(placement(Evidence("installed", True, False, True, False, True)) == "guest", "signed")
+    for positive in (("release", "guest"), ("release", "host"), ("release", "data"),
+                     ("installed", "guest"), ("dev", "guest")):
+        check(positive in observed, positive)
+    return count
+
+
+def route(request, target, visible, view, current):
+    if not visible:
+        return "hidden"
+    if request in ("home", "help", "completion", "list", "library", "status", "settings"):
+        return view
+    if request == "invoke" and current and target in ("guest", "host"):
+        return target
+    return "deny"
+
+
+def check_routes():
+    count = 0
+    for request, target, visible, view, current in product(
+            ("home", "help", "completion", "list", "library", "status", "settings", "invoke", "unknown"),
+            ("host", "guest", "data", "deny"), (False, True),
+            ("fresh", "stale", "unavailable"), (False, True)):
+        result = route(request, target, visible, view, current)
+        active = result in ("guest", "host")
+        check(active == (visible and current and request == "invoke" and target in ("guest", "host")),
+              (request, target, visible, view, current, result))
+        if not visible:
+            check(result == "hidden", result)
+        elif request not in ("invoke", "unknown"):
+            check(result == view, result)
+        count += 1
+    return count
+
+
+def check_workers():
+    # A supervisor serializes assignments. A failed claim also retires the reservation.
+    count = 0
+    for trace in permutations(("claim-a", "claim-b", "invalidate", "exit")):
+        for qualified in (False, True):
+            state = "reserved"
+            owners = []
+            for event in trace:
+                if event in ("invalidate", "exit"):
+                    state = "dead"
+                elif event.startswith("claim-") and state == "reserved":
+                    state = "assigned" if qualified else "dead"
+                    if qualified:
+                        owners.append(event)
+            expected = [trace[0]] if qualified and trace[0].startswith("claim-") else []
+            check(owners == expected and state == "dead", (trace, owners, state))
+            count += 1
     return count
 
 
@@ -92,6 +151,7 @@ class Binding:
     principal: str = "profile-a/package-a/revision-1"
     generation: int = 1
     epoch: int = 1
+    ancestor_epoch: int = 1
     channel: str | None = "session-a"
     plan: str = "approved-hash"
 
@@ -102,10 +162,11 @@ def check_launch():
     issued = Binding()
     changes = [replace(issued, **{field: value}) for field, value in (
         ("principal", "profile-b/package-a/revision-1"), ("generation", 2),
-        ("epoch", 2), ("channel", "session-b"), ("plan", "substituted-hash"))]
+        ("epoch", 2), ("ancestor_epoch", 2), ("channel", "session-b"),
+        ("plan", "substituted-hash"))]
     count = 0
     events = ("request-a", "request-b", "commit-a", "commit-b", "revoke", "crash", "recover")
-    for candidate in [issued, *changes]:
+    for candidate, epoch in product([issued, *changes], ("epoch", "ancestor_epoch")):
         for trace in permutations(events):
             if (trace.index("crash") > trace.index("recover")
                     or any(trace.index("request-" + i) > trace.index("commit-" + i)
@@ -116,7 +177,7 @@ def check_launch():
             dispatches = []
             for event in trace:
                 if event == "revoke":
-                    current = replace(current, epoch=current.epoch + 1)
+                    current = replace(current, **{epoch: getattr(current, epoch) + 1})
                 elif event == "crash":
                     current = replace(current, channel=None)
                 elif event == "recover":
@@ -138,6 +199,54 @@ def check_launch():
     return count
 
 
+def commit(journal, key, approved, current, predecessor, dispatched, crash_at):
+    # The durable claim survives channels. A restart may race an authorized duplicate.
+    if key in journal or approved != current:
+        return
+    if predecessor and journal.get(predecessor) != "success":
+        return
+    journal[key] = "intent"
+    if crash_at == "intent":
+        return
+    dispatched.append(key)
+    if crash_at != "dispatch":
+        journal[key] = "success"
+
+
+def check_recovery():
+    steps = [("play-1", name) for name in ("pre", "main", "post")]
+    count = 0
+    for index, crash_at, change in product(
+            range(len(steps)), ("intent", "dispatch", "outcome"),
+            ("none", "ancestor_epoch", "epoch", "plan")):
+        journal = {}
+        dispatched = []
+        issued = Binding()
+        current = issued if change == "none" else replace(
+            issued, **{change: "changed" if change == "plan" else 2})
+        for i, key in enumerate(steps[:index + 1]):
+            commit(journal, key, issued, current if i == index else issued,
+                   steps[i - 1] if i else None, dispatched, crash_at if i == index else "outcome")
+        started = change == "none" and crash_at != "intent"
+        expected = steps[:index + 1] if started else steps[:index]
+        check(dispatched == expected, (index, crash_at, change, dispatched))
+        # Recover, then retry with a fresh valid channel. Only the durable ledger prevents replay.
+        for key in journal:
+            if journal[key] == "intent":
+                journal[key] = "indeterminate"
+        fresh = replace(issued, channel="session-b")
+        for i, key in enumerate(steps):
+            if key in journal or (i and journal.get(steps[i - 1]) == "indeterminate"):
+                commit(journal, key, fresh, fresh, steps[i - 1] if i else None, dispatched, None)
+        check(dispatched == expected, (index, crash_at, change, dispatched))
+        if change == "none":
+            outcome = "success" if crash_at == "outcome" else "indeterminate"
+            check(journal[steps[index]] == outcome, journal)
+        count += 1
+    return count
+
+
 if __name__ == "__main__":
-    print(f"Checked {check_placement()} placements, {check_delegation()} delegations, "
-          f"{check_launch()} launch traces.")
+    print(f"Checked {check_placement()} placements, {check_routes()} routes, "
+          f"{check_workers()} worker traces, {check_delegation()} delegations, "
+          f"{check_launch()} launch traces, {check_recovery()} restart cases.")

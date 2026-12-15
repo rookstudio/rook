@@ -32,3 +32,23 @@ _Avoid_ treating a general preference or prior installation as approval.
 
 ### Handoff
 An approved transition to an independently trusted program or store outside module confinement. Its effects may outlive Rook.
+
+### Catalog generation
+An immutable, host-published index of validated declarations, ownership and resolved routes.
+It can describe a disabled feature. A catalog entry grants no right to invoke it.
+
+### Read model
+Host-maintained data for a particular view, scoped to a profile and its authorized readers.
+It records the source revision, observation time and freshness. A displayed value cannot authorize an effect.
+
+### Activation
+The first execution of module code for a requested operation, including loading a module initializer
+or instantiating a component. Counting only command handlers misses work during discovery.
+
+### Invocation
+One bounded execution of one export for one principal. It may make several broker requests.
+A delegated provider receives its own invocation and worker.
+
+### Reserved worker
+An optional, confined runtime that has received only release-owned bootstrap data. Assignment
+to an invocation is irreversible. A worker that has seen a package can never become reserved again.

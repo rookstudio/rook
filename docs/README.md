@@ -15,6 +15,7 @@ One map. Pick one route and stop when the task is clear.
 | Add a module or provider | [`../../rook-devkit/docs/ONBOARDING.md`](../../rook-devkit/docs/ONBOARDING.md) | [`module-sdk.md`](module-sdk.md), [`../../rook-modules/docs/loader-provider.md`](../../rook-modules/docs/loader-provider.md) |
 | Work on the platform | [`architecture.md`](architecture.md), [`app-invariants.md`](app-invariants.md) | [`../workspace/README.md`](../workspace/README.md) |
 | Review the proposed module sandbox | [`module-sandbox.md`](module-sandbox.md), [terms](../CONTEXT.md) | [`sandbox-protocol.md`](sandbox-protocol.md), [`sandbox-platforms.md`](sandbox-platforms.md) |
+| Plan module startup, caching and scale tests | [Proposed performance budgets](sandbox-performance.md) | [Isolation decision](adr/0002-module-isolation.md), [current measurements](performance.md) |
 | Work on CLI performance | [`performance.md`](performance.md) | [`native-candidates.md`](native-candidates.md), [`runbook.md`](runbook.md) |
 | Change a contract | [`../../rook-core/docs/canon.md`](../../rook-core/docs/canon.md) | [`../../rook-core/docs/versioning.md`](../../rook-core/docs/versioning.md), [`../../rook-core/docs/adr/`](../../rook-core/docs/adr/) |
 | Check host/module compatibility | [`compatibility-matrix.md`](compatibility-matrix.md) | [`COMPATIBILITY.md`](COMPATIBILITY.md), [`module-schema.md`](module-schema.md), [`../../rook-core/docs/versioning.md`](../../rook-core/docs/versioning.md) |
@@ -65,7 +66,7 @@ If a mechanism looks like overengineering, read the decision, not the history:
 - Why launch is a handoff: [`../../rook-core/docs/adr/0007-launch-is-a-handoff-of-trust.md`](../../rook-core/docs/adr/0007-launch-is-a-handoff-of-trust.md)
 - Why verbs, not shared nouns: [`../../rook-core/docs/adr/0005-verb-vocabulary-not-noun-contracts.md`](../../rook-core/docs/adr/0005-verb-vocabulary-not-noun-contracts.md)
 - Why signatures are admission, not sandbox: [`security.md`](security.md)
-- Why restrict in-process execution to release members (proposal) — [ADR 0002](adr/0002-module-isolation.md)
+- Why discover modules as data and activate them on demand (proposal) — [ADR 0002](adr/0002-module-isolation.md)
 - Why data packs: [`../../rook-modules/docs/game-packs.md`](../../rook-modules/docs/game-packs.md)
 
 ## Do not read by default

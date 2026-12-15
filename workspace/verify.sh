@@ -108,6 +108,7 @@ check_script_syntax() {
 }
 
 check_script_syntax
+python3 "$dir/sandbox-model.py"
 
 if [ "$changed" = true ]; then
   for arg in "${state_args[@]}"; do

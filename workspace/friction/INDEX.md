@@ -6,21 +6,21 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-151 entries: 145 fixed, 0 open, 6 accepted.
+152 entries: 146 fixed, 0 open, 6 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 151 |
-| Fixed | 145 |
+| Entries | 152 |
+| Fixed | 146 |
 | Open | 0 |
 | Accepted | 6 |
 | Open P0 | 0 |
 | Open P1 | 0 |
-| Guard references | 302 |
-| Distinct guards | 198 |
+| Guard references | 304 |
+| Distinct guards | 200 |
 
 ## Open
 
@@ -44,6 +44,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
+| [FR-0152](ledger/FR-0152-release-origin-hid-guest-placement.md) | 2026-12-15 | p2 | tooling/sandbox | The sandbox model excluded guests shipped in a release |  | [`check`](../../workspace/sandbox-model.py)<br>[`gate`](../../workspace/verify.sh) |
 | [FR-0151](ledger/FR-0151-portable-confined-commit-followed-a-swapped-parent.md) | 2026-12-15 | p1 | sdk/content | Portable confined commit followed a swapped parent |  | [`test`](../../tests/Re.GameKit.Tests/ConfinedFileSetTests.cs)<br>[`test`](../../tests/Re.GameKit.Tests/ConfinedFileSetHardwareTests.cs)<br>[`test`](../../tests/Re.GameKit.Tests/AtomicFileTests.cs)<br>[`gate`](../../gate.sh) |
 | [FR-0150](ledger/FR-0150-launch-gate-was-opt-in-per-game.md) | 2026-12-15 | p1 | game/launch | Launch gate was opt-in per game and bypassed by recipes |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/HytaleModuleTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/terraria/tests/Re.Module.Terraria.Tests/TerrariaModuleTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/rimworld/tests/Re.Module.RimWorld.Tests/RimWorldModuleGapTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/ss14/tests/Re.Module.SS14.Tests/SS14ModuleSurfaceTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/sunrise/tests/Re.Module.Sunrise.Tests/SunriseModuleTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/RecipePlayGateTests.cs)<br>[`gate`](https://github.com/rookstudio/rook-games/blob/main/gate.sh)<br>[`gate`](https://github.com/rookstudio/rook-modules/blob/main/gate.sh) |
 | [FR-0149](ledger/FR-0149-argument-control-was-dropped-from-command-declarations.md) | 2026-12-15 | p2 | sdk/commands | Argument control was dropped from command declarations |  | [`test`](../../tests/Re.Cli.Tests/CompletionTests.cs) |
@@ -198,7 +199,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | sdk | 34 | 33 | 0 | 1 |
 | game | 33 | 32 | 0 | 1 |
 | launcher | 24 | 24 | 0 | 0 |
-| tooling | 17 | 17 | 0 | 0 |
+| tooling | 18 | 18 | 0 | 0 |
 | contracts | 4 | 4 | 0 | 0 |
 | conductor | 1 | 1 | 0 | 0 |
 
@@ -271,7 +272,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs`](../../tests/Re.Platform.Local.Tests/ProcessSessionsTests.cs) | test | [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0052](ledger/FR-0052-output-redaction-needs-to-account-for-overlapping-literals.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-134 guards protect a single entry and are linked from that entry.
+136 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

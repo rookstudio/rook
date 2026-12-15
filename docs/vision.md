@@ -1,6 +1,6 @@
 # Vision and non-goals
 
-Status: current · Owner: rook · Read next: [architecture.md](architecture.md)
+Status: current · Owner: rook · Read next: [architecture.md](architecture.md), [proposed ADR 0002](adr/0002-module-isolation.md)
 
 Rook is an open-source, local-first platform for gaming environments. Managing PC games usually
 means several unrelated launchers, mod managers, runtime installers and multiplayer tools, each

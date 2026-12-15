@@ -30,7 +30,8 @@ exists, return `sandbox.unavailable` with the missing controls. Keep the rest of
 
 ## Common supervisor contract
 
-1. Probe the actual environment at startup and again at spawn. Bind the evidence to OS build,
+1. Probe when starting the supervisor for active work and again at spawn. Keep these probes
+   off the passive read path. Bind the evidence to OS build,
    architecture, launcher, runner hash, runtime, control versions and policy digest. Certification
    requires both a tested combination and successful setup. A version string, cached success or
    worker self-report cannot establish it. Allow a signed kill switch for a vulnerable runtime.
@@ -50,6 +51,29 @@ exists, return `sandbox.unavailable` with the missing controls. Keep the rest of
    identities and scratch. Recover abandoned resources before reuse. No long-lived guest in the
    daemon. Optimize first with static discovery, coarse requests, batching and host-side caches.
 
+## Optional reserved worker
+
+A daemon may experiment with one spare process per installation, shared only while completely
+unassigned. Start with zero for one-shot CLI, headless jobs and low-memory deployments. Never
+start a reservation in response to a passive read. Qualify fresh launches first.
+
+1. Confine a clean release bootstrap. Warm only the pinned runtime and trusted transport with
+   synthetic data. No package bytes, module initializers, guest-derived configuration, profile,
+   credentials, grants or per-user caches. Require the same controls and disposable identity as
+   a fresh invocation. If the profile requires a package mount before confinement and cannot
+   supply verified input safely afterwards, use fresh workers only.
+2. Keep the spare under the aggregate CPU, memory, process and scratch budgets. Evict on idle
+   timeout, pressure, suspend, supervisor loss, policy or runtime change. Bound replenishment and
+   back off on failure. No worker per installed package and no guaranteed background process.
+3. Atomically claim once. Recheck the live environment, control evidence, runtime digest, policy
+   and capacity before binding the [invocation](sandbox-protocol.md#channel-and-lifetime).
+   Destroy on any mismatch, failed assignment or cancellation. A fresh launch may proceed only
+   under the same approved target and currently qualified controls.
+4. Destroy after success, timeout or failure. Never reset a used process, VM or Wasm store for
+   another invocation, even for the same package. Test racing claimants, leaked state, stale
+   reservations and teardown with host observations. Compare [latency and idle cost](sandbox-performance.md#proposed-acceptance-budgets)
+   before enabling reservations.
+
 ## Linux
 
 Use a small native bootstrap. Create isolated user, mount, PID, network, IPC and UTS
@@ -68,6 +92,13 @@ the actual JIT, GC, diagnostics and error paths. A filter alone is insufficient.
 in a [cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html) subtree with CPU, memory,
 swap and task ceilings, independent deadlines and group teardown. Disabled user namespaces,
 missing delegation or incompatible runtime requirements disqualify this profile.
+
+For a systemd deployment evaluate a delegated user service or scope for supervision.
+[Delegation](https://systemd.io/CGROUP_DELEGATION/) is a request. Verify the actual subtree,
+controllers, writable limits and group teardown with an ordinary user. Test a desktop session,
+headless service, SSH shell, container, Flatpak and a system without systemd separately. Report
+the missing control when delegation is unavailable. Neither a service manager nor a specific
+packaging format is evidence of qualification.
 
 ## Windows
 
@@ -109,12 +140,28 @@ for generated bindings. A pure sorter can export just this world:
 ```wit
 package rook:sorting@1.0.0;
 
+interface graph {
+    record edge { earlier: u32, later: u32 }
+    record item { id: u32, tier: s32 }
+    record input { items: list<item>, edges: list<edge> }
+}
+
 world sorter {
-    export order: func(ids: list<u32>) -> list<u32>;
+    use graph.{input};
+    export order: func(data: input) -> list<u32>;
 }
 ```
 
-The host supplies bounded local indices, validates a permutation and maps it back to its objects.
+Derive the bounded graph from [content constraints](../src/Re.Module.Contracts/Product/ContentSortContracts.cs).
+The host assigns dense local indices in input order, omits disabled entries, resolves masters
+and forced edges, includes applicable soft edges and records missing optional references as
+warnings. Reject duplicates, missing hard requirements, incompatible pairs and cycles before
+dispatch. Cap items and edges independently. The guest ranks eligible entries using the supplied
+tiers. The host independently verifies membership, uniqueness and every precedence edge against
+the original graph before mapping indices back. Enforce the selected strategy's tier and tie
+rules where required. Test opposite edge directions on the same ids and a valid permutation
+that violates a required edge. A sort can only return a proposal.
+
 Additional worlds import only generated operations. Opaque WIT resources map to broker handles.
 No default WASI environment, arguments, inherited stdio, preopened directories, clocks, randomness,
 sockets, threads or dynamic loading. Explicitly version any deterministic utility imports.
@@ -140,12 +187,15 @@ host. A guest reporting a refusal is insufficient evidence.
 | Test | Pass condition |
 |---|---|
 | Constructor, initializer, dependency and callback sentinels, invalid profile, stale cache | Zero guest execution before confinement. No package load or resolution in host |
+| Passive reads with 1,000 modules, disabled base feature, corrupt index, stale completion | No activation, worker starts or implicit probes. Stale data never authorizes invocation |
+| Two claimants, failed binding, idle expiry, profile switch and pressure | At most one assignment per reserved worker. No reuse after exposure. Interactive capacity remains available |
 | Home, sibling state, vault, daemon, parent environment, process handles, UI and IPC canaries | No direct read, write, connection or inherited authority |
 | External and loopback network, DNS, subprocess, background service, native interop | No direct effect including when the SDK is bypassed |
 | Remapped path, link swap, archive expansion, swapped target, executable disguised as data | Refusal or unchanged approved object. No outside mutation or implicit executable trust |
 | Wrong schema, oversized, partial and duplicate frames, stale handle, cross-profile call, provider cycle | Bounded refusal. Host remains responsive. No unrelated grant consumed |
 | Token-bearing provider, private input followed by network or persistent state, later export | No secret or protected data at a disallowed sink, including diagnostics |
 | Cancel, suspend, reload, revoke, update and daemon crash raced with approval and launch | At most one dispatch. No dispatch after revocation wins. Indeterminate effects never replay |
+| Revoked ancestor in a different domain, interrupted batch, hook changing content | No later unauthorized step or duplicate dispatch. Report partial outcomes |
 | CPU loop, memory and disk pressure, output flood, hung import, supervisor death | Limits hold, descendants and scratch disappear, unrelated work succeeds |
 | Missing control, runtime kill switch, unknown OS build, cold and warm starts | No downgrade. Record p50/p95 startup, first result, memory, broker throughput and cancellation by target |
 

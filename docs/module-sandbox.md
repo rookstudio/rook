@@ -1,6 +1,6 @@
 # Module isolation and trust
 
-Status: proposed design, no runtime protection shipped · Owner: rook · Read next: [Guest protocol](sandbox-protocol.md), [platform profiles](sandbox-platforms.md)
+Status: proposed design, no runtime protection shipped · Owner: rook · Read next: [Activation and budgets](sandbox-performance.md), [guest protocol](sandbox-protocol.md), [platform profiles](sandbox-platforms.md)
 
 [ADR 0002](adr/0002-module-isolation.md) defines the decision. [Vocabulary](../CONTEXT.md)
 defines the terms. [Security](security.md) describes the running product. All rules below are
@@ -10,6 +10,11 @@ implementation requirements, including those written in the present tense.
 would immediately read the user's home, impersonate the daemon or exit the process. Calling it must
 expose only the selected inputs and approved operations. The same rules apply to CLI, desktop,
 headless use, daemon jobs and every dependency.
+
+**Installing more modules must not add startup callbacks.** Publish declarations at installation
+and serve passive requests from a host-owned index. This includes core launcher features delivered
+as modules. A release member is eligible for privileged execution only when its operation is needed.
+[Activation and budgets](sandbox-performance.md) owns the read path, invalidation and scale tests.
 
 ## What must change in Rook
 
@@ -57,8 +62,13 @@ as the user as equally powerful. Confining its module cannot protect the host fr
 | Release member | Exact match against the launcher's protected release inventory, authorized for host execution | In-process | Full launcher privileges |
 
 Apply refusal first. The inspector assigns the origin from the verified installation transaction.
-A release may also ship ordinary guest packages without the host role. A passive recipe containing a launch instruction
-still needs the same host checks as a guest proposal. Never interpret scripts, expressions with
+Classify origin, payload kind and authorized release role independently. A verified release may
+ship passive data or an ordinary publisher guest. Explicitly record each role in its inventory.
+Check the designated role before placement. A mismatching or missing release entry is refused,
+including an attempted downgrade from host to guest. Apply publisher checks to shipped guests.
+
+A passive recipe containing a launch instruction still needs the same host checks as a guest
+proposal. Never interpret scripts, expressions with
 I/O, native libraries or Wasm as passive data. Local development uses the same runner, limits and
 broker with synthetic accounts and a separate daemon. Explicit fixture grants may enable test
 effects. Building a source project runs the author's build tools outside this model. Rook never
@@ -100,7 +110,9 @@ untrusted archive / directory
                                                  |          |
                                          refused reason     +-- passive values
                                                             +-- verified release composition
-explicit operation -> current policy + catalog + profile -> confined guest
+passive request -> authorized page from one generation -> display only
+explicit operation -> current policy + catalog + profile -> selected implementation
+                                                            | confined guest if required
                                                             | typed requests
                                     host approval <- broker -> kernel -> receipt
 ```
@@ -110,6 +122,12 @@ explicit operation -> current policy + catalog + profile -> confined guest
   names under target filesystem rules and unlisted files. Copy by opened handles to fresh private
   storage. Parse only bounded metadata in the host. Confine complex archive decoding and binary
   inspection, including PE or component validation. Never instantiate to discover features.
+- Treat the isolated decoder as hostile. Give it only the archive input and a bounded output
+  channel. The trusted inspector creates staging objects, counts actual output, hashes the bytes
+  it stores and checks the complete tree against the signed descriptor. Only the inspector can
+  assign provenance, verify signatures, decide placement or publish. A decoder verdict cannot
+  grant admission. Qualify decoding independently of guest execution. Without a safe decoder
+  refuse new complex inputs and retain inspection of already published inert metadata.
 - Replace the executable manifest and signature together. Sign a domain-separated
   [canonical JSON](https://www.rfc-editor.org/rfc/rfc8785.html) descriptor with the existing
   module role. Exclude only the detached signature. Bind publisher, id, version, host generation,
@@ -125,7 +143,8 @@ explicit operation -> current policy + catalog + profile -> confined guest
   digests before each activation. Execute only from sealed bytes or protected read-only images
   held for that generation. Never verify by path and later reopen a mutable original. Caches,
   completion data, receipts and history are hints. A failure leaves the prior valid revision intact
-  unless it too is denied. Removal and inspection remain possible with all runners disabled.
+  unless it too is denied. Removal and viewing published metadata remain possible with all
+  runners disabled.
 
 ### Offline and update semantics
 
@@ -146,6 +165,20 @@ the same publisher, namespace, schemas, destinations and equal or smaller scope.
 requires verified continuity and fresh consent. Rollback re-enters inspection under today's policy.
 Never restore grants from backups or migrate private state to a different principal implicitly.
 
+## Transition between launcher generations
+
+- Give the new format its own package store outside every legacy discovery root, with distinct
+  catalog, snapshot and daemon protocol versions. Never write guest payloads into a directory
+  that an older CLI or daemon scans for startup assemblies. Refuse overlapping configured roots.
+- Stop and drain the legacy daemon before enabling the new store. Require matching host generation
+  and profile identity on attach, reload and queued work. Refuse mixed generations. An older
+  launcher cannot enforce the new policy. Keep its discovery roots separate across rollback.
+- Keep existing installations visible as inert migration candidates. Import only replacements
+  that pass the new inspector. Move user data through explicit, schema-checked imports. Never
+  translate old trust history, prompts, cached routes or settings into grants. Preserve originals.
+- Test upgrade, failed upgrade, concurrent older clients and launcher rollback with sentinel
+  packages. A failed cut leaves the new store closed. Never recover by executing a legacy entry.
+
 ## What survives the contract break
 
 | Integration | Guest-owned behavior | Host-owned behavior |
@@ -157,31 +190,27 @@ Never restore grants from backups or migrate private state to a different princi
 | Account providers | Describe a supported login flow and display capabilities | Validate issuer and audience independently, own trusted UI and exchange secrets. Bespoke credential code needs release review |
 | [Daemon jobs](../src/Re.Module.Contracts/Application/SubmitContracts.cs) | Export a resumable operation and validated checkpoint | Persist work, reauthorize, supervise, attach and cancel |
 
-Start with the sorter on Linux x86-64. It exercises discovery, dispatch, a hostile result and
-worker teardown without needing filesystem or network grants. Add the metadata preview next
-to prove an optional network import and host-owned commit. Use a game with an external handoff
-and a game with a managed runtime as the next two tests of expressive power. Do not paper over
-missing operations with an unrestricted compatibility bridge.
-
 ## Implementation order and release criteria
 
-This is a breaking cut. Develop behind a closed admission path. Never expose a temporary mode
-that runs external packages as trusted legacy entries.
+Start with prototypes behind closed admission. Keep the public SDK unchanged until the first
+two stages have evidence. No stage exposes external packages through trusted legacy adapters.
 
-| Order | Owner and deliverable | Required evidence before enabling |
+| Stage | Owners and deliverable | Evidence required to advance |
 |---|---|---|
-| 1 | Rook release tooling, Re.Modules and CLI separate inventory, inspection and catalog. Remove permissive external loading and the command-only isolation switch | A sentinel package stays inert through install, verify, update, rollback, help, completion, list, status, reload and refusal. A guest dependency cannot resolve in the launcher |
-| 2 | Re.Host binds descriptor-backed contributions. Re.Application owns policy, approvals and typed operations. Re.Platform.Local supervises runners. Re.Kernel remains domain-neutral | Pure sorting and a metadata preview work end to end. Refused plans leave no effect. Pass the [platform tests](sandbox-platforms.md) per runtime and RID |
-| 3 | SDK, analyzers, testing package and rook-devkit generate descriptors, clients, fixtures and diagnostics. rook-registry verifies package and index agreement | The same guest fixtures work through CLI, daemon and desktop. No runtime reflection on guests in the host |
-| 4 | rook-modules and rook-games migrate providers and games, including recipes, authentication, deployment, external handoff and netplay | Negative tests cover every [privileged operation](sandbox-protocol.md), withdrawal, interrupted effects and recovery. No game-specific branch in shared code |
-| 5 | Qualify additional managed, Wasm and VM targets independently | Publish only measured combinations with limits, support status, security review and a tested emergency disable path |
+| 1. Read path | Re.Modules, release tooling and CLI prototype static descriptors, inventory, inspection and indexed views | Run the [scale matrix](sandbox-performance.md#evidence-before-changing-the-sdk). A sentinel stays inert through install, verify, update, rollback, help, completion, list, status, reload and refusal. No guest dependency resolves in the launcher |
+| 2. Execution | Re.Platform.Local qualifies one Linux x86-64 runner. Re.Host binds descriptors. Re.Application prototypes grants and batched operations | Validate the constrained sorter and metadata preview. Measure a real managed dependency tree and evaluate the component target for pure work. Compare fresh and reserved workers under the [platform suite](sandbox-platforms.md#qualification-suite). Keep unqualified targets disabled |
+| 3. Contract | SDK, analyzers, testing package and rook-devkit generate descriptors, clients, fixtures and diagnostics. rook-registry checks package and index agreement | One fixture through CLI, daemon and desktop. No host reflection on guest code. Prove upgrade, disable, recovery and rollback before opening admission |
+| 4. Features | Base modules, rook-modules and rook-games migrate providers, recipes, accounts, deployment, external handoff and netplay. Re.Kernel stays domain-neutral | Prove offline library reads, a store handoff and a managed game through exit. Test each [privileged operation](sandbox-protocol.md#privileged-operations), interrupted steps and revocation. No game-specific branch in shared code |
+| 5. More targets | Qualify additional managed, component and VM targets independently | Publish measured combinations with limits, support status, security review and a tested emergency disable path |
 
-Before merging the contract change, follow [versioning](../../rook-core/docs/versioning.md),
-rebuild all consumers and regenerate approvals and locks with recorded reasons. Replace current
-assumptions in security, vision, invariants, schema, compatibility, developer and release docs
-when behavior changes. Keep unported features explicitly unavailable. No legacy execution adapter.
+Stages describe proof order. Before merging the breaking contract, follow
+[versioning](../../rook-core/docs/versioning.md), rebuild all consumers and regenerate approvals
+and locks with recorded reasons in the same change. Replace current assumptions in security,
+vision, invariants, schema, compatibility, developer and release docs when behavior changes.
+Keep unported features explicitly unavailable.
 
 Run the [executable policy model](../workspace/sandbox-model.py) with
-`python3 workspace/sandbox-model.py` from rook. It enumerates placement evidence, attenuated
-delegations and interleavings of a single launch ticket. It assumes verified inputs and serialized
-transitions. Testing those assumptions requires the production inspector, broker and OS suite.
+`python3 workspace/sandbox-model.py` from rook. The workspace verifier runs it too. It checks
+finite examples of placement, passive requests, one-use workers, delegation and recovery.
+It assumes verified inputs and serialized transitions. Only the production inspector, broker,
+OS suite and measurements can establish real isolation and performance.

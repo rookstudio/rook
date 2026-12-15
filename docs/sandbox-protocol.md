@@ -57,6 +57,37 @@ Use the same fixtures, generated clients and typed errors against a deterministi
 and the actual runner. The devkit should explain denied calls, preview grants, simulate offline
 and cancellation, and replay sanitized fixtures. Analyzers flag ambient APIs for usability only.
 
+## Batch work inside one invocation
+
+A module author can use ordinary C# libraries, async code and bounded parallel computation inside
+a qualified managed guest. The SDK generates clients for domain operations. File loops, downloads,
+hashing, caching and journalling stay with the host when they touch host resources. For example,
+a sorter can accept a projected graph in its input without requesting a single file.
+
+| Export mode | Inputs and imports | Output |
+|---|---|---|
+| Pure | Bounded projected values, no imports | Computed result with inherited sensitivity |
+| PublicLookup | Public input, fixed host-selected source and parameters | Validated public fields, no ambient network |
+| PrivateOffline | Selected private objects, no external calls or shared writes | Private result returned to the authorized host view |
+| Draft | Scoped snapshots and bounded host queries consistent with their labels | Proposed changes for independent host review |
+
+These are initial ceilings. A mode never confers access. A draft cannot commit itself or change
+mode within an invocation. Split a public fetch from a private computation. Keep the public inputs
+independent of private output. Additional modes need a reviewed policy before activation.
+
+For a large collection the host issues a snapshot id tied to the selected object revision and
+field set. Project local indices, constraints and only the requested fields. Page or stream under
+credits with a total item and byte ceiling. Bind cursors to that invocation, snapshot, order and
+filter. Refuse mixed revisions. A descriptor declares an upper bound on page size and calls.
+Reject an oversized request before allocating or executing any part. Reserve weighted costs for
+items, bytes, provider fan-out and work, even if they arrive in a single frame.
+
+A batch response identifies each item by host-issued index. Reject duplicates, omissions,
+unknown indices and results outside the declared schema. Validate all required items before
+offering an apply plan. Return typed partial failures only where the operation allows them.
+One approval can cover a whole validated diff. Each effect still passes its own commit check.
+An interrupted batch reports committed, refused, pending and uncertain steps separately.
+
 ## Three operations at the host seam
 
 | Interface | Owner and invariant |
@@ -77,9 +108,10 @@ effect requires a reviewed broker implementation, permission text, validator and
 
 - Register host-owned adapters at Re.Host points. Keep ownership, cardinality, conflict and
   minimum-trust checks. Only serializable points can cross the seam. Replace runtime provider
-  interfaces with typed requests. A pure sort result must be a permutation of the supplied ids.
-  A status result cannot grant launch rights. Keep opaque provider-specific payloads in the
-  declared namespace and size limit. The kernel never interprets them.
+  interfaces with typed requests. The host checks both
+  permutation and ordering against the [original graph](sandbox-platforms.md#webassembly).
+  A status result cannot grant launch rights. Keep opaque
+  provider-specific payloads in the declared namespace and size limit. The kernel never interprets them.
 - Reserve platform routes, ids, aliases and security UI. Shared roots require explicit subroute
   ownership. Reject collisions after CLI normalization. Dynamic providers publish bounded,
   validated snapshots under declared templates via an explicit refresh. Help, completion and
@@ -91,7 +123,12 @@ effect requires a reviewed broker implementation, permission text, validator and
   policies and the selected object. B cannot use its unrelated standing rights on A's behalf.
   Bind returned data to the same flow restrictions. Charge both budgets, reject cycles, cap depth,
   propagate deadlines and revoke descendants. Never hold a host lock across guest execution.
-  No guest-to-guest channel or shared mutable directories.
+  No guest-to-guest channel or shared mutable directories. Start with one delegated edge.
+  Reject deeper calls until the full chain has passed concurrent revocation tests.
+- Record every ancestor principal, domain, revision, invocation, policy epoch, grant, expiry
+  and remaining budget in the host table. Intersect all ceilings at use. Closing an ancestor
+  invalidates descendants immediately, including queued requests. The final broker decision
+  rechecks the chain even if worker cancellation has yet to arrive.
 
 ## Broker decision
 
@@ -145,6 +182,12 @@ fixed sink. Otherwise split work into a public fetch and a separate offline comp
 no return path to the fetcher. A user-directed share requires review of the exact payload and
 recipient. Do not promise general information-flow security against covert channels.
 
+Apply the same labels to cache entries, derived ids, errors, progress, checkpoints, journals,
+queued requests and continuations. Persist necessary labels and source identity with durable
+data. Reauthorize reads after restart and on each page. Missing labels deny release. Serialize
+label changes with outstanding transfers. Drain or deny conflicting calls before releasing
+private input. Never send private diagnostics, titles or hit indicators to a public sink.
+
 ### Privileged operations
 
 | Need | Guest receives or proposes | Enforcement at the host |
@@ -174,34 +217,59 @@ extension, digest from the guest or signed recipe cannot downgrade this classifi
    them to a process or store request. Validate argument semantics as well as quoting. Reject
    arbitrary switches, response files, executable paths, injection variables, hooks and external
    handlers. New engines can use a reviewed declarative template or a release adapter.
-3. The host runs [LauncherLaunchGate](../src/Re.Application/Launching/LauncherLaunchGate.cs)
-   for every path including store, recipe, daemon and join. Check recovery and update policy.
-   Show executable and content identities, effective arguments, environment, paths, secret
-   recipient, ownership, detach policy, hooks and external destination. Bind approval to their
-   canonical plan hash, principal, epoch and expiry. Never put secret values in the hash input.
-   Refuse secret delivery to a user-imported or modified target without independent recipient
-   verification. Secrets delivered to a trusted child are exposed to that child.
-4. Return a single-use ticket. At the guest's final start request, lock and recheck target
-   identities, content, policy, gate and ticket. Consume atomically. Hold the verified image and
-   prevent substitution through start or refuse. Adapt to [LaunchWorkflow](../src/Re.Application/Launching/LaunchWorkflow.cs)
-   and its exact approved starter for a local process. Journal and dispatch store handoffs through
-   a separate fixed adapter. Preserve [ADR 0007](../../rook-core/docs/adr/0007-launch-is-a-handoff-of-trust.md).
-   Never accept a guest-created ProcessSpec or assume matching strings establish trust.
-5. The host owns supervision. Give the guest a bounded status, never raw process output. Run
-   follow-up logic under fresh checks. For long play, persist a continuation id and validated
-   inputs, release the worker and resume via a new invocation. A lost outcome after durable intent
-   is indeterminate. Never auto-replay a launch, external share or other irreversible effect.
+
+### Prepare, freeze, approve, commit
+
+Use the same sequence for CLI, desktop, daemon, store, recipe and join. The current
+[launch gate](../src/Re.Application/Launching/LauncherLaunchGate.cs) can invoke
+[deployment recovery](../src/Re.Application/Launching/ContentDeploymentRecoveryGate.cs) and
+[automatic updates](../src/Re.Application/ContentUpdates/ContentUpdateWorkflow.cs).
+Split this work from the final check before integrating the guest path.
+
+1. **Prepare.** Resolve recovery first. Give each update its own authorization, required code
+   decision and journal. A preview only reports pending work. A stored automatic-update preference
+   cannot approve new executable bytes. Recompute inputs after any authorized mutation.
+2. **Freeze.** The host resolves a canonical, ordered plan with stable operation and step ids,
+   dependencies, executable and content identities, effective arguments, environment, paths,
+   trusted hook definitions, ownership, detach policy, target, external destination and secret
+   recipient. Bind the chosen runtime, policy epochs, principal and expiry. Hash references only,
+   never secret values. Reject an unverified recipient, including modified targets.
+3. **Approve.** Present that exact plan in trusted UI. Bind one approval to its digest and issue
+   a single-use ticket to request the plan. A changed input requires a new plan and decision.
+   No guest-created ProcessSpec, arbitrary hook or substitution by matching path strings.
+4. **Commit.** Consume the ticket once into a host-owned operation. Give each allowed step
+   one durable claim keyed by operation and step. Recheck predecessor outcomes, current authority,
+   approval, expiry, recovery state, update requirements and held identities at each dispatch.
+   This final check is read-only. Never call a guest, fetch, recover or apply an update here.
+   If a hook changes approved content, stop before the next step. Hold verified images through
+   start or refuse. Record intent and dispatch under the coordinator below.
+
+Preserve [ADR 0007](../../rook-core/docs/adr/0007-launch-is-a-handoff-of-trust.md).
+Adapt [LaunchWorkflow](../src/Re.Application/Launching/LaunchWorkflow.cs) so pre-launch hooks,
+the main process and post-exit hooks each use a separate approved starter. Journal a store handoff
+through a fixed adapter with the same check. A failed pre-hook blocks the main step. Only a
+confirmed supervised exit can satisfy an exit dependency. Never deliver launch secrets to hooks.
+A trusted child that receives a secret can access it.
+
+The host owns waiting, cancellation and reporting after accepting the plan. Release the worker
+during long play. Return bounded status only. A guest continuation uses a fresh invocation and
+reauthorized inputs. Resume an unstarted follow-up only with fresh authority and a known
+predecessor outcome. A lost outcome after durable intent is indeterminate. Never replay a launch,
+external share or other irreversible effect. Test revocation between hooks, a crash on either
+side of main dispatch and a duplicate request from a restarted daemon.
 
 ## Channel and lifetime
 
 Use a dedicated inherited pair of unidirectional pipes per invocation, or an equivalently private
 VM transport. No listener, public endpoint, environment secret, shared process stdout, CLI prompt
 protocol or daemon RPC. Match the worker process or VM to the supervisor launch record. Negotiate
-the exact protocol and descriptor hashes under a short deadline. The handshake detects mismatches.
-Only supervisor evidence can establish confinement. Send package bytes and input after that check.
+the release protocol under a short deadline. Only supervisor evidence can establish confinement.
+At assignment recheck controls, bind one fresh channel identity, principal, invocation, revision
+and exact descriptor hash. Exchange package information and inputs only after those checks.
+The handshake detects mismatches. A reservation carries no earlier guest channel or authority.
 
 ```text
-supervisor: create -> confine -> verify -> hello -> bind revision -> invoke -> close -> reap
+supervisor: create -> confine -> verify -> hello -> [reserve] -> assign -> invoke -> close -> reap
 guest:      ready -> [request -> response | progress | chunk]* -> result | failure
 host:       may cancel at any point -> invalidate handles -> stop -> force reap on timeout
 ```
@@ -215,7 +283,7 @@ on the wire. Cancel pending calls and close on malformed traffic, partial EOF or
 stdout and stderr separately under a discard cap, never parse them as trusted output.
 
 Initial test budgets per interactive invocation are 1 MiB per frame, depth 32, 64 KiB per chunk,
-8 MiB cumulative messages, 8 concurrent requests, 128 requests total, delegation depth 4, 5 s
+8 MiB cumulative messages, 8 concurrent requests, 128 requests total, one delegated edge, 5 s
 bootstrap, 30 s active wall time and 1 s cancellation grace. Use a host-owned deadline independent
 of guest progress. Bound prompt waits separately. Long transfers are host jobs with explicit byte
 and time ceilings. Test 256 MiB worker memory, 1 CPU equivalent, 64 tasks and 32 MiB scratch as
@@ -233,12 +301,19 @@ through the journal, and report what escaped cancellation. Never retroactively p
 
 Use the same profile-scoped coordinator for one-shot commands and daemon work. Acquire an
 exclusive process-owned lock for the short dispatch section, reread the durable epoch, claim
-the operation id and persist intent, then initiate the effect before releasing the lock.
+the operation and step ids and persist intent, then initiate the effect before releasing the lock.
+Make the claim and intent one durable transaction, or use one authoritative journal with equivalent
+recovery. A repeated id with changed inputs is refused. Return existing status for an authorized
+duplicate. A new channel cannot clear a claim.
 Never wait for a guest, prompt, download or process exit under this lock. Split asynchronous work
 at the actual dispatch and commit points. Check each network request and each file commit there.
 A crash releases the lock but leaves the intent for recovery. Reject mutations on storage that
 cannot support the required locking and durability. Use a separate monotonically increasing
-revocation sequence shared across profiles for each trust domain. Acquire domain before profile.
+revocation sequence shared across profiles for each trust domain. Acquire all distinct domains
+in canonical id order before the profile lock. Revalidate every ancestor and the leaf under
+these locks, including domain revocations and deadlines. Retry resolution outside the locks if
+the chain changed. Test two processes dispatching and revoking across different domains in both
+orders. Once any applicable revocation wins, no subsequent step may dispatch.
 
 Persist job owner, operation, input hash, target, revision, state and receipt, never live grants,
 callbacks or command closures. On restart or reload reauthorize before resuming. No automatic

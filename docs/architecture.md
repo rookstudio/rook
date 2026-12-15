@@ -1,6 +1,6 @@
 # Architecture
 
-Status: current · Owner: rook · Read next: [app-invariants.md](app-invariants.md)
+Status: current · Owner: rook · Read next: [app-invariants.md](app-invariants.md), [proposed activation model](sandbox-performance.md)
 
 Rook is a modular platform, not a single launcher binary with game branches. The base artifact
 contains the host, the kernel, durable product services, the CLI and the desktop transport. Games,

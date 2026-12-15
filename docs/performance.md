@@ -1,6 +1,6 @@
 # CLI performance
 
-Status: current · Owner: rook · Read next: install.md, runbook.md, [native-candidates.md](native-candidates.md)
+Status: current · Owner: rook · Read next: [Native candidates](native-candidates.md), [proposed module budgets](sandbox-performance.md)
 
 The launcher is one short-lived process per command. A command pays runtime start, the product
 store, module admission and registration, plugin composition, catalog construction, then the
@@ -111,12 +111,10 @@ build.
 - **ReadyToRun for official modules.** Isolated module A/B is confounded by mixed dependency bytes;
   a module set must be rebuilt and provenance-checked together. The committed release path remains
   IL modules and a ReadyToRun host.
-- **A module-independent fast path for `rl` / `module list`.** Implemented only for declared game
-  roots. `--help`, completion, home, diagnostics and extension commands still need the full
-  surface; a general cache of the command catalog would have to invalidate on binary identity,
-  trust mode and dynamic sources.
-- **Persisting the command catalog.** Invalidation would have to cover binary identity, trust mode
-  and dynamic sources; a stale route is worse than a rebuild.
+- **General persistent command catalog.** The current CLI builds live routes from activated
+  plugins. The installed [completion helper](../tools/Re.Cli.Completion/Program.cs) can read a
+  snapshot. A general index for the [proposed passive path](sandbox-performance.md) depends on
+  static contributions and generation-aware invalidation across binary, trust and source changes.
 
 ## Native boundary
 

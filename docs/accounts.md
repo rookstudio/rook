@@ -17,8 +17,9 @@ AccountProvider -> AccountCapability -> GameModule
 A game asks for a capability, not for a provider-specific account type:
 
 ```text
-Minecraft -> minecraft:java-session OR minecraft:elyby-session
-Sunrise   -> minecraft:java-session
+Minecraft -> minecraft:game-session              (any launch provider)
+          -> minecraft:java-session              (official licence proof only)
+Sunrise   -> minecraft:java-session              (official session only)
 Terraria  -> steam:ticket (future)
 ```
 
@@ -89,13 +90,18 @@ Capabilities are open strings. The shipping ones are:
 
 | Capability | Issuer | Consumers |
 |---|---|---|
-| `minecraft:java-session` | Microsoft/Xbox | Minecraft, Sunrise |
-| `minecraft:elyby-session` | Ely.by | Minecraft |
+| `minecraft:java-session` | Microsoft/Xbox | Sunrise and Minecraft's official licence gate |
+| `minecraft:game-session` | Microsoft/Xbox, Ely.by, future providers | Minecraft launch |
 | `steam:ticket` | future Steam provider | future Steam-backed game |
 
-Minecraft asks for both Minecraft flavors in one broker call. Sunrise asks only for
-`minecraft:java-session`, so an Ely.by account is correctly refused for online Sunrise rather than
-being passed through as a Mojang session.
+`minecraft:java-session` is the official Mojang/Microsoft session capability: Sunrise asks for it
+directly, and Minecraft uses `Supports(account, "minecraft:java-session")` as the entitlement proof
+for game-file downloads and `--offline`. `minecraft:game-session` is the provider-neutral Minecraft
+launch session: any provider that can supply a Minecraft-compatible online session advertises it
+and returns the same named material contract. Minecraft never inspects `Account.Provider` and does
+not know which official or third-party provider is selected. A third-party provider therefore
+enables online play without requiring a Microsoft account, while official downloads remain gated
+by the separate official capability.
 
 `IAccountSessionBroker.AcquireAsync(account, capabilities)` selects the first capability the
 provider advertises, refreshes an expiring credential, and returns an `AccountSession`. The session
@@ -103,8 +109,23 @@ is broker-issued and opaque: its credential reference and source vault are priva
 for a read-only `ProjectCredential()` projection bound to that one credential. It cannot use the
 session to read another account. `Supports(account, capability)` answers the same question without
 refreshing or reading a credential, so a game status can say whether an online session is
-available before Play is attempted. A game converts the access token to its own launch boundary;
-the token never enters product metadata, command arguments, logs or JSON.
+available before Play is attempted.
+
+For game sessions that need more than one derived value, `IAccountSessionBroker.AcquireMaterialAsync`
+asks an `IAccountSessionProvider` to derive named values behind an operation-scoped
+`AccountSessionLease`. The lease owns temporary vault references and deletes them when disposed.
+Minecraft's `minecraft:game-session` material contract is:
+
+| Material name | Meaning |
+|---|---|
+| `username` | Minecraft player name |
+| `uuid` | Minecraft profile UUID |
+| `user-type` | Provider-supplied authentication type passed through to Minecraft |
+| `access-token` | Operation-scoped session token |
+
+Providers validate missing material and return it with `AccountSessionResult`; the game maps the
+names to its own process-boundary placeholders and never branches on a provider id. The token never
+enters product metadata, command arguments, logs or JSON.
 
 ### Selection
 
@@ -143,8 +164,10 @@ No game module references a provider module. The account plugin owns its `re.acc
 scope.
 
 Minecraft consumes `IAccountDirectory` and `IAccountSessionBroker`; `Re.Module.Minecraft` no longer
-owns account commands or credential storage. Sunrise does the same through
-`SunrisePlatformSessions`.
+owns account commands or credential storage, and has no provider-specific branches. Both Microsoft
+and Ely.by implement `IAccountSessionProvider` for the generic `minecraft:game-session` material
+contract, while Microsoft also supplies the official `minecraft:java-session` capability. Sunrise
+does the same through `SunrisePlatformSessions`.
 
 ## Commands
 
@@ -202,8 +225,9 @@ The account core stores only the name. Each game derives its own local identity:
 - Removing `Re.Module.Minecraft` still allows account login and local account management; Sunrise
   needs the Microsoft provider and reports a capability refusal rather than referencing a
   Minecraft plugin.
-- An Ely.by account is refused for online Sunrise and for Minecraft downloads, while it can still
-  launch an installed Minecraft instance online.
+- An Ely.by account is refused for online Sunrise and for Minecraft downloads and `--offline`,
+  while it can still launch an installed Minecraft instance online through the generic
+  `minecraft:game-session` material contract.
 - Selecting a Steam account for Minecraft reports a capability mismatch before launch.
 - Tokens are absent from product state, command lines, logs, journals and JSON output.
 
@@ -212,11 +236,12 @@ The account core stores only the name. Each game derives its own local identity:
 - Provider modules are trusted startup code; optional signed manifests are verified before load,
   but there is no sandbox. A running daemon hot-unloads a module generation; a one-shot process
   exits. Permissions are advisory.
-- The account record carries a primary `profileId` in addition to `profiles`; Minecraft uses it
-  for launch identity.
-- Microsoft currently advertises the Minecraft Java capability, not a generic Microsoft identity
-  capability. A future non-Minecraft Microsoft-backed game needs another capability, not a new
-  account type.
+- The account record carries a primary `profileId` in addition to `profiles`; providers publish
+  the Minecraft profile under `profiles["minecraft:java"]`, and the game consumes the generic
+  session material rather than a provider id.
+- Microsoft currently advertises the official Minecraft Java capability, not a generic Microsoft
+  identity capability. A future non-Minecraft Microsoft-backed game needs another capability, not
+  a new account type.
 - Account list/show rendering is plain; the former Minecraft skin preview was not moved into the
   provider-neutral surface.
 - Steam remains a future provider module.

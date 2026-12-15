@@ -13,9 +13,10 @@
 
 `contributes.commandRoots` on the Ely.by and Microsoft account provider manifests listed every
 account-using game root: `hytale`, `ss14` and `sunrise` were present even though Ely.by only
-provides `minecraft:elyby-session` and Microsoft only supplies the `minecraft:java-session`
-capability consumed by Minecraft and Sunrise. Running `rl hytale`, `rl ss14` or `rl sunrise`
-therefore loaded and registered unrelated authentication providers under lazy composition.
+provides the generic `minecraft:game-session` launch material and Microsoft supplies the official
+`minecraft:java-session` capability consumed by Sunrise and by Minecraft's licence gate. Running
+`rl hytale`, `rl ss14` or `rl sunrise` therefore loaded and registered unrelated authentication
+providers under lazy composition.
 
 ## Cause
 

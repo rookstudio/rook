@@ -43,7 +43,7 @@ stale `ref:`, fails `workspace`.
 
 `workspace.json` is the source of truth: managed repository paths, URLs, gates, solutions, the
 `dependsOn` graph used to build consumers, and the external source dependency (`ReLib`).
-Respect.CommandLine is a NuGet package pinned in each repository's `Directory.Packages.props`.
+Respect.CommandLine is a NuGet package pinned in `rook/Directory.Packages.props`.
 
 ### Build lock
 

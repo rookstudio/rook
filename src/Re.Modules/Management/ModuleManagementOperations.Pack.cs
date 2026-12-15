@@ -369,31 +369,32 @@ internal sealed partial class ModuleManagementOperations
     {
         var root = Path.Combine(modulesRoot, moduleId);
         var temporary = archive + ".tmp";
-        using var file = File.Create(temporary);
-        using var gzip = new GZipStream(file, CompressionLevel.SmallestSize);
-        using var tar = new TarWriter(gzip, TarEntryFormat.Gnu);
-        WriteDirectory(tar, moduleId + "/");
-        foreach (var path in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
-                     .OrderBy(path => Relative(root, path), StringComparer.Ordinal))
         {
-            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
-                throw new IOException($"Package contains a link: {Relative(root, path)}");
-            var entry = new GnuTarEntry(
-                TarEntryType.RegularFile,
-                moduleId + "/" + Relative(root, path))
+            using var file = File.Create(temporary);
+            using var gzip = new GZipStream(file, CompressionLevel.SmallestSize);
+            using var tar = new TarWriter(gzip, TarEntryFormat.Gnu);
+            WriteDirectory(tar, moduleId + "/");
+            foreach (var path in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+                         .OrderBy(path => Relative(root, path), StringComparer.Ordinal))
             {
-                ModificationTime = DateTimeOffset.UnixEpoch,
-                Uid = 0,
-                Gid = 0,
-                UserName = string.Empty,
-                GroupName = string.Empty,
-                Mode = ArchiveMode(path),
-            };
-            using var data = File.OpenRead(path);
-            entry.DataStream = data;
-            tar.WriteEntry(entry);
+                if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException($"Package contains a link: {Relative(root, path)}");
+                var entry = new GnuTarEntry(
+                    TarEntryType.RegularFile,
+                    moduleId + "/" + Relative(root, path))
+                {
+                    ModificationTime = DateTimeOffset.UnixEpoch,
+                    Uid = 0,
+                    Gid = 0,
+                    UserName = string.Empty,
+                    GroupName = string.Empty,
+                    Mode = ArchiveMode(path),
+                };
+                using var data = File.OpenRead(path);
+                entry.DataStream = data;
+                tar.WriteEntry(entry);
+            }
         }
-        file.Flush();
         File.Move(temporary, archive, overwrite: true);
     }
 

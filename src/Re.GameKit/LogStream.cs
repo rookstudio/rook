@@ -32,13 +32,15 @@ public static class LogStream
         ArgumentNullException.ThrowIfNull(record);
         if (machineReadable)
         {
-            writer.WriteLine(Format(record));
+            writer.Write(Format(record));
+            writer.Write('\n');
             return;
         }
 
-        writer.WriteLine(record.Level == LogLevel.Unknown
+        writer.Write(record.Level == LogLevel.Unknown
             ? record.Text
             : $"[{Name(record.Level)}] {record.Text}");
+        writer.Write('\n');
     }
 
     /// <summary>Reads one log frame. A plain line or another JSON frame returns false; an unknown

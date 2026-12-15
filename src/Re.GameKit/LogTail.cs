@@ -289,8 +289,13 @@ public static class LogTailReader
             reset |= cursor is not null;
         }
 
+        var startsOnLineBoundary = true;
         if (start > 0)
+        {
+            stream.Seek(start - 1, SeekOrigin.Begin);
+            startsOnLineBoundary = stream.ReadByte() == '\n';
             stream.Seek(start, SeekOrigin.Begin);
+        }
         var length = bytes - start;
         if (length <= 0)
         {
@@ -326,7 +331,7 @@ public static class LogTailReader
         var text = Encoding.UTF8.GetString(buffer);
         if (text.Length > 0 && text[0] == '\uFEFF')
             text = text[1..];
-        if (windowed)
+        if (windowed && !startsOnLineBoundary)
         {
             var firstBreak = text.IndexOf('\n');
             text = firstBreak >= 0 ? text[(firstBreak + 1)..] : string.Empty;

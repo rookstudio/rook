@@ -27,14 +27,8 @@ public sealed class FingerprintLedgerTests : IDisposable
 
     public void Dispose()
     {
-        try
-        {
-            Directory.Delete(_root, recursive: true);
-        }
-        catch (IOException)
-        {
-            // A background flush that lost its directory is already a no-op.
-        }
+        if (Directory.Exists(_root))
+            TestDirectory.Delete(_root);
     }
 
     [Fact]

@@ -768,7 +768,10 @@ public sealed class ModuleManagementTests
         var audited = await rl.RunAsync("module", "audit");
 
         audited.Exit.Should().Be(1);
-        audited.Written.Should().Contain("Trust store").And.Contain("could not be read");
+        var flattened = string.Join(
+            ' ',
+            audited.Written.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        flattened.Should().Contain("Trust store").And.Contain("could not be read");
         var listed = await rl.RunAsync("module", "list");
         listed.Exit.Should().Be(0);
         listed.Written.Should().Contain(SampleId);

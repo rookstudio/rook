@@ -256,12 +256,12 @@ jobs:
           $sandbox = Join-Path $env:RUNNER_TEMP ("rook-desktop-smoke-" + [guid]::NewGuid().ToString('N'))
           $local = Join-Path $sandbox 'local'
           $roaming = Join-Path $sandbox 'roaming'
-          $home = Join-Path $sandbox 'home'
-          New-Item -ItemType Directory -Force -Path $local, $roaming, $home | Out-Null
+          $homeDir = Join-Path $sandbox 'home'
+          New-Item -ItemType Directory -Force -Path $local, $roaming, $homeDir | Out-Null
           $token = Join-Path $local 'rook/daemon.token'
           $launcherLog = Join-Path $local 'rook/logs/launcher.log'
-          $env:HOME = $home
-          $env:USERPROFILE = $home
+          $env:HOME = $homeDir
+          $env:USERPROFILE = $homeDir
           $env:APPDATA = $roaming
           $env:LOCALAPPDATA = $local
           $env:ROOKD_TOKEN_FILE = $token

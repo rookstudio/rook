@@ -285,13 +285,37 @@ public sealed class LauncherModuleSet : IDisposable
         _dynamicSources = null;
         _pluginVerification.Clear();
         context.Unload();
-        foreach (var snapshot in _snapshots)
-        {
-            LauncherModuleSet.TryDeleteDirectory(snapshot);
-            LauncherModuleSet.ForgetEphemeralSnapshot(snapshot);
-        }
+        context = null;
+        DeleteEphemeralSnapshots();
         _snapshots.Clear();
         return true;
+    }
+
+    private void DeleteEphemeralSnapshots()
+    {
+        foreach (var snapshot in _snapshots)
+        {
+            if (LauncherModuleSet.TryDeleteDirectory(snapshot))
+            {
+                LauncherModuleSet.ForgetEphemeralSnapshot(snapshot);
+                continue;
+            }
+
+            // Windows keeps a loaded assembly mapped until the collectible context is actually
+            // collected; unload is cooperative. Retry with collection so a disposed generation
+            // does not leak its private tree.
+            for (var attempt = 0; attempt < 20; attempt++)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                if (LauncherModuleSet.TryDeleteDirectory(snapshot))
+                {
+                    LauncherModuleSet.ForgetEphemeralSnapshot(snapshot);
+                    break;
+                }
+                Thread.Sleep(10);
+            }
+        }
     }
 
     internal void RecordSnapshot(string path) => _snapshots.Add(path);
@@ -323,18 +347,18 @@ public sealed class LauncherModuleSet : IDisposable
         }
     }
 
-    internal static void TryDeleteDirectory(string path)
+    internal static bool TryDeleteDirectory(string path)
     {
         try
         {
             if (Directory.Exists(path))
                 Directory.Delete(path, recursive: true);
+            return true;
         }
         catch (Exception exception)
             when (exception is IOException or UnauthorizedAccessException)
         {
-            // A collectible context releases its files when the runtime reaches collection; the
-            // next process start removes the private snapshot if Windows still holds a handle.
+            return false;
         }
     }
 

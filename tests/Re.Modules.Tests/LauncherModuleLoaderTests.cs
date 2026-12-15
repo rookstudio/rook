@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using FluentAssertions;
 using Re.Module.Sdk;
 using Re.Sample.ExternalModule;
@@ -12,7 +13,7 @@ public sealed class LauncherModuleLoaderTests
     public void PermissiveTrust_LoadsAnUnsignedModule()
     {
         using var tree = new TempTree();
-        var moduleDirectory = tree.PathFor("modules/external-sample");
+        var moduleDirectory = Path.Combine(tree.PathFor("modules"), "external-sample");
         CopySample(moduleDirectory);
 
         var loaded = LauncherModuleLoader.Load(tree.PathFor("modules"), new ModuleServices());
@@ -477,6 +478,7 @@ public sealed class LauncherModuleLoaderTests
         var generation = Directory.GetDirectories(
             Path.Combine(cacheRoot, "external-sample")).Single();
         var snapshotAssembly = Path.Combine(generation, assemblyName);
+        WaitForWritable(snapshotAssembly);
         var bytes = File.ReadAllBytes(snapshotAssembly);
         bytes[0] ^= 0xff;
         File.WriteAllBytes(snapshotAssembly, bytes);
@@ -602,6 +604,30 @@ public sealed class LauncherModuleLoaderTests
         foreach (var file in Directory.GetFiles(source))
         {
             File.Copy(file, Path.Combine(directory, Path.GetFileName(file)), overwrite: true);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void WaitForWritable(string path)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                using var probe = new FileStream(
+                    path,
+                    FileMode.Open,
+                    FileAccess.Write,
+                    FileShare.ReadWrite | FileShare.Delete);
+                return;
+            }
+            catch (Exception exception) when (attempt < 100
+                && exception is IOException or UnauthorizedAccessException)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                Thread.Sleep(25);
+            }
         }
     }
 }

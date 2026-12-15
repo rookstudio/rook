@@ -167,6 +167,13 @@ public class CliAppTests
             .Should().Equal("next");
         captured.Error.Should().Contain("rl: error:")
             .And.Contain("the package was revoked");
+
+        var malformed = await harness.RunAsync(["--json", "fail", "malformed next"]);
+        malformed.Exit.Should().Be(1);
+        using var malformedDoc = ParseWholeOutput(malformed);
+        malformedDoc.RootElement.GetProperty("status").GetString().Should().Be("Failure");
+        malformedDoc.RootElement.GetProperty("nextCommands").GetArrayLength().Should().Be(0);
+        malformed.Error.Should().Contain("rl: error:").And.Contain("malformed next");
     }
 
     [Fact]

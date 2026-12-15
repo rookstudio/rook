@@ -119,7 +119,12 @@ public static class SurfaceFixture
             IExecutionContext context,
             CancellationToken ct) =>
             Task.FromResult(Re.Product.ProductCommandResult.Failed(
-                new Re.Product.ProductError("test.failed", input.Message, Next: "rl echo next")));
+                new Re.Product.ProductError(
+                    "test.failed",
+                    input.Message,
+                    Next: input.Message.StartsWith("malformed", StringComparison.Ordinal)
+                        ? "rl echo \"unterminated"
+                        : "rl echo next")));
     }
 
     public sealed record FailedOutcomeInput(

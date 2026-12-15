@@ -389,7 +389,10 @@ internal static class RespectAdapter
         if (!trimmed.StartsWith(applicationName + " ", StringComparison.Ordinal)
             && !trimmed.StartsWith("rl ", StringComparison.Ordinal))
             return false;
-        var tokens = CommandLineTokenizer.Split(trimmed);
+        var tokenized = CommandLineTokenizer.Tokenize(trimmed);
+        if (tokenized.HasErrors)
+            return false;
+        var tokens = tokenized.Tokens;
         if (tokens.Length < 2
             || (!string.Equals(tokens[0], applicationName, StringComparison.Ordinal)
                 && !string.Equals(tokens[0], "rl", StringComparison.Ordinal)))

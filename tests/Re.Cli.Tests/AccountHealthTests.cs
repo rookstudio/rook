@@ -25,21 +25,21 @@ public sealed class AccountHealthTests
     [Fact]
     public void ReportsProviderUnavailableWhenTheProviderIsMissing()
     {
-        var fixture = new Fixture("elyby", ["game-session"], registerProvider: false);
-        var account = fixture.Account("elyby:steve", "elyby");
+        var fixture = new Fixture("remote", ["game-session"], registerProvider: false);
+        var account = fixture.Account("remote:steve", "remote");
 
         var health = fixture.Service.GetHealth(account);
 
         health.State.Should().Be(AccountHealthStates.ProviderUnavailable);
         health.CanRefresh.Should().BeFalse();
-        health.Next.Should().Be("rl account login elyby");
+        health.Next.Should().Be("rl account login remote");
     }
 
     [Fact]
     public void ReportsCapabilityUnavailableWithoutRefreshing()
     {
-        var fixture = new Fixture("elyby", ["other"]);
-        var account = fixture.Account("elyby:steve", "elyby", credential: "handle");
+        var fixture = new Fixture("remote", ["other"]);
+        var account = fixture.Account("remote:steve", "remote", credential: "handle");
 
         var health = fixture.Service.GetHealth(account, "game-session");
 
@@ -52,42 +52,42 @@ public sealed class AccountHealthTests
     [Fact]
     public void ReportsNeedsSignInWithoutACredentialHandle()
     {
-        var fixture = new Fixture("elyby", ["game-session"]);
-        var account = fixture.Account("elyby:steve", "elyby", credential: null);
+        var fixture = new Fixture("remote", ["game-session"]);
+        var account = fixture.Account("remote:steve", "remote", credential: null);
 
         var health = fixture.Service.GetHealth(account);
 
         health.State.Should().Be(AccountHealthStates.NeedsSignIn);
         health.CanRefresh.Should().BeFalse();
-        health.Next.Should().Be("rl account login elyby");
+        health.Next.Should().Be("rl account login remote");
     }
 
     [Fact]
     public void ReportsExpiredExpiringAndFreshFromExpiry()
     {
-        var fixture = new Fixture("elyby", ["game-session"]);
+        var fixture = new Fixture("remote", ["game-session"]);
         var now = DateTimeOffset.UtcNow;
 
         var expired = fixture.Service.GetHealth(fixture.Account(
-            "elyby:old", "elyby", expiry: now.AddMinutes(-1), credential: "handle"));
+            "remote:old", "remote", expiry: now.AddMinutes(-1), credential: "handle"));
         expired.State.Should().Be(AccountHealthStates.Expired);
         expired.CanRefresh.Should().BeTrue();
-        expired.Next.Should().Be("rl account refresh elyby:old");
+        expired.Next.Should().Be("rl account refresh remote:old");
 
         var expiring = fixture.Service.GetHealth(fixture.Account(
-            "elyby:soon", "elyby", expiry: now.AddMinutes(1), credential: "handle"));
+            "remote:soon", "remote", expiry: now.AddMinutes(1), credential: "handle"));
         expiring.State.Should().Be(AccountHealthStates.Expiring);
         expiring.CanRefresh.Should().BeTrue();
-        expiring.Next.Should().Be("rl account refresh elyby:soon");
+        expiring.Next.Should().Be("rl account refresh remote:soon");
 
         var fresh = fixture.Service.GetHealth(fixture.Account(
-            "elyby:fresh", "elyby", expiry: now.AddMinutes(30), credential: "handle"));
+            "remote:fresh", "remote", expiry: now.AddMinutes(30), credential: "handle"));
         fresh.State.Should().Be(AccountHealthStates.Fresh);
         fresh.CanRefresh.Should().BeTrue();
         fresh.Next.Should().BeNull();
 
         var unknownExpiry = fixture.Service.GetHealth(fixture.Account(
-            "elyby:unknown", "elyby", expiry: null, credential: "handle"));
+            "remote:unknown", "remote", expiry: null, credential: "handle"));
         unknownExpiry.State.Should().Be(AccountHealthStates.Fresh);
         unknownExpiry.CanRefresh.Should().BeTrue();
         unknownExpiry.Next.Should().BeNull();
@@ -96,10 +96,10 @@ public sealed class AccountHealthTests
     [Fact]
     public async Task GetHealthNeitherRefreshesNorMutatesTheStoredAccount()
     {
-        var fixture = new Fixture("elyby", ["game-session"]);
+        var fixture = new Fixture("remote", ["game-session"]);
         var expiry = DateTimeOffset.UtcNow.AddSeconds(30);
         var account = fixture.Account(
-            "elyby:mutate", "elyby", expiry: expiry, credential: "handle");
+            "remote:mutate", "remote", expiry: expiry, credential: "handle");
         await fixture.Accounts.SaveAsync(account);
         fixture.VaultAccesses = 0;
 

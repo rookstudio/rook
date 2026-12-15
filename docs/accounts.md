@@ -114,18 +114,19 @@ available before Play is attempted.
 For game sessions that need more than one derived value, `IAccountSessionBroker.AcquireMaterialAsync`
 asks an `IAccountSessionProvider` to derive named values behind an operation-scoped
 `AccountSessionLease`. The lease owns temporary vault references and deletes them when disposed.
-Minecraft's `minecraft:game-session` material contract is:
+Minecraft's `minecraft:game-session` material contract (and Sunrise's
+`minecraft:java-session` material contract) is:
 
 | Material name | Meaning |
 |---|---|
 | `username` | Minecraft player name |
 | `uuid` | Minecraft profile UUID |
-| `user-type` | Provider-supplied authentication type passed through to Minecraft |
+| `user-type` | Provider-supplied authentication type passed through to the game |
 | `access-token` | Operation-scoped session token |
 
-Providers validate missing material and return it with `AccountSessionResult`; the game maps the
-names to its own process-boundary placeholders and never branches on a provider id. The token never
-enters product metadata, command arguments, logs or JSON.
+Providers validate missing material and return it with `AccountSessionResult`; the game validates
+the exact names and uses the provider-supplied `user-type` verbatim instead of assuming a provider
+flavor. The token never enters product metadata, command arguments, logs or JSON.
 
 ### Selection
 
@@ -175,8 +176,8 @@ Account login and inspection are global:
 
 ```text
 rl account login offline --name NAME
-rl account login microsoft
-rl account login elyby
+rl account login <provider>
+rl account login-capability <capability>
 rl account list
 rl account show NAME
 rl account refresh NAME
@@ -186,9 +187,16 @@ rl account bindings
 ```
 
 Provider availability follows module installation. With only `modules/accounts`, offline works and
-`rl account login microsoft` reports `account.provider-unavailable`. Account commands are only
-global; Minecraft keeps `--account` as an instance/launch override checked against a session
-capability.
+both `rl account login <provider>` and `rl account login-capability <capability>` report
+`account.provider-unavailable`. Capability login picks the lowest-id installed provider that
+advertises the requested capability (for example
+`rl account login-capability minecraft:java-session`); game status cells and refusal messages use
+that command instead of naming a provider module. `account list` carries the installed online
+providers in its typed payload, and the desktop sign-in card renders one button per provider from
+that payload; no optional provider name is compiled into the base launcher. `AccountProviders`
+exposes only the built-in `offline` id; optional providers own their provider ids. Account commands
+are only global; Minecraft keeps `--account` as an instance/launch override checked against a
+session capability.
 
 Online login is a device-code flow, so it is declared long-running and requires a prompt channel.
 A redirected or automated run refuses with `account.interactive-required` before the provider makes

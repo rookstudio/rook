@@ -69,7 +69,7 @@ class LocalLibraryGame {
   final String id;
 
   /// The full platform id the contribution registers with the game registry,
-  /// for example `library:hades` or `steam:570`.
+  /// for example `library:hades` or `eco:alpha`.
   final String gameId;
 
   final String name;
@@ -104,7 +104,7 @@ class LocalLibraryGame {
   final String _source;
   final String _kind;
 
-  /// The stable origin token: `local`, `steam`, `recipe`, `module`, or another
+  /// The stable origin token: `local`, `store`, `recipe`, `module`, or another
   /// source a module declares. Older modules publish no source; a short id is
   /// the legacy local listing, a namespaced id is a module contribution.
   String get source => _source.isNotEmpty ? _source : _inferredSource;
@@ -112,7 +112,6 @@ class LocalLibraryGame {
   String get _inferredSource {
     final full = (gameId.isNotEmpty ? gameId : id).toLowerCase();
     if (full.startsWith('library:')) return 'local';
-    if (full.startsWith('steam:')) return 'steam';
     return full.contains(':') ? 'module' : 'local';
   }
 
@@ -122,7 +121,7 @@ class LocalLibraryGame {
     if (_kind.isNotEmpty) return _kind;
     return switch (source) {
       'local' => 'local',
-      'steam' => 'store',
+      'store' => 'store',
       'recipe' => 'recipe',
       _ => 'module',
     };

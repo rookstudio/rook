@@ -3,14 +3,14 @@
   "contracts": {
     "Re.Module.Contracts": {
       "state": "unstable",
-      "version": 24,
+      "version": 25,
       "file": "tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Contracts.txt",
-      "sha256": "75c6f4753a081230f3699995110b6599fe7c01d0e30417f41053e3ba9f0e104c",
+      "sha256": "25ac21fa1e01abfae7866718338c620c4a2a7022a95bd3b933b45beddaf22247",
       "lastDecision": {
-        "date": "2026-12-14",
-        "reason": "Split launch and external-store capabilities; add neutral content-sort, pack lifecycle, account health, session output, server join, blob transfer and normalized sharing payload contracts",
+        "date": "2026-12-15",
+        "reason": "Remove optional provider IDs from base contracts; add provider discovery payload and shared game-id alias contract",
         "adr": "",
-        "version": 24
+        "version": 25
       }
     }
   }

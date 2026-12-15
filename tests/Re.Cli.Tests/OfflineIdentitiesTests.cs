@@ -97,13 +97,13 @@ public sealed class OfflineIdentitiesTests
         await identities.EnsureAsync("Steve", "uuid-steve", "default");
         await accounts.SaveAsync(new Account
         {
-            Id = "microsoft:online",
-            Provider = AccountProviders.Microsoft,
+            Id = "remote:online",
+            Provider = "remote",
             Username = "Online",
         });
 
         var offline = await identities.GetAsync("offline:steve");
-        var online = await identities.GetAsync("microsoft:online");
+        var online = await identities.GetAsync("remote:online");
         var missing = await identities.GetAsync("offline:missing");
 
         offline.Should().NotBeNull();

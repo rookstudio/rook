@@ -193,8 +193,6 @@ type Re.Accounts.AccountProviderException
   ctor(System.String, System.String, System.Exception)
   property System.String Code
 type Re.Accounts.AccountProviders
-  field System.String ElyBy = elyby
-  field System.String Microsoft = microsoft
   field System.String Offline = offline
 type Re.Accounts.AccountRefreshResult
   ctor(Re.Accounts.Account, System.Boolean)
@@ -2442,6 +2440,11 @@ type Re.Product.GameExternalIdentity
   property System.String Value
 type Re.Product.GameExternalIdentityKinds
   field System.String SteamApp = steam-app
+type Re.Product.GameIdAliases
+  field System.String EcosystemPrefix = eco:
+  method System.Boolean Matches(System.String, System.String)
+  method System.String Qualify(System.String)
+  method System.String Short(System.String)
 type Re.Product.GameRepairRequest
   ctor(System.String, System.String, System.Boolean, System.Boolean)
   method Re.Product.GameRepairRequest <Clone>$()
@@ -3053,7 +3056,7 @@ type Re.Product.LauncherAccountBindingsView
   method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherAccountBindingView>)
   property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherAccountBindingView> Bindings
 type Re.Product.LauncherAccountList
-  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.LauncherAccountView>, System.String)
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.LauncherAccountView>, System.String, System.Collections.Generic.IReadOnlyList<Re.Product.LauncherAccountProvider>)
   method Re.Product.LauncherAccountList <Clone>$()
   method System.Boolean Equals(Re.Product.LauncherAccountList)
   method System.Boolean Equals(System.Object)
@@ -3061,9 +3064,22 @@ type Re.Product.LauncherAccountList
   method System.Boolean op_Inequality(Re.Product.LauncherAccountList, Re.Product.LauncherAccountList)
   method System.Int32 GetHashCode()
   method System.String ToString()
-  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherAccountView>, ref System.String)
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherAccountView>, ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherAccountProvider>)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherAccountProvider> Providers
   property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherAccountView> Accounts
   property System.String SelectedAccountId
+type Re.Product.LauncherAccountProvider
+  ctor(System.String, System.String)
+  method Re.Product.LauncherAccountProvider <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherAccountProvider)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherAccountProvider, Re.Product.LauncherAccountProvider)
+  method System.Boolean op_Inequality(Re.Product.LauncherAccountProvider, Re.Product.LauncherAccountProvider)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String)
+  property System.String DisplayName
+  property System.String Id
 type Re.Product.LauncherAccountSelection
   ctor(System.String, System.String)
   method Re.Product.LauncherAccountSelection <Clone>$()

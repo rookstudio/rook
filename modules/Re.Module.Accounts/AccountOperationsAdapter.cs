@@ -28,6 +28,8 @@ internal sealed class AccountOperationsAdapter(
             return (operation, input) switch
             {
                 ("account.login", AccountLoginInput value) => await LoginAsync(value, context, ct),
+                ("account.login-capability", AccountLoginCapabilityInput value) =>
+                    await LoginCapabilityAsync(value, context, ct),
                 ("account.list", AccountListInput) => await ListAsync(ct),
                 ("account.show", AccountShowInput value) => await ShowAsync(value.Account, ct),
                 ("account.use", AccountUseInput value) => await UseAsync(value, ct),
@@ -84,7 +86,36 @@ internal sealed class AccountOperationsAdapter(
                 $"Account provider '{input.Provider}' is not installed.");
         }
 
-        if (input.Name is not null
+        return await LoginProviderAsync(provider, input.Name, input.Username, context, ct);
+    }
+
+    private async Task<ProductCommandResult> LoginCapabilityAsync(
+        AccountLoginCapabilityInput input,
+        IExecutionContext context,
+        CancellationToken ct)
+    {
+        var provider = FindProviderByCapability(input.Capability);
+        if (provider is null)
+        {
+            return Failure(
+                "account.provider-unavailable",
+                $"No installed account provider offers the capability '{input.Capability}'. "
+                + "Install a provider module that provides it and try again.");
+        }
+
+        return await LoginProviderAsync(provider, name: null, input.Username, context, ct);
+    }
+
+    /// <summary>Runs the shared interactive provider login flow. Capability login passes no
+    /// offline display name and resolves its provider by capability instead of id.</summary>
+    private async Task<ProductCommandResult> LoginProviderAsync(
+        IAccountProvider provider,
+        string? name,
+        string? usernameHint,
+        IExecutionContext context,
+        CancellationToken ct)
+    {
+        if (name is not null
             && !string.Equals(provider.Id, AccountProviders.Offline, StringComparison.Ordinal))
         {
             return Failure("account.invalid-name", "--name is only valid for offline accounts.");
@@ -104,10 +135,10 @@ internal sealed class AccountOperationsAdapter(
         var login = await provider.LoginAsync(
             new AccountLoginRequest(
                 (challenge, token) => ShowChallengeAsync(provider, challenge, context, token),
-                input.Name)
+                name)
             {
                 AskCredentials = (request, token) => AskCredentialsAsync(
-                    provider, request, input.Username, context, token),
+                    provider, request, usernameHint, context, token),
                 AskSecret = (label, hint, token) => context.CanPrompt
                     ? context.Prompt.AskSecretAsync(label, null, token)
                     : Task.FromResult<string?>(null),
@@ -222,16 +253,22 @@ internal sealed class AccountOperationsAdapter(
     {
         var found = await accounts.ListAsync(ct);
         var selected = (await accounts.GetSelectedAsync("default", ct))?.Id;
+        var onlineProviders = providers.List()
+            .Where(candidate => !string.Equals(
+                candidate.Id, AccountProviders.Offline, StringComparison.Ordinal))
+            .OrderBy(candidate => candidate.Id, StringComparer.Ordinal)
+            .Select(candidate => new LauncherAccountProvider(candidate.Id, candidate.DisplayName))
+            .ToArray();
         var data = new LauncherAccountList(
             found.Select(account => View(account, account.Id == selected)).ToArray(),
-            selected);
+            selected,
+            onlineProviders);
         var healthById = found.ToDictionary(
             account => account.Id,
             account => _broker.GetHealth(account),
             StringComparer.Ordinal);
         const string offlineLogin = "rl account login offline --name <name>";
-        var provider = providers.List().FirstOrDefault(candidate =>
-            !string.Equals(candidate.Id, AccountProviders.Offline, StringComparison.Ordinal));
+        var provider = onlineProviders.FirstOrDefault();
         var fields = new List<ResultField>();
         if (found.Count == 0)
         {
@@ -263,8 +300,8 @@ internal sealed class AccountOperationsAdapter(
             ? PresentationView.Detail("Accounts", [
                 PresentedField.Of("", "No accounts yet."),
                 PresentedField.Of("Next", offlineLogin),
-                .. providers.List().Where(item => !string.Equals(item.Id, AccountProviders.Offline, StringComparison.Ordinal))
-                    .Select(item => PresentedField.Of(item.DisplayName, $"rl account login {item.Id}", Emphasis.Accent)),
+                .. onlineProviders.Select(item =>
+                    PresentedField.Of(item.DisplayName, $"rl account login {item.Id}", Emphasis.Accent)),
             ])
             : ProductPresentation.Table($"Accounts ({found.Count})", ["Name", "Provider", "Health", "Selection", "Account ID"],
                 data.Accounts.OrderByDescending(account => account.Selected).Select(account => (IReadOnlyList<PresentedValue>)[
@@ -384,6 +421,14 @@ internal sealed class AccountOperationsAdapter(
     private IAccountProvider? FindProvider(string id) =>
         providers.List().FirstOrDefault(provider => string.Equals(
             provider.Id, id, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Picks the lowest stable provider id advertising <paramref name="capability"/>, so
+    /// a capability login has deterministic behavior when several providers match.</summary>
+    private IAccountProvider? FindProviderByCapability(string capability) =>
+        providers.List()
+            .Where(provider => provider.Capabilities.Contains(capability, StringComparer.Ordinal))
+            .OrderBy(provider => provider.Id, StringComparer.Ordinal)
+            .FirstOrDefault();
 
     private ProductCommandResult AccountResult(Account account, bool selected)
     {

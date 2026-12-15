@@ -5766,19 +5766,43 @@ class LauncherAccountList {
   const LauncherAccountList({
     this.accounts = const [],
     this.selectedAccountId = null,
+    this.providers = null,
   });
   final List<LauncherAccountView> accounts;
   final String? selectedAccountId;
+  final List<LauncherAccountProvider>? providers;
 
   factory LauncherAccountList.fromJson(Map<String, dynamic> json) =>
       LauncherAccountList(
         accounts: _list(json['accounts'], (item) => LauncherAccountView.fromJson(_object(item))),
         selectedAccountId: _stringOrNull(json['selectedAccountId']),
+        providers: json['providers'] == null ? null : _list(json['providers'], (item) => LauncherAccountProvider.fromJson(_object(item))),
       );
 
   Map<String, dynamic> toJson() => {
         'accounts': [for (final item in accounts) item.toJson()],
         'selectedAccountId': selectedAccountId,
+        'providers': [for (final item in providers ?? const []) item.toJson()],
+      };
+}
+
+class LauncherAccountProvider {
+  const LauncherAccountProvider({
+    this.id = '',
+    this.displayName = '',
+  });
+  final String id;
+  final String displayName;
+
+  factory LauncherAccountProvider.fromJson(Map<String, dynamic> json) =>
+      LauncherAccountProvider(
+        id: _string(json['id']),
+        displayName: _string(json['displayName']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'displayName': displayName,
       };
 }
 

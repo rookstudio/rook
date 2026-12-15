@@ -2,15 +2,12 @@ using System.Text.Json.Serialization;
 
 namespace Re.Accounts;
 
-/// <summary>Stable account provider identifiers.</summary>
+/// <summary>Stable built-in account provider identifiers. Optional providers are installed
+/// modules and own their provider ids.</summary>
 public static class AccountProviders
 {
     /// <summary>A local identity with no remote credential.</summary>
     public const string Offline = "offline";
-    /// <summary>Microsoft/Xbox identity that can issue a game session.</summary>
-    public const string Microsoft = "microsoft";
-    /// <summary>Ely.by identity that can issue a game session.</summary>
-    public const string ElyBy = "elyby";
 }
 
 /// <summary>Non-secret, provider-neutral account metadata. A provider-specific service profile

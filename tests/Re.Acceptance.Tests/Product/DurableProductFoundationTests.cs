@@ -51,8 +51,8 @@ public sealed class DurableProductFoundationTests
 
         await accounts.SaveAsync(new Account
         {
-            Id = "microsoft:fixture",
-            Provider = AccountProviders.Microsoft,
+            Id = "remote:fixture",
+            Provider = "remote",
             ProfileId = "12345678-1234-1234-1234-123456789abc",
             Username = "FixturePlayer",
             ExpiryUtc = DateTimeOffset.Parse("2030-01-02T03:04:05Z"),

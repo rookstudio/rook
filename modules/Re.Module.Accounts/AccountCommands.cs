@@ -12,8 +12,7 @@ namespace Re.Module.Accounts;
         + "'offline' records a local name.",
     Examples = new[]
     {
-        "rl account login microsoft",
-        "rl account login elyby",
+        "rl account login <provider>",
         "rl account login offline --name Steve",
     })]
 public sealed class AccountLoginCommand(IAccountOperations service)
@@ -22,11 +21,33 @@ public sealed class AccountLoginCommand(IAccountOperations service)
 /// <summary>Input for account login; credentials are intentionally absent.</summary>
 public sealed record AccountLoginInput(
     [property: Argument("provider", help:
-        "Installed account type, for example 'offline', 'microsoft', or 'elyby'.")]
+        "Installed provider id, for example 'offline'.")]
     string Provider,
     [property: Option("--name", help:
         "Display name for an offline account. Offline accounts only.")]
     string? Name = null,
+    [property: Option("--username", help:
+        "Default username for a provider that asks for one; the prompt still owns the value.")]
+    string? Username = null);
+
+/// <summary>Starts a login flow with whichever installed provider advertises a capability.
+/// Picks the lowest stable provider id when more than one matches and presents challenges
+/// through <c>IPrompt</c> exactly like <see cref="AccountLoginCommand"/>.</summary>
+[Command("re.accounts/account.login-capability", Summary = "Sign in with a provider for a capability",
+    Execution = CommandExecution.LongRunning,
+    Description =
+        "Sign in to an account using the lowest-id installed provider that advertises the requested "
+        + "capability. Prompts are the same as 'account login'.",
+    Examples = new[] { "rl account login-capability <capability>" })]
+public sealed class AccountLoginCapabilityCommand(IAccountOperations service)
+    : ProductCommand<IAccountOperations, AccountLoginCapabilityInput>(
+        service, "account.login-capability");
+
+/// <summary>Input for capability-based account login; credentials are intentionally absent.</summary>
+public sealed record AccountLoginCapabilityInput(
+    [property: Argument("capability", help:
+        "Capability to sign in for, for example a game-session capability.")]
+    string Capability,
     [property: Option("--username", help:
         "Default username for a provider that asks for one; the prompt still owns the value.")]
     string? Username = null);
@@ -105,6 +126,7 @@ public static class AccountCommandRegistration
     public static void AddAccountCommands(this IPluginBuilder builder)
     {
         builder.AddCommand<AccountLoginCommand, AccountLoginInput, ProductCommandResult>();
+        builder.AddCommand<AccountLoginCapabilityCommand, AccountLoginCapabilityInput, ProductCommandResult>();
         builder.AddCommand<AccountListCommand, AccountListInput, ProductCommandResult>();
         builder.AddCommand<AccountShowCommand, AccountShowInput, ProductCommandResult>();
         builder.AddCommand<AccountUseCommand, AccountUseInput, ProductCommandResult>();

@@ -36,9 +36,17 @@ class _AccountEntry {
   final String? expiresAt;
 }
 
+class _ProviderEntry {
+  const _ProviderEntry({required this.id, required this.displayName});
+
+  final String id;
+  final String displayName;
+}
+
 class _AccountsPageState extends State<AccountsPage> {
   final _name = TextEditingController(text: 'Player');
   List<_AccountEntry> _accounts = const [];
+  List<_ProviderEntry> _providers = const [];
   Map<String, String> _bindings = const {};
   bool _loading = true;
   int? _seenCommand;
@@ -78,8 +86,17 @@ class _AccountsPageState extends State<AccountsPage> {
           ),
         )
         .toList();
+    final providers = [
+      for (final provider in objectList(payload?['providers']))
+        if (text(provider['id']).isNotEmpty)
+          _ProviderEntry(
+            id: text(provider['id']),
+            displayName: text(provider['displayName']),
+          ),
+    ];
     setState(() {
       _accounts = accounts;
+      _providers = providers;
       _bindings = {
         for (final binding in objectList(bindingsPayload?['bindings']))
           text(binding['consumer']):
@@ -348,26 +365,45 @@ class _AccountsPageState extends State<AccountsPage> {
                       .copyWith(color: scheme.onSurfaceVariant, height: 1.4),
                 ),
                 const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    FilledButton.icon(
-                      onPressed: widget.controller.operationRunning
-                          ? null
-                          : () => _login('microsoft'),
-                      icon: GlyphIcon(LauncherGlyphs.person, size: 15),
-                      label: const Text('Microsoft'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: widget.controller.operationRunning
-                          ? null
-                          : () => _login('elyby'),
-                      icon: GlyphIcon(LauncherGlyphs.person, size: 15),
-                      label: const Text('Ely.by'),
-                    ),
-                  ],
-                ),
+                if (_providers.isEmpty)
+                  Text(
+                    'No online account providers are installed.',
+                    style: AppTextStyle.caption1
+                        .of(context)
+                        .copyWith(color: scheme.onSurfaceVariant),
+                  )
+                else
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (var index = 0; index < _providers.length; index++)
+                        if (index == 0)
+                          FilledButton.icon(
+                            onPressed: widget.controller.operationRunning
+                                ? null
+                                : () => _login(_providers[index].id),
+                            icon: GlyphIcon(LauncherGlyphs.person, size: 15),
+                            label: Text(
+                              _providers[index].displayName.isEmpty
+                                  ? _providers[index].id
+                                  : _providers[index].displayName,
+                            ),
+                          )
+                        else
+                          OutlinedButton.icon(
+                            onPressed: widget.controller.operationRunning
+                                ? null
+                                : () => _login(_providers[index].id),
+                            icon: GlyphIcon(LauncherGlyphs.person, size: 15),
+                            label: Text(
+                              _providers[index].displayName.isEmpty
+                                  ? _providers[index].id
+                                  : _providers[index].displayName,
+                            ),
+                          ),
+                    ],
+                  ),
               ],
             ),
           ),

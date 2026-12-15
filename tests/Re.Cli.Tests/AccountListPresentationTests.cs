@@ -33,7 +33,7 @@ public sealed class AccountListPresentationTests
 
         run.Exit.Should().Be(0);
         run.Written.Should().Contain("rl account login offline --name <name>")
-            .And.Contain("rl account login elyby");
+            .And.Contain("rl account login remote");
     }
 
     [Fact]
@@ -43,8 +43,8 @@ public sealed class AccountListPresentationTests
             registerProvider: true,
             seed: accounts => accounts.SaveAsync(new Account
             {
-                Id = "elyby:steve",
-                Provider = "elyby",
+                Id = "remote:steve",
+                Provider = "remote",
                 Username = "Steve",
                 CredentialHandle = "handle",
                 ExpiryUtc = DateTimeOffset.UtcNow.AddMinutes(-1),
@@ -63,12 +63,12 @@ public sealed class AccountListPresentationTests
                 .ToArray();
             fields.Should().Contain(("Health", AccountHealthStates.Expired));
             fields.Should().Contain(("CanRefresh", "yes"));
-            fields.Should().Contain(("AccountNext", "rl account refresh elyby:steve"));
+            fields.Should().Contain(("AccountNext", "rl account refresh remote:steve"));
         }
         var text = await harness.RunAsync(["account", "list"]);
         text.Written.Should().Contain("Health").And.Contain(AccountHealthStates.Expired);
 
-        var shown = await harness.RunAsync(["--json", "account", "show", "elyby:steve"]);
+        var shown = await harness.RunAsync(["--json", "account", "show", "remote:steve"]);
 
         shown.Exit.Should().Be(0);
         using (var document = System.Text.Json.JsonDocument.Parse(shown.Written.Trim()))
@@ -81,12 +81,12 @@ public sealed class AccountListPresentationTests
                 .ToArray();
             fields.Should().Contain(("Health", AccountHealthStates.Expired));
             fields.Should().Contain(("CanRefresh", "yes"));
-            fields.Should().Contain(("AccountNext", "rl account refresh elyby:steve"));
+            fields.Should().Contain(("AccountNext", "rl account refresh remote:steve"));
         }
-        var shownText = await harness.RunAsync(["account", "show", "elyby:steve"]);
+        var shownText = await harness.RunAsync(["account", "show", "remote:steve"]);
         shownText.Written.Should().Contain("Health")
             .And.Contain(AccountHealthStates.Expired)
-            .And.Contain("rl account refresh elyby:steve");
+            .And.Contain("rl account refresh remote:steve");
     }
 
     private static async Task<SurfaceFixture.CliHarness> BuildAsync(
@@ -109,9 +109,9 @@ public sealed class AccountListPresentationTests
 
     private sealed class FakeProvider : IAccountProvider
     {
-        public string Id => "elyby";
+        public string Id => "remote";
 
-        public string DisplayName => "Ely.by";
+        public string DisplayName => "Remote provider";
 
         public IReadOnlyCollection<string> Capabilities => [];
 

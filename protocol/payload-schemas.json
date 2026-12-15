@@ -2373,6 +2373,14 @@
         "selectedAccountId": {
           "type": "string",
           "nullable": true
+        },
+        "providers": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherAccountProvider",
+            "nullable": false
+          },
+          "nullable": true
         }
       }
     },

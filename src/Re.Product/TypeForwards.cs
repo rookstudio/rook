@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 // previous assembly layout loadable; new builds resolve these types directly from contracts.
 [assembly: TypeForwardedTo(typeof(global::Re.Product.LauncherContract))]
 [assembly: TypeForwardedTo(typeof(global::Re.Product.LauncherAccountView))]
+[assembly: TypeForwardedTo(typeof(global::Re.Product.LauncherAccountProvider))]
 [assembly: TypeForwardedTo(typeof(global::Re.Product.LauncherAccountList))]
 [assembly: TypeForwardedTo(typeof(global::Re.Product.LauncherAccountBindingView))]
 [assembly: TypeForwardedTo(typeof(global::Re.Product.LauncherAccountBindingsView))]

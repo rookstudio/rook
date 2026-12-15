@@ -398,7 +398,7 @@ installed; `rl module list --details` shows the manifest and file locations.
 For Minecraft the shortest path is:
 
 ```bash
-rl account login microsoft
+rl account login-capability minecraft:java-session
 rl minecraft play
 ```
 
@@ -429,7 +429,7 @@ rl minecraft play --allow-sources all --allow-launch
 The equivalent explicit path remains available:
 
 ```bash
-rl account login microsoft
+rl account login-capability minecraft:java-session
 rl account use NAME --for minecraft
 rl minecraft instance create Main --game-version 1.21.1
 rl minecraft instance install main --allow-sources all

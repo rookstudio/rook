@@ -25,13 +25,7 @@ String formatBytes(int bytes) {
       : 2)} ${units[unit]}';
 }
 
-String instanceLoader(Instance instance) {
-  final loader = instance.loaderLabel;
-  if (loader.isNotEmpty) return loader;
-  // Minecraft always has a loader concept, where empty means vanilla. Other
-  // games publish a loader fact only when they have one.
-  return instance.gameId == 'eco:minecraft' ? 'Vanilla' : '';
-}
+String instanceLoader(Instance instance) => instance.loaderLabel;
 
 String instanceMeta(Instance instance) {
   final loader = instanceLoader(instance);

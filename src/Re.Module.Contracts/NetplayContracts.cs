@@ -84,24 +84,30 @@ public sealed class NetplayGameRegistry
     public IReadOnlyList<ProviderConflict<string>> Conflicts => _games.Conflicts;
 
     /// <summary>Finds the adapter for a game id, case-insensitively, or null. An exact id always
-    /// wins; when none is registered, the documented <c>eco:</c> alias matches a short id with its
-    /// ecosystem-qualified form.</summary>
+    /// wins; when none is registered, <see cref="GameIdAliases"/> defines the documented
+    /// <c>eco:</c> short/qualified alias pair.</summary>
     public INetplayGame? Find(string? gameId)
     {
         if (string.IsNullOrWhiteSpace(gameId))
             return null;
         if (_games.Find(gameId) is { } exact)
             return exact;
-        if (gameId.StartsWith("eco:", StringComparison.OrdinalIgnoreCase))
+
+        var shortId = GameIdAliases.Short(gameId);
+        if (shortId is not null
+            && !string.Equals(shortId, gameId, StringComparison.OrdinalIgnoreCase)
+            && _games.Find(shortId) is { } shortMatch)
         {
-            var alias = gameId[4..];
-            if (alias.Length > 0 && _games.Find(alias) is { } shortMatch)
-                return shortMatch;
+            return shortMatch;
         }
-        else if (_games.Find("eco:" + gameId) is { } qualifiedMatch)
+
+        var qualified = GameIdAliases.Qualify(gameId);
+        if (!string.Equals(qualified, gameId, StringComparison.OrdinalIgnoreCase)
+            && _games.Find(qualified) is { } qualifiedMatch)
         {
             return qualifiedMatch;
         }
+
         return null;
     }
 

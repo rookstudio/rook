@@ -23,10 +23,16 @@ public sealed record LauncherAccountView(
     bool Selected,
     DateTimeOffset? ExpiresAt);
 
-/// <summary>All accounts and the consumer-wide selection a picker shows.</summary>
+/// <summary>One installed online account provider a surface can offer for sign-in.</summary>
+public sealed record LauncherAccountProvider(string Id, string DisplayName);
+
+/// <summary>All accounts and the consumer-wide selection a picker shows, plus the installed
+/// online providers it can offer for sign-in. <see cref="Providers"/> is null only for a surface
+/// built before provider discovery existed.</summary>
 public sealed record LauncherAccountList(
     IReadOnlyList<LauncherAccountView> Accounts,
-    string? SelectedAccountId);
+    string? SelectedAccountId,
+    IReadOnlyList<LauncherAccountProvider>? Providers = null);
 
 /// <summary>One game/consumer's selected account, or an explicit unbound state.</summary>
 public sealed record LauncherAccountBindingView(string Consumer, string? AccountId);

@@ -9,10 +9,10 @@ namespace Re.GameKit;
 /// <summary>Handle-relative file publication for <see cref="ConfinedFileSet"/> on Windows. The
 /// configured root is opened once, every parent segment is opened with
 /// <c>FILE_OPEN_REPARSE_POINT</c> and checked for a reparse attribute, and the temporary file,
-/// rename and delete run against that parent handle through <c>NtCreateFile</c> and
-/// <c>SetFileInformationByHandle</c>. Swapping a parent path for a symbolic link or junction after
-/// it was opened therefore cannot redirect the write outside the original directory. The root
-/// itself is trusted and may sit behind a link.</summary>
+/// rename and delete run against that parent handle through <c>NtCreateFile</c>,
+/// <c>NtSetInformationFile</c> and <c>SetFileInformationByHandle</c>. Swapping a parent path for a
+/// symbolic link or junction after it was opened therefore cannot redirect the write outside the
+/// original directory. The root itself is trusted and may sit behind a link.</summary>
 internal static class WindowsConfinedFile
 {
     private const uint FileListDirectory = 0x00000001;
@@ -52,7 +52,7 @@ internal static class WindowsConfinedFile
 
     private const uint OpenExisting = 3;
     private const uint FileFlagBackupSemantics = 0x02000000;
-    private const int FileRenameInfo = 3;
+    private const int FileRenameInformation = 10;
     private const int FileDispositionInfo = 4;
     private const int FileAttributeTagInfo = 9;
     private const uint FsctlSetReparsePoint = 0x000900A4;
@@ -294,7 +294,11 @@ internal static class WindowsConfinedFile
         try
         {
             if (parentRelative.Length == 0)
-                return current;
+            {
+                var rootHandle = current;
+                current = null;
+                return rootHandle;
+            }
             foreach (var segment in parentRelative.Split(
                 '/', StringSplitOptions.RemoveEmptyEntries))
             {
@@ -583,7 +587,8 @@ internal static class WindowsConfinedFile
         var fileNameOffset = Marshal.OffsetOf<FileRenameInfoHeader>(
             nameof(FileRenameInfoHeader.FileNameLength)).ToInt32() + sizeof(uint);
         var total = checked(fileNameOffset + nameBytes.Length);
-        var allocation = Math.Max(Marshal.SizeOf<FileRenameInfoHeader>(), total);
+        var length = checked((uint)(total + sizeof(short)));
+        var allocation = Math.Max(Marshal.SizeOf<FileRenameInfoHeader>(), (int)length);
         var buffer = Marshal.AllocHGlobal(allocation);
         try
         {
@@ -595,10 +600,19 @@ internal static class WindowsConfinedFile
             };
             Marshal.StructureToPtr(header, buffer, false);
             Marshal.Copy(nameBytes, 0, IntPtr.Add(buffer, fileNameOffset), nameBytes.Length);
-            if (!SetFileInformationByHandleBuffer(
-                source, FileRenameInfo, buffer, (uint)total))
+            Marshal.WriteInt16(buffer, total, 0);
+            // SetFileInformationByHandle rejects a non-null RootDirectory with
+            // ERROR_INVALID_PARAMETER; NtSetInformationFile renames relative to the anchored
+            // parent handle directly.
+            var status = NtSetInformationFile(
+                source.DangerousGetHandle(),
+                out _,
+                buffer,
+                length,
+                FileRenameInformation);
+            if (status < 0)
             {
-                var error = Marshal.GetLastWin32Error();
+                var error = (int)RtlNtStatusToDosError(status);
                 if (!replace && error is ErrorAlreadyExists or ErrorFileExists)
                 {
                     throw new IOException(
@@ -838,6 +852,14 @@ internal static class WindowsConfinedFile
         IntPtr eaBuffer,
         uint eaLength);
 
+    [DllImport("ntdll.dll", ExactSpelling = true, SetLastError = false)]
+    private static extern int NtSetInformationFile(
+        IntPtr fileHandle,
+        out IoStatusBlock ioStatusBlock,
+        IntPtr fileInformation,
+        uint length,
+        int fileInformationClass);
+
     [DllImport("ntdll.dll", ExactSpelling = true)]
     private static extern uint RtlNtStatusToDosError(int status);
 
@@ -857,14 +879,6 @@ internal static class WindowsConfinedFile
         SafeFileHandle file,
         int infoClass,
         out FileAttributesInfo info,
-        uint size);
-
-    [DllImport("kernel32.dll", EntryPoint = "SetFileInformationByHandle", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetFileInformationByHandleBuffer(
-        SafeFileHandle file,
-        int infoClass,
-        IntPtr info,
         uint size);
 
     [DllImport("kernel32.dll", EntryPoint = "SetFileInformationByHandle", SetLastError = true)]

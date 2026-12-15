@@ -1159,8 +1159,12 @@ public sealed class ConfinedFileSet : IDisposable
 
     private static void ApplyMode(int handle, UnixFileMode? mode)
     {
-        if (OperatingSystem.IsWindows() || mode is not { } requested)
+        if (OperatingSystem.IsWindows())
             return;
+        // openat is variadic, and the fixed P/Invoke signature does not pass its mode argument
+        // reliably through every Apple ABI. Set the requested mode, or the owner-readable 0600
+        // default, on the open descriptor before the temporary file can be published.
+        var requested = mode ?? (UnixFileMode.UserRead | UnixFileMode.UserWrite);
         _ = Native.fchmod(handle, (uint)requested & 0x1FFu);
     }
 

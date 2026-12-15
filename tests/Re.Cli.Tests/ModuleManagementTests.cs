@@ -304,6 +304,100 @@ public sealed class ModuleManagementTests
     }
 
     [Fact]
+    public async Task List_UsesTheStartupRevocationSnapshot_WithoutReportingTheListMissing()
+    {
+        using var layout = new Layout();
+        var package = layout.CreatePackage();
+        var installer = await HarnessAsync(layout.Root);
+        (await installer.RunAsync("module", "install", package)).Exit.Should().Be(0);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var keyPath = Path.Combine(layout.Base, "modules.pem");
+        File.WriteAllText(keyPath, key.ExportSubjectPublicKeyInfoPem());
+        var revocationPath = WriteRevocation(layout.Base, "revocations.json", key);
+        var revocations = ModuleRevocationList.Load(
+            revocationPath,
+            key,
+            null,
+            TimeSpan.FromDays(1),
+            DateTimeOffset.UtcNow,
+            out var revocationError);
+        revocations.Should().NotBeNull(revocationError);
+        var rl = await HarnessAsync(
+            layout.Root,
+            new ModuleTrustPolicy(ModuleTrustMode.Permissive, keyPath)
+            {
+                RequireRevocation = true,
+            },
+            startupRevocations: revocations);
+
+        var listed = await rl.RunAsync("module", "list");
+
+        listed.Exit.Should().Be(0, Because(listed));
+        listed.Written.Should().Contain(SampleId);
+        listed.Written.Should().NotContain("Module revocation is required");
+    }
+
+    [Fact]
+    public async Task List_WithAConfiguredLocalRevocationList_DoesNotReportTheListMissing()
+    {
+        using var layout = new Layout();
+        var package = layout.CreatePackage();
+        var installer = await HarnessAsync(layout.Root);
+        (await installer.RunAsync("module", "install", package)).Exit.Should().Be(0);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var keyPath = Path.Combine(layout.Base, "modules.pem");
+        File.WriteAllText(keyPath, key.ExportSubjectPublicKeyInfoPem());
+        var revocationPath = WriteRevocation(layout.Base, "revocations.json", key);
+        var rl = await HarnessAsync(
+            layout.Root,
+            new ModuleTrustPolicy(ModuleTrustMode.Permissive, keyPath)
+            {
+                RevocationPath = revocationPath,
+                RequireRevocation = true,
+            });
+
+        var listed = await rl.RunAsync("module", "list");
+
+        listed.Exit.Should().Be(0, Because(listed));
+        listed.Written.Should().Contain(SampleId);
+        listed.Written.Should().NotContain("Module revocation is required");
+    }
+
+    [Fact]
+    public async Task Show_UsesTheStartupRevocationSnapshot()
+    {
+        using var layout = new Layout();
+        var package = layout.CreatePackage();
+        var installer = await HarnessAsync(layout.Root);
+        (await installer.RunAsync("module", "install", package)).Exit.Should().Be(0);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var keyPath = Path.Combine(layout.Base, "modules.pem");
+        File.WriteAllText(keyPath, key.ExportSubjectPublicKeyInfoPem());
+        var revocationPath = WriteRevocation(
+            layout.Base,
+            "revocations.json",
+            key,
+            new ModuleRevocationEntry(SampleId, Reason: "withdrawn"));
+        var revocations = ModuleRevocationList.Load(
+            revocationPath,
+            key,
+            null,
+            TimeSpan.FromDays(1),
+            DateTimeOffset.UtcNow,
+            out var revocationError);
+        revocations.Should().NotBeNull(revocationError);
+        var rl = await HarnessAsync(
+            layout.Root,
+            new ModuleTrustPolicy(ModuleTrustMode.Permissive, keyPath),
+            startupRevocations: revocations);
+
+        var shown = await rl.RunAsync("module", "show", SampleId);
+
+        shown.Exit.Should().Be(1);
+        shown.Written.Should().Contain("revoked");
+    }
+
+    [Fact]
     public async Task Remove_RequiresYes_ThenDeletesOnlyTheModule()
     {
         using var layout = new Layout();
@@ -861,14 +955,16 @@ public sealed class ModuleManagementTests
     private static async Task<SurfaceFixture.CliHarness> HarnessAsync(
         string root,
         ModuleTrustPolicy? policy = null,
-        string? bundledRoot = null)
+        string? bundledRoot = null,
+        ModuleRevocationList? startupRevocations = null)
     {
         var plugin = new ModuleManagementPlugin(
             new ModuleDeployment(
                 root,
                 policy ?? ModuleTrustPolicy.Permissive,
                 bundledRoot is null ? null : [bundledRoot]),
-            new ModuleServices());
+            new ModuleServices(),
+            startupRevocations);
         return await SurfaceFixture.BuildCliAsync(
             SurfaceFixture.ConfigDir(),
             (ModuleManagementPlugin.Id, plugin, TrustLevel.Trusted));

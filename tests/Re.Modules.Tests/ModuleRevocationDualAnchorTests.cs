@@ -253,6 +253,34 @@ public sealed class ModuleRevocationDualAnchorTests
     }
 
     [Fact]
+    public void RequiredRevocationWithAConfiguredLocalList_UsesThatList()
+    {
+        using var tree = new TempTree();
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var keyPath = WriteKey(tree, "module", key);
+        var revocationPath = WriteRevocation(tree, key);
+        var root = tree.PathFor("modules");
+        var module = Path.Combine(root, "sample");
+        Directory.CreateDirectory(module);
+        File.WriteAllText(
+            Path.Combine(module, "module.json"),
+            """{"schemaVersion":1,"id":"sample","version":"1.0.0","assembly":"sample.dll","entry":"Sample","minHostApi":2}""");
+        File.WriteAllBytes(Path.Combine(module, "sample.dll"), [0x4d, 0x5a]);
+        var policy = new ModuleTrustPolicy(ModuleTrustMode.Permissive, keyPath)
+        {
+            RevocationPath = revocationPath,
+            RequireRevocation = true,
+        };
+
+        var audit = ModuleTrustAudit.Inspect(root, policy);
+
+        audit.Healthy.Should().BeTrue(string.Join("; ", audit.Errors));
+        audit.Revocation.Should().Be("fresh");
+        var package = ModuleTrustAudit.VerifyPackage(module, policy);
+        package.Valid.Should().BeTrue(package.Error);
+    }
+
+    [Fact]
     public void FromEnvironmentReadsThePreviousRevocationAnchor()
     {
         var policy = ModuleTrustPolicy.FromEnvironment(name => name switch

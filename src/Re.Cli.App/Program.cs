@@ -602,7 +602,7 @@ Add(
     TrustLevel.Signed);
 Add(
     ModuleManagementPlugin.Id,
-    new ModuleManagementPlugin(moduleDeployment, moduleServices),
+    new ModuleManagementPlugin(moduleDeployment, moduleServices, startupRevocations),
     TrustLevel.Trusted);
 Add(
     AssetManagementPlugin.Id,

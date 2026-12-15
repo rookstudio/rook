@@ -18,7 +18,8 @@ namespace Re.Modules.Management;
 /// <summary>Implements module installation operations over one deployment root.</summary>
 internal sealed partial class ModuleManagementOperations(
     ModuleDeployment deployment,
-    ModuleServices services) : IModuleManagement
+    ModuleServices services,
+    ModuleRevocationList? startupRevocations = null) : IModuleManagement
 {
     private const string StagingDirectoryName = ".staging";
     private const string BackupDirectoryName = ".backups";
@@ -385,7 +386,7 @@ internal sealed partial class ModuleManagementOperations(
 
     private ProductCommandResult Show(ModuleShowInput input)
     {
-        var matches = InspectRoots()
+        var matches = InspectRoots(startupRevocations)
             .SelectMany(audit => audit.Audit.Modules.Select(module => (Audit: audit, Module: module)))
             .Where(match => string.Equals(match.Module.Id, input.Id, StringComparison.Ordinal))
             .ToArray();
@@ -478,7 +479,7 @@ internal sealed partial class ModuleManagementOperations(
     private ProductCommandResult List(bool details, bool health)
     {
         var root = RootPath();
-        var audits = InspectRoots();
+        var audits = InspectRoots(startupRevocations);
         var primary = Primary(audits);
         var entries = audits
             .SelectMany(audit => audit.Audit.Modules.Select(module => new ModuleListEntry(
@@ -775,7 +776,7 @@ internal sealed partial class ModuleManagementOperations(
         string Origin,
         ModuleTrustAuditResult Audit);
 
-    private IReadOnlyList<AuditRoot> InspectRoots(ModuleRevocationList? revocations = null)
+    private IReadOnlyList<AuditRoot> InspectRoots(ModuleRevocationList? revocations)
     {
         var userRoot = RootPath();
         return deployment.LoadRoots

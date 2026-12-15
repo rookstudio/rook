@@ -116,15 +116,6 @@ public static class ModuleTrustAudit
         if (policy.Mode == ModuleTrustMode.Pinned && keys.Keys.Count == 0)
             return new ModuleTrustAuditResult(trustMode, entries, errors);
 
-        if (revocations is null && policy.RequireRevocation)
-        {
-            errors.Add(
-                "Module revocation is required but no verified revocation list is available.");
-            // Keep auditing: a list command must still show installed manifests, with the
-            // missing revocation evidence reported as an error. Only the package verifier is
-            // fail-closed.
-        }
-
         ModuleRevocationList? revocationList = null;
         var revocationState = "not-configured";
         if (revocations is not null)
@@ -168,6 +159,14 @@ public static class ModuleTrustAudit
                         return new ModuleTrustAuditResult(trustMode, entries, errors);
                 }
             }
+        }
+        else if (policy.RequireRevocation)
+        {
+            errors.Add(
+                "Module revocation is required but no verified revocation list is available.");
+            // Keep auditing: a list command must still show installed manifests, with the
+            // missing revocation evidence reported as an error. Only the package verifier is
+            // fail-closed.
         }
 
         if (!Directory.Exists(root))
@@ -297,13 +296,6 @@ public static class ModuleTrustAudit
         if (policy.Mode == ModuleTrustMode.Pinned && keys.Keys.Count == 0)
             return Failure(errors, trustMode);
 
-        if (revocations is null && policy.RequireRevocation)
-        {
-            errors.Add(
-                "Module revocation is required but no verified revocation list is available.");
-            return Failure(errors, trustMode);
-        }
-
         ModuleRevocationList? revocationList = revocations;
         if (revocations is null && !string.IsNullOrWhiteSpace(policy.RevocationPath))
         {
@@ -336,6 +328,14 @@ public static class ModuleTrustAudit
                 if (policy.Mode == ModuleTrustMode.Pinned || policy.RequireRevocation)
                     return Failure(errors, trustMode);
             }
+        }
+
+        if (revocationList is null && policy.RequireRevocation)
+        {
+            if (string.IsNullOrWhiteSpace(policy.RevocationPath))
+                errors.Add(
+                    "Module revocation is required but no verified revocation list is available.");
+            return Failure(errors, trustMode);
         }
 
         if (!ModuleManifestReader.TryRead(directory, out var manifest, out var manifestError))

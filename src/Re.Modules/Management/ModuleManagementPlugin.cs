@@ -15,8 +15,13 @@ namespace Re.Modules.Management;
 /// <summary>Surfaces the module installation directory: what is installed, and how to add, check or
 /// remove a package without editing files by hand. Validation runs the same loader startup uses, so
 /// a package that installs is a package the next start can load. A successful change asks a running
-/// daemon to reload its generation after the current command session ends.</summary>
-public sealed class ModuleManagementPlugin(ModuleDeployment deployment, ModuleServices services)
+/// daemon to reload its generation after the current command session ends. The optional
+/// <paramref name="startupRevocations"/> is the verified revocation snapshot startup already
+/// loaded; read-only inventory reuses it instead of fetching the feed or reporting it missing.</summary>
+public sealed class ModuleManagementPlugin(
+    ModuleDeployment deployment,
+    ModuleServices services,
+    ModuleRevocationList? startupRevocations = null)
     : IPlugin
 {
     /// <summary>The plugin identity this surface registers under.</summary>
@@ -25,7 +30,7 @@ public sealed class ModuleManagementPlugin(ModuleDeployment deployment, ModuleSe
     /// <summary>Registers the module list, install, verify and remove commands.</summary>
     public void Configure(IPluginBuilder builder)
     {
-        var operations = new ModuleManagementOperations(deployment, services);
+        var operations = new ModuleManagementOperations(deployment, services, startupRevocations);
 
         // The command constructors resolve this export from the plugin's own container, so every
         // command sees the same root and trust policy the composition root computed.

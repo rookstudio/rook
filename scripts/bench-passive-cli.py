@@ -17,6 +17,7 @@ or identical first page between 10->100 and 100->1000 installed descriptors.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import platform
@@ -120,7 +121,7 @@ def run_checked(
     return result
 
 
-def build_fixtures(build_root: Path) -> tuple[Path, Path]:
+def build_fixtures(build_root: Path) -> tuple[Path, Path, Path]:
     sentinel = build_root / "sentinel"
     snapshot_writer = build_root / "snapshot-writer"
     snapshot = build_root / "completion.json"
@@ -182,13 +183,14 @@ def build_fixtures(build_root: Path) -> tuple[Path, Path]:
     )
     if not snapshot.is_file() or snapshot.stat().st_size == 0:
         raise BenchError("completion snapshot fixture wrote no snapshot")
-    return sentinel, snapshot
+    return sentinel, snapshot, snapshot_writer
 
 
 def prepare_scale(
     work_root: Path,
     fixtures: int,
     sentinel: Path,
+    snapshot_writer: Path,
 ) -> tuple[Path, Path]:
     scale_root = work_root / f"scale-{fixtures}"
     modules = scale_root / "modules"
@@ -217,7 +219,35 @@ def prepare_scale(
         manifest = dict(source_manifest)
         manifest["id"] = f"bench-{index:04d}"
         add_module(f"bench-{index:04d}", manifest)
+    run_checked(
+        [
+            "dotnet",
+            str(snapshot_writer / "PassiveSentinelSnapshotWriter.dll"),
+            str(scale_root / "completion.json"),
+            "--modules",
+            str(modules),
+            "--catalog",
+            str(scale_root / "data" / "rook" / "catalog"),
+            "--profile-root",
+            str(scale_root),
+        ],
+        REPO_ROOT,
+        timeout=60,
+    )
     return scale_root, marker
+
+
+def state_digest(root: Path) -> list[tuple[str, str]]:
+    if not root.exists():
+        return []
+    return sorted(
+        (
+            str(path.relative_to(root)),
+            hashlib.sha256(path.read_bytes()).hexdigest(),
+        )
+        for path in root.rglob("*")
+        if path.is_file()
+    )
 
 
 def command_argv(
@@ -627,12 +657,15 @@ def main(argv: list[str]) -> int:
 
     with tempfile.TemporaryDirectory(prefix="rook-passive-bench-") as temporary:
         work_root = Path(temporary)
-        sentinel, snapshot = build_fixtures(work_root)
+        sentinel, snapshot, snapshot_writer = build_fixtures(work_root)
         rl_complete_arg = rl_complete if have_helper else None
 
         rows: list[dict[str, object]] = []
         for fixtures in scales:
-            scale_root, marker = prepare_scale(work_root, fixtures, sentinel)
+            scale_root, marker = prepare_scale(
+                work_root, fixtures, sentinel, snapshot_writer
+            )
+            seeded_data = state_digest(scale_root / "data")
             marker.unlink(missing_ok=True)
             for command in commands:
                 argv = command_argv(command, rl, rl_complete_arg, snapshot)
@@ -657,7 +690,11 @@ def main(argv: list[str]) -> int:
                     file=sys.stderr,
                     flush=True,
                 )
-            for state in ("data", "config", "cache", "run"):
+            if state_digest(scale_root / "data") != seeded_data:
+                raise BenchError(
+                    "passive commands changed the seeded catalog/read-model store"
+                )
+            for state in ("config", "cache", "run"):
                 state_path = scale_root / state
                 if state_path.exists():
                     raise BenchError(

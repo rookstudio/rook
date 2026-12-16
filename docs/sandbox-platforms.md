@@ -66,6 +66,12 @@ exists, return `sandbox.unavailable` with the missing controls. Keep the rest of
 
 ## Optional reserved worker
 
+The current Linux x86-64 prototype keeps reservations disabled: every invocation starts a fresh
+worker, no idle spare is retained, and enabling reservations requires the measured latency and
+idle-cost evidence below. The last fresh-worker measurement is 172.1 ms wall / 112.3 ms internal
+p50 (20 samples under delegated systemd; fan-out 2/4/8 p50 175.2/183.8/240.8 ms), so a reserved
+policy is not justified yet.
+
 A daemon may experiment with one spare process per installation, shared only while completely
 unassigned. Start with zero for one-shot CLI, headless jobs and low-memory deployments. Never
 start a reservation in response to a passive read. Qualify fresh launches first.

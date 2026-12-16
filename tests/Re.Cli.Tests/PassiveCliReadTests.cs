@@ -485,6 +485,106 @@ public sealed class PassiveCliReadTests
         game.InspectCalls.Should().Be(1);
     }
 
+    [Fact]
+    public async Task PassiveModuleListReadsCatalogSnapshotWithoutScanningModuleRoots()
+    {
+        using var layout = new Layout();
+        var moduleRoot = Path.Combine(layout.Root, "modules");
+        Directory.CreateDirectory(moduleRoot);
+        File.WriteAllText(Path.Combine(moduleRoot, "module.json"), "{ not a valid manifest");
+        var previousModules = Environment.GetEnvironmentVariable("RL_MODULES");
+        Environment.SetEnvironmentVariable("RL_MODULES", moduleRoot);
+        try
+        {
+            var catalogRoot = Path.Combine(layout.Paths.Data, "catalog");
+            var descriptor = new ModuleDescriptor(
+                ModuleDescriptor.CurrentSchemaVersion,
+                "snapshot-module",
+                "1.2.3",
+                "extension",
+                "registry",
+                "in-process",
+                "Snapshot.dll",
+                "Snapshot.Entry",
+                4,
+                ["filesystem:read"],
+                ["snapshot-setting"],
+                ["linux"],
+                ["capability:snapshot"],
+                [],
+                [],
+                []);
+            var now = DateTimeOffset.UtcNow;
+            var catalog = new ModuleCatalogStore(catalogRoot)
+                .Publish([descriptor], now, "gen-1");
+            var snapshot = new ModuleInventorySnapshot(
+                ModuleInventorySnapshot.CurrentSchemaVersion,
+                "test-inventory",
+                "user",
+                now,
+                catalog.Generation,
+                "permissive",
+                layout.Paths.UserModules,
+                [],
+                [
+                    new ModuleInventoryModule(
+                        descriptor.Id,
+                        descriptor.Version,
+                        descriptor.Entry,
+                        descriptor.Assembly,
+                        Path.Combine(moduleRoot, "snapshot-module"),
+                        descriptor.Kind,
+                        descriptor.Distribution,
+                        descriptor.Execution,
+                        moduleRoot,
+                        "user",
+                        false,
+                        "digest-only",
+                        descriptor.Permissions,
+                        descriptor.Settings,
+                        descriptor.Capabilities,
+                        descriptor.Games),
+                ],
+                new ModuleInventoryAudit(
+                    true,
+                    [],
+                    [],
+                    "not-configured",
+                    "absent",
+                    Path.Combine(moduleRoot, ".trust", "modules.json"),
+                    0),
+                "test warning");
+            var store = ModuleInventoryReadModelStore.ForPaths(layout.Paths);
+            store.Write(snapshot);
+
+            var json = await RunPassiveAsync(layout.Paths, "--json", "module", "list");
+            json.Exit.Should().Be(0, json.Error);
+            json.Error.Should().BeEmpty();
+            File.Exists(layout.Paths.Store).Should().BeFalse();
+            Directory.Exists(layout.Paths.Cache).Should().BeFalse();
+            using (var document = JsonDocument.Parse(json.Output.Trim()))
+            {
+                var data = document.RootElement.GetProperty("data");
+                data.GetProperty("payloadType").GetString().Should().Be(nameof(ModuleListView));
+                var modules = data.GetProperty("payload").GetProperty("modules")
+                    .EnumerateArray().ToArray();
+                modules.Should().ContainSingle();
+                modules[0].GetProperty("id").GetString().Should().Be("snapshot-module");
+                modules[0].GetProperty("root").GetString().Should().Be(moduleRoot);
+            }
+
+            store.Write(snapshot with { CatalogGeneration = "other-generation" });
+            var stale = await RunPassiveAsync(layout.Paths, "module", "list");
+            stale.Exit.Should().NotBe(0);
+            stale.Output.Should().Contain("stale for the current catalog generation");
+            stale.Error.Should().NotContain("not a valid manifest");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("RL_MODULES", previousModules);
+        }
+    }
+
     private static Task<Captured> RunPassiveAsync(ProductPaths paths, params string[] args) =>
         CaptureAsync(() => PassiveCliRead.RunAsync(args, paths, Version));
 

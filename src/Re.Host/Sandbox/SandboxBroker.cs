@@ -415,6 +415,51 @@ internal sealed class SandboxBroker
         }
     }
 
+    /// <summary>Marks a claimed intent indeterminate without ever recording success. Used when
+    /// the channel cancelled, failed or returned malformed output after dispatch, and when the
+    /// policy epoch changed while the worker was running.</summary>
+    internal SandboxBrokerResult<SandboxLedgerEntry> AbandonOperation(
+        SandboxOperationClaim claim,
+        DateTimeOffset now)
+    {
+        lock (_gate)
+        {
+            if (claim is null || claim.Entry is null)
+            {
+                return SandboxBrokerResult<SandboxLedgerEntry>.Denied(
+                    new(SandboxBrokerRefusalReason.InvalidRequest, "operation claim is invalid"));
+            }
+            if (claim.Kind != SandboxOperationClaimKind.Claimed)
+            {
+                return SandboxBrokerResult<SandboxLedgerEntry>.Denied(
+                    new(SandboxBrokerRefusalReason.LedgerReuse, "existing operation claim is immutable"));
+            }
+
+            var entry = claim.Entry;
+            if (!_ledger.TrySetState(
+                    entry.Operation,
+                    entry.Step,
+                    SandboxLedgerState.Indeterminate,
+                    out var updated))
+            {
+                if (_ledger.TryGetEntry(entry.Operation, entry.Step, out var current)
+                    && current.State == SandboxLedgerState.Indeterminate)
+                {
+                    return SandboxBrokerResult<SandboxLedgerEntry>.Success(current);
+                }
+                return SandboxBrokerResult<SandboxLedgerEntry>.Denied(
+                    new(SandboxBrokerRefusalReason.LedgerReuse, "claimed operation cannot be abandoned"));
+            }
+
+            _journal?.Append(new SandboxJournalRecord(
+                SandboxJournalKind.Indeterminate,
+                updated,
+                updated.PolicyEpoch,
+                now));
+            return SandboxBrokerResult<SandboxLedgerEntry>.Success(updated);
+        }
+    }
+
     /// <summary>Recovery hook: every unfinished intent becomes indeterminate and can never be
     /// replayed as a fresh effect.</summary>
     internal IReadOnlyList<SandboxLedgerEntry> RecoverLedger(DateTimeOffset now)

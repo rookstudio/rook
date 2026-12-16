@@ -201,6 +201,10 @@ internal sealed record SandboxOperationRequest(
     SandboxApprovalTicket? Ticket,
     string? PredecessorStep = null)
 {
+    /// <summary>Opaque object identity the operation targets; the broker checks it against the
+    /// effective resource scope before a claim is recorded.</summary>
+    internal string? Resource { get; init; }
+
     internal bool IsWellFormed(SandboxChannelLimits limits)
     {
         var maxFieldBytes = limits.MaxFieldBytes;
@@ -208,7 +212,8 @@ internal sealed record SandboxOperationRequest(
             && SandboxFieldValidation.IsField(Step, maxFieldBytes)
             && SandboxFieldValidation.IsDigest(InputDigest)
             && SandboxFieldValidation.IsDigest(PlanDigest)
-            && (PredecessorStep is null || SandboxFieldValidation.IsField(PredecessorStep, maxFieldBytes));
+            && (PredecessorStep is null || SandboxFieldValidation.IsField(PredecessorStep, maxFieldBytes))
+            && (Resource is null || SandboxFieldValidation.IsField(Resource, maxFieldBytes));
     }
 }
 

@@ -204,6 +204,11 @@ internal static class PassiveCliRead
             return await RunStatusAsync(args, paths, version).ConfigureAwait(false);
         if (MatchesCompletionScript(remaining))
             return await RunCompletionScriptAsync(args, version).ConfigureAwait(false);
+        if (MatchesModuleInventory(remaining))
+        {
+            return await RunModuleInventoryAsync(args, remaining, paths, version)
+                .ConfigureAwait(false);
+        }
         var moduleRoot = Environment.GetEnvironmentVariable("RL_MODULES") is { Length: > 0 } configured
             ? Path.GetFullPath(configured)
             : paths.UserModules;
@@ -238,12 +243,6 @@ internal static class PassiveCliRead
             string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("RL_MODULES"))
                 ? [bundledRoot]
                 : []);
-        if (MatchesModuleInventory(remaining))
-        {
-            return await RunModuleInventoryAsync(
-                args, remaining, deployment, revocations, version).ConfigureAwait(false);
-        }
-
         var services = new ModuleServices();
         var host = new PluginHost(
             new EmptyStore(),
@@ -293,41 +292,46 @@ internal static class PassiveCliRead
     private static async Task<int> RunModuleInventoryAsync(
         string[] args,
         IReadOnlyList<string> remaining,
-        ModuleDeployment deployment,
-        ModuleRevocationList? revocations,
+        ProductPaths paths,
         string version)
     {
         var positional = Positionals(remaining);
         var details = remaining.Contains("--details", StringComparer.Ordinal);
         var health = remaining.Contains("--health", StringComparer.Ordinal);
-        var operation = positional[1] switch
+        object? result = null;
+        string? payloadType = null;
+        string? unavailable = null;
+        if (TryReadModuleInventory(paths, out var snapshot, out var error) && snapshot is not null)
         {
-            "list" => "module.list",
-            "show" => "module.show",
-            _ => "module.audit",
-        };
-        object input = positional[1] switch
+            switch (positional[1])
+            {
+                case "list":
+                    result = ModuleInventoryPresentation.List(snapshot, details, health);
+                    payloadType = "ModuleListView";
+                    break;
+                case "show":
+                    result = ModuleInventoryPresentation.Show(snapshot, positional[2]);
+                    payloadType = "ModuleShowView";
+                    break;
+                default:
+                    result = ModuleInventoryPresentation.Audit(snapshot);
+                    payloadType = "ModuleAuditView";
+                    break;
+            }
+        }
+        else
         {
-            "list" => new ModuleListInput(details, health),
-            "show" => new ModuleShowInput(positional[2]),
-            _ => new ModuleAuditInput(),
-        };
-        var operations = new ModuleManagementOperations(
-            deployment, new ModuleServices(), revocations, readOnly: true);
-        var result = await operations.ExecuteAsync(
-            operation, input, PassiveModuleContext.Instance, CancellationToken.None)
-            .ConfigureAwait(false);
+            unavailable = error
+                ?? "No module catalog observation is available for this profile.";
+            result = ProductCommandResult.Refusal(
+                "module.catalog-unavailable",
+                unavailable + " Run an active command such as `rl status --refresh` to publish one.");
+        }
         var title = positional[1] switch
         {
             "list" => "List installed launcher modules",
             "show" => "Show one installed module",
             _ => "Verify installed modules against the trust policy",
-        };
-        var payloadType = positional[1] switch
-        {
-            "list" => "ModuleListView",
-            "show" => "ModuleShowView",
-            _ => "ModuleAuditView",
         };
         var machine = args.TakeWhile(arg => arg != "--").Contains("--json", StringComparer.Ordinal);
         var noColor = args.TakeWhile(arg => arg != "--").Contains("--no-color", StringComparer.Ordinal);
@@ -352,47 +356,25 @@ internal static class PassiveCliRead
             color,
             width,
             Console.Out,
-            CancellationToken.None).ConfigureAwait(false);
+            CancellationToken.None,
+            "re.modules.module." + positional[1]).ConfigureAwait(false);
     }
 
-    /// <summary>Minimal passive execution context for read-only inventory operations.</summary>
-    private sealed class PassiveModuleContext : IExecutionContext
+    private static bool TryReadModuleInventory(
+        ProductPaths paths,
+        out ModuleInventorySnapshot? snapshot,
+        out string? error)
     {
-        internal static readonly PassiveModuleContext Instance = new();
-
-        public PluginId Caller => new("re.modules.management");
-        public Microsoft.Extensions.Logging.ILogger Log =>
-            Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
-        public IJobs Jobs => new LocalJobs();
-        public IPrompt Prompt => HeadlessPrompt.Instance;
-        public IServiceProvider Services => EmptyServices.Instance;
-    }
-
-    private sealed class HeadlessPrompt : IPrompt
-    {
-        internal static readonly HeadlessPrompt Instance = new();
-        public bool IsInteractive => false;
-        public Task<bool> ConfirmAsync(
-            string question, bool defaultValue = false, CancellationToken ct = default) =>
-            Task.FromResult(defaultValue);
-        public Task<string?> AskAsync(
-            string label, string? defaultValue = null, CancellationToken ct = default) =>
-            Task.FromResult(defaultValue);
-        public Task<string?> AskSecretAsync(
-            string label, string? defaultValue = null, CancellationToken ct = default) =>
-            Task.FromResult<string?>(null);
-        public Task<int?> SelectAsync(
-            string label, IReadOnlyList<string> options, CancellationToken ct = default) =>
-            Task.FromResult<int?>(null);
-        public Task ShowAsync(
-            string title, IReadOnlyList<string> lines, CancellationToken ct = default) =>
-            Task.CompletedTask;
-    }
-
-    private sealed class EmptyServices : IServiceProvider
-    {
-        internal static readonly EmptyServices Instance = new();
-        public object? GetService(Type serviceType) => null;
+        var store = ModuleInventoryReadModelStore.ForPaths(paths);
+        if (store.TryRead(out snapshot, out error))
+            return true;
+        if (store.HasCatalogState)
+            return false;
+        var bundle = ModuleInventoryReadModelStore.ForBundle(AppContext.BaseDirectory);
+        if (bundle.TryReadForBundle(paths, out snapshot, out var bundleError))
+            return true;
+        error = bundleError ?? error;
+        return false;
     }
 
     /// <summary>Status reads one host-owned snapshot under the catalog store. It never opens

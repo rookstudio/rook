@@ -81,9 +81,18 @@ dotnet publish scripts/fixtures/passive-sentinel/snapshot-writer/PassiveSentinel
     -p:DebugSymbols=false \
     --output "$snapshot_writer" \
     --nologo >/dev/null || fail 'completion snapshot fixture publish failed'
-dotnet "$snapshot_writer/PassiveSentinelSnapshotWriter.dll" "$snapshot" || \
+dotnet "$snapshot_writer/PassiveSentinelSnapshotWriter.dll" "$snapshot" \
+    --modules "$module_root" \
+    --catalog "$root/data/rook/catalog" \
+    --profile-root "$root" || \
     fail 'completion snapshot fixture could not write the snapshot'
 [ -s "$snapshot" ] || fail 'completion snapshot fixture wrote no snapshot'
+[ -s "$root/data/rook/catalog/v1/current.json" ] || \
+    fail 'snapshot fixture wrote no catalog generation pointer'
+[ ! -e "$root/config" ] && [ ! -e "$root/cache" ] && [ ! -e "$root/run" ] || \
+    fail 'snapshot fixture created unrelated profile state'
+data_before="$root/data.before"
+find "$root/data" -type f -print0 | sort -z | xargs -0 sha256sum >"$data_before"
 
 [ ! -e "$marker" ] || fail 'sentinel marker already exists before any command runs'
 
@@ -177,7 +186,10 @@ grep -q 'echo' "$last_out" || \
     fail 'passive completion complete did not answer from the fresh snapshot'
 passive_snapshot=false
 
-for state in "$root/data" "$root/config" "$root/cache" "$root/run"; do
+find "$root/data" -type f -print0 | sort -z | xargs -0 sha256sum >"$root/data.after"
+cmp -s "$data_before" "$root/data.after" || \
+    fail 'passive commands modified the seeded catalog/read-model store'
+for state in "$root/config" "$root/cache" "$root/run"; do
     [ ! -e "$state" ] || \
         fail "passive commands created product state at $state"
 done

@@ -455,6 +455,14 @@ StartupTrace.Mark("modules loaded");
 // Passive readers pin the catalog generation derived only from admitted manifests. A failed
 // publication leaves the previous generation in place and never blocks CLI startup.
 var catalogSnapshot = ModuleCatalogProjection.Publish(paths, modules);
+ModuleInventoryProjection.Publish(
+    paths,
+    moduleDeployment,
+    modules,
+    new ModuleInventoryProjectionInput(
+        catalogSnapshot,
+        startupRevocations,
+        startupRevocationError));
 moduleServices.Require<ModuleHealthRegistry>().Observe(modules);
 ReportModuleDiagnostics(modules);
 var accountProviders = moduleServices.Require<AccountProviderRegistry>();
@@ -1097,7 +1105,15 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
         snapshotCacheRoot: Path.Combine(paths.Cache, "module-snapshots"));
     // Each daemon generation is a fresh admission decision. Publish its data-only catalog too,
     // retaining the previous generation when the projection or write cannot complete.
-    ModuleCatalogProjection.Publish(paths, loaded);
+    var catalogSnapshot = ModuleCatalogProjection.Publish(paths, loaded);
+    ModuleInventoryProjection.Publish(
+        paths,
+        moduleDeployment,
+        loaded,
+        new ModuleInventoryProjectionInput(
+            catalogSnapshot,
+            revocations,
+            revocationError));
     ReportModuleDiagnostics(loaded);
     try
     {

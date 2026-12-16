@@ -150,30 +150,30 @@ workload's measured distribution before enabling that feature.
    3 ms when exiting without arguments. A fresh lab reader takes about 70 ms p50 for one page.
    The production prototype must show the requested budgets hold with its chosen publish mode,
    or the plan must revise them; do not assume skipping module activation is the only cost.
-   A 100-sample hyperfine run (five warm-ups, gate-built Linux x64 artifact, isolated temporary
-   profile; passive commands create no product state) measured:
-   | Command | p50 | p95 | p99 | Peak RSS |
-   |---|---:|---:|---:|---:|
-   | `module list` (1 installed / 51 installed) | 96.9 / 103.1 ms | 105.0 / 109.4 ms | 106.0 / 111.5 ms | 80.8 / 86.3 MiB |
-   | `status` (passive snapshot) | 78.2 ms | 81.5 ms | 82.3 ms | 69.8 MiB |
-   | `cache status` | 85.3 ms | 91.3 ms | 93.7 ms | 70.6 MiB |
-   | `completion bash` | 51.8 ms | 57.7 ms | 58.5 ms | 58.8 MiB |
-   | `--help` (passive snapshot/fallback) | 61.7 ms | 68.5 ms | 70.4 ms | 64.6 MiB |
-   | `module schema` | 98.9 ms | 107.4 ms | 111.4 ms | 83.4 MiB |
-   | `module audit` | 146.7 ms | 235.4 ms | 240.4 ms | 90.4 MiB |
-   | `completion complete` (snapshot) | 63.8 ms | 75.5 ms | 81.4 ms | 66.8 MiB |
-   | `rl-complete` no args | 4.7 ms | 5.0 ms | 5.0 ms | 19.2 MiB |
+   A quick 20-sample matrix (3 warm-ups, gate-built Linux x64 artifact, 0/10/100/1000 sentinel
+   descriptors plus the fixed sentinel, isolated temporary profile; passive commands left the
+   seeded catalog/read-model store byte-identical and all sentinels inert) measured:
+   | Command | p50 / p95 at 0 / 10 / 100 / 1000 fixtures | Peak RSS range |
+   |---|---|---:|
+   | `--version` | 39.5/44.7 · 44.5/48.7 · 41.2/45.4 · 42.3/45.5 ms | 52.5–52.6 MiB |
+   | `--help` (packaged surface snapshot) | 139.3/144.4 · 136.9/145.1 · 137.3/144.9 · 149.8/164.1 ms | 84.9–85.1 MiB |
+   | `module list` (catalog inventory) | 88.8/93.6 · 93.6/99.2 · 95.4/101.7 · 172.6/188.4 ms | 77.3–101.5 MiB |
+   | `module show` (catalog inventory) | 83.7/93.1 · 88.8/94.0 · 88.0/95.2 · 94.3/103.6 ms | 77.3–81.6 MiB |
+   | `module audit` (catalog inventory) | 86.7/91.8 · 91.7/96.1 · 130.2/136.7 · 584.8/625.1 ms | 77.6–118.1 MiB |
+   | `status` (passive snapshot) | 76.3/81.0 · 76.3/81.4 · 76.6/80.1 · 76.8/81.8 ms | 68.9–69.3 MiB |
+   | `completion bash` | 52.7/58.9 · 52.3/57.8 · 53.7/64.2 · 51.4/53.5 ms | 58.4–58.6 MiB |
+   | `completion complete` (snapshot) | 66.8/72.9 · 64.0/68.7 · 67.4/76.0 · 63.9/70.5 ms | 66.7–66.8 MiB |
+   | `rl-complete` no args | 4.9/5.3 · 4.5/5.2 · 4.9/5.4 · 4.3/4.8 ms | 22.8–23.5 MiB |
 
-   These are quick-matrix cells (20 samples/3 warm-ups, 0 and 50 sentinel descriptors, isolated
-   temporary profile; the sentinel module initializer/entry/Register would exit 97 if loaded and
-   all cells remained inert). `--help`, `status`, `version` and `rl-complete` meet their budgets;
-   `module list` improved with the direct host-owned inventory reader (starts before host
-   composition) but still misses its 100 ms first-50 p95 target (`105.0 ms` at 1 installed and
-   `109.4 ms` at 51 installed), and `module audit` is slower. The full 100-sample 0/10/100/1000
-   matrix is still required. `scripts/check-passive-zero-work.sh` passed with the sentinel inert
-   on every passive command and tripped only by active `status --refresh` (exit 97); the new
-   completion fast path passes 62 selected CLI tests. Cut 1b needs generation-derived command
-   projections and the full instrumentation before claiming `module list`/`module audit`.
+   `module list` now meets its first-50 p95 target (93.6 ms at 2 installed, 99.2 ms at 11);
+   `module show` growth stays within +1.2/+8.4 ms while `module audit` grows with the card list
+   (625.1 ms at 1001). The packaged 184-command `--help` snapshot misses its 100 ms p95 budget at
+   ~140–164 ms; the CLI is scheduled for a rewrite, so no page-specific help cache was kept.
+   `--version`, `status`, completion and `rl-complete` meet their budgets. The full 100-sample
+   0/10/100/1000 matrix and forbidden-work instrumentation remain required before claiming Stage 1
+   fully closed. `scripts/check-passive-zero-work.sh` passed with the sentinel inert on every
+   passive command, the seeded store unchanged and active `status --refresh` tripping the sentinel
+   (exit 97).
    Instrument assemblies, worker starts, module callbacks, package opens, network and database
    queries. Assert zero forbidden work, even with no runner available. Include positive controls
    that activate sentinels through an explicit call. Generate any completion snapshot from the

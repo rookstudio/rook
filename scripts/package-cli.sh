@@ -111,9 +111,14 @@ env -u RL_MODULES \
   fail 'could not capture the base command surface snapshot'
 seed_snapshot="$seed_root/data/rook/catalog/v1/read-models/command-surface.json"
 [ -s "$seed_snapshot" ] || fail 'active startup wrote no command surface snapshot'
-mkdir -p "$publish_dir/catalog/v1/read-models"
-cp "$seed_snapshot" "$publish_dir/catalog/v1/read-models/command-surface.json" || \
-  fail 'could not stage the command surface snapshot'
+seed_inventory="$seed_root/data/rook/catalog/v1/read-models/module-inventory.json"
+[ -s "$seed_inventory" ] || fail 'active startup wrote no module inventory snapshot'
+[ -s "$seed_root/data/rook/catalog/v1/current.json" ] || \
+  fail 'active startup wrote no catalog generation pointer'
+rm -rf "$publish_dir/catalog"
+mkdir -p "$publish_dir/catalog"
+cp -a "$seed_root/data/rook/catalog/v1" "$publish_dir/catalog/v1" || \
+  fail 'could not stage the catalog read-model seeds'
 rm -rf "$seed_root"
 trap - EXIT
 

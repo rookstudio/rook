@@ -105,16 +105,18 @@ public static class ModuleTrustAudit
         if (!string.IsNullOrWhiteSpace(policy.ConfigurationError))
             errors.Add(policy.ConfigurationError);
 
-        using var keys = ModuleTrustVerifier.LoadPolicyKeys(policy, out var keyError);
+        using var lazyKeys = new LazyPolicyKeys(policy, errors);
         var keyConfigured = policy.HasConfiguredKey;
-        if (keyError is not null && keyConfigured)
-            errors.Add(keyError);
         if (policy.Mode == ModuleTrustMode.Pinned && !keyConfigured)
             errors.Add("Module trust is pinned but RL_MODULE_TRUST_KEY is not set.");
 
         var trustMode = policy.Mode.ToString().ToLowerInvariant();
-        if (policy.Mode == ModuleTrustMode.Pinned && keys.Keys.Count == 0)
-            return new ModuleTrustAuditResult(trustMode, entries, errors);
+        if (policy.Mode == ModuleTrustMode.Pinned)
+        {
+            var pinnedKeys = lazyKeys.Get(out _);
+            if (pinnedKeys.Keys.Count == 0)
+                return new ModuleTrustAuditResult(trustMode, entries, errors);
+        }
 
         ModuleRevocationList? revocationList = null;
         var revocationState = "not-configured";
@@ -135,10 +137,13 @@ public static class ModuleTrustAudit
             }
 
             using var ownedRevocationKeys = revocationKeys;
+            string? policyKeyError = null;
+            var verificationKeys = revocationKeys?.Keys
+                ?? lazyKeys.Get(out policyKeyError).Keys;
             revocationList = ModuleRevocationList.LoadWithKeys(
                 policy.RevocationPath,
-                revocationKeys?.Keys ?? keys.Keys,
-                revocationKeys is null ? keyError : revocationAnchorError,
+                verificationKeys,
+                revocationKeys is null ? policyKeyError : revocationAnchorError,
                 TimeSpan.FromDays(policy.OfflineGraceDays),
                 DateTimeOffset.UtcNow,
                 out var revocationError);
@@ -213,6 +218,10 @@ public static class ModuleTrustAudit
             }
 
             var permissions = manifest.Permissions ?? [];
+            ModuleTrustKeyMaterial[]? verificationKeys = null;
+            string? keyError = null;
+            if (!string.IsNullOrWhiteSpace(manifest.Signature))
+                verificationKeys = lazyKeys.Get(out keyError).Keys.ToArray();
             var trust = ModuleTrustVerifier.VerifyManifest(
                 manifest.Id,
                 manifest.Version,
@@ -229,7 +238,7 @@ public static class ModuleTrustAudit
                 manifest.SignatureVersion,
                 manifest.Files,
                 revocationList,
-                keys.Keys,
+                verificationKeys,
                 manifest.SignatureDeclarations());
             entries.Add(new ModuleTrustAuditEntry(
                 manifest.Id,
@@ -256,7 +265,9 @@ public static class ModuleTrustAudit
                 errors.Add(trust.Error);
         }
 
-        var signer = ModuleTrustStore.ComputeSigner(policy);
+        var signer = File.Exists(ModuleTrustStore.PathFor(root))
+            ? ModuleTrustStore.ComputeSigner(policy)
+            : null;
         var trustStore = ModuleTrustStore.Inspect(root, entries, signer);
         errors.AddRange(trustStore.Findings);
         return new ModuleTrustAuditResult(trustMode, entries, errors)
@@ -266,6 +277,31 @@ public static class ModuleTrustAudit
             TrustStorePath = trustStore.Path,
             TrustRecords = trustStore.Records,
         };
+    }
+
+    private sealed class LazyPolicyKeys(
+        ModuleTrustPolicy policy,
+        List<string> errors) : IDisposable
+    {
+        private ModuleTrustKeySet? _keys;
+        private string? _error;
+        private bool _attempted;
+
+        internal ModuleTrustKeySet Get(out string? error)
+        {
+            if (!_attempted)
+            {
+                _attempted = true;
+                _keys = ModuleTrustVerifier.LoadPolicyKeys(policy, out _error);
+                if (_error is not null && policy.HasConfiguredKey)
+                    errors.Add(_error);
+            }
+
+            error = _error;
+            return _keys!;
+        }
+
+        public void Dispose() => _keys?.Dispose();
     }
 
     /// <summary>Verifies one unpacked package directory without executing any of its code. The

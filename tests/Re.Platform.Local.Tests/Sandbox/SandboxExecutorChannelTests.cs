@@ -253,6 +253,70 @@ public sealed class SandboxExecutorChannelTests
         Assert.False(File.Exists(fixture.TargetMarker));
     }
 
+    [Fact]
+    public async Task WorkerBridgeMapsConfinedChannelResultAndTypedTransportFailures()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var fixture = new SandboxFixture();
+        var frames = await WriteFramesAsync(
+            fixture,
+            SandboxFrames.Ready(Handshake, 1),
+            SandboxFrames.Result(Handshake.InvocationId, 1, "ok", 2));
+        fixture.WriteHelper(
+            "while IFS= read -r line; do\n"
+            + "  case \"$line\" in cgroup-parent*) break;; esac\n"
+            + "done\n"
+            + $"cat '{Escape(frames)}'\n"
+            + "cat >/dev/null\n");
+        var executor = new SandboxExecutor(new SandboxHelperLocator(fixture.HelperReleaseRoot));
+        var bridge = new SandboxWorkerBridge(executor);
+
+        var result = await bridge.InvokeAsync(
+            Plan(fixture),
+            fixture.Request(),
+            Handshake.ProfileId,
+            Handshake.ProfileVersion,
+            Handshake.DescriptorDigest,
+            Handshake.InvocationId,
+            Handshake.SessionId,
+            "worker.metadata@1");
+
+        Assert.Equal(SandboxWorkerBridge.ResultKind, result.Kind);
+        Assert.Equal("ok", result.Value);
+        Assert.Null(result.Code);
+
+        var malformedPath = Path.Combine(fixture.Root, "malformed-bridge.bin");
+        File.WriteAllBytes(malformedPath, [0, 0, 0, 4, (byte)'n', (byte)'o', (byte)'p', (byte)'e']);
+        fixture.WriteHelper($"cat '{Escape(malformedPath)}'\ncat >/dev/null\n");
+        var malformed = await bridge.InvokeAsync(
+            Plan(fixture),
+            fixture.Request(),
+            Handshake.ProfileId,
+            Handshake.ProfileVersion,
+            Handshake.DescriptorDigest,
+            Handshake.InvocationId,
+            Handshake.SessionId,
+            "worker.metadata@1");
+        Assert.Equal(SandboxWorkerBridge.TransportFailureKind, malformed.Kind);
+        Assert.Equal(SandboxRefusalCodes.ProtocolInvalid, malformed.Code);
+
+        var missing = new SandboxWorkerBridge(new SandboxExecutor(
+            new SandboxHelperLocator(Path.Combine(fixture.Root, "missing-release"))));
+        var unavailable = await missing.InvokeAsync(
+            Plan(fixture),
+            fixture.Request(),
+            Handshake.ProfileId,
+            Handshake.ProfileVersion,
+            Handshake.DescriptorDigest,
+            Handshake.InvocationId,
+            Handshake.SessionId,
+            "worker.metadata@1");
+        Assert.Equal(SandboxWorkerBridge.TransportFailureKind, unavailable.Kind);
+        Assert.Equal(SandboxRefusals.Unavailable, unavailable.Code);
+        Assert.False(File.Exists(fixture.TargetMarker));
+    }
+
     private static SandboxLaunchPlan Plan(
         SandboxFixture fixture,
         SandboxProfile? profile = null)

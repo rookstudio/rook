@@ -382,7 +382,8 @@ internal static class RespectAdapter
         bool supportsColor,
         int width,
         TextWriter output,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? commandId = null)
     {
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(options);
@@ -397,8 +398,25 @@ internal static class RespectAdapter
                     obj["schemaVersion"] = LauncherContract.Version;
             }
 
-            output.WriteLine(node?.ToJsonString() ?? "null");
-            return result is ICommandOutcome { Succeeded: false } ? ExitCodes.Failure : ExitCodes.Success;
+            var exitCode = result is ICommandOutcome { Succeeded: false }
+                ? ExitCodes.Failure
+                : ExitCodes.Success;
+            var command = commandPath.StartsWith("rl ", StringComparison.Ordinal)
+                ? commandPath[3..]
+                : commandPath;
+            var envelope = new OutputEnvelope
+            {
+                ContractVersion = OutputEnvelope.CurrentVersion,
+                Command = command,
+                CommandId = commandId is { Length: > 0 } ? new RespectCommandId(commandId) : null,
+                Status = OutputEnvelope.StatusFor(exitCode),
+                ExitCode = exitCode,
+                Data = node,
+                NextCommands = [],
+                Diagnostics = [],
+            };
+            output.WriteLine(envelope.ToJsonString());
+            return exitCode;
         }
 
         using var writer = new StringWriter();

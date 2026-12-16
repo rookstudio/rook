@@ -896,7 +896,6 @@ public static class ModuleTrustVerifier
         IReadOnlyList<ModuleTrustKeyMaterial>? keys = null,
         ModuleSignatureDeclarations? declarations = null)
     {
-        using var keyScope = ResolveVerificationKeys(policy, key, keys, keyError);
         string? signerId = null;
         string? signerSha256 = null;
         if (signatureVersion is < ModuleSignaturePayload.EntryOnlyVersion
@@ -1003,6 +1002,7 @@ public static class ModuleTrustVerifier
 
         if (hasSignature)
         {
+            using var keyScope = ResolveVerificationKeys(policy, key, keys, keyError);
             if (!string.Equals(
                     signatureAlgorithm,
                     SignatureAlgorithm,

@@ -26,5 +26,6 @@
     <InternalsVisibleTo Include="Re.Module.Accounts" />
     <InternalsVisibleTo Include="Re.Module.Sdk.Tests" />
     <InternalsVisibleTo Include="Re.Modules.Tests" />
+    <InternalsVisibleTo Include="PassiveSentinelSnapshotWriter" />
   </ItemGroup>
 </Project>

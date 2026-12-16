@@ -12,4 +12,7 @@
     <PackageReference Include="Respect.CommandLine" />
     <PackageReference Include="Respect.CommandLine.Completion" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\..\src\Re.Modules\Re.Modules.csproj" />
+  </ItemGroup>
 </Project>

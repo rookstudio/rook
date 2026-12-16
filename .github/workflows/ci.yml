@@ -73,6 +73,54 @@ jobs:
             rook/artifacts/rl-linux-x64.tar.gz.sha256
           if-no-files-found: error
 
+  sandbox-qualification:
+    name: sandbox-qualification
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: rook
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build and test native helper
+        working-directory: rook
+        run: |
+          cargo test --release --manifest-path tools/rook-sandbox/Cargo.toml
+          ./scripts/build-sandbox-helper.sh
+
+      # A hosted runner without a delegated user manager/Supervisor subgroup returns the typed
+      # sandbox.unavailable outcome (exit 3); that is fail-closed and is recorded, never treated
+      # as qualified. Any crash or surprise failure fails the job.
+      - name: Qualify under delegated systemd user service
+        working-directory: rook
+        run: |
+          set +e
+          systemd-run --user --wait --pipe --quiet \
+            --property=Delegate=yes --property=DelegateSubgroup=supervisor \
+            -- ./scripts/check-sandbox-qualification.sh --no-build
+          code=$?
+          set -e
+          if [ "$code" -eq 0 ]; then
+            echo "sandbox qualification: qualified"
+            exit 0
+          fi
+          if [ "$code" -eq 3 ] && [ -f artifacts/sandbox-qualification.json ] && \
+             jq -e '.outcome == "unavailable"' artifacts/sandbox-qualification.json >/dev/null; then
+            echo "::warning::delegated systemd qualification unavailable on this runner (fail-closed)"
+            exit 0
+          fi
+          exit "$code"
+
+      - name: Upload qualification report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sandbox-qualification
+          path: rook/artifacts/sandbox-qualification.json
+          if-no-files-found: warn
+
   workspace:
     name: workspace
     runs-on: ubuntu-latest

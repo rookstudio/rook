@@ -13,10 +13,12 @@ pub const STDIN_FD: CInt = 0;
 pub const STDERR_FD: CInt = 2;
 
 pub const O_RDONLY: CInt = 0;
+pub const O_WRONLY: CInt = 1;
 pub const O_CLOEXEC: CInt = 0x80000;
 pub const O_DIRECTORY: CInt = 0x10000;
 pub const O_NOFOLLOW: CInt = 0x20000;
 pub const O_PATH: CInt = 0x200000;
+pub const AT_REMOVEDIR: CInt = 0x200;
 
 pub const MS_RDONLY: u64 = 1;
 pub const MS_NOSUID: u64 = 2;
@@ -54,7 +56,11 @@ pub const SIGHUP: CInt = 1;
 pub const SIGTERM: CInt = 15;
 
 pub const EPERM: CInt = 1;
+pub const ENOENT: CInt = 2;
 pub const EINTR: CInt = 4;
+pub const EBUSY: CInt = 16;
+pub const EEXIST: CInt = 17;
+pub const EINVAL: CInt = 22;
 pub const ENOSYS: CInt = 38;
 
 pub const SYS_PIVOT_ROOT: CLong = 155;
@@ -103,6 +109,9 @@ extern "C" {
         envp: *const *const CChar,
     ) -> CInt;
     pub fn open(path: *const CChar, flags: CInt, mode: u32) -> CInt;
+    pub fn openat(dirfd: CInt, path: *const CChar, flags: CInt, mode: u32) -> CInt;
+    pub fn mkdirat(dirfd: CInt, path: *const CChar, mode: u32) -> CInt;
+    pub fn unlinkat(dirfd: CInt, path: *const CChar, flags: CInt) -> CInt;
     pub fn close(fd: CInt) -> CInt;
     pub fn read(fd: CInt, buf: *mut u8, count: usize) -> isize;
     pub fn write(fd: CInt, buf: *const u8, count: usize) -> isize;

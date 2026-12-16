@@ -94,6 +94,53 @@ public sealed class SandboxDurableLedgerTests : IDisposable
     }
 
     [Fact]
+    public void DurablePolicyEpochIsSharedAcrossBrokersAndInvalidatesOldInvocation()
+    {
+        var epochPath = Path.Combine(_directory, "policy-epoch.json");
+        var firstStore = new SandboxFilePolicyEpochStore(epochPath);
+        var first = new SandboxBroker(policyEpochStore: firstStore);
+        var second = new SandboxBroker(
+            policyEpochStore: new SandboxFilePolicyEpochStore(epochPath));
+        Assert.Equal(1, first.PolicyEpoch);
+        Assert.Equal(1, second.PolicyEpoch);
+
+        Assert.Equal(2, first.AdvancePolicyEpoch());
+        Assert.Equal(2, new SandboxFilePolicyEpochStore(epochPath).Read());
+        Assert.Equal(3, second.AdvancePolicyEpoch());
+        Assert.Equal(3, new SandboxFilePolicyEpochStore(epochPath).Read());
+        var third = new SandboxBroker(
+            policyEpochStore: new SandboxFilePolicyEpochStore(epochPath));
+        Assert.Equal(3, third.PolicyEpoch);
+        var stale = first.EvaluateAuthority(
+            Invocation(),
+            Authority(),
+            "worker.echo",
+            "fixture:input",
+            Now);
+        Assert.False(stale.Succeeded);
+        Assert.Equal(SandboxRefusalCodes.PolicyEpoch, stale.Refusal!.Code);
+    }
+
+    [Fact]
+    public void DurablePolicyEpochRefusesMalformedStateAndBusyLock()
+    {
+        var epochPath = Path.Combine(_directory, "policy-epoch.json");
+        File.WriteAllText(epochPath, "{\"schemaVersion\":1,\"policyEpoch\":0}");
+        Assert.Throws<InvalidDataException>(() => new SandboxFilePolicyEpochStore(epochPath));
+
+        File.Delete(epochPath);
+        var store = new SandboxFilePolicyEpochStore(epochPath);
+        using var held = new FileStream(
+            epochPath + ".lock",
+            FileMode.OpenOrCreate,
+            FileAccess.ReadWrite,
+            FileShare.None);
+        Assert.Throws<IOException>(() => store.Advance());
+        held.Dispose();
+        Assert.Equal(2, store.Advance());
+    }
+
+    [Fact]
     public void CompletingAClaimAfterPolicyEpochChangeCannotRecordSuccess()
     {
         var journal = new SandboxInMemoryOperationJournal();
@@ -154,6 +201,12 @@ public sealed class SandboxDurableLedgerTests : IDisposable
         "profile-a/package-a@1",
         "linux-x64-managed",
         1);
+
+    private static SandboxAuthorityLayers Authority() => new(
+        SandboxScope.Allowed(new[] { "worker.echo" }, new[] { "fixture:input" }),
+        SandboxScope.Allowed(new[] { "worker.echo" }, new[] { "fixture:input" }),
+        SandboxScope.Allowed(new[] { "worker.echo" }, new[] { "fixture:input" }),
+        SandboxScope.Allowed(new[] { "worker.echo" }, new[] { "fixture:input" }));
 
     private static string Digest(char value) => new(value, 64);
 }

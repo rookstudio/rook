@@ -10,18 +10,22 @@ internal sealed class SandboxBroker
     private readonly ISandboxOperationLedger _ledger;
     private readonly ISandboxOperationJournal? _journal;
     private readonly Func<int, string>? _tokenGenerator;
+    private readonly ISandboxPolicyEpochStore? _policyEpochStore;
     private readonly Dictionary<string, ResourceRecord> _resources = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ApprovalRecord> _approvals = new(StringComparer.Ordinal);
-    private long _policyEpoch = 1;
+    private long _policyEpoch;
 
     internal SandboxBroker(
         ISandboxOperationLedger? ledger = null,
         ISandboxOperationJournal? journal = null,
-        Func<int, string>? tokenGenerator = null)
+        Func<int, string>? tokenGenerator = null,
+        ISandboxPolicyEpochStore? policyEpochStore = null)
     {
         _ledger = ledger ?? new SandboxInMemoryOperationLedger();
         _journal = journal;
         _tokenGenerator = tokenGenerator;
+        _policyEpochStore = policyEpochStore;
+        _policyEpoch = policyEpochStore?.Read() ?? 1;
     }
 
     internal long PolicyEpoch
@@ -41,7 +45,14 @@ internal sealed class SandboxBroker
     {
         lock (_gate)
         {
-            _policyEpoch++;
+            var next = _policyEpochStore?.Advance() ?? _policyEpoch + 1;
+            if (next <= _policyEpoch)
+            {
+                throw new InvalidOperationException(
+                    "The durable sandbox policy epoch did not advance beyond its current value.");
+            }
+
+            _policyEpoch = next;
             return _policyEpoch;
         }
     }

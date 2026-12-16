@@ -256,7 +256,7 @@ internal sealed class SandboxFileOperationLedger : ISandboxOperationLedger
         WriteAtomic(_path, buffer.WrittenSpan);
     }
 
-    private static void WriteAtomic(string path, ReadOnlySpan<byte> bytes)
+    internal static void WriteAtomic(string path, ReadOnlySpan<byte> bytes)
     {
         var directory = Path.GetDirectoryName(path)
             ?? throw new InvalidDataException($"Sandbox ledger '{path}' has no parent directory.");

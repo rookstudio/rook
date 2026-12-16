@@ -391,6 +391,27 @@ internal sealed class SandboxBroker
                 return SandboxBrokerResult<SandboxLedgerEntry>.Success(current);
             }
 
+            if (entry.PolicyEpoch != _policyEpoch)
+            {
+                if (_ledger.TrySetState(
+                        entry.Operation,
+                        entry.Step,
+                        SandboxLedgerState.Indeterminate,
+                        out var abandoned))
+                {
+                    _journal?.Append(new SandboxJournalRecord(
+                        SandboxJournalKind.Indeterminate,
+                        abandoned,
+                        _policyEpoch,
+                        now));
+                }
+
+                return SandboxBrokerResult<SandboxLedgerEntry>.Denied(
+                    new(
+                        SandboxBrokerRefusalReason.PolicyEpochMismatch,
+                        "claimed operation policy epoch is stale"));
+            }
+
             if (!_ledger.TrySetState(
                     entry.Operation,
                     entry.Step,

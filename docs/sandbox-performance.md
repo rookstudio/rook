@@ -150,30 +150,33 @@ workload's measured distribution before enabling that feature.
    3 ms when exiting without arguments. A fresh lab reader takes about 70 ms p50 for one page.
    The production prototype must show the requested budgets hold with its chosen publish mode,
    or the plan must revise them; do not assume skipping module activation is the only cost.
-   A quick 20-sample matrix (3 warm-ups, gate-built Linux x64 artifact, 0/10/100/1000 sentinel
+   A full 100-sample matrix (5 warm-ups, gate-built Linux x64 artifact, 0/10/100/1000 sentinel
    descriptors plus the fixed sentinel, isolated temporary profile; passive commands left the
    seeded catalog/read-model store byte-identical and all sentinels inert) measured:
    | Command | p50 / p95 at 0 / 10 / 100 / 1000 fixtures | Peak RSS range |
    |---|---|---:|
-   | `--version` | 39.5/44.7 · 44.5/48.7 · 41.2/45.4 · 42.3/45.5 ms | 52.5–52.6 MiB |
-   | `--help` (packaged surface snapshot) | 139.3/144.4 · 136.9/145.1 · 137.3/144.9 · 149.8/164.1 ms | 84.9–85.1 MiB |
-   | `module list` (catalog inventory) | 88.8/93.6 · 93.6/99.2 · 95.4/101.7 · 172.6/188.4 ms | 77.3–101.5 MiB |
-   | `module show` (catalog inventory) | 83.7/93.1 · 88.8/94.0 · 88.0/95.2 · 94.3/103.6 ms | 77.3–81.6 MiB |
-   | `module audit` (catalog inventory) | 86.7/91.8 · 91.7/96.1 · 130.2/136.7 · 584.8/625.1 ms | 77.6–118.1 MiB |
-   | `status` (passive snapshot) | 76.3/81.0 · 76.3/81.4 · 76.6/80.1 · 76.8/81.8 ms | 68.9–69.3 MiB |
-   | `completion bash` | 52.7/58.9 · 52.3/57.8 · 53.7/64.2 · 51.4/53.5 ms | 58.4–58.6 MiB |
-   | `completion complete` (snapshot) | 66.8/72.9 · 64.0/68.7 · 67.4/76.0 · 63.9/70.5 ms | 66.7–66.8 MiB |
-   | `rl-complete` no args | 4.9/5.3 · 4.5/5.2 · 4.9/5.4 · 4.3/4.8 ms | 22.8–23.5 MiB |
+   | `--version` | 40.8/46.1 · 41.5/48.3 · 40.5/46.7 · 42.0/47.2 ms | 52.8–52.9 MiB |
+   | `--help` (packaged surface snapshot) | 138.3/145.0 · 139.2/145.5 · 137.1/143.9 · 139.0/146.3 ms | 84.3–84.5 MiB |
+   | `module list` (catalog inventory) | 88.2/97.8 · 86.7/93.1 · 95.6/102.4 · 164.5/173.8 ms | 77.1–101.1 MiB |
+   | `module show` (catalog inventory) | 87.1/95.9 · 85.3/91.5 · 89.4/95.8 · 96.5/104.8 ms | 77.3–81.6 MiB |
+   | `module audit` (catalog inventory) | 87.4/93.0 · 92.2/101.2 · 129.8/135.3 · 566.9/601.6 ms | 77.5–121.3 MiB |
+   | `module schema` (embedded document) | 94.2/99.9 · 95.3/102.1 · 93.6/100.2 · 96.6/102.2 ms | 83.7–83.9 MiB |
+   | `status` (passive snapshot) | 76.0/83.5 · 77.5/85.8 · 75.8/82.5 · 76.4/82.1 ms | 69.5–69.7 MiB |
+   | `cache status` | 81.1/86.8 · 80.2/87.1 · 81.6/86.5 · 81.1/87.7 ms | 70.5–70.7 MiB |
+   | `completion bash` | 51.4/57.6 · 51.3/56.5 · 50.9/55.0 · 50.9/56.9 ms | 58.7–58.8 MiB |
+   | `completion complete` (snapshot) | 65.5/71.0 · 62.1/68.5 · 63.7/68.2 · 63.1/68.0 ms | 66.7–66.8 MiB |
+   | `rl-complete` no args | 4.5/5.1 · 4.2/4.6 · 4.4/4.9 · 4.3/4.7 ms | 23.1–23.8 MiB |
 
-   `module list` now meets its first-50 p95 target (93.6 ms at 2 installed, 99.2 ms at 11);
-   `module show` growth stays within +1.2/+8.4 ms while `module audit` grows with the card list
-   (625.1 ms at 1001). The packaged 184-command `--help` snapshot misses its 100 ms p95 budget at
-   ~140–164 ms; the CLI is scheduled for a rewrite, so no page-specific help cache was kept.
-   `--version`, `status`, completion and `rl-complete` meet their budgets. The full 100-sample
-   0/10/100/1000 matrix and forbidden-work instrumentation remain required before claiming Stage 1
-   fully closed. `scripts/check-passive-zero-work.sh` passed with the sentinel inert on every
-   passive command, the seeded store unchanged and active `status --refresh` tripping the sentinel
-   (exit 97).
+   The first-50 `module list` p95 target passes at 0 and 10 extra fixtures (97.8 ms at 1
+   installed, 93.1 ms at 11) and is 102.4 ms at 101 installed; the growth budgets pass for
+   `module show` (+4.3 ms at 10→100, +8.9 ms at 100→1000) and `status` (-3.3/-0.4 ms).
+   `module audit` grows with the card list (601.6 ms p95 at 1001) because it is a full listing.
+   `--version`, `status`, completion and `rl-complete` meet their budgets. The packaged
+   184-command `--help` snapshot misses its 100 ms p95 budget at ~145 ms p95; the CLI is
+   scheduled for a rewrite, so no page-specific help cache was kept. The forbidden-work
+   instrumentation is green: `scripts/check-passive-zero-work.sh` passed with the sentinel inert
+   on every passive command, the seeded store unchanged and active `status --refresh` tripping
+   the sentinel (exit 97). Evidence is recorded in `artifacts/passive-cli-full.json`.
    Instrument assemblies, worker starts, module callbacks, package opens, network and database
    queries. Assert zero forbidden work, even with no runner available. Include positive controls
    that activate sentinels through an explicit call. Generate any completion snapshot from the

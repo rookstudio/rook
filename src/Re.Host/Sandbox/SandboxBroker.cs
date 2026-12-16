@@ -13,6 +13,7 @@ internal sealed class SandboxBroker
     private readonly ISandboxPolicyEpochStore? _policyEpochStore;
     private readonly Dictionary<string, ResourceRecord> _resources = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ApprovalRecord> _approvals = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, PlanRecord> _plans = new(StringComparer.Ordinal);
     private long _policyEpoch;
 
     internal SandboxBroker(
@@ -264,6 +265,186 @@ internal sealed class SandboxBroker
         }
     }
 
+    internal SandboxBrokerResult<SandboxPlanHandle> PreparePlan(
+        SandboxInvocationBinding invocation,
+        string planDigest,
+        DateTimeOffset now,
+        TimeSpan lifetime)
+    {
+        lock (_gate)
+        {
+            return WithPolicyLock(() =>
+            {
+                var invocationRefusal = ValidateInvocationLocked(invocation);
+                if (invocationRefusal is not null)
+                    return SandboxBrokerResult<SandboxPlanHandle>.Denied(invocationRefusal);
+                if (!SandboxFieldValidation.IsDigest(planDigest))
+                {
+                    return SandboxBrokerResult<SandboxPlanHandle>.Denied(
+                        new(SandboxBrokerRefusalReason.ApprovalChanged, "plan digest is invalid"));
+                }
+
+                if (lifetime <= TimeSpan.Zero)
+                {
+                    return SandboxBrokerResult<SandboxPlanHandle>.Denied(
+                        new(SandboxBrokerRefusalReason.ApprovalChanged, "plan lifetime must be positive"));
+                }
+
+                DateTimeOffset expiresAt;
+                try
+                {
+                    expiresAt = now + lifetime;
+                }
+                catch (ArgumentOutOfRangeException)
+                {
+                    return SandboxBrokerResult<SandboxPlanHandle>.Denied(
+                        new(SandboxBrokerRefusalReason.ApprovalChanged, "plan lifetime is out of range"));
+                }
+
+                var token = TryCreateToken(candidate =>
+                    _plans.ContainsKey(candidate) || _approvals.ContainsKey(candidate));
+                if (token is null)
+                {
+                    return SandboxBrokerResult<SandboxPlanHandle>.Denied(
+                        new(SandboxBrokerRefusalReason.ApprovalChanged, "could not allocate a unique plan handle"));
+                }
+
+                _plans[token] = new PlanRecord
+                {
+                    Handle = token,
+                    InvocationId = invocation.InvocationId,
+                    SessionId = invocation.SessionId,
+                    Principal = invocation.Principal,
+                    PlanDigest = planDigest,
+                    PolicyEpoch = _policyEpoch,
+                    ExpiresAt = expiresAt,
+                    State = SandboxPlanState.Prepared,
+                };
+                return SandboxBrokerResult<SandboxPlanHandle>.Success(new SandboxPlanHandle(token));
+            });
+        }
+    }
+
+    internal SandboxBrokerResult<SandboxFrozenPlan> FreezePlan(
+        SandboxPlanHandle? handle,
+        SandboxInvocationBinding invocation,
+        string planDigest,
+        DateTimeOffset now)
+    {
+        lock (_gate)
+        {
+            return WithPolicyLock(() =>
+            {
+                var invocationRefusal = ValidateInvocationLocked(invocation);
+                if (invocationRefusal is not null)
+                    return SandboxBrokerResult<SandboxFrozenPlan>.Denied(invocationRefusal);
+                if (handle is null
+                    || string.IsNullOrEmpty(handle.Value)
+                    || !_plans.TryGetValue(handle.Value, out var plan))
+                {
+                    return SandboxBrokerResult<SandboxFrozenPlan>.Denied(
+                        new(SandboxBrokerRefusalReason.ApprovalMissing, "plan handle is missing"));
+                }
+
+                var refusal = ValidatePlanLocked(plan, invocation, planDigest, now);
+                if (refusal is not null)
+                    return SandboxBrokerResult<SandboxFrozenPlan>.Denied(refusal);
+                if (plan.State != SandboxPlanState.Prepared)
+                {
+                    return SandboxBrokerResult<SandboxFrozenPlan>.Denied(
+                        new(SandboxBrokerRefusalReason.ApprovalChanged, "plan is not in the prepared state"));
+                }
+
+                plan.State = SandboxPlanState.Frozen;
+                return SandboxBrokerResult<SandboxFrozenPlan>.Success(new SandboxFrozenPlan(
+                    handle.Value,
+                    plan.PlanDigest,
+                    plan.PolicyEpoch,
+                    plan.ExpiresAt));
+            });
+        }
+    }
+
+    internal SandboxBrokerResult<SandboxApprovalTicket> ApprovePlan(
+        SandboxFrozenPlan? frozen,
+        SandboxInvocationBinding invocation,
+        DateTimeOffset now,
+        TimeSpan lifetime)
+    {
+        lock (_gate)
+        {
+            return WithPolicyLock(() =>
+            {
+                var invocationRefusal = ValidateInvocationLocked(invocation);
+                if (invocationRefusal is not null)
+                    return SandboxBrokerResult<SandboxApprovalTicket>.Denied(invocationRefusal);
+                if (frozen is null
+                    || string.IsNullOrEmpty(frozen.Handle)
+                    || !_plans.TryGetValue(frozen.Handle, out var plan))
+                {
+                    return SandboxBrokerResult<SandboxApprovalTicket>.Denied(
+                        new(SandboxBrokerRefusalReason.ApprovalMissing, "frozen plan is missing"));
+                }
+
+                if (!string.Equals(plan.PlanDigest, frozen.PlanDigest, StringComparison.Ordinal)
+                    || plan.PolicyEpoch != frozen.PolicyEpoch
+                    || plan.ExpiresAt != frozen.ExpiresAt)
+                {
+                    return SandboxBrokerResult<SandboxApprovalTicket>.Denied(
+                        new(SandboxBrokerRefusalReason.ApprovalChanged, "frozen plan does not match host state"));
+                }
+
+                var refusal = ValidatePlanLocked(plan, invocation, plan.PlanDigest, now);
+                if (refusal is not null)
+                    return SandboxBrokerResult<SandboxApprovalTicket>.Denied(refusal);
+                if (plan.State != SandboxPlanState.Frozen)
+                {
+                    return SandboxBrokerResult<SandboxApprovalTicket>.Denied(
+                        new(SandboxBrokerRefusalReason.ApprovalChanged, "plan is not in the frozen state"));
+                }
+
+                if (lifetime <= TimeSpan.Zero)
+                {
+                    return SandboxBrokerResult<SandboxApprovalTicket>.Denied(
+                        new(SandboxBrokerRefusalReason.ApprovalChanged, "approval lifetime must be positive"));
+                }
+
+                DateTimeOffset requestedExpiry;
+                try
+                {
+                    requestedExpiry = now + lifetime;
+                }
+                catch (ArgumentOutOfRangeException)
+                {
+                    return SandboxBrokerResult<SandboxApprovalTicket>.Denied(
+                        new(SandboxBrokerRefusalReason.ApprovalChanged, "approval lifetime is out of range"));
+                }
+
+                var ticketExpiry = requestedExpiry <= plan.ExpiresAt ? requestedExpiry : plan.ExpiresAt;
+                var token = TryCreateToken(candidate =>
+                    _plans.ContainsKey(candidate) || _approvals.ContainsKey(candidate));
+                if (token is null)
+                {
+                    return SandboxBrokerResult<SandboxApprovalTicket>.Denied(
+                        new(SandboxBrokerRefusalReason.ApprovalChanged, "could not allocate a unique approval ticket"));
+                }
+
+                _approvals[token] = new ApprovalRecord
+                {
+                    InvocationId = invocation.InvocationId,
+                    SessionId = invocation.SessionId,
+                    Principal = invocation.Principal,
+                    PlanDigest = plan.PlanDigest,
+                    PolicyEpoch = _policyEpoch,
+                    ExpiresAt = ticketExpiry,
+                    PlanToken = plan.Handle,
+                };
+                plan.State = SandboxPlanState.Approved;
+                return SandboxBrokerResult<SandboxApprovalTicket>.Success(new SandboxApprovalTicket(token));
+            });
+        }
+    }
+
     internal SandboxBrokerResult<SandboxApprovalReceipt> ConsumeApprovalTicket(
         SandboxApprovalTicket? ticket,
         SandboxInvocationBinding invocation,
@@ -286,6 +467,7 @@ internal sealed class SandboxBroker
             if (approvalRefusal is not null)
                 return SandboxBrokerResult<SandboxApprovalReceipt>.Denied(approvalRefusal);
             approval!.Consumed = true;
+            MarkPlanCommitted(approval);
             return SandboxBrokerResult<SandboxApprovalReceipt>.Success(
                 new SandboxApprovalReceipt(ticket!.Value, planDigest, _policyEpoch));
         });
@@ -388,6 +570,7 @@ internal sealed class SandboxBroker
                 entry,
                 _policyEpoch,
                 now));
+            MarkPlanCommitted(approval!);
             var claimed = new SandboxOperationClaim(SandboxOperationClaimKind.Claimed, entry);
             startDispatch?.Invoke(claimed);
             return SandboxBrokerResult<SandboxOperationClaim>.Success(claimed);
@@ -631,8 +814,72 @@ internal sealed class SandboxBroker
             return new(SandboxBrokerRefusalReason.ApprovalExpired, "approval ticket is expired");
         if (record.Consumed)
             return new(SandboxBrokerRefusalReason.ApprovalReused, "approval ticket was already consumed");
+        if (record.PlanToken is { } planToken)
+        {
+            if (!_plans.TryGetValue(planToken, out var plan)
+                || plan.State != SandboxPlanState.Approved
+                || plan.PolicyEpoch != _policyEpoch
+                || !string.Equals(plan.InvocationId, invocation.InvocationId, StringComparison.Ordinal)
+                || !string.Equals(plan.SessionId, invocation.SessionId, StringComparison.Ordinal)
+                || !string.Equals(plan.Principal, invocation.Principal, StringComparison.Ordinal)
+                || !string.Equals(plan.PlanDigest, planDigest, StringComparison.Ordinal))
+            {
+                return new(
+                    SandboxBrokerRefusalReason.ApprovalChanged,
+                    "approval ticket no longer matches its approved plan");
+            }
+
+            if (now >= plan.ExpiresAt)
+                return new(SandboxBrokerRefusalReason.ApprovalExpired, "approved plan is expired");
+        }
+
         approval = record;
         return null;
+    }
+
+    private SandboxBrokerRefusal? ValidatePlanLocked(
+        PlanRecord plan,
+        SandboxInvocationBinding invocation,
+        string planDigest,
+        DateTimeOffset now)
+    {
+        if (invocation.PolicyEpoch != _policyEpoch || plan.PolicyEpoch != _policyEpoch)
+        {
+            return new(
+                SandboxBrokerRefusalReason.PolicyEpochMismatch,
+                "plan policy epoch is stale");
+        }
+
+        if (!string.Equals(plan.InvocationId, invocation.InvocationId, StringComparison.Ordinal)
+            || !string.Equals(plan.SessionId, invocation.SessionId, StringComparison.Ordinal)
+            || !string.Equals(plan.Principal, invocation.Principal, StringComparison.Ordinal))
+        {
+            return new(
+                SandboxBrokerRefusalReason.ApprovalChanged,
+                "plan belongs to another invocation");
+        }
+
+        if (!SandboxFieldValidation.IsDigest(planDigest)
+            || !string.Equals(plan.PlanDigest, planDigest, StringComparison.Ordinal))
+        {
+            return new(
+                SandboxBrokerRefusalReason.ApprovalChanged,
+                "plan digest does not match host state");
+        }
+
+        if (now >= plan.ExpiresAt)
+            return new(SandboxBrokerRefusalReason.ApprovalExpired, "plan is expired");
+        return null;
+    }
+
+    private void MarkPlanCommitted(ApprovalRecord approval)
+    {
+        if (approval.PlanToken is { } token
+            && _plans.TryGetValue(token, out var plan)
+            && plan.State == SandboxPlanState.Approved)
+        {
+            plan.State = SandboxPlanState.Committed;
+        }
     }
 
     private string? TryCreateToken(Func<string, bool> exists)
@@ -691,6 +938,19 @@ internal sealed class SandboxBroker
         internal required string PlanDigest { get; init; }
         internal required long PolicyEpoch { get; init; }
         internal required DateTimeOffset ExpiresAt { get; init; }
+        internal string? PlanToken { get; init; }
         internal bool Consumed { get; set; }
+    }
+
+    private sealed class PlanRecord
+    {
+        internal required string Handle { get; init; }
+        internal required string InvocationId { get; init; }
+        internal required string SessionId { get; init; }
+        internal required string Principal { get; init; }
+        internal required string PlanDigest { get; init; }
+        internal required long PolicyEpoch { get; init; }
+        internal required DateTimeOffset ExpiresAt { get; init; }
+        internal SandboxPlanState State { get; set; }
     }
 }

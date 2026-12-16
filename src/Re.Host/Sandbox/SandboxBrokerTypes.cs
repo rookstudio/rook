@@ -193,6 +193,24 @@ internal sealed record SandboxApprovalTicket(string Value);
 
 internal sealed record SandboxApprovalReceipt(string TicketId, string PlanDigest, long PolicyEpoch);
 
+/// <summary>Opaque handle for one staged plan. Prepare, freeze and approve are host-side steps;
+/// the token never carries plan contents or authority.</summary>
+internal sealed record SandboxPlanHandle(string Value);
+
+internal sealed record SandboxFrozenPlan(
+    string Handle,
+    string PlanDigest,
+    long PolicyEpoch,
+    DateTimeOffset ExpiresAt);
+
+internal enum SandboxPlanState
+{
+    Prepared,
+    Frozen,
+    Approved,
+    Committed,
+}
+
 internal sealed record SandboxOperationRequest(
     string Operation,
     string Step,

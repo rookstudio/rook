@@ -197,6 +197,89 @@ public sealed class SandboxDurableLedgerTests : IDisposable
     }
 
     [Fact]
+    public void PlanLifecycleRequiresPrepareFreezeApproveBeforeCommit()
+    {
+        var broker = new SandboxBroker();
+        var invocation = Invocation();
+        var plan = Digest('a');
+        var prepared = Succeeded(broker.PreparePlan(invocation, plan, Now, TimeSpan.FromSeconds(60)));
+        Assert.False(string.IsNullOrWhiteSpace(prepared.Value));
+
+        var pretendFrozen = new SandboxFrozenPlan(
+            prepared.Value,
+            plan,
+            1,
+            Now.AddSeconds(60));
+        var approveBeforeFreeze = broker.ApprovePlan(
+            pretendFrozen,
+            invocation,
+            Now,
+            TimeSpan.FromSeconds(30));
+        Assert.False(approveBeforeFreeze.Succeeded);
+        Assert.Equal(SandboxRefusalCodes.ApprovalChanged, approveBeforeFreeze.Refusal!.Code);
+
+        var wrongDigest = broker.FreezePlan(prepared, invocation, Digest('b'), Now);
+        Assert.False(wrongDigest.Succeeded);
+        Assert.Equal(SandboxRefusalCodes.ApprovalChanged, wrongDigest.Refusal!.Code);
+
+        var frozen = Succeeded(broker.FreezePlan(prepared, invocation, plan, Now));
+        Assert.Equal(plan, frozen.PlanDigest);
+        Assert.Equal(Now.AddSeconds(60), frozen.ExpiresAt);
+        var duplicateFreeze = broker.FreezePlan(prepared, invocation, plan, Now);
+        Assert.False(duplicateFreeze.Succeeded);
+        Assert.Equal(SandboxRefusalCodes.ApprovalChanged, duplicateFreeze.Refusal!.Code);
+
+        var tampered = frozen with { PlanDigest = Digest('b') };
+        var tamperedApprove = broker.ApprovePlan(tampered, invocation, Now, TimeSpan.FromSeconds(30));
+        Assert.False(tamperedApprove.Succeeded);
+        Assert.Equal(SandboxRefusalCodes.ApprovalChanged, tamperedApprove.Refusal!.Code);
+
+        var approved = Succeeded(broker.ApprovePlan(
+            frozen,
+            invocation,
+            Now,
+            TimeSpan.FromSeconds(30)));
+        var duplicateApprove = broker.ApprovePlan(frozen, invocation, Now, TimeSpan.FromSeconds(30));
+        Assert.False(duplicateApprove.Succeeded);
+        Assert.Equal(SandboxRefusalCodes.ApprovalChanged, duplicateApprove.Refusal!.Code);
+
+        var request = new SandboxOperationRequest("write", "step-plan", Digest('1'), plan, approved);
+        var claimed = Succeeded(broker.BeginOperation(invocation, request, Now));
+        Assert.Equal(SandboxOperationClaimKind.Claimed, claimed.Kind);
+        var completed = broker.CompleteOperation(claimed, Now.AddSeconds(1));
+        Assert.True(completed.Succeeded, completed.Refusal?.Code);
+
+        var afterCommit = broker.ApprovePlan(frozen, invocation, Now.AddSeconds(1), TimeSpan.FromSeconds(30));
+        Assert.False(afterCommit.Succeeded);
+        Assert.Equal(SandboxRefusalCodes.ApprovalChanged, afterCommit.Refusal!.Code);
+    }
+
+    [Fact]
+    public void PlanExpiryAndExternalEpochAdvanceBlockFreezeApproveAndCommit()
+    {
+        var epochPath = Path.Combine(_directory, "plan-epoch.json");
+        var first = new SandboxBroker(
+            policyEpochStore: new SandboxFilePolicyEpochStore(epochPath));
+        var second = new SandboxBroker(
+            policyEpochStore: new SandboxFilePolicyEpochStore(epochPath));
+        var invocation = Invocation();
+        var plan = Digest('c');
+        var expiring = Succeeded(first.PreparePlan(invocation, plan, Now, TimeSpan.FromSeconds(1)));
+        var expiredFreeze = first.FreezePlan(expiring, invocation, plan, Now.AddSeconds(2));
+        Assert.False(expiredFreeze.Succeeded);
+        Assert.Equal(SandboxRefusalCodes.ApprovalExpired, expiredFreeze.Refusal!.Code);
+
+        var prepared = Succeeded(first.PreparePlan(invocation, plan, Now, TimeSpan.FromSeconds(60)));
+        var frozen = Succeeded(first.FreezePlan(prepared, invocation, plan, Now));
+        var approved = Succeeded(first.ApprovePlan(frozen, invocation, Now, TimeSpan.FromSeconds(30)));
+        Assert.Equal(2, second.AdvancePolicyEpoch());
+        var request = new SandboxOperationRequest("write", "step-plan-epoch", Digest('2'), plan, approved);
+        var stale = first.BeginOperation(invocation, request, Now);
+        Assert.False(stale.Succeeded);
+        Assert.Equal(SandboxRefusalCodes.PolicyEpoch, stale.Refusal!.Code);
+    }
+
+    [Fact]
     public void ExternalEpochAdvanceRejectsResourceAndApprovalOperations()
     {
         var epochPath = Path.Combine(_directory, "operations-epoch.json");

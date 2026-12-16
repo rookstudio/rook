@@ -313,8 +313,9 @@ static int check_environment(void)
         report_failure("env-secret", "unexpected-host-variable");
         return 0;
     }
-    check_ok("env-secret", 1, -1, NULL);
-    return check_ok("env-minimal", 1, -1, NULL);
+    (void)check_ok("env-minimal", 1, -1, NULL);
+    emit_check("env-secret", "absent", -1);
+    return 1;
 }
 
 static int check_mount(void)

@@ -7,6 +7,11 @@
 # Exit codes: 0 = helper confined and the probe passed all controls; 3 = host controls
 # unavailable or helper returned typed sandbox.unavailable; 1 = malformed request, hostile
 # surprise or other qualification failure. Unavailable is never qualified.
+#
+# A plain systemd user scope may lack delegated controllers. To exercise the real profile on
+# systemd 262+, run inside a transient delegated service with a process subgroup:
+#   systemd-run --user --wait --pipe --property=Delegate=yes \
+#     --property=DelegateSubgroup=supervisor -- scripts/check-sandbox-qualification.sh --no-build
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

@@ -1,6 +1,6 @@
 # Module sandbox implementation roadmap
 
-Status: proposed implementation plan — Stage 0 ADRs/checks, Stage 1 passive/read-model slices, Stage 2 Linux prototype/qualification harness and Stage 3 schema-IR generator foundation landed; breaking cutover and real qualification still pending · Owner: rook · Read next: [Module isolation](module-sandbox.md), [ADR index](adr/README.md), [Guest protocol](sandbox-protocol.md)
+Status: proposed implementation plan — Stage 0 ADRs/checks, Stage 1 passive/read-model slices, Stage 2 Linux helper qualification pass and Stage 3 schema-IR generator foundation landed; breaking cutover and full guest qualification/measurements still pending · Owner: rook · Read next: [Module isolation](module-sandbox.md), [ADR index](adr/README.md), [Guest protocol](sandbox-protocol.md)
 
 This is the cross-repository work plan for bringing the implementation in line with the
 [module sandbox specification](module-sandbox.md), its [guest protocol](sandbox-protocol.md),
@@ -18,7 +18,7 @@ The plan starts from these observed facts, not from an assumption that the sandb
 | Official modules | 29 manifests: 4 bundled (`accounts`, `sharing`, `library`, `library.local`) and 25 registry modules (13 in `rook-modules`, 12 in `rook-games`); all load as trusted in-process code and none declares an `execution` mode |
 | Passive CLI | `--version`, `module list`, `module show`, `module audit`, `module schema`, shell `completion` script commands, `cache status`, default `status` and fresh-snapshot `completion complete` queries bypass product initialization. `status` renders a host-published snapshot (unknown/stale if missing/expired); `status --refresh` is the explicit live path; a completion snapshot miss falls through to active composition. `--help`, `library` and remaining completion forms still compose the active host (`src/Re.Cli.App/Program.cs`, `src/Re.Cli.App/PassiveCliRead.cs`, `src/Re.Cli.App/CompletionQueryFastPath.cs`) |
 | Install/update/rollback/verify | Staged packages now pass bounded data-only inspection (manifest, trust, revocation, ABI, entry metadata, dependencies and file tree) through `ModulePackageInspector`; no package code executes during a package mutation. The next startup still loads admitted modules as trusted in-process code |
-| Isolated execution | `ModuleExecution.Isolated` and `RL_MODULE_WORKER=1` remain a self-hosted process wrapper with the same user rights; modules still load trusted in-process. A Linux x86-64 prototype now includes a native `rook-sandbox` helper (shipped at `native/rook-sandbox`), managed `SandboxExecutor`, Re.Host channel/broker skeleton and a standalone qualification harness. On the current host the real helper refuses with typed `sandbox.unavailable cgroup_controllers_missing cpu` (the delegated scope lacks `cpu`); no qualification is claimed and none is wired to module admission |
+| Isolated execution | `ModuleExecution.Isolated` and `RL_MODULE_WORKER=1` remain a self-hosted process wrapper with the same user rights; modules still load trusted in-process. A Linux x86-64 prototype now includes a native `rook-sandbox` helper (shipped at `native/rook-sandbox`), managed `SandboxExecutor`, Re.Host channel/broker skeleton and a standalone qualification harness. In a plain user scope the host returns typed `sandbox.unavailable cgroup_controllers_missing cpu`; inside a delegated systemd service (`Delegate=yes`, `DelegateSubgroup=supervisor`) the helper passes the qualification harness (all canaries, timeout/cancel, cgroup cleanup; probe 15 ms), and managed probe/planner detect the delegated empty-process parent. It is still not wired to module admission and guest bootstrap/channel is not yet connected |
 | Discovery and storage | Internal canonical descriptor codec, file-tree/digest seal, protected release inventory generator/verifier, atomic catalog-generation store, bounded indexed descriptor pages and generation-bound observation storage exist with tests. Active startup/daemon reload publish data-only catalog generations when admitted manifests change; completion cache inputs use the catalog pointer instead of module-directory metadata when a generation exists; default `status` reads a host-owned snapshot. Passive help/library, generation-derived command projections, runtime inventory enforcement, per-domain revocation sequencing and the shared durable policy epoch/ledger/coordinator are not yet wired |
 | Experiments | `tools/Re.SandboxLab` is outside the solution and exercises the compiled fixture under bubblewrap namespaces only; [measured results](sandbox-lab.md#reference-experiment) are not a qualified platform profile |
 | Reusable seams | Kernel capabilities/journal/content store, `SecretAliasBroker`, `ProcessSupervisor`/content deployment, `LaunchWorkflow`/`ApprovedStarter`, `ProviderRegistry` policy and the AOT completion helper exist, but need host-owned adapter/broker seams rather than exposure to guests |
@@ -51,7 +51,7 @@ code lands; until then they are not shipped behavior.
 |---|---|---|---|
 | 0 | Decisions, schemas, owners and finite model checks | ADRs, owners and canonical schema constants accepted; model checks cover inventory, descriptors, revocation domains, policy epoch and flow labels | in progress — ADRs 0003–0008, ownership/custody and finite checks landed; canonical schema ownership waits for the Stage 3 cut |
 | 1 | Passive data-only read path | Sentinel inert through all data/list/verify/update paths; zero forbidden work on passive commands; production and daemon budgets measured on the scale matrix; no guest dependency resolves | in progress — default status/catalog observations/completion snapshot fast path landed; measured status meets 150 ms, `module list` and `--help` miss 100 ms; help/library, static projections and zero-work instrumentation pending |
-| 2 | Confined execution prototype (Linux x86-64) | One runner passes the real qualification suite; fresh/reserved/broker/composition measurements recorded; no fallback when controls or profile are unavailable | in progress — probe/planner, helper/executor, channel/broker skeleton and qualification harness landed; current host returns typed unavailable (`cgroup_controllers_missing cpu`), guest bootstrap wiring and measurements pending |
+| 2 | Confined execution prototype (Linux x86-64) | One runner passes the real qualification suite; fresh/reserved/broker/composition measurements recorded; no fallback when controls or profile are unavailable | in progress — helper passes real qualification harness under a delegated systemd service and fails closed as `cgroup_controllers_missing cpu` without delegation; probe/planner/executor/channel/broker skeleton landed; guest bootstrap/channel wiring and fresh/reserved/fan-out measurements pending |
 | 3 | Contract cutover and tooling | One generated fixture works through CLI/daemon/desktop; release-member and guest share the generated validation path; upgrade/disable/revocation/recovery/rollback proved; legacy entries refused | in progress — schema IR/validator/deterministic C# generator foundation in `tools/Re.ContractGen`; public contract/manifest/package cutover not started pending Stage1/2 evidence |
 | 4 | Capability-family migration | Each migrated family meets the evidence list in [Module isolation](module-sandbox.md#implementation-order-and-release-criteria); no direct privileged effects or rich state crosses the guest seam; release inventory shrinks | planned |
 | 5 | Additional qualified targets | Windows, macOS and component profiles pass the qualification suite separately; support matrix and emergency disable are updated | planned |
@@ -299,12 +299,18 @@ capability layers, not mechanically by module:
   0 skipped. Also measured the gate-built Linux x64
   artifact: `status` p50 79.0 ms (within 150 ms), `module list` p50 123.9 ms and active `--help`
   p50 217.2 ms (both miss 100 ms; see [performance](sandbox-performance.md)).
-- **Cut 2d (harness landed; current host unavailable):** `scripts/check-sandbox-qualification.sh`
+- **Cut 2d (harness landed; real qualified run recorded):** `scripts/check-sandbox-qualification.sh`
   plus static probe fixture builds the real helper and probe, checks isolation canaries, timeout/
-  cancel and leftovers, and writes a JSON report. On this host it exits 3 with
-  `sandbox.unavailable cgroup_controllers_missing cpu` because the delegated scope exposes only
-  `memory pids`; this is evidence of fail-closed behavior, not qualification. A host with a
-  delegated `cpu memory pids` cgroup subtree is still required for the exit-0 qualification run.
+  cancel and leftovers, and writes a JSON report. In a plain shell scope this host exits 3 with
+  typed `sandbox.unavailable cgroup_controllers_missing cpu` (fail-closed). Inside a transient
+  delegated service (`systemd-run --user --wait --pipe --property=Delegate=yes
+  --property=DelegateSubgroup=supervisor -- scripts/check-sandbox-qualification.sh --no-build`)
+  the harness exits 0 `qualified`: all filesystem/scratch/network/mount/fork/env/fd canaries,
+  timeout control, SIGTERM cancel control (exit 137, helper self-removes cgroup) and cleanup
+  pass; probe runs in 15 ms. `LinuxSandboxHostProbe`/planner now select the delegated
+  empty-process parent, and the real-host probe/plan tests pass in that scope. Still missing:
+  minimal worker bootstrap + framed channel wiring, fresh/reserved/fan-out runtime measurements,
+  guest re-exec denial (seccomp still permits initial `execve`), and CI qualification job.
 - **Cut 3a (tooling foundation landed; selected tests green):** `tools/Re.ContractGen` defines
   a versioned closed schema IR (`schemaVersion: 1`), strict validation, canonical digest and
   deterministic C# DTO/JsonSerializerContext/handler-dispatch generation with 51 tests; sample

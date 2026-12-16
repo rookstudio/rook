@@ -199,8 +199,38 @@ def parse_cgroup_parent() -> tuple[str | None, str | None, str | None]:
                 return None, None, "cgroup v2 path is not canonical"
     if len(path) > MAX_PATH_LENGTH or any(ord(ch) < 32 or ord(ch) == 0x7F for ch in path):
         return None, None, "cgroup v2 path is unsafe"
-    parent = "/sys/fs/cgroup" if path == "/" else "/sys/fs/cgroup" + path
-    return path, parent, None
+    def resolve(value: str) -> str:
+        return "/sys/fs/cgroup" if value == "/" else "/sys/fs/cgroup" + value
+
+    def is_delegated_parent(value: str) -> bool:
+        resolved = resolve(value)
+        if not os.path.isdir(resolved) or not os.access(resolved, os.W_OK | os.X_OK):
+            return False
+        controllers = set(read_cgroup_controllers(resolved))
+        if any(controller not in controllers for controller in REQUIRED_CONTROLLERS):
+            return False
+        try:
+            procs = Path(resolved, "cgroup.procs").read_text(encoding="utf-8").split()
+            if procs:
+                return False
+        except OSError:
+            return False
+        return os.access(Path(resolved, "cgroup.subtree_control"), os.W_OK)
+
+    # With systemd DelegateSubgroup the process sits in a leaf subgroup while the delegated
+    # parent owns controllers and has no direct processes. Walk up only through writable,
+    # empty-process delegated ancestors; otherwise keep the current cgroup and let the helper
+    # emit its typed cgroup refusal.
+    candidate = path
+    cursor = path
+    while True:
+        if is_delegated_parent(cursor):
+            candidate = cursor
+            break
+        if cursor == "/":
+            break
+        cursor = os.path.dirname(cursor) or "/"
+    return path, resolve(candidate), None
 
 
 def read_cgroup_controllers(parent: str) -> list[str]:
@@ -517,7 +547,9 @@ def run_helper(
         tail = b""
         try:
             while True:
-                chunk = stream.read(4096)
+                # read1 returns available bytes instead of waiting for a full 4096-byte buffer,
+                # so a hold probe's start marker reaches cancel_on_marker before it blocks.
+                chunk = stream.read1(4096)
                 if not chunk:
                     break
                 if scan_marker:

@@ -120,18 +120,65 @@ internal static class LinuxSandboxHostProbe
                 "unified cgroup v2 path unavailable");
 
         var resolved = ResolveCgroupPath(currentPath);
-        var controllersText = TryReadSmall(Path.Combine(resolved, "cgroup.controllers"));
-        if (!Directory.Exists(resolved) || controllersText is null)
+        if (!Directory.Exists(resolved) ||
+            TryReadSmall(Path.Combine(resolved, "cgroup.controllers")) is null)
+        {
             return new CgroupV2Snapshot(
                 false, currentPath, ImmutableArray<string>.Empty, false, false,
                 "cgroup v2 controllers unavailable");
+        }
 
-        var controllers = LinuxSandboxProbe.ParseControllers(controllersText);
-        var directoryWritable = LinuxSandboxNative.IsWritable(resolved);
+        // A systemd DelegateSubgroup service puts the launcher in a leaf subgroup while the
+        // delegated parent owns controllers and has no direct processes. Prefer the nearest
+        // writable, empty-process ancestor that exposes controllers; never walk through a
+        // non-writable or populated cgroup. Without such a parent, keep the current path so
+        // the probe reports the typed controller/delegation refusal as before.
+        var candidatePath = currentPath;
+        var candidateResolved = resolved;
+        var cursor = currentPath;
+        while (true)
+        {
+            if (IsDelegatedParent(cursor, out var controllers) && controllers.Length > 0)
+            {
+                candidatePath = cursor;
+                candidateResolved = ResolveCgroupPath(cursor);
+                break;
+            }
+            if (cursor == "/")
+                break;
+            var slash = cursor.LastIndexOf('/');
+            cursor = slash <= 0 ? "/" : cursor[..slash];
+        }
+
+        var available = LinuxSandboxProbe.ParseControllers(
+            TryReadSmall(Path.Combine(candidateResolved, "cgroup.controllers")));
+        var directoryWritable = LinuxSandboxNative.IsWritable(candidateResolved);
         var subtreeWritable = LinuxSandboxNative.IsWritable(
-            Path.Combine(resolved, "cgroup.subtree_control"));
+            Path.Combine(candidateResolved, "cgroup.subtree_control"));
         return new CgroupV2Snapshot(
-            true, currentPath, controllers, directoryWritable, subtreeWritable, null);
+            true, candidatePath, available, directoryWritable, subtreeWritable, null);
+    }
+
+    private static bool IsDelegatedParent(
+        string path,
+        out ImmutableArray<string> controllers)
+    {
+        controllers = ImmutableArray<string>.Empty;
+        var resolved = ResolveCgroupPath(path);
+        if (!Directory.Exists(resolved) ||
+            !LinuxSandboxNative.IsWritable(resolved) ||
+            !LinuxSandboxNative.IsWritable(Path.Combine(resolved, "cgroup.subtree_control")))
+            return false;
+
+        var text = TryReadSmall(Path.Combine(resolved, "cgroup.controllers"));
+        if (text is null)
+            return false;
+        controllers = LinuxSandboxProbe.ParseControllers(text);
+        if (controllers.IsEmpty)
+            return false;
+
+        var procs = TryReadSmall(Path.Combine(resolved, "cgroup.procs"));
+        return procs is not null && string.IsNullOrWhiteSpace(procs);
     }
 
     private static string ResolveCgroupPath(string currentPath) =>

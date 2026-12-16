@@ -110,6 +110,12 @@ open entries name the next step; accepted entries name the decision. `INDEX.md` 
 `friction.py check` runs in `verify.sh`, the required `workspace` job and the hooks. The schema and
 commands are in [`friction/README.md`](friction/README.md).
 
+## Performance roadmap
+
+[`performance-roadmap.md`](performance-roadmap.md) is the working TODO register for measured
+performance findings and improvement proposals. It keeps problem confidence and solution confidence
+separate; measured behavior remains in [`../docs/performance.md`](../docs/performance.md).
+
 ## Frozen contracts
 
 Public surfaces are recorded twice: the approval baseline that the test compares against, and

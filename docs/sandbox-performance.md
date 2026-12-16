@@ -154,16 +154,26 @@ workload's measured distribution before enabling that feature.
    profile; passive commands create no product state) measured:
    | Command | p50 | p95 | p99 | Peak RSS |
    |---|---:|---:|---:|---:|
-   | `module list` | 123.9 ms | 132.2 ms | 134.6 ms | 85.4 MiB |
-   | `status` (passive snapshot) | 79.0 ms | 86.8 ms | 95.1 ms | 69.1 MiB |
-   | `cache status` | 84.8 ms | 92.2 ms | 98.1 ms | 69.9 MiB |
-   | `completion bash` | 52.8 ms | 59.5 ms | 61.6 ms | 58.1 MiB |
-   | `--help` (active) | 217.2 ms | 234.2 ms | 260.9 ms | 111.2 MiB |
+   | `module list` (1 installed / 51 installed) | 96.9 / 103.1 ms | 105.0 / 109.4 ms | 106.0 / 111.5 ms | 80.8 / 86.3 MiB |
+   | `status` (passive snapshot) | 78.2 ms | 81.5 ms | 82.3 ms | 69.8 MiB |
+   | `cache status` | 85.3 ms | 91.3 ms | 93.7 ms | 70.6 MiB |
+   | `completion bash` | 51.8 ms | 57.7 ms | 58.5 ms | 58.8 MiB |
+   | `--help` (passive snapshot/fallback) | 61.7 ms | 68.5 ms | 70.4 ms | 64.6 MiB |
+   | `module schema` | 98.9 ms | 107.4 ms | 111.4 ms | 83.4 MiB |
+   | `module audit` | 146.7 ms | 235.4 ms | 240.4 ms | 90.4 MiB |
+   | `completion complete` (snapshot) | 63.8 ms | 75.5 ms | 81.4 ms | 66.8 MiB |
+   | `rl-complete` no args | 4.7 ms | 5.0 ms | 5.0 ms | 19.2 MiB |
 
-   `status` is within its 150 ms first-50-cards target; `module list` and active `--help` still
-   miss their 100 ms targets. These numbers were captured before the completion-query snapshot
-   fast path landed; a fresh matrix run is still required. Cut 1b needs a tailored help/command
-   projection and the full zero-forbidden-work instrumentation before claiming these rows.
+   These are quick-matrix cells (20 samples/3 warm-ups, 0 and 50 sentinel descriptors, isolated
+   temporary profile; the sentinel module initializer/entry/Register would exit 97 if loaded and
+   all cells remained inert). `--help`, `status`, `version` and `rl-complete` meet their budgets;
+   `module list` improved with the direct host-owned inventory reader (starts before host
+   composition) but still misses its 100 ms first-50 p95 target (`105.0 ms` at 1 installed and
+   `109.4 ms` at 51 installed), and `module audit` is slower. The full 100-sample 0/10/100/1000
+   matrix is still required. `scripts/check-passive-zero-work.sh` passed with the sentinel inert
+   on every passive command and tripped only by active `status --refresh` (exit 97); the new
+   completion fast path passes 62 selected CLI tests. Cut 1b needs generation-derived command
+   projections and the full instrumentation before claiming `module list`/`module audit`.
    Instrument assemblies, worker starts, module callbacks, package opens, network and database
    queries. Assert zero forbidden work, even with no runner available. Include positive controls
    that activate sentinels through an explicit call. Generate any completion snapshot from the

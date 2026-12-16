@@ -322,10 +322,12 @@ tar -C "$smoke_root/artifact" -xzf "$archive" || fail 'extract rl artifact'
 [ -x "$smoke_root/artifact/rl-complete" ] || fail 'archived rl-complete lost its executable mode'
 [ -f "$smoke_root/artifact/libSkiaSharp.so" ] || fail 'the archive is missing libSkiaSharp.so'
 [ -f "$smoke_root/artifact/libe_sqlite3.so" ] || fail 'the archive is missing libe_sqlite3.so'
-[ "$(find "$smoke_root/artifact" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 8 ] || \
-  fail 'the archive must contain rl, rl-complete, libSkiaSharp.so, libe_sqlite3.so, modules/, release-inventory.json, sdk-feed/ and native/'
+[ "$(find "$smoke_root/artifact" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 9 ] || \
+  fail 'the archive must contain rl, rl-complete, libSkiaSharp.so, libe_sqlite3.so, modules/, release-inventory.json, sdk-feed/, native/ and catalog/'
 [ -x "$smoke_root/artifact/native/rook-sandbox" ] || \
   fail 'the archive is missing its executable native sandbox helper'
+[ -s "$smoke_root/artifact/catalog/v1/read-models/command-surface.json" ] || \
+  fail 'the archive is missing its packaged command-surface seed'
 [ -s "$smoke_root/artifact/release-inventory.json" ] || \
   fail 'the archive is missing its release inventory'
 ./scripts/build-release-inventory.sh verify "$smoke_root/artifact" >/dev/null || \

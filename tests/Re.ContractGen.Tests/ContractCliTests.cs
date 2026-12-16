@@ -41,10 +41,34 @@ public sealed class ContractCliTests
             File.Exists(Path.Combine(outputDirectory, ContractCodeGenerator.HandlersFileName))
                 .Should().BeTrue();
 
+            var witOutput = new StringWriter();
+            var witError = new StringWriter();
+            ContractCli.Run(
+                ["generate", "wit", SamplePath, Path.Combine(root, "wit")],
+                witOutput,
+                witError).Should().Be(0);
+            witError.ToString().Should().BeEmpty();
+            witOutput.ToString().Should().Contain("generated 1 files:");
+            witOutput.ToString().Should().Contain("digest=");
+            File.Exists(Path.Combine(root, "wit", WitContractGenerator.FileName))
+                .Should().BeTrue();
+
+            var dartOutput = new StringWriter();
+            var dartError = new StringWriter();
+            ContractCli.Run(
+                ["generate", "dart", SamplePath, Path.Combine(root, "dart")],
+                dartOutput,
+                dartError).Should().Be(0);
+            dartError.ToString().Should().BeEmpty();
+            dartOutput.ToString().Should().Contain("generated 1 files:");
+            dartOutput.ToString().Should().Contain("digest=");
+            File.Exists(Path.Combine(root, "dart", DartContractGenerator.FileName))
+                .Should().BeTrue();
+
             var usageOutput = new StringWriter();
             var usageError = new StringWriter();
             ContractCli.Run(
-                ["generate", "wit", SamplePath, outputDirectory],
+                ["generate", "rust", SamplePath, outputDirectory],
                 usageOutput,
                 usageError).Should().Be(2);
             usageError.ToString().Should().Contain("usage:");

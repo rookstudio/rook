@@ -69,6 +69,10 @@ pub fn read_execute_rights(_abi: u32) -> u64 {
     ACCESS_FS_EXECUTE | ACCESS_FS_READ_FILE | ACCESS_FS_READ_DIR
 }
 
+pub fn read_rights(_abi: u32) -> u64 {
+    ACCESS_FS_READ_FILE | ACCESS_FS_READ_DIR
+}
+
 pub fn scratch_rights(abi: u32) -> u64 {
     let mut rights = ACCESS_FS_READ_FILE
         | ACCESS_FS_READ_DIR

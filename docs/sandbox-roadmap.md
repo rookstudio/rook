@@ -1,6 +1,6 @@
 # Module sandbox implementation roadmap
 
-Status: proposed implementation plan — Stage 0 ADRs/checks, Stage 1 passive/read-model slices, Stage 2 Linux helper qualification pass and Stage 3 schema-IR generator foundation landed; breaking cutover and full guest qualification/measurements still pending · Owner: rook · Read next: [Module isolation](module-sandbox.md), [ADR index](adr/README.md), [Guest protocol](sandbox-protocol.md)
+Status: proposed implementation plan — Stage 0 ADRs/checks, Stage 1 passive help/library/module/status/read-model slices, Stage 2 real Linux helper + managed worker channel qualification and Stage 3 C#/WIT/Dart generator foundation landed; breaking cutover and remaining budgets/admission wiring still pending · Owner: rook · Read next: [Module isolation](module-sandbox.md), [ADR index](adr/README.md), [Guest protocol](sandbox-protocol.md)
 
 This is the cross-repository work plan for bringing the implementation in line with the
 [module sandbox specification](module-sandbox.md), its [guest protocol](sandbox-protocol.md),
@@ -16,10 +16,10 @@ The plan starts from these observed facts, not from an assumption that the sandb
 | Surface | Observed baseline |
 |---|---|
 | Official modules | 29 manifests: 4 bundled (`accounts`, `sharing`, `library`, `library.local`) and 25 registry modules (13 in `rook-modules`, 12 in `rook-games`); all load as trusted in-process code and none declares an `execution` mode |
-| Passive CLI | `--version`, `module list`, `module show`, `module audit`, `module schema`, shell `completion` script commands, `cache status`, default `status` and fresh-snapshot `completion complete` queries bypass product initialization. `status` renders a host-published snapshot (unknown/stale if missing/expired); `status --refresh` is the explicit live path; a completion snapshot miss falls through to active composition. `--help`, `library` and remaining completion forms still compose the active host (`src/Re.Cli.App/Program.cs`, `src/Re.Cli.App/PassiveCliRead.cs`, `src/Re.Cli.App/CompletionQueryFastPath.cs`) |
+| Passive CLI | `--version`, `--help`/`-h` (root/group/leaf), `module list`, `module show`, `module audit`, `module schema`, `library list|show`, shell `completion` script commands, `cache status`, default `status` and fresh-snapshot `completion complete` queries bypass product initialization. `status` and library render host-published snapshots (unknown/stale if missing/expired; explicit `--refresh` is the live path); help renders a command-surface snapshot or built-in root help; a completion snapshot miss falls through to active composition. Remaining completion forms still compose the active host; `module list` still misses its 100 ms p95 budget (`src/Re.Cli.App/Program.cs`, `PassiveCliRead.cs`, `CommandSurfaceReadModel.cs`, `PassiveLibraryRead.cs`, `CompletionQueryFastPath.cs`) |
 | Install/update/rollback/verify | Staged packages now pass bounded data-only inspection (manifest, trust, revocation, ABI, entry metadata, dependencies and file tree) through `ModulePackageInspector`; no package code executes during a package mutation. The next startup still loads admitted modules as trusted in-process code |
-| Isolated execution | `ModuleExecution.Isolated` and `RL_MODULE_WORKER=1` remain a self-hosted process wrapper with the same user rights; modules still load trusted in-process. A Linux x86-64 prototype now includes a native `rook-sandbox` helper (shipped at `native/rook-sandbox`), managed `SandboxExecutor`, Re.Host channel/broker skeleton and a standalone qualification harness. In a plain user scope the host returns typed `sandbox.unavailable cgroup_controllers_missing cpu`; inside a delegated systemd service (`Delegate=yes`, `DelegateSubgroup=supervisor`) the helper passes the qualification harness (all canaries, timeout/cancel, cgroup cleanup; probe 15 ms), and managed probe/planner detect the delegated empty-process parent. It is still not wired to module admission and guest bootstrap/channel is not yet connected |
-| Discovery and storage | Internal canonical descriptor codec, file-tree/digest seal, protected release inventory generator/verifier, atomic catalog-generation store, bounded indexed descriptor pages and generation-bound observation storage exist with tests. Active startup/daemon reload publish data-only catalog generations when admitted manifests change; completion cache inputs use the catalog pointer instead of module-directory metadata when a generation exists; default `status` reads a host-owned snapshot. Passive help/library, generation-derived command projections, runtime inventory enforcement, per-domain revocation sequencing and the shared durable policy epoch/ledger/coordinator are not yet wired |
+| Isolated execution | `ModuleExecution.Isolated` and `RL_MODULE_WORKER=1` remain a self-hosted process wrapper with the same user rights; modules still load trusted in-process. A Linux x86-64 prototype now includes the native `rook-sandbox` helper, managed `SandboxExecutor` with `ExecuteChannelAsync`, the release-owned `Re.Sandbox.Worker` bootstrap (no product/module refs; installs a nested no-exec seccomp filter), strict framed channel and broker skeleton, `tools/Re.SandboxProbe`, and the qualification harness. Plain user scope refuses `sandbox.unavailable cgroup_controllers_missing cpu`; in a delegated systemd service (`Delegate=yes`, `DelegateSubgroup=supervisor`) both the static qualification probe and a real managed worker channel round-trip pass (`qualified`, 107–130 ms internal; fresh p50 186 ms wall, 121 ms internal; fan-out 2/4/8 p50 175/185/258 ms). Private procfs and read-only `/usr` loader roots are required for CoreCLR. Not wired to module admission; broker–channel binding, reserved-worker policy and CI qualification job remain |
+| Discovery and storage | Internal canonical descriptor codec, file-tree/digest seal, protected release inventory generator/verifier, atomic catalog-generation store, bounded indexed descriptor pages and generation-bound observation storage exist with tests. Active startup/daemon reload publish data-only catalog generations when admitted manifests change; completion cache inputs use the catalog pointer instead of module-directory metadata when a generation exists; default `status`, `library list|show` and `--help` read host-owned read-model snapshots; active startup publishes the command-surface snapshot. Generation-derived command projections for module list/show/audit, runtime inventory enforcement, per-domain revocation sequencing and the shared durable policy epoch/ledger/coordinator are not yet wired |
 | Experiments | `tools/Re.SandboxLab` is outside the solution and exercises the compiled fixture under bubblewrap namespaces only; [measured results](sandbox-lab.md#reference-experiment) are not a qualified platform profile |
 | Reusable seams | Kernel capabilities/journal/content store, `SecretAliasBroker`, `ProcessSupervisor`/content deployment, `LaunchWorkflow`/`ApprovedStarter`, `ProviderRegistry` policy and the AOT completion helper exist, but need host-owned adapter/broker seams rather than exposure to guests |
 
@@ -50,9 +50,9 @@ code lands; until then they are not shipped behavior.
 | Stage | Deliverable | Exit gate | Status |
 |---|---|---|---|
 | 0 | Decisions, schemas, owners and finite model checks | ADRs, owners and canonical schema constants accepted; model checks cover inventory, descriptors, revocation domains, policy epoch and flow labels | in progress — ADRs 0003–0008, ownership/custody and finite checks landed; canonical schema ownership waits for the Stage 3 cut |
-| 1 | Passive data-only read path | Sentinel inert through all data/list/verify/update paths; zero forbidden work on passive commands; production and daemon budgets measured on the scale matrix; no guest dependency resolves | in progress — default status/catalog observations/completion snapshot fast path landed; measured status meets 150 ms, `module list` and `--help` miss 100 ms; help/library, static projections and zero-work instrumentation pending |
-| 2 | Confined execution prototype (Linux x86-64) | One runner passes the real qualification suite; fresh/reserved/broker/composition measurements recorded; no fallback when controls or profile are unavailable | in progress — helper passes real qualification harness under a delegated systemd service and fails closed as `cgroup_controllers_missing cpu` without delegation; probe/planner/executor/channel/broker skeleton landed; guest bootstrap/channel wiring and fresh/reserved/fan-out measurements pending |
-| 3 | Contract cutover and tooling | One generated fixture works through CLI/daemon/desktop; release-member and guest share the generated validation path; upgrade/disable/revocation/recovery/rollback proved; legacy entries refused | in progress — schema IR/validator/deterministic C# generator foundation in `tools/Re.ContractGen`; public contract/manifest/package cutover not started pending Stage1/2 evidence |
+| 1 | Passive data-only read path | Sentinel inert through all data/list/verify/update paths; zero forbidden work on passive commands; production and daemon budgets measured on the scale matrix; no guest dependency resolves | in progress — help, library, status, module reads and completion snapshot path are passive and sentinel-inert; quick matrix passes help/status/version/helper budgets; direct module inventory cut p95 to 105–109 ms but still misses 100 ms, and `module audit` is slower; generation-derived command projections and full 0/10/100/1000 matrix pending |
+| 2 | Confined execution prototype (Linux x86-64) | One runner passes the real qualification suite; fresh/reserved/broker/composition measurements recorded; no fallback when controls or profile are unavailable | in progress — real helper passes canary qualification and a real managed worker channel round-trip under delegated systemd (fresh p50 186 ms wall/121 ms internal; fan-out 2/4/8 p50 175/185/258 ms); guest bootstrap installs no-exec seccomp; broker–channel binding, reserved-worker policy and CI qualification job pending |
+| 3 | Contract cutover and tooling | One generated fixture works through CLI/daemon/desktop; release-member and guest share the generated validation path; upgrade/disable/revocation/recovery/rollback proved; legacy entries refused | in progress — schema IR/validator plus deterministic C#, WIT and Dart generators in `tools/Re.ContractGen` (63 tests); public contract/manifest/package cutover not started pending Stage1/2 evidence |
 | 4 | Capability-family migration | Each migrated family meets the evidence list in [Module isolation](module-sandbox.md#implementation-order-and-release-criteria); no direct privileged effects or rich state crosses the guest seam; release inventory shrinks | planned |
 | 5 | Additional qualified targets | Windows, macOS and component profiles pass the qualification suite separately; support matrix and emergency disable are updated | planned |
 
@@ -233,7 +233,7 @@ capability layers, not mechanically by module:
 | Repository | Primary deliverables |
 |---|---|
 | `rook-core` | Contract version/canon, descriptor/schema IR and generated contract constants, ABI baselines/locks and contract ADRs |
-| `rook` | Descriptor/inspector/catalog/read-model modules, protected release inventory generation, launcher passive split, host broker/authority/coordinator, `Re.Platform.Local` sandbox/native supervisor, SDK/analyzers/testing packages, protocol/codec/dispatcher and gates |
+| `rook` | Descriptor/inspector/catalog/read-model modules, protected release inventory generation, launcher passive split, host broker/authority/coordinator, `Re.Platform.Local` sandbox/native supervisor, `Re.Sandbox.Worker` bootstrap, `tools/Re.SandboxProbe`, `tools/Re.ContractGen`, SDK/analyzers/testing packages, protocol/codec/dispatcher and gates |
 | `rook-modules` | 13 provider/data modules migrated to descriptors and host-owned effects; build-time recipe-pack catalog and tests |
 | `rook-games` | 11 game modules plus `drg-mint` migrated to descriptors/read models and host-owned content/process/network effects; module tests and package drop |
 | `rook-registry` | Format 2 indexes/descriptors, namespace enrollment, revocation sequence/watermark, registry tools/quality gates and signed-release update |
@@ -311,14 +311,44 @@ capability layers, not mechanically by module:
   empty-process parent, and the real-host probe/plan tests pass in that scope. Still missing:
   minimal worker bootstrap + framed channel wiring, fresh/reserved/fan-out runtime measurements,
   guest re-exec denial (seccomp still permits initial `execve`), and CI qualification job.
+- **Cut 1f (passive help/library/module-surface slices landed; selected tests green):**
+  `CommandSurfaceReadModel` snapshots static command declarations from active composition and
+  renders root/group/leaf `--help` passively from the snapshot (built-in root fallback without
+  one); packaging captures a base `catalog/v1/read-models/command-surface.json` seed so a fresh
+  profile gets the real manual without active composition (full launcher gate 2493 passed /
+  0 skipped); `PassiveLibraryRead` renders `library list|show` from a bounded host-owned snapshot
+  published by active library builds, preserving filters/sort/limit and JSON payload shapes;
+  default `status --refresh` and `library --refresh` are explicit live paths. `scripts/
+  check-passive-zero-work.sh` (sentinel module initializer/entry/Register exit 97) passed with
+  all passive commands inert and active `status --refresh` tripping it; 62 selected CLI tests
+  passed. Quick passive matrix (20 samples/3 warm-ups): `--help` 61.7/68.5 ms p50/p95, `status`
+  78.2/81.5, `completion complete` 63.8/75.5, `rl-complete` 4.7/5.0 pass; `module list`
+  115.8/123.1 at 1 installed and 134.2/155.9 at 51 installed missed 100 ms. The direct host-owned
+  `module list/show/audit` reader (`RespectAdapter.RenderPassiveResultAsync`) then removed plugin
+  host/Respect composition: re-measured `module list` 96.9/105.0 ms at 1 installed and
+  103.1/109.4 ms at 51 (peak RSS 80.8–86.3 MiB), a 19–30 ms improvement but p95 still ~5–9 ms
+  above the 100 ms target; `module show` 98.8/105.3 at 51. The remaining gap is process/runtime
+  startup plus catalog/trust work; full 100-sample scale matrix remains.
+- **Cut 2e (managed worker/channel prototype qualified on delegated host; selected tests
+  green):** `Re.Sandbox.Worker` links only shared framing/no-exec/bootstrap source, references no
+  host/product/module project, installs a nested seccomp filter denying `execve`/`execveat`, and
+  round-trips `worker.echo@1:6869` through the native helper with strict channel framing (`tools/
+  Re.SandboxProbe` reports `qualified`; internal duration 107–130 ms). The helper request reader
+  stops at `cgroup-parent` and preserves trailing channel bytes; mounts a fresh procfs in the
+  private PID namespace and `/usr` loader roots plus `/lib`/`/lib64` aliases so glibc CoreCLR
+  starts under the production 256 MiB profile. Rust helper tests 24, platform sandbox tests 38,
+  host channel tests 19 passed. `scripts/bench-sandbox-worker.py` recorded fresh wall p50 186 ms /
+  internal 121 ms and fan-out 2/4/8 wall p50 175/185/258 ms. Still not wired to module admission;
+  broker–channel binding, reserved-worker measurements and a delegated-systemd CI job pending.
 - **Cut 3a (tooling foundation landed; selected tests green):** `tools/Re.ContractGen` defines
   a versioned closed schema IR (`schemaVersion: 1`), strict validation, canonical digest and
-  deterministic C# DTO/JsonSerializerContext/handler-dispatch generation with 51 tests; sample
-  fixture only, no public SDK/API/package format changed yet.
-- **Next cut (Cut 1b/2b/3b):** qualify the real Linux executor on a host with delegated cpu cgroup
-  control and wire worker bootstrap/channel; add passive help/library and command projections,
-  zero-work instrumentation and fresh benchmark rows; then start the one coordinated breaking
-  Stage 3 contract/manifest/package/signature cut once Stage1/2 evidence is stable.
+  deterministic C# DTO/JsonSerializerContext/handler-dispatch generation plus WIT and Dart
+  payload generation (63 tests); sample fixture only, no public SDK/API/package format changed.
+- **Next cut (Cut 1b/2b/3b):** derive passive module list/show/audit projections from the catalog
+  generation so `module list` meets 100 ms p95 and run the full 100-sample scale matrix; bind the
+  broker skeleton to the channel, measure reserved-worker policy (or record why it stays absent),
+  add a delegated-systemd CI qualification job, and wire worker admission only after the
+  coordinated breaking Stage 3 contract/manifest/package/signature cut.
 - **Update rule:** after each cut, update this section and the Stage table only when its exit
   gate has observed evidence; keep detailed requirements in the linked specification documents.
 - **Stop conditions:** any forbidden passive work, sentinel execution, missing security control,

@@ -7,9 +7,18 @@
     <!-- Shared internal streaming redactor, one source compiled into both the supervised and
          managed capture paths so they mask overlapping literals with the same rules. -->
     <Compile Include="..\Re.Kernel\OutputRedactor.cs" Link="OutputRedactor.cs" />
+    <!-- Shared strict guest-channel framing. Re.Platform.Local compiles its own internal copies
+         of the same source used by Re.Host and the release-owned worker bootstrap so no project
+         reference is needed and the host/channel direction stays unchanged. -->
+    <Compile Include="..\Re.Host\Sandbox\SandboxProtocol.cs" Link="Sandbox\Shared\SandboxProtocol.cs" />
+    <Compile Include="..\Re.Host\Sandbox\SandboxChannelFrames.cs" Link="Sandbox\Shared\SandboxChannelFrames.cs" />
+    <Compile Include="..\Re.Host\Sandbox\SandboxChannelCodec.cs" Link="Sandbox\Shared\SandboxChannelCodec.cs" />
+    <Compile Include="..\Re.Host\Sandbox\SandboxChannelReceiver.cs" Link="Sandbox\Shared\SandboxChannelReceiver.cs" />
+    <Compile Include="..\Re.Host\Sandbox\SandboxRefusals.cs" Link="Sandbox\Shared\SandboxRefusals.cs" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Re.Platform.Local.Tests" />
+    <InternalsVisibleTo Include="Re.SandboxProbe" />
     <InternalsVisibleTo Include="Re.Cli.Tests" />
     <InternalsVisibleTo Include="Re.Modules" />
     <InternalsVisibleTo Include="rl" />

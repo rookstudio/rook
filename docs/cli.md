@@ -97,10 +97,14 @@ rl module registry install minecraft
 rl status
 ```
 
-`rl module list`, `rl module show`, `rl module audit`, `rl module schema`, `rl cache status` and
-default `rl status` render without a product store or module loading; shell completion script
-generation (`rl completion bash|zsh|fish|powershell`) uses a minimal application as well.
-`rl status --refresh` is the explicit live refresh that writes the snapshot.
+`rl --help`, group/command `--help`, `rl module list`, `rl module show`, `rl module audit`,
+`rl module schema`, `rl library list`, `rl library show`, `rl cache status`, default `rl status`,
+shell completion script generation (`rl completion bash|zsh|fish|powershell`) and fresh-snapshot
+`rl completion complete -- <line>` queries render without a product store or module loading.
+`rl status --refresh` and `rl library list|show --refresh` are explicit live refreshes that
+republish their snapshots; missing or stale snapshots report `unknown`/`stale` and never start a
+provider. Help and library render from the active startup read-model snapshots; before the first
+active startup, help falls back to built-in root help and library reports unknown.
 
 The same CLI is the authoring surface; no source checkout is required:
 

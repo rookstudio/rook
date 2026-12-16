@@ -116,6 +116,7 @@ public sealed class SandboxExecutorTests
 
         Assert.Equal(SandboxExecutionStatus.Refused, result.Status);
         Assert.False(result.IsSuccess);
+        Assert.Equal(string.Empty, result.Stdout);
         var refusal = Assert.Single(result.Refusals);
         Assert.Equal(SandboxRefusalReason.LandlockAbiUnsupported, refusal.Reason);
         Assert.Equal(SandboxRefusals.Unavailable, refusal.Code);

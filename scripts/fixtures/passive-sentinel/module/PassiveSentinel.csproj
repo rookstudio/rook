@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>Re.Module.PassiveSentinel</AssemblyName>
+    <RootNamespace>Re.Module.PassiveSentinel</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
+    <!-- This fixture deliberately uses a module initializer and an entry static constructor so an
+         accidental load trips immediately; that is the evidence the passive path must not pay for. -->
+    <NoWarn>$(NoWarn);CA2255;CA1810</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\..\src\Re.Module.Contracts\Re.Module.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" />
+    <ProjectReference Include="..\..\..\..\..\rook-core\src\Re.Contracts.Commands\Re.Contracts.Commands.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="module.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -38,18 +38,7 @@ internal sealed record SandboxChannelWriteResult
 /// trailing data. The writer validates the same bounds and closed payload before emitting bytes.</summary>
 internal static class SandboxChannelCodec
 {
-    private static readonly JsonSerializerOptions Json = new()
-    {
-        PropertyNameCaseInsensitive = false,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        AllowDuplicateProperties = false,
-        ReadCommentHandling = JsonCommentHandling.Disallow,
-        AllowTrailingCommas = false,
-        NumberHandling = JsonNumberHandling.Strict,
-        RespectRequiredConstructorParameters = true,
-        RespectNullableAnnotations = true,
-        MaxDepth = SandboxProtocol.MaximumDepth,
-    };
+    private static readonly SandboxWireJsonContext Json = SandboxWireJsonContext.Default;
 
     internal static async ValueTask<SandboxFrameReadResult> ReadFrameAsync(
         Stream input,
@@ -116,7 +105,7 @@ internal static class SandboxChannelCodec
                 CallId = frame.CallId,
                 Payload = ToWirePayload(frame.Payload),
             };
-            payload = JsonSerializer.SerializeToUtf8Bytes(envelope, Json);
+            payload = JsonSerializer.SerializeToUtf8Bytes(envelope, Json.SandboxWireEnvelope);
         }
         catch (JsonException)
         {
@@ -164,7 +153,7 @@ internal static class SandboxChannelCodec
         SandboxWireEnvelope? envelope;
         try
         {
-            envelope = JsonSerializer.Deserialize<SandboxWireEnvelope>(text, Json);
+            envelope = JsonSerializer.Deserialize<SandboxWireEnvelope>(text, Json.SandboxWireEnvelope);
         }
         catch (JsonException)
         {
@@ -332,7 +321,7 @@ internal static class SandboxChannelCodec
                 DescriptorDigest = hello.DescriptorDigest,
                 SessionId = hello.SessionId,
             },
-            Json),
+            Json.SandboxWireHandshakePayload),
         SandboxReadyPayload ready => JsonSerializer.SerializeToElement(
             new SandboxWireHandshakePayload
             {
@@ -341,10 +330,10 @@ internal static class SandboxChannelCodec
                 DescriptorDigest = ready.DescriptorDigest,
                 SessionId = ready.SessionId,
             },
-            Json),
+            Json.SandboxWireHandshakePayload),
         SandboxInvokePayload invoke => JsonSerializer.SerializeToElement(
             new SandboxWireInvokePayload { Operation = invoke.Operation },
-            Json),
+            Json.SandboxWireInvokePayload),
         SandboxRequestPayload request => JsonSerializer.SerializeToElement(
             new SandboxWireRequestPayload
             {
@@ -352,22 +341,22 @@ internal static class SandboxChannelCodec
                 ResourceId = request.ResourceId,
                 Arguments = request.Arguments,
             },
-            Json),
+            Json.SandboxWireRequestPayload),
         SandboxResponsePayload response => JsonSerializer.SerializeToElement(
             new SandboxWireValuePayload { Value = response.Value },
-            Json),
+            Json.SandboxWireValuePayload),
         SandboxCancelPayload cancel => JsonSerializer.SerializeToElement(
             new SandboxWireCodePayload { Code = cancel.Code },
-            Json),
+            Json.SandboxWireCodePayload),
         SandboxResultPayload result => JsonSerializer.SerializeToElement(
             new SandboxWireValuePayload { Value = result.Value },
-            Json),
+            Json.SandboxWireValuePayload),
         SandboxFailurePayload failure => JsonSerializer.SerializeToElement(
             new SandboxWireFailurePayload { Code = failure.Code, Message = failure.Message },
-            Json),
+            Json.SandboxWireFailurePayload),
         SandboxCancelledPayload cancelled => JsonSerializer.SerializeToElement(
             new SandboxWireCodePayload { Code = cancelled.Code },
-            Json),
+            Json.SandboxWireCodePayload),
         _ => throw new ArgumentOutOfRangeException(nameof(payload), payload, "unknown frame payload"),
     };
 
@@ -377,63 +366,63 @@ internal static class SandboxChannelCodec
         {
             case SandboxFrameKind.Hello:
             {
-                var wire = JsonSerializer.Deserialize<SandboxWireHandshakePayload>(raw, Json);
+                var wire = JsonSerializer.Deserialize<SandboxWireHandshakePayload>(raw, Json.SandboxWireHandshakePayload);
                 return wire is { ProfileId: { } profileId, DescriptorDigest: { } digest, SessionId: { } sessionId }
                     ? new SandboxHelloPayload(profileId, wire.ProfileVersion, digest, sessionId)
                     : null;
             }
             case SandboxFrameKind.Ready:
             {
-                var wire = JsonSerializer.Deserialize<SandboxWireHandshakePayload>(raw, Json);
+                var wire = JsonSerializer.Deserialize<SandboxWireHandshakePayload>(raw, Json.SandboxWireHandshakePayload);
                 return wire is { ProfileId: { } profileId, DescriptorDigest: { } digest, SessionId: { } sessionId }
                     ? new SandboxReadyPayload(profileId, wire.ProfileVersion, digest, sessionId)
                     : null;
             }
             case SandboxFrameKind.Invoke:
             {
-                var wire = JsonSerializer.Deserialize<SandboxWireInvokePayload>(raw, Json);
+                var wire = JsonSerializer.Deserialize<SandboxWireInvokePayload>(raw, Json.SandboxWireInvokePayload);
                 return wire is { Operation: { } operation }
                     ? new SandboxInvokePayload(operation)
                     : null;
             }
             case SandboxFrameKind.Request:
             {
-                var wire = JsonSerializer.Deserialize<SandboxWireRequestPayload>(raw, Json);
+                var wire = JsonSerializer.Deserialize<SandboxWireRequestPayload>(raw, Json.SandboxWireRequestPayload);
                 return wire is { Operation: { } operation, Arguments: { } arguments }
                     ? new SandboxRequestPayload(operation, wire.ResourceId, arguments)
                     : null;
             }
             case SandboxFrameKind.Response:
             {
-                var wire = JsonSerializer.Deserialize<SandboxWireValuePayload>(raw, Json);
+                var wire = JsonSerializer.Deserialize<SandboxWireValuePayload>(raw, Json.SandboxWireValuePayload);
                 return wire is { Value: { } value }
                     ? new SandboxResponsePayload(value)
                     : null;
             }
             case SandboxFrameKind.Cancel:
             {
-                var wire = JsonSerializer.Deserialize<SandboxWireCodePayload>(raw, Json);
+                var wire = JsonSerializer.Deserialize<SandboxWireCodePayload>(raw, Json.SandboxWireCodePayload);
                 return wire is { Code: { } code }
                     ? new SandboxCancelPayload(code)
                     : null;
             }
             case SandboxFrameKind.Result:
             {
-                var wire = JsonSerializer.Deserialize<SandboxWireValuePayload>(raw, Json);
+                var wire = JsonSerializer.Deserialize<SandboxWireValuePayload>(raw, Json.SandboxWireValuePayload);
                 return wire is { Value: { } value }
                     ? new SandboxResultPayload(value)
                     : null;
             }
             case SandboxFrameKind.Failure:
             {
-                var wire = JsonSerializer.Deserialize<SandboxWireFailurePayload>(raw, Json);
+                var wire = JsonSerializer.Deserialize<SandboxWireFailurePayload>(raw, Json.SandboxWireFailurePayload);
                 return wire is { Code: { } code, Message: { } message }
                     ? new SandboxFailurePayload(code, message)
                     : null;
             }
             case SandboxFrameKind.Cancelled:
             {
-                var wire = JsonSerializer.Deserialize<SandboxWireCodePayload>(raw, Json);
+                var wire = JsonSerializer.Deserialize<SandboxWireCodePayload>(raw, Json.SandboxWireCodePayload);
                 return wire is { Code: { } code }
                     ? new SandboxCancelledPayload(code)
                     : null;
@@ -525,3 +514,21 @@ internal sealed class SandboxWireFailurePayload
     [JsonPropertyName("message"), JsonRequired]
     public string? Message { get; init; }
 }
+
+[JsonSourceGenerationOptions(
+    PropertyNameCaseInsensitive = false,
+    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    AllowDuplicateProperties = false,
+    ReadCommentHandling = JsonCommentHandling.Disallow,
+    AllowTrailingCommas = false,
+    NumberHandling = JsonNumberHandling.Strict,
+    RespectNullableAnnotations = true,
+    MaxDepth = SandboxProtocol.MaximumDepth)]
+[JsonSerializable(typeof(SandboxWireEnvelope))]
+[JsonSerializable(typeof(SandboxWireHandshakePayload))]
+[JsonSerializable(typeof(SandboxWireInvokePayload))]
+[JsonSerializable(typeof(SandboxWireRequestPayload))]
+[JsonSerializable(typeof(SandboxWireValuePayload))]
+[JsonSerializable(typeof(SandboxWireCodePayload))]
+[JsonSerializable(typeof(SandboxWireFailurePayload))]
+internal sealed partial class SandboxWireJsonContext : JsonSerializerContext;

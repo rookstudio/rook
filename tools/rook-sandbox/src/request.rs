@@ -4,6 +4,7 @@
 //! the same closed shape, and all bounds are checked before any useful allocation or syscall.
 
 use crate::protocol::*;
+use std::io::Read;
 
 pub const REQUEST_VERSION: &str = "1";
 pub const MAX_REQUEST_BYTES: usize = 512 * 1024;
@@ -143,6 +144,50 @@ fn set_once_decimal_u32(slot: &mut Option<u32>, value: &str, name: &str) -> Resu
 
 pub fn parse(input: &[u8]) -> Result<SandboxPlan, Refusal> {
     Ok(decode(input)?.validate()?)
+}
+
+/// Reads one bounded launch request from `reader`, stopping exactly after the newline that ends
+/// the `cgroup-parent` field line. Bytes after that line stay unread in `reader`, so the same
+/// stdin descriptor can carry the worker's framed channel without closing the pipe.
+pub fn read_bounded_request<R: Read>(reader: &mut R) -> Result<Vec<u8>, Refusal> {
+    let mut input = Vec::new();
+    let mut line_start = 0usize;
+    loop {
+        let mut byte = [0u8; 1];
+        let read = reader
+            .read(&mut byte)
+            .map_err(|_| Refusal::invalid_request("request cannot be read from stdin"))?;
+        if read == 0 {
+            return Err(Refusal::invalid_request(
+                "request ended before the cgroup-parent line",
+            ));
+        }
+        if input.len() >= MAX_REQUEST_BYTES {
+            return Err(Refusal::invalid_request(
+                "request exceeds the bounded input size",
+            ));
+        }
+        input.push(byte[0]);
+        if byte[0] == b'\n' {
+            let terminates = {
+                let line = &input[line_start..input.len() - 1];
+                if line.len() > MAX_LINE_BYTES {
+                    return Err(Refusal::invalid_request(
+                        "request line exceeds the bounded size",
+                    ));
+                }
+                line.split(|value| *value == b' ').next().unwrap_or(&[]) == b"cgroup-parent"
+            };
+            if terminates {
+                return Ok(input);
+            }
+            line_start = input.len();
+        } else if input.len() - line_start > MAX_LINE_BYTES {
+            return Err(Refusal::invalid_request(
+                "request line exceeds the bounded size",
+            ));
+        }
+    }
 }
 
 fn decode(input: &[u8]) -> Result<Decoded, Refusal> {
@@ -864,6 +909,105 @@ mod tests {
         assert_eq!(plan.read_only_roots.len(), 2);
         assert_eq!(plan.environment.len(), 5);
         assert_eq!(plan.cgroup_parent, "/sys/fs/cgroup/user.slice/test");
+    }
+
+    #[test]
+    fn bounded_request_reader_stops_at_cgroup_parent_and_preserves_trailing_channel_bytes() {
+        let request = input_from(&valid_lines());
+        let trailing = b"\x00\x00\x00\x05hello";
+        let mut combined = request.clone();
+        combined.extend_from_slice(trailing);
+        let mut cursor = std::io::Cursor::new(combined);
+
+        let read = read_bounded_request(&mut cursor).expect("bounded request");
+        assert_eq!(read, request);
+        assert_eq!(cursor.position() as usize, request.len());
+        let remaining = &cursor.get_ref()[cursor.position() as usize..];
+        assert_eq!(remaining, trailing);
+
+        let plan = parse(&read).expect("parsed request");
+        assert_eq!(plan.cgroup_parent, "/sys/fs/cgroup/user.slice/test");
+
+        let mut with_trailing_line = request.clone();
+        with_trailing_line.extend_from_slice(b"profile-version 1\n");
+        assert_eq!(parse(&with_trailing_line).unwrap_err().code, CODE_PLAN_INVALID);
+    }
+
+    #[test]
+    fn bounded_request_reader_rejects_missing_malformed_and_oversized_boundaries() {
+        let request = input_from(&valid_lines());
+
+        let mut missing_cgroup = valid_lines();
+        missing_cgroup.retain(|line| !line.starts_with("cgroup-parent "));
+        let mut cursor = std::io::Cursor::new(input_from(&missing_cgroup));
+        let error = read_bounded_request(&mut cursor).expect_err("missing terminator");
+        assert_eq!(error.reason, "helper_invalid_request");
+
+        let mut no_newline = request.clone();
+        no_newline.pop();
+        let mut cursor = std::io::Cursor::new(no_newline);
+        assert_eq!(
+            read_bounded_request(&mut cursor)
+                .expect_err("unterminated terminator")
+                .reason,
+            "helper_invalid_request"
+        );
+
+        let malformed_end = replace(
+            &valid_lines(),
+            "cgroup-parent ",
+            "cgroup-parent ZZ".to_string(),
+        );
+        let mut cursor = std::io::Cursor::new(input_from(&malformed_end));
+        let framed = read_bounded_request(&mut cursor).expect("line ends the request");
+        assert_eq!(parse(&framed).unwrap_err().reason, "helper_invalid_request");
+
+        let mut extra_args = valid_lines();
+        extra_args.pop();
+        extra_args.push(format!(
+            "cgroup-parent {} {}",
+            hex("/sys/fs/cgroup/user.slice/test"),
+            hex("/tmp")
+        ));
+        let mut cursor = std::io::Cursor::new(input_from(&extra_args));
+        let framed = read_bounded_request(&mut cursor).expect("line ends the request");
+        assert_eq!(parse(&framed).unwrap_err().reason, "helper_invalid_request");
+
+        let mut oversized = valid_lines();
+        oversized.retain(|line| !line.starts_with("cgroup-parent "));
+        let mut bytes = input_from(&oversized);
+        bytes.resize(MAX_REQUEST_BYTES + 64, b'x');
+        let mut cursor = std::io::Cursor::new(bytes);
+        assert_eq!(
+            read_bounded_request(&mut cursor)
+                .expect_err("oversized request")
+                .reason,
+            "helper_invalid_request"
+        );
+
+        let mut long_line = b"rook-sandbox-request 1\n".to_vec();
+        long_line.resize(MAX_LINE_BYTES + 2, b'x');
+        let mut cursor = std::io::Cursor::new(long_line);
+        assert_eq!(
+            read_bounded_request(&mut cursor)
+                .expect_err("oversized line")
+                .reason,
+            "helper_invalid_request"
+        );
+    }
+
+    #[test]
+    fn exact_request_boundary_keeps_frames_for_worker_stdin() {
+        let request = input_from(&valid_lines());
+        let frame_prefix = [0u8, 0, 0, 4, b'{', b'}', b' ', b' '];
+        let mut stdin_bytes = request.clone();
+        stdin_bytes.extend_from_slice(&frame_prefix);
+        let mut reader = std::io::Cursor::new(stdin_bytes);
+        let parsed_request = read_bounded_request(&mut reader).expect("request");
+        assert_eq!(parsed_request, request);
+        let mut remaining = Vec::new();
+        std::io::Read::read_to_end(&mut reader, &mut remaining).expect("remaining read");
+        assert_eq!(remaining, frame_prefix);
     }
 
     #[test]

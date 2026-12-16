@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
+using Re.Host.Sandbox;
 
 namespace Re.Platform.Local.Sandbox;
 
@@ -252,6 +253,407 @@ internal sealed class SandboxExecutor
             ImmutableArray<SandboxRefusal>.Empty);
     }
 
+    /// <summary>Launches the release-owned worker through the real helper on one shared
+    /// stdin/stdout pipe pair. The bounded launch request ends at the cgroup-parent line and is
+    /// followed by strict framed channel traffic without closing stdin: Hello, await Ready,
+    /// Invoke, await exactly one terminal frame, close stdin, reap, then verify no trailing frame.
+    /// Missing controls, helper refusals, malformed/truncated/oversized/trailing traffic, timeout
+    /// and cancellation are typed fail-closed outcomes; the worker is never run unconfined.</summary>
+    internal async Task<SandboxChannelExecutionResult> ExecuteChannelAsync(
+        SandboxLaunchPlan? plan,
+        SandboxLaunchRequest? request,
+        SandboxHandshake? handshake,
+        string operation,
+        CancellationToken ct = default)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        if (plan is null)
+            return ChannelRefused(
+                new SandboxRefusal(
+                    SandboxRefusalReason.PlanUnavailable,
+                    "launch plan is null"),
+                stopwatch.Elapsed);
+        if (request is null)
+            return ChannelRefused(
+                new SandboxRefusal(
+                    SandboxRefusalReason.PlanInvalid,
+                    "launch request is null"),
+                stopwatch.Elapsed);
+        if (handshake is null ||
+            !handshake.IsWellFormed(SandboxChannelLimits.Default))
+            return ChannelRefused(
+                new SandboxRefusal(
+                    SandboxRefusalReason.HelperProtocolInvalid,
+                    "channel handshake is invalid"),
+                stopwatch.Elapsed);
+        if (string.IsNullOrEmpty(operation) ||
+            !SandboxFieldValidation.IsField(
+                operation,
+                SandboxChannelLimits.Default.MaxFieldBytes))
+            return ChannelRefused(
+                new SandboxRefusal(
+                    SandboxRefusalReason.PlanInvalid,
+                    "channel operation is invalid"),
+                stopwatch.Elapsed);
+
+        var validation = ValidatePlan(plan, request, out var cgroupParent);
+        if (!validation.IsEmpty)
+            return ChannelRefused(validation, stopwatch.Elapsed);
+        var location = _helperLocator.Locate();
+        if (!location.IsFound || location.Helper is null)
+            return ChannelRefused(
+                location.Refusals.IsDefaultOrEmpty
+                    ? ImmutableArray.Create(new SandboxRefusal(
+                        SandboxRefusalReason.HelperMissing,
+                        "helper is unavailable"))
+                    : location.Refusals,
+                stopwatch.Elapsed);
+        if (ct.IsCancellationRequested)
+            return new SandboxChannelExecutionResult(
+                SandboxExecutionStatus.Cancelled,
+                null,
+                null,
+                null,
+                string.Empty,
+                false,
+                stopwatch.Elapsed,
+                ImmutableArray<SandboxRefusal>.Empty);
+
+        var requestBytes = SandboxHelperProtocol.EncodeRequest(plan, cgroupParent);
+        if (requestBytes.Length > SandboxHelperProtocol.MaximumRequestBytes)
+        {
+            return ChannelRefused(
+                new SandboxRefusal(
+                    SandboxRefusalReason.PlanInvalid,
+                    "encoded launch request exceeds the helper bound"),
+                stopwatch.Elapsed);
+        }
+
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = location.Helper.Path,
+            WorkingDirectory = _helperLocator.ReleaseRoot,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        startInfo.Environment.Clear();
+
+        using var process = new Process { StartInfo = startInfo };
+        try
+        {
+            if (!process.Start())
+            {
+                return ChannelRefused(
+                    new SandboxRefusal(
+                        SandboxRefusalReason.HelperInvalid,
+                        "operating system declined to start the helper"),
+                    stopwatch.Elapsed);
+            }
+        }
+        catch (Exception exception) when (
+            exception is InvalidOperationException
+                or Win32Exception
+                or IOException
+                or UnauthorizedAccessException)
+        {
+            return ChannelRefused(
+                new SandboxRefusal(
+                    SandboxRefusalReason.HelperInvalid,
+                    "helper could not be started"),
+                stopwatch.Elapsed);
+        }
+
+        var outputLimit = checked((int)plan.Limits.OutputBytes);
+        var boundedStdout = new BoundedReadStream(process.StandardOutput.BaseStream, outputLimit);
+        var receiver = new SandboxChannelReceiver(
+            boundedStdout,
+            SandboxChannelRole.Host,
+            handshake,
+            SandboxChannelLimits.Default);
+        var stderrTask = ReadBoundedAsync(process.StandardError.BaseStream, outputLimit);
+        var stdin = process.StandardInput.BaseStream;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        linked.CancelAfter(plan.Limits.WallTime);
+        var cancelled = false;
+        var timedOut = false;
+        SandboxFrame? terminal = null;
+        SandboxChannelError? protocolError = null;
+
+        try
+        {
+            try
+            {
+                await stdin.WriteAsync(requestBytes.AsMemory(), linked.Token).ConfigureAwait(false);
+                await stdin.FlushAsync(linked.Token).ConfigureAwait(false);
+                await WriteFrameOrThrowAsync(
+                    stdin,
+                    SandboxFrames.Hello(handshake, sequence: 1),
+                    linked.Token).ConfigureAwait(false);
+                var ready = await receiver.ReadFrameAsync(linked.Token).ConfigureAwait(false);
+                if (ready.IsEndOfStream)
+                {
+                    protocolError = new(
+                        SandboxChannelErrorReason.TruncatedFrame,
+                        "helper stdout ended before ready");
+                }
+                else if (!ready.Succeeded)
+                {
+                    protocolError = ready.Error;
+                }
+                else if (ready.Frame!.Kind != SandboxFrameKind.Ready ||
+                         ready.Frame.Payload is not SandboxReadyPayload)
+                {
+                    protocolError = new(
+                        SandboxChannelErrorReason.UnexpectedFrame,
+                        "worker did not answer with ready");
+                }
+                else
+                {
+                    await WriteFrameOrThrowAsync(
+                        stdin,
+                        SandboxFrames.Invoke(
+                            handshake.InvocationId,
+                            callId: 1,
+                            operation,
+                            sequence: 2),
+                        linked.Token).ConfigureAwait(false);
+                    var terminalRead = await receiver.ReadFrameAsync(linked.Token).ConfigureAwait(false);
+                    if (terminalRead.IsEndOfStream)
+                    {
+                        protocolError = new(
+                            SandboxChannelErrorReason.TruncatedFrame,
+                            "worker stdout ended before a terminal frame");
+                    }
+                    else if (!terminalRead.Succeeded)
+                    {
+                        protocolError = terminalRead.Error;
+                    }
+                    else if (!SandboxFrameKinds.IsTerminal(terminalRead.Frame!.Kind))
+                    {
+                        protocolError = new(
+                            SandboxChannelErrorReason.UnexpectedFrame,
+                            "worker emitted a non-terminal frame before terminal");
+                    }
+                    else
+                    {
+                        terminal = terminalRead.Frame;
+                    }
+                }
+            }
+            catch (IOException)
+            {
+                protocolError ??= new(
+                    SandboxChannelErrorReason.TruncatedFrame,
+                    "helper pipe could not be written");
+            }
+            catch (ObjectDisposedException)
+            {
+                protocolError ??= new(
+                    SandboxChannelErrorReason.TruncatedFrame,
+                    "helper pipe is closed");
+            }
+            catch (InvalidOperationException)
+            {
+                protocolError ??= new(
+                    SandboxChannelErrorReason.TruncatedFrame,
+                    "helper pipe is no longer writable");
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            if (ct.IsCancellationRequested)
+                cancelled = true;
+            else
+                timedOut = true;
+        }
+        catch (OutputLimitExceededException)
+        {
+            protocolError = new(
+                SandboxChannelErrorReason.FrameTooLarge,
+                "worker stdout exceeds the plan output bound");
+        }
+
+        try
+        {
+            process.StandardInput.Close();
+        }
+        catch (Exception exception) when (
+            exception is IOException or ObjectDisposedException or InvalidOperationException)
+        {
+        }
+
+        if (!cancelled && !timedOut)
+        {
+            if (protocolError is not null)
+            {
+                TryKillTree(process);
+                await WaitForExitIgnoringErrorsAsync(process).ConfigureAwait(false);
+            }
+            else
+            {
+                try
+                {
+                    await process.WaitForExitAsync(linked.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    if (ct.IsCancellationRequested)
+                        cancelled = true;
+                    else
+                        timedOut = true;
+                    TryKillTree(process);
+                    await WaitForExitIgnoringErrorsAsync(process).ConfigureAwait(false);
+                }
+            }
+        }
+        else
+        {
+            TryKillTree(process);
+            await WaitForExitIgnoringErrorsAsync(process).ConfigureAwait(false);
+        }
+
+        if (terminal is not null &&
+            protocolError is null &&
+            !cancelled &&
+            !timedOut)
+        {
+            try
+            {
+                var trailing = await receiver.ReadFrameAsync(linked.Token).ConfigureAwait(false);
+                if (!trailing.IsEndOfStream)
+                {
+                    protocolError = trailing.Error ?? new(
+                        SandboxChannelErrorReason.TerminalViolation,
+                        "worker emitted a frame after its terminal response");
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                if (ct.IsCancellationRequested)
+                    cancelled = true;
+                else
+                    timedOut = true;
+                TryKillTree(process);
+                await WaitForExitIgnoringErrorsAsync(process).ConfigureAwait(false);
+            }
+            catch (OutputLimitExceededException)
+            {
+                protocolError = new(
+                    SandboxChannelErrorReason.FrameTooLarge,
+                    "worker stdout exceeds the plan output bound");
+            }
+            catch (IOException)
+            {
+                protocolError = new(
+                    SandboxChannelErrorReason.TruncatedFrame,
+                    "worker stdout could not be drained");
+            }
+        }
+
+        var stderr = await stderrTask.ConfigureAwait(false);
+        int? exitCode = process.HasExited ? process.ExitCode : null;
+
+        if (cancelled || timedOut)
+        {
+            return new SandboxChannelExecutionResult(
+                cancelled ? SandboxExecutionStatus.Cancelled : SandboxExecutionStatus.TimedOut,
+                terminal,
+                protocolError,
+                exitCode,
+                stderr.Value,
+                stderr.Truncated,
+                stopwatch.Elapsed,
+                ImmutableArray<SandboxRefusal>.Empty);
+        }
+
+        if (exitCode == SandboxHelperProtocol.RefusalExitCode)
+        {
+            return new SandboxChannelExecutionResult(
+                SandboxExecutionStatus.Refused,
+                null,
+                null,
+                exitCode,
+                stderr.Value,
+                stderr.Truncated,
+                stopwatch.Elapsed,
+                SandboxHelperProtocol.ParseRefusal(stderr.Value));
+        }
+
+        if (protocolError is not null)
+        {
+            return new SandboxChannelExecutionResult(
+                SandboxExecutionStatus.Refused,
+                terminal,
+                protocolError,
+                exitCode,
+                stderr.Value,
+                stderr.Truncated,
+                stopwatch.Elapsed,
+                ImmutableArray.Create(new SandboxRefusal(
+                    SandboxRefusalReason.HelperProtocolInvalid,
+                    $"{protocolError.Code}: {protocolError.Detail ?? "protocol error"}")));
+        }
+
+        if (terminal is null)
+        {
+            protocolError = new(
+                SandboxChannelErrorReason.TruncatedFrame,
+                "worker exited without a terminal frame");
+            return new SandboxChannelExecutionResult(
+                SandboxExecutionStatus.Refused,
+                null,
+                protocolError,
+                exitCode,
+                stderr.Value,
+                stderr.Truncated,
+                stopwatch.Elapsed,
+                ImmutableArray.Create(new SandboxRefusal(
+                    SandboxRefusalReason.HelperProtocolInvalid,
+                    $"{protocolError.Code}: {protocolError.Detail}")));
+        }
+
+        return new SandboxChannelExecutionResult(
+            SandboxExecutionStatus.Exited,
+            terminal,
+            null,
+            exitCode,
+            stderr.Value,
+            stderr.Truncated,
+            stopwatch.Elapsed,
+            ImmutableArray<SandboxRefusal>.Empty);
+    }
+
+    private static async Task WriteFrameOrThrowAsync(
+        Stream output,
+        SandboxFrame frame,
+        CancellationToken ct)
+    {
+        var result = await SandboxChannelCodec.WriteFrameAsync(
+            output,
+            frame,
+            SandboxChannelLimits.Default,
+            ct).ConfigureAwait(false);
+        if (!result.Succeeded)
+        {
+            throw new IOException(
+                result.Error?.Detail ?? "channel frame could not be written");
+        }
+    }
+
+    private static async Task WaitForExitIgnoringErrorsAsync(Process process)
+    {
+        try
+        {
+            await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException)
+        {
+        }
+    }
+
     private ImmutableArray<SandboxRefusal> ValidatePlan(
         SandboxLaunchPlan plan,
         SandboxLaunchRequest request,
@@ -482,5 +884,100 @@ internal sealed class SandboxExecutor
             duration,
             refusals);
 
+    private static SandboxChannelExecutionResult ChannelRefused(
+        SandboxRefusal refusal,
+        TimeSpan duration) =>
+        ChannelRefused(ImmutableArray.Create(refusal), duration);
+
+    private static SandboxChannelExecutionResult ChannelRefused(
+        ImmutableArray<SandboxRefusal> refusals,
+        TimeSpan duration) =>
+        new(
+            SandboxExecutionStatus.Refused,
+            null,
+            null,
+            null,
+            string.Empty,
+            false,
+            duration,
+            refusals);
+
     private sealed record BoundedOutput(string Value, bool Truncated);
+
+    private sealed class OutputLimitExceededException : Exception;
+
+    private sealed class BoundedReadStream : Stream
+    {
+        private readonly Stream _inner;
+        private readonly long _limit;
+        private long _read;
+
+        internal BoundedReadStream(Stream inner, long limit)
+        {
+            _inner = inner;
+            _limit = limit;
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (_read >= _limit)
+                throw new OutputLimitExceededException();
+            var maximum = (int)Math.Min(count, _limit - _read);
+            var read = _inner.Read(buffer, offset, maximum);
+            _read += read;
+            return read;
+        }
+
+        public override ValueTask<int> ReadAsync(
+            Memory<byte> buffer,
+            CancellationToken cancellationToken = default)
+        {
+            if (buffer.Length == 0)
+                return ValueTask.FromResult(0);
+            if (_read >= _limit)
+                throw new OutputLimitExceededException();
+            return ReadBoundedAsync(buffer, cancellationToken);
+        }
+
+        private async ValueTask<int> ReadBoundedAsync(
+            Memory<byte> buffer,
+            CancellationToken cancellationToken)
+        {
+            var maximum = (int)Math.Min(buffer.Length, _limit - _read);
+            var read = await _inner
+                .ReadAsync(buffer[..maximum], cancellationToken)
+                .ConfigureAwait(false);
+            _read += read;
+            return read;
+        }
+
+        public override Task<int> ReadAsync(
+            byte[] buffer,
+            int offset,
+            int count,
+            CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override long Seek(long offset, SeekOrigin origin) =>
+            throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) =>
+            throw new NotSupportedException();
+    }
 }

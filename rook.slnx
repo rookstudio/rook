@@ -17,6 +17,7 @@
     <Project Path="src/Re.Cli/Re.Cli.csproj" />
     <Project Path="src/Re.Application/Re.Application.csproj" />
     <Project Path="src/Re.Platform.Local/Re.Platform.Local.csproj" />
+    <Project Path="src/Re.Sandbox.Worker/Re.Sandbox.Worker.csproj" />
     <Project Path="src/Re.Accounts/Re.Accounts.csproj" />
     <Project Path="samples/Re.Sample.Mods/Re.Sample.Mods.csproj" />
     <Project Path="samples/Re.Sample.Foreign/Re.Sample.Foreign.csproj" />
@@ -32,6 +33,7 @@
     <Project Path="tools/Re.Cli.Completion/Re.Cli.Completion.csproj" />
     <Project Path="tools/Re.ContractGen/Re.ContractGen.csproj" />
     <Project Path="tools/Re.ReleaseInventory/Re.ReleaseInventory.csproj" />
+    <Project Path="tools/Re.SandboxProbe/Re.SandboxProbe.csproj" />
   </Folder>
   <Folder Name="/Tests/">
     <Project Path="tests/Re.Host.Tests/Re.Host.Tests.csproj" />

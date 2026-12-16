@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 4,
+  "kind": "extension",
+  "distribution": "registry",
+  "execution": "in-process",
+  "id": "passive-sentinel",
+  "version": "1.0.0",
+  "assembly": "Re.Module.PassiveSentinel.dll",
+  "entry": "Re.Module.PassiveSentinel.PassiveSentinelModule",
+  "minHostApi": 4,
+  "contractVersion": 4,
+  "permissions": [],
+  "settings": [],
+  "capabilities": [
+    "fixture:passive-sentinel"
+  ]
+}

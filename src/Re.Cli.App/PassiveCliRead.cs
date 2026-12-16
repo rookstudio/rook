@@ -50,6 +50,54 @@ internal static class PassiveCliRead
         return IsCacheStatus(positional) || IsCompletionScript(positional);
     }
 
+    /// <summary>Cheap prefilter for an explicit help spelling before the argument terminator.
+    /// Whether a short <c>-h</c> is help or a command's own option is decided against the stored
+    /// surface in <see cref="TryRunHelpAsync"/>.</summary>
+    internal static bool MayRequestHelp(IReadOnlyList<string> remaining)
+    {
+        ArgumentNullException.ThrowIfNull(remaining);
+        foreach (var value in remaining)
+        {
+            if (string.Equals(value, "--", StringComparison.Ordinal))
+                return false;
+            if (value is "--help" or "-h")
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>Serves an explicit help request from the stored static command surface without
+    /// opening product.db, jobs, vault, a plugin host or any module. A missing or corrupt snapshot
+    /// renders the minimal built-in root help; a command's shadowed short <c>-h</c> returns
+    /// <see langword="null"/> so the active command keeps its option.</summary>
+    internal static async Task<int?> TryRunHelpAsync(
+        string[] args,
+        IReadOnlyList<string> remaining,
+        ProductPaths paths,
+        string version)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        ArgumentNullException.ThrowIfNull(remaining);
+        ArgumentNullException.ThrowIfNull(paths);
+        if (!MayRequestHelp(remaining))
+            return null;
+
+        var store = CommandSurfaceReadModelStore.ForPaths(paths);
+        if (!store.TryRead(out var snapshot, out _) || snapshot is null)
+        {
+            var bundle = CommandSurfaceReadModelStore.ForBundle(AppContext.BaseDirectory);
+            if (!bundle.TryRead(out snapshot, out _) || snapshot is null)
+            {
+                return await CommandSurfaceReadModel.RunFallbackHelpAsync(remaining, version)
+                    .ConfigureAwait(false);
+            }
+        }
+        if (!CommandSurfaceReadModel.IsHelpRequest(remaining, snapshot))
+            return null;
+        return await CommandSurfaceReadModel.RunHelpAsync(args, snapshot, version)
+            .ConfigureAwait(false);
+    }
+
     internal static bool MatchesStatus(IReadOnlyList<string> remaining) =>
         !HasEarlyHelpOrVersion(remaining)
         && !remaining.Contains("--refresh", StringComparer.Ordinal)
@@ -190,6 +238,12 @@ internal static class PassiveCliRead
             string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("RL_MODULES"))
                 ? [bundledRoot]
                 : []);
+        if (MatchesModuleInventory(remaining))
+        {
+            return await RunModuleInventoryAsync(
+                args, remaining, deployment, revocations, version).ConfigureAwait(false);
+        }
+
         var services = new ModuleServices();
         var host = new PluginHost(
             new EmptyStore(),
@@ -219,6 +273,126 @@ internal static class PassiveCliRead
             Parser = CliArguments.ApplicationParser,
         });
         return await app.RunAsync(args).ConfigureAwait(false);
+    }
+
+    private static bool MatchesModuleInventory(IReadOnlyList<string> remaining)
+    {
+        if (HasEarlyHelpOrVersion(remaining))
+            return false;
+        var positional = Positionals(remaining);
+        if (positional.Count < 2 || !string.Equals(positional[0], "module", StringComparison.Ordinal))
+            return false;
+        return positional[1] switch
+        {
+            "list" or "audit" => positional.Count == 2,
+            "show" => positional.Count == 3,
+            _ => false,
+        };
+    }
+
+    private static async Task<int> RunModuleInventoryAsync(
+        string[] args,
+        IReadOnlyList<string> remaining,
+        ModuleDeployment deployment,
+        ModuleRevocationList? revocations,
+        string version)
+    {
+        var positional = Positionals(remaining);
+        var details = remaining.Contains("--details", StringComparer.Ordinal);
+        var health = remaining.Contains("--health", StringComparer.Ordinal);
+        var operation = positional[1] switch
+        {
+            "list" => "module.list",
+            "show" => "module.show",
+            _ => "module.audit",
+        };
+        object input = positional[1] switch
+        {
+            "list" => new ModuleListInput(details, health),
+            "show" => new ModuleShowInput(positional[2]),
+            _ => new ModuleAuditInput(),
+        };
+        var operations = new ModuleManagementOperations(
+            deployment, new ModuleServices(), revocations, readOnly: true);
+        var result = await operations.ExecuteAsync(
+            operation, input, PassiveModuleContext.Instance, CancellationToken.None)
+            .ConfigureAwait(false);
+        var title = positional[1] switch
+        {
+            "list" => "List installed launcher modules",
+            "show" => "Show one installed module",
+            _ => "Verify installed modules against the trust policy",
+        };
+        var payloadType = positional[1] switch
+        {
+            "list" => "ModuleListView",
+            "show" => "ModuleShowView",
+            _ => "ModuleAuditView",
+        };
+        var machine = args.TakeWhile(arg => arg != "--").Contains("--json", StringComparer.Ordinal);
+        var noColor = args.TakeWhile(arg => arg != "--").Contains("--no-color", StringComparer.Ordinal);
+        var color = !noColor
+            && !Console.IsOutputRedirected
+            && Environment.GetEnvironmentVariable("NO_COLOR") is null;
+        var width = Console.IsOutputRedirected || Console.IsErrorRedirected
+            ? 120
+            : Math.Max(40, Console.WindowWidth);
+        return await RespectAdapter.RenderPassiveResultAsync(
+            result,
+            "rl module " + positional[1],
+            payloadType,
+            title,
+            new ApplicationOptions
+            {
+                Name = "rl",
+                Version = version,
+                Parser = CliArguments.ApplicationParser,
+            },
+            machine,
+            color,
+            width,
+            Console.Out,
+            CancellationToken.None).ConfigureAwait(false);
+    }
+
+    /// <summary>Minimal passive execution context for read-only inventory operations.</summary>
+    private sealed class PassiveModuleContext : IExecutionContext
+    {
+        internal static readonly PassiveModuleContext Instance = new();
+
+        public PluginId Caller => new("re.modules.management");
+        public Microsoft.Extensions.Logging.ILogger Log =>
+            Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+        public IJobs Jobs => new LocalJobs();
+        public IPrompt Prompt => HeadlessPrompt.Instance;
+        public IServiceProvider Services => EmptyServices.Instance;
+    }
+
+    private sealed class HeadlessPrompt : IPrompt
+    {
+        internal static readonly HeadlessPrompt Instance = new();
+        public bool IsInteractive => false;
+        public Task<bool> ConfirmAsync(
+            string question, bool defaultValue = false, CancellationToken ct = default) =>
+            Task.FromResult(defaultValue);
+        public Task<string?> AskAsync(
+            string label, string? defaultValue = null, CancellationToken ct = default) =>
+            Task.FromResult(defaultValue);
+        public Task<string?> AskSecretAsync(
+            string label, string? defaultValue = null, CancellationToken ct = default) =>
+            Task.FromResult<string?>(null);
+        public Task<int?> SelectAsync(
+            string label, IReadOnlyList<string> options, CancellationToken ct = default) =>
+            Task.FromResult<int?>(null);
+        public Task ShowAsync(
+            string title, IReadOnlyList<string> lines, CancellationToken ct = default) =>
+            Task.CompletedTask;
+    }
+
+    private sealed class EmptyServices : IServiceProvider
+    {
+        internal static readonly EmptyServices Instance = new();
+        public object? GetService(Type serviceType) => null;
     }
 
     /// <summary>Status reads one host-owned snapshot under the catalog store. It never opens

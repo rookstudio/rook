@@ -83,6 +83,15 @@ StartupTrace.Mark("paths");
 if (CompletionQueryFastPath.TryWrite(args, paths, Console.Out))
     return ExitCodes.Success;
 var remaining = bootstrap.Remaining.Select(token => token.Text).ToArray();
+if (PassiveCliRead.MayRequestHelp(remaining))
+{
+    var helpExit = await PassiveCliRead.TryRunHelpAsync(
+        args, remaining, paths, LauncherVersion()).ConfigureAwait(false);
+    if (helpExit is not null)
+        return helpExit.Value;
+}
+if (!refreshStatus && PassiveLibraryRead.Matches(remaining))
+    return await PassiveLibraryRead.RunAsync(args, paths, LauncherVersion());
 if (!refreshStatus
     && PassiveCliRead.Matches(remaining)
     && (PassiveCliRead.MatchesCacheStatus(remaining)
@@ -753,6 +762,18 @@ var app = ReCliApplication.Create(
     isolatedInvoker,
     dynamicSources);
 completionCache.Attach(app);
+// Passive help reads this bounded static surface without composing the host again. A failed
+// capture or write leaves the active command and the previous snapshot untouched.
+CommandSurfaceReadModelCapture.Publish(
+    paths,
+    host,
+    groups,
+    modules.GameCommandRoots,
+    modules.Modules.Count,
+    ProductVersion(),
+    ModuleContract.Version.ToString(),
+    catalogSnapshot?.Generation,
+    moduleTrust.Mode.ToString());
 StartupTrace.Mark("catalog");
 var exitCode = await app.RunAsync(args);
 

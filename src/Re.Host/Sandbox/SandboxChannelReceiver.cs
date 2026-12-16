@@ -36,6 +36,19 @@ internal sealed class SandboxChannelReceiver
         _phase = role == SandboxChannelRole.Host ? ReceivePhase.AwaitReady : ReceivePhase.AwaitHello;
     }
 
+    internal static SandboxChannelReceiver GuestAfterHello(
+        Stream input,
+        SandboxHandshake handshake,
+        SandboxChannelLimits? limits = null)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(handshake);
+        var receiver = new SandboxChannelReceiver(input, SandboxChannelRole.Guest, handshake, limits);
+        receiver._phase = ReceivePhase.AwaitInvoke;
+        receiver._expectedSequence = 2;
+        return receiver;
+    }
+
     internal async ValueTask<SandboxFrameReadResult> ReadFrameAsync(CancellationToken ct)
     {
         var read = await SandboxChannelCodec.ReadFrameAsync(_input, _limits, ct).ConfigureAwait(false);

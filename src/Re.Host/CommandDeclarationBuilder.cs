@@ -4,6 +4,17 @@ using Re.Contracts.Commands;
 
 namespace Re.Host;
 
+/// <summary>Names a machine payload for host-owned commands whose response shape matches an
+/// existing module payload without introducing a second payload model into the generated GUI
+/// contract. The name is carried into the command declaration only; no type is loaded.</summary>
+[AttributeUsage(AttributeTargets.Class, AllowMultiple = false)]
+internal sealed class PayloadNameAttribute(string name) : Attribute
+{
+    internal string Name { get; } = string.IsNullOrWhiteSpace(name)
+        ? throw new ArgumentException("Payload name is required.", nameof(name))
+        : name;
+}
+
 /// <summary>Builds a <see cref="CommandDeclaration"/> from a command's <c>TIn</c> record by
 /// reflecting over its public properties and their
 /// <see cref="ArgumentAttribute"/>/<see cref="OptionAttribute"/>/<see cref="FlagAttribute"/>
@@ -65,7 +76,7 @@ internal static class CommandDeclarationBuilder
     {
         var payload = commandType.GetCustomAttribute<PayloadAttribute>();
         if (payload is null)
-            return null;
+            return commandType.GetCustomAttribute<PayloadNameAttribute>()?.Name;
 
         var type = payload.PayloadType;
         if (type == typeof(void)

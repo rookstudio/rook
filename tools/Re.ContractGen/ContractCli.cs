@@ -4,7 +4,9 @@ internal static class ContractCli
 {
     private const string Usage =
         "usage: Re.ContractGen validate <schema.json>\n"
-        + "       Re.ContractGen generate csharp <schema.json> <output-dir>";
+        + "       Re.ContractGen generate csharp <schema.json> <output-dir>\n"
+        + "       Re.ContractGen generate wit <schema.json> <output-dir>\n"
+        + "       Re.ContractGen generate dart <schema.json> <output-dir>";
 
     internal static int Run(string[] args, TextWriter output, TextWriter error)
     {
@@ -25,19 +27,22 @@ internal static class ContractCli
 
                 return Validate(args[1], output, error);
             case "generate":
-                if (args.Length != 4 || args[1] != "csharp")
+                if (args.Length != 4 || !IsGenerateTarget(args[1]))
                 {
                     error.WriteLine(Usage);
                     return 2;
                 }
 
-                return Generate(args[2], args[3], output, error);
+                return Generate(args[1], args[2], args[3], output, error);
             default:
                 error.WriteLine($"unknown command: {args[0]}");
                 error.WriteLine(Usage);
                 return 2;
         }
     }
+
+    private static bool IsGenerateTarget(string value) =>
+        value is "csharp" or "wit" or "dart";
 
     private static int Validate(string schemaPath, TextWriter output, TextWriter error)
     {
@@ -57,6 +62,7 @@ internal static class ContractCli
     }
 
     private static int Generate(
+        string target,
         string schemaPath,
         string outputDirectory,
         TextWriter output,
@@ -65,8 +71,14 @@ internal static class ContractCli
         try
         {
             var schema = ContractSchemaParser.Load(schemaPath);
-            var files = ContractCodeGenerator.Render(schema);
-            ContractCodeGenerator.Write(schema, outputDirectory);
+            IReadOnlyList<GeneratedFile> files = target switch
+            {
+                "csharp" => ContractCodeGenerator.Render(schema),
+                "wit" => WitContractGenerator.Render(schema),
+                "dart" => DartContractGenerator.Render(schema),
+                _ => throw new InvalidOperationException($"unknown generate target: {target}"),
+            };
+            ContractOutput.Write(outputDirectory, files);
             output.WriteLine(
                 $"generated {files.Count} files: id={schema.Id} digest={schema.Digest}");
             return 0;

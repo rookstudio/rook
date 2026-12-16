@@ -368,6 +368,64 @@ internal static class RespectAdapter
         return CompleteResult(result, options.Name);
     }
 
+    /// <summary>Renders one already-computed product result for a passive host-owned command
+    /// without building a Respect application or querying a live plugin host. Machine output is
+    /// the same envelope (payloadType/schemaVersion over the result JSON); text uses the same
+    /// ResultLayout/RichRenderer/Fallback writers as active commands.</summary>
+    internal static async Task<int> RenderPassiveResultAsync(
+        object result,
+        string commandPath,
+        string? payloadType,
+        string title,
+        ApplicationOptions options,
+        bool machineReadable,
+        bool supportsColor,
+        int width,
+        TextWriter output,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(output);
+        if (machineReadable)
+        {
+            var node = JsonSerializer.SerializeToNode(result, result.GetType(), MachineJson);
+            if (node is JsonObject obj && payloadType is { Length: > 0 })
+            {
+                obj["payloadType"] = payloadType;
+                if (!obj.ContainsKey("schemaVersion"))
+                    obj["schemaVersion"] = LauncherContract.Version;
+            }
+
+            output.WriteLine(node?.ToJsonString() ?? "null");
+            return result is ICommandOutcome { Succeeded: false } ? ExitCodes.Failure : ExitCodes.Success;
+        }
+
+        using var writer = new StringWriter();
+        var console = PageChrome.ConsoleFor(writer, width, supportsColor);
+        var succeeded = result is not ICommandOutcome { Succeeded: false };
+        ResultLayout.Write(console, new Rows(PageChrome.Route(console, commandPath, failed: !succeeded), Text.Empty));
+        switch (result)
+        {
+            case IFetchPresentable fetch:
+                FetchRenderer.Render(console, fetch.Fetch());
+                break;
+            case IRichlyPresentable rich:
+                RichRenderer.Render(console, rich.Present());
+                break;
+            case IPresentableResult presentable:
+                var fields = presentable.Describe().Select(f => (f.Label, f.Value)).ToArray();
+                Fallback.RenderFields(console, fields, succeeded, title);
+                break;
+            default:
+                await Fallback.RenderAsync(console, result, ct).ConfigureAwait(false);
+                break;
+        }
+
+        output.Write(writer.ToString());
+        return succeeded ? ExitCodes.Success : ExitCodes.Failure;
+    }
+
     private static CommandResult CompleteResult(object result, string applicationName)
     {
         var outcome = result is ICommandOutcome { Succeeded: false }

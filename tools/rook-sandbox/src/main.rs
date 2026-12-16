@@ -1,9 +1,10 @@
-//! Rook Linux x86-64 confinement helper. It validates one bounded launch request from stdin,
-//! establishes namespaces, a private read-only mount root, Landlock, capability drop, rlimits,
-//! cgroup v2 limits and an x86-64 seccomp allowlist, then execs the release-owned worker target.
-//! Any missing control or failed setup writes one typed refusal line to stderr and exits 125; it
-//! never execs the target unconfined. This process boundary intentionally does not implement the
-//! framed guest protocol/channel — that belongs to the host/supervisor channel codec.
+//! Rook Linux x86-64 confinement helper. It reads and validates one bounded launch request from
+//! stdin through the terminating `cgroup-parent` line, establishes namespaces, a private
+//! read-only mount root, Landlock, capability drop, rlimits, cgroup v2 limits and an x86-64
+//! seccomp allowlist, then execs the release-owned worker with stdin and stdout intact so the
+//! framed worker channel can use the same pipes. Stderr is reserved for typed refusals: any
+//! missing control or failed setup writes one refusal line to stderr and exits 125, never mixing
+//! host output into the worker's stdout and never execing the target unconfined.
 
 mod cgroup;
 mod landlock;
@@ -46,7 +47,7 @@ fn run() -> sys::CInt {
 }
 
 fn run_checked() -> Result<sys::CInt, Refusal> {
-    let input = read_bounded_stdin()?;
+    let input = read_request()?;
     let plan = request::parse(&input)?;
     check_platform()?;
     check_kernel()?;
@@ -58,21 +59,25 @@ fn run_checked() -> Result<sys::CInt, Refusal> {
     run_with_cgroup(&plan, abi, &cgroup)
 }
 
-fn read_bounded_stdin() -> Result<Vec<u8>, Refusal> {
-    let stdin = std::io::stdin();
-    let mut limited = stdin
-        .lock()
-        .take((request::MAX_REQUEST_BYTES + 1) as u64);
-    let mut input = Vec::new();
-    limited
-        .read_to_end(&mut input)
-        .map_err(|_| Refusal::invalid_request("request cannot be read from stdin"))?;
-    if input.len() > request::MAX_REQUEST_BYTES {
-        return Err(Refusal::invalid_request(
-            "request exceeds the bounded input size",
-        ));
+struct StdinReader;
+
+impl Read for StdinReader {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        if buffer.is_empty() {
+            return Ok(0);
+        }
+        let result = unsafe { sys::read(sys::STDIN_FD, buffer.as_mut_ptr(), buffer.len()) };
+        if result < 0 {
+            Err(std::io::Error::from_raw_os_error(sys::last_errno()))
+        } else {
+            Ok(result as usize)
+        }
     }
-    Ok(input)
+}
+
+fn read_request() -> Result<Vec<u8>, Refusal> {
+    let mut reader = StdinReader;
+    request::read_bounded_request(&mut reader)
 }
 
 fn check_platform() -> Result<(), Refusal> {
@@ -486,6 +491,26 @@ fn setup_mount_root(plan: &SandboxPlan) -> Result<(), Refusal> {
         .map_err(|errno| mount_refusal("remount read-only root", errno))?;
     }
 
+    // A dynamically linked release runtime (glibc apphost, libstdc++) resolves its loader and
+    // system libraries through the standard root aliases. Recreate the canonical symlink shape
+    // inside the fresh root only when /usr is one of the read-only roots; the mounted /usr tree
+    // stays read-only and the symlink targets nothing outside it.
+    if sorted_roots.iter().any(|root| root == "/usr") {
+        for alias in ["lib", "lib64"] {
+            let link = format!("{new_root}/{alias}");
+            match std::os::unix::fs::symlink("usr/lib", &link) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => {
+                    return Err(mount_refusal(
+                        "create runtime loader symlink",
+                        error.raw_os_error().unwrap_or(EINVAL),
+                    ))
+                }
+            }
+        }
+    }
+
     let scratch_tmp = format!("{new_root}/scratch/tmp");
     mkdir_path(&scratch_tmp).map_err(|errno| mount_refusal("create scratch tmp directory", errno))?;
     let tmp_target = format!("{new_root}/tmp");
@@ -519,6 +544,20 @@ fn setup_mount_root(plan: &SandboxPlan) -> Result<(), Refusal> {
         )
         .map_err(|errno| mount_refusal("set minimal device mount flags", errno))?;
     }
+
+    // CoreCLR probes /proc/self/maps during startup. Mount a fresh procfs inside the private
+    // root with hidepid so only the sandboxed process tree's metadata is visible, and never
+    // inherit the host's proc mount into the guest view.
+    let proc_dir = format!("{new_root}/proc");
+    mkdir_path(&proc_dir).map_err(|errno| mount_refusal("create proc mountpoint", errno))?;
+    mount_call(
+        Some("proc"),
+        &proc_dir,
+        Some("proc"),
+        sys::MS_NOSUID | sys::MS_NODEV | sys::MS_NOEXEC,
+        None,
+    )
+    .map_err(|errno| mount_refusal("mount private proc", errno))?;
 
     let old_root = format!("{new_root}/.oldroot");
     mkdir_path(&old_root).map_err(|errno| mount_refusal("create old root mountpoint", errno))?;
@@ -669,7 +708,7 @@ fn apply_restrictions(plan: &SandboxPlan, abi: u32) -> Result<(), Refusal> {
         sys::umask(0o077);
     }
     apply_rlimits(plan)?;
-    reopen_stdin_null()?;
+    // Stdin and stdout are the inherited worker channel pipes and must pass through exec intact.
 
     if unsafe { sys::prctl(sys::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) } != 0 {
         return Err(Refusal::unavailable(
@@ -689,6 +728,7 @@ fn apply_restrictions(plan: &SandboxPlan, abi: u32) -> Result<(), Refusal> {
         ruleset.add_path("/dev/zero", landlock::device_rights(abi, true))?;
         ruleset.add_path("/dev/random", landlock::device_rights(abi, false))?;
         ruleset.add_path("/dev/urandom", landlock::device_rights(abi, false))?;
+        ruleset.add_path("/proc", landlock::read_rights(abi))?;
         ruleset.restrict_self()?;
     }
 
@@ -745,35 +785,6 @@ fn set_limit(resource: sys::CInt, requested: u64) -> Result<(), Refusal> {
             "control_apply_failed",
             format!("setrlimit failed (errno {})", sys::last_errno()),
         ));
-    }
-    Ok(())
-}
-
-fn reopen_stdin_null() -> Result<(), Refusal> {
-    let path = c_string("/dev/null").map_err(|_| {
-        Refusal::unavailable("control_apply_failed", "invalid /dev/null path")
-    })?;
-    let fd = unsafe { sys::open(path.as_ptr(), sys::O_RDONLY, 0) };
-    if fd < 0 {
-        return Err(Refusal::unavailable(
-            "control_apply_failed",
-            format!("cannot open /dev/null for stdin (errno {})", sys::last_errno()),
-        ));
-    }
-    if fd != 0 {
-        if unsafe { sys::dup2(fd, 0) } != 0 {
-            let errno = sys::last_errno();
-            unsafe {
-                sys::close(fd);
-            }
-            return Err(Refusal::unavailable(
-                "control_apply_failed",
-                format!("cannot redirect stdin to /dev/null (errno {errno})"),
-            ));
-        }
-        unsafe {
-            sys::close(fd);
-        }
     }
     Ok(())
 }

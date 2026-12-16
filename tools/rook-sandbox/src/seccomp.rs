@@ -78,7 +78,7 @@ const ALLOWED_SYSCALLS: &[u32] = &[
     33, // dup2
     35, // nanosleep
     39, // getpid
-    59, // execve (the release-owned worker exec itself; guest re-exec is a documented prototype gap)
+    59, // execve (initial release-owned worker exec only; the worker installs a nested no-exec filter)
     60, // exit
     61, // wait4
     63, // uname

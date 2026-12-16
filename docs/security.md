@@ -46,15 +46,15 @@ Private-key custody and CI-only release signing are covered in [key-custody.md](
   `contributes` requires signature version 3+ when signed (version 4 under pinned trust, or version 5 with `platforms`), so adding
   or changing a root requires re-signing. Every admitted module still gets the full trust,
   revocation, ABI and dependency checks, and the declared root must be registered as a command
-  group. `module list`, `module show`, `module audit`, `module schema`, the `completion` shell
-  script commands, `cache status` and default `status` use the passive data-only read path before
-  product setup and never load module code. `rl status` reads only the host-published snapshot;
-  unknown/stale output never invokes a provider, and `rl status --refresh` is the explicit live
-  composition that republishes it. A direct `rl completion complete -- <line>` query is likewise
-  answered from a fresh completion snapshot before product setup; a cold/stale miss falls through
-  to active composition, which refreshes the snapshot. Snapshots are never authority for
-  launch/apply. `doctor` and other diagnostics still compose the active host. Skipped modules are
-  never executed for that invocation.
+  group. `--help`/`-h`, `module list`, `module show`, `module audit`, `module schema`,
+  `library list`, `library show`, the `completion` shell script commands, `cache status`, default
+  `status` and fresh-snapshot `completion complete` queries use the passive data-only path before
+  product setup and never load module code. `rl status` and passive library queries read only
+  host-published snapshots; unknown/stale output never invokes a provider, and explicit `--refresh`
+  is the live composition that republishes them. A completion snapshot miss falls through to
+  active composition. Snapshots and help surfaces are never authority for launch/apply. `doctor`
+  and other diagnostics still compose the active host. Skipped modules are never executed for
+  that invocation.
 - `module install`/`update`/`rollback` stage a package and inspect it data-only: manifest schema
   and host API, trust evidence and revocation, assembly ABI, entry metadata, declared dependencies
   and the sealed file-tree digest. Package code does not execute during the mutation. The next

@@ -9,6 +9,7 @@ pub type CInt = i32;
 pub type CLong = i64;
 pub type CChar = i8;
 
+pub const STDIN_FD: CInt = 0;
 pub const STDERR_FD: CInt = 2;
 
 pub const O_RDONLY: CInt = 0;
@@ -20,6 +21,7 @@ pub const O_PATH: CInt = 0x200000;
 pub const MS_RDONLY: u64 = 1;
 pub const MS_NOSUID: u64 = 2;
 pub const MS_NODEV: u64 = 4;
+pub const MS_NOEXEC: u64 = 8;
 pub const MS_REMOUNT: u64 = 32;
 pub const MS_BIND: u64 = 4096;
 pub const MS_REC: u64 = 0x4000;

@@ -93,7 +93,10 @@ Use a small native bootstrap. Create isolated user, mount, PID, network, IPC and
 [namespaces](https://man7.org/linux/man-pages/man7/namespaces.7.html). Make mounts private,
 expose a minimal new root and discard the old root and open references. Provide only required
 runtime files, a read-only package, bounded private tmpfs, minimal devices and a private process
-view if required. No host home, inherited sockets, host procfs, display or session bus. Drop
+view if required. The Linux x86-64 prototype mounts a fresh procfs in the private PID namespace
+(hidepid is unnecessary there) and permits read-only `/usr` loader roots plus `/lib`/`/lib64`
+symlinks to `/usr/lib` for a dynamically linked glibc runtime. No host home, inherited sockets,
+host procfs, display or session bus. Drop
 capabilities, set no-new-privileges and apply [Landlock](https://docs.kernel.org/userspace-api/landlock.html)
 with all required rights verified against the available ABI. Do not silently omit unsupported
 rights. Landlock coverage is version-dependent: TCP only from ABI 4, signal scoping and abstract

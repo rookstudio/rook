@@ -78,7 +78,7 @@ public sealed class PassiveCliReadTests
         PassiveCliRead.Matches(["--no-color", "status", "--json"]).Should().BeTrue();
         PassiveCliRead.MatchesStatus(["--json", "status"]).Should().BeTrue();
         PassiveCliRead.MatchesStatus(["status", "--help"]).Should().BeFalse(
-            "help must render the full command manual");
+            "help routes through the passive command-surface manual");
         PassiveCliRead.MatchesStatus(["status", "-h"]).Should().BeFalse();
         PassiveCliRead.MatchesStatus(["status", "--version"]).Should().BeFalse();
         PassiveCliRead.Matches(["status", "--help"]).Should().BeFalse();
@@ -133,10 +133,24 @@ public sealed class PassiveCliReadTests
     }
 
     [Fact]
+    public void MayRequestHelpDetectsOnlyHelpSpellingsBeforeTheTerminator()
+    {
+        PassiveCliRead.MayRequestHelp(["--help"]).Should().BeTrue();
+        PassiveCliRead.MayRequestHelp(["-h"]).Should().BeTrue();
+        PassiveCliRead.MayRequestHelp(["--no-color", "module", "list", "--help"]).Should().BeTrue();
+        PassiveCliRead.MayRequestHelp(["echo", "--", "--help"]).Should().BeFalse();
+        PassiveCliRead.MayRequestHelp(["echo", "--", "-h"]).Should().BeFalse();
+        PassiveCliRead.MayRequestHelp(["module", "list"]).Should().BeFalse();
+        PassiveCliRead.Matches(["--help"]).Should().BeFalse(
+            "help uses the passive command-surface path, not the data-only command path");
+        PassiveCliRead.Matches(["module", "list", "--help"]).Should().BeFalse();
+    }
+
+    [Fact]
     public void DoesNotInterceptHelpVersionOrOtherSurfaces()
     {
         PassiveCliRead.Matches(["module", "list", "--help"]).Should().BeFalse(
-            "help must render the full command manual");
+            "help routes through the passive command-surface manual");
         PassiveCliRead.Matches(["module", "show", "accounts", "--version"]).Should().BeFalse();
         PassiveCliRead.Matches(["module", "schema", "--help"]).Should().BeFalse();
         PassiveCliRead.Matches(["module", "schema", "-h"]).Should().BeFalse();

@@ -97,6 +97,26 @@ step 'module provenance'
 ./scripts/build-release-inventory.sh build "$publish_dir" "$rid" || fail 'release inventory'
 ./scripts/build-release-inventory.sh verify "$publish_dir" || fail 'release inventory verification'
 
+step 'command surface seed'
+seed_root=$(mktemp -d)
+trap 'rm -rf "$seed_root"' EXIT
+mkdir -p "$seed_root/home" "$seed_root/data" "$seed_root/config" "$seed_root/cache" "$seed_root/run"
+env -u RL_MODULES \
+  "HOME=$seed_root/home" \
+  "XDG_DATA_HOME=$seed_root/data" \
+  "XDG_CONFIG_HOME=$seed_root/config" \
+  "XDG_CACHE_HOME=$seed_root/cache" \
+  "XDG_RUNTIME_DIR=$seed_root/run" \
+  COLUMNS=100 "$publish_dir/rl" --no-color >/dev/null || \
+  fail 'could not capture the base command surface snapshot'
+seed_snapshot="$seed_root/data/rook/catalog/v1/read-models/command-surface.json"
+[ -s "$seed_snapshot" ] || fail 'active startup wrote no command surface snapshot'
+mkdir -p "$publish_dir/catalog/v1/read-models"
+cp "$seed_snapshot" "$publish_dir/catalog/v1/read-models/command-surface.json" || \
+  fail 'could not stage the command surface snapshot'
+rm -rf "$seed_root"
+trap - EXIT
+
 step 'native sandbox helper'
 ./scripts/build-sandbox-helper.sh "$publish_dir/native" || fail 'native sandbox helper'
 [ -x "$publish_dir/native/rook-sandbox" ] || fail 'native sandbox helper is missing or not executable'
@@ -111,18 +131,18 @@ for package in Re.Module.Contracts Re.Module.Sdk Re.Module.Testing Re.Module.Ana
   cp "artifacts/sdk-feed/$package.$sdk_version.nupkg" "$publish_dir/sdk-feed/" || \
     fail "release sdk-feed is missing $package.$sdk_version"
 done
-[ "$(find "$publish_dir" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 8 ] || \
-  fail 'publish output must contain rl, rl-complete, libSkiaSharp.so, libe_sqlite3.so, modules/, release-inventory.json, sdk-feed/ and native/'
+[ "$(find "$publish_dir" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 9 ] || \
+  fail 'publish output must contain rl, rl-complete, libSkiaSharp.so, libe_sqlite3.so, modules/, release-inventory.json, sdk-feed/, native/ and catalog/'
 
 step 'archive'
 # A module publish can leave MSBuild copy/hardlink work settling for a moment after the command
 # returns. Archive the completed tree, and retry once if a stable tree was not yet observable.
 tar_args=(--sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner)
-release_entries=(rl rl-complete "${native_libraries[@]}" modules release-inventory.json sdk-feed native)
+release_entries=(rl rl-complete "${native_libraries[@]}" modules release-inventory.json sdk-feed native catalog)
 if ! tar "${tar_args[@]}" -C "$publish_dir" -czf "$archive" "${release_entries[@]}"; then
   sleep 1
   tar "${tar_args[@]}" -C "$publish_dir" -czf "$archive" "${release_entries[@]}" \
-    || fail 'archive rl, rl-complete, native libraries, modules, release-inventory.json, sdk-feed and native helper'
+    || fail 'archive rl, rl-complete, native libraries, modules, release-inventory.json, sdk-feed, native helper and catalog seed'
 fi
 sha256sum "$archive" >"$archive.sha256" || fail 'checksum the archive'
 [ -s "$archive.sha256" ] || fail 'archive checksum is empty'

@@ -197,6 +197,51 @@ public sealed class SandboxDurableLedgerTests : IDisposable
     }
 
     [Fact]
+    public void ExternalEpochAdvanceRejectsResourceAndApprovalOperations()
+    {
+        var epochPath = Path.Combine(_directory, "operations-epoch.json");
+        var first = new SandboxBroker(
+            policyEpochStore: new SandboxFilePolicyEpochStore(epochPath));
+        var second = new SandboxBroker(
+            policyEpochStore: new SandboxFilePolicyEpochStore(epochPath));
+        var invocation = Invocation();
+        var layers = ResourceAuthority();
+        var resource = first.IssueResource(
+            invocation,
+            layers,
+            new SandboxResourceRequest("lookup", "selected", "read"),
+            Now);
+        Assert.True(resource.Succeeded, resource.Refusal?.Code);
+
+        Assert.Equal(2, second.AdvancePolicyEpoch());
+        var staleUse = first.UseResource(
+            resource.Value!,
+            invocation,
+            "lookup",
+            "read",
+            Now);
+        Assert.False(staleUse.Succeeded);
+        Assert.Equal(SandboxRefusalCodes.PolicyEpoch, staleUse.Refusal!.Code);
+
+        var plan = Digest('a');
+        var staleIssue = first.IssueApprovalTicket(
+            invocation,
+            plan,
+            Now,
+            TimeSpan.FromSeconds(60));
+        Assert.False(staleIssue.Succeeded);
+        Assert.Equal(SandboxRefusalCodes.PolicyEpoch, staleIssue.Refusal!.Code);
+
+        var fresh = invocation with { PolicyEpoch = 2 };
+        var ticket = first.IssueApprovalTicket(fresh, plan, Now, TimeSpan.FromSeconds(60));
+        Assert.True(ticket.Succeeded, ticket.Refusal?.Code);
+        Assert.Equal(3, second.AdvancePolicyEpoch());
+        var staleConsume = first.ConsumeApprovalTicket(ticket.Value!, fresh, plan, Now);
+        Assert.False(staleConsume.Succeeded);
+        Assert.Equal(SandboxRefusalCodes.PolicyEpoch, staleConsume.Refusal!.Code);
+    }
+
+    [Fact]
     public void ExternalEpochAdvanceFencesClaimCompletionAndNewBegin()
     {
         var epochPath = Path.Combine(_directory, "shared-policy-epoch.json");
@@ -300,6 +345,12 @@ public sealed class SandboxDurableLedgerTests : IDisposable
         SandboxScope.Allowed(new[] { "worker.echo" }, new[] { "fixture:input" }),
         SandboxScope.Allowed(new[] { "worker.echo" }, new[] { "fixture:input" }),
         SandboxScope.Allowed(new[] { "worker.echo" }, new[] { "fixture:input" }));
+
+    private static SandboxAuthorityLayers ResourceAuthority() => new(
+        SandboxScope.Allowed(new[] { "lookup" }, new[] { "selected" }),
+        SandboxScope.Allowed(new[] { "lookup" }, new[] { "selected" }),
+        SandboxScope.Allowed(new[] { "lookup" }, new[] { "selected" }),
+        SandboxScope.Allowed(new[] { "lookup" }, new[] { "selected" }));
 
     private static string Digest(char value) => new(value, 64);
 

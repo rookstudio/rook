@@ -80,6 +80,8 @@ internal sealed class SandboxBroker
         ArgumentNullException.ThrowIfNull(layers);
         lock (_gate)
         {
+            return WithPolicyLock(() =>
+        {
             if (request is null || !request.IsWellFormed(SandboxChannelLimits.Default))
             {
                 return SandboxBrokerResult<SandboxResourceHandle>.Denied(
@@ -123,6 +125,7 @@ internal sealed class SandboxBroker
                 ExpiresAt = expiresAt,
             };
             return SandboxBrokerResult<SandboxResourceHandle>.Success(new SandboxResourceHandle(token));
+        });
         }
     }
 
@@ -134,6 +137,8 @@ internal sealed class SandboxBroker
         DateTimeOffset now)
     {
         lock (_gate)
+        {
+            return WithPolicyLock(() =>
         {
             if (handle is null
                 || string.IsNullOrEmpty(handle.Value)
@@ -198,6 +203,7 @@ internal sealed class SandboxBroker
                 record.ObjectIdentity,
                 record.AccessMode,
                 record.UsageCount));
+        });
         }
     }
 
@@ -208,6 +214,8 @@ internal sealed class SandboxBroker
         TimeSpan lifetime)
     {
         lock (_gate)
+        {
+            return WithPolicyLock(() =>
         {
             var invocationRefusal = ValidateInvocationLocked(invocation);
             if (invocationRefusal is not null)
@@ -252,6 +260,7 @@ internal sealed class SandboxBroker
                 ExpiresAt = expiresAt,
             };
             return SandboxBrokerResult<SandboxApprovalTicket>.Success(new SandboxApprovalTicket(token));
+        });
         }
     }
 
@@ -262,6 +271,8 @@ internal sealed class SandboxBroker
         DateTimeOffset now)
     {
         lock (_gate)
+        {
+            return WithPolicyLock(() =>
         {
             var invocationRefusal = ValidateInvocationLocked(invocation);
             if (invocationRefusal is not null)
@@ -277,6 +288,7 @@ internal sealed class SandboxBroker
             approval!.Consumed = true;
             return SandboxBrokerResult<SandboxApprovalReceipt>.Success(
                 new SandboxApprovalReceipt(ticket!.Value, planDigest, _policyEpoch));
+        });
         }
     }
 

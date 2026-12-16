@@ -171,4 +171,69 @@ if openssl dgst -sha256 -verify "$tmp/public.pem" \
   exit 1
 fi
 
+"$root/scripts/sign-module.sh" "$package" "$tmp/private.pem" --v6 >/dev/null
+[ "$(jq -r '.signatureVersion' "$manifest")" = 6 ] || {
+  printf 'check-module-signing: --v6 did not emit signature version 6\n' >&2
+  exit 1
+}
+[ "$(jq -r '.packageFormat' "$manifest")" = 2 ] || {
+  printf 'check-module-signing: --v6 did not emit packageFormat 2\n' >&2
+  exit 1
+}
+printf '%s' "$(jq -r '.signature' "$manifest")" | base64 -d >"$tmp/signature-v6.der"
+
+v6_files="$tmp/v6-files.json"
+(
+  cd "$package"
+  find . -type f ! -name module.json -printf '%P\n' | LC_ALL=C sort |
+    while IFS= read -r relative; do
+      [ -n "$relative" ] || continue
+      printf '%s\t%s\n' "$relative" "$(sha256sum "$package/$relative" | cut -d' ' -f1)"
+    done
+) | jq -R -s '
+  split("\n")
+  | map(select(length > 0) | split("\t") | {path: .[0], sha256: .[1]})
+' >"$v6_files"
+
+jq -e --slurpfile actual "$v6_files" '.files == $actual[0]' "$manifest" >/dev/null || {
+  printf 'check-module-signing: --v6 manifest files do not match package files\n' >&2
+  exit 1
+}
+
+canonical_v6() {
+  local source=$1 target=$2 sha descriptor
+  sha=$(sha256sum "$package/Fixture.dll" | cut -d' ' -f1)
+  descriptor=$(jq -c -a \
+    --arg sha "$sha" \
+    --argjson version 6 \
+    --argjson files "$(jq -c '.files // []' "$source")" \
+    -f "$root/scripts/lib/module-descriptor-v6.jq" \
+    "$source")
+  { printf 'rook.module.descriptor.v6\n'; printf '%s' "$descriptor"; } >"$target"
+}
+
+canonical_v6 "$manifest" "$tmp/v6-payload"
+openssl dgst -sha256 -verify "$tmp/public.pem" \
+  -signature "$tmp/signature-v6.der" "$tmp/v6-payload" >/dev/null || {
+  printf 'check-module-signing: signature does not verify over the v6 canonical JSON payload\n' >&2
+  exit 1
+}
+
+jq '.permissions += ["extra"]' "$manifest" >"$tmp/tampered-v6-permissions.json"
+canonical_v6 "$tmp/tampered-v6-permissions.json" "$tmp/tampered-v6-payload"
+if openssl dgst -sha256 -verify "$tmp/public.pem" \
+    -signature "$tmp/signature-v6.der" "$tmp/tampered-v6-payload" >/dev/null 2>&1; then
+  printf 'check-module-signing: v6 signature accepted changed permissions\n' >&2
+  exit 1
+fi
+
+jq '.files[0].sha256 = "0000000000000000000000000000000000000000000000000000000000000000"' \
+  "$manifest" >"$tmp/tampered-v6-files.json"
+canonical_v6 "$tmp/tampered-v6-files.json" "$tmp/tampered-v6-files-payload"
+if openssl dgst -sha256 -verify "$tmp/public.pem" \
+    -signature "$tmp/signature-v6.der" "$tmp/tampered-v6-files-payload" >/dev/null 2>&1; then
+  printf 'check-module-signing: v6 signature accepted changed file digests\n' >&2
+  exit 1
+fi
+
 printf 'module signature payload OK\n'

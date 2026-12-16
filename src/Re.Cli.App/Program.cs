@@ -78,6 +78,10 @@ if (bootstrap.Remaining.Any(token => token.Text == "--version")
 }
 var paths = ProductPaths.FromEnvironment(rootOption, null, profileRoot);
 StartupTrace.Mark("paths");
+// A shell completion query can be answered from the profile snapshot before product.db, modules
+// or a host exist. A miss falls through to the active composition, which also refreshes it.
+if (CompletionQueryFastPath.TryWrite(args, paths, Console.Out))
+    return ExitCodes.Success;
 var remaining = bootstrap.Remaining.Select(token => token.Text).ToArray();
 if (!refreshStatus
     && PassiveCliRead.Matches(remaining)

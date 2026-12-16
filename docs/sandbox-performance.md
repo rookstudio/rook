@@ -150,15 +150,20 @@ workload's measured distribution before enabling that feature.
    3 ms when exiting without arguments. A fresh lab reader takes about 70 ms p50 for one page.
    The production prototype must show the requested budgets hold with its chosen publish mode,
    or the plan must revise them; do not assume skipping module activation is the only cost.
-   After Cut 1a, a 100-sample run (five warm-ups) of the gate-built Linux x64 artifact on the
-   same machine class measured the passive `module list` path at p50 124.3 ms / p95 149.7 ms /
-   p99 180.9 ms; it still misses the 100 ms first-50-modules target. Completion freshness now
-   follows the published catalog pointer instead of module-directory metadata when a generation
-   exists. Default `status` now reads a host-owned snapshot without opening `product.db` or
-   loading modules, and `status --refresh` is the explicit live path that republishes it; passive
-   help, completion queries and library still compose the active host, and the new status path
-   is not yet in this timing matrix. Cut 1b needs a tailored read path and the full
-   zero-forbidden-work instrumentation before claiming these rows.
+   A 100-sample hyperfine run (five warm-ups, gate-built Linux x64 artifact, isolated temporary
+   profile; passive commands create no product state) measured:
+   | Command | p50 | p95 | p99 | Peak RSS |
+   |---|---:|---:|---:|---:|
+   | `module list` | 123.9 ms | 132.2 ms | 134.6 ms | 85.4 MiB |
+   | `status` (passive snapshot) | 79.0 ms | 86.8 ms | 95.1 ms | 69.1 MiB |
+   | `cache status` | 84.8 ms | 92.2 ms | 98.1 ms | 69.9 MiB |
+   | `completion bash` | 52.8 ms | 59.5 ms | 61.6 ms | 58.1 MiB |
+   | `--help` (active) | 217.2 ms | 234.2 ms | 260.9 ms | 111.2 MiB |
+
+   `status` is within its 150 ms first-50-cards target; `module list` and active `--help` still
+   miss their 100 ms targets. These numbers were captured before the completion-query snapshot
+   fast path landed; a fresh matrix run is still required. Cut 1b needs a tailored help/command
+   projection and the full zero-forbidden-work instrumentation before claiming these rows.
    Instrument assemblies, worker starts, module callbacks, package opens, network and database
    queries. Assert zero forbidden work, even with no runner available. Include positive controls
    that activate sentinels through an explicit call. Generate any completion snapshot from the

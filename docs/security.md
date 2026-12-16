@@ -50,9 +50,11 @@ Private-key custody and CI-only release signing are covered in [key-custody.md](
   script commands, `cache status` and default `status` use the passive data-only read path before
   product setup and never load module code. `rl status` reads only the host-published snapshot;
   unknown/stale output never invokes a provider, and `rl status --refresh` is the explicit live
-  composition that republishes it. The snapshot is never authority for launch/apply. `doctor` and
-  other diagnostics still compose the active host. Skipped modules are never executed for that
-  invocation.
+  composition that republishes it. A direct `rl completion complete -- <line>` query is likewise
+  answered from a fresh completion snapshot before product setup; a cold/stale miss falls through
+  to active composition, which refreshes the snapshot. Snapshots are never authority for
+  launch/apply. `doctor` and other diagnostics still compose the active host. Skipped modules are
+  never executed for that invocation.
 - `module install`/`update`/`rollback` stage a package and inspect it data-only: manifest schema
   and host API, trust evidence and revocation, assembly ABI, entry metadata, declared dependencies
   and the sealed file-tree digest. Package code does not execute during the mutation. The next

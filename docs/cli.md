@@ -73,7 +73,9 @@ claims the snapshotable verb.
 answered without composing the CLI; it uses the passive reader without opening the product store.
 `rl cache refresh` writes the snapshot from the current catalog; `--force` rewrites a fresh one.
 The snapshot is completion-only: it is never consulted for command execution, and a stale or
-missing file falls back to the live CLI.
+missing file falls back to the live CLI. A direct `rl completion complete -- <line>` request
+also answers from a fresh snapshot before opening `product.db` or loading modules; a miss or
+unsupported form falls through to the active path and refreshes the snapshot.
 
 ## Exit codes
 

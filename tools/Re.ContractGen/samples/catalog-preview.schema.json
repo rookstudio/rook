@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "id": "org.example.catalog",
+  "types": [
+    {
+      "kind": "enum",
+      "name": "MetadataField",
+      "values": ["title", "year", "cover-art"]
+    },
+    {
+      "kind": "record",
+      "name": "PublicCatalogQuery",
+      "fields": [
+        { "name": "source", "type": { "kind": "string", "minLength": 1, "maxLength": 128 } },
+        { "name": "catalogId", "type": { "kind": "string", "minLength": 1, "maxLength": 128 } },
+        {
+          "name": "fields",
+          "type": {
+            "kind": "list",
+            "items": { "kind": "ref", "name": "MetadataField" },
+            "minItems": 1,
+            "maxItems": 8
+          }
+        },
+        { "name": "pageSize", "type": { "kind": "int", "min": 1, "max": 100 } },
+        {
+          "name": "cursor",
+          "type": {
+            "kind": "optional",
+            "value": { "kind": "string", "minLength": 0, "maxLength": 256 }
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "MetadataDraft",
+      "fields": [
+        { "name": "catalogId", "type": { "kind": "string", "minLength": 1, "maxLength": 128 } },
+        {
+          "name": "title",
+          "type": {
+            "kind": "optional",
+            "value": { "kind": "string", "minLength": 0, "maxLength": 512 }
+          }
+        },
+        { "name": "year", "type": { "kind": "optional", "value": { "kind": "int", "min": 1800, "max": 2100 } } },
+        {
+          "name": "artwork",
+          "type": {
+            "kind": "optional",
+            "value": { "kind": "bytes", "minBytes": 0, "maxBytes": 65536 }
+          }
+        },
+        { "name": "ready", "type": { "kind": "bool" } }
+      ]
+    }
+  ],
+  "operations": [
+    {
+      "id": "org.example/catalog.preview@1",
+      "input": "PublicCatalogQuery",
+      "output": "MetadataDraft",
+      "effect": "read",
+      "access": "public",
+      "limits": {
+        "maxInputBytes": 4096,
+        "maxOutputBytes": 16384,
+        "maxCalls": 1
+      }
+    }
+  ]
+}

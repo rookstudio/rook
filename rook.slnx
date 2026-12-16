@@ -30,6 +30,7 @@
   </Folder>
   <Folder Name="/Tools/">
     <Project Path="tools/Re.Cli.Completion/Re.Cli.Completion.csproj" />
+    <Project Path="tools/Re.ContractGen/Re.ContractGen.csproj" />
     <Project Path="tools/Re.ReleaseInventory/Re.ReleaseInventory.csproj" />
   </Folder>
   <Folder Name="/Tests/">
@@ -49,5 +50,6 @@
     <Project Path="tests/Re.Sharing.Tests/Re.Sharing.Tests.csproj" />
     <Project Path="tests/Re.Module.Testing.Tests/Re.Module.Testing.Tests.csproj" />
     <Project Path="tests/Re.Sample.Game.Tests/Re.Sample.Game.Tests.csproj" />
+    <Project Path="tests/Re.ContractGen.Tests/Re.ContractGen.Tests.csproj" />
   </Folder>
 </Solution>

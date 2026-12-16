@@ -52,7 +52,7 @@ code lands; until then they are not shipped behavior.
 | 0 | Decisions, schemas, owners and finite model checks | ADRs, owners and canonical schema constants accepted; model checks cover inventory, descriptors, revocation domains, policy epoch and flow labels | in progress — ADRs 0003–0008, ownership/custody and finite checks landed; canonical schema ownership waits for the Stage 3 cut |
 | 1 | Passive data-only read path | Sentinel inert through all data/list/verify/update paths; zero forbidden work on passive commands; production and daemon budgets measured on the scale matrix; no guest dependency resolves | in progress — help, library, status, module list/show/audit and completion snapshot paths are passive and sentinel-inert; module inventory is catalog-bound; full 100-sample matrix recorded (module-list p95 97.8/93.1/102.4/173.8 ms at 1/11/101/1001 installed; module-show growth +4.3/+8.9 ms; status/completion/version/helper pass; `--help` still misses its 100 ms p95 budget at ~145 ms pending the CLI rewrite; `module audit` full listing 601.6 ms at 1001) |
 | 2 | Confined execution prototype (Linux x86-64) | One runner passes the real qualification suite; fresh/reserved/broker/composition measurements recorded; no fallback when controls or profile are unavailable | in progress — hardened real helper passes delegated qualification (29 checks); fresh p50 172.1 ms wall/112.3 ms internal and fan-out 2/4/8 p50 175.2/183.8/240.8 ms; no-exec seccomp bootstrap; broker session wires authority/approval/ledger to channel dispatch and fences failure/epoch changes; helper cgroup uses held `O_NOFOLLOW` descriptors; delegated-systemd CI job added; reserved workers deliberately disabled pending measured idle/latency gate and admission remains closed |
-| 3 | Contract cutover and tooling | One generated fixture works through CLI/daemon/desktop; release-member and guest share the generated validation path; upgrade/disable/revocation/recovery/rollback proved; legacy entries refused | in progress — schema IR/validator plus deterministic C#, WIT and Dart generators in `tools/Re.ContractGen` (63 tests); package format 2 field/refusal and v6 domain-separated canonical JSON signatures added with tests; durable sandbox operation ledger/journal and process-locked durable policy epoch foundation with stale-epoch completion fencing (29 host sandbox tests); public contract/manifest/schema cutover, legacy removal, registry enforcement, SDK/testing split and generated fixture remain pending |
+| 3 | Contract cutover and tooling | One generated fixture works through CLI/daemon/desktop; release-member and guest share the generated validation path; upgrade/disable/revocation/recovery/rollback proved; legacy entries refused | in progress — schema IR/validator plus deterministic C#, WIT and Dart generators in `tools/Re.ContractGen` (63 tests); package format 2 field/refusal and v6 domain-separated canonical JSON signatures added with tests; durable sandbox operation ledger/journal, process-locked durable policy epoch and in-lock dispatch initiation foundation with stale-epoch completion fencing (31 host sandbox tests); public contract/manifest/schema cutover, legacy removal, registry enforcement, SDK/testing split and generated fixture remain pending |
 | 4 | Capability-family migration | Each migrated family meets the evidence list in [Module isolation](module-sandbox.md#implementation-order-and-release-criteria); no direct privileged effects or rich state crosses the guest seam; release inventory shrinks | planned |
 | 5 | Additional qualified targets | Windows, macOS and component profiles pass the qualification suite separately; support matrix and emergency disable are updated | planned |
 
@@ -383,16 +383,16 @@ capability layers, not mechanically by module:
   declarations/files, pinned verification, tamper refusal and unsupported package formats.
   `ModuleContract.Version` 5, manifest schema 5 exactness, removal of legacy authoring/isolated
   worker paths, registry format 2 enforcement and SDK/testing split remain pending.
-- **Cut 2g/3c (durable ledger and policy epoch foundation; full gate 2508 passed / 0 skipped):**
+- **Cut 2g/3c (durable ledger, epoch and locked claim foundation; selected host tests green):**
   `SandboxFileOperationLedger` persists claims, step states and operation bindings as bounded
   atomic JSON, reloads malformed or contradictory state fail-closed, and
   `SandboxFileOperationJournal` appends bounded flushed intent/success/indeterminate records;
-  `SandboxFilePolicyEpochStore` serializes read/increment/atomic-write under a process-exclusive
-  sibling lock file and `SandboxBroker` reads it on construction and persists every
-  `AdvancePolicyEpoch`; `SandboxBroker.CompleteOperation` now fences a stale policy epoch into
-  indeterminate/no-success even when called without the session wrapper. Host sandbox tests (29)
-  pass. Full dispatch-section locking/revalidation under the same authority, approval/commit
-  lifecycle rules and CLI/daemon coordinator reuse remain open.
+  `SandboxFilePolicyEpochStore` serializes read/increment/atomic-write and `ExecuteLocked`
+  sections under a process-exclusive sibling lock file; `SandboxBroker` refreshes and claims/
+  completes under that lock, starts the worker dispatch callback before releasing it, and fences
+  stale epochs into indeterminate/no-success even without the session wrapper. Host sandbox
+  tests (31) pass. Full CLI/daemon coordinator reuse, approval/commit lifecycle rules and module
+  admission wiring remain open; the process lock is not yet used by production admission.
 - **Next cut (Cut 1h/2g/3d):** execute the coordinated Stage 3 breaking cut (contract 5,
   manifest schema 5, exact package/signature 6, registry format 2, SDK/testing split, legacy
   surface removal) across all managed repositories; keep `--help` optimization deferred to the

@@ -141,6 +141,99 @@ public sealed class SandboxDurableLedgerTests : IDisposable
     }
 
     [Fact]
+    public async Task DispatchStartsAfterDurableIntentCommit()
+    {
+        var ledgerPath = Path.Combine(_directory, "dispatch-ledger.json");
+        var journalPath = Path.Combine(_directory, "dispatch-journal.jsonl");
+        var epochPath = Path.Combine(_directory, "dispatch-epoch.json");
+        var ledger = new SandboxFileOperationLedger(ledgerPath);
+        var journal = new SandboxFileOperationJournal(journalPath);
+        var broker = new SandboxBroker(
+            ledger,
+            journal,
+            policyEpochStore: new SandboxFilePolicyEpochStore(epochPath));
+        var invocation = Invocation();
+        var plan = Digest('a');
+        var ticket = Succeeded(broker.IssueApprovalTicket(
+            invocation,
+            plan,
+            Now,
+            TimeSpan.FromSeconds(60)));
+        var request = new SandboxOperationRequest(
+            "worker.echo",
+            "step-dispatch",
+            Digest('4'),
+            plan,
+            ticket)
+        {
+            Resource = "fixture:input",
+        };
+        var sawIntent = false;
+        var dispatcher = new StartDispatcher(() =>
+        {
+            sawIntent = broker.TryGetLedgerEntry("worker.echo", "step-dispatch", out var entry)
+                && entry.State == SandboxLedgerState.Intent;
+            Assert.Equal(
+                SandboxJournalKind.Intent,
+                new SandboxFileOperationJournal(journalPath).ReadAll()[^1].Kind);
+        });
+        var session = new SandboxBrokerSession(
+            broker,
+            invocation,
+            new SandboxHandshake("linux-x64-managed", 1, Digest('d'), "inv-1", "ses-1"),
+            dispatcher);
+
+        var result = await session.ExecuteAsync(
+            request,
+            Authority(),
+            "worker.echo@1",
+            Now);
+
+        Assert.Equal(SandboxBrokerSessionStatus.Completed, result.Status);
+        Assert.True(sawIntent);
+        Assert.Equal(1, dispatcher.Calls);
+        Assert.True(broker.TryGetLedgerEntry("worker.echo", "step-dispatch", out var stored));
+        Assert.Equal(SandboxLedgerState.Success, stored.State);
+    }
+
+    [Fact]
+    public void ExternalEpochAdvanceFencesClaimCompletionAndNewBegin()
+    {
+        var epochPath = Path.Combine(_directory, "shared-policy-epoch.json");
+        var ledgerPath = Path.Combine(_directory, "shared-ledger.json");
+        var first = new SandboxBroker(
+            new SandboxFileOperationLedger(ledgerPath),
+            policyEpochStore: new SandboxFilePolicyEpochStore(epochPath));
+        var second = new SandboxBroker(
+            policyEpochStore: new SandboxFilePolicyEpochStore(epochPath));
+        var invocation = Invocation();
+        var plan = Digest('a');
+        var ticket = Succeeded(first.IssueApprovalTicket(invocation, plan, Now, TimeSpan.FromSeconds(60)));
+        var request = new SandboxOperationRequest("write", "step-shared", Digest('9'), plan, ticket);
+        var claimed = first.BeginOperation(invocation, request, Now);
+        Assert.True(claimed.Succeeded, claimed.Refusal?.Code);
+
+        Assert.Equal(2, second.AdvancePolicyEpoch());
+        var completed = first.CompleteOperation(claimed.Value!, Now.AddSeconds(1));
+        Assert.False(completed.Succeeded);
+        Assert.Equal(SandboxRefusalCodes.PolicyEpoch, completed.Refusal!.Code);
+        Assert.True(first.TryGetLedgerEntry("write", "step-shared", out var stored));
+        Assert.Equal(SandboxLedgerState.Indeterminate, stored.State);
+
+        var freshTicket = Succeeded(first.IssueApprovalTicket(
+            invocation with { PolicyEpoch = 2 },
+            plan,
+            Now,
+            TimeSpan.FromSeconds(60)));
+        var staleBegin = first.BeginOperation(
+            invocation,
+            new SandboxOperationRequest("write", "step-stale", Digest('8'), plan, freshTicket),
+            Now.AddSeconds(2));
+        Assert.False(staleBegin.Succeeded);
+        Assert.Equal(SandboxRefusalCodes.PolicyEpoch, staleBegin.Refusal!.Code);
+    }
+
+    [Fact]
     public void CompletingAClaimAfterPolicyEpochChangeCannotRecordSuccess()
     {
         var journal = new SandboxInMemoryOperationJournal();
@@ -209,4 +302,18 @@ public sealed class SandboxDurableLedgerTests : IDisposable
         SandboxScope.Allowed(new[] { "worker.echo" }, new[] { "fixture:input" }));
 
     private static string Digest(char value) => new(value, 64);
+
+    private sealed class StartDispatcher(Action onStart) : ISandboxWorkerDispatcher
+    {
+        internal int Calls { get; private set; }
+
+        public Task<SandboxWorkerDispatchResult> InvokeAsync(
+            SandboxWorkerDispatchRequest request,
+            CancellationToken ct)
+        {
+            Calls++;
+            onStart();
+            return Task.FromResult(SandboxWorkerDispatchResult.Success("ok"));
+        }
+    }
 }

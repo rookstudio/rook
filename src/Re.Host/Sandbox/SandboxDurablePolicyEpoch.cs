@@ -11,6 +11,8 @@ internal interface ISandboxPolicyEpochStore
     long Read();
 
     long Advance();
+
+    T ExecuteLocked<T>(Func<long, T> action);
 }
 
 /// <summary>Atomic file-backed policy epoch store. A sibling lock file serializes the short
@@ -49,23 +51,39 @@ internal sealed class SandboxFilePolicyEpochStore : ISandboxPolicyEpochStore
     {
         lock (_gate)
         {
-            using var processLock = AcquireProcessLock();
-            var current = ReadUnsafe();
-            if (current == long.MaxValue)
-                throw new InvalidDataException("The durable sandbox policy epoch is exhausted.");
-            var next = current + 1;
-            var buffer = new ArrayBufferWriter<byte>();
-            using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = false }))
+            return ExecuteLockedUnsafe(current =>
             {
-                writer.WriteStartObject();
-                writer.WriteNumber("schemaVersion", SchemaVersion);
-                writer.WriteNumber("policyEpoch", next);
-                writer.WriteEndObject();
-            }
+                if (current == long.MaxValue)
+                    throw new InvalidDataException("The durable sandbox policy epoch is exhausted.");
+                var next = current + 1;
+                var buffer = new ArrayBufferWriter<byte>();
+                using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = false }))
+                {
+                    writer.WriteStartObject();
+                    writer.WriteNumber("schemaVersion", SchemaVersion);
+                    writer.WriteNumber("policyEpoch", next);
+                    writer.WriteEndObject();
+                }
 
-            SandboxFileOperationLedger.WriteAtomic(_path, buffer.WrittenSpan);
-            return next;
+                SandboxFileOperationLedger.WriteAtomic(_path, buffer.WrittenSpan);
+                return next;
+            });
         }
+    }
+
+    public T ExecuteLocked<T>(Func<long, T> action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        lock (_gate)
+        {
+            return ExecuteLockedUnsafe(action);
+        }
+    }
+
+    private T ExecuteLockedUnsafe<T>(Func<long, T> action)
+    {
+        using var processLock = AcquireProcessLock();
+        return action(ReadUnsafe());
     }
 
     private long ReadUnsafe()

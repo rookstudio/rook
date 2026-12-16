@@ -286,9 +286,12 @@ internal sealed class SandboxBroker
     internal SandboxBrokerResult<SandboxOperationClaim> BeginOperation(
         SandboxInvocationBinding invocation,
         SandboxOperationRequest request,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        Action<SandboxOperationClaim>? startDispatch = null)
     {
         lock (_gate)
+        {
+            return WithPolicyLock(() =>
         {
             var invocationRefusal = ValidateInvocationLocked(invocation);
             if (invocationRefusal is not null)
@@ -373,8 +376,10 @@ internal sealed class SandboxBroker
                 entry,
                 _policyEpoch,
                 now));
-            return SandboxBrokerResult<SandboxOperationClaim>.Success(
-                new SandboxOperationClaim(SandboxOperationClaimKind.Claimed, entry));
+            var claimed = new SandboxOperationClaim(SandboxOperationClaimKind.Claimed, entry);
+            startDispatch?.Invoke(claimed);
+            return SandboxBrokerResult<SandboxOperationClaim>.Success(claimed);
+        });
         }
     }
 
@@ -383,6 +388,8 @@ internal sealed class SandboxBroker
         DateTimeOffset now)
     {
         lock (_gate)
+        {
+            return WithPolicyLock(() =>
         {
             if (claim is null || claim.Entry is null)
             {
@@ -444,6 +451,7 @@ internal sealed class SandboxBroker
                 _policyEpoch,
                 now));
             return SandboxBrokerResult<SandboxLedgerEntry>.Success(updated);
+        });
         }
     }
 
@@ -626,6 +634,18 @@ internal sealed class SandboxBroker
         }
 
         return null;
+    }
+
+    private T WithPolicyLock<T>(Func<T> action)
+    {
+        if (_policyEpochStore is null)
+            return action();
+        return _policyEpochStore.ExecuteLocked(durableEpoch =>
+        {
+            if (durableEpoch > _policyEpoch)
+                _policyEpoch = durableEpoch;
+            return action();
+        });
     }
 
     private static DateTimeOffset? Earliest(DateTimeOffset? left, DateTimeOffset? right)

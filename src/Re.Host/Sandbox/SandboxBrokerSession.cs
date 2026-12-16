@@ -125,7 +125,37 @@ internal sealed class SandboxBrokerSession
                 Refusal: permitted.Refusal);
         }
 
-        var claim = _broker.BeginOperation(_invocation, request, now);
+        var dispatch = new SandboxWorkerDispatchRequest(
+            _handshake.ProfileId,
+            _handshake.ProfileVersion,
+            _handshake.DescriptorDigest,
+            _handshake.InvocationId,
+            _handshake.SessionId,
+            workerOperation);
+        if (!dispatch.IsWellFormed(limits))
+        {
+            return Refused(
+                SandboxBrokerRefusalReason.InvalidRequest,
+                "worker dispatch request is invalid");
+        }
+
+        Task<SandboxWorkerDispatchResult>? dispatchTask = null;
+        Exception? startException = null;
+        var claim = _broker.BeginOperation(
+            _invocation,
+            request,
+            now,
+            _ =>
+            {
+                try
+                {
+                    dispatchTask = _dispatcher.InvokeAsync(dispatch, ct);
+                }
+                catch (Exception exception) when (exception is not OutOfMemoryException)
+                {
+                    startException = exception;
+                }
+            });
         if (!claim.Succeeded || claim.Value is null)
         {
             return new SandboxBrokerSessionResult(
@@ -155,14 +185,23 @@ internal sealed class SandboxBrokerSession
             };
         }
 
-        var dispatch = new SandboxWorkerDispatchRequest(
-            _handshake.ProfileId,
-            _handshake.ProfileVersion,
-            _handshake.DescriptorDigest,
-            _handshake.InvocationId,
-            _handshake.SessionId,
-            workerOperation);
-        if (!dispatch.IsWellFormed(limits))
+        if (startException is OperationCanceledException)
+        {
+            return await AbandonAsync(
+                claim.Value,
+                SandboxBrokerSessionStatus.Cancelled,
+                now,
+                guestCode: SandboxRefusalCodes.ProtocolTruncated).ConfigureAwait(false);
+        }
+        if (startException is not null)
+        {
+            return await AbandonAsync(
+                claim.Value,
+                SandboxBrokerSessionStatus.Indeterminate,
+                now,
+                protocolError: "sandbox.worker-exception").ConfigureAwait(false);
+        }
+        if (dispatchTask is null)
         {
             return await AbandonAsync(
                 claim.Value,
@@ -174,7 +213,7 @@ internal sealed class SandboxBrokerSession
         SandboxWorkerDispatchResult? outcome;
         try
         {
-            outcome = await _dispatcher.InvokeAsync(dispatch, ct).ConfigureAwait(false);
+            outcome = await dispatchTask.ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

@@ -2,7 +2,8 @@
 
 Status: proposed design, no runtime protection shipped · Owner: rook · Read next: [Implementation roadmap](sandbox-roadmap.md), [Activation and budgets](sandbox-performance.md), [guest protocol](sandbox-protocol.md), [platform profiles](sandbox-platforms.md)
 
-[ADR 0002](adr/0002-module-isolation.md) defines the decision. [Vocabulary](../CONTEXT.md)
+[ADR 0002](adr/0002-module-isolation.md) and the [product ADR index](adr/README.md) define the
+decisions. [Vocabulary](../CONTEXT.md)
 defines the terms. [Security](security.md) describes the running product. All rules below are
 implementation requirements, including those written in the present tense.
 
@@ -20,7 +21,7 @@ as modules. A release member is eligible for privileged execution only when its 
 
 | Existing path | Risk | Replacement |
 |---|---|---|
-| [ValidatePackage](../src/Re.Modules/Management/ModuleManagementOperations.cs) invokes the production loader on staging | Installation, update and rollback can execute the candidate | One data-only inspector shared with verify, registry install and startup |
+| [ModuleManagementOperations](../src/Re.Modules/Management/ModuleManagementOperations.cs) validates staged packages through the data-only inspector (`ModulePackageInspector`) for install, update, rollback, verify and registry paths | Data-only mutation now holds; active commands still compose the full trusted host and passive read coverage is limited to module list/show/audit/schema, completion shell scripts and cache status | Keep one data-only inspector shared with startup, catalog generation and registry checks; shrink active composition |
 | [LauncherModuleLoader](../src/Re.Modules/LauncherModuleLoader.cs) builds one resolver over admitted paths before constructing entries and calling Register | Filtering callbacks leaves dependency resolution and initializers exposed | Partition before identity caching, conflict resolution or any CLR probing. Only release members reach the host resolver |
 | [Program](../src/Re.Cli.App/Program.cs) loads modules on startup and daemon reload, builds the host before serving isolated commands | Command routing covers only part of execution | Share a catalog and supervisor. Replace the self-hosted CLI worker with a dedicated runner |
 | [Builder and services](../src/Re.Module.Contracts/ModuleContracts.cs), [command scanning](../src/Re.Module.Contracts/CommandRegistration.cs) and plugin activation pass live objects | Settings filtering and service forks cannot constrain arbitrary code | Generate descriptors at build time. Register host-owned adapters only |

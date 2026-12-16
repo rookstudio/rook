@@ -6,9 +6,10 @@ Status: current · Owner: rook · Read next: [runbook.md](runbook.md)
 > [`../CONTRIBUTING.md`](../CONTRIBUTING.md) and the `Build from source` section of
 > [`../README.md`](../README.md#build-from-source). Only the source contract-4 line is supported.
 
-A release tarball is a self-contained Linux x86-64 archive containing `rl`, its bundled
-`modules/` and `sdk-feed/`. Games are separate module packages and are not in the launcher archive.
-No system .NET runtime is required.
+A release tarball is a self-contained Linux x86-64 archive containing `rl`, its native libraries
+(`libSkiaSharp.so`, `libe_sqlite3.so`) beside it, `rl-complete`, `release-inventory.json`, its
+bundled `modules/` and `sdk-feed/`. Games are separate module packages and are not in the launcher
+archive. No system .NET runtime is required.
 
 The CLI is the primary and supported interface. The desktop shell is an early test surface over the
 same daemon and product state, not a finished GUI.
@@ -77,7 +78,7 @@ is per-user (`PrivilegesRequired=lowest`), so neither install nor update needs U
 
 | Path | Contents |
 |---|---|
-| `%LOCALAPPDATA%\Programs\Rook\bin` | `rl.exe`, `rl-complete.exe`, `rookd.exe`, base `modules\` |
+| `%LOCALAPPDATA%\Programs\Rook\bin` | `rl.exe`, `rl-complete.exe`, `rookd.exe`, `e_sqlite3.dll`, `libSkiaSharp.dll`, base `modules\` |
 | `%LOCALAPPDATA%\Programs\Rook\app` | Flutter desktop bundle |
 | `%LOCALAPPDATA%\Programs\Rook\rook-launcher.exe` | stable GUI entry point |
 | `%LOCALAPPDATA%\rook` | durable state, kernel workspace, cache and runtime |
@@ -246,7 +247,8 @@ without consulting `SHA256SUMS` or its signature.
 ## Install from a release
 
 Download the archive, checksum list and signature from the latest release, then use the installer
-from the matching release tag. The release archive contains `rl`, `rl-complete`, `modules/` and `sdk-feed/`, not the installer:
+from the matching release tag. The release archive contains `rl`, `rl-complete`, `libSkiaSharp.so`,
+`libe_sqlite3.so`, `release-inventory.json`, `modules/` and `sdk-feed/`, not the installer:
 
 ```bash
 base=https://github.com/rookstudio/rook/releases/latest/download
@@ -308,8 +310,9 @@ ln -sfn "$cli_root/rl-complete" "$HOME/.local/bin/rl-complete"
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-The manual path does not check `SHA256SUMS.sig`; the installer does. Keep the bundled `modules/` and `sdk-feed/` beside the executable. `rl` discovers those modules relative to the
-executable's real path, so a symlink is safe but a copied lone binary is not a complete install.
+The manual path does not check `SHA256SUMS.sig`; the installer does. Keep the native libraries,
+bundled `modules/` and `sdk-feed/` beside the executable; a copied lone binary is not a complete
+install. `rl` discovers those modules relative to the executable's real path, so a symlink is safe.
 Game modules are installed separately into `$XDG_DATA_HOME/rook/user-modules`; that directory
 lives outside both install roots and survives reinstall and upgrade.
 

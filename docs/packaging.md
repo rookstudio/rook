@@ -12,10 +12,12 @@ paths produce and validate one artifact shape.
 
 `./gate.sh` produces the game-free base:
 
-- `artifacts/rl-linux-x64.tar.gz`: self-contained `rl`, `modules/accounts`, `modules/sharing`,
-  the bundled base modules and `sdk-feed/` with the matching `Re.Module.Contracts`,
-  `Re.Module.Sdk` and `Re.Module.Testing` packages. Optional providers and games are separate
-  packages.
+- `artifacts/rl-linux-x64.tar.gz`: self-contained `rl`, its native libraries beside it
+  (`libSkiaSharp.so`, `libe_sqlite3.so`), `rl-complete`, `release-inventory.json`,
+  `modules/accounts`, `modules/sharing`, the bundled base modules and `sdk-feed/` with the matching
+  `Re.Module.Contracts`, `Re.Module.Sdk` and `Re.Module.Testing` packages. Optional providers and
+  games are separate packages. Native libraries travel unextracted beside the single-file managed
+  host so a passive command does not create a hash directory under `$HOME/.net`.
 - `artifacts/rl-linux-x64.tar.gz.sha256`: the digest written beside the archive; installers verify
   it automatically and fail closed on a mismatch. This is an integrity checksum, not a publisher
   signature.
@@ -92,7 +94,9 @@ dependency ABI. `pack` publishes for the host RID, strips the same host-owned se
 `check-module-provenance.sh`, writes `provenance.json`, signs version 5 when a key is supplied,
 verifies the staged package and writes `<id>-<version>.tar.gz` with sorted entries and epoch
 timestamps. `--portable`, `--rid`, `--output` and `--from-publish` cover the cases the official
-scripts handled separately. `verify` is trust-only by default; `--load` runs the production loader.
+scripts handled separately. `verify` inspects the manifest, trust, ABI, entry metadata, dependencies and file tree without
+loading the assembly; `--load` requests the same structural entry check and never executes module
+code.
 
 Before a package enters a registry, the publisher runs the same native gate over the whole child
 registry:
@@ -206,6 +210,8 @@ artifacts\rook-win-x64\
   bin\rl.exe
   bin\rl-complete.exe
   bin\rookd.exe
+  bin\e_sqlite3.dll
+  bin\libSkiaSharp.dll
   bin\modules\accounts\
   bin\modules\sharing\
   app\rook_desktop.exe

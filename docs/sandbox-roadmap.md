@@ -1,6 +1,6 @@
 # Module sandbox implementation roadmap
 
-Status: proposed — Stage 0 next; no implementation cut landed · Owner: rook · Read next: [Module isolation](module-sandbox.md), [ADR 0002](adr/0002-module-isolation.md), [Guest protocol](sandbox-protocol.md)
+Status: proposed implementation plan — Stage 0 ADRs and finite checks landed; Cut 1 in progress · Owner: rook · Read next: [Module isolation](module-sandbox.md), [ADR index](adr/README.md), [Guest protocol](sandbox-protocol.md)
 
 This is the cross-repository work plan for bringing the implementation in line with the
 [module sandbox specification](module-sandbox.md), its [guest protocol](sandbox-protocol.md),
@@ -16,10 +16,10 @@ The plan starts from these observed facts, not from an assumption that the sandb
 | Surface | Observed baseline |
 |---|---|
 | Official modules | 29 manifests: 4 bundled (`accounts`, `sharing`, `library`, `library.local`) and 25 registry modules (13 in `rook-modules`, 12 in `rook-games`); all load as trusted in-process code and none declares an `execution` mode |
-| Passive CLI | Only `--version` bypasses product initialization. Help, completion, list, status and library open the product store, start services/plugins and execute module loading before rendering (`src/Re.Cli.App/Program.cs`, `src/Re.Modules/LauncherModuleLoader.cs`) |
-| Install/update/rollback/verify | The management path validates packages by loading and registering candidate code through the production loader (`ValidatePackage` in `src/Re.Modules/Management/ModuleManagementOperations*.cs`) |
+| Passive CLI | `--version`, `module list`, `module show`, `module audit`, `module schema`, shell `completion` script commands and `cache status` bypass product initialization. Help, completion queries, `status` and library still open the product store, start services/plugins and execute module loading before rendering (`src/Re.Cli.App/Program.cs`, `src/Re.Cli.App/PassiveCliRead.cs`) |
+| Install/update/rollback/verify | Staged packages now pass bounded data-only inspection (manifest, trust, revocation, ABI, entry metadata, dependencies and file tree) through `ModulePackageInspector`; no package code executes during a package mutation. The next startup still loads admitted modules as trusted in-process code |
 | Isolated execution | `ModuleExecution.Isolated` and `RL_MODULE_WORKER=1` are a self-hosted process wrapper with the same user rights; they are not an OS profile, broker or guest protocol |
-| Discovery and storage | Static descriptor/contract generation, protected release inventory, data-only inspection, catalog generations, read models, per-domain revocation sequencing and the shared policy epoch/ledger/coordinator do not exist |
+| Discovery and storage | Internal canonical descriptor codec, file-tree/digest seal, protected release inventory generator/verifier and atomic catalog-generation store exist with tests. Active startup/daemon reload publish data-only catalog generations when admitted manifests change; completion cache inputs use the catalog pointer instead of module-directory metadata when a generation exists. Read models, passive help/status/library, generation-derived command projections, runtime inventory enforcement, per-domain revocation sequencing and the shared policy epoch/ledger/coordinator are not yet wired |
 | Experiments | `tools/Re.SandboxLab` is outside the solution and exercises the compiled fixture under bubblewrap namespaces only; [measured results](sandbox-lab.md#reference-experiment) are not a qualified platform profile |
 | Reusable seams | Kernel capabilities/journal/content store, `SecretAliasBroker`, `ProcessSupervisor`/content deployment, `LaunchWorkflow`/`ApprovedStarter`, `ProviderRegistry` policy and the AOT completion helper exist, but need host-owned adapter/broker seams rather than exposure to guests |
 
@@ -49,9 +49,9 @@ code lands; until then they are not shipped behavior.
 
 | Stage | Deliverable | Exit gate | Status |
 |---|---|---|---|
-| 0 | Decisions, schemas, owners and finite model checks | ADRs, owners and canonical schema constants accepted; model checks cover inventory, descriptors, revocation domains, policy epoch and flow labels | next |
-| 1 | Passive data-only read path | Sentinel inert through all data/list/verify/update paths; zero forbidden work on passive commands; production and daemon budgets measured on the scale matrix; no guest dependency resolves | planned |
-| 2 | Confined execution prototype (Linux x86-64) | One runner passes the real qualification suite; fresh/reserved/broker/composition measurements recorded; no fallback when controls or profile are unavailable | planned |
+| 0 | Decisions, schemas, owners and finite model checks | ADRs, owners and canonical schema constants accepted; model checks cover inventory, descriptors, revocation domains, policy epoch and flow labels | in progress — ADRs 0003–0008, ownership/custody and finite checks landed; canonical schema ownership waits for the Stage 3 cut |
+| 1 | Passive data-only read path | Sentinel inert through all data/list/verify/update paths; zero forbidden work on passive commands; production and daemon budgets measured on the scale matrix; no guest dependency resolves | in progress — Cut 1a/1b partial landed; remaining passive surfaces and budgets pending |
+| 2 | Confined execution prototype (Linux x86-64) | One runner passes the real qualification suite; fresh/reserved/broker/composition measurements recorded; no fallback when controls or profile are unavailable | in progress — host probe/planner foundation landed; no executor or qualification yet |
 | 3 | Contract cutover and tooling | One generated fixture works through CLI/daemon/desktop; release-member and guest share the generated validation path; upgrade/disable/revocation/recovery/rollback proved; legacy entries refused | planned |
 | 4 | Capability-family migration | Each migrated family meets the evidence list in [Module isolation](module-sandbox.md#implementation-order-and-release-criteria); no direct privileged effects or rich state crosses the guest seam; release inventory shrinks | planned |
 | 5 | Additional qualified targets | Windows, macOS and component profiles pass the qualification suite separately; support matrix and emergency disable are updated | planned |
@@ -231,12 +231,54 @@ capability layers, not mechanically by module:
 
 ## Working tracker
 
-- **Stage 0:** next. Collect ADR/schema/owner decisions; add model checks; do not change the
-  public SDK or package format before those decisions land.
-- **Next cut (Cut 1, Stage 1):** internal descriptor emitter for base modules/fixtures, shared
-  data-only inspector, embedded release inventory, new catalog/read-model store, minimal passive
-  CLI reader and completion snapshot, sentinel/zero-work tests and production benchmark matrix.
-  External execution stays closed and no ABI break is included.
+- **Stage 0:** in progress. Decisions are recorded as accepted [ADRs 0003–0008](adr/README.md)
+  and `workspace/sandbox-model.py` checks descriptors, release inventory roles/digests,
+  revocation-domain sequences/watermarks, policy epochs/ledger/tickets and data-flow labels.
+  `key-custody.md` records the proposed oversight custody for the inventory under the existing
+  update-role, registry-role namespace enrollment, offline per-domain revocation metadata and
+  host-local policy/ledger storage; no new signing role is introduced. Canonical contract
+  ownership and schema generated constants remain to land with the Stage 3 cut.
+- **Cut 1a (landed in this working tree):** internal canonical `ModuleDescriptor` codec with
+  sorted declaration lists and digest; `ModuleFileTree` seal; `ModulePackageInspector` combining
+  trust/revocation/ABI/entry metadata/dependency/tree checks; install, update, rollback, verify
+  and registry staging now use it without executing package code; `ModuleReleaseInventory`
+  generation/exact-match plus `tools/Re.ReleaseInventory` packaging generation/verification and
+  gate smoke; immutable `ModuleCatalogStore` generations with pinned readers and recovery;
+  launcher gate green at 2352 passed / 0 skipped;
+  passive `rl module list`/`show`/`audit` and `cache status` path before product store setup with
+  a trust-mode read model and data-only revocation snapshot loading; foundation tests.
+  Active startup and daemon generation reload publish data-only catalog generations when the
+  admitted descriptor set changes (`ModuleCatalogProjection` + `PublishIfChanged`); completion
+  cache freshness is bound to the catalog pointer instead of module-directory metadata once a
+  generation exists. No public ABI/package-format change and no guest execution admission.
+  Gate-built Linux x64 artifact measured passive `module list` at p50 124.3 ms / p95 149.7 ms
+  (100 samples after 5 warm-ups): improved over the active path but still above the 100 ms
+  first-50-modules target, so Cut 1b remains the gated work.
+- **Published-artifact finding (fixed in working tree):** the gate-built single-file `rl` used to
+  extract `libSkiaSharp.so` and `libe_sqlite3.so` into `$HOME/.net/rl/<hash>/` on a fresh profile
+  even for passive commands. The Linux/Windows publish profiles now keep those native libraries
+  unextracted beside the launcher, release archives/install checks carry them, the relocated
+  updater copies them beside its own process, and the gate smoke asserts passive commands create
+  no `$HOME/.net` directory. The private runtime/apphost step remains for the isolated guest
+  runtime, not the trusted launcher.
+- **Cut 1c (working tree):** passive `module schema` and shell `completion bash|zsh|fish|powershell`
+  scripts route before product setup; foundation/regression tests pass 17 CLI, 9 module and
+  16 platform sandbox cases. The native-libraries-beside-launcher package, relocated updater and
+  gate smoke (asserting passive commands create no `$HOME/.net`) are green in the full launcher
+  gate at 2352 passed / 0 skipped. `module audit` and `cache status` remain passive; live
+  composition for help/completion queries/status/library, catalog read-model pages, static command
+  projections, zero-work instrumentation and production budgets remain.
+- **Cut 2a (working tree):** Linux x86-64 host probe/planner foundation under
+  `src/Re.Platform.Local/Sandbox`: immutable profile/limits, typed stable refusal codes, read-only
+  probes for kernel/Landlock ABI/seccomp/user namespaces/AppArmor/cgroup v2, closed diagnostics
+  environment validation and fail-closed launch plan validation. It starts no process and claims
+  no confinement; actual namespace/Landlock/seccomp/cgroup/mount/capability enforcement, worker
+  bootstrap, qualification suite and process-level performance measurements remain.
+- **Next cut (Cut 1b/2b):** wire catalog generations to read-model pages; extend the passive
+  launcher reader to help/completion queries/status/library; generate command projections from
+  static descriptors instead of live composition; add passive zero-work instrumentation, sentinel
+  across all passive paths and production benchmark matrix evidence; then implement the real
+  Linux confined executor and qualification evidence.
 - **Update rule:** after each cut, update this section and the Stage table only when its exit
   gate has observed evidence; keep detailed requirements in the linked specification documents.
 - **Stop conditions:** any forbidden passive work, sentinel execution, missing security control,

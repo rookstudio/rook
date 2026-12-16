@@ -40,6 +40,23 @@ fingerprint before signing, and the launcher workflow also checks `UPDATE_SIGNIN
 compiled update anchor before the gate; the registry release verifies its key against
 `keys/official-registry-public.pem`. No role key signs another role's artifacts.
 
+### Sandbox-plan ownership gaps (proposed, not implemented)
+
+The isolation plan requires explicit owners before its contract cut. These are design assignments,
+not new shipped keys or storage:
+
+- **Protected release inventory:** the `rook` release tooling generates the inventory in the
+  verified launcher artifact; the existing update-role key custodian approves the release that
+  carries it. No separate inventory key is introduced.
+- **Namespace and publisher enrollment:** registry-role signed index/enrollment documents are
+  owned by the `rook-registry` custodian; publisher module keys stay under the module-role
+  custodian. No new signing role is introduced.
+- **Per-domain revocation metadata:** the offline revocation-role custodian owns signed sequence
+  and watermark documents for each trust domain; domains do not share sequence state.
+- **Shared policy epoch, operation ledger and cross-profile lock:** the `rook` host platform owns
+  the per-profile durable storage and order; they are host-local state, never guest storage or
+  release-signing material. The [guest protocol](sandbox-protocol.md) states the ordering rules.
+
 ## Custody rules
 
 1. **No key material in the tree.** Never commit a private key, paste one into a workflow, or put

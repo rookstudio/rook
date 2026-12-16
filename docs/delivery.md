@@ -192,10 +192,12 @@ install carries no archive, so restore names and refuses it.
   commits the whole plan in one transaction. A cross-root conflict or any failed package leaves the
   profile untouched; it is not a sequence of independent per-module updates.
 
-**Local packages.** `rl module install DIR|ARCHIVE` copies into staging, runs the same loader and
-revocation admission, moves into place and records the trust history. It executes package code
-during staging validation; install only packages you trust. `rl module verify` is the trust-only
-check that never loads the assembly.
+**Local packages.** `rl module install DIR|ARCHIVE` copies into staging, inspects it data-only
+(manifest, trust, revocation, ABI, entry metadata, declared dependencies and file tree), moves it
+into place and records the trust history. Package code does not execute during install, update,
+rollback, verify or registry mutation; the next startup loads an admitted module as trusted
+in-process code. `rl module verify` uses the same data-only inspection and never loads the
+assembly.
 
 **Daemon reload.** A successful module mutation asks a running daemon to reload its module
 generation in place. The acknowledgement is observed before the command ends; the next process,

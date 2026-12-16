@@ -14,7 +14,7 @@ One map. Pick one route and stop when the task is clear.
 | Add a game module | [`../../rook-games/docs/adding-a-game.md`](../../rook-games/docs/adding-a-game.md) | [`game-module.md`](game-module.md), [`module-sdk.md`](module-sdk.md) |
 | Add a module or provider | [`../../rook-devkit/docs/ONBOARDING.md`](../../rook-devkit/docs/ONBOARDING.md) | [`module-sdk.md`](module-sdk.md), [`../../rook-modules/docs/loader-provider.md`](../../rook-modules/docs/loader-provider.md) |
 | Work on the platform | [`architecture.md`](architecture.md), [`app-invariants.md`](app-invariants.md) | [`../workspace/README.md`](../workspace/README.md) |
-| Review the proposed module sandbox | [`module-sandbox.md`](module-sandbox.md), [terms](../CONTEXT.md) | [`sandbox-protocol.md`](sandbox-protocol.md), [`sandbox-platforms.md`](sandbox-platforms.md) |
+| Review the proposed module sandbox | [`module-sandbox.md`](module-sandbox.md), [terms](../CONTEXT.md) | [`sandbox-protocol.md`](sandbox-protocol.md), [`sandbox-platforms.md`](sandbox-platforms.md), [ADR index](adr/README.md) |
 | Follow module sandbox implementation | [Implementation roadmap](sandbox-roadmap.md) | [Module isolation](module-sandbox.md), [proposed performance budgets](sandbox-performance.md) |
 | Plan module startup, caching and scale tests | [Proposed performance budgets](sandbox-performance.md) | [Isolation decision](adr/0002-module-isolation.md), [current measurements](performance.md) |
 | Run the module experiments | [Sandbox lab](sandbox-lab.md) | [Proposed performance budgets](sandbox-performance.md) |
@@ -41,6 +41,7 @@ One map. Pick one route and stop when the task is clear.
 Open by section, not end to end:
 
 - SDK: [`module-sdk.md`](module-sdk.md)
+- Product ADR index: [`adr/README.md`](adr/README.md)
 - Analyzers: [`module-analyzers.md`](module-analyzers.md)
 - Manifest schema: [`module-schema.md`](module-schema.md)
 - Compatibility: [`COMPATIBILITY.md`](COMPATIBILITY.md), matrix owner [`compatibility-matrix.md`](compatibility-matrix.md)

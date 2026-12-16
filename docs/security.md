@@ -45,14 +45,17 @@ Private-key custody and CI-only release signing are covered in [key-custody.md](
   eligible; platform roots, home, help, completion and unknown roots compose the full set.
   `contributes` requires signature version 3+ when signed (version 4 under pinned trust, or version 5 with `platforms`), so adding
   or changing a root requires re-signing. Every admitted module still gets the full trust,
-  revocation, ABI and dependency checks, the declared root must be registered as a command group,
-  and `module list`, `doctor` and other diagnostics always load everything. Skipped modules are
-  never executed for that invocation.
-- `module install`/`update`/`rollback` stage and validate through the production loader, which
-  executes the package's module code (`Register`/`Configure`) before the tree is moved into place.
-  That is an intentional part of installation, not a verification-only step; `module verify` is the
-  trust-only path that never loads the assembly. Accepted digests are recorded in a local trust
-  history, which is audit evidence, not an execution grant.
+  revocation, ABI and dependency checks, and the declared root must be registered as a command
+  group. `module list`, `module show`, `module audit`, `module schema`, the `completion` shell
+  script commands and `cache status` use the passive data-only read path before product setup and
+  never load module code; `doctor` and other diagnostics still compose the active host. Skipped
+  modules are never executed for that invocation.
+- `module install`/`update`/`rollback` stage a package and inspect it data-only: manifest schema
+  and host API, trust evidence and revocation, assembly ABI, entry metadata, declared dependencies
+  and the sealed file-tree digest. Package code does not execute during the mutation. The next
+  launcher startup loads an admitted module as trusted in-process code, and `module verify` uses the
+  same data-only inspection without loading the assembly. Accepted digests are recorded in a local
+  trust history, which is audit evidence, not an execution grant.
 - A pinned host requires `signatureVersion: 4` and refuses versions 1, 2 and 3; a manifest that
   declares `platforms` requires `signatureVersion: 5`. Versions 2, 3, 4 and 5 cover the manifest
   identity, the entry digest and every regular file in the module directory; the loader refuses a

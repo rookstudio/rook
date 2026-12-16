@@ -921,15 +921,14 @@ rl module restore
 rl module restore --lock ./modules.lock.json
 ```
 
-`rl module verify` is trust-only by default: it unpacks a package, reads `module.json`, checks
-schema and host API compatibility, the assembly digest, signature, revocation policy and declared
-`after` dependencies, and never loads the assembly or calls `Register`. Pass `--load` to stage the
-package in a temporary root and run the production loader, which proves the entry type and
-`Register`; that opt-in executes module code and does not install the package. `install`, `update`, `rollback`,
-`registry install` and `registry update` are different: they stage the package and run the production
-`LauncherModuleLoader`, which constructs the module and calls `Register`/`Configure`, because that
-is how the host proves the package is loadable. Installing a package therefore executes trusted
-code even if a later deployment policy refuses it at startup.
+`rl module verify` unpacks a package, reads `module.json`, checks schema and host API
+compatibility, the assembly digest, signature, revocation policy, assembly ABI, entry metadata,
+declared dependencies and the file-tree digest, and never loads the assembly or calls `Register`.
+Pass `--load` to request the same structural entry metadata check; no assembly is loaded or module
+code executed. `install`, `update`, `rollback`, `registry install` and `registry update` stage
+packages through the same data-only inspection before committing them. No package code executes
+during a package mutation; the next launcher startup loads an admitted module as trusted in-process
+code, so a later deployment policy refusal does not make the install execute it.
 
 `rl module registry update ID` and `--all` resolve the newest signed offer for installed modules
 whose manifest declares `distribution: registry`; they reuse the registry install path, so the
@@ -973,12 +972,13 @@ permissions and settings, origin (`bundled` or `user`), plus an explicit trusted
 without loading module code or calling `Register`; it reports the evidence (`unsigned`,
 `digest-only`, `signed`, `revoked`), permissions, revocation and trust-history findings, and exits
 non-zero on a finding. `install` accepts a directory or a `.zip`/`.tar`/`.tar.gz`/`.tgz` package
-containing `module.json` at its root or inside one top-level directory. It stages the package, runs
-the same `LauncherModuleLoader` and trust policy the next startup will use, and only then moves it
-under `<writable module root>/<id>`. An existing target requires `--replace`; removal requires
-`--yes`. Both report the daemon reload when one is running. A package that fails the manifest,
-contract, digest, signature or revocation check leaves no installed target and cleans its staging
-directory.
+containing `module.json` at its root or inside one top-level directory. It stages the package,
+inspects the manifest, trust policy, ABI, entry metadata, dependencies and file tree data-only, and
+only then moves it under `<writable module root>/<id>`. Package code does not execute during the
+mutation; the next startup loads the admitted module as trusted in-process code. An existing target
+requires `--replace`; removal requires `--yes`. Both report the daemon reload when one is running.
+A package that fails the manifest, contract, digest, signature, revocation, ABI or entry metadata
+check leaves no installed target and cleans its staging directory.
 
 `after` is a load-order and dependency edge, not just ordering: at startup a module whose named
 dependency is neither installed nor supplied by the caller is reported and skipped, and modules

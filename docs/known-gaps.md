@@ -172,12 +172,12 @@ supported.
   4 and refuses versions 1, 2 and 3, and requires version 5 when `platforms` is declared. Registry
   installs verify a whole-archive SHA-256 before extraction; a local directory install has no
   archive digest, so versions 2 and later bind sibling files.
-- `rl module verify` is trust-only by default: it checks manifest, compatibility, digest, signature,
-  revocation and declared dependencies without loading the assembly. `--load` is the explicit
-  opt-in that stages the package in a temporary root and runs the production loader; it executes
-  module code and does not install. `install`, `update`, `rollback`,
-  `registry install` and `registry update` do run the package's module code during staging
-  validation, so installing executes trusted code even when deployment policy later refuses it.
+- `rl module verify` checks manifest, compatibility, digest, signature, revocation, assembly ABI,
+  entry metadata, declared dependencies and the file-tree digest without loading the assembly.
+  `--load` requests the same structural entry metadata check and never executes module code.
+  `install`, `update`, `rollback`, `registry install` and `registry update` stage packages through
+  the same data-only inspection; no package code executes during a package mutation. The next
+  launcher startup still loads an admitted module as trusted in-process code.
   Every mutating path resolves the signed revocation feed first; a revoked version is refused before
   any installed directory moves. A module root lock and a journal make installs, updates, rollbacks
   and index installs recoverable after a crash; the next module operation or launcher/daemon

@@ -67,9 +67,10 @@ claims the snapshotable verb.
 ## Completion cache
 
 `rl cache status` shows the frontend, snapshot path, age, revision and whether a Tab can be
-answered without composing the CLI. `rl cache refresh` writes the snapshot from the current
-catalog; `--force` rewrites a fresh one. The snapshot is completion-only: it is never consulted for
-command execution, and a stale or missing file falls back to the live CLI.
+answered without composing the CLI; it uses the passive reader without opening the product store.
+`rl cache refresh` writes the snapshot from the current catalog; `--force` rewrites a fresh one.
+The snapshot is completion-only: it is never consulted for command execution, and a stale or
+missing file falls back to the live CLI.
 
 ## Exit codes
 
@@ -90,6 +91,11 @@ rl module registry list
 rl module registry install minecraft
 rl status
 ```
+
+`rl module list`, `rl module show`, `rl module audit` and `rl module schema` read manifests,
+trust evidence and module trees directly; shell completion script generation
+(`rl completion bash|zsh|fish|powershell`) uses a minimal application without a product store or
+modules. These commands do not open `product.db`, start the plugin host or load module code.
 
 The same CLI is the authoring surface; no source checkout is required:
 

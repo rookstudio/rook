@@ -81,6 +81,6 @@ graph, so a signature could be carried over to a different `requires` range. A m
 declares `platforms` requires signature version 5, which also binds the sorted platform list.
 Signature version 6 is the Stage 3 canonical JSON payload: a domain-separated
 `rook.module.descriptor.v6` document binding the static descriptor, package format, declarations,
-dependency graph, command roots, games and sorted file digests; packed modules now emit version 6,
-while the pre-cut host still accepts earlier versions until the coordinated Stage 3 cut refuses
-them.
+dependency graph, command roots, games and sorted file digests; packed modules emit version 6 and
+`scripts/sign-module.sh --v6` signs module directories with the same payload, while the pre-cut
+host still accepts earlier versions until the coordinated Stage 3 cut refuses them.

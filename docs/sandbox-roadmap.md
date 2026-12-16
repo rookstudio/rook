@@ -386,6 +386,9 @@ capability layers, not mechanically by module:
   declarations/files, pinned verification, tamper refusal and unsupported package formats.
   `ModuleContract.Version` 5, manifest schema 5 exactness, removal of legacy authoring/isolated
   worker paths, registry format 2 enforcement and SDK/testing split remain pending.
+  `scripts/sign-module.sh --v6` emits the same canonical JSON and package format 2; a real
+  signed bundled module was accepted by the gate-built `rl module verify --trust-mode pinned`
+  path, and the existing v5 shell payload check still passes.
 - **Cut 2g/3c (durable ledger, epoch and locked claim foundation; selected host tests green):**
   `SandboxFileOperationLedger` persists claims, step states and operation bindings as bounded
   atomic JSON, reloads malformed or contradictory state fail-closed, and

@@ -8,11 +8,13 @@
 # roots and requires graph), and the declared operating-system platforms. Version 4
 # binds the graph and command roots but not platforms; version 3 binds the declarations
 # but not the graph; version 2 covers files only; version 1 covers the entry assembly
-# digest only. Pass --v4, --v3, --v2 or --v1 to emit an older payload.
+# digest only. --v6 emits domain-separated canonical JSON over the static descriptor,
+# package format 2, declarations, dependency graph and sorted file digests. Pass
+# --v4, --v3, --v2 or --v1 to emit an older payload.
 set -euo pipefail
 
 usage() {
-  printf 'Usage: %s <package-directory> <ec-private-key.pem> [--v1|--v2|--v3|--v4]\n' "$0" >&2
+  printf 'Usage: %s <package-directory> <ec-private-key.pem> [--v1|--v2|--v3|--v4|--v6]\n' "$0" >&2
 }
 
 signature_version=5
@@ -23,6 +25,7 @@ for argument in "$@"; do
     --v2) signature_version=2 ;;
     --v3) signature_version=3 ;;
     --v4) signature_version=4 ;;
+    --v6) signature_version=6 ;;
     --help|-h) usage; exit 0 ;;
     *) positional+=("$argument") ;;
   esac
@@ -60,6 +63,108 @@ trap 'rm -f "$payload" "${payload}.sig" "${payload}.files" "${payload}.files.jso
 if [ "$signature_version" -eq 1 ]; then
   # Version 1 canonical text: identity, entry digest and sorted permissions only.
   printf '%s\n%s\n%s\n%s\n%s\n' "$id" "$version" "$sha" "$minimum" "$permissions" >"$payload"
+elif [ "$signature_version" -eq 6 ]; then
+  # Version 6 canonical JSON: a UTF-8 domain prefix followed by one deterministic descriptor
+  # document binding the declarations, dependency graph, games, command roots, package format
+  # and every covered file. Field and array order must match ModuleSignaturePayload.
+  files_tsv="${payload}.files"
+  : >"$files_tsv"
+  (
+    cd "$package"
+    find . -type f ! -name module.json -printf '%P\n'
+  ) | LC_ALL=C sort | while IFS= read -r relative; do
+    [ -n "$relative" ] || continue
+    digest=$(sha256sum "$package/$relative" | cut -d' ' -f1)
+    printf '%s\t%s\n' "$relative" "$digest" >>"$files_tsv"
+  done
+  [ -s "$files_tsv" ] || {
+    printf 'No files to sign in %s\n' "$package" >&2
+    exit 1
+  }
+  grep -qxF "$assembly"$'\t'"$sha" "$files_tsv" || {
+    printf 'Entry assembly %s is not in the generated file list\n' "$assembly" >&2
+    exit 1
+  }
+  jq -R -s '
+    split("\n")
+    | map(select(length > 0) | split("\t") | {path: .[0], sha256: .[1]})
+  ' "$files_tsv" >"${payload}.files.json"
+  descriptor=$(jq -c -a \
+    --arg sha "$sha" \
+    --argjson version "$signature_version" \
+    --argjson files "$(cat "${payload}.files.json")" \
+    '
+      def norm: if . == null then ""
+        else (tostring | gsub("^\\s+|\\s+$"; "") | ascii_downcase) end;
+      . as $m
+      | ($m.schemaVersion // 1) as $schema
+      | {
+          id: $m.id,
+          version: ($m.version // "1.0.0"),
+          entrySha256: $sha,
+          minHostApi: ($m.minHostApi // 1),
+          signatureVersion: $version,
+          packageFormat: 2,
+          permissions: (($m.permissions // []) | sort),
+          declarations: {
+            schemaVersion: $schema,
+            kind: ($m.kind | norm),
+            distribution: ($m.distribution | norm),
+            assembly: $m.assembly,
+            entry: $m.entry,
+            execution: (($m.execution // "in-process") | norm),
+            contractVersion: (if ($m | has("contractVersion")) and $m.contractVersion != null
+              then $m.contractVersion else null end),
+            after: (($m.after // []) | sort),
+            afterOptional: ((if $schema >= 2 then ($m.afterOptional // []) else [] end) | sort),
+            settings: (($m.settings // []) | sort),
+            capabilities: (($m.capabilities // []) | sort),
+            platforms: (($m.platforms // []) | sort),
+            requires: (
+              ([($m.requires // [])[]
+                | select(. != null)
+                | {
+                    id: .id,
+                    range: ((.range // "*") | tostring
+                      | gsub("^\\s+|\\s+$"; "")
+                      | if . == "" then "*" else . end),
+                    optional: (.optional // false)
+                  }]
+               + [($m.after // [])[]
+                  | select((tostring | gsub("^\\s+|\\s+$"; "")) != "")
+                  | {id: ., range: "*", optional: false}]
+               + (if $schema >= 2 then
+                    [($m.afterOptional // [])[]
+                     | select((tostring | gsub("^\\s+|\\s+$"; "")) != "")
+                     | {id: ., range: "*", optional: true}]
+                  else [] end))
+              | sort_by(.id, .range, .optional)
+            ),
+            games: (
+              (($m.contributes.games // [])
+               | map(
+                   . as $g
+                   | {
+                       id: $g.id,
+                       name: $g.name,
+                       storeIds: (if ($g | has("storeIds")) and $g.storeIds != null
+                         then ($g.storeIds | to_entries | sort_by(.key) | from_entries)
+                         else null end),
+                       executable: (if ($g | has("executable")) and $g.executable != null
+                         then $g.executable else null end),
+                       roots: (if ($g | has("roots")) and $g.roots != null
+                         then ($g.roots | sort) else null end),
+                       tools: (if ($g | has("tools")) and $g.tools != null
+                         then ($g.tools | sort) else null end)
+                     }))
+               | sort_by(.id, .name)
+            ),
+            commandRoots: (($m.contributes.commandRoots // []) | unique)
+          },
+          files: $files
+        }
+    ' "$package/module.json")
+  { printf 'rook.module.descriptor.v6\n'; printf '%s' "$descriptor"; } >"$payload"
 else
   # Version 2, 3 and 4 cover every file except module.json itself. Paths are relative
   # to the package directory, use forward slashes and are sorted by ordinal path.
@@ -185,6 +290,7 @@ else
      | .signature = $signature
      | .signatureAlgorithm = "ecdsa-p256-sha256"
      | .signatureVersion = $version
+     | if $version == 6 then .packageFormat = 2 else . end
      | .files = $files' \
     "$package/module.json" >"$package/module.json.new"
 fi

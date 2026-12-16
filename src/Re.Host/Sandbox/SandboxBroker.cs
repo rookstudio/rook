@@ -1,0 +1,587 @@
+namespace Re.Host.Sandbox;
+
+/// <summary>Host-owned authority skeleton for one profile. It computes effective scope by
+/// intersection, issues opaque invocation-scoped resource handles, binds single-use approval
+/// tickets to a plan digest and invocation, tracks the shared policy epoch and fences effects
+/// through the operation ledger and journal hooks. Nothing executes guest code here.</summary>
+internal sealed class SandboxBroker
+{
+    private readonly object _gate = new();
+    private readonly ISandboxOperationLedger _ledger;
+    private readonly ISandboxOperationJournal? _journal;
+    private readonly Func<int, string>? _tokenGenerator;
+    private readonly Dictionary<string, ResourceRecord> _resources = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ApprovalRecord> _approvals = new(StringComparer.Ordinal);
+    private long _policyEpoch = 1;
+
+    internal SandboxBroker(
+        ISandboxOperationLedger? ledger = null,
+        ISandboxOperationJournal? journal = null,
+        Func<int, string>? tokenGenerator = null)
+    {
+        _ledger = ledger ?? new SandboxInMemoryOperationLedger();
+        _journal = journal;
+        _tokenGenerator = tokenGenerator;
+    }
+
+    internal long PolicyEpoch
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _policyEpoch;
+            }
+        }
+    }
+
+    /// <summary>Advances the shared policy epoch. Existing tickets, handles and invocations from
+    /// earlier epochs are refused at use.</summary>
+    internal long AdvancePolicyEpoch()
+    {
+        lock (_gate)
+        {
+            _policyEpoch++;
+            return _policyEpoch;
+        }
+    }
+
+    internal SandboxBrokerResult<SandboxEffectiveScope> EvaluateAuthority(
+        SandboxInvocationBinding invocation,
+        SandboxAuthorityLayers layers,
+        string operation,
+        string resource,
+        DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(layers);
+        lock (_gate)
+        {
+            return EvaluateAuthorityLocked(invocation, layers, operation, resource, now);
+        }
+    }
+
+    internal SandboxBrokerResult<SandboxResourceHandle> IssueResource(
+        SandboxInvocationBinding invocation,
+        SandboxAuthorityLayers layers,
+        SandboxResourceRequest request,
+        DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(layers);
+        lock (_gate)
+        {
+            if (request is null || !request.IsWellFormed(SandboxChannelLimits.Default))
+            {
+                return SandboxBrokerResult<SandboxResourceHandle>.Denied(
+                    new(SandboxBrokerRefusalReason.InvalidRequest, "resource request is invalid"));
+            }
+
+            var decision = EvaluateAuthorityLocked(
+                invocation,
+                layers,
+                request.Operation,
+                request.ObjectIdentity,
+                now);
+            if (!decision.Succeeded)
+                return SandboxBrokerResult<SandboxResourceHandle>.Denied(decision.Refusal!);
+
+            if (request.ExpiresAt is { } requestedExpiry && now >= requestedExpiry)
+            {
+                return SandboxBrokerResult<SandboxResourceHandle>.Denied(
+                    new(SandboxBrokerRefusalReason.GrantExpired, "resource expiry is not in the future"));
+            }
+
+            var effective = decision.Value!;
+            var expiresAt = Earliest(effective.ExpiresAt, request.ExpiresAt);
+            var token = TryCreateToken(_resources.ContainsKey);
+            if (token is null)
+            {
+                return SandboxBrokerResult<SandboxResourceHandle>.Denied(
+                    new(SandboxBrokerRefusalReason.InvalidRequest, "could not allocate a unique resource handle"));
+            }
+
+            _resources[token] = new ResourceRecord
+            {
+                Operation = request.Operation,
+                ObjectIdentity = request.ObjectIdentity,
+                AccessMode = request.AccessMode,
+                InvocationId = invocation.InvocationId,
+                SessionId = invocation.SessionId,
+                Principal = invocation.Principal,
+                PolicyEpoch = _policyEpoch,
+                MaxUses = request.MaxUses,
+                ExpiresAt = expiresAt,
+            };
+            return SandboxBrokerResult<SandboxResourceHandle>.Success(new SandboxResourceHandle(token));
+        }
+    }
+
+    internal SandboxBrokerResult<SandboxResourceUse> UseResource(
+        SandboxResourceHandle handle,
+        SandboxInvocationBinding invocation,
+        string operation,
+        string accessMode,
+        DateTimeOffset now)
+    {
+        lock (_gate)
+        {
+            if (handle is null
+                || string.IsNullOrEmpty(handle.Value)
+                || !_resources.TryGetValue(handle.Value, out var record))
+            {
+                return SandboxBrokerResult<SandboxResourceUse>.Denied(
+                    new(SandboxBrokerRefusalReason.ResourceInvalid, "resource handle is unknown or foreign"));
+            }
+
+            if (invocation is null || !invocation.IsWellFormed(SandboxChannelLimits.Default))
+            {
+                return SandboxBrokerResult<SandboxResourceUse>.Denied(
+                    new(SandboxBrokerRefusalReason.ResourceScope, "invocation binding is invalid"));
+            }
+
+            if (!string.Equals(record.InvocationId, invocation.InvocationId, StringComparison.Ordinal)
+                || !string.Equals(record.SessionId, invocation.SessionId, StringComparison.Ordinal)
+                || !string.Equals(record.Principal, invocation.Principal, StringComparison.Ordinal))
+            {
+                return SandboxBrokerResult<SandboxResourceUse>.Denied(
+                    new(SandboxBrokerRefusalReason.ResourceScope, "resource handle belongs to another invocation"));
+            }
+
+            if (invocation.PolicyEpoch != _policyEpoch || record.PolicyEpoch != _policyEpoch)
+            {
+                return SandboxBrokerResult<SandboxResourceUse>.Denied(
+                    new(SandboxBrokerRefusalReason.PolicyEpochMismatch, "resource handle policy epoch is stale"));
+            }
+
+            var maxFieldBytes = SandboxChannelLimits.Default.MaxFieldBytes;
+            if (!SandboxFieldValidation.IsField(operation, maxFieldBytes)
+                || !SandboxFieldValidation.IsField(accessMode, maxFieldBytes))
+            {
+                return SandboxBrokerResult<SandboxResourceUse>.Denied(
+                    new(SandboxBrokerRefusalReason.InvalidRequest, "resource use is invalid"));
+            }
+
+            if (record.ExpiresAt is { } expiresAt && now >= expiresAt)
+            {
+                return SandboxBrokerResult<SandboxResourceUse>.Denied(
+                    new(SandboxBrokerRefusalReason.ResourceExpired, "resource handle is expired"));
+            }
+
+            if (!string.Equals(record.Operation, operation, StringComparison.Ordinal)
+                || !string.Equals(record.AccessMode, accessMode, StringComparison.Ordinal))
+            {
+                return SandboxBrokerResult<SandboxResourceUse>.Denied(
+                    new(SandboxBrokerRefusalReason.ResourceScope, "resource handle is bound to another operation or mode"));
+            }
+
+            if (record.UsageCount >= record.MaxUses)
+            {
+                return SandboxBrokerResult<SandboxResourceUse>.Denied(
+                    record.MaxUses == 1
+                        ? new(SandboxBrokerRefusalReason.ResourceReplay, "single-use resource handle was replayed")
+                        : new(SandboxBrokerRefusalReason.ResourceExhausted, "resource handle usage limit is exhausted"));
+            }
+
+            record.UsageCount++;
+            return SandboxBrokerResult<SandboxResourceUse>.Success(new SandboxResourceUse(
+                record.Operation,
+                record.ObjectIdentity,
+                record.AccessMode,
+                record.UsageCount));
+        }
+    }
+
+    internal SandboxBrokerResult<SandboxApprovalTicket> IssueApprovalTicket(
+        SandboxInvocationBinding invocation,
+        string planDigest,
+        DateTimeOffset now,
+        TimeSpan lifetime)
+    {
+        lock (_gate)
+        {
+            var invocationRefusal = ValidateInvocationLocked(invocation);
+            if (invocationRefusal is not null)
+                return SandboxBrokerResult<SandboxApprovalTicket>.Denied(invocationRefusal);
+            if (!SandboxFieldValidation.IsDigest(planDigest))
+            {
+                return SandboxBrokerResult<SandboxApprovalTicket>.Denied(
+                    new(SandboxBrokerRefusalReason.ApprovalChanged, "plan digest is invalid"));
+            }
+
+            if (lifetime <= TimeSpan.Zero)
+            {
+                return SandboxBrokerResult<SandboxApprovalTicket>.Denied(
+                    new(SandboxBrokerRefusalReason.ApprovalChanged, "approval lifetime must be positive"));
+            }
+
+            DateTimeOffset expiresAt;
+            try
+            {
+                expiresAt = now + lifetime;
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                return SandboxBrokerResult<SandboxApprovalTicket>.Denied(
+                    new(SandboxBrokerRefusalReason.ApprovalChanged, "approval lifetime is out of range"));
+            }
+
+            var token = TryCreateToken(_approvals.ContainsKey);
+            if (token is null)
+            {
+                return SandboxBrokerResult<SandboxApprovalTicket>.Denied(
+                    new(SandboxBrokerRefusalReason.ApprovalChanged, "could not allocate a unique approval ticket"));
+            }
+
+            _approvals[token] = new ApprovalRecord
+            {
+                InvocationId = invocation.InvocationId,
+                SessionId = invocation.SessionId,
+                Principal = invocation.Principal,
+                PlanDigest = planDigest,
+                PolicyEpoch = _policyEpoch,
+                ExpiresAt = expiresAt,
+            };
+            return SandboxBrokerResult<SandboxApprovalTicket>.Success(new SandboxApprovalTicket(token));
+        }
+    }
+
+    internal SandboxBrokerResult<SandboxApprovalReceipt> ConsumeApprovalTicket(
+        SandboxApprovalTicket? ticket,
+        SandboxInvocationBinding invocation,
+        string planDigest,
+        DateTimeOffset now)
+    {
+        lock (_gate)
+        {
+            var invocationRefusal = ValidateInvocationLocked(invocation);
+            if (invocationRefusal is not null)
+                return SandboxBrokerResult<SandboxApprovalReceipt>.Denied(invocationRefusal);
+            var approvalRefusal = ValidateApprovalLocked(
+                ticket,
+                invocation,
+                planDigest,
+                now,
+                out var approval);
+            if (approvalRefusal is not null)
+                return SandboxBrokerResult<SandboxApprovalReceipt>.Denied(approvalRefusal);
+            approval!.Consumed = true;
+            return SandboxBrokerResult<SandboxApprovalReceipt>.Success(
+                new SandboxApprovalReceipt(ticket!.Value, planDigest, _policyEpoch));
+        }
+    }
+
+    /// <summary>Claims one operation step. A matching duplicate returns the existing ledger state
+    /// without consuming another ticket or dispatching again; changed inputs, plan or principal
+    /// reuse is refused.</summary>
+    internal SandboxBrokerResult<SandboxOperationClaim> BeginOperation(
+        SandboxInvocationBinding invocation,
+        SandboxOperationRequest request,
+        DateTimeOffset now)
+    {
+        lock (_gate)
+        {
+            var invocationRefusal = ValidateInvocationLocked(invocation);
+            if (invocationRefusal is not null)
+                return SandboxBrokerResult<SandboxOperationClaim>.Denied(invocationRefusal);
+            if (request is null || !request.IsWellFormed(SandboxChannelLimits.Default))
+            {
+                return SandboxBrokerResult<SandboxOperationClaim>.Denied(
+                    new(SandboxBrokerRefusalReason.InvalidRequest, "operation request is invalid"));
+            }
+
+            var ticketId = request.Ticket?.Value ?? string.Empty;
+            if (_ledger.TryGetEntry(request.Operation, request.Step, out var existing))
+            {
+                if (string.Equals(existing.InputDigest, request.InputDigest, StringComparison.Ordinal)
+                    && string.Equals(existing.PlanDigest, request.PlanDigest, StringComparison.Ordinal)
+                    && string.Equals(existing.TicketId, ticketId, StringComparison.Ordinal)
+                    && string.Equals(existing.Principal, invocation.Principal, StringComparison.Ordinal)
+                    && string.Equals(existing.InvocationId, invocation.InvocationId, StringComparison.Ordinal))
+                {
+                    return SandboxBrokerResult<SandboxOperationClaim>.Success(
+                        new SandboxOperationClaim(SandboxOperationClaimKind.Existing, existing));
+                }
+
+                return SandboxBrokerResult<SandboxOperationClaim>.Denied(
+                    new(SandboxBrokerRefusalReason.LedgerReuse, "operation step was already claimed with different inputs"));
+            }
+
+            if (_ledger.TryGetBinding(request.Operation, out var binding)
+                && (!string.Equals(binding.Principal, invocation.Principal, StringComparison.Ordinal)
+                    || !string.Equals(binding.InputDigest, request.InputDigest, StringComparison.Ordinal)
+                    || !string.Equals(binding.PlanDigest, request.PlanDigest, StringComparison.Ordinal)
+                    || !string.Equals(binding.InvocationId, invocation.InvocationId, StringComparison.Ordinal)))
+            {
+                return SandboxBrokerResult<SandboxOperationClaim>.Denied(
+                    new(SandboxBrokerRefusalReason.LedgerReuse, "operation is bound to different inputs or plan"));
+            }
+
+            if (request.Ticket is null)
+            {
+                return SandboxBrokerResult<SandboxOperationClaim>.Denied(
+                    new(SandboxBrokerRefusalReason.ApprovalMissing, "operation requires an approval ticket"));
+            }
+
+            var approvalRefusal = ValidateApprovalLocked(
+                request.Ticket,
+                invocation,
+                request.PlanDigest,
+                now,
+                out var approval);
+            if (approvalRefusal is not null)
+                return SandboxBrokerResult<SandboxOperationClaim>.Denied(approvalRefusal);
+
+            if (request.PredecessorStep is not null)
+            {
+                if (!_ledger.TryGetEntry(request.Operation, request.PredecessorStep, out var predecessor)
+                    || predecessor.State != SandboxLedgerState.Success)
+                {
+                    return SandboxBrokerResult<SandboxOperationClaim>.Denied(
+                        new(SandboxBrokerRefusalReason.LedgerPredecessor, "predecessor step has not succeeded"));
+                }
+            }
+
+            approval!.Consumed = true;
+            var entry = new SandboxLedgerEntry(
+                request.Operation,
+                request.Step,
+                request.InputDigest,
+                request.PlanDigest,
+                request.Ticket.Value,
+                invocation.Principal,
+                invocation.InvocationId,
+                _policyEpoch,
+                SandboxLedgerState.Intent);
+            var operationBinding = new SandboxOperationBinding(
+                invocation.Principal,
+                request.InputDigest,
+                request.PlanDigest,
+                invocation.InvocationId);
+            _ledger.CommitClaim(entry, operationBinding);
+            _journal?.Append(new SandboxJournalRecord(
+                SandboxJournalKind.Intent,
+                entry,
+                _policyEpoch,
+                now));
+            return SandboxBrokerResult<SandboxOperationClaim>.Success(
+                new SandboxOperationClaim(SandboxOperationClaimKind.Claimed, entry));
+        }
+    }
+
+    internal SandboxBrokerResult<SandboxLedgerEntry> CompleteOperation(
+        SandboxOperationClaim claim,
+        DateTimeOffset now)
+    {
+        lock (_gate)
+        {
+            if (claim is null || claim.Entry is null)
+            {
+                return SandboxBrokerResult<SandboxLedgerEntry>.Denied(
+                    new(SandboxBrokerRefusalReason.InvalidRequest, "operation claim is invalid"));
+            }
+
+            var entry = claim.Entry;
+            if (claim.Kind == SandboxOperationClaimKind.Existing)
+            {
+                if (!_ledger.TryGetEntry(entry.Operation, entry.Step, out var current))
+                {
+                    return SandboxBrokerResult<SandboxLedgerEntry>.Denied(
+                        new(SandboxBrokerRefusalReason.LedgerReuse, "existing operation claim is missing"));
+                }
+
+                return SandboxBrokerResult<SandboxLedgerEntry>.Success(current);
+            }
+
+            if (!_ledger.TrySetState(
+                    entry.Operation,
+                    entry.Step,
+                    SandboxLedgerState.Success,
+                    out var updated))
+            {
+                if (!_ledger.TryGetEntry(entry.Operation, entry.Step, out var current))
+                {
+                    return SandboxBrokerResult<SandboxLedgerEntry>.Denied(
+                        new(SandboxBrokerRefusalReason.LedgerReuse, "claimed operation is missing"));
+                }
+
+                return SandboxBrokerResult<SandboxLedgerEntry>.Success(current);
+            }
+
+            _journal?.Append(new SandboxJournalRecord(
+                SandboxJournalKind.Success,
+                updated,
+                _policyEpoch,
+                now));
+            return SandboxBrokerResult<SandboxLedgerEntry>.Success(updated);
+        }
+    }
+
+    /// <summary>Recovery hook: every unfinished intent becomes indeterminate and can never be
+    /// replayed as a fresh effect.</summary>
+    internal IReadOnlyList<SandboxLedgerEntry> RecoverLedger(DateTimeOffset now)
+    {
+        lock (_gate)
+        {
+            var recovered = _ledger.MarkIndeterminate();
+            foreach (var entry in recovered)
+            {
+                _journal?.Append(new SandboxJournalRecord(
+                    SandboxJournalKind.Indeterminate,
+                    entry,
+                    _policyEpoch,
+                    now));
+            }
+
+            return recovered;
+        }
+    }
+
+    internal bool TryGetLedgerEntry(string operation, string step, out SandboxLedgerEntry entry)
+    {
+        lock (_gate)
+        {
+            return _ledger.TryGetEntry(operation, step, out entry);
+        }
+    }
+
+    private SandboxBrokerResult<SandboxEffectiveScope> EvaluateAuthorityLocked(
+        SandboxInvocationBinding? invocation,
+        SandboxAuthorityLayers layers,
+        string operation,
+        string resource,
+        DateTimeOffset now)
+    {
+        var invocationRefusal = ValidateInvocationLocked(invocation);
+        if (invocationRefusal is not null)
+            return SandboxBrokerResult<SandboxEffectiveScope>.Denied(invocationRefusal);
+        var effective = layers.Intersect();
+        if (effective.IsEmpty)
+        {
+            return SandboxBrokerResult<SandboxEffectiveScope>.Denied(
+                new(SandboxBrokerRefusalReason.ScopeDenied, "effective authority scope is empty"));
+        }
+
+        if (effective.ExpiresAt is { } expiresAt && now >= expiresAt)
+        {
+            return SandboxBrokerResult<SandboxEffectiveScope>.Denied(
+                new(SandboxBrokerRefusalReason.GrantExpired, "effective authority scope is expired"));
+        }
+
+        if (!effective.Operations.Contains(operation)
+            || !effective.Resources.Contains(resource))
+        {
+            return SandboxBrokerResult<SandboxEffectiveScope>.Denied(
+                new(SandboxBrokerRefusalReason.ScopeDenied, "operation or resource is outside effective scope"));
+        }
+
+        return SandboxBrokerResult<SandboxEffectiveScope>.Success(effective);
+    }
+
+    private SandboxBrokerRefusal? ValidateInvocationLocked(SandboxInvocationBinding? invocation)
+    {
+        if (invocation is null || !invocation.IsWellFormed(SandboxChannelLimits.Default))
+        {
+            return new(SandboxBrokerRefusalReason.InvalidRequest, "invocation binding is invalid");
+        }
+
+        if (invocation.PolicyEpoch != _policyEpoch)
+        {
+            return new(
+                SandboxBrokerRefusalReason.PolicyEpochMismatch,
+                "invocation policy epoch does not match the current epoch");
+        }
+
+        return null;
+    }
+
+    private SandboxBrokerRefusal? ValidateApprovalLocked(
+        SandboxApprovalTicket? ticket,
+        SandboxInvocationBinding invocation,
+        string planDigest,
+        DateTimeOffset now,
+        out ApprovalRecord? approval)
+    {
+        approval = null;
+        if (ticket is null || string.IsNullOrEmpty(ticket.Value))
+            return new(SandboxBrokerRefusalReason.ApprovalMissing, "approval ticket is missing");
+        if (!_approvals.TryGetValue(ticket.Value, out var record))
+            return new(SandboxBrokerRefusalReason.ApprovalMissing, "approval ticket is missing");
+
+        if (invocation.PolicyEpoch != _policyEpoch || record.PolicyEpoch != _policyEpoch)
+        {
+            return new(
+                SandboxBrokerRefusalReason.PolicyEpochMismatch,
+                "approval ticket policy epoch is stale");
+        }
+
+        if (!string.Equals(record.InvocationId, invocation.InvocationId, StringComparison.Ordinal)
+            || !string.Equals(record.SessionId, invocation.SessionId, StringComparison.Ordinal)
+            || !string.Equals(record.Principal, invocation.Principal, StringComparison.Ordinal))
+        {
+            return new(
+                SandboxBrokerRefusalReason.ApprovalChanged,
+                "approval ticket is bound to another invocation");
+        }
+
+        if (!SandboxFieldValidation.IsDigest(planDigest)
+            || !string.Equals(record.PlanDigest, planDigest, StringComparison.Ordinal))
+        {
+            return new(
+                SandboxBrokerRefusalReason.ApprovalChanged,
+                "approval ticket is bound to another plan digest");
+        }
+
+        if (now >= record.ExpiresAt)
+            return new(SandboxBrokerRefusalReason.ApprovalExpired, "approval ticket is expired");
+        if (record.Consumed)
+            return new(SandboxBrokerRefusalReason.ApprovalReused, "approval ticket was already consumed");
+        approval = record;
+        return null;
+    }
+
+    private string? TryCreateToken(Func<string, bool> exists)
+    {
+        var maxFieldBytes = SandboxChannelLimits.Default.MaxFieldBytes;
+        for (var attempt = 0; attempt < 8; attempt++)
+        {
+            var token = SandboxProtocol.NewOpaqueToken(_tokenGenerator);
+            if (SandboxFieldValidation.IsField(token, maxFieldBytes) && !exists(token))
+                return token;
+        }
+
+        return null;
+    }
+
+    private static DateTimeOffset? Earliest(DateTimeOffset? left, DateTimeOffset? right)
+    {
+        if (left is null)
+            return right;
+        if (right is null)
+            return left;
+        return left.Value <= right.Value ? left : right;
+    }
+
+    private sealed class ResourceRecord
+    {
+        internal required string Operation { get; init; }
+        internal required string ObjectIdentity { get; init; }
+        internal required string AccessMode { get; init; }
+        internal required string InvocationId { get; init; }
+        internal required string SessionId { get; init; }
+        internal required string Principal { get; init; }
+        internal required long PolicyEpoch { get; init; }
+        internal required int MaxUses { get; init; }
+        internal DateTimeOffset? ExpiresAt { get; init; }
+        internal int UsageCount { get; set; }
+    }
+
+    private sealed class ApprovalRecord
+    {
+        internal required string InvocationId { get; init; }
+        internal required string SessionId { get; init; }
+        internal required string Principal { get; init; }
+        internal required string PlanDigest { get; init; }
+        internal required long PolicyEpoch { get; init; }
+        internal required DateTimeOffset ExpiresAt { get; init; }
+        internal bool Consumed { get; set; }
+    }
+}

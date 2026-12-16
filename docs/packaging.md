@@ -14,10 +14,11 @@ paths produce and validate one artifact shape.
 
 - `artifacts/rl-linux-x64.tar.gz`: self-contained `rl`, its native libraries beside it
   (`libSkiaSharp.so`, `libe_sqlite3.so`), `rl-complete`, `release-inventory.json`,
-  `modules/accounts`, `modules/sharing`, the bundled base modules and `sdk-feed/` with the matching
-  `Re.Module.Contracts`, `Re.Module.Sdk` and `Re.Module.Testing` packages. Optional providers and
-  games are separate packages. Native libraries travel unextracted beside the single-file managed
-  host so a passive command does not create a hash directory under `$HOME/.net`.
+  `modules/accounts`, `modules/sharing`, the bundled base modules, `sdk-feed/` with the matching
+  `Re.Module.Contracts`, `Re.Module.Sdk` and `Re.Module.Testing` packages, and the Linux x86-64
+  prototype confinement helper at `native/rook-sandbox`. Optional providers and games are separate
+  packages. Native libraries travel unextracted beside the single-file managed host so a passive
+  command does not create a hash directory under `$HOME/.net`.
 - `artifacts/rl-linux-x64.tar.gz.sha256`: the digest written beside the archive; installers verify
   it automatically and fail closed on a mismatch. This is an integrity checksum, not a publisher
   signature.

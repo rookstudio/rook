@@ -1,0 +1,13 @@
+[package]
+name = "rook-sandbox"
+version = "0.1.0-pre"
+edition = "2021"
+license = "MPL-2.0"
+description = "Linux x86-64 confinement helper for Rook guest workers"
+publish = false
+
+[[bin]]
+name = "rook-sandbox"
+path = "src/main.rs"
+
+[dependencies]

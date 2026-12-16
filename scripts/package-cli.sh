@@ -8,7 +8,7 @@
 # Usage: scripts/package-cli.sh
 #
 # Output:
-#   artifacts/rl-publish/            rl + native libs, rl-complete, modules/, release-inventory.json, sdk-feed/
+#   artifacts/rl-publish/            rl + native libs, rl-complete, modules/, release-inventory.json, sdk-feed/, native/rook-sandbox
 #   artifacts/rl-linux-x64.tar.gz    release archive
 #   artifacts/rl-linux-x64.tar.gz.sha256
 set -euo pipefail
@@ -97,6 +97,10 @@ step 'module provenance'
 ./scripts/build-release-inventory.sh build "$publish_dir" "$rid" || fail 'release inventory'
 ./scripts/build-release-inventory.sh verify "$publish_dir" || fail 'release inventory verification'
 
+step 'native sandbox helper'
+./scripts/build-sandbox-helper.sh "$publish_dir/native" || fail 'native sandbox helper'
+[ -x "$publish_dir/native/rook-sandbox" ] || fail 'native sandbox helper is missing or not executable'
+
 step 'public SDK package build'
 ./scripts/pack-sdk.sh || fail 'public SDK packages did not build'
 sdk_version=$(sed -n 's:.*<Version>\([^<]*\)</Version>.*:\1:p' \
@@ -107,18 +111,18 @@ for package in Re.Module.Contracts Re.Module.Sdk Re.Module.Testing Re.Module.Ana
   cp "artifacts/sdk-feed/$package.$sdk_version.nupkg" "$publish_dir/sdk-feed/" || \
     fail "release sdk-feed is missing $package.$sdk_version"
 done
-[ "$(find "$publish_dir" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 7 ] || \
-  fail 'publish output must contain rl, rl-complete, libSkiaSharp.so, libe_sqlite3.so, modules/, release-inventory.json and sdk-feed/'
+[ "$(find "$publish_dir" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 8 ] || \
+  fail 'publish output must contain rl, rl-complete, libSkiaSharp.so, libe_sqlite3.so, modules/, release-inventory.json, sdk-feed/ and native/'
 
 step 'archive'
 # A module publish can leave MSBuild copy/hardlink work settling for a moment after the command
 # returns. Archive the completed tree, and retry once if a stable tree was not yet observable.
 tar_args=(--sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner)
-release_entries=(rl rl-complete "${native_libraries[@]}" modules release-inventory.json sdk-feed)
+release_entries=(rl rl-complete "${native_libraries[@]}" modules release-inventory.json sdk-feed native)
 if ! tar "${tar_args[@]}" -C "$publish_dir" -czf "$archive" "${release_entries[@]}"; then
   sleep 1
   tar "${tar_args[@]}" -C "$publish_dir" -czf "$archive" "${release_entries[@]}" \
-    || fail 'archive rl, rl-complete, native libraries, modules, release-inventory.json and sdk-feed'
+    || fail 'archive rl, rl-complete, native libraries, modules, release-inventory.json, sdk-feed and native helper'
 fi
 sha256sum "$archive" >"$archive.sha256" || fail 'checksum the archive'
 [ -s "$archive.sha256" ] || fail 'archive checksum is empty'

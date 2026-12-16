@@ -30,6 +30,8 @@ internal sealed class SandboxFixture : IDisposable
     internal string RuntimeRoot { get; }
     internal string PackageRoot { get; }
     internal string Executable { get; }
+    internal string TargetMarker { get; }
+    internal string HelperReleaseRoot { get; }
 
     internal SandboxFixture()
     {
@@ -39,7 +41,12 @@ internal sealed class SandboxFixture : IDisposable
         Directory.CreateDirectory(RuntimeRoot);
         Directory.CreateDirectory(PackageRoot);
         Executable = Path.Combine(RuntimeRoot, "worker");
-        File.WriteAllText(Executable, "#!/bin/sh\nexit 0\n");
+        TargetMarker = Path.Combine(Root, "target-ran");
+        HelperReleaseRoot = Path.Combine(Root, "release");
+        Directory.CreateDirectory(Path.Combine(HelperReleaseRoot, "native"));
+        File.WriteAllText(
+            Executable,
+            "#!/bin/sh\nprintf ran > '" + TargetMarker.Replace("'", "'\\''") + "'\n");
         MakeExecutable(Executable);
     }
 
@@ -71,6 +78,18 @@ internal sealed class SandboxFixture : IDisposable
         }
 
         return builder.ToImmutable();
+    }
+
+    internal string WriteHelper(string body, string fileName = "rook-sandbox") =>
+        WriteHelperIn(HelperReleaseRoot, body, fileName);
+
+    internal static string WriteHelperIn(string releaseRoot, string body, string fileName = "rook-sandbox")
+    {
+        var path = Path.Combine(releaseRoot, "native", fileName);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "#!/bin/sh\n" + body);
+        MakeExecutable(path);
+        return path;
     }
 
     internal static void MakeExecutable(string path)

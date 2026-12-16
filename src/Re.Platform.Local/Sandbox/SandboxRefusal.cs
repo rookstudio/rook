@@ -27,6 +27,19 @@ internal enum SandboxRefusalReason
     EnvironmentUnsafe,
     DiagnosticsNotDisabled,
     EnvironmentRuntimeMismatch,
+
+    // Executor, helper location and helper lifecycle.
+    HelperMissing,
+    HelperInvalid,
+    PlanUnavailable,
+    PlanInvalid,
+    ControlApplyFailed,
+    NamespaceUnavailable,
+    MountSetupFailed,
+    WxViolation,
+    WxUnverified,
+    HelperProtocolInvalid,
+    ProcessTeardownFailed,
 }
 
 /// <summary>One typed refusal. Detail is a bounded, non-secret explanation; Code is stable.</summary>
@@ -43,6 +56,7 @@ internal static class SandboxRefusals
     internal const string PlanRoot = "sandbox.plan.root";
     internal const string PlanRuntime = "sandbox.plan.runtime";
     internal const string PlanEnvironment = "sandbox.plan.environment";
+    internal const string PlanInvalid = "sandbox.plan.invalid";
 
     internal static string CodeFor(SandboxRefusalReason reason) => reason switch
     {
@@ -68,6 +82,19 @@ internal static class SandboxRefusals
         SandboxRefusalReason.EnvironmentUnsafe or
         SandboxRefusalReason.DiagnosticsNotDisabled or
         SandboxRefusalReason.EnvironmentRuntimeMismatch => PlanEnvironment,
+
+        SandboxRefusalReason.HelperMissing or
+        SandboxRefusalReason.HelperInvalid or
+        SandboxRefusalReason.PlanUnavailable or
+        SandboxRefusalReason.ControlApplyFailed or
+        SandboxRefusalReason.NamespaceUnavailable or
+        SandboxRefusalReason.MountSetupFailed or
+        SandboxRefusalReason.WxViolation or
+        SandboxRefusalReason.WxUnverified or
+        SandboxRefusalReason.HelperProtocolInvalid or
+        SandboxRefusalReason.ProcessTeardownFailed => Unavailable,
+
+        SandboxRefusalReason.PlanInvalid => PlanInvalid,
 
         _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, "unknown refusal reason"),
     };

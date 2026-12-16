@@ -8,7 +8,7 @@
 # Usage: scripts/package-cli.sh
 #
 # Output:
-#   artifacts/rl-publish/            rl, rl-complete, modules/, sdk-feed/
+#   artifacts/rl-publish/            rl + native libs, rl-complete, modules/, release-inventory.json, sdk-feed/
 #   artifacts/rl-linux-x64.tar.gz    release archive
 #   artifacts/rl-linux-x64.tar.gz.sha256
 set -euo pipefail
@@ -30,6 +30,7 @@ done
 rid=linux-x64
 publish_dir=artifacts/rl-publish
 archive=artifacts/rl-linux-x64.tar.gz
+native_libraries=(libSkiaSharp.so libe_sqlite3.so)
 
 step() { printf '\n\033[1m» %s\033[0m\n' "$1"; }
 fail() { printf '\n\033[31mPACKAGE FAILED\033[0m — %s\n' "$1" >&2; exit 1; }
@@ -66,8 +67,11 @@ dotnet publish tools/Re.Cli.Completion/Re.Cli.Completion.csproj \
   --nologo || fail 'publish rl-complete'
 [ -x "$publish_dir/rl" ] || fail 'published rl is missing or not executable'
 [ -x "$publish_dir/rl-complete" ] || fail 'published rl-complete is missing or not executable'
-[ "$(find "$publish_dir" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 3 ] || \
-  fail 'publish output must contain rl, rl-complete and modules/'
+for library in "${native_libraries[@]}"; do
+  [ -f "$publish_dir/$library" ] || fail "published rl is missing native library $library"
+done
+[ "$(find "$publish_dir" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 5 ] || \
+  fail 'publish output must contain rl, rl-complete, libSkiaSharp.so, libe_sqlite3.so and modules/'
 find "$publish_dir" -type f -name '*.pdb' -print -quit | \
   grep -q . && fail 'publish output contains debug symbols'
 find "$publish_dir" -type f -name '*.cs' -print -quit | \
@@ -90,6 +94,8 @@ done
 
 step 'module provenance'
 ./scripts/check-module-provenance.sh "$publish_dir" || fail 'base module provenance'
+./scripts/build-release-inventory.sh build "$publish_dir" "$rid" || fail 'release inventory'
+./scripts/build-release-inventory.sh verify "$publish_dir" || fail 'release inventory verification'
 
 step 'public SDK package build'
 ./scripts/pack-sdk.sh || fail 'public SDK packages did not build'
@@ -101,17 +107,18 @@ for package in Re.Module.Contracts Re.Module.Sdk Re.Module.Testing Re.Module.Ana
   cp "artifacts/sdk-feed/$package.$sdk_version.nupkg" "$publish_dir/sdk-feed/" || \
     fail "release sdk-feed is missing $package.$sdk_version"
 done
-[ "$(find "$publish_dir" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 4 ] || \
-  fail 'publish output must contain rl, rl-complete, modules/ and sdk-feed/'
+[ "$(find "$publish_dir" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 7 ] || \
+  fail 'publish output must contain rl, rl-complete, libSkiaSharp.so, libe_sqlite3.so, modules/, release-inventory.json and sdk-feed/'
 
 step 'archive'
 # A module publish can leave MSBuild copy/hardlink work settling for a moment after the command
 # returns. Archive the completed tree, and retry once if a stable tree was not yet observable.
 tar_args=(--sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner)
-if ! tar "${tar_args[@]}" -C "$publish_dir" -czf "$archive" rl rl-complete modules sdk-feed; then
+release_entries=(rl rl-complete "${native_libraries[@]}" modules release-inventory.json sdk-feed)
+if ! tar "${tar_args[@]}" -C "$publish_dir" -czf "$archive" "${release_entries[@]}"; then
   sleep 1
-  tar "${tar_args[@]}" -C "$publish_dir" -czf "$archive" rl rl-complete modules sdk-feed \
-    || fail 'archive rl, rl-complete, modules and sdk-feed'
+  tar "${tar_args[@]}" -C "$publish_dir" -czf "$archive" "${release_entries[@]}" \
+    || fail 'archive rl, rl-complete, native libraries, modules, release-inventory.json and sdk-feed'
 fi
 sha256sum "$archive" >"$archive.sha256" || fail 'checksum the archive'
 [ -s "$archive.sha256" ] || fail 'archive checksum is empty'

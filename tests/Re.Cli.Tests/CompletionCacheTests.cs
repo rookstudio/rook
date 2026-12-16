@@ -172,6 +172,35 @@ public sealed class CompletionCacheTests : IDisposable
     }
 
     [Fact]
+    public void InputsUseThePublishedCatalogGenerationInsteadOfModuleDirectories()
+    {
+        var paths = Paths();
+        var moduleRoot = ModuleRoot();
+        Directory.CreateDirectory(Path.Combine(moduleRoot, "game"));
+        var bundledRoot = BundledRoot();
+        var cache = new CompletionCache(
+            paths, moduleRoot, bundledRoot, ModuleTrustPolicy.Permissive, Revocation());
+        var descriptor = ModuleDescriptor.FromManifest(new ModuleManifest
+        {
+            Id = "game",
+            Version = "1.0.0",
+            Assembly = "Game.dll",
+            Entry = "Game.Entry",
+            MinHostApi = 4,
+        });
+        var store = ModuleCatalogStore.ForPaths(paths);
+        store.PublishIfChanged([descriptor]);
+
+        var inputs = cache.Inputs();
+
+        inputs.Files.Should().Contain(store.CurrentPath);
+        inputs.Files.Should().Contain(cache.RevisionPath);
+        inputs.Directories.Should().BeEmpty(
+            "module, bundled and config directory metadata is omitted for a catalog generation");
+        inputs.EnvironmentVariables.Should().Contain(ProductPaths.PortableRootVariable);
+    }
+
+    [Fact]
     public void MissingCacheIsReportedWithoutCreatingIt()
     {
         var paths = Paths();

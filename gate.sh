@@ -310,18 +310,24 @@ step 'public SDK package consumers'
 ./scripts/check-analyzer-package.sh || fail 'the module analyzer package did not work outside the checkout'
 
 step 'smoke published rl'
-# A self-contained startup can extract and JIT for several seconds on a loaded machine.
+# A self-contained startup can JIT for several seconds on a loaded machine.
 # The cap catches a hang; it is not a performance budget for the artifact.
 smoke_timeout=${RL_SMOKE_TIMEOUT:-60}
 smoke_root=$(mktemp -d)
 mkdir -p "$smoke_root/home" "$smoke_root/data" "$smoke_root/config" \
-  "$smoke_root/cache" "$smoke_root/runtime" "$smoke_root/bundle" "$smoke_root/artifact"
+  "$smoke_root/cache" "$smoke_root/runtime" "$smoke_root/artifact"
 trap 'rm -f "$log" "${actual_totals:-}"; rm -rf "$smoke_root"' EXIT
 tar -C "$smoke_root/artifact" -xzf "$archive" || fail 'extract rl artifact'
 [ -x "$smoke_root/artifact/rl" ] || fail 'archived rl lost its executable mode'
 [ -x "$smoke_root/artifact/rl-complete" ] || fail 'archived rl-complete lost its executable mode'
-[ "$(find "$smoke_root/artifact" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 4 ] || \
-  fail 'the archive must contain rl, rl-complete, modules/ and sdk-feed/'
+[ -f "$smoke_root/artifact/libSkiaSharp.so" ] || fail 'the archive is missing libSkiaSharp.so'
+[ -f "$smoke_root/artifact/libe_sqlite3.so" ] || fail 'the archive is missing libe_sqlite3.so'
+[ "$(find "$smoke_root/artifact" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 7 ] || \
+  fail 'the archive must contain rl, rl-complete, libSkiaSharp.so, libe_sqlite3.so, modules/, release-inventory.json and sdk-feed/'
+[ -s "$smoke_root/artifact/release-inventory.json" ] || \
+  fail 'the archive is missing its release inventory'
+./scripts/build-release-inventory.sh verify "$smoke_root/artifact" >/dev/null || \
+  fail 'the archived release inventory does not match the bundled modules'
 [ -s "$smoke_root/artifact/sdk-feed/Re.Module.Contracts.$sdk_version.nupkg" ] || \
   fail 'the archive is missing its bundled SDK feed'
 [ -s "$smoke_root/artifact/sdk-feed/Re.Module.Analyzers.$sdk_version.nupkg" ] || \
@@ -346,7 +352,6 @@ smoke_env=(
     "XDG_CONFIG_HOME=$smoke_root/config"
     "XDG_CACHE_HOME=$smoke_root/cache"
     "XDG_RUNTIME_DIR=$smoke_root/runtime"
-    "DOTNET_BUNDLE_EXTRACT_BASE_DIR=$smoke_root/bundle"
     'RL_MODULES='
     'DOTNET_ROOT=/nonexistent'
     'DOTNET_ROOT_X64=/nonexistent'
@@ -373,13 +378,15 @@ module_listing=$(env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color modu
 [[ "$module_listing" == *'accounts'* && "$module_listing" == *'sharing'* && \
    "$module_listing" == *'library'* && "$module_listing" == *'library.local'* ]] || \
   fail 'base module list is missing accounts, sharing, library or library.local'
+[ ! -e "$smoke_root/home/.net" ] || \
+  fail 'archived rl extracted native libraries into $HOME/.net during passive commands'
 home=$(timeout "$smoke_timeout" env "${smoke_env[@]}" COLUMNS=80 "$smoke_root/artifact/rl" --no-color) || \
   fail 'archived rl could not open the launcher home'
 [[ "$home" == *"Rook Launcher  ${version#rl }"* && "$home" == *'No game shortcuts'* && \
    "$home" == *'4 loaded'* && "$home" == *'rl module registry list'* ]] || \
   fail 'archived rl home lost the release identity, library or first action'
 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color journal show >/dev/null || \
-  fail 'archived rl could not cold-extract and open its native SQLite journal'
+  fail 'archived rl could not open its native SQLite journal'
 env "${smoke_env[@]}" "$smoke_root/artifact/rl" account login offline --name SmokeUser \
   >/dev/null || fail 'archived rl could not create an offline account through its account module'
 env "${smoke_env[@]}" "$smoke_root/artifact/rl" account list | grep -q 'SmokeUser' || \

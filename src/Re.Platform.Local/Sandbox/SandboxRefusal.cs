@@ -1,0 +1,74 @@
+namespace Re.Platform.Local.Sandbox;
+
+/// <summary>The precise typed reason a sandbox profile, probe or launch plan was refused.
+/// The stable wire-facing code is produced by <see cref="SandboxRefusals.CodeFor"/>.</summary>
+internal enum SandboxRefusalReason
+{
+    // Host control availability.
+    NotLinux,
+    UnsupportedArchitecture,
+    KernelUnsupported,
+    LandlockUnavailable,
+    LandlockAbiUnsupported,
+    SeccompUnavailable,
+    UserNamespacesUnavailable,
+    AppArmorUserNamespacesRestricted,
+    CgroupV2Unavailable,
+    CgroupDelegationUnavailable,
+    CgroupControllersMissing,
+
+    // Profile and launch-plan validation.
+    ProfileUnsupported,
+    ProfileLimitsInvalid,
+    ExecutableInvalid,
+    ReadOnlyRootInvalid,
+    PrivateRuntimeInvalid,
+    EnvironmentNotMinimal,
+    EnvironmentUnsafe,
+    DiagnosticsNotDisabled,
+    EnvironmentRuntimeMismatch,
+}
+
+/// <summary>One typed refusal. Detail is a bounded, non-secret explanation; Code is stable.</summary>
+internal sealed record SandboxRefusal(SandboxRefusalReason Reason, string? Detail = null)
+{
+    internal string Code => SandboxRefusals.CodeFor(Reason);
+}
+
+internal static class SandboxRefusals
+{
+    internal const string Unavailable = "sandbox.unavailable";
+    internal const string ProfileInvalid = "sandbox.profile.invalid";
+    internal const string PlanExecutable = "sandbox.plan.executable";
+    internal const string PlanRoot = "sandbox.plan.root";
+    internal const string PlanRuntime = "sandbox.plan.runtime";
+    internal const string PlanEnvironment = "sandbox.plan.environment";
+
+    internal static string CodeFor(SandboxRefusalReason reason) => reason switch
+    {
+        SandboxRefusalReason.NotLinux or
+        SandboxRefusalReason.UnsupportedArchitecture or
+        SandboxRefusalReason.KernelUnsupported or
+        SandboxRefusalReason.LandlockUnavailable or
+        SandboxRefusalReason.LandlockAbiUnsupported or
+        SandboxRefusalReason.SeccompUnavailable or
+        SandboxRefusalReason.UserNamespacesUnavailable or
+        SandboxRefusalReason.AppArmorUserNamespacesRestricted or
+        SandboxRefusalReason.CgroupV2Unavailable or
+        SandboxRefusalReason.CgroupDelegationUnavailable or
+        SandboxRefusalReason.CgroupControllersMissing => Unavailable,
+
+        SandboxRefusalReason.ProfileUnsupported or
+        SandboxRefusalReason.ProfileLimitsInvalid => ProfileInvalid,
+
+        SandboxRefusalReason.ExecutableInvalid => PlanExecutable,
+        SandboxRefusalReason.ReadOnlyRootInvalid => PlanRoot,
+        SandboxRefusalReason.PrivateRuntimeInvalid => PlanRuntime,
+        SandboxRefusalReason.EnvironmentNotMinimal or
+        SandboxRefusalReason.EnvironmentUnsafe or
+        SandboxRefusalReason.DiagnosticsNotDisabled or
+        SandboxRefusalReason.EnvironmentRuntimeMismatch => PlanEnvironment,
+
+        _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, "unknown refusal reason"),
+    };
+}

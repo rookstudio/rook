@@ -144,24 +144,33 @@ internal sealed class CompletionCache
             }
         }
 
-        AddDirectory(_moduleRoot);
-        AddDirectory(_bundledModuleRoot);
-        AddDirectory(_paths.Config);
-        AddDirectory(Path.Combine(_moduleRoot, ".trust"));
-        AddFile(RevisionPath);
-
-        foreach (var root in new[] { _moduleRoot, _bundledModuleRoot })
+        var catalog = ModuleCatalogStore.ForPaths(_paths);
+        if (catalog.TryOpen(out _, out _))
         {
-            if (!Directory.Exists(root))
-            {
-                continue;
-            }
+            AddFile(catalog.CurrentPath);
+        }
+        else
+        {
+            AddDirectory(_moduleRoot);
+            AddDirectory(_bundledModuleRoot);
+            AddDirectory(_paths.Config);
+            AddDirectory(Path.Combine(_moduleRoot, ".trust"));
 
-            foreach (var directory in Directory.EnumerateDirectories(root))
+            foreach (var root in new[] { _moduleRoot, _bundledModuleRoot })
             {
-                AddDirectory(directory);
+                if (!Directory.Exists(root))
+                {
+                    continue;
+                }
+
+                foreach (var directory in Directory.EnumerateDirectories(root))
+                {
+                    AddDirectory(directory);
+                }
             }
         }
+
+        AddFile(RevisionPath);
 
         foreach (var key in _trust.EffectiveKeys())
         {

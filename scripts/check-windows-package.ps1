@@ -174,6 +174,8 @@ Assert-File $versionFile
 Assert-File (Join-Path $bin 'rl.exe')
 Assert-File (Join-Path $bin 'rl-complete.exe')
 Assert-File (Join-Path $bin 'rookd.exe')
+Assert-File (Join-Path $bin 'e_sqlite3.dll')
+Assert-File (Join-Path $bin 'libSkiaSharp.dll')
 Assert-Directory (Join-Path $bin 'modules')
 Assert-File (Join-Path $app 'rook_desktop.exe')
 Assert-Directory (Join-Path $app 'data')
@@ -182,7 +184,7 @@ Assert-File (Join-Path $PackageDir 'LICENSE')
 $version = (Get-Content -LiteralPath $versionFile -Raw).Trim()
 if (-not $version) { throw 'VERSION is empty' }
 
-$expectedBin = @('rl.exe', 'rl-complete.exe', 'rookd.exe', 'modules')
+$expectedBin = @('rl.exe', 'rl-complete.exe', 'rookd.exe', 'e_sqlite3.dll', 'libSkiaSharp.dll', 'modules')
 $actualBin = @(Get-ChildItem -LiteralPath $bin | Select-Object -ExpandProperty Name)
 $missing = @($expectedBin | Where-Object { $_ -notin $actualBin })
 $extra = @($actualBin | Where-Object { $_ -notin $expectedBin })
@@ -266,6 +268,7 @@ try {
     if ($RequireSignature) {
         foreach ($file in @($launcher, (Join-Path $bin 'rl.exe'),
                 (Join-Path $bin 'rl-complete.exe'), (Join-Path $bin 'rookd.exe'),
+                (Join-Path $bin 'e_sqlite3.dll'), (Join-Path $bin 'libSkiaSharp.dll'),
                 (Join-Path $app 'rook_desktop.exe'))) {
             $signature = Get-AuthenticodeSignature -LiteralPath $file
             if ($signature.Status -ne 'Valid') {
@@ -302,6 +305,8 @@ try {
             if ($install.ExitCode -ne 0) { throw "installer exited with $($install.ExitCode)" }
             Assert-File (Join-Path $installDir 'rook-launcher.exe')
             Assert-File (Join-Path $installDir 'bin/rl.exe')
+            Assert-File (Join-Path $installDir 'bin/e_sqlite3.dll')
+            Assert-File (Join-Path $installDir 'bin/libSkiaSharp.dll')
             Assert-File (Join-Path $installDir 'app/rook_desktop.exe')
 
             $installedEnv = @{

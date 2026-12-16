@@ -1,0 +1,317 @@
+using System.Collections.Immutable;
+using Re.Platform.Local.Sandbox;
+
+namespace Re.Platform.Local.Tests.Sandbox;
+
+public sealed class SandboxPlannerTests
+{
+    private static readonly SandboxProfile Profile = SandboxProfiles.LinuxX64ManagedV1;
+
+    [Fact]
+    public void ValidRequestProducesDeterministicPlanShape()
+    {
+        using var fixture = new SandboxFixture();
+        var request = fixture.Request(
+            roots: ImmutableArray.Create(fixture.PackageRoot, fixture.RuntimeRoot));
+        var snapshot = SandboxTestSupport.AvailableSnapshot();
+
+        var result = LinuxSandboxPlanner.Plan(Profile, request, snapshot);
+
+        Assert.True(result.IsAllowed);
+        Assert.Empty(result.Refusals);
+        var plan = Assert.IsType<SandboxLaunchPlan>(result.Plan);
+        Assert.Same(Profile, plan.Profile);
+        Assert.Same(Profile.Limits, plan.Limits);
+        Assert.Equal(fixture.Executable, plan.Executable);
+        Assert.Equal(fixture.RuntimeRoot, plan.PrivateRuntimeRoot);
+        var expectedRoots = new[] { fixture.PackageRoot, fixture.RuntimeRoot }
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .ToArray();
+        Assert.Equal(expectedRoots, plan.ReadOnlyRoots.ToArray());
+        Assert.Equal(5, plan.Environment.Count);
+        Assert.Equal(
+            "0",
+            plan.Environment[DotnetDiagnosticsEnvironment.EnableDiagnosticsName]);
+        Assert.Equal(
+            fixture.RuntimeRoot,
+            plan.Environment[DotnetDiagnosticsEnvironment.RootName]);
+        Assert.Equal(snapshot, plan.Probe.Snapshot);
+        Assert.True(plan.Probe.IsAvailable);
+    }
+
+    [Fact]
+    public void CustomLimitsAreCarriedInThePlan()
+    {
+        using var fixture = new SandboxFixture();
+        var customLimits = Profile.Limits with
+        {
+            MemoryBytes = 64L * 1024 * 1024,
+            Pids = 16,
+            WallTime = TimeSpan.FromSeconds(5),
+        };
+        var profile = Profile with { Limits = customLimits };
+
+        var result = LinuxSandboxPlanner.Plan(
+            profile,
+            fixture.Request(),
+            SandboxTestSupport.AvailableSnapshot());
+
+        Assert.True(result.IsAllowed);
+        var plan = Assert.IsType<SandboxLaunchPlan>(result.Plan);
+        Assert.Equal(customLimits, plan.Limits);
+        Assert.Equal(64L * 1024 * 1024, plan.Limits.MemoryBytes);
+        Assert.Equal(16, plan.Limits.Pids);
+    }
+
+    [Fact]
+    public void ProfileValidationRejectsIdentityLimitsAndControllers()
+    {
+        var nullRefusals = SandboxProfileValidator.Validate(null);
+        Assert.Contains(nullRefusals, refusal =>
+            refusal.Reason == SandboxRefusalReason.ProfileUnsupported &&
+            refusal.Code == SandboxRefusals.ProfileInvalid);
+        Assert.Empty(SandboxProfileValidator.Validate(Profile));
+
+        var wrongId = Profile with { Id = "other-profile" };
+        Assert.Contains(SandboxProfileValidator.Validate(wrongId), refusal =>
+            refusal.Reason == SandboxRefusalReason.ProfileUnsupported);
+        var wrongVersion = Profile with { Version = 2 };
+        Assert.Contains(SandboxProfileValidator.Validate(wrongVersion), refusal =>
+            refusal.Reason == SandboxRefusalReason.ProfileUnsupported);
+        var badLandlock = Profile with { MinimumLandlockAbi = 0 };
+        Assert.Contains(SandboxProfileValidator.Validate(badLandlock), refusal =>
+            refusal.Reason == SandboxRefusalReason.ProfileUnsupported);
+
+        SandboxLimits[] invalidLimits =
+        [
+            Profile.Limits with { MemoryBytes = 0 },
+            Profile.Limits with { MemoryBytes = long.MaxValue },
+            Profile.Limits with { SwapBytes = -1 },
+            Profile.Limits with { CpuMillicores = 0 },
+            Profile.Limits with { Pids = 0 },
+            Profile.Limits with { ScratchBytes = 0 },
+            Profile.Limits with { FileDescriptors = 0 },
+            Profile.Limits with { OutputBytes = 0 },
+            Profile.Limits with { WallTime = TimeSpan.Zero },
+            Profile.Limits with { WallTime = TimeSpan.FromDays(2) },
+        ];
+        foreach (var limits in invalidLimits)
+        {
+            var refusals = SandboxProfileValidator.Validate(Profile with { Limits = limits });
+            Assert.Contains(refusals, refusal =>
+                refusal.Reason == SandboxRefusalReason.ProfileLimitsInvalid &&
+                refusal.Code == SandboxRefusals.ProfileInvalid);
+        }
+
+        SandboxProfile[] invalidControllers =
+        [
+            Profile with { RequiredCgroupControllers = ImmutableArray<string>.Empty },
+            Profile with { RequiredCgroupControllers = ImmutableArray.Create("cpu", "cpu") },
+            Profile with { RequiredCgroupControllers = ImmutableArray.Create("CPU") },
+            Profile with { RequiredCgroupControllers = ImmutableArray.Create("cpu", "bad-name") },
+        ];
+        foreach (var profile in invalidControllers)
+        {
+            Assert.Contains(SandboxProfileValidator.Validate(profile), refusal =>
+                refusal.Reason == SandboxRefusalReason.ProfileUnsupported);
+        }
+    }
+
+    [Fact]
+    public void InvalidExecutableIsRefusedWithoutPlan()
+    {
+        using var fixture = new SandboxFixture();
+        var snapshot = SandboxTestSupport.AvailableSnapshot();
+        var missing = Path.Combine(fixture.RuntimeRoot, "missing");
+        var directory = Path.Combine(fixture.RuntimeRoot, "directory");
+        Directory.CreateDirectory(directory);
+        var nonExecutable = Path.Combine(fixture.RuntimeRoot, "data");
+        File.WriteAllText(nonExecutable, "data");
+        var link = Path.Combine(fixture.RuntimeRoot, "link");
+        File.CreateSymbolicLink(link, fixture.Executable);
+        var outside = Path.Combine(fixture.PackageRoot, "outside");
+        File.WriteAllText(outside, "#!/bin/sh\n");
+        SandboxFixture.MakeExecutable(outside);
+
+        SandboxLaunchRequest[] requests =
+        [
+            fixture.Request(executable: missing),
+            fixture.Request(executable: directory),
+            fixture.Request(executable: "runtime/worker"),
+            fixture.Request(executable: nonExecutable),
+            fixture.Request(executable: link),
+            fixture.Request(executable: outside),
+        ];
+        foreach (var request in requests)
+        {
+            var result = LinuxSandboxPlanner.Plan(Profile, request, snapshot);
+            Assert.False(result.IsAllowed);
+            Assert.Null(result.Plan);
+            Assert.Contains(result.Refusals, refusal =>
+                refusal.Reason == SandboxRefusalReason.ExecutableInvalid &&
+                refusal.Code == SandboxRefusals.PlanExecutable);
+        }
+    }
+
+    [Fact]
+    public void InvalidRootsAndUncoveredRuntimeAreRefused()
+    {
+        using var fixture = new SandboxFixture();
+        var snapshot = SandboxTestSupport.AvailableSnapshot();
+        var missingRoot = Path.Combine(fixture.Root, "missing");
+        var symlinkRoot = Path.Combine(fixture.Root, "linked-runtime");
+        Directory.CreateSymbolicLink(symlinkRoot, fixture.RuntimeRoot);
+
+        (SandboxLaunchRequest Request, SandboxRefusalReason Reason)[] cases =
+        [
+            (fixture.Request(roots: ImmutableArray<string>.Empty),
+                SandboxRefusalReason.ReadOnlyRootInvalid),
+            (fixture.Request(roots: ImmutableArray.Create(fixture.RuntimeRoot, "package")),
+                SandboxRefusalReason.ReadOnlyRootInvalid),
+            (fixture.Request(roots: ImmutableArray.Create(fixture.RuntimeRoot, missingRoot)),
+                SandboxRefusalReason.ReadOnlyRootInvalid),
+            (fixture.Request(roots: ImmutableArray.Create("/")),
+                SandboxRefusalReason.ReadOnlyRootInvalid),
+            (fixture.Request(roots: ImmutableArray.Create("/proc")),
+                SandboxRefusalReason.ReadOnlyRootInvalid),
+            (fixture.Request(roots: ImmutableArray.Create(fixture.RuntimeRoot, symlinkRoot)),
+                SandboxRefusalReason.ReadOnlyRootInvalid),
+            (fixture.Request(roots: ImmutableArray.Create(
+                    fixture.RuntimeRoot,
+                    fixture.RuntimeRoot + "/.")),
+                SandboxRefusalReason.ReadOnlyRootInvalid),
+            (fixture.Request(roots: ImmutableArray.Create(fixture.PackageRoot)),
+                SandboxRefusalReason.PrivateRuntimeInvalid),
+            (fixture.Request(runtimeRoot: "/proc"),
+                SandboxRefusalReason.PrivateRuntimeInvalid),
+        ];
+        foreach (var (request, reason) in cases)
+        {
+            var result = LinuxSandboxPlanner.Plan(Profile, request, snapshot);
+            Assert.False(result.IsAllowed);
+            Assert.Null(result.Plan);
+            Assert.Contains(result.Refusals, refusal =>
+                refusal.Reason == reason &&
+                refusal.Code == SandboxRefusals.CodeFor(reason));
+        }
+    }
+
+    [Fact]
+    public void EnvironmentValidationRequiresClosedMinimalDiagnosticsDisabledContract()
+    {
+        using var fixture = new SandboxFixture();
+        var snapshot = SandboxTestSupport.AvailableSnapshot();
+        var minimal = DotnetDiagnosticsEnvironment.CreateMinimal(fixture.RuntimeRoot);
+        Assert.Equal(5, minimal.Count);
+        Assert.Equal("0", minimal[DotnetDiagnosticsEnvironment.EnableDiagnosticsName]);
+
+        (ImmutableDictionary<string, string> Environment, SandboxRefusalReason Reason)[] cases =
+        [
+            (fixture.EnvironmentWith(
+                    (DotnetDiagnosticsEnvironment.EnableDiagnosticsName, null)),
+                SandboxRefusalReason.DiagnosticsNotDisabled),
+            (fixture.EnvironmentWith(
+                    (DotnetDiagnosticsEnvironment.EnableDiagnosticsName, "1")),
+                SandboxRefusalReason.DiagnosticsNotDisabled),
+            (fixture.EnvironmentWith(("DOTNET_STARTUP_HOOKS", "/tmp/hook")),
+                SandboxRefusalReason.EnvironmentUnsafe),
+            (fixture.EnvironmentWith(("DOTNET_PROFILER", "value")),
+                SandboxRefusalReason.EnvironmentUnsafe),
+            (fixture.EnvironmentWith(("FOO", "bar")),
+                SandboxRefusalReason.EnvironmentNotMinimal),
+            (fixture.EnvironmentWith((DotnetDiagnosticsEnvironment.LangName, null)),
+                SandboxRefusalReason.EnvironmentNotMinimal),
+            (fixture.EnvironmentWith((DotnetDiagnosticsEnvironment.PathName, "relative/bin")),
+                SandboxRefusalReason.EnvironmentNotMinimal),
+            (fixture.EnvironmentWith((DotnetDiagnosticsEnvironment.PathName, "/usr/bin::/bin")),
+                SandboxRefusalReason.EnvironmentNotMinimal),
+            (fixture.EnvironmentWith((DotnetDiagnosticsEnvironment.RootName, "/elsewhere")),
+                SandboxRefusalReason.EnvironmentRuntimeMismatch),
+            (fixture.EnvironmentWith((DotnetDiagnosticsEnvironment.LangName, "C\0")),
+                SandboxRefusalReason.EnvironmentUnsafe),
+        ];
+        foreach (var (environment, reason) in cases)
+        {
+            var result = LinuxSandboxPlanner.Plan(
+                Profile,
+                fixture.Request(environment: environment),
+                snapshot);
+            Assert.False(result.IsAllowed);
+            Assert.Null(result.Plan);
+            Assert.Contains(result.Refusals, refusal =>
+                refusal.Reason == reason &&
+                refusal.Code == SandboxRefusals.PlanEnvironment);
+        }
+    }
+
+    [Fact]
+    public void UnavailableHostControlsRefusePlanWithoutFallback()
+    {
+        using var fixture = new SandboxFixture();
+        var baseline = SandboxTestSupport.AvailableSnapshot();
+        var unavailable = baseline with
+        {
+            Landlock = new LandlockSnapshot(null, 38),
+            CgroupV2 = baseline.CgroupV2 with
+            {
+                AvailableControllers = ImmutableArray.Create("memory", "pids"),
+            },
+        };
+
+        var result = LinuxSandboxPlanner.Plan(Profile, fixture.Request(), unavailable);
+
+        Assert.False(result.IsAllowed);
+        Assert.Null(result.Plan);
+        Assert.Contains(result.Refusals, refusal =>
+            refusal.Reason == SandboxRefusalReason.LandlockUnavailable &&
+            refusal.Code == SandboxRefusals.Unavailable);
+        Assert.Contains(result.Refusals, refusal =>
+            refusal.Reason == SandboxRefusalReason.CgroupControllersMissing &&
+            refusal.Code == SandboxRefusals.Unavailable);
+    }
+
+    [Fact]
+    public void InvalidProfileLimitsRefuseBeforePlan()
+    {
+        using var fixture = new SandboxFixture();
+        var profile = Profile with
+        {
+            Limits = Profile.Limits with { MemoryBytes = 0 },
+        };
+
+        var result = LinuxSandboxPlanner.Plan(
+            profile,
+            fixture.Request(),
+            SandboxTestSupport.AvailableSnapshot());
+
+        Assert.False(result.IsAllowed);
+        Assert.Null(result.Plan);
+        Assert.Contains(result.Refusals, refusal =>
+            refusal.Reason == SandboxRefusalReason.ProfileLimitsInvalid &&
+            refusal.Code == SandboxRefusals.ProfileInvalid);
+    }
+
+    [Fact]
+    public void RealHostPlanIsAvailableWithControlsOrTypedRefusalWithoutPlan()
+    {
+        using var fixture = new SandboxFixture();
+
+        var result = LinuxSandboxPlanner.Plan(Profile, fixture.Request());
+
+        if (result.IsAllowed)
+        {
+            var plan = Assert.IsType<SandboxLaunchPlan>(result.Plan);
+            Assert.True(plan.Probe.IsAvailable);
+            Assert.Equal(
+                "0",
+                plan.Environment[DotnetDiagnosticsEnvironment.EnableDiagnosticsName]);
+        }
+        else
+        {
+            Assert.Null(result.Plan);
+            Assert.NotEmpty(result.Refusals);
+            Assert.All(result.Refusals, refusal =>
+                Assert.Equal(SandboxRefusals.Unavailable, refusal.Code));
+        }
+    }
+}

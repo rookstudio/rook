@@ -20,6 +20,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Re.Cli.Tests" />
+    <InternalsVisibleTo Include="Re.ReleaseInventory" />
     <InternalsVisibleTo Include="rl" />
     <InternalsVisibleTo Include="Re.Acceptance.Tests" />
     <InternalsVisibleTo Include="Re.Module.Accounts" />

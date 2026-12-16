@@ -6,11 +6,11 @@
 #   scripts/install.sh --uninstall
 #
 # ARCHIVE defaults to artifacts/rl-linux-x64.tar.gz next to this repository and must contain
-# ./rl, ./modules/ and ./sdk-feed/. When SHA256SUMS and its SHA256SUMS.sig (or rotation-release
-# SHA256SUMS.sig.next) sit beside the archive, a signature is verified against the official
-# release key or RL_UPDATE_TRUST_KEY/RL_UPDATE_PREVIOUS_TRUST_KEY before the digest is checked; a
-# lone <ARCHIVE>.sha256 is verified as before. --sha256 HEX pins the digest explicitly, and
-# --no-verify skips verification only when asked. The CLI tree is
+# ./rl with its native libraries beside it, ./modules/ and ./sdk-feed/. When SHA256SUMS and its
+# SHA256SUMS.sig (or rotation-release SHA256SUMS.sig.next) sit beside the archive, a signature is
+# verified against the official release key or RL_UPDATE_TRUST_KEY/RL_UPDATE_PREVIOUS_TRUST_KEY
+# before the digest is checked; a lone <ARCHIVE>.sha256 is verified as before. --sha256 HEX pins
+# the digest explicitly, and --no-verify skips verification only when asked. The CLI tree is
 # installed under ${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli, apart from the desktop
 # bundle at .../rook/app, and exposed as ~/.local/bin/rl.
 set -euo pipefail
@@ -49,7 +49,7 @@ while [ "$#" -gt 0 ]; do
             shift
             ;;
         -h|--help)
-            sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
             exit 0
             ;;
         -*)
@@ -215,6 +215,9 @@ if tar -tzf "$archive" | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
 fi
 tar -xzf "$archive" -C "$staging"
 [ -x "$staging/rl" ] || fail 'archive has no executable rl'
+for library in libSkiaSharp.so libe_sqlite3.so; do
+    [ -f "$staging/$library" ] || fail "archive has no $library beside rl"
+done
 [ -d "$staging/modules" ] || fail 'archive has no modules directory'
 
 # Replace the tree by rename so a running rl keeps its old files open until it exits.

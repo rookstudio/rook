@@ -19,7 +19,8 @@ namespace Re.Modules.Management;
 internal sealed partial class ModuleManagementOperations(
     ModuleDeployment deployment,
     ModuleServices services,
-    ModuleRevocationList? startupRevocations = null) : IModuleManagement
+    ModuleRevocationList? startupRevocations = null,
+    bool readOnly = false) : IModuleManagement
 {
     private const string StagingDirectoryName = ".staging";
     private const string BackupDirectoryName = ".backups";
@@ -47,7 +48,8 @@ internal sealed partial class ModuleManagementOperations(
         try
         {
             ct.ThrowIfCancellationRequested();
-            if (operation is not "module.new" and not "module.cache.prune"
+            if (!readOnly
+                && operation is not "module.new" and not "module.cache.prune"
                 and not "module.pack" and not "module.check" and not "module.schema")
             {
                 try
@@ -109,14 +111,17 @@ internal sealed partial class ModuleManagementOperations(
                 _ => ProductCommandResult.Failure(
                     $"Module operation '{operation}' is not available in this build."),
             };
-            result = RefreshLock(operation, result);
-            result = await NotifyDaemonOfChangeAsync(operation, result, ct).ConfigureAwait(false);
-            if (result.Succeeded && MutatesCatalog(operation))
+            if (!readOnly)
             {
-                // A module add/remove/rebuild changes commands that no stable file timestamp
-                // necessarily covers (module code can register dynamic commands). The marker
-                // makes the next completion miss and rebuild instead of serving the old surface.
-                ProductCatalogRevision.Bump(services.Find<ProductPaths>());
+                result = RefreshLock(operation, result);
+                result = await NotifyDaemonOfChangeAsync(operation, result, ct).ConfigureAwait(false);
+                if (result.Succeeded && MutatesCatalog(operation))
+                {
+                    // A module add/remove/rebuild changes commands that no stable file timestamp
+                    // necessarily covers (module code can register dynamic commands). The marker
+                    // makes the next completion miss and rebuild instead of serving the old surface.
+                    ProductCatalogRevision.Bump(services.Find<ProductPaths>());
+                }
             }
             return result;
         }
@@ -1380,57 +1385,22 @@ internal sealed partial class ModuleManagementOperations(
                     $"Module package '{manifest.Id}' is missing entry assembly '{manifest.Assembly}'.");
             }
 
-            var abi = ModuleAbi.Inspect(assemblyPath);
-            if (!abi.Admitted)
-                return ProductCommandResult.Failure(abi.Describe(manifest.Id) ?? "ABI check failed.");
-            var dependencyAbi = ModuleAbi.InspectDependencies(packageDirectory, assemblyPath);
-            if (dependencyAbi.Count > 0)
-            {
-                return ProductCommandResult.Failure(
-                    "Dependency ABI check failed:\n"
-                    + string.Join("\n", dependencyAbi.Select(error => error.Error)));
-            }
-
             var known = InstalledModuleIds().Append(manifest.Id)
                 .ToHashSet(StringComparer.Ordinal);
-
-            // Trust-only by default: read the manifest, check compatibility, digest, signature,
-            // policy and declared dependencies. No assembly is loaded and Register never runs.
-            // --load is the explicit opt-in that executes the package in a temporary root, using
-            // the same production loader as install.
-            var verification = ModuleTrustAudit.VerifyPackage(
+            var inspection = ModulePackageInspector.InspectDirectory(
                 packageDirectory,
                 policy,
                 known,
                 now: null,
                 revocations: feed.List);
-            if (!verification.Valid)
+            if (!inspection.Valid || inspection.Descriptor is null || inspection.EntryAbi is null)
             {
                 return ProductCommandResult.Failure(
-                    verification.Error ?? $"Module package '{manifest.Id}' failed verification.");
+                    inspection.Error ?? $"Module package '{manifest.Id}' failed verification.");
             }
 
-            if (input.Load)
-            {
-                var probeRoot = Path.Combine(
-                    Path.GetTempPath(),
-                    "rl-module-verify-load-" + Guid.NewGuid().ToString("N"));
-                try
-                {
-                    CopyPackage(packageDirectory, Path.Combine(probeRoot, manifest.Id));
-                    var loadError = ValidatePackage(probeRoot, manifest.Id, known, feed.List);
-                    if (loadError is not null)
-                    {
-                        return ProductCommandResult.Failure(
-                            $"Module package '{manifest.Id}' did not load: {loadError}");
-                    }
-                }
-                finally
-                {
-                    TryDeleteDirectory(probeRoot);
-                }
-            }
-
+            var verification = inspection.Verification;
+            var abi = inspection.EntryAbi;
             var fields = new List<ResultField>
             {
                 new("Module", verification.Id),
@@ -1446,19 +1416,17 @@ internal sealed partial class ModuleManagementOperations(
                 new(
                     "Validation",
                     input.Load
-                        ? "passed (manifest, ABI, trust plus temporary load; entry constructed and Register ran)"
-                        : "trust-only passed (manifest, ABI, digest, signature, dependencies; no assembly loaded)"),
+                        ? "passed (manifest, ABI, entry metadata, file tree; no assembly loaded)"
+                        : "trust-only passed (manifest, ABI, entry metadata, digest, signature, dependencies, file tree; no assembly loaded)"),
                 new(
                     "Next",
-                    $"rl module install \"{source}\" to prove entry, registration and commands"),
+                    $"rl module install \"{source}\" to install after the data-only inspection"),
                 new(
                     "Revocation",
                     feed.List is null
                         ? feed.State
                         : feed.List.Stale ? "stale" : "fresh"),
             };
-            if (input.Load)
-                fields.Add(new ResultField("Loaded", "yes (temporary root, then unloaded)"));
             if (feed.Warning is not null)
                 fields.Add(new ResultField("Warning", feed.Warning));
             fields.Add(new ResultField("Warning", TrustWarning));
@@ -2517,37 +2485,60 @@ internal sealed partial class ModuleManagementOperations(
         }
     }
 
-    /// <summary>Runs the production loader over a staging root. A package that produced any
-    /// diagnostic, or did not load under the manifest id, never becomes an installed module.</summary>
+    /// <summary>Inspects every staged package without loading its assembly or running its
+    /// registration. The candidate must agree with the manifest id and pass the same manifest,
+    /// trust, revocation, ABI, entry-metadata, dependency and file-tree checks used by release
+    /// inventory generation. A package that cannot be proven inertly never becomes installed.</summary>
     private string? ValidatePackage(
         string stagingRoot,
         string id,
         IReadOnlySet<string>? availableModuleIds = null,
         ModuleRevocationList? revocations = null)
     {
-        // Validation executes package code. Give it a fork so a package that calls Provide cannot
-        // leave a service object in the live bag, and unload the staging context before returning.
-        // The live process already loaded the installed generation; its dynamic command sources
-        // are live registrations, not host state. A staging copy must start from an empty source
-        // registry or replacing a module that owns a source (recipes) fails its own validation with
-        // a duplicate id before the package is ever considered.
-        var validationServices = services.Fork();
-        if (validationServices.Find<DynamicCommandSourceRegistry>() is not null)
-            validationServices.ReplaceForHost(new DynamicCommandSourceRegistry());
-        using var loaded = LauncherModuleLoader.Load(
-            stagingRoot,
-            validationServices,
-            deployment.TrustPolicy,
-            availableModuleIds: availableModuleIds,
-            revocations: revocations);
-        if (loaded.Errors.Count > 0)
-            return string.Join(Environment.NewLine, loaded.Errors);
+        if (!Directory.Exists(stagingRoot))
+            return $"Module package '{id}' staging directory does not exist.";
 
-        return loaded.Modules.Any(
-            candidate => string.Equals(candidate.Module.Id, id, StringComparison.Ordinal))
+        var single = File.Exists(Path.Combine(stagingRoot, ModuleManifest.FileName));
+        string[] candidates = single
+            ? [stagingRoot]
+            : Directory.EnumerateDirectories(stagingRoot)
+                .Where(directory => File.Exists(Path.Combine(directory, ModuleManifest.FileName)))
+                .OrderBy(directory => directory, StringComparer.Ordinal)
+                .ToArray();
+        if (candidates.Length == 0)
+            return $"Module package '{id}' contains no module manifest.";
+
+        var errors = new List<string>();
+        var foundId = false;
+        foreach (var candidate in candidates)
+        {
+            if (!ModuleManifestReader.TryRead(candidate, out var manifest, out var manifestError))
+            {
+                errors.Add(manifestError);
+                continue;
+            }
+
+            if (string.Equals(manifest.Id, id, StringComparison.Ordinal))
+                foundId = true;
+            var inspection = ModulePackageInspector.InspectDirectory(
+                candidate,
+                deployment.TrustPolicy,
+                availableModuleIds,
+                revocations: revocations);
+            if (!inspection.Valid && inspection.Error is not null)
+                errors.Add(inspection.Error);
+        }
+
+        if (!foundId)
+        {
+            errors.Add(
+                $"Module package '{id}' did not contain a manifest declaring id '{id}'; the "
+                + "manifest and the package must agree.");
+        }
+
+        return errors.Count == 0
             ? null
-            : $"Module package '{id}' did not load as a module; the manifest and the assembly "
-              + "must agree.";
+            : string.Join(Environment.NewLine, errors.Distinct(StringComparer.Ordinal));
     }
 
     /// <summary>Ids of modules already installed under every load root. A staged candidate with an

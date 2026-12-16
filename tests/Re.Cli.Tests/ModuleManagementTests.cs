@@ -464,7 +464,7 @@ public sealed class ModuleManagementTests
     }
 
     [Fact]
-    public async Task Verify_WithLoad_ProvesTheEntryWithoutInstallingIt()
+    public async Task Verify_WithLoad_ChecksEntryMetadataWithoutLoadingTheAssembly()
     {
         using var layout = new Layout();
         var package = layout.CreatePackage();
@@ -473,11 +473,13 @@ public sealed class ModuleManagementTests
         var verified = await rl.RunAsync("module", "verify", package, "--load");
 
         verified.Exit.Should().Be(0, Because(verified));
-        verified.Written.Should().Contain("temporary load")
-            .And.Contain("Loaded")
+        verified.Written.Should().Contain("entry metadata")
+            .And.Contain("no assembly")
             .And.Contain("external-sample");
+        verified.Written.Should().NotContain("Loaded",
+            "Stage 1 verification must not execute package code, including under --load");
         Directory.Exists(Path.Combine(layout.Root, SampleId))
-            .Should().BeFalse("a load probe uses a temporary root and never installs");
+            .Should().BeFalse("verify never installs");
     }
 
     [Fact]

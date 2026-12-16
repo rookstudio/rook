@@ -104,7 +104,9 @@ internal sealed partial class ModuleManagementOperations
                 new ResultField("Assembly", assembly),
                 new ResultField("ABI", $"{ModuleAbi.ContractAssembly} {abi.ActualText}"),
                 new ResultField("Tests", input.Tests ? "passed" : "not run (pass --tests)"),
-                new ResultField("Load", input.Load ? "passed (temporary root)" : "not run (pass --load)"),
+                new ResultField("Load", input.Load
+                    ? "passed (structural entry metadata; no assembly loaded)"
+                    : "not run (pass --load)"),
                 new ResultField("Next", $"rl module pack \"{moduleDirectory}\""),
                 new ResultField("Warning", TrustWarning),
             ],

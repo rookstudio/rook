@@ -132,8 +132,16 @@ internal sealed class ProductSettingsService(IStore store, ProductPaths? paths =
             // Trust mode changes which modules are admitted, so it changes the command catalog
             // without touching a module directory. The snapshot marker turns that into a miss.
             ProductCatalogRevision.Bump(paths);
+            if (paths is not null)
+                ProductSettingsReadModel.WriteTrustMode(paths, normalized);
         }
         return Resolve(definition, values);
+    }
+
+    internal async Task<string?> ReadStoredTrustModeAsync(CancellationToken ct = default)
+    {
+        var values = await ReadAsync(ct).ConfigureAwait(false);
+        return values.TryGetValue(ProductSettingKeys.TrustMode, out var value) ? value : null;
     }
 
     async Task<string> IContentUpdatePolicySettings.ReadAsync(

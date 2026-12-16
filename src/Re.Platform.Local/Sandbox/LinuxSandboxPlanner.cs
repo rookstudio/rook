@@ -1,0 +1,287 @@
+using System.Collections.Immutable;
+
+namespace Re.Platform.Local.Sandbox;
+
+/// <summary>Closed host-owned launch request for one worker. The guest never supplies this
+/// object: executable, runtime root, read-only roots and environment are release/host choices.</summary>
+internal sealed record SandboxLaunchRequest(
+    string Executable,
+    string PrivateRuntimeRoot,
+    ImmutableArray<string> ReadOnlyRoots,
+    ImmutableDictionary<string, string> Environment);
+
+/// <summary>A validated host-side launch plan. It records the inputs and control evidence bound
+/// at plan time; it does not start a process or claim that a process is confined.</summary>
+internal sealed record SandboxLaunchPlan(
+    SandboxProfile Profile,
+    SandboxLimits Limits,
+    string Executable,
+    string PrivateRuntimeRoot,
+    ImmutableArray<string> ReadOnlyRoots,
+    ImmutableDictionary<string, string> Environment,
+    SandboxProbeResult Probe);
+
+/// <summary>Fail-closed plan result. Refusals are never accompanied by a plan.</summary>
+internal sealed record SandboxPlanResult(
+    SandboxLaunchPlan? Plan,
+    ImmutableArray<SandboxRefusal> Refusals)
+{
+    internal bool IsAllowed => Plan is not null && Refusals.IsEmpty;
+}
+
+internal static class LinuxSandboxPlanner
+{
+    private static readonly ImmutableHashSet<string> ForbiddenHostRoots = ImmutableHashSet.Create(
+        StringComparer.Ordinal,
+        "/",
+        "/proc",
+        "/sys",
+        "/dev",
+        "/run",
+        "/var/run",
+        "/tmp");
+
+    /// <summary>Captures the real host controls and plans one launch. Missing controls or invalid
+    /// inputs refuse with typed reasons; there is no unconfined fallback.</summary>
+    internal static SandboxPlanResult Plan(SandboxProfile profile, SandboxLaunchRequest request) =>
+        Plan(profile, request, LinuxSandboxHostProbe.Capture());
+
+    /// <summary>Plans against a supplied host snapshot so refusal and shape rules are testable
+    /// without privileged host controls.</summary>
+    internal static SandboxPlanResult Plan(
+        SandboxProfile profile,
+        SandboxLaunchRequest request,
+        LinuxSandboxHostSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        var profileRefusals = SandboxProfileValidator.Validate(profile);
+        if (!profileRefusals.IsEmpty)
+            return Refused(profileRefusals);
+        ArgumentNullException.ThrowIfNull(request);
+
+        var refusals = ImmutableArray.CreateBuilder<SandboxRefusal>();
+
+        var runtimeValid = false;
+        var runtimeNormalized = string.Empty;
+        if (TryValidateRoot(request.PrivateRuntimeRoot, out var normalizedRuntime, out var runtimeDetail))
+        {
+            runtimeValid = true;
+            runtimeNormalized = normalizedRuntime;
+        }
+        else
+        {
+            refusals.Add(new(SandboxRefusalReason.PrivateRuntimeInvalid, runtimeDetail));
+        }
+
+        var executableNormalized = string.Empty;
+        var executableValid = false;
+        if (TryValidateExecutable(request.Executable, out var normalizedExecutable, out var executableDetail))
+        {
+            executableValid = true;
+            executableNormalized = normalizedExecutable;
+        }
+        else
+        {
+            refusals.Add(new(SandboxRefusalReason.ExecutableInvalid, executableDetail));
+        }
+
+        if (executableValid && runtimeValid &&
+            !IsSameOrWithin(runtimeNormalized, executableNormalized))
+            refusals.Add(new(
+                SandboxRefusalReason.ExecutableInvalid,
+                "executable must be inside the private runtime root"));
+
+        var normalizedRoots = new List<string>();
+        if (request.ReadOnlyRoots.IsDefaultOrEmpty)
+        {
+            refusals.Add(new(
+                SandboxRefusalReason.ReadOnlyRootInvalid,
+                "at least one read-only root is required"));
+        }
+        else
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var root in request.ReadOnlyRoots)
+            {
+                if (!TryValidateRoot(root, out var normalizedRoot, out var rootDetail))
+                {
+                    refusals.Add(new(SandboxRefusalReason.ReadOnlyRootInvalid, rootDetail));
+                    continue;
+                }
+
+                if (!seen.Add(normalizedRoot))
+                {
+                    refusals.Add(new(
+                        SandboxRefusalReason.ReadOnlyRootInvalid,
+                        "duplicate read-only root"));
+                    continue;
+                }
+
+                normalizedRoots.Add(normalizedRoot);
+            }
+
+            if (runtimeValid &&
+                !normalizedRoots.Exists(root => IsSameOrWithin(root, runtimeNormalized)))
+                refusals.Add(new(
+                    SandboxRefusalReason.PrivateRuntimeInvalid,
+                    "private runtime root must be inside a read-only root"));
+        }
+
+        refusals.AddRange(DotnetDiagnosticsEnvironment.Validate(
+            request.Environment,
+            runtimeValid ? runtimeNormalized : null));
+
+        var probe = LinuxSandboxProbe.Evaluate(snapshot, profile);
+        refusals.AddRange(probe.Refusals);
+        if (refusals.Count > 0)
+            return Refused(refusals.ToImmutable());
+
+        normalizedRoots.Sort(StringComparer.Ordinal);
+        var plan = new SandboxLaunchPlan(
+            profile,
+            profile.Limits,
+            executableNormalized,
+            runtimeNormalized,
+            [.. normalizedRoots],
+            DotnetDiagnosticsEnvironment.Copy(request.Environment),
+            probe);
+        return new SandboxPlanResult(plan, ImmutableArray<SandboxRefusal>.Empty);
+    }
+
+    private static SandboxPlanResult Refused(ImmutableArray<SandboxRefusal> refusals) =>
+        new(null, refusals);
+
+    private static bool TryValidateRoot(
+        string? path,
+        out string normalized,
+        out string detail)
+    {
+        normalized = string.Empty;
+        if (!TryNormalizeAbsolute(path, out normalized))
+        {
+            detail = "path must be a canonical absolute path";
+            return false;
+        }
+
+        if (ForbiddenHostRoots.Contains(normalized))
+        {
+            detail = "host system root is not an allowed read-only root";
+            return false;
+        }
+
+        try
+        {
+            if (!Directory.Exists(normalized))
+            {
+                detail = "directory does not exist";
+                return false;
+            }
+
+            if (new DirectoryInfo(normalized).LinkTarget is not null)
+            {
+                detail = "directory must not be a symlink";
+                return false;
+            }
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            detail = "directory cannot be inspected";
+            return false;
+        }
+
+        detail = string.Empty;
+        return true;
+    }
+
+    private static bool TryValidateExecutable(
+        string? path,
+        out string normalized,
+        out string detail)
+    {
+        normalized = string.Empty;
+        if (!TryNormalizeAbsolute(path, out normalized))
+        {
+            detail = "path must be a canonical absolute path";
+            return false;
+        }
+
+        try
+        {
+            if (Directory.Exists(normalized))
+            {
+                detail = "executable is a directory";
+                return false;
+            }
+
+            var info = new FileInfo(normalized);
+            if (!info.Exists)
+            {
+                detail = "executable does not exist";
+                return false;
+            }
+
+            if (info.LinkTarget is not null)
+            {
+                detail = "executable must not be a symlink";
+                return false;
+            }
+
+            if (!OperatingSystem.IsWindows())
+            {
+                var mode = File.GetUnixFileMode(normalized);
+                const UnixFileMode executeBits =
+                    UnixFileMode.UserExecute |
+                    UnixFileMode.GroupExecute |
+                    UnixFileMode.OtherExecute;
+                if ((mode & executeBits) == 0)
+                {
+                    detail = "executable is not executable";
+                    return false;
+                }
+            }
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            detail = "executable cannot be inspected";
+            return false;
+        }
+
+        detail = string.Empty;
+        return true;
+    }
+
+    private static bool TryNormalizeAbsolute(string? path, out string normalized)
+    {
+        normalized = string.Empty;
+        if (string.IsNullOrWhiteSpace(path) ||
+            path.Contains('\0') ||
+            !Path.IsPathFullyQualified(path))
+            return false;
+
+        try
+        {
+            normalized = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            normalized = string.Empty;
+            return false;
+        }
+
+        return normalized.Length > 0 && !normalized.Contains('\0');
+    }
+
+    private static bool IsSameOrWithin(string parent, string child)
+    {
+        var relative = Path.GetRelativePath(parent, child);
+        return relative == "." ||
+            (relative != ".." &&
+             !Path.IsPathFullyQualified(relative) &&
+             !relative.StartsWith(
+                 ".." + Path.DirectorySeparatorChar,
+                 StringComparison.Ordinal));
+    }
+}

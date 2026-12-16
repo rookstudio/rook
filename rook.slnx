@@ -30,6 +30,7 @@
   </Folder>
   <Folder Name="/Tools/">
     <Project Path="tools/Re.Cli.Completion/Re.Cli.Completion.csproj" />
+    <Project Path="tools/Re.ReleaseInventory/Re.ReleaseInventory.csproj" />
   </Folder>
   <Folder Name="/Tests/">
     <Project Path="tests/Re.Host.Tests/Re.Host.Tests.csproj" />

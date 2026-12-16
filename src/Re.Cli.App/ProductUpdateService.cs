@@ -818,6 +818,30 @@ internal sealed class ProductUpdateService(
                     | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
             }
 
+            // Native dependencies travel beside the single-file launcher. The relocated updater
+            // runs outside that tree and must carry them too, or SQLite/Skia fail to load before
+            // the swap starts.
+            var executableDirectory = Path.GetDirectoryName(fullExecutable)!;
+            var nativeNames = OperatingSystem.IsWindows()
+                ? new[] { "e_sqlite3.dll", "libSkiaSharp.dll" }
+                : new[] { "libSkiaSharp.so", "libe_sqlite3.so" };
+            foreach (var nativeName in nativeNames)
+            {
+                var sourceNative = Path.Combine(executableDirectory, nativeName);
+                if (!File.Exists(sourceNative))
+                    continue;
+                var destinationNative = Path.Combine(directory, nativeName);
+                File.Copy(sourceNative, destinationNative, overwrite: true);
+                if (!OperatingSystem.IsWindows())
+                {
+                    File.SetUnixFileMode(
+                        destinationNative,
+                        UnixFileMode.UserRead | UnixFileMode.GroupRead
+                        | UnixFileMode.OtherRead | UnixFileMode.UserExecute
+                        | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
+                }
+            }
+
             var start = new ProcessStartInfo(copy)
             {
                 UseShellExecute = false,

@@ -182,8 +182,8 @@ env -u RL_MODULES \
     cat "$root/verify.log" >&2
     exit 1
 }
-grep -q 'Loaded:' "$root/verify.log" || {
-    printf 'package scaffold verify did not report validation evidence\n' >&2
+grep -q 'entry metadata' "$root/verify.log" || {
+    printf 'package scaffold verify did not report data-only validation evidence\n' >&2
     exit 1
 }
 

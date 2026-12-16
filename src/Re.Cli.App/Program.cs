@@ -75,6 +75,15 @@ if (bootstrap.Remaining.Any(token => token.Text == "--version")
 }
 var paths = ProductPaths.FromEnvironment(rootOption, null, profileRoot);
 StartupTrace.Mark("paths");
+var remaining = bootstrap.Remaining.Select(token => token.Text).ToArray();
+if (PassiveCliRead.Matches(remaining)
+    && (PassiveCliRead.MatchesCacheStatus(remaining)
+        || PassiveCliRead.MatchesModuleSchema(remaining)
+        || PassiveCliRead.MatchesCompletionScript(remaining)
+        || PassiveCliRead.CanReadWithoutStore(paths)))
+{
+    return await PassiveCliRead.RunAsync(args, paths, LauncherVersion());
+}
 var moduleWorker = string.Equals(
     Environment.GetEnvironmentVariable("RL_MODULE_WORKER"), "1", StringComparison.Ordinal);
 var workspace = new KernelWorkspace(paths.KernelWorkspace)
@@ -322,8 +331,10 @@ string? Setting(string key) => settingsSnapshot.Settings
     .FirstOrDefault(item => string.Equals(item.Key, key, StringComparison.Ordinal))
     ?.Value;
 var moduleTrust = ModuleTrustPolicy.FromEnvironment();
+var storedTrustModeSetting = await productSettings.ReadStoredTrustModeAsync(CancellationToken.None);
+ProductSettingsReadModel.WriteTrustMode(paths, storedTrustModeSetting);
 if (Environment.GetEnvironmentVariable("RL_MODULE_TRUST_MODE") is null
-    && Setting(ProductSettingKeys.TrustMode) is { Length: > 0 } storedTrustMode)
+    && storedTrustModeSetting is { Length: > 0 } storedTrustMode)
 {
     moduleTrust = moduleTrust with
     {
@@ -423,6 +434,9 @@ using var modules = LauncherModuleLoader.Load(
     snapshotCacheRoot: Path.Combine(paths.Cache, "module-snapshots"),
     activeCommandRoot: ActiveCommandRoot(args));
 StartupTrace.Mark("modules loaded");
+// Passive readers pin the catalog generation derived only from admitted manifests. A failed
+// publication leaves the previous generation in place and never blocks CLI startup.
+ModuleCatalogProjection.Publish(paths, modules);
 moduleServices.Require<ModuleHealthRegistry>().Observe(modules);
 ReportModuleDiagnostics(modules);
 var accountProviders = moduleServices.Require<AccountProviderRegistry>();
@@ -1040,6 +1054,9 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
         generationTrust,
         revocations: revocations,
         snapshotCacheRoot: Path.Combine(paths.Cache, "module-snapshots"));
+    // Each daemon generation is a fresh admission decision. Publish its data-only catalog too,
+    // retaining the previous generation when the projection or write cannot complete.
+    ModuleCatalogProjection.Publish(paths, loaded);
     ReportModuleDiagnostics(loaded);
     try
     {

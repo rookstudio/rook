@@ -31,10 +31,11 @@ run rl --version >/dev/null
 name="rl-linux-x64.tar.gz"
 tar -xzf "$archive" -C "$tmp/update/tree"
 : >"$tmp/update/tree/modules/release-update-marker"
-# Reinstall the same signed release with --repair. The archive keeps the real single-file launcher,
-# so the smoke version binding is exercised against the actual binary.
+# Reinstall the same signed release with --repair. The archive keeps the real single-file launcher
+# and its external native libraries, so the smoke version binding and later update commands run
+# against the actual binary shape.
 version=$(run rl --version | awk '{print $2}')
-tar -C "$tmp/update/tree" -czf "$tmp/update/$name" rl modules
+tar -C "$tmp/update/tree" -czf "$tmp/update/$name" rl libSkiaSharp.so libe_sqlite3.so modules
 digest=$(sha256sum "$tmp/update/$name" | awk '{print $1}')
 
 # A synthetic desktop bundle exercises the same signed manifest, journaled swap and rollback

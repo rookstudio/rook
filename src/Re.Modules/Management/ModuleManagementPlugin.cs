@@ -13,15 +13,17 @@ using Re.Product;
 namespace Re.Modules.Management;
 
 /// <summary>Surfaces the module installation directory: what is installed, and how to add, check or
-/// remove a package without editing files by hand. Validation runs the same loader startup uses, so
-/// a package that installs is a package the next start can load. A successful change asks a running
-/// daemon to reload its generation after the current command session ends. The optional
+/// remove a package without editing files by hand. Package mutation validates staged manifests,
+/// trust, ABI, entry metadata, dependencies and sealed file trees data-only; module code executes
+/// only on a later launcher startup/load. A successful change asks a running daemon to reload its
+/// generation after the current command session ends. The optional
 /// <paramref name="startupRevocations"/> is the verified revocation snapshot startup already
 /// loaded; read-only inventory reuses it instead of fetching the feed or reporting it missing.</summary>
 public sealed class ModuleManagementPlugin(
     ModuleDeployment deployment,
     ModuleServices services,
-    ModuleRevocationList? startupRevocations = null)
+    ModuleRevocationList? startupRevocations = null,
+    bool readOnly = false)
     : IPlugin
 {
     /// <summary>The plugin identity this surface registers under.</summary>
@@ -30,7 +32,7 @@ public sealed class ModuleManagementPlugin(
     /// <summary>Registers the module list, install, verify and remove commands.</summary>
     public void Configure(IPluginBuilder builder)
     {
-        var operations = new ModuleManagementOperations(deployment, services, startupRevocations);
+        var operations = new ModuleManagementOperations(deployment, services, startupRevocations, readOnly);
 
         // The command constructors resolve this export from the plugin's own container, so every
         // command sees the same root and trust policy the composition root computed.
@@ -195,16 +197,16 @@ internal sealed record ModuleSchemaInput(
         Effect = ParamEffect.Write)]
     string? Output = null);
 
-/// <summary>Installs a module package from a directory and validates it with the startup loader.</summary>
+/// <summary>Installs a module package from a directory after data-only inspection.</summary>
 [Command("re.modules/module.install", Summary = "Install a module package",
     Execution = CommandExecution.LongRunning,
     Description =
         "Install a directory or .zip/.tar/.tar.gz/.tgz package containing module.json into the "
-        + "writable user module root. The package is staged and validated by the same loader and "
-        + "trust policy startup uses, which means the package's module initialization runs inside "
-        + "this process; install only packages you trust. Only a package that loads becomes an "
-        + "installed module. Use 'rl module verify' for a trust-only check that does not execute "
-        + "package code. Bundled modules cannot be replaced this way.",
+        + "writable user module root. The package is staged and validated data-only: manifest, "
+        + "trust policy, revocation, assembly ABI, entry metadata, declared dependencies and "
+        + "sealed file tree. No package code executes during installation. Only a package that "
+        + "passes inspection becomes installed; the next launcher startup loads it as trusted "
+        + "in-process code. Bundled modules cannot be replaced this way.",
     Examples = new[]
     {
         "rl module install ./Re.Sample.ExternalModule",
@@ -272,10 +274,11 @@ internal sealed record ModuleRollbackInput(
     Description =
         "Verify a directory or archive without executing any package code: read the manifest, "
         + "check its schema and host API, verify the assembly digest and manifest signature "
-        + "against the deployment trust policy, and check declared 'after' dependencies against "
-        + "the installation it would join. Report the evidence actually established (unsigned, "
-        + "digest-only or signed). Pass --load to stage the package in a temporary root and run "
-        + "the production loader, proving the entry type and Register; that executes module code.",
+        + "against the deployment trust policy, inspect the entry metadata and dependencies, "
+        + "seal the file tree and check declared dependencies against the installation it would "
+        + "join. Report the evidence actually established (unsigned, digest-only or signed). "
+        + "--load performs the same structural entry check and explicitly records that no "
+        + "assembly was loaded or module code executed.",
     Examples = new[]
     {
         "rl module verify ./Re.Sample.ExternalModule",
@@ -286,15 +289,15 @@ internal sealed class ModuleVerifyCommand(IModuleManagement service)
 
 /// <summary>Input for <see cref="ModuleVerifyCommand"/>.</summary>
 /// <param name="Source">The package directory containing module.json and its assembly.</param>
-/// <param name="Load">Stage and load the package in a temporary root. This executes module code.</param>
-/// <param name="Tests">Run the module test project before the trust/load checks.</param>
+/// <param name="Load">Request the structural entry-binding check. No assembly is loaded.</param>
+/// <param name="Tests">Run the module test project before the data-only checks.</param>
 /// <param name="TrustKey">Publisher public key for this verification, overriding the deployment key.</param>
 /// <param name="TrustMode">Trust mode for this verification, overriding the deployment mode.</param>
 internal sealed record ModuleVerifyInput(
     [property: Argument("source", help: "Module directory or package archive.",
         Control = ParamControl.File)]
     string Source,
-    [property: Flag("--load", help: "Load the package in a temporary module root and prove entry/registration. This executes module code.")]
+    [property: Flag("--load", help: "Perform the structural entry-binding check; no assembly is loaded.")]
     bool Load = false,
     [property: Flag("--tests", help: "Run the module test project before the trust/load checks.")]
     bool Tests = false,
@@ -322,14 +325,14 @@ internal sealed class ModuleCheckCommand(IModuleManagement service)
 /// <summary>Input for <see cref="ModuleCheckCommand"/>.</summary>
 /// <param name="Project">Module directory or .csproj.</param>
 /// <param name="Tests">Run the test project instead of a plain build.</param>
-/// <param name="Load">Load the built package in a temporary root after the ABI check.</param>
+/// <param name="Load">Perform the structural entry metadata check after the ABI check.</param>
 internal sealed record ModuleCheckInput(
     [property: Argument("project", help: "Module directory or .csproj.")]
     string Project,
     [property: Flag("--tests", help: "Run the generated test project instead of a plain build.",
         Effect = ParamEffect.Process)]
     bool Tests = false,
-    [property: Flag("--load", help: "Load the built package in a temporary root and prove entry/registration.",
+    [property: Flag("--load", help: "Perform the structural entry metadata check; no assembly is loaded.",
         Effect = ParamEffect.Process)]
     bool Load = false);
 
@@ -394,10 +397,11 @@ internal sealed record ModuleIndexVerifyInput(
     Execution = CommandExecution.LongRunning,
     Description =
         "Resolve the package id and its dependency ranges from a signed index, stage every package, "
-        + "validate the whole set through the production loader and trust policy, then move it into "
-        + "the module root. The highest version in each range wins; existing versions are retained "
-        + "as rollback points. The next rl invocation loads the change; a running daemon reloads "
-        + "after the current command session.",
+        + "inspect the whole set data-only (manifest, trust, revocation, ABI, entry metadata, "
+        + "dependencies and file tree) and then move it into the module root. No package code "
+        + "executes during the mutation. The highest version in each range wins; existing versions "
+        + "are retained as rollback points. The next rl invocation loads the change; a running "
+        + "daemon reloads after the current command session.",
     Examples = new[]
     {
         "rl module index install external-sample --index ./module-index.json",
@@ -580,9 +584,10 @@ internal sealed record ModuleLockInput();
     Execution = CommandExecution.LongRunning,
     Description =
         "Download every archive named by modules.lock.json, verify its whole-archive SHA-256, "
-        + "validate the package set through the production loader, and replace the installed "
-        + "copies in one journaled transaction. Local directory installs are refused because they "
-        + "have no portable archive.",
+        + "inspect the package set data-only (manifest, trust, revocation, ABI, entry metadata, "
+        + "dependencies and file tree), and replace the installed copies in one journaled "
+        + "transaction. No package code executes during the mutation. Local directory installs are "
+        + "refused because they have no portable archive.",
     Examples = new[]
     {
         "rl module restore",

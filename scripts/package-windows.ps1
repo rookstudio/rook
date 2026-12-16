@@ -5,7 +5,7 @@
 #
 # Layout produced under artifacts\rook-win-x64:
 #   rook-launcher.exe
-#   bin\rl.exe, bin\rl-complete.exe, bin\rookd.exe, bin\modules\
+#   bin\rl.exe, bin\rl-complete.exe, bin\rookd.exe, bin\e_sqlite3.dll, bin\libSkiaSharp.dll, bin\modules\
 #   app\rook_desktop.exe, app\data\...
 #   VERSION, LICENSE, LICENSES\
 #
@@ -96,7 +96,7 @@ Write-Host "Packaging Rook $Version into $stage"
 $env:DOTNET_NOLOGO = 'true'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = 'true'
 
-Write-Host 'Publishing rl (self-contained single-file win-x64)'
+Write-Host 'Publishing rl (self-contained single-file win-x64 with native libraries beside it)'
 Invoke-Checked 'dotnet' @(
     'publish', 'src/Re.Cli.App/Re.Cli.App.csproj',
     '-c', $Configuration,
@@ -163,7 +163,7 @@ Get-ChildItem -LiteralPath $bin -Recurse -File |
     Where-Object { $_.Extension -in '.pdb', '.xml' } |
     Remove-Item -Force
 
-$expectedBin = @('rl.exe', 'rl-complete.exe', 'rookd.exe', 'modules')
+$expectedBin = @('rl.exe', 'rl-complete.exe', 'rookd.exe', 'e_sqlite3.dll', 'libSkiaSharp.dll', 'modules')
 $actualBin = @(Get-ChildItem -LiteralPath $bin | Select-Object -ExpandProperty Name)
 $missing = @($expectedBin | Where-Object { $_ -notin $actualBin })
 $extra = @($actualBin | Where-Object { $_ -notin $expectedBin })
@@ -200,6 +200,8 @@ $signFiles = @(
     (Join-Path $bin 'rl.exe'),
     (Join-Path $bin 'rl-complete.exe'),
     (Join-Path $bin 'rookd.exe'),
+    (Join-Path $bin 'e_sqlite3.dll'),
+    (Join-Path $bin 'libSkiaSharp.dll'),
     (Join-Path $stage 'rook-launcher.exe')
 )
 if (-not $SkipDesktop) {
@@ -267,6 +269,8 @@ if ($RequireSignature) {
         (Join-Path $bin 'rl.exe'),
         (Join-Path $bin 'rl-complete.exe'),
         (Join-Path $bin 'rookd.exe'),
+        (Join-Path $bin 'e_sqlite3.dll'),
+        (Join-Path $bin 'libSkiaSharp.dll'),
         (Join-Path $stage 'rook-launcher.exe')
     )
     if (-not $SkipDesktop) { $verify += (Join-Path $app 'rook_desktop.exe') }

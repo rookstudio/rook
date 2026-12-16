@@ -180,7 +180,7 @@ internal sealed partial class ModuleManagementOperations
                 new("Sha256", archiveDigest),
                 new("ABI", $"{ModuleAbi.ContractAssembly} {abi.ActualText}"),
                 new("Bytes", new FileInfo(archive).Length.ToString(CultureInfo.InvariantCulture)),
-                new("Signature", signed ? "version 5" : "unsigned"),
+                new("Signature", signed ? "version 6" : "unsigned"),
                 new("Next", $"rl module verify \"{archive}\""),
                 new("Warning", TrustWarning),
             };
@@ -341,7 +341,7 @@ internal sealed partial class ModuleManagementOperations
             manifest.MinHostApi,
             manifest.Permissions ?? [])
         {
-            SignatureVersion = ModuleSignaturePayload.PlatformsVersion,
+            SignatureVersion = ModuleSignaturePayload.JsonDescriptorVersion,
             Files = files,
             Declarations = manifest.SignatureDeclarations(),
         };
@@ -354,7 +354,7 @@ internal sealed partial class ModuleManagementOperations
             Sha256 = entryDigest,
             Signature = Convert.ToBase64String(signature),
             SignatureAlgorithm = ModuleTrustVerifier.SignatureAlgorithm,
-            SignatureVersion = ModuleSignaturePayload.PlatformsVersion,
+            SignatureVersion = ModuleSignaturePayload.JsonDescriptorVersion,
             Files = files,
         };
     }

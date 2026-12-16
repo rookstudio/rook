@@ -1,8 +1,10 @@
+using System.Buffers;
 using System.Globalization;
-using Re.GameKit;
 using System.Security.Cryptography;
-using Re.Module.Sdk;
 using System.Text;
+using System.Text.Json;
+using Re.GameKit;
+using Re.Module.Sdk;
 using System.Runtime.InteropServices;
 
 namespace Re.Modules;
@@ -442,6 +444,14 @@ public sealed record ModuleSignaturePayload(
     /// when a manifest declares platforms.</summary>
     public const int PlatformsVersion = 5;
 
+    /// <summary>The Stage 3 signature version. It signs domain-separated canonical JSON of the
+    /// static descriptor, declarations, dependency graph, limits, package format and every file
+    /// digest instead of the line-oriented text formats used through version 5.</summary>
+    public const int JsonDescriptorVersion = 6;
+
+    /// <summary>The domain-separation prefix for a version-6 canonical descriptor payload.</summary>
+    public const string JsonDescriptorDomain = "rook.module.descriptor.v6\n";
+
     /// <summary>Which canonical text this payload signs. Defaults to the entry-only version so
     /// callers that predate whole-directory signing keep their exact bytes.</summary>
     public int SignatureVersion { get; init; } = EntryOnlyVersion;
@@ -472,6 +482,9 @@ public sealed record ModuleSignaturePayload(
     /// an empty line.</summary>
     public string Canonical()
     {
+        if (SignatureVersion >= JsonDescriptorVersion)
+            return JsonDescriptorText();
+
         var permissions = JoinSorted(Permissions);
         var identity = string.Create(
             CultureInfo.InvariantCulture,
@@ -560,6 +573,142 @@ public sealed record ModuleSignaturePayload(
         }
 
         return builder.ToString();
+    }
+
+    private string JsonDescriptorText()
+    {
+        if (Declarations is null)
+        {
+            throw new InvalidOperationException(
+                $"A signature-version-{SignatureVersion} payload requires its manifest declarations.");
+        }
+        var buffer = new ArrayBufferWriter<byte>();
+        buffer.Write(Encoding.UTF8.GetBytes(JsonDescriptorDomain));
+        using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = false }))
+        {
+            var declarations = Declarations;
+            writer.WriteStartObject();
+            writer.WriteString("id", Id);
+            writer.WriteString("version", Version);
+            writer.WriteString("entrySha256", Sha256);
+            writer.WriteNumber("minHostApi", MinHostApi);
+            writer.WriteNumber("signatureVersion", SignatureVersion);
+            writer.WriteNumber("packageFormat", ModuleManifest.CurrentPackageFormat);
+            WriteJsonStrings(writer, "permissions", Permissions);
+            writer.WritePropertyName("declarations");
+            writer.WriteStartObject();
+            writer.WriteNumber("schemaVersion", declarations.SchemaVersion);
+            writer.WriteString("kind", Normalize(declarations.Kind));
+            writer.WriteString("distribution", Normalize(declarations.Distribution));
+            writer.WriteString("assembly", declarations.Assembly);
+            writer.WriteString("entry", declarations.Entry);
+            writer.WriteString("execution", Normalize(declarations.Execution ?? ModuleExecution.InProcess));
+            if (declarations.ContractVersion is { } contractVersion)
+                writer.WriteNumber("contractVersion", contractVersion);
+            else
+                writer.WriteNull("contractVersion");
+            WriteJsonStrings(
+                writer,
+                "after",
+                (declarations.After ?? []).OrderBy(value => value, StringComparer.Ordinal));
+            WriteJsonStrings(
+                writer,
+                "afterOptional",
+                (declarations.AfterOptional ?? []).OrderBy(value => value, StringComparer.Ordinal));
+            WriteJsonStrings(writer, "settings", declarations.Settings);
+            WriteJsonStrings(writer, "capabilities", declarations.Capabilities);
+            WriteJsonStrings(writer, "platforms", declarations.Platforms);
+            writer.WritePropertyName("requires");
+            writer.WriteStartArray();
+            foreach (var requirement in (declarations.Requires ?? [])
+                         .OrderBy(item => item.Id, StringComparer.Ordinal)
+                         .ThenBy(item => item.Range, StringComparer.Ordinal)
+                         .ThenBy(item => item.Optional))
+            {
+                writer.WriteStartObject();
+                writer.WriteString("id", requirement.Id);
+                writer.WriteString(
+                    "range",
+                    string.IsNullOrWhiteSpace(requirement.Range) ? "*" : requirement.Range.Trim());
+                writer.WriteBoolean("optional", requirement.Optional);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            writer.WritePropertyName("games");
+            writer.WriteStartArray();
+            foreach (var game in (declarations.Games ?? [])
+                         .OrderBy(item => item.Id, StringComparer.Ordinal)
+                         .ThenBy(item => item.Name, StringComparer.Ordinal))
+            {
+                writer.WriteStartObject();
+                writer.WriteString("id", game.Id);
+                writer.WriteString("name", game.Name);
+                if (game.StoreIds is null)
+                {
+                    writer.WriteNull("storeIds");
+                }
+                else
+                {
+                    writer.WritePropertyName("storeIds");
+                    writer.WriteStartObject();
+                    foreach (var pair in game.StoreIds.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+                        writer.WriteString(pair.Key, pair.Value);
+                    writer.WriteEndObject();
+                }
+                if (game.Executable is null)
+                    writer.WriteNull("executable");
+                else
+                    writer.WriteString("executable", game.Executable);
+                WriteNullableJsonStrings(writer, "roots", game.Roots);
+                WriteNullableJsonStrings(writer, "tools", game.Tools);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            WriteJsonStrings(
+                writer,
+                "commandRoots",
+                (declarations.CommandRoots ?? [])
+                    .Distinct(StringComparer.Ordinal)
+                    .OrderBy(value => value, StringComparer.Ordinal));
+            writer.WriteEndObject();
+            writer.WritePropertyName("files");
+            writer.WriteStartArray();
+            foreach (var file in (Files ?? []).OrderBy(file => file.Path, StringComparer.Ordinal))
+            {
+                writer.WriteStartObject();
+                writer.WriteString("path", file.Path);
+                writer.WriteString("sha256", file.Sha256);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
+    }
+
+    private static void WriteJsonStrings(
+        Utf8JsonWriter writer,
+        string property,
+        IEnumerable<string> values)
+    {
+        writer.WritePropertyName(property);
+        writer.WriteStartArray();
+        foreach (var value in values.OrderBy(item => item, StringComparer.Ordinal))
+            writer.WriteStringValue(value);
+        writer.WriteEndArray();
+    }
+
+    private static void WriteNullableJsonStrings(
+        Utf8JsonWriter writer,
+        string property,
+        IReadOnlyList<string>? values)
+    {
+        if (values is null)
+        {
+            writer.WriteNull(property);
+            return;
+        }
+        WriteJsonStrings(writer, property, values);
     }
 
     /// <summary>The canonical text encoded as UTF-8, ready for signing or verification.</summary>
@@ -899,12 +1048,12 @@ public static class ModuleTrustVerifier
         string? signerId = null;
         string? signerSha256 = null;
         if (signatureVersion is < ModuleSignaturePayload.EntryOnlyVersion
-            or > ModuleSignaturePayload.PlatformsVersion)
+            or > ModuleSignaturePayload.JsonDescriptorVersion)
         {
             return new ModuleTrustCheck(
                 $"Module '{id}' declares signature version {signatureVersion}; supported versions are "
                 + $"{ModuleSignaturePayload.EntryOnlyVersion} through "
-                + $"{ModuleSignaturePayload.PlatformsVersion}.",
+                + $"{ModuleSignaturePayload.JsonDescriptorVersion}.",
                 ModuleVerification.Unsigned);
         }
 

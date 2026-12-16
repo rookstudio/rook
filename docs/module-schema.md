@@ -42,6 +42,7 @@ missing means 1, `kind` missing means an extension, `distribution` missing means
 | `afterOptional` | Schema 2+. Legacy ordering hints; an absent id is ignored. |
 | `requires` | Schema 4. Typed dependencies: `id`, optional semantic `range` (default `*`) and `optional`. |
 | `schemaVersion` | 1 through 4; defaults to 1. |
+| `packageFormat` | Package envelope format; format `2` is accepted and emitted by updated packers, any other explicit value is refused. |
 | `kind` | `game` or `extension`; defaults to extension. |
 | `distribution` | `bundled` or `registry`; defaults to bundled. |
 | `execution` | `in-process` or `isolated`; defaults to in-process. |
@@ -78,3 +79,8 @@ use signature version 3 or later, which binds `contributes.commandRoots`.
 Pinned trust requires signature version 4: versions 1-3 do not bind the normalized dependency
 graph, so a signature could be carried over to a different `requires` range. A manifest that
 declares `platforms` requires signature version 5, which also binds the sorted platform list.
+Signature version 6 is the Stage 3 canonical JSON payload: a domain-separated
+`rook.module.descriptor.v6` document binding the static descriptor, package format, declarations,
+dependency graph, command roots, games and sorted file digests; packed modules now emit version 6,
+while the pre-cut host still accepts earlier versions until the coordinated Stage 3 cut refuses
+them.

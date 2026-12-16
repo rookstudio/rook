@@ -369,10 +369,20 @@ capability layers, not mechanically by module:
   internal (p95 182.8/123.0), fan-out 2/4/8 wall p50 175.2/183.8/240.8 ms. `ci.yml` adds
   fail-closed `sandbox-qualification` job. Reserved workers remain absent by decision until idle
   cost and reserved-overhead evidence exist.
-- **Next cut (Cut 1h/2g/3b):** finish the full 100-sample passive scale evidence (and revisit help
-  under the CLI rewrite), wire worker admission only after the coordinated Stage 3
-  contract/manifest/package/signature cut, and evaluate reserved-worker policy only if measured
-  idle/latency savings justify it.
+- **Cut 3b (pre-cut package/signature foundation; targeted tests green):** `ModuleManifest`
+  declares package format 2 and refuses unsupported explicit values; JSON Schema and schema
+  checks include `packageFormat`. `ModuleSignaturePayload` adds domain-separated canonical JSON
+  signature version 6 (`rook.module.descriptor.v6`) binding descriptor identity, declarations,
+  dependency graph, command roots, games, platforms, files and package format; `module pack`
+  emits v6 while older versions remain accepted until the coordinated cut. Tests cover reordered
+  declarations/files, pinned verification, tamper refusal and unsupported package formats.
+  `ModuleContract.Version` 5, manifest schema 5 exactness, removal of legacy authoring/isolated
+  worker paths, registry format 2 enforcement and SDK/testing split remain pending.
+- **Next cut (Cut 1h/2g/3c):** finish the full 100-sample passive scale evidence (and revisit help
+  under the CLI rewrite), then execute the coordinated Stage 3 breaking cut (contract 5, manifest
+  schema 5, exact package/signature 6, registry format 2, SDK/testing split, legacy surface
+  removal) across all managed repositories; wire worker admission only after that cut and
+  evaluate reserved-worker policy only if measured idle/latency savings justify it.
 - **Update rule:** after each cut, update this section and the Stage table only when its exit
   gate has observed evidence; keep detailed requirements in the linked specification documents.
 - **Stop conditions:** any forbidden passive work, sentinel execution, missing security control,

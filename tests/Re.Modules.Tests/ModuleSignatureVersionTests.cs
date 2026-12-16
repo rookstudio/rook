@@ -1,4 +1,6 @@
 using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using FluentAssertions;
 using Re.Module.Sdk;
 
@@ -357,6 +359,94 @@ public sealed class ModuleSignatureVersionTests
     }
 
     [Fact]
+    public void Version6SignatureIsDomainSeparatedCanonicalJsonAndBindsDeclarationOrder()
+    {
+        using var tree = new TempTree();
+        var directory = tree.PathFor("v6");
+        Directory.CreateDirectory(directory);
+        File.WriteAllBytes(Path.Combine(directory, "Entry.dll"), [0x4d, 0x5a, 0x06]);
+        File.WriteAllBytes(Path.Combine(directory, "Helper.dll"), [0x4d, 0x5a, 0x07]);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var digest = ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, "Entry.dll"));
+        var files = new[]
+        {
+            new ModuleSignedFile("Entry.dll", digest),
+            new ModuleSignedFile(
+                "Helper.dll",
+                ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, "Helper.dll"))),
+        };
+        var declarations = Declarations("Re.Sample.Entry") with
+        {
+            After = ["zeta", "alpha"],
+            Requires =
+            [
+                new ModuleRequirement("zeta", "1.0.0"),
+                new ModuleRequirement("alpha", "2.0.0"),
+            ],
+            Platforms = ["windows", "linux"],
+        };
+        var payload = new ModuleSignaturePayload("v6", "1.0.0", digest, 2, ["z", "a"])
+        {
+            SignatureVersion = ModuleSignaturePayload.JsonDescriptorVersion,
+            Files = files,
+            Declarations = declarations,
+        };
+
+        var canonical = Encoding.UTF8.GetString(payload.CanonicalBytes());
+        canonical.Should().StartWith(ModuleSignaturePayload.JsonDescriptorDomain);
+        using (var document = JsonDocument.Parse(
+                   canonical[ModuleSignaturePayload.JsonDescriptorDomain.Length..]))
+        {
+            var root = document.RootElement;
+            root.GetProperty("signatureVersion").GetInt32()
+                .Should().Be(ModuleSignaturePayload.JsonDescriptorVersion);
+            root.GetProperty("packageFormat").GetInt32()
+                .Should().Be(ModuleManifest.CurrentPackageFormat);
+            root.GetProperty("permissions").EnumerateArray()
+                .Select(value => value.GetString()).Should().Equal("a", "z");
+            var declared = root.GetProperty("declarations");
+            declared.GetProperty("after").EnumerateArray()
+                .Select(value => value.GetString()).Should().Equal("alpha", "zeta");
+            declared.GetProperty("requires").EnumerateArray()
+                .Select(value => value.GetProperty("id").GetString()).Should().Equal("alpha", "zeta");
+            root.GetProperty("files").EnumerateArray()
+                .Select(value => value.GetProperty("path").GetString())
+                .Should().Equal("Entry.dll", "Helper.dll");
+        }
+
+        var reordered = payload with
+        {
+            Files = [files[1], files[0]],
+            Declarations = declarations with
+            {
+                After = ["alpha", "zeta"],
+                Requires = [declarations.Requires[1], declarations.Requires[0]],
+            },
+        };
+        reordered.CanonicalBytes().Should().Equal(payload.CanonicalBytes());
+
+        var signature = Sign(key, payload);
+        var verified = ModuleTrustVerifier.VerifyManifest(
+            "v6", "1.0.0", "Entry.dll", digest, signature,
+            ModuleTrustVerifier.SignatureAlgorithm, 2, ["z", "a"], directory,
+            new ModuleTrustPolicy(ModuleTrustMode.Pinned), key, null,
+            ModuleSignaturePayload.JsonDescriptorVersion, files,
+            declarations: declarations);
+        verified.Error.Should().BeNull();
+        verified.Verification.Should().Be(ModuleVerification.Signed);
+
+        var changed = declarations with { Platforms = ["linux"] };
+        var tampered = ModuleTrustVerifier.VerifyManifest(
+            "v6", "1.0.0", "Entry.dll", digest, signature,
+            ModuleTrustVerifier.SignatureAlgorithm, 2, ["z", "a"], directory,
+            new ModuleTrustPolicy(ModuleTrustMode.Pinned), key, null,
+            ModuleSignaturePayload.JsonDescriptorVersion, files,
+            declarations: changed);
+        tampered.Verification.Should().Be(ModuleVerification.Unsigned);
+        tampered.Error.Should().Contain("signature");
+    }
+
+    [Fact]
     public void RequiredRevocationRefusesWhenNoListIsAvailable()
     {
         using var tree = new TempTree();
@@ -390,6 +480,7 @@ public sealed class ModuleSignatureVersionTests
     [InlineData(3)]
     [InlineData(4)]
     [InlineData(5)]
+    [InlineData(6)]
     public void EntryTamperAndManifestDigestMismatchAreRefusedForEverySignedVersion(int version)
     {
         using var tree = new TempTree();

@@ -24,8 +24,17 @@ internal sealed record ModuleManifest
     /// <summary>The schema that introduced optional ordering.</summary>
     public const int OptionalOrderingSchemaVersion = 2;
 
-    /// <summary>The schema that introduced typed, versioned requirements.</summary>
+    /// <summary>The manifest schema that introduced typed, versioned requirements.</summary>
     public const int RequirementsSchemaVersion = 4;
+
+    /// <summary>The current package envelope format. Format 2 binds the canonical descriptor
+    /// signature payload and is the only format emitted by updated packers.</summary>
+    public const int CurrentPackageFormat = 2;
+
+    /// <summary>The package format this manifest declares. Older manifests default to format 2
+    /// so existing manifests remain parseable until the coordinated Stage 3 cut enforces the
+    /// exact version; a mismatching explicit value is refused.</summary>
+    public int PackageFormat { get; init; } = CurrentPackageFormat;
 
     public string Id { get; init; } = string.Empty;
 
@@ -346,12 +355,18 @@ internal static class ModuleCompatibility
                 + $"{ModuleManifest.CurrentSchemaVersion}.";
         }
 
+        if (manifest.PackageFormat != ModuleManifest.CurrentPackageFormat)
+        {
+            return $"Module '{manifest.Id}' declares package format {manifest.PackageFormat}; "
+                + $"this host supports package format {ModuleManifest.CurrentPackageFormat}.";
+        }
+
         if (manifest.SignatureVersion is < ModuleSignaturePayload.EntryOnlyVersion
-            or > ModuleSignaturePayload.PlatformsVersion)
+            or > ModuleSignaturePayload.JsonDescriptorVersion)
         {
             return $"Module '{manifest.Id}' declares signature version {manifest.SignatureVersion}; "
                 + $"supported versions are {ModuleSignaturePayload.EntryOnlyVersion} through "
-                + $"{ModuleSignaturePayload.PlatformsVersion}.";
+                + $"{ModuleSignaturePayload.JsonDescriptorVersion}.";
         }
 
         if (ModuleSignaturePayload.CoversFiles(manifest.SignatureVersion))

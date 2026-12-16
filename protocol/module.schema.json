@@ -67,6 +67,12 @@
       },
       "description": "Optional, schema 4 and later. Typed dependencies with an optional version range. Each id is unique across requires, after and afterOptional; a null or empty range means '*'. Required dependencies must be installed at a version inside the range; optional dependencies order a present module but never skip the dependent when absent."
     },
+    "packageFormat": {
+      "type": "integer",
+      "const": 2,
+      "default": 2,
+      "description": "Optional package envelope format. The host accepts format 2; this field is emitted by updated packers and an unsupported explicit value is refused."
+    },
     "schemaVersion": {
       "type": "integer",
       "enum": [

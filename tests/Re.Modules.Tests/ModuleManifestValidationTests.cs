@@ -6,6 +6,29 @@ namespace Re.Modules.Tests;
 public sealed class ModuleManifestValidationTests
 {
     [Fact]
+    public void UnsupportedPackageFormatIsRefused()
+    {
+        using var tree = new TempTree();
+        var directory = tree.PathFor("module");
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(
+            Path.Combine(directory, "module.json"),
+            """
+            {
+              "schemaVersion": 4,
+              "packageFormat": 3,
+              "id": "test-module",
+              "assembly": "Test.dll",
+              "entry": "Test.Module",
+              "minHostApi": 1
+            }
+            """);
+
+        ModuleManifestReader.TryRead(directory, out _, out var error).Should().BeFalse();
+        error.Should().Contain("package format 3");
+    }
+
+    [Fact]
     public void ControlCharactersInVersionAreRefused()
     {
         using var tree = new TempTree();

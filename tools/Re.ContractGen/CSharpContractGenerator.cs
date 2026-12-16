@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace Re.ContractGen;
@@ -175,6 +176,8 @@ internal static class ContractCodeGenerator
             builder.Length -= 1;
         Line(builder, "}");
         Line(builder, string.Empty);
+        RenderValidator(builder, schema);
+        Line(builder, string.Empty);
         Line(builder, "internal sealed class ContractDispatchException : Exception");
         Line(builder, "{");
         Line(builder, "    public ContractDispatchException(string message)");
@@ -216,8 +219,20 @@ internal static class ContractCodeGenerator
             Line(builder, $"                    ContractJsonContext.Default.{operation.Input})");
             Line(builder, "                    ?? throw new ContractDispatchException(");
             Line(builder, $"                        \"operation input is null: \" + ContractOperations.{operationClass}.Id);");
+            Line(builder, $"                var inputError = ContractValidator.Validate{operation.Input}(request);");
+            Line(builder, "                if (inputError is not null)");
+            Line(builder, "                {");
+            Line(builder, "                    throw new ContractDispatchException(");
+            Line(builder, $"                        \"operation input is invalid: \" + ContractOperations.{operationClass}.Id + \": \" + inputError);");
+            Line(builder, "                }");
             Line(builder, $"                var response = await handler.{operationClass}Async(request, cancellationToken)");
             Line(builder, "                    .ConfigureAwait(false);");
+            Line(builder, $"                var responseError = ContractValidator.Validate{operation.Output}(response);");
+            Line(builder, "                if (responseError is not null)");
+            Line(builder, "                {");
+            Line(builder, "                    throw new ContractDispatchException(");
+            Line(builder, $"                        \"operation output is invalid: \" + ContractOperations.{operationClass}.Id + \": \" + responseError);");
+            Line(builder, "                }");
             Line(builder, $"                var output = JsonSerializer.SerializeToUtf8Bytes<{operation.Output}>(");
             Line(builder, "                    response,");
             Line(builder, $"                    ContractJsonContext.Default.{operation.Output});");
@@ -238,6 +253,177 @@ internal static class ContractCodeGenerator
         Line(builder, "}");
         return builder.ToString();
     }
+
+    private static void RenderValidator(StringBuilder builder, ContractSchema schema)
+    {
+        Line(builder, "internal static class ContractValidator");
+        Line(builder, "{");
+        var first = true;
+        foreach (var type in schema.Types)
+        {
+            if (!first)
+                Line(builder, string.Empty);
+            first = false;
+            switch (type)
+            {
+                case EnumType enumType:
+                    Line(builder, $"    internal static string? Validate{enumType.Name}({enumType.Name} value)");
+                    Line(builder, "    {");
+                    Line(builder, "        return null;");
+                    Line(builder, "    }");
+                    break;
+                case RecordType record:
+                    RenderRecordValidator(builder, record, schema);
+                    break;
+                default:
+                    throw new ContractSchemaException("unsupported named type");
+            }
+        }
+
+        Line(builder, "}");
+    }
+
+    private static void RenderRecordValidator(
+        StringBuilder builder,
+        RecordType record,
+        ContractSchema schema)
+    {
+        Line(builder, $"    internal static string? Validate{record.Name}({record.Name} value)");
+        Line(builder, "    {");
+        Line(builder, "        if (value is null)");
+        Line(builder, "        {");
+        Line(builder, $"            return \"{record.Name} is null.\";");
+        Line(builder, "        }");
+        var counter = 0;
+        foreach (var field in record.Fields)
+        {
+            var property = ContractIdentifiers.ToPascal(field.Name);
+            RenderTypeCheck(
+                builder,
+                field.Type,
+                $"value.{property}",
+                $"\"{field.Name}\"",
+                schema,
+                ref counter,
+                "        ");
+        }
+
+        Line(builder, "        return null;");
+        Line(builder, "    }");
+    }
+
+    private static void RenderTypeCheck(
+        StringBuilder builder,
+        TypeExpr type,
+        string target,
+        string path,
+        ContractSchema schema,
+        ref int counter,
+        string indent)
+    {
+        switch (type)
+        {
+            case BoolType:
+                return;
+            case IntType integer:
+                Line(builder, $"{indent}if ({target} < {FormatLong(integer.Min)} || {target} > {FormatLong(integer.Max)})");
+                Line(builder, indent + "{");
+                Line(builder, $"{indent}    return {path} + \" is outside [\" + {integer.Min.ToString(CultureInfo.InvariantCulture)} + \", \" + {integer.Max.ToString(CultureInfo.InvariantCulture)} + \"].\";");
+                Line(builder, indent + "}");
+                return;
+            case StringType text:
+                Line(builder, $"{indent}if ({target} is null)");
+                Line(builder, indent + "{");
+                Line(builder, $"{indent}    return {path} + \" is null.\";");
+                Line(builder, indent + "}");
+                Line(builder, $"{indent}if ({target}.Length < {text.MinLength} || {target}.Length > {text.MaxLength})");
+                Line(builder, indent + "{");
+                Line(builder, $"{indent}    return {path} + \" has an invalid length.\";");
+                Line(builder, indent + "}");
+                return;
+            case BytesType bytes:
+                Line(builder, $"{indent}if ({target} is null)");
+                Line(builder, indent + "{");
+                Line(builder, $"{indent}    return {path} + \" is null.\";");
+                Line(builder, indent + "}");
+                Line(builder, $"{indent}if ({target}.Length < {bytes.MinBytes} || {target}.Length > {bytes.MaxBytes})");
+                Line(builder, indent + "{");
+                Line(builder, $"{indent}    return {path} + \" has an invalid byte length.\";");
+                Line(builder, indent + "}");
+                return;
+            case ListType list:
+                Line(builder, $"{indent}if ({target} is null)");
+                Line(builder, indent + "{");
+                Line(builder, $"{indent}    return {path} + \" is null.\";");
+                Line(builder, indent + "}");
+                Line(builder, $"{indent}if ({target}.Count < {list.MinItems} || {target}.Count > {list.MaxItems})");
+                Line(builder, indent + "{");
+                Line(builder, $"{indent}    return {path} + \" has an invalid item count.\";");
+                Line(builder, indent + "}");
+                var item = $"item{counter++}";
+                Line(builder, $"{indent}foreach (var {item} in {target})");
+                Line(builder, indent + "{");
+                if (list.Items is OptionalType optionalItem)
+                {
+                    Line(builder, $"{indent}    if ({item} is not null)");
+                    Line(builder, indent + "    {");
+                    RenderTypeCheck(
+                        builder,
+                        optionalItem.Value,
+                        item,
+                        path,
+                        schema,
+                        ref counter,
+                        indent + "        ");
+                    Line(builder, indent + "    }");
+                }
+                else
+                {
+                    RenderTypeCheck(
+                        builder,
+                        list.Items,
+                        item,
+                        path,
+                        schema,
+                        ref counter,
+                        indent + "    ");
+                }
+
+                Line(builder, indent + "}");
+                return;
+            case OptionalType optionalType:
+                Line(builder, $"{indent}if ({target} is not null)");
+                Line(builder, indent + "{");
+                RenderTypeCheck(
+                    builder,
+                    optionalType.Value,
+                    target,
+                    path,
+                    schema,
+                    ref counter,
+                    indent + "    ");
+                Line(builder, indent + "}");
+                return;
+            case RefType reference:
+                var named = FindType(schema, reference.Name);
+                if (named is RecordType)
+                {
+                    var error = $"error{counter++}";
+                    Line(builder, $"{indent}var {error} = ContractValidator.Validate{reference.Name}({target});");
+                    Line(builder, $"{indent}if ({error} is not null)");
+                    Line(builder, indent + "{");
+                    Line(builder, $"{indent}    return {path} + \": \" + {error};");
+                    Line(builder, indent + "}");
+                }
+
+                return;
+            default:
+                throw new ContractSchemaException("unsupported type expression");
+        }
+    }
+
+    private static string FormatLong(long value) =>
+        value.ToString(CultureInfo.InvariantCulture) + "L";
 
     private static string CSharpType(TypeExpr type, ContractSchema schema) => type switch
     {

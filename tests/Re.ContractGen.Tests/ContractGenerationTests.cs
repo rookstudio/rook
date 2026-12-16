@@ -212,6 +212,14 @@ public sealed class ContractGenerationTests
         handlers.Should().Contain("public const string Access = \"public\";");
         handlers.Should().Contain("public const int MaxInputBytes = 4096;");
         handlers.Should().Contain("internal sealed class ContractDispatchException : Exception");
+        handlers.Should().Contain("internal static class ContractValidator");
+        handlers.Should().Contain("internal static string? ValidatePublicCatalogQuery(PublicCatalogQuery value)");
+        handlers.Should().Contain("internal static string? ValidateMetadataDraft(MetadataDraft value)");
+        handlers.Should().Contain("value.PageSize < 1L || value.PageSize > 100L");
+        handlers.Should().Contain("value.Fields.Count < 1 || value.Fields.Count > 8");
+        handlers.Should().Contain("value.Source.Length < 1 || value.Source.Length > 128");
+        handlers.Should().Contain("ContractValidator.ValidatePublicCatalogQuery(request)");
+        handlers.Should().Contain("ContractValidator.ValidateMetadataDraft(response)");
 
         foreach (var content in files.Select(file => file.Content))
         {

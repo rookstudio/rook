@@ -1,12 +1,14 @@
 using System.Text.Json;
 using FluentAssertions;
 using Re.Abi;
+using Re.Application.Play;
 using Re.Cli;
 using Re.Cli.App;
 using Re.Modules;
 using Re.Modules.Management;
 using Re.Module.Sdk;
 using Re.Platform.Local;
+using Re.Testing;
 using Respect.CommandLine;
 
 namespace Re.Cli.Tests;
@@ -69,6 +71,33 @@ public sealed class PassiveCliReadTests
     }
 
     [Fact]
+    public void MatchesStatusWithGlobalAndLocalSwitchesButNotHelpOrPositionals()
+    {
+        PassiveCliRead.Matches(["status"]).Should().BeTrue();
+        PassiveCliRead.Matches(["--json", "status"]).Should().BeTrue();
+        PassiveCliRead.Matches(["--no-color", "status", "--json"]).Should().BeTrue();
+        PassiveCliRead.MatchesStatus(["--json", "status"]).Should().BeTrue();
+        PassiveCliRead.MatchesStatus(["status", "--help"]).Should().BeFalse(
+            "help must render the full command manual");
+        PassiveCliRead.MatchesStatus(["status", "-h"]).Should().BeFalse();
+        PassiveCliRead.MatchesStatus(["status", "--version"]).Should().BeFalse();
+        PassiveCliRead.Matches(["status", "--help"]).Should().BeFalse();
+        PassiveCliRead.Matches(["status", "extra"]).Should().BeFalse();
+        PassiveCliRead.Matches(["--", "status"]).Should().BeFalse();
+        PassiveCliRead.MatchesStatus(["cache", "status"]).Should().BeFalse();
+        PassiveCliRead.MatchesStatus([]).Should().BeFalse();
+        PassiveCliRead.Matches(["status", "--refresh"]).Should().BeFalse(
+            "an explicit live refresh must compose the active path");
+        PassiveCliRead.MatchesStatus(["status", "--refresh"]).Should().BeFalse();
+        PassiveCliRead.IsStatusRefresh(["--json", "status", "--refresh"]).Should().BeTrue();
+        PassiveCliRead.IsStatusRefresh(["status", "--refresh", "extra"]).Should().BeFalse();
+        PassiveCliRead.IsStatusRefresh(["status", "--help", "--refresh"]).Should().BeFalse();
+        PassiveCliRead.StripStatusRefresh(["--json", "status", "--refresh"])
+            .Should().Equal("--json", "status");
+        PassiveCliRead.StripStatusRefresh(["status"]).Should().Equal("status");
+    }
+
+    [Fact]
     public void MatchesModuleSchemaIncludingOutputOption()
     {
         PassiveCliRead.Matches(["module", "schema"]).Should().BeTrue();
@@ -115,7 +144,7 @@ public sealed class PassiveCliReadTests
         PassiveCliRead.Matches(["module", "schema", "extra"]).Should().BeFalse();
         PassiveCliRead.Matches(["module", "verify"]).Should().BeFalse();
         PassiveCliRead.Matches(["completion", "complete", "rl "]).Should().BeFalse();
-        PassiveCliRead.Matches(["status"]).Should().BeFalse();
+        PassiveCliRead.Matches(["status", "--help"]).Should().BeFalse();
         PassiveCliRead.Matches(["--", "module", "list"]).Should().BeFalse();
         PassiveCliRead.Matches([]).Should().BeFalse();
     }
@@ -216,8 +245,259 @@ public sealed class PassiveCliReadTests
         }
     }
 
+    [Fact]
+    public async Task PassiveStatusWithoutSnapshotReportsUnknownWithoutStoreOrModuleLoading()
+    {
+        using var layout = new Layout();
+        var moduleRoot = Path.Combine(layout.Root, "sentinel-modules");
+        Directory.CreateDirectory(moduleRoot);
+        File.WriteAllText(Path.Combine(moduleRoot, "module.json"), "{ not a valid manifest");
+        var previousModules = Environment.GetEnvironmentVariable("RL_MODULES");
+        Environment.SetEnvironmentVariable("RL_MODULES", moduleRoot);
+        try
+        {
+            var text = await RunPassiveAsync(layout.Paths, "status");
+            text.Exit.Should().Be(0, text.Error);
+            text.Error.Should().BeEmpty();
+            text.Output.Should().Contain("unknown").And.Contain("No status snapshot");
+            AssertNoProductState(layout);
+
+            var json = await RunPassiveAsync(layout.Paths, "--json", "status");
+            json.Exit.Should().Be(0, json.Error);
+            json.Error.Should().BeEmpty();
+            AssertNoProductState(layout);
+            using var document = JsonDocument.Parse(json.Output.Trim());
+            var data = document.RootElement.GetProperty("data");
+            data.GetProperty("succeeded").GetBoolean().Should().BeTrue();
+            data.GetProperty("payloadType").GetString().Should().Be(nameof(LauncherGameList));
+            data.GetProperty("schemaVersion").GetInt32().Should().Be(LauncherContract.Version);
+            data.GetProperty("payload").GetProperty("games").GetArrayLength().Should().Be(0);
+            var fields = data.GetProperty("fields").EnumerateArray()
+                .Select(field => (
+                    field.GetProperty("label").GetString(),
+                    field.GetProperty("value").GetString()))
+                .ToArray();
+            fields.Should().Contain(("Status", "unknown"));
+            fields.Should().Contain(field => field.Item1 == "Reason"
+                && field.Item2!.Contains("No status snapshot", StringComparison.Ordinal));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("RL_MODULES", previousModules);
+        }
+    }
+
+    [Fact]
+    public async Task PassiveStatusFreshSnapshotMatchesActiveOutputWithStatsAndStaysReadOnly()
+    {
+        using var layout = new Layout();
+        var stats = new PlayStatsService(new InMemoryStore());
+        await stats.BeginAsync(new PlaySessionStart("eco:forest", "Forest", SessionId: "forest-1"));
+        await stats.FinishAsync("forest-1", new PlaySessionFinish(
+            PlaySessionStates.Exited,
+            Duration: TimeSpan.FromMinutes(90),
+            Started: true,
+            Successful: true));
+        var registry = new GameStatusRegistry();
+        registry.Add(new StaticGame(Status("eco:forest", "Forest")));
+        var store = PlatformStatusReadModelStore.ForPaths(layout.Paths);
+        var publisher = new PlatformStatusReadModelPublisher(
+            store,
+            PlatformStatusReadModelPublisher.ActiveStatusOrigin,
+            PlatformStatusReadModelStore.ScopeFor(layout.Paths),
+            new PlatformStatusValidationContext(
+                Version, ModuleContract.Version.ToString(), null, "Permissive"));
+
+        string[] jsonArgs = ["--json", "status"];
+        var activeJson = await RunActiveStatusAsync(registry, stats, publisher, jsonArgs);
+        activeJson.Exit.Should().Be(0, activeJson.Error);
+        store.TryRead(out var snapshot, out var readError).Should().BeTrue(readError);
+        snapshot.Should().NotBeNull();
+        var before = File.ReadAllBytes(store.SnapshotPath);
+
+        var passiveJson = await RunPassiveAsync(layout.Paths, jsonArgs);
+        passiveJson.Exit.Should().Be(0, passiveJson.Error);
+        passiveJson.Error.Should().BeEmpty();
+        passiveJson.Output.Should().Be(activeJson.Output);
+        File.ReadAllBytes(store.SnapshotPath).Should().Equal(
+            before, "a passive status query only reads the snapshot");
+        File.Exists(layout.Paths.Store).Should().BeFalse();
+        Directory.Exists(layout.Paths.Config).Should().BeFalse();
+        Directory.Exists(layout.Paths.Cache).Should().BeFalse();
+
+        using (var document = JsonDocument.Parse(passiveJson.Output.Trim()))
+        {
+            var data = document.RootElement.GetProperty("data");
+            data.GetProperty("succeeded").GetBoolean().Should().BeTrue();
+            data.GetProperty("schemaVersion").GetInt32().Should().Be(LauncherContract.Version);
+            var games = data.GetProperty("payload").GetProperty("games").EnumerateArray().ToArray();
+            games.Should().ContainSingle();
+            games[0].GetProperty("id").GetString().Should().Be("eco:forest");
+            games[0].GetProperty("next").GetString().Should().Be("ready");
+            games[0].GetProperty("steps").EnumerateArray().Single()
+                .GetProperty("done").GetBoolean().Should().BeTrue();
+            games[0].GetProperty("stats").GetProperty("totalSeconds").GetInt64().Should().Be(5400);
+            var fields = data.GetProperty("fields").EnumerateArray()
+                .Select(field => (
+                    field.GetProperty("label").GetString(),
+                    field.GetProperty("value").GetString()))
+                .ToArray();
+            fields.Should().Contain(("Ecosystem", "Forest"));
+            fields.Should().Contain(("Ready", "ready"));
+            fields.Should().Contain(("Summary", "all set"));
+            fields.Should().Contain(("Next", "ready"));
+            fields.Should().Contain(("Playtime", "1h 30m"));
+        }
+
+        string[] textArgs = ["status"];
+        var activeText = await RunActiveStatusAsync(registry, stats, publisher, textArgs);
+        activeText.Exit.Should().Be(0, activeText.Error);
+        var passiveText = await RunPassiveAsync(layout.Paths, textArgs);
+        passiveText.Exit.Should().Be(0, passiveText.Error);
+        passiveText.Error.Should().BeEmpty();
+        passiveText.Output.Should().Be(activeText.Output);
+        passiveText.Output.Should().Contain("Forest").And.Contain("1h 30m");
+    }
+
+    [Fact]
+    public async Task PassiveStatusStaleSnapshotShowsStaleAgeAndCachedGames()
+    {
+        using var layout = new Layout();
+        var store = PlatformStatusReadModelStore.ForPaths(layout.Paths);
+        var now = DateTimeOffset.UtcNow;
+        store.Write(new PlatformStatusSnapshot(
+            PlatformStatusReadModelStore.CurrentSchemaVersion,
+            PlatformStatusReadModelPublisher.ActiveStatusOrigin,
+            PlatformStatusReadModelStore.ScopeFor(layout.Paths),
+            now.AddMinutes(-10),
+            now.AddMinutes(-5),
+            new PlatformStatusValidationContext(
+                Version, ModuleContract.Version.ToString(), null, "Permissive"),
+            [new PlatformStatusGameSnapshot("eco:forest", "Forest", Status("eco:forest", "Forest"), null)],
+            []));
+        var before = File.ReadAllBytes(store.SnapshotPath);
+
+        var text = await RunPassiveAsync(layout.Paths, "status");
+        text.Exit.Should().Be(0, text.Error);
+        text.Error.Should().BeEmpty();
+        text.Output.Should().Contain("stale")
+            .And.Contain("Status snapshot")
+            .And.Contain("Forest")
+            .And.MatchRegex(@"\d+m ago");
+        File.ReadAllBytes(store.SnapshotPath).Should().Equal(before);
+        File.Exists(layout.Paths.Store).Should().BeFalse();
+        Directory.Exists(layout.Paths.Config).Should().BeFalse();
+        Directory.Exists(layout.Paths.Cache).Should().BeFalse();
+
+        var json = await RunPassiveAsync(layout.Paths, "--json", "status");
+        json.Exit.Should().Be(0, json.Error);
+        json.Error.Should().BeEmpty();
+        using var document = JsonDocument.Parse(json.Output.Trim());
+        var data = document.RootElement.GetProperty("data");
+        var fields = data.GetProperty("fields").EnumerateArray()
+            .Select(field => (
+                field.GetProperty("label").GetString(),
+                field.GetProperty("value").GetString()))
+            .ToArray();
+        fields.Should().Contain(("Status", "stale"));
+        fields.Should().Contain(field => field.Item1 == "Age"
+            && field.Item2!.EndsWith("ago", StringComparison.Ordinal));
+        data.GetProperty("payload").GetProperty("games").EnumerateArray().Single()
+            .GetProperty("id").GetString().Should().Be("eco:forest");
+    }
+
+    [Fact]
+    public async Task PassiveStatusCorruptSnapshotReportsUnknownWithoutFallback()
+    {
+        using var layout = new Layout();
+        var store = PlatformStatusReadModelStore.ForPaths(layout.Paths);
+        Directory.CreateDirectory(store.Root);
+        File.WriteAllText(store.SnapshotPath, "{ corrupt");
+
+        var json = await RunPassiveAsync(layout.Paths, "--json", "status");
+        json.Exit.Should().Be(0, json.Error);
+        json.Error.Should().BeEmpty();
+        using var document = JsonDocument.Parse(json.Output.Trim());
+        var data = document.RootElement.GetProperty("data");
+        var fields = data.GetProperty("fields").EnumerateArray()
+            .Select(field => (
+                field.GetProperty("label").GetString(),
+                field.GetProperty("value").GetString()))
+            .ToArray();
+        fields.Should().Contain(("Status", "unknown"));
+        fields.Should().Contain(field => field.Item1 == "Reason"
+            && field.Item2!.Contains("corrupt", StringComparison.Ordinal));
+        data.GetProperty("payload").GetProperty("games").GetArrayLength().Should().Be(0);
+        File.Exists(layout.Paths.Store).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task PassiveStatusNeverInvokesLiveProviderOrGameRegistryCallbacks()
+    {
+        using var layout = new Layout();
+        var registry = new GameStatusRegistry();
+        var provider = new CountingProvider();
+        var game = new StaticGame(Status("eco:forest", "Forest"));
+        registry.AddProvider(provider);
+        registry.Add(game);
+        var store = PlatformStatusReadModelStore.ForPaths(layout.Paths);
+        var publisher = new PlatformStatusReadModelPublisher(
+            store,
+            PlatformStatusReadModelPublisher.ActiveStatusOrigin,
+            PlatformStatusReadModelStore.ScopeFor(layout.Paths),
+            new PlatformStatusValidationContext(
+                Version, ModuleContract.Version.ToString(), null, "Permissive"));
+
+        var active = await RunActiveStatusAsync(registry, null, publisher, "--json", "status");
+        active.Exit.Should().Be(0, active.Error);
+        provider.Calls.Should().Be(1);
+        game.InspectCalls.Should().Be(1);
+
+        var passive = await RunPassiveAsync(layout.Paths, "--json", "status");
+        passive.Exit.Should().Be(0, passive.Error);
+        provider.Calls.Should().Be(1, "passive status must not query a live provider");
+        game.InspectCalls.Should().Be(1, "passive status must not inspect a live game");
+
+        store.TryRead(out var snapshot, out _).Should().BeTrue();
+        store.Write(snapshot! with
+        {
+            ObservedAt = DateTimeOffset.UtcNow.AddMinutes(-20),
+            ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-10),
+        });
+        var stale = await RunPassiveAsync(layout.Paths, "status");
+        stale.Exit.Should().Be(0, stale.Error);
+        stale.Output.Should().Contain("stale");
+        provider.Calls.Should().Be(1);
+        game.InspectCalls.Should().Be(1);
+    }
+
     private static Task<Captured> RunPassiveAsync(ProductPaths paths, params string[] args) =>
         CaptureAsync(() => PassiveCliRead.RunAsync(args, paths, Version));
+
+    private static Task<Captured> RunActiveStatusAsync(
+        IGameStatusRegistry registry,
+        IPlayStats? stats,
+        PlatformStatusReadModelPublisher? publisher,
+        params string[] args) =>
+        CaptureAsync(async () =>
+        {
+            var host = SurfaceFixture.NewHost();
+            host.AddPlugin(
+                PlatformStatusPlugin.Id,
+                new PlatformStatusPlugin(registry, stats, publisher),
+                TrustLevel.Signed);
+            await host.BuildAsync();
+            var app = ReCliApplication.Create(host, new ApplicationOptions
+            {
+                Name = "rl",
+                Version = Version,
+                Parser = CliArguments.ApplicationParser,
+            });
+            return await app.RunAsync(args);
+        });
+
+    private static GameStatus Status(string id, string displayName) =>
+        new(id, displayName, true, "all set", [new ReadinessStep("Setup", true, null)]);
 
     private static Task<Captured> RunActiveAsync(ProductPaths paths, params string[] args) =>
         CaptureAsync(async () =>
@@ -270,6 +550,32 @@ public sealed class PassiveCliReadTests
     }
 
     private sealed record Captured(int Exit, string Output, string Error);
+
+    private sealed class StaticGame(GameStatus status) : IGameStatus
+    {
+        public int InspectCalls { get; private set; }
+
+        public string Id => status.Id;
+
+        public string DisplayName => status.DisplayName;
+
+        public Task<GameStatus> InspectAsync(CancellationToken ct = default)
+        {
+            InspectCalls++;
+            return Task.FromResult(status);
+        }
+    }
+
+    private sealed class CountingProvider : IGameStatusProvider
+    {
+        public int Calls { get; private set; }
+
+        public Task<IReadOnlyList<IGameStatus>> ListAsync(CancellationToken ct = default)
+        {
+            Calls++;
+            return Task.FromResult<IReadOnlyList<IGameStatus>>([]);
+        }
+    }
 
     private sealed class Layout : IDisposable
     {

@@ -15,8 +15,11 @@ interactive colour terminals with Unicode and enough room. An empty library poin
 registry when available, then falls back to local package installation.
 
 `rl status` puts games needing attention first, with setup progress and the next action for each.
-`rl overview` keeps installation, selection and the next action together; `rl module list` shows the
-inventory first, then trust settings and manifest details.
+It renders the host-published status snapshot without opening `product.db` or loading modules;
+a missing snapshot is reported as `unknown` and an expired one as `stale` with its age. Run
+`rl status --refresh` to compose the live status providers explicitly and publish a fresh snapshot.
+`rl overview` keeps installation, selection and the next action together; `rl module list` shows
+the inventory first, then trust settings and manifest details.
 
 ## Play-time ledger
 
@@ -92,10 +95,10 @@ rl module registry install minecraft
 rl status
 ```
 
-`rl module list`, `rl module show`, `rl module audit` and `rl module schema` read manifests,
-trust evidence and module trees directly; shell completion script generation
-(`rl completion bash|zsh|fish|powershell`) uses a minimal application without a product store or
-modules. These commands do not open `product.db`, start the plugin host or load module code.
+`rl module list`, `rl module show`, `rl module audit`, `rl module schema`, `rl cache status` and
+default `rl status` render without a product store or module loading; shell completion script
+generation (`rl completion bash|zsh|fish|powershell`) uses a minimal application as well.
+`rl status --refresh` is the explicit live refresh that writes the snapshot.
 
 The same CLI is the authoring surface; no source checkout is required:
 

@@ -154,11 +154,11 @@ workload's measured distribution before enabling that feature.
    same machine class measured the passive `module list` path at p50 124.3 ms / p95 149.7 ms /
    p99 180.9 ms; it still misses the 100 ms first-50-modules target. Completion freshness now
    follows the published catalog pointer instead of module-directory metadata when a generation
-   exists, but the command projection is still composed from the live host and help, completion
-   queries, `status` and library still use the active path (passive `module audit`, `module schema`,
-   completion shell scripts and `cache status` use the minimal reader but are not yet in this
-   timing matrix). Cut 1b needs a tailored read path and the full zero-forbidden-work
-   instrumentation before claiming these rows.
+   exists. Default `status` now reads a host-owned snapshot without opening `product.db` or
+   loading modules, and `status --refresh` is the explicit live path that republishes it; passive
+   help, completion queries and library still compose the active host, and the new status path
+   is not yet in this timing matrix. Cut 1b needs a tailored read path and the full
+   zero-forbidden-work instrumentation before claiming these rows.
    Instrument assemblies, worker starts, module callbacks, package opens, network and database
    queries. Assert zero forbidden work, even with no runner available. Include positive controls
    that activate sentinels through an explicit call. Generate any completion snapshot from the

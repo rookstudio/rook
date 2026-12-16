@@ -34,7 +34,11 @@ internal static class PassiveCliRead
     {
         if (remaining.Count == 0 || HasEarlyHelpOrVersion(remaining))
             return false;
+        if (remaining.Contains("--refresh", StringComparer.Ordinal))
+            return false;
         var positional = Positionals(remaining);
+        if (IsStatus(positional))
+            return true;
         if (positional.Count < 2)
             return false;
         if (string.Equals(positional[0], "module", StringComparison.Ordinal))
@@ -46,6 +50,27 @@ internal static class PassiveCliRead
         return IsCacheStatus(positional) || IsCompletionScript(positional);
     }
 
+    internal static bool MatchesStatus(IReadOnlyList<string> remaining) =>
+        !HasEarlyHelpOrVersion(remaining)
+        && !remaining.Contains("--refresh", StringComparer.Ordinal)
+        && IsStatus(Positionals(remaining));
+
+    /// <summary>Recognizes the explicit live refresh for status. The launcher strips the flag
+    /// before active parsing so the existing status command composes live providers and publishes
+    /// a new snapshot; the default status command remains a passive snapshot read.</summary>
+    internal static bool IsStatusRefresh(IReadOnlyList<string> args)
+    {
+        var remaining = CliArguments.Scan(args.ToArray()).Remaining
+            .Select(token => token.Text)
+            .ToArray();
+        return remaining.Contains("--refresh", StringComparer.Ordinal)
+            && !HasEarlyHelpOrVersion(remaining)
+            && IsStatus(Positionals(remaining));
+    }
+
+    internal static string[] StripStatusRefresh(string[] args) =>
+        args.Where(token => !string.Equals(token, "--refresh", StringComparison.Ordinal)).ToArray();
+
     internal static bool MatchesCacheStatus(IReadOnlyList<string> remaining) =>
         !HasEarlyHelpOrVersion(remaining) && IsCacheStatus(Positionals(remaining));
 
@@ -54,6 +79,10 @@ internal static class PassiveCliRead
 
     internal static bool MatchesCompletionScript(IReadOnlyList<string> remaining) =>
         !HasEarlyHelpOrVersion(remaining) && IsCompletionScript(Positionals(remaining));
+
+    private static bool IsStatus(IReadOnlyList<string> positional) =>
+        positional.Count == 1
+        && string.Equals(positional[0], "status", StringComparison.Ordinal);
 
     private static bool IsCacheStatus(IReadOnlyList<string> positional) =>
         positional.Count == 2
@@ -123,6 +152,8 @@ internal static class PassiveCliRead
     {
         ArgumentNullException.ThrowIfNull(paths);
         var remaining = ReadPositionals(args);
+        if (MatchesStatus(remaining))
+            return await RunStatusAsync(args, paths, version).ConfigureAwait(false);
         if (MatchesCompletionScript(remaining))
             return await RunCompletionScriptAsync(args, version).ConfigureAwait(false);
         var moduleRoot = Environment.GetEnvironmentVariable("RL_MODULES") is { Length: > 0 } configured
@@ -180,6 +211,44 @@ internal static class PassiveCliRead
                 new ModuleManagementPlugin(deployment, services, revocations, readOnly: true),
                 TrustLevel.Trusted);
         }
+        await host.BuildAsync().ConfigureAwait(false);
+        var app = ReCliApplication.Create(host, new ApplicationOptions
+        {
+            Name = "rl",
+            Version = version,
+            Parser = CliArguments.ApplicationParser,
+        });
+        return await app.RunAsync(args).ConfigureAwait(false);
+    }
+
+    /// <summary>Status reads one host-owned snapshot under the catalog store. It never opens
+    /// product.db, starts jobs or vault services, composes modules or invokes a provider: a missing
+    /// or expired snapshot renders explicit unknown/stale information from this file alone.</summary>
+    private static async Task<int> RunStatusAsync(string[] args, ProductPaths paths, string version)
+    {
+        PlatformStatusSnapshot? snapshot = null;
+        string? readError = null;
+        if (PlatformStatusReadModelStore.ForPaths(paths)
+            .TryRead(out var loaded, out var error))
+        {
+            snapshot = loaded;
+        }
+        else
+        {
+            readError = error;
+        }
+
+        var source = PlatformStatusReadModelSource.Create(
+            snapshot, readError, DateTimeOffset.UtcNow);
+        var host = new PluginHost(
+            new EmptyStore(),
+            new AppEvents(),
+            new LocalJobs(),
+            new SecretServiceVault());
+        host.AddPlugin(
+            PlatformStatusReadModelPlugin.Id,
+            new PlatformStatusReadModelPlugin(source),
+            TrustLevel.Signed);
         await host.BuildAsync().ConfigureAwait(false);
         var app = ReCliApplication.Create(host, new ApplicationOptions
         {

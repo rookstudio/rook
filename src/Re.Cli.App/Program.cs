@@ -35,6 +35,9 @@ using System.Runtime.InteropServices;
 // The platform composition root. It knows the host, the kernel, the daemon and the module contract;
 // it knows no game. Game commands and ecosystems arrive as startup modules discovered under
 // `modules/`, or through RL_MODULES for a development build.
+var refreshStatus = PassiveCliRead.IsStatusRefresh(args);
+if (refreshStatus)
+    args = PassiveCliRead.StripStatusRefresh(args);
 var bootstrap = CliArguments.Scan(args);
 if (bootstrap.HasErrors)
 {
@@ -76,10 +79,12 @@ if (bootstrap.Remaining.Any(token => token.Text == "--version")
 var paths = ProductPaths.FromEnvironment(rootOption, null, profileRoot);
 StartupTrace.Mark("paths");
 var remaining = bootstrap.Remaining.Select(token => token.Text).ToArray();
-if (PassiveCliRead.Matches(remaining)
+if (!refreshStatus
+    && PassiveCliRead.Matches(remaining)
     && (PassiveCliRead.MatchesCacheStatus(remaining)
         || PassiveCliRead.MatchesModuleSchema(remaining)
         || PassiveCliRead.MatchesCompletionScript(remaining)
+        || PassiveCliRead.MatchesStatus(remaining)
         || PassiveCliRead.CanReadWithoutStore(paths)))
 {
     return await PassiveCliRead.RunAsync(args, paths, LauncherVersion());
@@ -436,7 +441,7 @@ using var modules = LauncherModuleLoader.Load(
 StartupTrace.Mark("modules loaded");
 // Passive readers pin the catalog generation derived only from admitted manifests. A failed
 // publication leaves the previous generation in place and never blocks CLI startup.
-ModuleCatalogProjection.Publish(paths, modules);
+var catalogSnapshot = ModuleCatalogProjection.Publish(paths, modules);
 moduleServices.Require<ModuleHealthRegistry>().Observe(modules);
 ReportModuleDiagnostics(modules);
 var accountProviders = moduleServices.Require<AccountProviderRegistry>();
@@ -502,7 +507,18 @@ Add(
 
 Add(
     PlatformStatusPlugin.Id,
-    new PlatformStatusPlugin(gameStatuses, playStats),
+    new PlatformStatusPlugin(
+        gameStatuses,
+        playStats,
+        new PlatformStatusReadModelPublisher(
+            PlatformStatusReadModelStore.ForPaths(paths),
+            PlatformStatusReadModelPublisher.ActiveStatusOrigin,
+            PlatformStatusReadModelStore.ScopeFor(paths),
+            new PlatformStatusValidationContext(
+                ProductVersion(),
+                ModuleContract.Version.ToString(),
+                catalogSnapshot?.Generation,
+                moduleTrust.Mode.ToString()))),
     TrustLevel.Signed);
 
 Add(

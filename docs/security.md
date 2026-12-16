@@ -47,9 +47,12 @@ Private-key custody and CI-only release signing are covered in [key-custody.md](
   or changing a root requires re-signing. Every admitted module still gets the full trust,
   revocation, ABI and dependency checks, and the declared root must be registered as a command
   group. `module list`, `module show`, `module audit`, `module schema`, the `completion` shell
-  script commands and `cache status` use the passive data-only read path before product setup and
-  never load module code; `doctor` and other diagnostics still compose the active host. Skipped
-  modules are never executed for that invocation.
+  script commands, `cache status` and default `status` use the passive data-only read path before
+  product setup and never load module code. `rl status` reads only the host-published snapshot;
+  unknown/stale output never invokes a provider, and `rl status --refresh` is the explicit live
+  composition that republishes it. The snapshot is never authority for launch/apply. `doctor` and
+  other diagnostics still compose the active host. Skipped modules are never executed for that
+  invocation.
 - `module install`/`update`/`rollback` stage a package and inspect it data-only: manifest schema
   and host API, trust evidence and revocation, assembly ABI, entry metadata, declared dependencies
   and the sealed file-tree digest. Package code does not execute during the mutation. The next

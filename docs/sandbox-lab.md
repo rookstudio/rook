@@ -70,7 +70,9 @@ against the local planner.
   read-only runtime and fixture, private temporary storage and a private process view. The
   harness refuses to replace this variant with a plain worker. Both run one assignment and exit.
 - `fresh` covers spawn through validated reply. `assigned` starts at the same worker's ready
-  frame after runtime and serializer startup. It estimates the latency after reservation.
+  frame after runtime and serializer startup. It estimates the latency after reservation, but it
+  also includes guest assembly load/JIT, planner work, reply transfer and the Python driver's
+  decode/validation; priming only warms the JSON codec. Do not read it as pure transport cost.
   `total` also includes teardown. `upload` ends at the final chunk acknowledgement. Compare
   1, 10 and 100 acknowledged frames of the same graph with one sort per invocation.
   The optional `primed` variant first encodes and decodes 1,000 synthetic zeros. The planner
@@ -90,26 +92,29 @@ different workloads. The test checks the planner assembly as a sentinel. It does
 every package open or prove that the production launcher can skip startup callbacks.
 
 The worker accepts a bounded test format over standard streams and runs only the compiled
-fixture. The benchmark includes neither external package admission nor the broker, a production
-channel, a real idle queue, Landlock, seccomp or dedicated resource controls. Never feed untrusted
-packages to this tool. Full [qualification](sandbox-platforms.md#qualification-suite) remains
-necessary. Timing comparisons with the [budgets](sandbox-performance.md#proposed-acceptance-budgets)
-can rule out an approach early. Matching a target here cannot certify the product.
+fixture. It measures one export over one channel at a time with a Python driver; it covers
+neither multi-provider fan-out nor representative deployment and metadata payloads, generated
+schema validation, a C# host codec, external package admission, the broker, a production channel,
+a real idle queue, Landlock, seccomp or dedicated resource controls. The `assigned`/`fresh`
+timings include the Python driver's reply decode and validation. Never feed untrusted packages
+to this tool. Full [qualification](sandbox-platforms.md#qualification-suite) remains necessary.
+Timing comparisons with the [budgets](sandbox-performance.md#proposed-acceptance-budgets) can rule
+out an approach early. Matching a target here cannot certify the product.
 
 ## Reference experiment
 
-Local Release build on a Ryzen 5 7500F, Linux 7.2.11-arch1-1 x86-64, .NET 10.0.13,
-Python 3.14.8 and bubblewrap 0.13.1. The source was the uncommitted lab over launcher
-`8701ad1` with core `f68dba5`. The table uses the expanded matrix with 100 measured rounds
-and no failures. The 1,000-module descriptor digest starts with `538D57E0E69B49C6`.
-All timings are milliseconds. These observations are machine-specific.
+Local Release lab over launcher `db43b0b` and core `f68dba5` on a Ryzen 5 7500F,
+Linux 7.2.11-arch1-1 x86-64, .NET 10.0.13, Python 3.14.8 and bubblewrap 0.13.1. The
+table uses the expanded matrix with 100 measured rounds and no failures. The 1,000-module
+descriptor digest starts with `538D57E0E69B49C6`. All timings are milliseconds. These
+observations are machine-specific.
 
 | Additional modules | Fresh reader p50 / p95 | Resident indexed p50 / p95 | Resident forced sort p50 / p95 |
 |---:|---:|---:|---:|
-| 0 | 71.48 / 76.61 | 0.238 / 0.329 | 0.256 / 0.384 |
-| 10 | 70.90 / 76.89 | 0.246 / 0.348 | 0.279 / 0.384 |
-| 100 | 70.79 / 77.11 | 0.241 / 0.318 | 0.563 / 0.687 |
-| 1,000 | 70.52 / 76.53 | 0.237 / 0.344 | 3.454 / 3.973 |
+| 0 | 70.48 / 76.62 | 0.234 / 0.310 | 0.254 / 0.354 |
+| 10 | 71.07 / 76.76 | 0.244 / 0.340 | 0.278 / 0.375 |
+| 100 | 70.20 / 76.08 | 0.233 / 0.328 | 0.551 / 0.704 |
+| 1,000 | 69.66 / 78.01 | 0.235 / 0.341 | 3.493 / 4.309 |
 
 An indexed first page stayed nearly flat. The control slowed as rows grew. Prioritize a
 resident read path for interactive clients. A fresh reader spends most of its time outside
@@ -117,48 +122,47 @@ the query. The 1,004-descriptor projection contains 16,064 routes and occupies 1
 
 | Sort 1,000 items | p50 | p95 | p99 |
 |---|---:|---:|---:|
-| Local reference | 0.38 | 1.24 | 15.63 |
-| Plain worker from spawn | 38.58 | 41.44 | 43.01 |
-| Namespaced worker from spawn | 40.96 | 43.87 | 46.50 |
-| Same worker measured after readiness | 15.59 | 16.66 | 18.01 |
-| Decoder primed, measured after readiness | 13.66 | 14.88 | 15.62 |
-| Decoder primed, measured from spawn | 41.33 | 43.62 | 45.10 |
+| Local reference | 0.38 | 1.18 | 14.37 |
+| Plain worker from spawn | 38.66 | 40.98 | 42.72 |
+| Namespaced worker from spawn | 41.48 | 44.56 | 46.10 |
+| Same worker measured after readiness | 15.66 | 17.30 | 18.13 |
+| Decoder primed, measured after readiness | 13.53 | 14.79 | 15.36 |
+| Decoder primed, measured from spawn | 41.58 | 43.72 | 46.18 |
 
-The ready process tree had median RSS/PSS of 36.0/13.8 MiB, or 36.8/14.4 MiB with decoder
+The ready process tree had median RSS/PSS of 36.0/16.8 MiB, or 36.8/17.4 MiB with decoder
 priming. PSS varies with other processes sharing pages. Moving initialization ahead of demand
 reduced observed waiting time but retained the startup cost. The paired p95 overhead was
-43.44 ms fresh, 16.38 ms after readiness and 14.52 ms with decoder priming after readiness.
-An initial 100-round run with a smaller matrix measured 22.90 ms after readiness without
-decoder priming. The 20 ms target is sensitive to run conditions. Keep reservation optional.
+44.34 ms fresh, 16.87 ms after readiness and 14.40 ms with decoder priming after readiness.
+The 20 ms target is sensitive to run conditions. Keep reservation optional.
 
 | Graph of 10,000 items | Upload p50 / p95 | Spawn to validated result p50 / p95 |
 |---|---:|---:|
-| 1 frame | 6.56 / 7.38 | 81.97 / 87.40 |
-| 10 frames | 6.74 / 7.79 | 82.04 / 86.60 |
-| 100 frames | 3.80 / 4.29 | 79.24 / 84.83 |
+| 1 frame | 6.56 / 7.41 | 82.22 / 85.69 |
+| 10 frames | 6.66 / 7.47 | 82.22 / 86.16 |
+| 100 frames | 3.80 / 4.39 | 80.56 / 83.54 |
 
-The 100-frame transfer beat one large frame in all 100 rounds for upload and 76 rounds
+The 100-frame transfer beat one large frame in all 100 rounds for upload and 82 rounds
 end to end. Preserve a single logical operation while tuning frame size independently.
 This result covers one specific JSON shape and pipe implementation. Repeat with representative
 graphs, real broker checks, callbacks and concurrent clients before choosing transport defaults.
 
 ## Concurrent results
 
-On the reference machine above, a Release lab build over launcher `c5b6174` and core
-`f68dba5` used driver SHA-256 prefix `1a05291c9003898f`. Repeat with
+On the reference machine above, the same lab build and driver SHA-256 prefix
+`1a05291c9003898f` used these runs. Repeat with
 `./scripts/sandbox-lab.sh stress --clients N --rounds R` using the table values.
 The last run prefixes the command with `taskset -c 0,1` to restrict the entire experiment
 to two logical CPUs. All columns after rounds are p95 milliseconds.
 
 | Clients | Rounds | Pinned page | 1k fresh | 1k after ready | 1k primed after ready | 10k fresh | Interruption cleanup |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 4 | 100 | 0.247 | 48.20 | 20.71 | 17.35 | 87.77 | 7.09 |
-| 8 | 100 | 0.282 | 64.81 | 25.23 | 22.21 | 111.11 | 11.25 |
-| 16 | 400 | 0.489 | 127.57 | 46.80 | 42.10 | 174.68 | 22.08 |
-| 4 on two CPUs | 100 | 1.785 | 134.21 | 51.84 | 47.48 | 191.69 | 28.65 |
+| 4 | 100 | 0.236 | 48.38 | 18.79 | 17.51 | 87.92 | 6.85 |
+| 8 | 100 | 0.272 | 63.14 | 25.26 | 22.13 | 106.05 | 9.99 |
+| 16 | 100 | 0.446 | 123.33 | 45.73 | 37.80 | 168.23 | 20.97 |
+| 4 on two CPUs | 100 | 2.183 | 157.35 | 53.32 | 47.45 | 235.59 | 28.12 |
 
-Across the four measured runs, 8,000 validated sorts covered 44 million items and 404,000
-acknowledged chunks. All 700 generation swaps and 700 deliberate interruptions completed
-without an unexpected exit, timeout or mismatched response. Each interruption case ran
-175 times. Latency rose sharply with CPU contention even with decoder priming. Evaluate
+Across the four measured runs, 3,200 validated sorts covered 17.6 million items and 161,600
+acknowledged chunks. All 400 generation swaps and 400 deliberate interruptions completed
+without an unexpected exit, timeout or mismatched response. Each interruption case ran 100
+times. Latency rose sharply with CPU contention even with decoder priming. Evaluate
 a concurrency limit against foreground latency on each target before enabling reservations.

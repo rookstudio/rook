@@ -1,6 +1,6 @@
 # Module isolation and trust
 
-Status: proposed design, no runtime protection shipped · Owner: rook · Read next: [Activation and budgets](sandbox-performance.md), [guest protocol](sandbox-protocol.md), [platform profiles](sandbox-platforms.md)
+Status: proposed design, no runtime protection shipped · Owner: rook · Read next: [Implementation roadmap](sandbox-roadmap.md), [Activation and budgets](sandbox-performance.md), [guest protocol](sandbox-protocol.md), [platform profiles](sandbox-platforms.md)
 
 [ADR 0002](adr/0002-module-isolation.md) defines the decision. [Vocabulary](../CONTEXT.md)
 defines the terms. [Security](security.md) describes the running product. All rules below are
@@ -27,6 +27,7 @@ as modules. A release member is eligible for privileged execution only when its 
 | [PlatformTrust](../src/Re.Cli/PlatformTrust.cs) and point minimum trust restrict contributions | A signature level says nothing about a particular effect | Keep contribution eligibility separate from execution and authority |
 | [Account sessions](../src/Re.Accounts/Directory.cs) and [provider refresh](../src/Re.Module.Contracts/Accounts/ProviderContracts.cs) can carry credentials | A mechanical RPC wrapper would export secrets | Host-owned credential use with a fixed recipient and purpose |
 | [Kernel capabilities](../src/Re.Kernel/Capabilities.cs) can authorize a declared realm | A guest-selected realm would grant itself access | Only the host opens realms, derives effects and issues kernel handles |
+| [Extension points](../workspace/extension-model.md), [provider registries](../src/Re.Module.Contracts/Providers/ProviderRegistry.cs) and provider state pass live handles, callbacks, caches and factory closures | A guest object that survived an invocation would retain authority or private state; `WireMode.Serializable` is a policy label without a schema | Emit static point/provider declarations; keep ownership, conflict, priority and lifecycle host-owned; expose generated operations and per-invocation opaque resource ids, with host-owned state and explicit refresh snapshots |
 
 ## Threat model
 
@@ -190,6 +191,40 @@ Never restore grants from backups or migrate private state to a different princi
 | Account providers | Describe a supported login flow and display capabilities | Validate issuer and audience independently, own trusted UI and exchange secrets. Bespoke credential code needs release review |
 | [Daemon jobs](../src/Re.Module.Contracts/Application/SubmitContracts.cs) | Export a resumable operation and validated checkpoint | Persist work, reauthorize, supervise, attach and cancel |
 
+## Extension points and one implementation contract
+
+The descriptor is the wire form of the existing [extension model](../workspace/extension-model.md).
+Single-slot points (`Cardinality.One` with conflict policy) and keyed provider chains
+([ProviderRegistry](../src/Re.Module.Contracts/Providers/ProviderRegistry.cs) keys, priority,
+owner and eligibility) keep their policy and attribution. Do not add a second generic provider or
+hook API. Only points backed by static declarations can be read passively or selected from the
+catalog. Runtime contributions stay generation-scoped host state or publish a bounded validated
+snapshot through an explicit refresh; withdrawal is atomic with the generation. An
+`InProcessOnly` point remains release-member-only until its contract is redesigned.
+
+Every operation a guest may perform has one generated descriptor and schema. A release member
+that implements the same feature uses the same generated handler interface and host
+request/validation path; only transport changes. Host-owned primitives that cannot cross the
+boundary—kernel handles, credential delivery, approval, process start and recovery—stay host code
+rather than module interfaces. A separate rich in-process API for release members would let
+first-party tests bypass the guest contract; keep first-party and third-party implementations on
+one schema.
+
+Keep the release-member set small. Host-owned generic workflows (routing, validation, merge,
+credential exchange, launch and recovery) belong in compiled host code with static descriptors.
+Audit every currently bundled module; `distribution: bundled`, a directory name or a manifest flag
+is not release authority. Features that ship as base modules still need passive descriptors and
+read models so they sleep when not invoked. A guest invocation holds no state between calls:
+durable state, caches, open clients, credentials and long-lived handles stay with the host, and a
+provider that relies on object callbacks or warm state today must split into host-owned state plus
+invocation-scoped code before migration.
+
+Migration is by capability family, not by package. Extract embedded recipe pack declarations into
+descriptors before passive listing; move raw credential and token exchange, native engine or hook
+loading, and direct process starts behind host-owned adapters before those paths become guests. Do
+not wrap an existing rich interface mechanically: `WireMode` is not a schema, and credentials,
+vault projections, live handles, callbacks and provider memory must not cross the channel.
+
 ## Implementation order and release criteria
 
 Start with prototypes behind closed admission. Keep the public SDK unchanged until the first
@@ -197,13 +232,14 @@ two stages have evidence. No stage exposes external packages through trusted leg
 
 | Stage | Owners and deliverable | Evidence required to advance |
 |---|---|---|
-| 1. Read path | Re.Modules, release tooling and CLI prototype static descriptors, inventory, inspection and indexed views | Run the [scale matrix](sandbox-performance.md#evidence-before-changing-the-sdk). A sentinel stays inert through install, verify, update, rollback, help, completion, list, status, reload and refusal. No guest dependency resolves in the launcher |
-| 2. Execution | Re.Platform.Local qualifies one Linux x86-64 runner. Re.Host binds descriptors. Re.Application prototypes grants and batched operations | Validate the constrained sorter and metadata preview. Measure a real managed dependency tree and evaluate the component target for pure work. Compare fresh and reserved workers under the [platform suite](sandbox-platforms.md#qualification-suite). Keep unqualified targets disabled |
-| 3. Contract | SDK, analyzers, testing package and rook-devkit generate descriptors, clients, fixtures and diagnostics. rook-registry checks package and index agreement | One fixture through CLI, daemon and desktop. No host reflection on guest code. Prove upgrade, disable, recovery and rollback before opening admission |
-| 4. Features | Base modules, rook-modules and rook-games migrate providers, recipes, accounts, deployment, external handoff and netplay. Re.Kernel stays domain-neutral | Prove offline library reads, a store handoff and a managed game through exit. Test each [privileged operation](sandbox-protocol.md#privileged-operations), interrupted steps and revocation. No game-specific branch in shared code |
-| 5. More targets | Qualify additional managed, component and VM targets independently | Publish measured combinations with limits, support status, security review and a tested emergency disable path |
+| 1. Read path | Re.Modules, release tooling and CLI prototype static descriptors, release inventory, one data-only inspector shared by startup, install, update, rollback, verify and registry, and indexed views | Run the [scale matrix](sandbox-performance.md#evidence-before-changing-the-sdk) on the production one-shot CLI and daemon, not only the lab reader. A sentinel stays inert through install, verify, update, rollback, help, completion, list, status, reload and refusal, and installing a package whose entry would act never executes it. No guest dependency resolves in the launcher. The production passive path meets the measured budgets or the plan revises them |
+| 2. Execution | Re.Platform.Local qualifies one Linux x86-64 runner with the real control stack. Re.Host binds descriptors. Re.Application prototypes grants, batched operations and provider fan-out | Validate the constrained sorter and metadata preview, measure a real managed dependency tree and a multi-provider fan-out, and evaluate the component target for pure work. Compare fresh and reserved workers under the [platform suite](sandbox-platforms.md#qualification-suite), including W^X/seccomp/Landlock/cgroup v2; current lab numbers use namespaces only. Keep unqualified targets disabled. Qualify the Windows LPAC/Job managed candidate before stage 4 migrates features shipped on Windows |
+| 3. Contract | SDK, analyzers, testing package and rook-devkit generate descriptors, clients, fixtures and diagnostics. rook-registry checks package and index agreement | One fixture through CLI, daemon and desktop; a release-member adapter and a guest exercise the same generated operation contract and host validation path. No host reflection on guest code. Prove upgrade, disable, recovery and rollback before opening admission |
+| 4. Features | Base modules, rook-modules and rook-games migrate providers, recipes, accounts, deployment, external handoff and netplay. Re.Kernel stays domain-neutral | Prove offline library reads, a store handoff and a managed game through exit. Test each [privileged operation](sandbox-protocol.md#privileged-operations), interrupted steps and revocation. No game-specific branch in shared code. Do not migrate a feature on a platform without a qualified profile or an explicit narrowed support decision |
+| 5. More targets | Qualify additional managed, component and VM targets independently | Publish measured combinations with limits, support status, security review and a tested emergency disable path. Requalify after runtime, kernel, OS or runner patch changes |
 
-Stages describe proof order. Before merging the breaking contract, follow
+The cross-repository cut sequence, owners and mutable progress live in the
+[implementation roadmap](sandbox-roadmap.md). Stages describe proof order. Before merging the breaking contract, follow
 [versioning](../../rook-core/docs/versioning.md), rebuild all consumers and regenerate approvals
 and locks with recorded reasons in the same change. Replace current assumptions in security,
 vision, invariants, schema, compatibility, developer and release docs when behavior changes.

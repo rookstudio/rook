@@ -91,7 +91,14 @@ journals and the last valid catalog. A cache miss never relaxes a check.
   one authority scope. Never coalesce approvals, private work across callers or irreversible effects.
 - Resolve declared dependencies as data. Start an optional provider only when its operation is
   actually requested. Batch per provider and invocation. Keep private libraries in that closure.
-- Separate interactive and background queues. Reserve capacity for cancellation, recovery and
+  Resolve the selected provider set from the current catalog before starting any worker: name the
+  providers in the request plan, freeze each input once and batch all selected items for one
+  provider into one invocation. Cap provider fan-out and concurrent workers per request, profile
+  and installation; run independent providers only inside reserved foreground capacity. If a
+  surface would need one worker per provider or per item, move its merge or observations to
+  host-owned data or a bounded explicit refresh. Each worker costs tens of milliseconds and tens
+  of MiB, so unbounded fan-out is a denial-of-service risk, not a latency trade-off.
+  Separate interactive and background queues. Reserve capacity for cancellation, recovery and
   foreground work. Limit concurrent workers, queued bytes and outstanding imports by installation,
   profile and publisher. Include nested work and idle reservations. Shed speculative work first.
 - Bound refresh fan-out even for an explicit full scan. Report partial progress, stale rows and
@@ -99,10 +106,12 @@ journals and the last valid catalog. A cache miss never relaxes a check.
 
 ## Proposed acceptance budgets
 
-These are initial p95 targets for an ordinary Linux x86-64 reference desktop with warm filesystem
-cache. Establish a named reference machine and a lower-memory comparison before release. No
-target permits reduced verification. Count process startup, response transfer and rendering of
-CLI output. Measure daemon requests through delivery to the client.
+These are initial p95 targets for one active operation on an ordinary Linux x86-64 reference
+desktop with warm filesystem cache. Establish a named reference machine and a lower-memory
+comparison before release. No target permits reduced verification. Count process startup,
+response transfer and rendering of CLI output. Measure daemon requests through delivery to the
+client. Record the exact runtime patch, OS build and publish mode with each result; contention,
+queueing and low-CPU results are reported separately and never waived into an idle budget.
 
 | Workload | Target |
 |---|---:|
@@ -120,28 +129,60 @@ same prebuilt input and validated output. Use 1,000 indices and a fixed dependen
 queueing, admission, assignment, transport, guest load and result validation. Report teardown
 separately and include it in total resource cost. The trusted fixture exists only in benchmarks.
 
+The [experiment results](sandbox-lab.md#reference-experiment) leave only a few milliseconds of p95
+headroom for the reserved-worker 20 ms row and show latency rising sharply with concurrent
+clients and pinned CPUs. Treat that row as an idle single-worker goal, not a contention guarantee;
+enabling reservations still requires the idle-cost and concurrent evidence below. The lab does not
+yet set a budget for larger payloads or multi-provider composition; record the first real
+workload's measured distribution before enabling that feature.
+
 ## Evidence before changing the SDK
 
 1. Build reproducible sets of 0, 10, 100 and 1,000 signed fixtures plus a fixed base. Hold the
    first page and command constant. Include disabled entries, duplicate routes, missing providers,
-   invalidation of a shared dependency, a corrupt index and a concurrent generation swap.
-2. Exercise help, completion, list, status and library with a cold CLI and a running daemon.
+   invalidation of a shared dependency, a corrupt index and a concurrent generation swap. Measure
+   generation build/publish time, index memory, cold filesystem and first install separately.
+2. Exercise help, completion, list, status and library with a cold one-shot CLI and a running
+   daemon, and prove the passive path skips product-store and host composition as well as module
+   activation. On the current release base with four bundled modules this host measured p50
+   63.6 ms for pure `--version`, 213.9 ms for `--help`, `completion bash`, `module list`, `status`
+   and `doctor`, and 264.0 ms for `library list`; the AOT `rl-complete` helper starts in about
+   3 ms when exiting without arguments. A fresh lab reader takes about 70 ms p50 for one page.
+   The production prototype must show the requested budgets hold with its chosen publish mode,
+   or the plan must revise them; do not assume skipping module activation is the only cost.
    Instrument assemblies, worker starts, module callbacks, package opens, network and database
    queries. Assert zero forbidden work, even with no runner available. Include positive controls
-   that activate sentinels through an explicit call.
-3. Run a 10,000-item sort, a realistic managed dependency tree, one bounded metadata lookup and
-   a large deployment draft. Compare fresh and reserved processes, small and batched calls,
-   malformed results, cancellation and repeated revocation during load. Record calls and bytes
-   by operation. Item count must not turn into one RPC or one process per item.
-4. Use stamped release builds and record machine, OS, runtime, controls, storage, policy and
-   dataset digest. Measure cold filesystem and first install separately. For warm tests discard
-   five warm-ups, interleave variants and collect at least 100 samples each. Report p50/p95/p99,
-   wall and CPU time, peak and idle memory, disk I/O, queue time and teardown. Include concurrent
-   refresh, memory pressure and idle drain. Count failures and timeouts in the report.
-5. Check idle cost at 10 and 1,000 modules. After work drains, require zero active guests,
+   that activate sentinels through an explicit call. Generate any completion snapshot from the
+   catalog generation, not from a live CLI compose or directory-metadata invalidation.
+3. Break down worker cost into runtime bootstrap, codec priming, guest assembly load/JIT,
+   operation work, validation and teardown. Run a 10,000-item sort, a realistic managed dependency
+   tree, one bounded metadata lookup and a large deployment draft. Compare fresh and reserved
+   processes, small and batched calls, malformed results, cancellation and repeated revocation
+   during load. Record calls and bytes by operation. The lab currently uses a Python driver and
+   JSON int arrays; measure the C# host codec, generated schema validation and representative
+   payloads before choosing transport defaults. Chunking and batching matter more than a codec
+   change at current sizes; keep closed schemas and consider binary or WIT encodings only if the
+   measured after-ready budget misses. Item count must not turn into one RPC or one process per
+   item.
+4. Measure composition fan-out: 2, 4 and 8 selected providers in one explicit request, sequential
+   and concurrent, on an idle host and restricted to two logical CPUs. Include queueing, capacity
+   reservation, aggregate memory and cancellation. Set a request-level provider and worker ceiling
+   from the measured result before migrating a feature that fans out; a per-provider worker model
+   multiplies bootstrap and memory cost by the number of providers.
+5. Use stamped release builds and record machine, OS, kernel, exact runtime patch, controls,
+   storage, policy, publish mode and dataset digest. For warm tests discard five warm-ups,
+   interleave variants and collect at least 100 samples each. Report p50/p95/p99, wall and CPU
+   time, peak and idle memory, disk I/O, queue time and teardown. Include concurrent refresh,
+   memory pressure and idle drain. Count failures and timeouts in the report. Repeat fresh,
+   reserved, broker, approval and cancellation measurements under each qualified control stack;
+   bubblewrap namespaces alone are an upper bound, not a qualified profile.
+6. Check idle cost at 10 and 1,000 modules. After work drains, require zero active guests,
    zero periodic per-module polling and at most one clean reservation per installation. After
    idle expiry require zero workers. Measure retained host memory separately from mapped index
    size. Track peak working set and memory after expiry against the same run with no reservation.
-6. Gate deterministic work counts and policy tests in CI. Evaluate timing on controlled runners.
+   A ready managed worker tree costs tens of MiB of RSS/PSS; charge every worker, reservation and
+   queued spawn against aggregate budgets.
+7. Gate deterministic work counts and policy tests in CI. Evaluate timing on controlled runners.
    Investigate misses before enabling a target. Publish measured limits and residual costs.
    Disable reservations if idle cost outweighs latency savings. Never pool exposed workers.
+   Requalify budgets after runtime, kernel, OS or runner patch changes.

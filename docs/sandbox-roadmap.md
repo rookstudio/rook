@@ -1,0 +1,247 @@
+# Module sandbox implementation roadmap
+
+Status: proposed — Stage 0 next; no implementation cut landed · Owner: rook · Read next: [Module isolation](module-sandbox.md), [ADR 0002](adr/0002-module-isolation.md), [Guest protocol](sandbox-protocol.md)
+
+This is the cross-repository work plan for bringing the implementation in line with the
+[module sandbox specification](module-sandbox.md), its [guest protocol](sandbox-protocol.md),
+[performance requirements](sandbox-performance.md) and [platform profiles](sandbox-platforms.md).
+Those documents remain the requirements; this page owns implementation ordering, proposed
+contract choices, cut boundaries, owners and progress. [Current security behavior](security.md)
+and [application invariants](app-invariants.md) describe what ships until the Stage 3 cutover.
+
+## Audit baseline
+
+The plan starts from these observed facts, not from an assumption that the sandbox already exists:
+
+| Surface | Observed baseline |
+|---|---|
+| Official modules | 29 manifests: 4 bundled (`accounts`, `sharing`, `library`, `library.local`) and 25 registry modules (13 in `rook-modules`, 12 in `rook-games`); all load as trusted in-process code and none declares an `execution` mode |
+| Passive CLI | Only `--version` bypasses product initialization. Help, completion, list, status and library open the product store, start services/plugins and execute module loading before rendering (`src/Re.Cli.App/Program.cs`, `src/Re.Modules/LauncherModuleLoader.cs`) |
+| Install/update/rollback/verify | The management path validates packages by loading and registering candidate code through the production loader (`ValidatePackage` in `src/Re.Modules/Management/ModuleManagementOperations*.cs`) |
+| Isolated execution | `ModuleExecution.Isolated` and `RL_MODULE_WORKER=1` are a self-hosted process wrapper with the same user rights; they are not an OS profile, broker or guest protocol |
+| Discovery and storage | Static descriptor/contract generation, protected release inventory, data-only inspection, catalog generations, read models, per-domain revocation sequencing and the shared policy epoch/ledger/coordinator do not exist |
+| Experiments | `tools/Re.SandboxLab` is outside the solution and exercises the compiled fixture under bubblewrap namespaces only; [measured results](sandbox-lab.md#reference-experiment) are not a qualified platform profile |
+| Reusable seams | Kernel capabilities/journal/content store, `SecretAliasBroker`, `ProcessSupervisor`/content deployment, `LaunchWorkflow`/`ApprovedStarter`, `ProviderRegistry` policy and the AOT completion helper exist, but need host-owned adapter/broker seams rather than exposure to guests |
+
+The production budgets in [sandbox-performance.md](sandbox-performance.md#evidence-before-changing-the-sdk)
+also remain unmet on passive commands. They are a gate for Stage 1, not a claim to adjust after
+implementation.
+
+## Proposed fixed choices for Stage 0
+
+These are proposed defaults. Stage 0 records each as an ADR/contract constant before dependent
+code lands; until then they are not shipped behavior.
+
+| Topic | Proposed choice |
+|---|---|
+| Contract cut | One breaking cutover in Stage 3: `ModuleContract.Version` 4 → 5, manifest schema 5, package format 2 and signature v6. No legacy loading shims and no automatic migration of old roots, grants, trust or settings |
+| Source of truth | Static canonical JSON descriptors and closed operation schemas are generated from build-time declarations. One schema produces C# host/client/handler code, WIT bindings, Dart payloads and fixtures. Release members and guests share that generated contract and host validation path; no second rich in-process API |
+| Release authority | The protected release inventory is generated into the verified launcher artifact, bound to the update-role key/release image, and is the sole exact-match authority for in-process release members. Manifest `distribution`, directory, prefix or publisher signature never grant that role. Inventory includes release id, RID, module id/version, descriptor digest, file tree, entry, dependencies, runner and policy versions |
+| Package policy | External packages are guest-only. Data-only asset packages and module-owned data go through the same bounded data-only inspector/catalog as module packages; mixed package roles are refused. `kind: library`, generic broker hooks and dynamic runtime contributions are not added |
+| Catalog and reads | A new store outside legacy `data/user-modules` and install roots holds immutable package revisions, catalog snapshots, read-model observations and dependency edges. Publication is atomic with a pointer swap and recovery; readers pin generations. Passive requests open only the catalog/read-model store, never `product.db`, jobs, vault, `PluginHost` or module loading |
+| Read models | Host-owned observations carry origin, scope, generation, age and validation context. Queries show stale/unknown and never start providers. Refresh is an explicit operation; read models and caches are never authority for launch/apply |
+| Execution | A native supervisor/helper (proposed Rust alongside the existing `rookd` toolchain) owns Linux controls; a minimal release-owned worker bootstrap has no host composition, store or plugin host. Fresh worker per invocation; at most one unassigned reserved worker only after measured gate; dedicated inherited pipe pair with the [specified framing and bounds](sandbox-protocol.md#channel-and-lifetime) |
+| Authority | Host-owned broker resolves the effective decision (export imports ∩ deployment/runtime/profile ceilings ∩ invocation scope ∩ delegation), issues opaque resource ids and single-use plan-bound approval tickets, checks data-flow labels, and maintains a policy epoch, operation ledger and cross-profile canonical lock order. Per-domain signed revocation metadata enforces sequence/watermark rules outside guest storage |
+| Platform rollout | Linux x86-64 is the only execution qualification target for the first cutover. Passive catalog/read models work on every platform; Windows/macOS external executable modules report `sandbox.unavailable` until qualified (Windows LPAC/AppContainer + Job; macOS Virtualization.framework or a separately qualified component profile). This narrows the current feature support matrix explicitly |
+| Contract process | Preserve the public SDK until Stages 1–2 have evidence. At Stage 3 use ADRs, script-regenerated contract locks/API baselines/test baselines and sequential repository gates; never hand-edit lock files or bypass `UPDATE_API_APPROVALS` guards |
+
+## Stage plan and gates
+
+| Stage | Deliverable | Exit gate | Status |
+|---|---|---|---|
+| 0 | Decisions, schemas, owners and finite model checks | ADRs, owners and canonical schema constants accepted; model checks cover inventory, descriptors, revocation domains, policy epoch and flow labels | next |
+| 1 | Passive data-only read path | Sentinel inert through all data/list/verify/update paths; zero forbidden work on passive commands; production and daemon budgets measured on the scale matrix; no guest dependency resolves | planned |
+| 2 | Confined execution prototype (Linux x86-64) | One runner passes the real qualification suite; fresh/reserved/broker/composition measurements recorded; no fallback when controls or profile are unavailable | planned |
+| 3 | Contract cutover and tooling | One generated fixture works through CLI/daemon/desktop; release-member and guest share the generated validation path; upgrade/disable/revocation/recovery/rollback proved; legacy entries refused | planned |
+| 4 | Capability-family migration | Each migrated family meets the evidence list in [Module isolation](module-sandbox.md#implementation-order-and-release-criteria); no direct privileged effects or rich state crosses the guest seam; release inventory shrinks | planned |
+| 5 | Additional qualified targets | Windows, macOS and component profiles pass the qualification suite separately; support matrix and emergency disable are updated | planned |
+
+### Stage 0 — decisions before code
+
+- Write ADRs for: descriptor/package format and release inventory; guest authority/coordinator and
+  per-domain revocation; catalog generations/read models; and the Linux-first platform narrowing.
+- Fix canonical descriptor/package constants and limits; add schema IR and canonical JSON rules to
+  the contract ownership in `rook-core`.
+- Extend [`sandbox-model.py`](../workspace/sandbox-model.py) with finite checks for release
+  inventory exact match, descriptor vocabulary and bounds, revocation sequence/watermark, policy
+  epoch and ledger lock order, data-flow labels and plan-bound approval tickets.
+- Record owners and custody for the protected release inventory under the update role, namespace
+  enrollment/publisher keys, shared policy epoch/ledger/cross-profile locks, and revocation
+  domains. These are current specification gaps, not implementation details to leave implicit.
+- Reconcile specification edges before schema generation: asset packages share the bounded
+  inspector, development-profile rules stay explicit, dynamic provider feeds become cataloged
+  snapshots, and accepted decisions in [provider-roadmap.md](../workspace/provider-roadmap.md) and
+  [friction](../workspace/friction/INDEX.md) stay preserved.
+- Keep public SDK, manifest and package formats unchanged in this stage.
+
+### Stage 1 — Passive data-only read path
+
+- Add the internal descriptor model/canonical JSON emitter for the four base modules and test
+  fixtures. Public authoring SDK generation waits for Stage 3.
+- Implement one bounded data-only inspector for manifests/descriptors, archives, PE metadata,
+  file trees, dependencies, digests, signatures and revocation checks. Use it in install, update,
+  rollback, verify, `module check`, registry and startup paths; remove production loading from
+  package validation. Keep decoder/archive limits and canonical signed JSON rules from the
+  specification.
+- Generate and embed the protected release inventory into the launcher/base artifact; bind it to
+  the update role and release image. Replace hardcoded base module ids in packaging/gate checks
+  with the generated inventory. Only exact inventory matches may receive a release-member role;
+  external packages remain inert/closed.
+- Add the new catalog/read-model store outside legacy roots: immutable revisions, dependency and
+  conflict graph, atomic generation publication with pointer swap/journal/recovery, pinned
+  readers, distinct schema/protocol versions and daemon generation matching. Refuse overlapping
+  legacy/new roots and never copy old grants, trust, settings or profile state into the new store.
+- Split launcher startup so passive commands use a minimal reader before product store, jobs,
+  vault, plugin host, workflows or loader exist. Serve static surface and indexed catalog pages
+  from the current generation for help, completion, list, status and library.
+- Add host-owned read-model observations with origin/scope/generation/age/validation and explicit
+  refresh operations. A passive query returns stale/unknown without launching providers; action
+  paths validate freshness separately.
+- Derive the completion snapshot from the catalog generation, not live composition or directory
+  metadata. Keep `rl-complete` as the AOT helper and prove its no-argument path stays minimal.
+- Add the sentinel package/fixtures (static constructor, entry point or handler that would act),
+  forbidden-work instrumentation and production benchmark matrix from 0 through 1,000 descriptors
+  on one-shot CLI and daemon. Measure startup/store/assembly/module/network/DB work as well as
+  latency and memory; if budgets miss, record evidence and revise the plan explicitly.
+- External admission and execution remain closed in Stage 1.
+
+### Stage 2 — Confined execution prototype
+
+- Build the native supervisor/profile seam in `Re.Platform.Local` (with the native helper built
+  and shipped as an artifact) for Linux x86-64. Implement and verify namespaces, private
+  read-only runtime/package view, minimal environment, no inherited descriptors/credentials,
+  capability drop, no-new-privileges, Landlock ABI/rights checks, architecture-specific seccomp
+  allowlist, W^X mapping proof or AOT/non-JIT worker, cgroup v2 subtree limits, diagnostics
+  disable/socket absence, cancellation, teardown and reap. Unavailable/missing controls return a
+  typed `sandbox.unavailable` reason; never silently run without them.
+- Add the minimal release-owned worker bootstrap and dedicated framed channel: version/profile
+  handshake, descriptor hash check, strict framing and bounds before allocation, one terminal
+  result, cancellation/close/reap, no host reflection, no product store, no plugin host. Use a
+  fresh worker per invocation; do not pool exposed workers.
+- Define the host seam `Inspect`/`Invoke`/`Request` and broker skeleton with channel/principal
+  binding, effective scopes, opaque resource ids, data-flow labels, single-use approval ticket,
+  durable operation ledger, policy epoch and canonical cross-profile lock order. Reuse existing
+  kernel capability/content/process/vault/launch primitives through host-owned adapters; do not
+  expose their raw objects or credentials.
+- Implement the prototype operations through the real runner and broker: constrained sorter,
+  bounded metadata preview, real managed dependency tree, provider fan-out groups 2/4/8 on idle
+  and two-CPU runs, C# codec/schema validation, and a component/Wasmtime evaluation (Rust/C
+  runner if C# host tooling remains incomplete).
+- Add the real qualification suite with canary/denial/escape checks, W^X, diagnostic socket, fd
+  leaks, malformed frames, hostile archives, cancellation, crash/teardown and unavailable-profile
+  probes. Record report artifacts; fixture gates check deterministic invariants, not wall-clock
+  thresholds.
+- Keep external admission closed and keep Windows/macOS executable modules disabled.
+
+### Stage 3 — Contract cutover, SDK and tooling
+
+- Execute one coordinated breaking train across the managed repositories: bump
+  `ModuleContract.Version` to 5, manifest schema 5/package format 2/signature v6, remove
+  `IModuleBuilder`/`ILauncherModule.Register` as the public authoring path,
+  `ModuleExecution.Isolated` and the self-hosted worker protocol.
+- Build the schema-first generator: canonical schema IR to C# descriptors/handlers/clients/
+  dispatchers, WIT bindings and Dart payloads. Extend analyzers/devkit/templates/audit for closed
+  schemas, bounds/digests, no reflection/CLR/ambient generic lookup or dynamic registration.
+- Split `Re.Module.Sdk` into the thin guest authoring package without host implementation. Replace
+  `Re.Module.Testing`/`ModuleTestHost` with a generated dispatcher and deterministic test broker,
+  and migrate every test project that references it to the generated path.
+- Make release-member adapters and guests use the same generated handler interface and host
+  validation path. Map existing extension points/provider registries onto static descriptor-backed
+  points; preserve owner/conflict/priority/trust policy; `InProcessOnly` points remain host
+  generation-scoped. Guests get only per-invocation typed operations and opaque resource ids.
+- Cut registry and package tooling to format 2: canonical descriptors and index agreement,
+  namespace/publisher key enrollment, per-domain signed revocation metadata with
+  sequence/issue/expiry and persisted watermark, release-inventory binding, refusal of legacy
+  entries, and one shared data-only inspector for module/asset packages. Update signing, packing,
+  registry quality and release gates.
+- Implement durable launch/approval ledger rules: prepare/freeze/approve/commit, plan-digest
+  tickets, step claims, journal recovery, stable reason codes and redacted audit. No guest,
+  fetch, update or recovery may execute between approve and commit.
+- Update public documentation that currently describes trusted in-process behavior
+  (`security.md`, `architecture.md`, `module-sdk.md`, `module-schema.md`, `known-gaps.md`,
+  compatibility/support matrices and protocol schema files) in the same cut, and record the
+  contract decision in ADRs. Regenerate API baselines and contract locks with the repository
+  scripts; never hand-edit them or skip the gate.
+- Prove one generated fixture through CLI, daemon and desktop, plus upgrade, disable, revocation,
+  recovery and rollback before opening external admission.
+
+### Stage 4 — Capability-family migration
+
+Design host-owned seams for the highest-risk families first (accounts/vault, process/launch,
+content/deploy, netplay/sharing) so low-risk migrations do not freeze the wrong DTOs. Migrate in
+capability layers, not mechanically by module:
+
+1. Static surface and read models for all 29 official modules: commands, settings/forms, game
+   cards and passive library/recipe/status views. Move the 333 embedded recipe packs (314
+   generated plus 19 curated, 412 games) into build-time catalog/descriptor data instead of
+   parsing in `Register`; replace dynamic command sources/status providers with catalog snapshots
+   and explicit refresh operations.
+2. Pure computations and provider chains: content sort, Steam/IGDB/SteamGridDB metadata, import
+   scanners, Proton compatibility and artwork/catalog reads. Host owns caches/files and executes
+   operations; existing provider ownership/priority/conflict policy remains.
+3. Content, deployment and loaders: package sources, loader families, `LoaderFamily.Map`/
+   `ActivationWrites` callbacks, archive/rule/index tasks, native engine helpers, game-instance
+   roots, filesystem writes and recovery move behind host kernel/broker handles. Guests return
+   typed drafts/plans/results only.
+4. Accounts, vault and authentication: host owns OAuth/device exchange, refresh, recipient-bound
+   secret use and session lifecycle. Guest APIs expose challenge/draft/status/resource ids only;
+   raw credentials, tokens, account stores and `AccountSessionLease`/`ScopedSecretVault` never
+   cross the seam. Keep Hytale/SS14/offline/dev fixtures explicit.
+5. Launch, process supervision, external handoff and store integrations: move `LaunchWorkflow`,
+   gates, `ILaunchExtension`/`IStoreIntegration`, direct `Process.Start`/handoff paths behind
+   host-owned prepare/freeze/approve/commit operations; hooks never receive secrets and guests
+   cannot start processes or alter launch specs.
+6. Netplay, sharing and daemon jobs: host owns sockets/relay/control tokens, session persistence,
+   resumable jobs, enqueue/cancel and periodic synchronization. Guests provide typed codecs,
+   invitations/status and drafts; sharing capture/apply/storage stays host-owned.
+7. Game and registry-provider modules: migrate all game modules/providers and remove direct
+   service, network, filesystem, process and secret access from module code. `Re.Kernel` stays
+   domain-neutral; no game-specific branches enter shared launcher code. Shrink the protected
+   release inventory to the minimum; bundled base features either become guests or compile as
+   host-owned workflows with descriptors.
+8. For each family run the evidence suite: inert package inspection, offline library read,
+   store handoff, managed game through exit, every privileged operation, interrupted/cancelled
+   steps, mid-flight revocation, no host reflection and no test-host bypass. Publish only
+   first-party packages that fit the qualified profile; Windows/macOS stay limited until Stage 5.
+
+### Stage 5 — Additional qualified targets
+
+- Qualify Windows LPAC/AppContainer with a non-breakaway Job Object, handle inheritance rules,
+  capability/registry/diagnostic checks, limits and cleanup.
+- Qualify macOS through Virtualization.framework or a separately reviewed non-JIT component
+  policy; check entitlements, container lifetime, resource limits and host access boundaries.
+- Evaluate and qualify a pinned Wasmtime component runner (Rust/C host runner if C# WIT host
+  tooling remains incomplete) with backend policy, store/build limits, epoch/kill cancellation,
+  fresh stores and patch requalification.
+- Each target gets its own profile, qualification report, explicit unavailable/disable path and
+  support-matrix entry; an engine compromise inherits only that profile's residual protections.
+
+## Repository ownership during implementation
+
+| Repository | Primary deliverables |
+|---|---|
+| `rook-core` | Contract version/canon, descriptor/schema IR and generated contract constants, ABI baselines/locks and contract ADRs |
+| `rook` | Descriptor/inspector/catalog/read-model modules, protected release inventory generation, launcher passive split, host broker/authority/coordinator, `Re.Platform.Local` sandbox/native supervisor, SDK/analyzers/testing packages, protocol/codec/dispatcher and gates |
+| `rook-modules` | 13 provider/data modules migrated to descriptors and host-owned effects; build-time recipe-pack catalog and tests |
+| `rook-games` | 11 game modules plus `drg-mint` migrated to descriptors/read models and host-owned content/process/network effects; module tests and package drop |
+| `rook-registry` | Format 2 indexes/descriptors, namespace enrollment, revocation sequence/watermark, registry tools/quality gates and signed-release update |
+| `rook-devkit` | Generator use, template/skill/onboarding updates, diagnostics and fixture packaging guidance |
+| `apps/desktop` | Generated Dart payloads/read models from catalog generations, passive refresh/age UX, generation/attach protocol updates and stale-view tests |
+| `libs/ReLib` | Only if a generated SDK/ABI consumer needs adaptation; otherwise unchanged |
+
+## Working tracker
+
+- **Stage 0:** next. Collect ADR/schema/owner decisions; add model checks; do not change the
+  public SDK or package format before those decisions land.
+- **Next cut (Cut 1, Stage 1):** internal descriptor emitter for base modules/fixtures, shared
+  data-only inspector, embedded release inventory, new catalog/read-model store, minimal passive
+  CLI reader and completion snapshot, sentinel/zero-work tests and production benchmark matrix.
+  External execution stays closed and no ABI break is included.
+- **Update rule:** after each cut, update this section and the Stage table only when its exit
+  gate has observed evidence; keep detailed requirements in the linked specification documents.
+- **Stop conditions:** any forbidden passive work, sentinel execution, missing security control,
+  silent profile fallback, hand-edited baseline/lock, unsupported platform claimed as qualified,
+  or budget miss without recorded evidence or revision blocks the cut.
+- **Execution gates:** run one repository gate at a time under the workspace build lock; never
+  run sibling `dotnet` gates in parallel. Regenerate contract/test baselines through scripts and
+  keep all update-approval environment variables unset for the gate run.

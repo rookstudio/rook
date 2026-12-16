@@ -96,6 +96,20 @@ An interrupted batch reports committed, refused, pending and uncertain steps sep
 | Invoke(entry, export, input, cancellation) → result or refusal | Re.Application binds caller, target and deadlines. Only the supervisor can create a guest channel |
 | Request(import, resource, arguments) → value, receipt or denial | The broker accepts only a negotiated operation from this live channel. Every call is checked at use |
 
+Descriptors and operations are static declarations. Only descriptor-backed points selected from
+the current catalog can be read passively or invoked; an `InProcessOnly` point and a runtime
+contribution stay with their host generation. A guest declares operation names, schemas and
+imports, never registration callbacks, live handles or a provider object that survives an
+invocation. The host applies the existing ownership, cardinality, conflict, priority and
+minimum-trust policy from the [extension model](../workspace/extension-model.md) and
+[keyed provider registries](../src/Re.Module.Contracts/Providers/ProviderRegistry.cs).
+
+A guest holds no state between invocations. Durable data, caches, open files, network sessions,
+credentials, subscriptions and long-lived handles belong to the host or are rebuilt from bounded
+declared input inside one invocation. Resources cross only as host-issued opaque ids scoped to the
+live channel. A current provider that depends on object state or callbacks must split into
+host-owned state plus invocation-scoped code before it becomes a guest.
+
 Use one restricted schema vocabulary for records, bounded lists, UTF-8 strings, integers, bytes,
 enums, tagged results and opaque resources. Generate C# and WIT bindings from it. Version each
 operation by owner, name, major and exact schema digest. Reject narrowing or reinterpretation
@@ -106,6 +120,12 @@ effect requires a reviewed broker implementation, permission text, validator and
 
 ### Composition
 
+- Resolve the selected provider set from the current catalog as data before starting any worker.
+  Name the providers in the host plan, freeze each input once and batch all selected items for a
+  provider into one invocation. Cap providers and concurrent workers per request and profile; run
+  independent providers concurrently only inside reserved foreground capacity. If a feature would
+  need unbounded or one-worker-per-provider fan-out, move its merge or observations to host-owned
+  data or a bounded explicit refresh.
 - Register host-owned adapters at Re.Host points. Keep ownership, cardinality, conflict and
   minimum-trust checks. Only serializable points can cross the seam. Replace runtime provider
   interfaces with typed requests. The host checks both

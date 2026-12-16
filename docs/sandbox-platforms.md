@@ -7,6 +7,16 @@ establish the required guarantees before any package-controlled code, loader ini
 input or configuration reaches the runner. These are engineering targets, not platform support
 claims. See [current platforms](../STATUS.md).
 
+## Qualification precedes feature migration
+
+A profile is a per-platform release prerequisite, not a later optimization. A feature that ships
+on a platform may move from trusted in-process code to a guest target only after that platform
+has a qualified profile or the feature remains passive or host-owned there. Linux x86-64 is the
+first target. Qualify the Windows LPAC/Job managed candidate before migrating cross-platform
+official games or providers; macOS requires a qualified component or VM path, or an explicit
+support-matrix decision that narrows the platform. Do not enable the new store beside a silent
+legacy fallback.
+
 ## Select by guarantees
 
 | Profile | Primary enforcement | Use when |
@@ -38,7 +48,10 @@ exists, return `sandbox.unavailable` with the missing controls. Keep the rest of
 2. Launch only a release-owned bootstrap with a minimal environment, private working directory,
    no inherited credentials or descriptors except the channel, no interactive desktop, debugging,
    profiling, crash uploads, startup hooks, user configuration or ambient search paths. Apply
-   controls before passing untrusted input. A managed guest is equivalent to native code.
+   controls before passing untrusted input. For a .NET worker clear startup-hook, diagnostic-port,
+   profiler and crash-dump variables, set `DOTNET_EnableDiagnostics=0`, and verify no diagnostic
+   socket exists; prefer a private read-only runtime directory and apphost over single-file native
+   extraction into user or temp paths. A managed guest is equivalent to native code.
    [Microsoft's plugin guidance](https://learn.microsoft.com/en-us/dotnet/core/tutorials/creating-app-with-plugin-support)
    explicitly rules out loading untrusted plugins in a trusted .NET process.
 3. Require a private read-only runtime and package view, disposable bounded scratch, no access to
@@ -82,22 +95,41 @@ expose a minimal new root and discard the old root and open references. Provide 
 runtime files, a read-only package, bounded private tmpfs, minimal devices and a private process
 view if required. No host home, inherited sockets, host procfs, display or session bus. Drop
 capabilities, set no-new-privileges and apply [Landlock](https://docs.kernel.org/userspace-api/landlock.html)
-with all required rights verified against the available ABI. Do not silently omit unsupported rights.
+with all required rights verified against the available ABI. Do not silently omit unsupported
+rights. Landlock coverage is version-dependent: TCP only from ABI 4, signal scoping and abstract
+UNIX sockets from ABI 6, pathname UNIX sockets from ABI 9, UDP from ABI 10, and thread
+synchronization from ABI 8; common distribution kernels are older. It also does not close
+pre-existing descriptors, cover every special filesystem or cover `chroot`. Use the network
+namespace and seccomp for network and IPC denial, and report missing rights as unavailable.
 
 Apply an architecture-specific [seccomp allowlist](https://docs.kernel.org/userspace-api/seccomp_filter.html)
-across threads before guest loading. Permit the runtime's required threading and memory operations
-under measured constraints. Deny process creation beyond necessary threads, new execution, network
-and IPC creation, process inspection, namespace changes and privileged kernel interfaces. Validate
-the actual JIT, GC, diagnostics and error paths. A filter alone is insufficient. Put the worker
-in a [cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html) subtree with CPU, memory,
-swap and task ceilings, independent deadlines and group teardown. Disabled user namespaces,
-missing delegation or incompatible runtime requirements disqualify this profile.
+across all threads before guest loading. Derive it from a syscall trace of the pinned runtime
+covering startup, tiered recompilation, GC, exceptions, cancellation and error paths. Permit
+threading and memory operations under measured constraints. Deny process creation beyond
+necessary threads, new execution, network and IPC creation, process inspection, namespace
+changes and privileged kernel interfaces. Return `ENOSYS` for blocked newer calls such as
+`clone3` so libc falls back; do not break nested filters if the runtime needs them. A filter
+alone is insufficient. .NET's W^X double mapper uses `memfd_create`, shared mappings and
+`mprotect(PROT_EXEC)` and falls back to writable-executable mappings if executable mappings are
+refused: either allow the required W^X path and prove `/proc/self/maps` contains no RWX mapping,
+or use an AOT/non-JIT worker. Validate the actual JIT, GC, diagnostics and error paths.
+
+Put the worker in a [cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html) subtree
+with CPU, memory, swap, task and independent deadline controls and group teardown. Stock systemd
+user sessions normally delegate only `memory` and `pids`; `cpu`, `cpuset` and `io` require an
+administrator drop-in and re-login, and the supervisor must create the child subtree, enable
+controllers, respect no-internal-processes and verify single-writer ownership. Missing user
+namespaces, missing required controllers or incompatible runtime requirements disqualify this
+profile; report the missing control rather than running without it. rlimits are not a substitute
+for aggregate descendant accounting.
 
 For a systemd deployment evaluate a delegated user service or scope for supervision.
 [Delegation](https://systemd.io/CGROUP_DELEGATION/) is a request. Verify the actual subtree,
 controllers, writable limits and group teardown with an ordinary user. Test a desktop session,
-headless service, SSH shell, container, Flatpak and a system without systemd separately. Report
-the missing control when delegation is unavailable. Neither a service manager nor a specific
+headless service, SSH shell, container, Flatpak (nested user namespaces are disabled by default)
+and a system without systemd separately. Ubuntu restricts unprivileged user namespaces through
+AppArmor by default, so probe the actual host or distribution profile. Report the missing control
+when delegation or namespace creation is unavailable. Neither a service manager nor a specific
 packaging format is evidence of qualification.
 
 ## Windows
@@ -105,30 +137,44 @@ packaging format is evidence of qualification.
 Create a fresh [Less Privileged AppContainer](https://learn.microsoft.com/en-us/windows/win32/secauthz/implementing-an-appcontainer)
 identity with no ambient network or broad capabilities. Grant only the required runtime and
 snapshot reads, bounded disposable storage and private communication. Audit effective ACLs,
-including broadly shared resources, registry, named objects and loopback exemptions. See
+including broadly shared resources, registry, named objects and loopback exemptions. For LPAC,
+registry access requires `registryRead` and COM/WinRT initialization requires `lpacCom`; do not
+grant either without a documented need and a qualification test, and verify .NET worker startup
+under a zero-capability AppContainer. Ordinary AppContainer access for `ALL APPLICATION PACKAGES`
+must be audited and opted out where possible. See
 [AppContainer isolation](https://learn.microsoft.com/en-us/windows/win32/secauthz/appcontainer-isolation).
-Restrict child creation, interactive access and inherited handles. Start suspended and attach
-a non-breakaway [Job Object](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)
-with kill-on-close, active process, CPU and memory limits before resuming. Keep the job handle
-only in the supervisor. Prove nesting, storage limits and cleanup on installed Windows builds.
-A job controls lifetime and resources. It cannot substitute for access checks. If LPAC still
-permits access to protected data or activation of external programs, require a VM or refuse.
+Restrict child creation, interactive access and inherited handles; inherit only the channel
+handles through `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`. Start suspended and attach a non-breakaway
+[Job Object](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects) with
+kill-on-close, active process, CPU and memory limits before resuming, and keep the job handle only
+in the supervisor. Jobs control lifetime and resources; they do not enforce file, registry,
+network or desktop access checks, and the basic limit structure has no thread-count limit. Prove
+nesting, storage limits and cleanup on installed Windows builds. If LPAC still permits access to
+protected data or activation of external programs, require a VM or refuse. Win32 app isolation
+is a preview option on Windows 11 24H2 requiring packaged deployment; treat it as optional, not
+baseline.
 
 ## macOS
 
 Use a separately signed, hardened helper with minimal
 [App Sandbox entitlements](https://developer.apple.com/documentation/xcode/configuring-the-macos-app-sandbox)
 for the component candidate. No network, app groups, keychain sharing, file picker, automation,
-bookmarks or inherited launcher access. Prefer an interpreter or verified build without JIT
-entitlements. Do not relax library validation to load downloaded native code. An app container
-can persist between launches. Never equate it with a fresh identity per module. Keep guest bytes
-and state out of shared writable storage. Require independent resource limits and evidence of
-cross-run isolation. If unavailable, keep this candidate disabled.
+bookmarks or inherited launcher access. App Sandbox is a launch-time predefined policy in a
+persistent container, not a fresh identity per module; require per-invocation cleanup, keep guest
+bytes and state out of shared writable storage and forbid sandbox extensions that can widen file
+or Mach access after launch. Do not relax library validation to load downloaded native code.
+A direct CoreCLR JIT managed guest requires the `allow-jit` entitlement and is not a
+minimal-entitlement target; Native AOT cannot load arbitrary guest IL. Treat direct macOS managed
+execution as VM-only initially. For the component candidate use a non-JIT verified build
+(AOT or interpreter WebAssembly) and verify the chosen engine runs without JIT entitlements;
+Wasmtime's macOS `MAP_JIT` path is not a settled supported path. Require independent resource
+limits and evidence of cross-run isolation. If unavailable, keep this candidate disabled.
 
 For hostile managed code, evaluate [Virtualization.framework](https://developer.apple.com/documentation/virtualization/running-linux-in-a-virtual-machine).
 Ship a pinned minimal Linux image with a compatible payload and runtime. Use bounded vCPU, memory,
 disposable disk, no host shares, clipboard, network or device passthrough and one private broker
-transport. Verify host eligibility, signing, entitlement, image updates and cleanup. A macOS-only
+transport. Verify host eligibility, signing, entitlement, image updates and cleanup; measure cold
+boot, memory and save/restore cost because VM startup will dominate short operations. A macOS-only
 native dependency cannot execute in a Linux guest. Offer a portable build or report unsupported.
 
 ## WebAssembly
@@ -167,16 +213,30 @@ No default WASI environment, arguments, inherited stdio, preopened directories, 
 sockets, threads or dynamic loading. Explicitly version any deterministic utility imports.
 Keep Wasm packages separate from [passive assets](asset-packages.md).
 
+WIT and the Component Model are production toolchains, but C#/.NET host embedding is still
+incomplete: .NET 10 has no WASI workload, `componentize-dotnet` targets WASI 0.2 under active
+development, and `wasmtime-dotnet` component support is work in progress. Plan on a Rust/C runner
+or budget a binding spike rather than assuming generated C# WIT host bindings. Keep the outer
+process protocol separate from the WIT canonical ABI; WIT defines the guest world and typed
+imports, not the trusted frame or broker.
+
 Evaluate a pinned [Wasmtime](https://docs.wasmtime.dev/security.html) runner in a separate
 process. Parse, validate, compile, instantiate and execute inside the selected outer confinement.
-Never deserialize package-supplied native caches. Limit component size and complexity before
-compilation. Use fresh stores, limits on [memories, tables and instances](https://docs.wasmtime.dev/api/wasmtime/struct.StoreLimitsBuilder.html),
-stack and aggregate process memory including compiler and host allocations. Use
-[fuel and epoch interruption](https://docs.wasmtime.dev/examples-interrupting-wasm.html) where
-supported. Independently time out host imports and kill a wedged runner. Test traps, start
-functions, memory growth, resource leaks and blocking calls. An engine compromise leaves only
-the outer profile's protections. On macOS that residual protection can be weaker than the native
-profile demands. Require a VM for workloads that cannot accept that difference.
+Never deserialize package-supplied native caches. Pin an approved release line and backend policy:
+the 51.x line is current, WASI 0.3 support starts at 46, Cranelift x86-64 is the initial untrusted
+target, and advisories such as the April 2026 escapes require a patch and requalification
+schedule. Limit component size and complexity before compilation. Use fresh stores and explicit
+limits on [memories, tables and instances](https://docs.wasmtime.dev/api/wasmtime/struct.StoreLimitsBuilder.html);
+the builder defaults memory and table sizes to unlimited and counts to 10,000, so set every bound
+and include stack and aggregate process memory plus compiler and host allocations. Prefer
+epoch or host kill to fuel where possible: epoch costs roughly 10%, fuel is heavier, and a
+host-owned timer plus kill remains the hard deadline in a separate worker. Precompiled artifacts
+may be loaded only when locally produced and trusted. Independently time out host imports and
+kill a wedged runner. Test traps, start functions, memory growth, resource leaks and blocking
+calls. Expect pure compute around 1.2–2x native and measure the workload before requiring the
+component target. An engine compromise leaves only the outer profile's protections. On macOS
+that residual protection can be weaker than the native profile demands. Require a VM for
+workloads that cannot accept that difference.
 
 ## Qualification suite
 
@@ -198,7 +258,12 @@ host. A guest reporting a refusal is insufficient evidence.
 | Revoked ancestor in a different domain, interrupted batch, hook changing content | No later unauthorized step or duplicate dispatch. Report partial outcomes |
 | CPU loop, memory and disk pressure, output flood, hung import, supervisor death | Limits hold, descendants and scratch disappear, unrelated work succeeds |
 | Missing control, runtime kill switch, unknown OS build, cold and warm starts | No downgrade. Record p50/p95 startup, first result, memory, broker throughput and cancellation by target |
+| CoreCLR W^X and syscall profile | No RWX mappings; the allowed W^X path works under the filter; tiered JIT, GC, exceptions, cancellation and error paths pass |
+| Stock-user Linux controls | Ubuntu AppArmor userns, Flatpak nested userns, systemd user delegation (memory/pids only) and container probes report the exact missing control; no unconfined fallback |
+| Platform toolchain pin | Runtime patch, runner release/backend, .NET diagnostics removal, LPAC capability outcome and macOS JIT/entitlement outcome are recorded and tested before publish |
 
 Include a successful control for every denial, verify identical policy verdicts across adapters
 and fuzz bounded decoders independently. Preserve denial codes and redacted host observations as
-CI artifacts. Requalify after runtime or policy changes. Report absent hardware as unverified.
+CI artifacts. Requalify after runtime, kernel, OS, runner or policy changes, recording the exact
+patch. The current lab uses bubblewrap namespaces only; its timing is not a qualification result.
+Report absent hardware as unverified.

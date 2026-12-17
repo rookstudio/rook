@@ -295,5 +295,6 @@ channel cases); `scripts/check-sandbox-protocol-fuzz.sh` exercises 82 malformed 
 and 68 framed-channel/fake-worker cases with hangs, backpressure, truncation, trailing frames
 and kill/reap; and `scripts/check-sandbox-crash-matrix.sh` drives real probe processes through
 60 SIGKILL/corruption/concurrent-fencing cases (558 checks), including durable approval-ticket
-and journal fail-closed invariants. All are wired into the fail-closed sandbox-qualification CI
-job with report artifacts.
+and journal fail-closed invariants. Timeout, cancellation and protocol-error kills in
+`SandboxExecutor` also remove the abandoned helper's own child cgroup. All are wired into the
+fail-closed sandbox-qualification CI job with report artifacts.

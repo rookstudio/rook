@@ -499,6 +499,8 @@ capability layers, not mechanically by module:
   558 checks with real SIGKILLs, concurrent process races, torn-file torture and clean teardown;
   it found and forced fixes for durable single-use approval-ticket consumption before ledger
   claim/journal intent, and fail-closed journal validation before recovery/operation mutation.
+  `SandboxExecutor` also removes the killed helper's `rook-sandbox-<pid>` child cgroup after
+  timeout/cancel/protocol kills (hostile-worker timeout and cancellation rounds leave none).
   Host sandbox tests: 78 passed. All reports are uploaded by the sandbox-qualification CI job.
 - **Next cut (Cut 1h/2h/3d):** execute the coordinated Stage 3 breaking cut (contract 5,
   manifest schema 5, exact package/signature 6, registry format 2, SDK/testing split, legacy

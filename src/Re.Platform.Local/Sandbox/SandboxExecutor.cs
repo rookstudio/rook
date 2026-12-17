@@ -196,6 +196,7 @@ internal sealed class SandboxExecutor
                 timedOut = true;
             TryKillTree(process);
             await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+            CleanupAbandonedCgroup(cgroupParent, process.Id);
         }
 
         var stdout = await stdoutTask.ConfigureAwait(false);
@@ -489,8 +490,7 @@ internal sealed class SandboxExecutor
         {
             if (protocolError is not null)
             {
-                TryKillTree(process);
-                await WaitForExitIgnoringErrorsAsync(process).ConfigureAwait(false);
+                await StopAbandonedHelperAsync(process, cgroupParent).ConfigureAwait(false);
             }
             else
             {
@@ -504,15 +504,13 @@ internal sealed class SandboxExecutor
                         cancelled = true;
                     else
                         timedOut = true;
-                    TryKillTree(process);
-                    await WaitForExitIgnoringErrorsAsync(process).ConfigureAwait(false);
+                    await StopAbandonedHelperAsync(process, cgroupParent).ConfigureAwait(false);
                 }
             }
         }
         else
         {
-            TryKillTree(process);
-            await WaitForExitIgnoringErrorsAsync(process).ConfigureAwait(false);
+            await StopAbandonedHelperAsync(process, cgroupParent).ConfigureAwait(false);
         }
 
         if (terminal is not null &&
@@ -536,8 +534,7 @@ internal sealed class SandboxExecutor
                     cancelled = true;
                 else
                     timedOut = true;
-                TryKillTree(process);
-                await WaitForExitIgnoringErrorsAsync(process).ConfigureAwait(false);
+                await StopAbandonedHelperAsync(process, cgroupParent).ConfigureAwait(false);
             }
             catch (OutputLimitExceededException)
             {
@@ -651,6 +648,53 @@ internal sealed class SandboxExecutor
         }
         catch (InvalidOperationException)
         {
+        }
+    }
+
+    private static async Task StopAbandonedHelperAsync(Process process, string cgroupParent)
+    {
+        TryKillTree(process);
+        await WaitForExitIgnoringErrorsAsync(process).ConfigureAwait(false);
+        CleanupAbandonedCgroup(cgroupParent, process.Id);
+    }
+
+    private static void CleanupAbandonedCgroup(string cgroupParent, int helperPid)
+    {
+        if (!OperatingSystem.IsLinux()
+            || helperPid <= 0
+            || !SandboxHelperProtocol.IsValidCgroupParent(cgroupParent))
+        {
+            return;
+        }
+
+        var baseName = "rook-sandbox-" + helperPid.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        for (var attempt = 0; attempt < 16; attempt++)
+        {
+            var name = attempt == 0 ? baseName : baseName + "-" + attempt.ToString(
+                System.Globalization.CultureInfo.InvariantCulture);
+            var path = Path.Combine(cgroupParent, name);
+            if (!Directory.Exists(path))
+                continue;
+            for (var retry = 0; retry < 20; retry++)
+            {
+                try
+                {
+                    Directory.Delete(path, recursive: false);
+                    break;
+                }
+                catch (DirectoryNotFoundException)
+                {
+                    break;
+                }
+                catch (IOException)
+                {
+                    Thread.Sleep(10);
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    break;
+                }
+            }
         }
     }
 

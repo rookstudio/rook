@@ -14,10 +14,10 @@
     <PackageVersion Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.13" />
     <PackageVersion Include="SQLitePCLRaw.core" Version="2.1.13" />
     <PackageVersion Include="SQLitePCLRaw.provider.e_sqlite3" Version="2.1.13" />
-    <PackageVersion Include="Respect.CommandLine" Version="1.0.0" />
-    <PackageVersion Include="Respect.CommandLine.Abstractions" Version="1.0.0" />
-    <PackageVersion Include="Respect.CommandLine.Completion" Version="1.0.0" />
-    <PackageVersion Include="Respect.CommandLine.Process" Version="1.0.0" />
+    <PackageVersion Include="Respect.CommandLine" Version="1.1.0" />
+    <PackageVersion Include="Respect.CommandLine.Abstractions" Version="1.1.0" />
+    <PackageVersion Include="Respect.CommandLine.Completion" Version="1.1.0" />
+    <PackageVersion Include="Respect.CommandLine.Process" Version="1.1.0" />
     <PackageVersion Include="Spectre.Console" Version="0.57.2" />
     <PackageVersion Include="SkiaSharp" Version="4.153.1" />
     <PackageVersion Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.153.1" />

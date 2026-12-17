@@ -18,9 +18,7 @@ One map. Pick one route and stop when the task is clear.
 | Follow module sandbox implementation | [Implementation roadmap](sandbox-roadmap.md) | [Module isolation](module-sandbox.md), [proposed performance budgets](sandbox-performance.md) |
 | Plan module startup, caching and scale tests | [Proposed performance budgets](sandbox-performance.md) | [Isolation decision](adr/0002-module-isolation.md), [current measurements](performance.md) |
 | Run the module experiments | [Sandbox lab](sandbox-lab.md) | [Proposed performance budgets](sandbox-performance.md) |
-| Work on CLI performance | [`performance.md`](performance.md) | [`../workspace/performance-roadmap.md`](../workspace/performance-roadmap.md), [`native-candidates.md`](native-candidates.md), [`runbook.md`](runbook.md) |
-| Rework CLI, GUI/API and static projection | [`../workspace/cli-gui-roadmap.md`](../workspace/cli-gui-roadmap.md) | [`cli.md`](cli.md), [`gui-contract.md`](gui-contract.md), [`sandbox-roadmap.md`](sandbox-roadmap.md) |
-| Track performance findings and work | [`../workspace/performance-roadmap.md`](../workspace/performance-roadmap.md) | [`performance.md`](performance.md), [`sandbox-performance.md`](sandbox-performance.md) |
+| Work on CLI performance | [`performance.md`](performance.md) | [`native-candidates.md`](native-candidates.md), [`runbook.md`](runbook.md) |
 | Change a contract | [`../../rook-core/docs/canon.md`](../../rook-core/docs/canon.md) | [`../../rook-core/docs/versioning.md`](../../rook-core/docs/versioning.md), [`../../rook-core/docs/adr/`](../../rook-core/docs/adr/) |
 | Check host/module compatibility | [`compatibility-matrix.md`](compatibility-matrix.md) | [`COMPATIBILITY.md`](COMPATIBILITY.md), [`module-schema.md`](module-schema.md), [`../../rook-core/docs/versioning.md`](../../rook-core/docs/versioning.md) |
 | Cut a release | [`releasing.md`](releasing.md) | [`delivery.md`](delivery.md), [`packaging.md`](packaging.md), [`key-custody.md`](key-custody.md), [`runbook.md`](runbook.md) |

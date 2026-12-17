@@ -511,7 +511,7 @@ public static class LauncherModuleLoader
         string? snapshotCacheRoot = null,
         string? activeCommandRoot = null) =>
         LoadCore([root], services, trustPolicy, now, availableModuleIds, revocations,
-            snapshotCacheRoot, activeCommandRoot, authority: null);
+            snapshotCacheRoot, activeCommandRoot, authority: null, revocationGate: null);
 
     /// <summary>Loads every module under each root in order. Bundled roots belong before the
     /// writable user root; a duplicate id keeps the first manifest and reports the later one.
@@ -528,7 +528,7 @@ public static class LauncherModuleLoader
         string? snapshotCacheRoot = null,
         string? activeCommandRoot = null) =>
         LoadCore(roots, services, trustPolicy, now, availableModuleIds, revocations,
-            snapshotCacheRoot, activeCommandRoot, authority: null);
+            snapshotCacheRoot, activeCommandRoot, authority: null, revocationGate: null);
 
     /// <summary>Release-authority admission seam. When <paramref name="authority"/> is supplied,
     /// every manifest directory is classified against the verified protected release inventory
@@ -544,9 +544,10 @@ public static class LauncherModuleLoader
         IReadOnlySet<string>? availableModuleIds = null,
         ModuleRevocationList? revocations = null,
         string? snapshotCacheRoot = null,
-        string? activeCommandRoot = null) =>
+        string? activeCommandRoot = null,
+        IModuleRevocationAdmissionGate? revocationGate = null) =>
         LoadCore([root], services, trustPolicy, now, availableModuleIds, revocations,
-            snapshotCacheRoot, activeCommandRoot, authority);
+            snapshotCacheRoot, activeCommandRoot, authority, revocationGate);
 
     /// <summary>Release-authority admission seam over multiple roots. Root order never authorizes
     /// a directory: every candidate must independently match its exact release inventory entry
@@ -560,9 +561,10 @@ public static class LauncherModuleLoader
         IReadOnlySet<string>? availableModuleIds = null,
         ModuleRevocationList? revocations = null,
         string? snapshotCacheRoot = null,
-        string? activeCommandRoot = null) =>
+        string? activeCommandRoot = null,
+        IModuleRevocationAdmissionGate? revocationGate = null) =>
         LoadCore(roots, services, trustPolicy, now, availableModuleIds, revocations,
-            snapshotCacheRoot, activeCommandRoot, authority);
+            snapshotCacheRoot, activeCommandRoot, authority, revocationGate);
 
     private static LauncherModuleSet LoadCore(
         IReadOnlyList<string> roots,
@@ -573,7 +575,8 @@ public static class LauncherModuleLoader
         ModuleRevocationList? revocations,
         string? snapshotCacheRoot,
         string? activeCommandRoot,
-        ModuleReleaseAuthority? authority)
+        ModuleReleaseAuthority? authority,
+        IModuleRevocationAdmissionGate? revocationGate)
     {
         StartupTrace.Mark("loader: start");
         if (services.Find<AccountProviderRegistry>() is null)
@@ -703,6 +706,27 @@ public static class LauncherModuleLoader
                 }
                 manifests.Add(manifest);
             }
+        }
+
+        if (revocationGate is not null)
+        {
+            var admittedManifests = new List<ModuleManifest>(manifests.Count);
+            foreach (var manifest in manifests)
+            {
+                var decision = revocationGate.Check(
+                    manifest,
+                    packageDigest: null,
+                    now ?? DateTimeOffset.UtcNow);
+                if (!decision.Admitted)
+                {
+                    result.Errors.Add(
+                        $"Module '{manifest.Id}' was refused by revocation admission "
+                        + $"{decision.Code}: {decision.Detail}");
+                    continue;
+                }
+                admittedManifests.Add(manifest);
+            }
+            manifests = admittedManifests;
         }
 
         if (StartupTrace.IsEnabled)

@@ -436,11 +436,16 @@ capability layers, not mechanically by module:
   signer/key fingerprint binding, entry ordering/namespace membership, unsigned-body digest,
   ECDSA P-256 signatures over the `rook.module.revocation.v2\n` prefix, and explicit skew plus
   deployment-deadline expiry with no grace (9 focused tests).
-  `SandboxBrokerRevocationCoordinator` advances the profile policy epoch under the domain lock;
-  a held dispatch gate serializes revocation and fences the in-flight claim to indeterminate
-  (host sandbox tests: 53, including 15 revocation/coordinator tests). Live-admission
-  composition of verified metadata, revocation feed wiring and the coordinated contract cut
-  remain open; no CLI/GUI files were edited. Native helper host-path validation now rejects
+  `ModuleRevocationV2AdmissionGate` consumes cryptographically verified enrollment/revocation
+  evidence, rejects conflicting same-sequence documents, rechecks enrollment/document
+  timeliness, matches exact or wildcard id/version/digest entries, fails closed when a
+  digest-specific revocation cannot be evaluated without a package digest, and is wired as an
+  optional `LauncherModuleLoader` admission seam before dedupe, ordering, snapshot lookup or
+  CLR probing (3 focused tests; full modules tests: 205). `SandboxBrokerRevocationCoordinator`
+  advances the profile policy epoch under the domain lock; a held dispatch gate serializes
+  revocation and fences the in-flight claim to indeterminate (host sandbox tests: 53, including
+  15 revocation/coordinator tests). Live-admission composition of the verified revocation feed
+  and the coordinated contract cut remain open; no CLI/GUI files were edited. Native helper host-path validation now rejects
   symlinked ancestors (Cargo tests: 26 passed; delegated qualification: `qualified`, 29 checks).
 - **Cut 2f (data-flow labels and path hardening; targeted tests green):** the host broker session
   enforces model-aligned public/private/secret labels with union taint, downgrade, secret

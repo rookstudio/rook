@@ -441,7 +441,16 @@ capability layers, not mechanically by module:
   (host sandbox tests: 53, including 15 revocation/coordinator tests). Live-admission
   composition of verified metadata, revocation feed wiring and the coordinated contract cut
   remain open; no CLI/GUI files were edited. Native helper host-path validation now rejects
-  symlinked ancestors (Cargo tests: 25 passed; delegated qualification: `qualified`, 29 checks).
+  symlinked ancestors (Cargo tests: 26 passed; delegated qualification: `qualified`, 29 checks).
+- **Cut 2f (data-flow labels and path hardening; targeted tests green):** the host broker session
+  enforces model-aligned public/private/secret labels with union taint, downgrade, secret
+  boundary, mode, sink and missing-label refusals; taint persists across session calls and
+  concurrent session calls are refused without holding a host lock across dispatch (host
+  sandbox tests: 58, including 5 flow tests). Managed launch planning now rejects symlink
+  components and `/proc`, `/sys`, `/dev`, `/run`, `/var/run` descendants alongside the native
+  helper (Cargo tests: 26 passed; planner tests: 10 passed; delegated qualification:
+  `qualified`, 29 checks). Persisting session labels with durable checkpoints/journals and
+  binding flow labels into resource handles remain for the coordinated seam.
 - **Next cut (Cut 1h/2g/3d):** execute the coordinated Stage 3 breaking cut (contract 5,
   manifest schema 5, exact package/signature 6, registry format 2, SDK/testing split, legacy
   surface removal) across all managed repositories; keep `--help` optimization deferred to the

@@ -538,22 +538,15 @@ public static class LauncherModuleLoader
     internal static LauncherModuleSet Load(
         string root,
         ModuleServices services,
-        ModuleTrustPolicy? trustPolicy,
-        DateTimeOffset? now,
-        IReadOnlySet<string>? availableModuleIds,
-        ModuleRevocationList? revocations,
-        string? snapshotCacheRoot,
-        string? activeCommandRoot,
-        ModuleReleaseAuthority? authority) =>
+        ModuleReleaseAuthority? authority,
+        ModuleTrustPolicy? trustPolicy = null,
+        DateTimeOffset? now = null,
+        IReadOnlySet<string>? availableModuleIds = null,
+        ModuleRevocationList? revocations = null,
+        string? snapshotCacheRoot = null,
+        string? activeCommandRoot = null) =>
         LoadCore([root], services, trustPolicy, now, availableModuleIds, revocations,
             snapshotCacheRoot, activeCommandRoot, authority);
-
-    /// <summary>Release-authority admission seam with default policy over one root.</summary>
-    internal static LauncherModuleSet Load(
-        string root,
-        ModuleServices services,
-        ModuleReleaseAuthority? authority) =>
-        Load(root, services, null, null, null, null, null, null, authority);
 
     /// <summary>Release-authority admission seam over multiple roots. Root order never authorizes
     /// a directory: every candidate must independently match its exact release inventory entry
@@ -561,22 +554,15 @@ public static class LauncherModuleLoader
     internal static LauncherModuleSet Load(
         IReadOnlyList<string> roots,
         ModuleServices services,
-        ModuleTrustPolicy? trustPolicy,
-        DateTimeOffset? now,
-        IReadOnlySet<string>? availableModuleIds,
-        ModuleRevocationList? revocations,
-        string? snapshotCacheRoot,
-        string? activeCommandRoot,
-        ModuleReleaseAuthority? authority) =>
+        ModuleReleaseAuthority? authority,
+        ModuleTrustPolicy? trustPolicy = null,
+        DateTimeOffset? now = null,
+        IReadOnlySet<string>? availableModuleIds = null,
+        ModuleRevocationList? revocations = null,
+        string? snapshotCacheRoot = null,
+        string? activeCommandRoot = null) =>
         LoadCore(roots, services, trustPolicy, now, availableModuleIds, revocations,
             snapshotCacheRoot, activeCommandRoot, authority);
-
-    /// <summary>Release-authority admission seam over multiple roots with default policy.</summary>
-    internal static LauncherModuleSet Load(
-        IReadOnlyList<string> roots,
-        ModuleServices services,
-        ModuleReleaseAuthority? authority) =>
-        Load(roots, services, null, null, null, null, null, null, authority);
 
     private static LauncherModuleSet LoadCore(
         IReadOnlyList<string> roots,

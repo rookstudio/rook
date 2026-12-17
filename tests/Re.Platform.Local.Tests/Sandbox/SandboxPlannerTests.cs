@@ -174,6 +174,14 @@ public sealed class SandboxPlannerTests
                 SandboxRefusalReason.ReadOnlyRootInvalid),
             (fixture.Request(roots: ImmutableArray.Create("/proc")),
                 SandboxRefusalReason.ReadOnlyRootInvalid),
+            (fixture.Request(roots: ImmutableArray.Create("/proc/self")),
+                SandboxRefusalReason.ReadOnlyRootInvalid),
+            (fixture.Request(roots: ImmutableArray.Create("/sys/fs/cgroup")),
+                SandboxRefusalReason.ReadOnlyRootInvalid),
+            (fixture.Request(roots: ImmutableArray.Create("/dev/shm")),
+                SandboxRefusalReason.ReadOnlyRootInvalid),
+            (fixture.Request(roots: ImmutableArray.Create("/run/user/1000")),
+                SandboxRefusalReason.ReadOnlyRootInvalid),
             (fixture.Request(roots: ImmutableArray.Create(fixture.RuntimeRoot, symlinkRoot)),
                 SandboxRefusalReason.ReadOnlyRootInvalid),
             (fixture.Request(roots: ImmutableArray.Create(
@@ -183,6 +191,12 @@ public sealed class SandboxPlannerTests
             (fixture.Request(roots: ImmutableArray.Create(fixture.PackageRoot)),
                 SandboxRefusalReason.PrivateRuntimeInvalid),
             (fixture.Request(runtimeRoot: "/proc"),
+                SandboxRefusalReason.PrivateRuntimeInvalid),
+            (fixture.Request(runtimeRoot: "/proc/self/runtime"),
+                SandboxRefusalReason.PrivateRuntimeInvalid),
+            (fixture.Request(
+                    runtimeRoot: "/sys/fs/cgroup/runtime",
+                    roots: ImmutableArray.Create("/sys/fs/cgroup")),
                 SandboxRefusalReason.PrivateRuntimeInvalid),
         ];
         foreach (var (request, reason) in cases)

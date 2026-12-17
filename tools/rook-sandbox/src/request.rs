@@ -36,6 +36,7 @@ const MAX_WALL_TIME_MILLIS: u64 = 24 * 60 * 60 * 1000;
 const MAX_LANDLOCK_ABI: u32 = 64;
 
 const FORBIDDEN_ROOTS: &[&str] = &["/", "/proc", "/sys", "/dev", "/run", "/var/run", "/tmp"];
+const FORBIDDEN_SUBTREES: &[&str] = &["/proc", "/sys", "/dev", "/run", "/var/run"];
 
 const ENV_ENABLE_DIAGNOSTICS: &str = "DOTNET_EnableDiagnostics";
 const ENV_NO_LOGO: &str = "DOTNET_NOLOGO";
@@ -722,6 +723,9 @@ fn is_safe_controller_token(value: &str) -> bool {
 
 fn is_forbidden_root(path: &str) -> bool {
     FORBIDDEN_ROOTS.iter().any(|root| *root == path)
+        || FORBIDDEN_SUBTREES
+            .iter()
+            .any(|root| is_same_or_within(root, path))
 }
 
 pub fn is_canonical_absolute_path(path: &str) -> bool {
@@ -1242,6 +1246,25 @@ mod tests {
             format!("cgroup-parent {}", hex("/tmp/cgroup")),
         );
         assert_eq!(refuse(&outside_cgroup).reason, "cgroup_delegation_unavailable");
+    }
+
+    #[test]
+    fn forbidden_control_subtrees_are_refused_but_tmp_descendants_remain_usable() {
+        for path in [
+            "/proc",
+            "/proc/self",
+            "/sys",
+            "/sys/fs/cgroup",
+            "/dev/shm",
+            "/run/user/1000",
+            "/var/run/user/1000",
+            "/tmp",
+        ] {
+            assert!(is_forbidden_root(path), "{path} must be forbidden");
+        }
+        assert!(!is_forbidden_root("/tmp/project"));
+        assert!(!is_forbidden_root("/proc-thing"));
+        assert!(!is_forbidden_root("/usr/lib"));
     }
 
     #[test]

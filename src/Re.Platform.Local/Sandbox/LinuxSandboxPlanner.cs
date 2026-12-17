@@ -41,6 +41,14 @@ internal static class LinuxSandboxPlanner
         "/var/run",
         "/tmp");
 
+    private static readonly string[] ForbiddenHostSubtrees =
+        ["/proc", "/sys", "/dev", "/run", "/var/run"];
+
+    private static bool IsForbiddenHostRoot(string normalized) =>
+        ForbiddenHostRoots.Contains(normalized)
+        || ForbiddenHostSubtrees.Any(root =>
+            normalized.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+
     /// <summary>Captures the real host controls and plans one launch. Missing controls or invalid
     /// inputs refuse with typed reasons; there is no unconfined fallback.</summary>
     internal static SandboxPlanResult Plan(SandboxProfile profile, SandboxLaunchRequest request) =>
@@ -163,7 +171,7 @@ internal static class LinuxSandboxPlanner
             return false;
         }
 
-        if (ForbiddenHostRoots.Contains(normalized))
+        if (IsForbiddenHostRoot(normalized))
         {
             detail = "host system root is not an allowed read-only root";
             return false;

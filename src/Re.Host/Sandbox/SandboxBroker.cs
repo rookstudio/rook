@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace Re.Host.Sandbox;
 
 /// <summary>Host-owned authority skeleton for one profile. It computes effective scope by
@@ -15,6 +17,7 @@ internal sealed class SandboxBroker
     private readonly Dictionary<string, ResourceRecord> _resources = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ApprovalRecord> _approvals = new(StringComparer.Ordinal);
     private readonly Dictionary<string, PlanRecord> _plans = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, SandboxDelegationRecord> _delegations = new(StringComparer.Ordinal);
     private bool _approvalsChanged;
     private long _policyEpoch;
 
@@ -747,6 +750,341 @@ internal sealed class SandboxBroker
             return _ledger.TryGetEntry(operation, step, out entry);
         }
     }
+
+    /// <summary>Issues one explicit child delegation restricted to the selected operation,
+    /// resource, parent effective budget/deadline and child identity. Only one delegated edge is
+    /// accepted: a child invocation with its own delegation record cannot delegate further.
+    /// Self/cycle links and child identities already enrolled as a parent or child are refused.
+    /// The handle is opaque and contains no authority outside host state.</summary>
+    internal SandboxBrokerResult<SandboxDelegationHandle> IssueDelegation(
+        SandboxInvocationBinding parentInvocation,
+        SandboxAuthorityLayers parentLayers,
+        SandboxDelegationRequest request,
+        DateTimeOffset now)
+    {
+        lock (_gate)
+        {
+            return WithPolicyLock(() =>
+            {
+                if (request is null || !request.IsWellFormed(SandboxChannelLimits.Default))
+                {
+                    return SandboxBrokerResult<SandboxDelegationHandle>.Denied(
+                        new(SandboxBrokerRefusalReason.InvalidRequest, "delegation request is invalid"));
+                }
+
+                if (parentLayers is null)
+                {
+                    return SandboxBrokerResult<SandboxDelegationHandle>.Denied(
+                        new(SandboxBrokerRefusalReason.InvalidRequest, "parent authority layers are missing"));
+                }
+
+                var parentCheck = EvaluateAuthorityLocked(
+                    parentInvocation,
+                    parentLayers,
+                    request.Operation,
+                    request.Resource,
+                    now);
+                if (!parentCheck.Succeeded)
+                    return SandboxBrokerResult<SandboxDelegationHandle>.Denied(parentCheck.Refusal!);
+
+                if (string.Equals(
+                        request.ChildInvocationId,
+                        parentInvocation.InvocationId,
+                        StringComparison.Ordinal)
+                    || string.Equals(
+                        request.ChildPrincipal,
+                        parentInvocation.Principal,
+                        StringComparison.Ordinal)
+                    || string.Equals(
+                        request.ChildSessionId,
+                        parentInvocation.SessionId,
+                        StringComparison.Ordinal))
+                {
+                    return SandboxBrokerResult<SandboxDelegationHandle>.Denied(
+                        new(
+                            SandboxBrokerRefusalReason.DelegationDenied,
+                            "a child delegation cannot reuse the parent invocation, session or principal"));
+                }
+
+                if (IsDelegatedChild(parentInvocation))
+                {
+                    return SandboxBrokerResult<SandboxDelegationHandle>.Denied(
+                        new(
+                            SandboxBrokerRefusalReason.DelegationDepth,
+                            "only one delegated edge is supported; a child cannot delegate further"));
+                }
+
+                if (_delegations.Values.Any(record =>
+                        string.Equals(
+                            record.ChildInvocationId,
+                            request.ChildInvocationId,
+                            StringComparison.Ordinal)
+                        || string.Equals(
+                            record.ParentInvocationId,
+                            request.ChildInvocationId,
+                            StringComparison.Ordinal)))
+                {
+                    return SandboxBrokerResult<SandboxDelegationHandle>.Denied(
+                        new(
+                            SandboxBrokerRefusalReason.DelegationDenied,
+                            "child identity is already enrolled or would form a cycle"));
+                }
+
+                var parentEffective = parentCheck.Value!;
+                var expiresAt = parentEffective.ExpiresAt is { } parentExpiry
+                    && parentExpiry < request.ExpiresAt
+                    ? parentExpiry
+                    : request.ExpiresAt;
+                if (now >= expiresAt)
+                {
+                    return SandboxBrokerResult<SandboxDelegationHandle>.Denied(
+                        new(SandboxBrokerRefusalReason.DelegationExpired, "delegation deadline is expired"));
+                }
+
+                var maxCalls = parentEffective.MaxCalls is { } parentMax
+                    && parentMax < request.MaxCalls
+                    ? parentMax
+                    : request.MaxCalls;
+                if (maxCalls < 1)
+                {
+                    return SandboxBrokerResult<SandboxDelegationHandle>.Denied(
+                        new(SandboxBrokerRefusalReason.DelegationBudget, "parent call budget is exhausted"));
+                }
+
+                var token = TryCreateToken(candidate =>
+                    _resources.ContainsKey(candidate)
+                    || _approvals.ContainsKey(candidate)
+                    || _plans.ContainsKey(candidate)
+                    || _delegations.ContainsKey(candidate));
+                if (token is null)
+                {
+                    return SandboxBrokerResult<SandboxDelegationHandle>.Denied(
+                        new(
+                            SandboxBrokerRefusalReason.DelegationDenied,
+                            "could not allocate a unique delegation handle"));
+                }
+
+                _delegations[token] = new SandboxDelegationRecord(
+                    token,
+                    parentInvocation.InvocationId,
+                    parentInvocation.SessionId,
+                    parentInvocation.Principal,
+                    parentInvocation.ProfileId,
+                    request.ChildInvocationId,
+                    request.ChildSessionId,
+                    request.ChildPrincipal,
+                    request.ChildProfileId,
+                    request.Operation,
+                    request.Resource,
+                    maxCalls,
+                    expiresAt.ToUniversalTime(),
+                    _policyEpoch);
+                return SandboxBrokerResult<SandboxDelegationHandle>.Success(
+                    new SandboxDelegationHandle(token));
+            });
+        }
+    }
+
+    /// <summary>Evaluates one delegated child call under the broker lock. The child binding and
+    /// both authority scopes must intersect the parent's selected operation/resource, the
+    /// delegation must still be active at the current policy epoch and unexpired, and one call
+    /// is charged against the delegation budget before success is returned.</summary>
+    internal SandboxBrokerResult<SandboxEffectiveScope> EvaluateDelegatedAuthority(
+        SandboxInvocationBinding childInvocation,
+        SandboxDelegationHandle handle,
+        SandboxAuthorityLayers childLayers,
+        string operation,
+        string resource,
+        DateTimeOffset now)
+    {
+        lock (_gate)
+        {
+            return WithPolicyLock(() =>
+            {
+                var invocationRefusal = ValidateInvocationLocked(childInvocation);
+                if (invocationRefusal is not null)
+                {
+                    return SandboxBrokerResult<SandboxEffectiveScope>.Denied(invocationRefusal);
+                }
+
+                if (handle is null
+                    || string.IsNullOrEmpty(handle.Value)
+                    || !_delegations.TryGetValue(handle.Value, out var record))
+                {
+                    return SandboxBrokerResult<SandboxEffectiveScope>.Denied(
+                        new(SandboxBrokerRefusalReason.DelegationInvalid, "delegation handle is invalid"));
+                }
+
+                if (record.PolicyEpoch != _policyEpoch || childInvocation.PolicyEpoch != _policyEpoch)
+                {
+                    return SandboxBrokerResult<SandboxEffectiveScope>.Denied(
+                        new(
+                            SandboxBrokerRefusalReason.PolicyEpochMismatch,
+                            "delegation policy epoch is stale"));
+                }
+
+                if (record.Revoked)
+                {
+                    return SandboxBrokerResult<SandboxEffectiveScope>.Denied(
+                        new(SandboxBrokerRefusalReason.DelegationRevoked, "delegation was revoked"));
+                }
+
+                if (!string.Equals(
+                        record.ChildInvocationId,
+                        childInvocation.InvocationId,
+                        StringComparison.Ordinal)
+                    || !string.Equals(
+                        record.ChildSessionId,
+                        childInvocation.SessionId,
+                        StringComparison.Ordinal)
+                    || !string.Equals(
+                        record.ChildPrincipal,
+                        childInvocation.Principal,
+                        StringComparison.Ordinal)
+                    || !string.Equals(
+                        record.ChildProfileId,
+                        childInvocation.ProfileId,
+                        StringComparison.Ordinal))
+                {
+                    return SandboxBrokerResult<SandboxEffectiveScope>.Denied(
+                        new(
+                            SandboxBrokerRefusalReason.DelegationDenied,
+                            "delegation handle belongs to another child invocation"));
+                }
+
+                if (!string.Equals(record.Operation, operation, StringComparison.Ordinal)
+                    || !string.Equals(record.Resource, resource, StringComparison.Ordinal))
+                {
+                    return SandboxBrokerResult<SandboxEffectiveScope>.Denied(
+                        new(
+                            SandboxBrokerRefusalReason.DelegationDenied,
+                            "delegated operation or resource does not match the handle"));
+                }
+
+                if (now >= record.ExpiresAt)
+                {
+                    return SandboxBrokerResult<SandboxEffectiveScope>.Denied(
+                        new(SandboxBrokerRefusalReason.DelegationExpired, "delegation is expired"));
+                }
+
+                if (record.UsedCalls >= record.MaxCalls)
+                {
+                    return SandboxBrokerResult<SandboxEffectiveScope>.Denied(
+                        new(SandboxBrokerRefusalReason.DelegationBudget, "delegation budget is exhausted"));
+                }
+
+                if (childLayers is null)
+                {
+                    return SandboxBrokerResult<SandboxEffectiveScope>.Denied(
+                        new(
+                            SandboxBrokerRefusalReason.DelegationDenied,
+                            "child authority layers are missing"));
+                }
+
+                var childCheck = EvaluateAuthorityLocked(
+                    childInvocation,
+                    childLayers,
+                    operation,
+                    resource,
+                    now);
+                if (!childCheck.Succeeded)
+                    return childCheck;
+
+                var childEffective = childCheck.Value!;
+                if (!childEffective.Operations.Contains(operation)
+                    || !childEffective.Resources.Contains(resource))
+                {
+                    return SandboxBrokerResult<SandboxEffectiveScope>.Denied(
+                        new(
+                            SandboxBrokerRefusalReason.DelegationDenied,
+                            "child scope does not cover the delegated operation and resource"));
+                }
+
+                var expiry = childEffective.ExpiresAt is { } childExpiry
+                    && childExpiry < record.ExpiresAt
+                    ? childExpiry
+                    : record.ExpiresAt;
+                var remaining = record.MaxCalls - record.UsedCalls;
+                var maxCalls = childEffective.MaxCalls is { } childMax && childMax < remaining
+                    ? childMax
+                    : remaining;
+                var effective = new SandboxEffectiveScope(
+                    ImmutableHashSet.Create(StringComparer.Ordinal, operation),
+                    ImmutableHashSet.Create(StringComparer.Ordinal, resource),
+                    maxCalls,
+                    expiry);
+                record.UsedCalls++;
+                return SandboxBrokerResult<SandboxEffectiveScope>.Success(effective);
+            });
+        }
+    }
+
+    /// <summary>Revokes one delegation handle. Descendant child invocations are fenced
+    /// immediately; later use is refused with the stable delegation.revoked code.</summary>
+    internal bool RevokeDelegation(SandboxDelegationHandle? handle)
+    {
+        lock (_gate)
+        {
+            if (handle is null
+                || string.IsNullOrEmpty(handle.Value)
+                || !_delegations.TryGetValue(handle.Value, out var record))
+            {
+                return false;
+            }
+
+            record.Revoked = true;
+            return true;
+        }
+    }
+
+    /// <summary>Revokes every delegation whose parent or child identity matches the supplied
+    /// invocation. Used when an ancestor closes or its worker is cancelled.</summary>
+    internal int RevokeDelegationsForInvocation(SandboxInvocationBinding? invocation)
+    {
+        if (invocation is null)
+            return 0;
+        lock (_gate)
+        {
+            var count = 0;
+            foreach (var record in _delegations.Values)
+            {
+                if ((string.Equals(
+                         record.ParentInvocationId,
+                         invocation.InvocationId,
+                         StringComparison.Ordinal)
+                     && string.Equals(
+                         record.ParentPrincipal,
+                         invocation.Principal,
+                         StringComparison.Ordinal))
+                    || (string.Equals(
+                            record.ChildInvocationId,
+                            invocation.InvocationId,
+                            StringComparison.Ordinal)
+                        && string.Equals(
+                            record.ChildPrincipal,
+                            invocation.Principal,
+                            StringComparison.Ordinal)))
+                {
+                    if (!record.Revoked)
+                        count++;
+                    record.Revoked = true;
+                }
+            }
+
+            return count;
+        }
+    }
+
+    private bool IsDelegatedChild(SandboxInvocationBinding invocation) =>
+        _delegations.Values.Any(record =>
+            string.Equals(
+                record.ChildInvocationId,
+                invocation.InvocationId,
+                StringComparison.Ordinal)
+            && string.Equals(
+                record.ChildPrincipal,
+                invocation.Principal,
+                StringComparison.Ordinal));
 
     private SandboxBrokerResult<SandboxEffectiveScope> EvaluateAuthorityLocked(
         SandboxInvocationBinding? invocation,

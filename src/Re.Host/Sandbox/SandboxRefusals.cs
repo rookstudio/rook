@@ -57,6 +57,14 @@ internal static class SandboxRefusalCodes
     internal const string FlowDowngrade = "flow.downgrade";
     internal const string FlowMode = "flow.mode";
     internal const string FlowSinkDenied = "flow.sink-denied";
+
+    // Explicit one-edge delegation and descendant invalidation.
+    internal const string DelegationInvalid = "delegation.invalid";
+    internal const string DelegationDenied = "delegation.denied";
+    internal const string DelegationDepth = "delegation.depth";
+    internal const string DelegationExpired = "delegation.expired";
+    internal const string DelegationBudget = "delegation.budget";
+    internal const string DelegationRevoked = "delegation.revoked";
 }
 
 /// <summary>Typed reasons a channel frame was refused before or during decoding.</summary>
@@ -122,6 +130,12 @@ internal enum SandboxBrokerRefusalReason
     FlowDowngrade,
     FlowMode,
     FlowSinkDenied,
+    DelegationInvalid,
+    DelegationDenied,
+    DelegationDepth,
+    DelegationExpired,
+    DelegationBudget,
+    DelegationRevoked,
 }
 
 /// <summary>One typed broker refusal. Detail is bounded, non-secret host text; Code is stable.</summary>
@@ -153,6 +167,12 @@ internal sealed record SandboxBrokerRefusal(SandboxBrokerRefusalReason Reason, s
         SandboxBrokerRefusalReason.FlowDowngrade => SandboxRefusalCodes.FlowDowngrade,
         SandboxBrokerRefusalReason.FlowMode => SandboxRefusalCodes.FlowMode,
         SandboxBrokerRefusalReason.FlowSinkDenied => SandboxRefusalCodes.FlowSinkDenied,
+        SandboxBrokerRefusalReason.DelegationInvalid => SandboxRefusalCodes.DelegationInvalid,
+        SandboxBrokerRefusalReason.DelegationDenied => SandboxRefusalCodes.DelegationDenied,
+        SandboxBrokerRefusalReason.DelegationDepth => SandboxRefusalCodes.DelegationDepth,
+        SandboxBrokerRefusalReason.DelegationExpired => SandboxRefusalCodes.DelegationExpired,
+        SandboxBrokerRefusalReason.DelegationBudget => SandboxRefusalCodes.DelegationBudget,
+        SandboxBrokerRefusalReason.DelegationRevoked => SandboxRefusalCodes.DelegationRevoked,
         _ => throw new ArgumentOutOfRangeException(nameof(Reason), Reason, "unknown broker refusal reason"),
     };
 }

@@ -245,6 +245,52 @@ public sealed class SandboxFlowPolicyTests
     }
 
     [Fact]
+    public void ResourceHandlesBindNormalizedFlowLabels()
+    {
+        var broker = new SandboxBroker();
+        var invocation = Invocation(broker);
+        var privateRequest = new SandboxResourceRequest(
+            "worker.echo",
+            "fixture:input",
+            "read")
+        {
+            FlowLabels = SandboxFlowLabels.Public | SandboxFlowLabels.Private,
+        };
+        var issued = broker.IssueResource(invocation, Authority(), privateRequest, Now);
+        Assert.True(issued.Succeeded, issued.Refusal?.Code);
+        var used = broker.UseResource(
+            issued.Value!,
+            invocation,
+            "worker.echo",
+            "read",
+            Now);
+        Assert.True(used.Succeeded, used.Refusal?.Code);
+        Assert.Equal(SandboxFlowLabels.Private, used.Value!.FlowLabels);
+
+        var invalid = broker.IssueResource(
+            invocation,
+            Authority(),
+            new SandboxResourceRequest("worker.echo", "fixture:input", "read")
+            {
+                FlowLabels = (SandboxFlowLabels)8,
+            },
+            Now);
+        Assert.False(invalid.Succeeded);
+        Assert.Equal(SandboxRefusalCodes.FlowLabelMissing, invalid.Refusal!.Code);
+
+        var missing = broker.IssueResource(
+            invocation,
+            Authority(),
+            new SandboxResourceRequest("worker.echo", "fixture:input", "read")
+            {
+                FlowLabels = SandboxFlowLabels.None,
+            },
+            Now);
+        Assert.False(missing.Succeeded);
+        Assert.Equal(SandboxRefusalCodes.FlowLabelMissing, missing.Refusal!.Code);
+    }
+
+    [Fact]
     public async Task SessionRetainsTaintAndRefusesDowngradeSecretAndNonHostSink()
     {
         var broker = new SandboxBroker();

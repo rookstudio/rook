@@ -171,6 +171,10 @@ internal sealed record SandboxResourceRequest(
     int MaxUses = 1,
     DateTimeOffset? ExpiresAt = null)
 {
+    /// <summary>Host-assigned sensitivity of the selected object. Defaults to public; invalid
+    /// values are refused when the handle is issued and persist with the handle.</summary>
+    internal SandboxFlowLabels FlowLabels { get; init; } = SandboxFlowLabels.Public;
+
     internal bool IsWellFormed(SandboxChannelLimits limits)
     {
         var maxFieldBytes = limits.MaxFieldBytes;
@@ -185,7 +189,8 @@ internal sealed record SandboxResourceUse(
     string Operation,
     string ObjectIdentity,
     string AccessMode,
-    int Uses);
+    int Uses,
+    SandboxFlowLabels FlowLabels = SandboxFlowLabels.Public);
 
 /// <summary>Opaque single-use approval ticket handle. Its plan digest, invocation and epoch
 /// binding live in the host table, not in the token.</summary>

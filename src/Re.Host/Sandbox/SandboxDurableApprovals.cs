@@ -15,7 +15,8 @@ internal sealed record SandboxStoredResource(
     long PolicyEpoch,
     int MaxUses,
     int UsageCount,
-    DateTimeOffset? ExpiresAt);
+    DateTimeOffset? ExpiresAt,
+    SandboxFlowLabels FlowLabels = SandboxFlowLabels.Public);
 
 /// <summary>One durable approval ticket record. <see cref="PlanToken"/> links a ticket issued
 /// through the staged plan flow to its frozen/approved plan.</summary>
@@ -291,6 +292,7 @@ internal sealed class SandboxFileApprovalStore : ISandboxApprovalStore
         writer.WriteNumber("usageCount", record.UsageCount);
         if (record.ExpiresAt is { } expiresAt)
             writer.WriteString("expiresAt", expiresAt);
+        writer.WriteNumber("labels", (int)record.FlowLabels);
         writer.WriteEndObject();
     }
 
@@ -364,6 +366,14 @@ internal sealed class SandboxFileApprovalStore : ISandboxApprovalStore
             expiresAt = parsedExpiry;
         }
 
+        var rawLabels = RequiredInt(element, "labels");
+        var flowLabels = (SandboxFlowLabels)rawLabels;
+        if (!SandboxFlowPolicy.TryNormalize(flowLabels, out var normalizedLabels)
+            || normalizedLabels != flowLabels)
+        {
+            throw new InvalidDataException("Sandbox approval resource labels are invalid.");
+        }
+
         return (
             handle,
             new SandboxStoredResource(
@@ -376,7 +386,8 @@ internal sealed class SandboxFileApprovalStore : ISandboxApprovalStore
                 policyEpoch,
                 maxUses,
                 usageCount,
-                expiresAt));
+                expiresAt,
+                flowLabels));
     }
 
     private static (string Key, SandboxStoredApproval Record) ReadApproval(JsonElement element)

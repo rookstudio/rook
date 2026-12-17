@@ -175,7 +175,10 @@ public sealed class SandboxDurableLedgerTests : IDisposable
         var issued = first.IssueResource(
             invocation,
             ResourceAuthority(),
-            new SandboxResourceRequest("lookup", "selected", "read"),
+            new SandboxResourceRequest("lookup", "selected", "read")
+            {
+                FlowLabels = SandboxFlowLabels.Private,
+            },
             Now);
         Assert.True(issued.Succeeded, issued.Refusal?.Code);
 
@@ -183,6 +186,7 @@ public sealed class SandboxDurableLedgerTests : IDisposable
         var used = second.UseResource(issued.Value!, invocation, "lookup", "read", Now);
         Assert.True(used.Succeeded, used.Refusal?.Code);
         Assert.Equal(1, used.Value!.Uses);
+        Assert.Equal(SandboxFlowLabels.Private, used.Value.FlowLabels);
         var replayed = second.UseResource(issued.Value!, invocation, "lookup", "read", Now);
         Assert.False(replayed.Succeeded);
         Assert.Equal(SandboxRefusalCodes.ResourceReplay, replayed.Refusal!.Code);

@@ -100,6 +100,12 @@ internal sealed class SandboxBroker
                     new(SandboxBrokerRefusalReason.InvalidRequest, "resource request is invalid"));
             }
 
+            if (!SandboxFlowPolicy.TryNormalize(request.FlowLabels, out var flowLabels))
+            {
+                return SandboxBrokerResult<SandboxResourceHandle>.Denied(
+                    new(SandboxBrokerRefusalReason.FlowLabelMissing, "resource flow labels are missing or invalid"));
+            }
+
             var decision = EvaluateAuthorityLocked(
                 invocation,
                 layers,
@@ -135,6 +141,7 @@ internal sealed class SandboxBroker
                 PolicyEpoch = _policyEpoch,
                 MaxUses = request.MaxUses,
                 ExpiresAt = expiresAt,
+                FlowLabels = flowLabels,
             };
             _approvalsChanged = true;
             return SandboxBrokerResult<SandboxResourceHandle>.Success(new SandboxResourceHandle(token));
@@ -216,7 +223,8 @@ internal sealed class SandboxBroker
                 record.Operation,
                 record.ObjectIdentity,
                 record.AccessMode,
-                record.UsageCount));
+                record.UsageCount,
+                record.FlowLabels));
         });
         }
     }
@@ -1405,6 +1413,7 @@ internal sealed class SandboxBroker
                 MaxUses = record.MaxUses,
                 ExpiresAt = record.ExpiresAt,
                 UsageCount = record.UsageCount,
+                FlowLabels = record.FlowLabels,
             };
         }
 
@@ -1488,7 +1497,8 @@ internal sealed class SandboxBroker
                 record.PolicyEpoch,
                 record.MaxUses,
                 record.UsageCount,
-                record.ExpiresAt);
+                record.ExpiresAt,
+                record.FlowLabels);
         }
 
         var approvals = new Dictionary<string, SandboxStoredApproval>(StringComparer.Ordinal);
@@ -1575,6 +1585,7 @@ internal sealed class SandboxBroker
         internal required long PolicyEpoch { get; init; }
         internal required int MaxUses { get; init; }
         internal DateTimeOffset? ExpiresAt { get; init; }
+        internal SandboxFlowLabels FlowLabels { get; init; } = SandboxFlowLabels.Public;
         internal int UsageCount { get; set; }
     }
 

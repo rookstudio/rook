@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using Re.Application.Api;
-using Re.Daemon.Legacy;
 using Re.Daemon.Protocol;
 using Re.LauncherHost;
 using Re.Product;
@@ -12,11 +11,11 @@ using Re.Product.Api;
 namespace Re.Daemon;
 
 /// <summary>The typed daemon process host: owns the startup lease, live-endpoint probe, stale
-/// cleanup, recovery/migration under the lease, the single <see cref="LauncherRuntime"/> (one
+/// cleanup, recovery under the lease, the single <see cref="LauncherRuntime"/> (one
 /// core/coordinator/state hub) and its generation manager, the endpoint listener, per-run token
 /// and pid identity, connection admission, daemon control and bounded shutdown. Generation
 /// swapping, recovery, scheduling and placement stay host-owned; this process only routes the
-/// typed protocol onto them.</summary>
+/// typed protocol onto them. Pre-typed legacy daemon rows are not migrated or read.</summary>
 internal sealed class DaemonProcess
 {
     private readonly HostRuntime _runtime;
@@ -182,10 +181,6 @@ internal sealed class DaemonProcess
                 return 1;
             }
             CleanupStale(paths);
-
-            var componentStore = await LegacyStoreAccess.EnsureAsync(_runtime, ct)
-                .ConfigureAwait(false);
-            await LegacyOperationMigration.RunAsync(componentStore, ct).ConfigureAwait(false);
 
             _launcher = await LauncherRuntime.CreateAsync(
                     _runtime,
@@ -510,9 +505,11 @@ internal sealed class DaemonProcess
         var deadline = Stopwatch.GetTimestamp()
             + (long)(TimeSpan.FromSeconds(graceSeconds).TotalSeconds * Stopwatch.Frequency);
 
-        // 1. Stop accepting immediately so stop probes observe the endpoint going away.
+        // 1. Stop accepting and scheduling immediately so stop probes observe the endpoint going
+        // away and a due scheduled update cannot start new work during the active-operation grace.
         var listener = Interlocked.Exchange(ref _listener, null);
         listener?.Dispose();
+        CancelDaemonToken();
         if (_acceptTask is { } acceptTask)
         {
             try
@@ -558,8 +555,8 @@ internal sealed class DaemonProcess
             }
         }
 
-        // 4. Stop scheduling and release generations within the remaining budget. The host
-        // generation manager cancels active work cooperatively and never blocks past its grace.
+        // 4. Release generations within the remaining budget. The host generation manager cancels
+        // active work cooperatively and never blocks past its grace; scheduling was stopped above.
         var launcher = _launcher;
         if (launcher is not null && Interlocked.Exchange(ref _launcherDisposed, 1) == 0)
         {
@@ -709,6 +706,19 @@ internal sealed class DaemonProcess
         }
         _sigterm?.Dispose();
         _sigterm = null;
+    }
+
+    private void CancelDaemonToken()
+    {
+        if (_daemonCts is not { } daemonCts)
+            return;
+        try
+        {
+            daemonCts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
     }
 
     private DaemonConnectionSession[] SnapshotSessions()

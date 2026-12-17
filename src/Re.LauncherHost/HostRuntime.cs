@@ -324,9 +324,9 @@ internal sealed class HostRuntime : IDisposable
     internal (ModuleRevocationList? List, string? Error) ReadRevocations(ModuleTrustPolicy trust) =>
         ReadRevocations(trust, RevocationCache);
 
-    /// <summary>Registers and builds the process-scoped host plugins the daemon needs: the
-    /// durable operation-store components and the legacy daemon ledger rows retained until Cut 3.
-    /// This is a neutral host-owned plugin set; no CLI or daemon-control plugin is involved.</summary>
+    /// <summary>Registers and builds the process-scoped host plugins the typed daemon needs: the
+    /// durable operation-store components (typed operation rows, idempotency index and scheduled
+    /// dedup). The transitional legacy wire stack is not part of this typed composition.</summary>
     internal async Task<PluginHost> EnsureDaemonHostAsync(CancellationToken ct = default)
     {
         await _daemonHostGate.WaitAsync(ct).ConfigureAwait(false);
@@ -347,11 +347,7 @@ internal sealed class HostRuntime : IDisposable
             _daemonHostGate.Release();
         }
         foreach (var componentId in StoreOperationStore.ComponentIds
-                     .Concat([
-                         ScheduledOperationDedupRecord.ComponentId,
-                         DaemonOperationRecord.ComponentId,
-                         DaemonCommandHistoryRecord.ComponentId,
-                     ]))
+                     .Concat([ScheduledOperationDedupRecord.ComponentId]))
         {
             if (!Host.IsComponentRegistered(componentId))
             {

@@ -143,6 +143,45 @@ public sealed class LauncherGenerationHardeningTests
     }
 
     [Fact]
+    public async Task DrainWaitsForOperationLeaseTakenBeforeCoordinatorRegistrationAfterReload()
+    {
+        var loads = 0;
+        await using var fixture = await LauncherGenerationFixture.CreateAsync(
+            (launcher, trust, ct) => Task.FromResult(LauncherGenerationTestFactory.Pending(
+                launcher,
+                trust,
+                $"gen-drain-pre-registration-lease-{Interlocked.Increment(ref loads)}",
+                new FixtureGame())));
+        var generation = fixture.Current;
+        var lease = generation.AcquireOperationLease();
+        try
+        {
+            generation.ActiveOperations.Should().Be(1);
+            var next = await fixture.Launcher.Generations.ReloadAsync()
+                .WaitAsync(TimeSpan.FromSeconds(5));
+            next.Should().NotBeSameAs(generation);
+            generation.IsRetired.Should().BeTrue();
+            generation.ActiveOperations.Should().Be(1,
+                "the pre-registration operation lease stays on the retired generation");
+
+            (await fixture.Launcher.Generations.DrainAsync(TimeSpan.Zero)).Should().BeFalse(
+                "a lease acquired before the coordinator registration inserts an entry is active work");
+            var drain = Task.Run(() =>
+                fixture.Launcher.Generations.DrainAsync(TimeSpan.FromSeconds(5)));
+            await Task.Delay(50);
+            drain.IsCompleted.Should().BeFalse();
+            lease.Dispose();
+            (await drain.WaitAsync(TimeSpan.FromSeconds(5))).Should().BeTrue();
+        }
+        finally
+        {
+            lease.Dispose();
+            fixture.Launcher.Generations.CancelDrain();
+        }
+        await generation.Disposed.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
     public async Task DisposeIsBoundedWhileReloadHoldsTheSwitchGate()
     {
         var loads = 0;

@@ -196,6 +196,128 @@ public sealed class MalformedAndOversizeTests
     }
 
     [Fact]
+    public async Task Max_populated_error_and_stream_error_frames_fit_the_control_budget()
+    {
+        var details = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (var index = 0; index < 32; index++)
+            details[$"detail-{index}"] = new string('v', 512);
+        var actions = new List<NextAction>();
+        for (var index = 0; index < 8; index++)
+        {
+            var parameters = new Dictionary<string, string>(StringComparer.Ordinal);
+            for (var parameter = 0; parameter < 8; parameter++)
+                parameters[$"ap-{parameter}"] = new string('q', 128);
+            actions.Add(new NextAction(
+                "action." + new string('a', 120),
+                Subject: new string('s', 256),
+                OperationId: new string('o', 64),
+                Parameters: parameters));
+        }
+        var diagnostics = new List<ApiDiagnostic>();
+        for (var index = 0; index < 16; index++)
+        {
+            var diagnosticDetails = new Dictionary<string, string>(StringComparer.Ordinal);
+            for (var detail = 0; detail < 8; detail++)
+                diagnosticDetails[$"dd-{detail}"] = new string('x', 256);
+            diagnostics.Add(new ApiDiagnostic(
+                "diag." + new string('c', 120),
+                ApiSeverity.Error,
+                new string('m', 512),
+                Hint: new string('h', 256),
+                Details: diagnosticDetails,
+                Actions: actions,
+                Path: new string('p', 256)));
+        }
+        var error = new ApiError(
+            "test." + new string('e', 120),
+            new string('M', 1024),
+            details,
+            diagnostics);
+
+        var bounded = DaemonServerErrors.Bound(error);
+        bounded.Message.Length.Should().Be(1024);
+        bounded.Details!.Count.Should().Be(16);
+        bounded.Diagnostics!.Count.Should().Be(8);
+        bounded.Diagnostics.Should().AllSatisfy(diagnostic =>
+        {
+            diagnostic.Message.Length.Should().Be(512);
+            diagnostic.Hint!.Length.Should().Be(256);
+            diagnostic.Path!.Length.Should().Be(256);
+            diagnostic.Details!.Count.Should().Be(4);
+            diagnostic.Actions!.Count.Should().Be(4);
+            diagnostic.Actions.Should().AllSatisfy(action =>
+            {
+                action.Subject!.Length.Should().Be(256);
+                action.OperationId!.Length.Should().Be(64);
+                action.Parameters!.Count.Should().Be(4);
+            });
+        });
+
+        var errorFrame = DaemonWireWriter.Prepare(DaemonFrameKind.Error, 42, bounded);
+        errorFrame.Body.Length.Should().BeLessThanOrEqualTo(DaemonLimits.MaxControlFrameBytes);
+        var streamFrame = DaemonWireWriter.Prepare(
+            DaemonFrameKind.StreamControl, 9, new StreamError(bounded));
+        streamFrame.Body.Length.Should().BeLessThanOrEqualTo(DaemonLimits.MaxControlFrameBytes);
+
+        using var wire = new MemoryStream();
+        await wire.WriteAsync(errorFrame.Header);
+        await wire.WriteAsync(errorFrame.Body);
+        await wire.WriteAsync(streamFrame.Header);
+        await wire.WriteAsync(streamFrame.Body);
+        wire.Position = 0;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var errorHeader = await DaemonFrameCodec.ReadHeaderAsync(wire, cts.Token);
+        errorHeader.Should().NotBeNull();
+        errorHeader!.Value.Kind.Should().Be(DaemonFrameKind.Error);
+        var decodedError = await DaemonFrameCodec.ReadBodyAsync(
+            wire, errorHeader.Value, DaemonProtocolJsonContext.Default.ApiError, cts.Token);
+        decodedError.Code.Should().Be(bounded.Code);
+        decodedError.Message.Should().Be(bounded.Message);
+        var streamHeader = await DaemonFrameCodec.ReadHeaderAsync(wire, cts.Token);
+        streamHeader.Should().NotBeNull();
+        streamHeader!.Value.Kind.Should().Be(DaemonFrameKind.StreamControl);
+        var decodedControl = await DaemonFrameCodec.ReadBodyAsync(
+            wire,
+            streamHeader.Value,
+            DaemonProtocolJsonContext.Default.DaemonStreamControl,
+            cts.Token);
+        decodedControl.Should().BeOfType<StreamError>().Which.Error.Code.Should().Be(bounded.Code);
+
+        // JSON-escaping expansion must stay inside the same shared budget: control characters
+        // serialize to six ASCII bytes each while the per-field caps count raw UTF-8 bytes.
+        var escaped = DaemonServerErrors.Bound(new ApiError(
+            "escaped.error",
+            new string('\u0001', 1024),
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [new string('\u0001', 128)] = new string('\u0001', 512),
+            },
+            diagnostics.Select(diagnostic => diagnostic with
+            {
+                Message = new string('\u0001', 512),
+                Details = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    [new string('\u0001', 64)] = new string('\u0001', 256),
+                },
+                Actions =
+                [
+                    new NextAction(
+                        new string('\u0001', 120),
+                        Subject: new string('\u0001', 256),
+                        OperationId: new string('\u0001', 64),
+                        Parameters: new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            [new string('\u0001', 64)] = new string('\u0001', 128),
+                        }),
+                ],
+            }).ToArray()));
+        DaemonWireWriter.Prepare(DaemonFrameKind.Error, 43, escaped)
+            .Body.Length.Should().BeLessThanOrEqualTo(DaemonLimits.MaxControlFrameBytes);
+        DaemonWireWriter.Prepare(DaemonFrameKind.StreamControl, 10, new StreamError(escaped))
+            .Body.Length.Should().BeLessThanOrEqualTo(DaemonLimits.MaxControlFrameBytes);
+    }
+
+    [Fact]
     public async Task Near_limit_terminal_result_roundtrips_within_the_outcome_envelope_headroom()
     {
         await using var fixture = await ServerFixture.CreateAsync();

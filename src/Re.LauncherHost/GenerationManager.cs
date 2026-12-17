@@ -581,11 +581,14 @@ internal sealed class GenerationManager : IAsyncDisposable
         {
             _switchGate.Release();
         }
-        // Drain waits only for active operations, never for query/plan call leases, and releases
-        // the switch gate before waiting so reload/dispose are never blocked by a long query.
+        // Drain waits for every process-wide active operation, not only leases owned by the
+        // current generation: after a reload an operation may still be running on a retired
+        // generation and it must be allowed to finish before the daemon reports drained. Query/
+        // plan call leases remain excluded, and the switch gate is released before waiting so
+        // reload/dispose are never blocked by a long query.
         var deadline = Stopwatch.GetTimestamp()
             + (long)(timeout.TotalSeconds * Stopwatch.Frequency);
-        while (generation.ActiveOperations > 0)
+        while (HasActiveOperations(generation))
         {
             var remaining = Remaining(deadline);
             if (remaining <= TimeSpan.Zero)
@@ -597,6 +600,21 @@ internal sealed class GenerationManager : IAsyncDisposable
                 ct).ConfigureAwait(false);
         }
         return true;
+    }
+
+    private bool HasActiveOperations(HostGeneration generation)
+    {
+        if (generation.ActiveOperations > 0)
+            return true;
+        lock (_gate)
+        {
+            foreach (var retired in _retired)
+            {
+                if (retired.ActiveOperations > 0)
+                    return true;
+            }
+        }
+        return _core is { } core && core.Operations.ActiveOperationIds().Count > 0;
     }
 
     internal void CancelDrain()

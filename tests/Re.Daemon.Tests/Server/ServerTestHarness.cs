@@ -4,7 +4,6 @@ using Re.Abi;
 using Re.Application;
 using Re.Application.ContentUpdates;
 using Re.Daemon.Client;
-using Re.Daemon.Legacy;
 using Re.Daemon.Protocol;
 using Re.Host;
 using Re.Kernel;
@@ -24,16 +23,23 @@ namespace Re.Daemon.Tests.Server;
 internal sealed class ServerFixture : IAsyncDisposable
 {
     private readonly string _root;
+    private readonly ComponentStoreCapturePlugin _componentStoreCapture;
     private readonly List<DaemonClient> _clients = [];
     private int _generationLoads;
     private int _disposed;
 
-    private ServerFixture(string root, ProductPaths paths, HostRuntime runtime, ServerFixtureGame game)
+    private ServerFixture(
+        string root,
+        ProductPaths paths,
+        HostRuntime runtime,
+        ServerFixtureGame game,
+        ComponentStoreCapturePlugin componentStoreCapture)
     {
         _root = root;
         Paths = paths;
         Runtime = runtime;
         Game = game;
+        _componentStoreCapture = componentStoreCapture;
     }
 
     internal HostRuntime Runtime { get; }
@@ -67,14 +73,19 @@ internal sealed class ServerFixture : IAsyncDisposable
             throw new InvalidOperationException(creation.RecoveryError);
         var runtime = creation.Runtime
             ?? throw new InvalidOperationException("The host runtime was not created.");
-        return new ServerFixture(root, paths, runtime, new ServerFixtureGame());
+        var capture = new ComponentStoreCapturePlugin();
+        runtime.Host.AddPlugin(ComponentStoreCapturePlugin.Id, capture, TrustLevel.Trusted);
+        return new ServerFixture(root, paths, runtime, new ServerFixtureGame(), capture);
     }
 
     internal IStore ComponentStore =>
-        LegacyStoreAccess.EnsureAsync(Runtime, CancellationToken.None).GetAwaiter().GetResult();
+        ComponentStoreAsync(CancellationToken.None).GetAwaiter().GetResult();
 
-    internal async Task<IStore> ComponentStoreAsync(CancellationToken ct = default) =>
-        await LegacyStoreAccess.EnsureAsync(Runtime, ct).ConfigureAwait(false);
+    internal async Task<IStore> ComponentStoreAsync(CancellationToken ct = default)
+    {
+        await Runtime.EnsureDaemonHostAsync(ct).ConfigureAwait(false);
+        return await _componentStoreCapture.Store.WaitAsync(ct).ConfigureAwait(false);
+    }
 
     internal async Task StartServerAsync(
         Func<LauncherRuntime, ModuleTrustPolicy, CancellationToken, Task<PendingGeneration>>? loader = null,
@@ -182,6 +193,31 @@ internal sealed class ServerFixture : IAsyncDisposable
         }
         await Task.CompletedTask.ConfigureAwait(false);
     }
+}
+
+/// <summary>Captures the host's version-checking component store for tests that seed or inspect
+/// durable typed rows. It is test-owned and registered before the daemon host builds.</summary>
+internal sealed class ComponentStoreCapturePlugin : IPlugin
+{
+    internal static readonly PluginId Id = new("re.daemon.tests.component-store");
+
+    private readonly TaskCompletionSource<IStore> _store =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    internal Task<IStore> Store => _store.Task;
+
+    public void Configure(IPluginBuilder builder)
+    {
+    }
+
+    public Task ActivateAsync(IActivationContext context, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        _store.TrySetResult(context.Store);
+        return Task.CompletedTask;
+    }
+
+    public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
 }
 
 /// <summary>Builds deterministic fixture generations through the host's real generation

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using Re.Daemon.Protocol;
@@ -95,24 +96,65 @@ internal sealed class DaemonEndpointListener : IDisposable
         }
     }
 
+    private Func<CancellationToken, Task>? _acceptFault;
+
+    /// <summary>Test seam invoked before each accept attempt; throwing a <see cref="SocketException"/>
+    /// simulates a transient accept failure without breaking the bound listener.</summary>
+    internal Func<CancellationToken, Task>? AcceptFault
+    {
+        get => _acceptFault;
+        set => _acceptFault = value;
+    }
+
     internal async Task<Socket?> AcceptAsync(CancellationToken ct)
     {
-        try
+        var failures = 0;
+        while (true)
         {
-            return await _socket.AcceptAsync(ct).ConfigureAwait(false);
+            if (ct.IsCancellationRequested || Volatile.Read(ref _disposed) != 0)
+                return null;
+            try
+            {
+                if (_acceptFault is { } fault)
+                    await fault(ct).ConfigureAwait(false);
+                return await _socket.AcceptAsync(ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return null;
+            }
+            catch (ObjectDisposedException)
+            {
+                return null;
+            }
+            catch (SocketException exception)
+            {
+                if (ct.IsCancellationRequested || Volatile.Read(ref _disposed) != 0)
+                    return null;
+                failures++;
+                var delay = RetryDelay(failures);
+                Console.Error.WriteLine(
+                    "daemon: accepting a connection failed: "
+                    + ApiRedaction.RedactText(exception.Message)
+                    + "; retrying in "
+                    + delay.TotalMilliseconds.ToString(
+                        CultureInfo.InvariantCulture) + " ms.");
+                try
+                {
+                    await Task.Delay(delay, ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return null;
+                }
+            }
         }
-        catch (OperationCanceledException)
-        {
-            return null;
-        }
-        catch (ObjectDisposedException)
-        {
-            return null;
-        }
-        catch (SocketException)
-        {
-            return null;
-        }
+    }
+
+    private static TimeSpan RetryDelay(int failures)
+    {
+        var exponent = Math.Min(Math.Max(failures - 1, 0), 6);
+        return TimeSpan.FromMilliseconds(Math.Min(500, 10 * (1 << exponent)));
     }
 
     public void Dispose()

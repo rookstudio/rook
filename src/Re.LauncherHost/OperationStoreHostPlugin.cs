@@ -3,11 +3,10 @@ using Re.Application.Operations;
 
 namespace Re.LauncherHost;
 
-/// <summary>Registers the process-scoped durable component rows the daemon runtime writes. The
-/// typed operation store uses <c>re.application/operation</c> and its idempotency index; the
-/// legacy daemon wire still uses the two <c>re.daemon/*</c> kinds until Cut 3 removes it. This is
-/// a host-owned plugin (via <c>InternalsVisibleTo</c>), so the daemon path never depends on a CLI
-/// product plugin to register its store shapes.</summary>
+/// <summary>Registers the process-scoped durable component rows the typed daemon runtime writes:
+/// the typed operation store (<c>re.application/operation</c> and its idempotency index) and the
+/// scheduled-window dedup record. This is a host-owned plugin (via <c>InternalsVisibleTo</c>), so
+/// the daemon path never depends on a CLI product plugin to register its store shapes.</summary>
 internal sealed class OperationStoreHostPlugin : IPlugin
 {
     internal static readonly PluginId Id = new("re.launcher.operations");
@@ -17,8 +16,6 @@ internal sealed class OperationStoreHostPlugin : IPlugin
         builder.Component<StoredOperationRecord>();
         builder.Component<StoredOperationIdempotency>();
         builder.Component<ScheduledOperationDedupRecord>();
-        builder.Component<DaemonOperationRecord>();
-        builder.Component<DaemonCommandHistoryRecord>();
     }
 
     public Task ActivateAsync(IActivationContext context, CancellationToken ct) => Task.CompletedTask;

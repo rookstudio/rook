@@ -61,9 +61,12 @@ internal sealed class DaemonCallDispatcher
                 if (watch.AfterSequence < 0)
                     throw InvalidArgument("The operation replay sequence must not be negative.");
                 // The stream pump owns the watch lifetime token; the call token ends when the
-                // stream-open acknowledgement is sent and must not cancel the tail.
-                var events = core.Operations.WatchOperationAsync(
-                    watch.OperationId, watch.AfterSequence, CancellationToken.None);
+                // stream-open acknowledgement is sent and must not cancel the tail. Defer the
+                // coordinator call until the stream is opened so a missing operation ends the
+                // opened stream with StreamError(operation.not-found), matching trimmed history,
+                // instead of failing the call with a unary ErrorFrame.
+                var events = WatchOperationDeferredAsync(
+                    core.Operations, watch.OperationId, watch.AfterSequence);
                 return new DaemonOperationStreamResult(events);
             }
             case WatchStateCall watchState:
@@ -423,6 +426,21 @@ internal sealed class DaemonCallDispatcher
             next.TrustMode,
             next.ModuleContractVersion,
             changed));
+    }
+
+    private static async IAsyncEnumerable<OperationEvent> WatchOperationDeferredAsync(
+        IOperationsApi operations,
+        string operationId,
+        long afterSequence,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+    {
+        await foreach (var evt in operations
+            .WatchOperationAsync(operationId, afterSequence, ct)
+            .WithCancellation(ct)
+            .ConfigureAwait(false))
+        {
+            yield return evt;
+        }
     }
 
     private static DaemonReplyResult Reply(DaemonReply reply) => new(reply);

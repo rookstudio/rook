@@ -328,6 +328,61 @@ public sealed class EndpointAndLifecycleTests
     }
 
     [Fact]
+    public async Task Drain_waits_for_operations_owned_by_a_retired_generation_after_reload()
+    {
+        await using var fixture = await ServerFixture.CreateAsync();
+        await fixture.StartServerAsync();
+        await using var client = fixture.CreateClient();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var handle = await fixture.Server!.Launcher.Generations.Current.StartOperationAsync<GameTarget>(
+            "retired-drain-op-key",
+            "retired-drain-op-fp",
+            "Retired generation operation",
+            "test.drain.retired",
+            async (context, ct) =>
+            {
+                context.Log("info", "running after reload");
+                await release.Task.WaitAsync(ct).ConfigureAwait(false);
+                return HostedOperationOutcome<GameTarget>.Success(ServerFixtureGame.Target());
+            });
+        await WaitUntilAsync(
+            () => fixture.Server.Launcher.Core.Operations.GetOperationAsync(
+                handle.OperationId, CancellationToken.None).GetAwaiter().GetResult() is
+            {
+                Status: OperationStatus.Pending or OperationStatus.Running,
+            },
+            Timeout);
+
+        var beforeReload = (await client.GetStatusAsync().WaitAsync(Timeout)).Snapshot!;
+        var reload = await client.ReloadAsync().WaitAsync(Timeout);
+        reload.CatalogGeneration.Should().NotBe(beforeReload.CatalogGeneration);
+
+        // The operation still belongs to the retired generation, so drain must not report the
+        // daemon idle while the process-wide coordinator still has active work.
+        var busy = await ClientTestData.CaptureApiExceptionAsync(
+            () => client.DrainForUpdateAsync(TimeSpan.Zero).WaitAsync(Timeout));
+        busy.Error.Code.Should().Be(ApiErrorCodes.DaemonBusy);
+        busy.Error.Details!["activeCount"].Should().Be("1");
+        busy.Error.Details!["activeOperationIds"].Should().Contain(handle.OperationId);
+        var status = (await client.GetStatusAsync().WaitAsync(Timeout)).Snapshot!;
+        status.ActiveOperations.Should().Be(1);
+
+        await client.CancelDrainAsync().WaitAsync(Timeout);
+        var drain = client.DrainForUpdateAsync(TimeSpan.FromSeconds(5));
+        await Task.Delay(150);
+        drain.IsCompleted.Should().BeFalse(
+            "the retired-generation operation is still active after reload");
+        status = (await client.GetStatusAsync().WaitAsync(Timeout)).Snapshot!;
+        status.ActiveOperations.Should().Be(1);
+
+        release.TrySetResult();
+        (await handle.WaitAsync().WaitAsync(Timeout)).Status.Should().Be(OperationStatus.Succeeded);
+        (await drain.WaitAsync(Timeout)).Should().BeTrue();
+        status = (await client.GetStatusAsync().WaitAsync(Timeout)).Snapshot!;
+        status.ActiveOperations.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Reload_swaps_catalog_publishes_state_event_and_failure_keeps_the_old_generation()
     {
         await using var fixture = await ServerFixture.CreateAsync();
@@ -463,6 +518,74 @@ public sealed class EndpointAndLifecycleTests
         after.Items.Where(item => item.Kind == DaemonOperationScheduler.OperationKind)
             .Should().ContainSingle()
             .Which.OperationId.Should().Be(scheduled.OperationId);
+    }
+
+    [Fact]
+    public async Task Stop_stops_scheduler_before_waiting_for_active_operations()
+    {
+        await using var fixture = await ServerFixture.CreateAsync();
+        var options = new DaemonProcessOptions
+        {
+            ExternalRevision = static () => 0,
+            SchedulerInitialDelay = TimeSpan.FromMilliseconds(50),
+            SchedulerPollInterval = TimeSpan.FromMilliseconds(50),
+            ShutdownGrace = TimeSpan.FromSeconds(2),
+            SignalGrace = TimeSpan.FromSeconds(2),
+            SessionCloseWait = TimeSpan.FromMilliseconds(250),
+            ReplyFlushTimeout = TimeSpan.FromSeconds(1),
+        };
+        var inspectEntered = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var inspectRelease = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Game.InspectEntered = inspectEntered;
+        fixture.Game.InspectRelease = inspectRelease;
+        await fixture.StartServerAsync(options: options);
+        await inspectEntered.Task.WaitAsync(Timeout);
+        await using var client = fixture.CreateClient();
+
+        var manualRelease = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var manual = await fixture.Server!.Launcher.Generations.Current
+            .StartOperationAsync<GameTarget>(
+                "shutdown-scheduler-op-key",
+                "shutdown-scheduler-op-fp",
+                "Hold shutdown grace open",
+                "test.shutdown.scheduler",
+                async (_, ct) =>
+                {
+                    await manualRelease.Task.WaitAsync(ct).ConfigureAwait(false);
+                    return HostedOperationOutcome<GameTarget>.Success(ServerFixtureGame.Target());
+                });
+        await WaitUntilAsync(
+            () => fixture.Server.Launcher.Core.Operations.GetOperationAsync(
+                manual.OperationId, CancellationToken.None).GetAwaiter().GetResult() is
+            {
+                Status: OperationStatus.Pending or OperationStatus.Running,
+            },
+            Timeout);
+        var policy = await client.SetContentUpdatePolicyAsync(new ContentUpdatePolicyCommand(
+            ServerFixtureGame.GameIdValue,
+            new ContentUpdatePolicy(ContentUpdateModes.HighPriority))).WaitAsync(Timeout);
+        policy.Mode.Should().Be(ContentUpdateModes.HighPriority);
+
+        var stop = fixture.StopServerAsync(graceSeconds: 2, cancelActive: false);
+        // Let ShutdownAsync enter its accept-stop/scheduling-stop phase while the manual
+        // operation keeps the active-operation wait open, then release the scheduler's blocked
+        // inspect call. A still-live scheduler would start a due scheduled update during grace.
+        await Task.Delay(100);
+        inspectRelease.TrySetResult();
+        await Task.Delay(300);
+
+        var operations = await fixture.Server.Launcher.Core.Operations.QueryOperationsAsync(
+            new OperationsQuery(IncludeFinished: true)).WaitAsync(Timeout);
+        operations.Items.Should().NotContain(
+            item => item.Kind == DaemonOperationScheduler.OperationKind,
+            "the scheduler must be stopped before shutdown waits for active operations");
+
+        manualRelease.TrySetResult();
+        (await manual.WaitAsync().WaitAsync(Timeout)).Status.Should().Be(OperationStatus.Succeeded);
+        (await stop.WaitAsync(Timeout)).Should().Be(0);
     }
 
     [Fact]
@@ -640,6 +763,71 @@ public sealed class EndpointAndLifecycleTests
         lastTrust!.Mode.Should().Be(ModuleTrustMode.Pinned);
         (await client.GetStatusAsync().WaitAsync(Timeout)).Snapshot!.TrustMode.Should()
             .Be("pinned");
+    }
+
+    [Fact]
+    public async Task Listener_retries_transient_accept_failures_until_cancelled_or_disposed()
+    {
+        var root = Directory.CreateTempSubdirectory("rook-daemon-listener-fault-").FullName;
+        var paths = new DaemonEndpointPathInfo(
+            root,
+            Path.Combine(root, "daemon.endpoint"),
+            null,
+            Path.Combine(root, "daemon.pid"),
+            Path.Combine(root, "daemon.lock"),
+            UsesLoopbackRecord: true);
+        var (listener, error) = DaemonEndpointListener.Bind(paths);
+        error.Should().BeNull();
+        listener.Should().NotBeNull();
+        try
+        {
+            var attempts = 0;
+            listener!.AcceptFault = _ =>
+            {
+                if (Interlocked.Increment(ref attempts) <= 2)
+                    throw new SocketException((int)SocketError.Interrupted);
+                return Task.CompletedTask;
+            };
+            using var cts = new CancellationTokenSource(Timeout);
+            var accept = listener.AcceptAsync(cts.Token);
+            await WaitUntilAsync(() => Volatile.Read(ref attempts) >= 1, TimeSpan.FromSeconds(5));
+            using var socket = new Socket(
+                AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+            await socket.ConnectAsync(
+                new System.Net.IPEndPoint(
+                    System.Net.IPAddress.Loopback, listener.Port!.Value),
+                cts.Token);
+            var accepted = await accept.WaitAsync(Timeout);
+            accepted.Should().NotBeNull(
+                "a transient SocketException must not permanently kill the accept loop");
+            attempts.Should().BeGreaterThanOrEqualTo(3);
+            accepted!.Dispose();
+
+            using var cancelCts = new CancellationTokenSource();
+            var cancelled = listener.AcceptAsync(cancelCts.Token);
+            cancelCts.Cancel();
+            (await cancelled.WaitAsync(Timeout)).Should().BeNull(
+                "cancellation is a terminal stop condition");
+
+            var disposed = listener.AcceptAsync(CancellationToken.None);
+            await Task.Delay(50);
+            listener.Dispose();
+            (await disposed.WaitAsync(Timeout)).Should().BeNull(
+                "disposal is a terminal stop condition");
+        }
+        finally
+        {
+            listener?.Dispose();
+            try
+            {
+                if (Directory.Exists(root))
+                    Directory.Delete(root, recursive: true);
+            }
+            catch (Exception exception) when (
+                exception is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition, TimeSpan timeout)

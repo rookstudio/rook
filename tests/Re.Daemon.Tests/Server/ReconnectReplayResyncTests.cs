@@ -197,6 +197,31 @@ public sealed class ReconnectReplayResyncTests
     }
 
     [Fact]
+    public async Task Missing_operation_watch_opens_stream_and_ends_with_not_found_stream_error()
+    {
+        await using var fixture = await ServerFixture.CreateAsync();
+        await fixture.StartServerAsync();
+        await using var raw = await RawDaemonClient.ConnectAsync(fixture.EndpointPaths);
+        raw.Hello.Should().NotBeNull();
+
+        await raw.WriteFrameAsync(DaemonFrameKind.Call, 77, new WatchOperationCall("op_missing", 0));
+        var replyHeader = await raw.ReadHeaderAsync().WaitAsync(Timeout);
+        replyHeader.Should().NotBeNull();
+        replyHeader!.Value.Kind.Should().Be(DaemonFrameKind.Reply);
+        replyHeader.Value.CorrelationId.Should().Be(77);
+        var opened = (await raw.ReadReplyAsync(replyHeader.Value).WaitAsync(Timeout))
+            .Should().BeOfType<StreamOpenedReply>().Subject;
+
+        var controlHeader = await raw.ReadHeaderAsync().WaitAsync(Timeout);
+        controlHeader.Should().NotBeNull();
+        controlHeader!.Value.Kind.Should().Be(DaemonFrameKind.StreamControl);
+        controlHeader.Value.CorrelationId.Should().Be(opened.StreamId);
+        var control = (await raw.ReadStreamControlAsync(controlHeader.Value).WaitAsync(Timeout))
+            .Should().BeOfType<StreamError>().Subject;
+        control.Error.Code.Should().Be(ApiErrorCodes.OperationNotFound);
+    }
+
+    [Fact]
     public async Task Restart_changes_epoch_and_reports_resync_for_stale_cursors_and_keeps_outcomes()
     {
         await using var fixture = await ServerFixture.CreateAsync();

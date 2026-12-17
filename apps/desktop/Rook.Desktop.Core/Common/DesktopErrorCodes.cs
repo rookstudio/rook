@@ -1,0 +1,39 @@
+namespace Rook.Desktop.Core.Common;
+
+/// <summary>Stable error codes produced by the desktop core itself. Host and domain refusals keep
+/// their own codes and are never translated into these.</summary>
+public static class DesktopErrorCodes
+{
+    /// <summary>A query result was superseded by a generation, epoch or state revocation while it
+    /// was loading; the caller can retry the request.</summary>
+    public const string StateStale = "state.stale";
+
+    /// <summary>No initial state cursor is available to start watching host state.</summary>
+    public const string StateUnavailable = "state.unavailable";
+
+    /// <summary>The requested number of simultaneously watched live operations is already tracked.</summary>
+    public const string OperationTrackLimit = "operation.track-limit";
+
+    /// <summary>Operation event history was trimmed before this client attached, so earlier logs
+    /// and prompts could not be replayed.</summary>
+    public const string OperationHistoryTruncated = "operation.history-truncated";
+
+    /// <summary>A completed operation's typed outcome could not be read; the terminal status and
+    /// error from the stream remain authoritative.</summary>
+    public const string OperationOutcomeUnavailable = "operation.outcome-unavailable";
+
+    /// <summary>The operation watch failed after its bounded reconnect attempts.</summary>
+    public const string OperationWatchFaulted = "operation.watch-faulted";
+
+    /// <summary>A reviewed plan was invalidated by a state or catalog change.</summary>
+    public const string PlanStale = "plan.stale";
+
+    /// <summary>The reviewed plan was already handed to an apply call.</summary>
+    public const string PlanAlreadyApplied = "plan.already-applied";
+
+    /// <summary>The current route references a game that no longer exists.</summary>
+    public const string RouteGameMissing = "route.game-missing";
+
+    /// <summary>A persisted route token could not be understood and was replaced by Overview.</summary>
+    public const string RouteInvalid = "route.invalid";
+}

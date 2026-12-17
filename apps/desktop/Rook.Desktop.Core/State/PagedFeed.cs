@@ -1,0 +1,530 @@
+using Re.Product.Api;
+using Rook.Desktop.Core.Common;
+using Rook.Desktop.Core.Errors;
+
+namespace Rook.Desktop.Core.State;
+
+/// <summary>Bounded paged feed over a host list query. It tracks the stamp of the loaded page,
+/// reloads from the first page when its cursor is invalidated (state event or stale cursor),
+/// deduplicates items by key and cancels the previous load when a new load starts.</summary>
+public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
+{
+    private readonly Func<PageRequest, CancellationToken, Task<Page<T>>> _loadPage;
+    private readonly Func<T, string>? _keySelector;
+    private readonly int _pageSize;
+    private readonly ApplicationStateCoordinator? _state;
+    private readonly QueryDescriptor? _descriptor;
+    private readonly object _gate = new();
+    private readonly List<T> _items = [];
+    private CancellationTokenSource? _loadCts;
+    private int _generation;
+    private string? _nextCursor;
+    private StateStamp? _stamp;
+    private long _resetVersion;
+    private PresentedError? _error;
+    private bool _isLoading;
+    private bool _isLoadingMore;
+    private bool _invalidated;
+    private bool _hasLoaded;
+    private bool _disposed;
+
+    /// <summary>Creates a paged feed. When a descriptor and state coordinator are supplied, matching
+    /// domain changes and catalog/resync resets invalidate the feed and trigger a first-page reload;
+    /// operation lists deliberately leave them null and rely on stale-cursor handling.</summary>
+    public PagedFeed(
+        Func<PageRequest, CancellationToken, Task<Page<T>>> loadPage,
+        Func<T, string>? keySelector = null,
+        int pageSize = 50,
+        ApplicationStateCoordinator? state = null,
+        QueryDescriptor? descriptor = null)
+    {
+        ArgumentNullException.ThrowIfNull(loadPage);
+        if (pageSize < 1)
+            throw new ArgumentOutOfRangeException(nameof(pageSize));
+        _loadPage = loadPage;
+        _keySelector = keySelector;
+        _pageSize = pageSize;
+        _state = state;
+        _descriptor = descriptor;
+        if (state is not null && descriptor is not null)
+        {
+            state.DomainInvalidated += OnDomainInvalidated;
+            state.CatalogChanged += OnFullReset;
+            state.ResyncRequired += OnFullReset;
+        }
+    }
+
+    /// <summary>Raised after any observable feed state changes.</summary>
+    public event Action? Changed;
+
+    /// <summary>Raised when a state event marks this feed stale and clears accumulated items.</summary>
+    public event Action? Invalidated;
+
+    /// <summary>Accumulated deduplicated items, in page order.</summary>
+    public IReadOnlyList<T> Items
+    {
+        get { lock (_gate) return _items.ToArray(); }
+    }
+
+    /// <summary>Cursor for the next page, or null when no more pages are known.</summary>
+    public string? NextCursor
+    {
+        get { lock (_gate) return _nextCursor; }
+    }
+
+    /// <summary>Stamp of the loaded page, or null before first load/invalidation.</summary>
+    public StateStamp? Stamp
+    {
+        get { lock (_gate) return _stamp; }
+    }
+
+    /// <summary>The last presented load error, cleared by a new load.</summary>
+    public PresentedError? Error
+    {
+        get { lock (_gate) return _error; }
+    }
+
+    /// <summary>Whether the first page is currently loading.</summary>
+    public bool IsLoading
+    {
+        get { lock (_gate) return _isLoading; }
+    }
+
+    /// <summary>Whether an additional page is currently loading.</summary>
+    public bool IsLoadingMore
+    {
+        get { lock (_gate) return _isLoadingMore; }
+    }
+
+    /// <summary>Whether more pages can be requested.</summary>
+    public bool HasMore
+    {
+        get { lock (_gate) return _nextCursor is not null; }
+    }
+
+    /// <summary>Loads the first page, cancelling any previous load. A stale cursor is reset rather
+    /// than presented as fatal; other typed refusals are captured in <see cref="Error"/>.</summary>
+    public async Task LoadFirstAsync(CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        int generation;
+        CancellationToken token;
+        lock (_gate)
+        {
+            if (_disposed)
+                return;
+            _generation++;
+            generation = _generation;
+            ReplaceLoadStateLocked(ct);
+            token = _loadCts!.Token;
+            _isLoading = true;
+            _isLoadingMore = false;
+            _error = null;
+            _invalidated = false;
+        }
+        RaiseChanged();
+        await LoadFirstCoreAsync(generation, token).ConfigureAwait(false);
+    }
+
+    /// <summary>Loads the next page when the loaded stamp still matches the current state. If the
+    /// stamp moved, the feed clears accumulated items and reloads the first page. A
+    /// <c>query.stale-cursor</c> or <c>query.invalid-cursor</c> refusal does the same instead of
+    /// surfacing as a fatal error.</summary>
+    public async Task LoadMoreAsync(CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        bool reloadFirst;
+        int generation;
+        string cursor;
+        CancellationToken token;
+        lock (_gate)
+        {
+            if (_disposed || _isLoading || _isLoadingMore)
+                return;
+            if (_nextCursor is null)
+                return;
+            reloadFirst = _invalidated || IsStampStaleLocked();
+            if (reloadFirst)
+            {
+                generation = 0;
+                cursor = string.Empty;
+                token = default;
+            }
+            else
+            {
+                ReplaceLoadStateLocked(ct);
+                generation = _generation;
+                cursor = _nextCursor;
+                token = _loadCts!.Token;
+                _isLoadingMore = true;
+                _error = null;
+            }
+        }
+
+        if (reloadFirst)
+        {
+            await LoadFirstAsync(ct).ConfigureAwait(false);
+            return;
+        }
+
+        RaiseChanged();
+        await LoadMoreCoreAsync(generation, cursor, token).ConfigureAwait(false);
+    }
+
+    /// <summary>Clears accumulated items and marks the feed stale without starting a load.</summary>
+    public void Invalidate()
+    {
+        bool hadLoaded;
+        lock (_gate)
+        {
+            if (_disposed)
+                return;
+            hadLoaded = ClearForInvalidationLocked();
+        }
+        RaiseInvalidated();
+        if (hadLoaded)
+            _ = ReloadAfterInvalidationAsync();
+    }
+
+    /// <inheritdoc />
+    public ValueTask DisposeAsync()
+    {
+        lock (_gate)
+        {
+            if (_disposed)
+                return ValueTask.CompletedTask;
+            _disposed = true;
+            CancelLoadLocked();
+        }
+        if (_state is not null && _descriptor is not null)
+        {
+            _state.DomainInvalidated -= OnDomainInvalidated;
+            _state.CatalogChanged -= OnFullReset;
+            _state.ResyncRequired -= OnFullReset;
+        }
+        return ValueTask.CompletedTask;
+    }
+
+    private async Task LoadFirstCoreAsync(int generation, CancellationToken token)
+    {
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            StateStamp? beforeStamp;
+            long beforeReset;
+            lock (_gate)
+            {
+                beforeStamp = _state?.CurrentStamp;
+                beforeReset = _state?.ResetVersion ?? 0;
+            }
+            Page<T> page;
+            try
+            {
+                page = await _loadPage(new PageRequest(_pageSize, null), token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                if (!HandleCancellation(generation))
+                    return;
+                throw;
+            }
+            catch (ApiException exception)
+            {
+                ApplyError(generation, exception.Error);
+                return;
+            }
+
+            var pageStamp = StateStamp.From(page);
+            var committed = false;
+            var retry = false;
+            lock (_gate)
+            {
+                if (generation != _generation || _disposed)
+                    return;
+                var currentStamp = _state?.CurrentStamp;
+                var currentReset = _state?.ResetVersion ?? 0;
+                if (currentStamp is not null)
+                {
+                    var stampMoved = beforeStamp is not null && beforeStamp.Value != currentStamp.Value;
+                    if (stampMoved
+                        || currentReset != beforeReset
+                        || !pageStamp.SameEpoch(currentStamp.Value))
+                    {
+                        retry = true;
+                    }
+                }
+                if (!retry)
+                {
+                    _items.Clear();
+                    AppendDeduplicatedLocked(page.Items);
+                    _nextCursor = page.NextCursor;
+                    _stamp = pageStamp;
+                    _resetVersion = currentStamp is not null ? currentReset : beforeReset;
+                    _isLoading = false;
+                    _isLoadingMore = false;
+                    _error = null;
+                    _invalidated = false;
+                    _hasLoaded = true;
+                    committed = true;
+                }
+            }
+            if (retry)
+            {
+                if (attempt + 1 < 3)
+                    continue;
+                ApplyError(
+                    generation,
+                    new ApiError(
+                        DesktopErrorCodes.StateStale,
+                        "State changed while the first page was loading; retry the request."));
+                return;
+            }
+            if (committed)
+                RaiseChanged();
+            return;
+        }
+    }
+
+    private async Task LoadMoreCoreAsync(int generation, string cursor, CancellationToken token)
+    {
+        Page<T> page;
+        try
+        {
+            lock (_gate)
+            {
+                if (generation != _generation || _disposed)
+                    return;
+            }
+            page = await _loadPage(new PageRequest(_pageSize, cursor), token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            if (!HandleCancellation(generation))
+                return;
+            throw;
+        }
+        catch (ApiException exception)
+        {
+            if (IsStaleCursor(exception.Error.Code))
+            {
+                var reload = false;
+                lock (_gate)
+                {
+                    if (generation == _generation && !_disposed)
+                    {
+                        _isLoadingMore = false;
+                        _items.Clear();
+                        _nextCursor = null;
+                        _stamp = null;
+                        _invalidated = true;
+                        reload = true;
+                    }
+                }
+                if (reload)
+                    await LoadFirstAsync(CancellationToken.None).ConfigureAwait(false);
+                return;
+            }
+            ApplyError(generation, exception.Error);
+            return;
+        }
+
+        var pageStamp = StateStamp.From(page);
+        var reloadFirst = false;
+        var committed = false;
+        lock (_gate)
+        {
+            if (generation != _generation || _disposed)
+                return;
+            if (_stamp is not { } stamp
+                || !pageStamp.SameEpoch(stamp)
+                || _state is not null
+                    && (_state.CurrentStamp is not { } current
+                        || !stamp.SameEpoch(current)
+                        || stamp.Revision != current.Revision
+                        || _resetVersion != _state.ResetVersion))
+            {
+                _isLoadingMore = false;
+                _items.Clear();
+                _nextCursor = null;
+                _stamp = null;
+                _invalidated = true;
+                reloadFirst = true;
+            }
+            else
+            {
+                AppendDeduplicatedLocked(page.Items);
+                _nextCursor = page.NextCursor;
+                _stamp = pageStamp;
+                _isLoadingMore = false;
+                _error = null;
+                committed = true;
+            }
+        }
+
+        if (reloadFirst)
+        {
+            RaiseChanged();
+            await LoadFirstAsync(CancellationToken.None).ConfigureAwait(false);
+            return;
+        }
+        if (committed)
+            RaiseChanged();
+    }
+
+    private void AppendDeduplicatedLocked(IReadOnlyList<T> pageItems)
+    {
+        if (_keySelector is null)
+        {
+            _items.AddRange(pageItems);
+            return;
+        }
+        var seen = new HashSet<string>(
+            _items.Select(_keySelector),
+            StringComparer.Ordinal);
+        foreach (var item in pageItems)
+        {
+            if (seen.Add(_keySelector(item)))
+                _items.Add(item);
+        }
+    }
+
+    private bool IsStampStaleLocked()
+    {
+        if (_state is null || _stamp is null)
+            return false;
+        var current = _state.CurrentStamp;
+        if (current is null)
+            return false;
+        return !_stamp.Value.SameEpoch(current.Value)
+            || _stamp.Value.Revision != current.Value.Revision
+            || _resetVersion != _state.ResetVersion;
+    }
+
+    private void ReplaceLoadStateLocked(CancellationToken ct)
+    {
+        CancelLoadLocked();
+        _loadCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+    }
+
+    private void CancelLoadLocked()
+    {
+        if (_loadCts is null)
+            return;
+        try
+        {
+            _loadCts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        _loadCts.Dispose();
+        _loadCts = null;
+    }
+
+    private bool HandleCancellation(int generation)
+    {
+        lock (_gate)
+        {
+            if (_disposed || generation != _generation)
+                return false;
+            _isLoading = false;
+            _isLoadingMore = false;
+        }
+        RaiseChanged();
+        return true;
+    }
+
+    private void ApplyError(int generation, ApiError error)
+    {
+        var presented = ErrorPresenter.Present(error);
+        var changed = false;
+        lock (_gate)
+        {
+            if (_disposed || generation != _generation)
+                return;
+            _error = presented;
+            _isLoading = false;
+            _isLoadingMore = false;
+            changed = true;
+        }
+        if (changed)
+            RaiseChanged();
+    }
+
+    private bool ClearForInvalidationLocked()
+    {
+        CancelLoadLocked();
+        _generation++;
+        _items.Clear();
+        _nextCursor = null;
+        _stamp = null;
+        _resetVersion = _state?.ResetVersion ?? 0;
+        _error = null;
+        _isLoading = false;
+        _isLoadingMore = false;
+        _invalidated = true;
+        return _hasLoaded;
+    }
+
+    private async Task ReloadAfterInvalidationAsync()
+    {
+        try
+        {
+            await LoadFirstAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (Exception exception)
+        {
+            var presented = ErrorPresenter.Present(exception);
+            lock (_gate)
+            {
+                if (!_disposed)
+                    _error = presented;
+            }
+            RaiseChanged();
+        }
+    }
+
+    private void OnDomainInvalidated(DomainChangedEvent change)
+    {
+        if (_descriptor is not null && _descriptor.Matches(change))
+            InvalidateFromState();
+    }
+
+    private void OnFullReset(CatalogChangedEvent _) => InvalidateFromState();
+
+    private void OnFullReset(ResyncRequiredEvent _) => InvalidateFromState();
+
+    private void InvalidateFromState()
+    {
+        bool hadLoaded;
+        lock (_gate)
+        {
+            if (_disposed)
+                return;
+            hadLoaded = ClearForInvalidationLocked();
+        }
+        RaiseInvalidated();
+        if (hadLoaded)
+            _ = ReloadAfterInvalidationAsync();
+    }
+
+    private void RaiseChanged()
+    {
+        OnPropertyChanged(string.Empty);
+        Changed?.Invoke();
+    }
+
+    private void RaiseInvalidated()
+    {
+        RaiseChanged();
+        Invalidated?.Invoke();
+    }
+
+    private static bool IsStaleCursor(string code) =>
+        code is ApiErrorCodes.StaleCursor or ApiErrorCodes.InvalidCursor;
+}

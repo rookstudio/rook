@@ -31,6 +31,28 @@ project_references() {
         | tr '\\' '/' || true
 }
 
+# Desktop core dependency rules: only the typed API contract and daemon client are allowed; no
+# package dependencies, UI toolkit, CLI, host, application implementation, module loader or fake.
+desktop_core_bad_refs() {
+    local project=$1 refs bad
+    refs=$(project_references "$project")
+    bad=$(printf '%s\n' "$refs" \
+        | grep -vE '^\.\./\.\./\.\./src/(Re\.Product/Re\.Product|Re\.Daemon\.Client/Re\.Daemon\.Client)\.csproj$' || true)
+    if [ -n "$bad" ]; then
+        printf '%s\n' "$bad"
+    fi
+    grep -nE '<PackageReference' "$project" 2>/dev/null || true
+}
+
+# Forbidden source patterns inside Rook.Desktop.Core: toolkit, CLI/host/application assemblies,
+# process launch, argument vectors, fake gateways and retired desktop toolchains.
+desktop_core_forbidden_sources='\b(Avalonia|Spectre|Re\.Cli|Re\.LauncherHost|Re\.Modules|Re\.Module\.Sdk|Re\.Platform\.Local|Respect\.CommandLine|FakeLauncherGateway|LauncherGateway|Process\.Start|ProcessStartInfo|RunCommand|StartCommand|Argv|argv|Rook\.Desktop\.App|HyPrism|Flutter|Dart)\b|prism_ui|Re\.PayloadGen'
+
+desktop_core_bad_sources() {
+    local root=$1
+    source_matches "$desktop_core_forbidden_sources" '' "$root"
+}
+
 # Retired Flutter/Dart desktop payload stack signatures. Historical release notes and the local
 # .claude state are excluded; a bare apps/desktop tree is deliberately allowed for the future C#
 # client, so only toolchain/codegen names are matched.
@@ -131,6 +153,60 @@ rm -f "$probe_dir/legacy.txt" "$probe_dir/apps/desktop/pubspec.yaml"
 rm -rf "$probe_dir/tools/Re.PayloadGen"
 [ -z "$(legacy_desktop_paths "$probe_dir")" ] || \
     fail 'guard self-check flagged a clean tree'
+
+# Desktop core self-check: the same reference/source predicates must reject a forbidden project
+# dependency, package dependency, toolkit name, process launch or argument vector, and accept a
+# clean project that follows the dependency contract.
+mkdir -p "$probe_dir/apps/desktop/Rook.Desktop.Core"
+cat >"$probe_dir/apps/desktop/Rook.Desktop.Core/Rook.Desktop.Core.csproj" <<'EOF'
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Re.Application\Re.Application.csproj" />
+  </ItemGroup>
+</Project>
+EOF
+[ -n "$(desktop_core_bad_refs "$probe_dir/apps/desktop/Rook.Desktop.Core/Rook.Desktop.Core.csproj")" ] || \
+    fail 'guard self-check did not detect a synthetic desktop core project dependency violation'
+
+cat >"$probe_dir/apps/desktop/Rook.Desktop.Core/Rook.Desktop.Core.csproj" <<'EOF'
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Re.Product\Re.Product.csproj" />
+    <ProjectReference Include="..\..\..\src\Re.Daemon.Client\Re.Daemon.Client.csproj" />
+    <PackageReference Include="Avalonia" />
+  </ItemGroup>
+</Project>
+EOF
+[ -n "$(desktop_core_bad_refs "$probe_dir/apps/desktop/Rook.Desktop.Core/Rook.Desktop.Core.csproj")" ] || \
+    fail 'guard self-check did not detect a synthetic desktop core package dependency violation'
+
+cat >"$probe_dir/apps/desktop/Rook.Desktop.Core/Violation.cs" <<'EOF'
+internal static class Violation
+{
+    private const string Toolkit = "Avalonia";
+    private const string Gateway = "FakeLauncherGateway";
+    private static void Start() { System.Diagnostics.Process.Start("rl"); }
+}
+EOF
+[ -n "$(desktop_core_bad_sources "$probe_dir/apps/desktop/Rook.Desktop.Core")" ] || \
+    fail 'guard self-check did not detect a synthetic desktop core source violation'
+
+cat >"$probe_dir/apps/desktop/Rook.Desktop.Core/Rook.Desktop.Core.csproj" <<'EOF'
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Re.Product\Re.Product.csproj" />
+    <ProjectReference Include="..\..\..\src\Re.Daemon.Client\Re.Daemon.Client.csproj" />
+  </ItemGroup>
+</Project>
+EOF
+cat >"$probe_dir/apps/desktop/Rook.Desktop.Core/Violation.cs" <<'EOF'
+internal static class CleanCore { private const string Name = "toolkit-neutral desktop core"; }
+EOF
+[ -z "$(desktop_core_bad_refs "$probe_dir/apps/desktop/Rook.Desktop.Core/Rook.Desktop.Core.csproj")" ] || \
+    fail 'guard self-check flagged a clean desktop core project'
+[ -z "$(desktop_core_bad_sources "$probe_dir/apps/desktop/Rook.Desktop.Core")" ] || \
+    fail 'guard self-check flagged a clean desktop core source tree'
+rm -rf "$probe_dir/apps/desktop/Rook.Desktop.Core"
 
 step 'rook-core does not reference the app'
 core_offenders=$(grep -rnE 'RookRoot|(\.\./)+rook/|(\.\.\\)+rook\\' \
@@ -254,6 +330,52 @@ if grep -qE 'PublishAot|IsAotCompatible' "$server_project"; then
 fi
 grep -q 'Re.Daemon.AotProbe.csproj' gate.sh || \
     fail 'gate.sh must publish the daemon protocol/client AOT probe'
+
+step 'desktop core dependency direction and AOT surface'
+desktop_core_project=apps/desktop/Rook.Desktop.Core/Rook.Desktop.Core.csproj
+[ -f "$desktop_core_project" ] || fail "missing desktop core project $desktop_core_project"
+bad=$(desktop_core_bad_refs "$desktop_core_project")
+[ -z "$bad" ] || fail "Rook.Desktop.Core may reference only Re.Product and Re.Daemon.Client without package dependencies:
+$bad"
+grep -qF '<IsAotCompatible>true</IsAotCompatible>' "$desktop_core_project" || \
+    fail 'Rook.Desktop.Core must stay IsAotCompatible'
+bad=$(desktop_core_bad_sources apps/desktop/Rook.Desktop.Core)
+[ -z "$bad" ] || fail "Rook.Desktop.Core must not reference UI/CLI/host toolkits, process launch, argv or fake launchers:
+$bad"
+
+desktop_core_probe=tools/Rook.Desktop.Core.AotProbe/Rook.Desktop.Core.AotProbe.csproj
+[ -f "$desktop_core_probe" ] || fail "missing desktop core AOT probe $desktop_core_probe"
+core_probe_refs=$(project_references "$desktop_core_probe")
+bad=$(printf '%s\n' "$core_probe_refs" \
+    | grep -vE '^\.\./\.\./apps/desktop/Rook\.Desktop\.Core/Rook\.Desktop\.Core\.csproj$' || true)
+[ -z "$bad" ] || fail "Rook.Desktop.Core.AotProbe may reference only Rook.Desktop.Core:
+$bad"
+printf '%s\n' "$core_probe_refs" \
+    | grep -qxF '../../apps/desktop/Rook.Desktop.Core/Rook.Desktop.Core.csproj' || \
+    fail 'Rook.Desktop.Core.AotProbe must reference Rook.Desktop.Core'
+if grep -q 'PackageReference' "$desktop_core_probe"; then
+    fail 'Rook.Desktop.Core.AotProbe must not take package dependencies'
+fi
+grep -qF '<PublishAot>true</PublishAot>' "$desktop_core_probe" || \
+    fail 'Rook.Desktop.Core.AotProbe must keep PublishAot enabled'
+grep -q 'Rook.Desktop.Core.AotProbe.csproj' gate.sh || \
+    fail 'gate.sh must publish the desktop core AOT probe'
+
+# Future Rook.Desktop.App is allowed to use Avalonia but stays a thin shell over Core: it may not
+# reach into the CLI, host, application implementation or retired toolchains.
+desktop_app_project=apps/desktop/Rook.Desktop.App/Rook.Desktop.App.csproj
+if [ -f "$desktop_app_project" ]; then
+    app_refs=$(project_references "$desktop_app_project")
+    printf '%s\n' "$app_refs" | grep -qxF '../Rook.Desktop.Core/Rook.Desktop.Core.csproj' || \
+        fail 'Rook.Desktop.App must reference Rook.Desktop.Core'
+    bad=$(printf '%s\n' "$app_refs" \
+        | grep -E 'Re\.(Cli|LauncherHost|Application|Modules|Module\.Sdk|Platform\.Local)|Spectre|Respect\.CommandLine' || true)
+    [ -z "$bad" ] || fail "Rook.Desktop.App must not reference CLI, host, application, module loader or retired toolkits:
+$bad"
+    bad=$(source_matches '\b(FakeLauncherGateway|LauncherGateway|RunCommand|StartCommand|Argv|argv|prism_ui|Re\.PayloadGen|HyPrism|Flutter|Dart)\b' '' apps/desktop/Rook.Desktop.App)
+    [ -z "$bad" ] || fail "Rook.Desktop.App must not contain argv/fake gateway or retired toolchain code:
+$bad"
+fi
 
 step 'retired daemon and argv stack symbols stay gone'
 bad=$(source_matches "$retired_daemon_pattern" '' \

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Description>Toolkit-neutral desktop core for the Rook application: state cache, operations, consent, navigation, preferences, session and error presentation over IApplicationApi and IDaemonControl.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Production composition consumes only the typed API contract and the daemon proxy surface.
+         No UI toolkit, CLI, host, application implementation or test-double assembly belongs here. -->
+    <ProjectReference Include="..\..\..\src\Re.Product\Re.Product.csproj" />
+    <ProjectReference Include="..\..\..\src\Re.Daemon.Client\Re.Daemon.Client.csproj" />
+  </ItemGroup>
+</Project>

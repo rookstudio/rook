@@ -1,0 +1,390 @@
+using Re.Daemon.Client;
+using Re.Daemon.Protocol;
+using Re.Product.Api;
+using Rook.Desktop.Core.Errors;
+using Rook.Desktop.Core.State;
+
+namespace Rook.Desktop.Core.Session;
+
+/// <summary>Explicit client-facing daemon lifecycle state. Unavailable and incompatible endpoints
+/// are reported as such; the coordinator never invents a ready or local fallback backend.</summary>
+public enum DaemonConnectionState
+{
+    /// <summary>No probe has run or the session was stopped.</summary>
+    Stopped,
+
+    /// <summary>A status/start call is in progress.</summary>
+    Connecting,
+
+    /// <summary>The daemon answered with a compatible protocol and is accepting the API surface.</summary>
+    Ready,
+
+    /// <summary>The daemon is reachable but draining for an update.</summary>
+    Draining,
+
+    /// <summary>The daemon is absent, stopped or refused with a typed error.</summary>
+    Unavailable,
+
+    /// <summary>An incompatible or pre-typed daemon must be restarted explicitly by a person.</summary>
+    RestartRequired,
+}
+
+/// <summary>Policy options for daemon session composition.</summary>
+public sealed record DaemonSessionOptions
+{
+    /// <summary>When true, <see cref="DaemonSessionCoordinator.ConnectAsync"/> tries the
+    /// single-flight <see cref="IDaemonControl.EnsureRunningAsync"/> autostart policy after a
+    /// missing daemon. Explicit start always remains available.</summary>
+    public bool AutoStart { get; init; }
+
+    /// <summary>Clock used for the last observation timestamp.</summary>
+    public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
+}
+
+/// <summary>Coordinates daemon status/start policy, maps lifecycle outcomes to explicit
+/// connection state and restarts the state-watch subscription when a ready daemon epoch changes.
+/// It owns no operation ledger and never executes application work locally.</summary>
+public sealed class DaemonSessionCoordinator
+{
+    private readonly IDaemonControl _control;
+    private readonly ApplicationStateCoordinator? _state;
+    private readonly DaemonSessionOptions _options;
+    private readonly object _gate = new();
+    private DaemonConnectionState _connection = DaemonConnectionState.Stopped;
+    private DaemonClientStatus? _lastStatus;
+    private PresentedError? _error;
+    private DateTimeOffset _observedAt;
+
+    /// <summary>Creates a session coordinator over the same API/control pair the composition uses.</summary>
+    public DaemonSessionCoordinator(
+        IApplicationApi api,
+        IDaemonControl control,
+        IDesktopResyncControl? resync = null,
+        ApplicationStateCoordinator? state = null,
+        DaemonSessionOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(api);
+        ArgumentNullException.ThrowIfNull(control);
+        Api = api;
+        _control = control;
+        Resync = resync;
+        _state = state;
+        _options = options ?? new DaemonSessionOptions();
+    }
+
+    /// <summary>The application API peer registered with this session.</summary>
+    public IApplicationApi Api { get; }
+
+    /// <summary>The daemon control surface peer registered with this session.</summary>
+    public IDaemonControl Control => _control;
+
+    /// <summary>The optional resync acknowledgement seam.</summary>
+    public IDesktopResyncControl? Resync { get; }
+
+    /// <summary>Current explicit connection state.</summary>
+    public DaemonConnectionState State
+    {
+        get { lock (_gate) return _connection; }
+    }
+
+    /// <summary>Last status read from the endpoint, or null when the last probe/start failed.</summary>
+    public DaemonClientStatus? Status
+    {
+        get { lock (_gate) return _lastStatus; }
+    }
+
+    /// <summary>Presented error for the current unavailable/incompatible state, or null when ready.</summary>
+    public PresentedError? Error
+    {
+        get { lock (_gate) return _error; }
+    }
+
+    /// <summary>Time of the last probe/start observation.</summary>
+    public DateTimeOffset ObservedAt
+    {
+        get { lock (_gate) return _observedAt; }
+    }
+
+    /// <summary>Raised after every probe/start result; read the properties for the new snapshot.</summary>
+    public event Action? Changed;
+
+    /// <summary>Raised only when the explicit connection state changes.</summary>
+    public event Action<DaemonConnectionState>? StateChanged;
+
+    /// <summary>Reads daemon status, maps it to an explicit state and syncs the state subscription.
+    /// No daemon is spawned by this method.</summary>
+    public async Task<DaemonConnectionState> ProbeAsync(CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var current = State;
+        if (current is DaemonConnectionState.Stopped
+            or DaemonConnectionState.Unavailable
+            or DaemonConnectionState.RestartRequired)
+        {
+            SetState(DaemonConnectionState.Connecting);
+        }
+        return await ProbeCoreAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Connects to the daemon and, only when <see cref="DaemonSessionOptions.AutoStart"/> is
+    /// enabled, runs the single-flight autostart policy after a missing daemon.</summary>
+    public async Task<DaemonConnectionState> ConnectAsync(CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        SetState(DaemonConnectionState.Connecting);
+        var state = await ProbeCoreAsync(ct).ConfigureAwait(false);
+        if (_options.AutoStart && state == DaemonConnectionState.Unavailable)
+            return await EnsureRunningAsync(ct).ConfigureAwait(false);
+        return state;
+    }
+
+    /// <summary>Explicitly starts the daemon through the control surface, then re-probes status.
+    /// A restart-required endpoint is reported and never stopped or restarted implicitly.</summary>
+    public Task<DaemonConnectionState> StartAsync(CancellationToken ct = default) =>
+        RunLifecycleAsync(_control.StartAsync, ct);
+
+    /// <summary>Runs the control surface's single-flight ensure-running policy, then re-probes
+    /// status. A launched process that does not become ready or an already-spent one-shot policy is
+    /// reported explicitly instead of being retried silently.</summary>
+    public Task<DaemonConnectionState> EnsureRunningAsync(CancellationToken ct = default) =>
+        RunLifecycleAsync(_control.EnsureRunningAsync, ct);
+
+    private async Task<DaemonConnectionState> RunLifecycleAsync(
+        Func<CancellationToken, Task<DaemonLifecycle>> action,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        SetState(DaemonConnectionState.Connecting);
+        DaemonLifecycle lifecycle;
+        try
+        {
+            lifecycle = await action(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (ApiException exception)
+        {
+            var next = IsRestartCode(exception.Error.Code)
+                ? DaemonConnectionState.RestartRequired
+                : DaemonConnectionState.Unavailable;
+            ApplyOutcome(next, null, ErrorPresenter.Present(exception));
+            return next;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            var details = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["reason"] = ApiRedaction.RedactText(exception.Message),
+            };
+            ApplyOutcome(
+                DaemonConnectionState.Unavailable,
+                null,
+                ErrorPresenter.Present(new ApiError(
+                    DaemonErrorCodes.Unavailable,
+                    "The daemon could not be started.",
+                    details)));
+            return DaemonConnectionState.Unavailable;
+        }
+
+        switch (lifecycle)
+        {
+            case DaemonLifecycle.Started:
+            case DaemonLifecycle.AlreadyRunning:
+                return await ProbeCoreAsync(ct).ConfigureAwait(false);
+            case DaemonLifecycle.RestartRequired:
+                ApplyOutcome(
+                    DaemonConnectionState.RestartRequired,
+                    null,
+                    ErrorPresenter.Present(new ApiError(
+                        DaemonErrorCodes.RestartRequired,
+                        "The daemon endpoint is incompatible and must be restarted explicitly.")));
+                return DaemonConnectionState.RestartRequired;
+            case DaemonLifecycle.StartTimedOut:
+                ApplyOutcome(
+                    DaemonConnectionState.Unavailable,
+                    null,
+                    ErrorPresenter.Present(new ApiError(
+                        DaemonErrorCodes.Unavailable,
+                        "The daemon did not become ready before the start timeout.",
+                        new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["reason"] = "start-timeout",
+                        })));
+                return DaemonConnectionState.Unavailable;
+            case DaemonLifecycle.NotRunning:
+                ApplyOutcome(
+                    DaemonConnectionState.Unavailable,
+                    null,
+                    ErrorPresenter.Present(new ApiError(
+                        DaemonErrorCodes.Unavailable,
+                        "The daemon is not running and could not be started.",
+                        new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["reason"] = "not-running",
+                        })));
+                return DaemonConnectionState.Unavailable;
+            default:
+                ApplyOutcome(
+                    DaemonConnectionState.Unavailable,
+                    null,
+                    ErrorPresenter.Present(new ApiError(
+                        DaemonErrorCodes.Unavailable,
+                        "The daemon is not running.",
+                        new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["lifecycle"] = lifecycle.ToString(),
+                        })));
+                return DaemonConnectionState.Unavailable;
+        }
+    }
+
+    private async Task<DaemonConnectionState> ProbeCoreAsync(CancellationToken ct)
+    {
+        DaemonConnectionState target;
+        DaemonClientStatus? status = null;
+        PresentedError? error;
+        try
+        {
+            status = await _control.GetStatusAsync(ct).ConfigureAwait(false);
+            if (status.IncompatibleReason is { } incompatible)
+            {
+                if (IsRestartCode(incompatible))
+                {
+                    target = DaemonConnectionState.RestartRequired;
+                    error = ErrorPresenter.Present(new ApiError(
+                        incompatible,
+                        "The daemon endpoint answered with an incompatible protocol; restart the daemon.",
+                        new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["endpoint"] = status.Endpoint,
+                        }));
+                }
+                else
+                {
+                    target = DaemonConnectionState.Unavailable;
+                    error = ErrorPresenter.Present(new ApiError(
+                        incompatible,
+                        "The daemon endpoint refused the typed handshake.",
+                        new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["endpoint"] = status.Endpoint,
+                        }));
+                }
+            }
+            else if (status.Running && status.Snapshot is { } snapshot)
+            {
+                target = snapshot.Draining
+                    ? DaemonConnectionState.Draining
+                    : DaemonConnectionState.Ready;
+                error = null;
+            }
+            else
+            {
+                target = DaemonConnectionState.Unavailable;
+                error = ErrorPresenter.Present(new ApiError(
+                    DaemonErrorCodes.Unavailable,
+                    "The Rook daemon is not running.",
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["endpoint"] = status.Endpoint,
+                        ["listening"] = status.Listening ? "true" : "false",
+                        ["compatible"] = status.Compatible ? "true" : "false",
+                        ["pidAlive"] = status.PidAlive ? "true" : "false",
+                    }));
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (ApiException exception)
+        {
+            target = IsRestartCode(exception.Error.Code)
+                ? DaemonConnectionState.RestartRequired
+                : DaemonConnectionState.Unavailable;
+            status = null;
+            error = ErrorPresenter.Present(exception);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            target = DaemonConnectionState.Unavailable;
+            status = null;
+            error = ErrorPresenter.Present(new ApiError(
+                DaemonErrorCodes.Unavailable,
+                "The daemon status could not be read.",
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["reason"] = ApiRedaction.RedactText(exception.Message),
+                }));
+        }
+
+        var previousState = State;
+        var previousEpoch = Status?.Snapshot?.DaemonEpoch;
+        ApplyOutcome(target, status, error);
+        if (target is not (DaemonConnectionState.Ready or DaemonConnectionState.Draining)
+            || _state is null)
+        {
+            return target;
+        }
+
+        var epoch = status?.Snapshot?.DaemonEpoch;
+        var shouldSync = _state.Status == StateWatchStatus.Stopped
+            || previousState is not (DaemonConnectionState.Ready or DaemonConnectionState.Draining)
+            || !string.Equals(previousEpoch, epoch, StringComparison.Ordinal);
+        if (shouldSync)
+        {
+            try
+            {
+                if (_state.Status == StateWatchStatus.Stopped)
+                    await _state.StartAsync(ct).ConfigureAwait(false);
+                else
+                    await _state.RestartAsync(ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (ApiException exception)
+            {
+                var failed = IsRestartCode(exception.Error.Code)
+                    ? DaemonConnectionState.RestartRequired
+                    : DaemonConnectionState.Unavailable;
+                ApplyOutcome(failed, status, ErrorPresenter.Present(exception));
+                return failed;
+            }
+        }
+        return target;
+    }
+
+    private void SetState(DaemonConnectionState state) =>
+        ApplyOutcome(state, Status, state == DaemonConnectionState.Connecting ? null : Error);
+
+    private DaemonConnectionState ApplyOutcome(
+        DaemonConnectionState state,
+        DaemonClientStatus? status,
+        PresentedError? error)
+    {
+        DaemonConnectionState previous;
+        lock (_gate)
+        {
+            previous = _connection;
+            _connection = state;
+            _lastStatus = status;
+            _error = error;
+            _observedAt = _options.TimeProvider.GetUtcNow();
+        }
+        if (previous != state)
+            StateChanged?.Invoke(state);
+        Changed?.Invoke();
+        return previous;
+    }
+
+    private static bool IsRestartCode(string code) => code is
+        DaemonErrorCodes.RestartRequired
+        or DaemonErrorCodes.ProtocolMismatch
+        or DaemonErrorCodes.ApiIncompatible
+        or DaemonErrorCodes.CapabilityUnsupported
+        or DaemonErrorCodes.ModuleContractMismatch;
+}

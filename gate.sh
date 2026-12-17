@@ -295,6 +295,24 @@ probe_output=$(artifacts/daemon-aot-probe/Re.Daemon.AotProbe) || \
 [ "$probe_output" = 'daemon-aot-probe ok' ] || \
   fail "daemon protocol/client AOT probe returned unexpected output: $probe_output"
 
+step 'desktop core AOT probe'
+rm -rf artifacts/desktop-core-aot-probe
+# The desktop core is toolkit-neutral and AOT-compatible; the probe references only Core (which
+# brings Re.Product and Re.Daemon.Client transitively) and exercises source-generated JSON, the
+# reducer, consent flow, routing and the lazy daemon status path under NativeAOT.
+dotnet publish tools/Rook.Desktop.Core.AotProbe/Rook.Desktop.Core.AotProbe.csproj \
+  --configuration Release \
+  --runtime linux-x64 \
+  -p:NuGetAudit=false \
+  --output artifacts/desktop-core-aot-probe \
+  --nologo || fail 'publish desktop core AOT probe'
+[ -x artifacts/desktop-core-aot-probe/Rook.Desktop.Core.AotProbe ] || \
+  fail 'desktop core AOT probe binary is missing or not executable'
+desktop_probe_output=$(artifacts/desktop-core-aot-probe/Rook.Desktop.Core.AotProbe) || \
+  fail 'desktop core AOT probe failed'
+[ "$desktop_probe_output" = 'desktop-core-aot-probe ok' ] || \
+  fail "desktop core AOT probe returned unexpected output: $desktop_probe_output"
+
 # One packaging owner: the release archive is built and checked exactly as `install-local.sh`
 # builds it, so a local developer install cannot drift from the gate's artifact.
 step 'package release archive'

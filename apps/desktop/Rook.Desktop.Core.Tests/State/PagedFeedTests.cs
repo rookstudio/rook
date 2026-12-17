@@ -1,0 +1,188 @@
+using System.Threading.Channels;
+using FluentAssertions;
+using Re.Product.Api;
+using Rook.Desktop.Core.State;
+using Rook.Desktop.Core.Tests.Support;
+
+namespace Rook.Desktop.Core.Tests.State;
+
+public sealed class PagedFeedTests
+{
+    private static T[] Items<T>(PagedFeed<T> feed) => feed.Items.ToArray();
+
+    [Fact]
+    public async Task Pages_are_deduplicated_and_stale_cursor_resets_to_first_page()
+    {
+        var requests = new List<string?>();
+        var firstPageCalls = 0;
+        async Task<Page<string>> Load(PageRequest request, CancellationToken ct)
+        {
+            requests.Add(request.Cursor);
+            await Task.Yield();
+            ct.ThrowIfCancellationRequested();
+            if (request.Cursor is null)
+            {
+                firstPageCalls++;
+                return firstPageCalls == 1
+                    ? new Page<string>(["a", "b"], "c1", "gen-1", 0, "epoch-1")
+                    : new Page<string>(["d", "e"], null, "gen-1", 1, "epoch-1");
+            }
+            if (request.Cursor == "c1")
+                return new Page<string>(["b", "c"], "c2", "gen-1", 0, "epoch-1");
+            if (request.Cursor == "c2")
+                throw new ApiException(new ApiError(ApiErrorCodes.StaleCursor, "stale"));
+            throw new InvalidOperationException("unexpected cursor");
+        }
+
+        await using var feed = new PagedFeed<string>(Load, keySelector: item => item, pageSize: 2);
+        await feed.LoadFirstAsync();
+        Items(feed).Should().Equal("a", "b");
+        feed.NextCursor.Should().Be("c1");
+
+        await feed.LoadMoreAsync();
+        Items(feed).Should().Equal("a", "b", "c");
+        feed.NextCursor.Should().Be("c2");
+
+        await feed.LoadMoreAsync();
+        Items(feed).Should().Equal("d", "e");
+        feed.NextCursor.Should().BeNull();
+        feed.Error.Should().BeNull();
+        firstPageCalls.Should().Be(2);
+        requests.Should().Equal(null, "c1", "c2", null);
+    }
+
+    [Fact]
+    public async Task Matching_domain_event_clears_items_and_reloads_first_page()
+    {
+        var api = new ScriptedApplicationApi();
+        var stateFeed = new StateFeed();
+        api.WatchState = (_, _, ct) => stateFeed.Watch(ct);
+        await using var coordinator = new ApplicationStateCoordinator(
+            api,
+            control: null,
+            resync: null,
+            options: new ApplicationStateCoordinatorOptions
+            {
+                ReconnectBaseDelay = TimeSpan.FromMilliseconds(1),
+                ReconnectMaxDelay = TimeSpan.FromMilliseconds(5),
+                MaxReconnectAttempts = 1,
+            },
+            initialCursor: new StateCursor(0, "gen-1", "epoch-1"));
+        var stamps = Channel.CreateUnbounded<StateStamp>();
+        coordinator.StampChanged += stamp => stamps.Writer.TryWrite(stamp);
+        await coordinator.StartAsync();
+
+        var calls = 0;
+        async Task<Page<string>> Load(PageRequest request, CancellationToken ct)
+        {
+            var call = Interlocked.Increment(ref calls);
+            await Task.Yield();
+            var stamp = coordinator.CurrentStamp!.Value;
+            return call == 1
+                ? new Page<string>(["old"], "old-cursor", stamp.CatalogGeneration, stamp.Revision, stamp.DaemonEpoch)
+                : new Page<string>(["new"], null, stamp.CatalogGeneration, stamp.Revision, stamp.DaemonEpoch);
+        }
+
+        await using var feed = new PagedFeed<string>(
+            Load,
+            pageSize: 10,
+            state: coordinator,
+            descriptor: new QueryDescriptor(new QueryKey("targets", "list"), ["targets"]));
+        await feed.LoadFirstAsync();
+        Items(feed).Should().Equal("old");
+
+        stateFeed.Emit(Stamps.Domain(1, "targets"));
+        await stamps.Reader.ReadAsync().AsTask().TimeoutAsync();
+        await AsyncWait.UntilAsync(
+            () => feed.Items.Count == 1 && feed.Items[0] == "new",
+            because: "matching domain invalidation should reload the first page");
+        Items(feed).Should().Equal("new");
+        feed.Stamp.Should().Be(new StateStamp("gen-1", 1, "epoch-1"));
+        feed.NextCursor.Should().BeNull();
+        calls.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task LoadMore_after_unrelated_state_revision_reloads_first_page_instead_of_using_stale_cursor()
+    {
+        var api = new ScriptedApplicationApi();
+        var stateFeed = new StateFeed();
+        api.WatchState = (_, _, ct) => stateFeed.Watch(ct);
+        await using var coordinator = new ApplicationStateCoordinator(
+            api,
+            control: null,
+            resync: null,
+            options: new ApplicationStateCoordinatorOptions
+            {
+                ReconnectBaseDelay = TimeSpan.FromMilliseconds(1),
+                ReconnectMaxDelay = TimeSpan.FromMilliseconds(5),
+                MaxReconnectAttempts = 1,
+            },
+            initialCursor: new StateCursor(0, "gen-1", "epoch-1"));
+        var stamps = Channel.CreateUnbounded<StateStamp>();
+        coordinator.StampChanged += stamp => stamps.Writer.TryWrite(stamp);
+        await coordinator.StartAsync();
+
+        var requests = new List<string?>();
+        async Task<Page<string>> Load(PageRequest request, CancellationToken ct)
+        {
+            requests.Add(request.Cursor);
+            await Task.Yield();
+            var stamp = coordinator.CurrentStamp!.Value;
+            return stamp.Revision == 0
+                ? new Page<string>(["a"], "c1", stamp.CatalogGeneration, stamp.Revision, stamp.DaemonEpoch)
+                : new Page<string>(["b"], null, stamp.CatalogGeneration, stamp.Revision, stamp.DaemonEpoch);
+        }
+
+        await using var feed = new PagedFeed<string>(
+            Load,
+            pageSize: 1,
+            state: coordinator,
+            descriptor: new QueryDescriptor(new QueryKey("targets", "scoped"), ["targets"]));
+        await feed.LoadFirstAsync();
+        Items(feed).Should().Equal("a");
+
+        stateFeed.Emit(Stamps.Domain(1, "content"));
+        await stamps.Reader.ReadAsync().AsTask().TimeoutAsync();
+        Items(feed).Should().Equal("a");
+
+        await feed.LoadMoreAsync();
+        Items(feed).Should().Equal("b");
+        requests.Should().Equal(null, null);
+    }
+
+    [Fact]
+    public async Task New_first_load_cancels_previous_load()
+    {
+        var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstCanceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        async Task<Page<string>> Load(PageRequest request, CancellationToken ct)
+        {
+            if (Interlocked.Increment(ref calls) == 1)
+            {
+                firstStarted.TrySetResult();
+                try
+                {
+                    await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+                    return new Page<string>(["never"], null, "gen-1", 0, "epoch-1");
+                }
+                catch (OperationCanceledException)
+                {
+                    firstCanceled.TrySetResult();
+                    throw;
+                }
+            }
+            await Task.Yield();
+            return new Page<string>(["second"], null, "gen-1", 1, "epoch-1");
+        }
+
+        await using var feed = new PagedFeed<string>(Load, pageSize: 5);
+        var first = feed.LoadFirstAsync();
+        await firstStarted.Task.TimeoutAsync();
+        await feed.LoadFirstAsync();
+        await firstCanceled.Task.TimeoutAsync();
+        await first.TimeoutAsync();
+        Items(feed).Should().Equal("second");
+    }
+}

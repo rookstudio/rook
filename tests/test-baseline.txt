@@ -1,3 +1,4 @@
+Rook.Desktop.Core.Tests=92+0
 Re.Acceptance.Tests=5+0
 Re.Application.Tests=394+0
 Re.Cli.Tests=812+0

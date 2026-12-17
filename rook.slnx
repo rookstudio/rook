@@ -3,6 +3,10 @@
     <Project Path="modules/Re.Module.Accounts/Re.Module.Accounts.csproj" />
     <Project Path="modules/Re.Module.Sharing/Re.Module.Sharing.csproj" />
   </Folder>
+  <Folder Name="/Desktop/">
+    <Project Path="apps/desktop/Rook.Desktop.Core/Rook.Desktop.Core.csproj" />
+    <Project Path="apps/desktop/Rook.Desktop.Core.Tests/Rook.Desktop.Core.Tests.csproj" />
+  </Folder>
   <Folder Name="/Launcher/">
     <Project Path="src/Re.Module.Analyzers/Re.Module.Analyzers.csproj" />
     <Project Path="src/Re.Host/Re.Host.csproj" />
@@ -39,6 +43,7 @@
     <Project Path="tools/Re.Daemon.AotProbe/Re.Daemon.AotProbe.csproj" />
     <Project Path="tools/Re.ReleaseInventory/Re.ReleaseInventory.csproj" />
     <Project Path="tools/Re.SandboxProbe/Re.SandboxProbe.csproj" />
+    <Project Path="tools/Rook.Desktop.Core.AotProbe/Rook.Desktop.Core.AotProbe.csproj" />
   </Folder>
   <Folder Name="/Tests/">
     <Project Path="tests/Re.Host.Tests/Re.Host.Tests.csproj" />

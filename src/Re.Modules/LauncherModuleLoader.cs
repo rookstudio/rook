@@ -19,6 +19,20 @@ using Re.GameKit;
 
 namespace Re.Modules;
 
+/// <summary>One directory the release-authority admission seam refused before it could enter the
+/// candidate set. The error text is also recorded in <see cref="LauncherModuleSet.Errors"/>; the
+/// typed fields keep the refusal reason available to diagnostics and tests.</summary>
+internal sealed record ModuleReleaseRefusal(
+    string Directory,
+    string? ModuleId,
+    ModuleReleaseInventoryEntry? Entry,
+    ReleaseInventoryStatus Status,
+    ReleaseInventoryReason Reason,
+    string Error)
+{
+    internal bool IsReserved => Status == ReleaseInventoryStatus.Reserved;
+}
+
 /// <summary>One module after registration, with the plugin identities it contributed.</summary>
 public sealed record LoadedModule(
     ILauncherModule Module,
@@ -225,6 +239,10 @@ public sealed class LauncherModuleSet : IDisposable
 
     /// <summary>Human-readable load failures, surfaced as startup diagnostics.</summary>
     public List<string> Errors { get; } = [];
+
+    /// <summary>Typed release-authority refusals recorded before any candidate was loaded or
+    /// probed. Empty on the legacy authority-null path.</summary>
+    internal List<ModuleReleaseRefusal> ReleaseRefusals { get; } = [];
 
     /// <summary>Non-fatal load observations that are worth surfacing but must not keep the
     /// platform from starting, such as a module carrying a <c>Re.*</c> assembly the loader could
@@ -492,8 +510,8 @@ public static class LauncherModuleLoader
         ModuleRevocationList? revocations = null,
         string? snapshotCacheRoot = null,
         string? activeCommandRoot = null) =>
-        Load([root], services, trustPolicy, now, availableModuleIds, revocations, snapshotCacheRoot,
-            activeCommandRoot);
+        LoadCore([root], services, trustPolicy, now, availableModuleIds, revocations,
+            snapshotCacheRoot, activeCommandRoot, authority: null);
 
     /// <summary>Loads every module under each root in order. Bundled roots belong before the
     /// writable user root; a duplicate id keeps the first manifest and reports the later one.
@@ -508,7 +526,68 @@ public static class LauncherModuleLoader
         IReadOnlySet<string>? availableModuleIds = null,
         ModuleRevocationList? revocations = null,
         string? snapshotCacheRoot = null,
-        string? activeCommandRoot = null)
+        string? activeCommandRoot = null) =>
+        LoadCore(roots, services, trustPolicy, now, availableModuleIds, revocations,
+            snapshotCacheRoot, activeCommandRoot, authority: null);
+
+    /// <summary>Release-authority admission seam. When <paramref name="authority"/> is supplied,
+    /// every manifest directory is classified against the verified protected release inventory
+    /// before dedupe, ordering, sibling resolution, snapshot/cache lookup or CLR probing. Only an
+    /// exact host <see cref="ReleaseInventoryStatus.ReleaseMember"/> directory enters the
+    /// candidate set; all other directories are refused and recorded without loading.</summary>
+    internal static LauncherModuleSet Load(
+        string root,
+        ModuleServices services,
+        ModuleTrustPolicy? trustPolicy,
+        DateTimeOffset? now,
+        IReadOnlySet<string>? availableModuleIds,
+        ModuleRevocationList? revocations,
+        string? snapshotCacheRoot,
+        string? activeCommandRoot,
+        ModuleReleaseAuthority? authority) =>
+        LoadCore([root], services, trustPolicy, now, availableModuleIds, revocations,
+            snapshotCacheRoot, activeCommandRoot, authority);
+
+    /// <summary>Release-authority admission seam with default policy over one root.</summary>
+    internal static LauncherModuleSet Load(
+        string root,
+        ModuleServices services,
+        ModuleReleaseAuthority? authority) =>
+        Load(root, services, null, null, null, null, null, null, authority);
+
+    /// <summary>Release-authority admission seam over multiple roots. Root order never authorizes
+    /// a directory: every candidate must independently match its exact release inventory entry
+    /// and resolve physically inside the verified release root.</summary>
+    internal static LauncherModuleSet Load(
+        IReadOnlyList<string> roots,
+        ModuleServices services,
+        ModuleTrustPolicy? trustPolicy,
+        DateTimeOffset? now,
+        IReadOnlySet<string>? availableModuleIds,
+        ModuleRevocationList? revocations,
+        string? snapshotCacheRoot,
+        string? activeCommandRoot,
+        ModuleReleaseAuthority? authority) =>
+        LoadCore(roots, services, trustPolicy, now, availableModuleIds, revocations,
+            snapshotCacheRoot, activeCommandRoot, authority);
+
+    /// <summary>Release-authority admission seam over multiple roots with default policy.</summary>
+    internal static LauncherModuleSet Load(
+        IReadOnlyList<string> roots,
+        ModuleServices services,
+        ModuleReleaseAuthority? authority) =>
+        Load(roots, services, null, null, null, null, null, null, authority);
+
+    private static LauncherModuleSet LoadCore(
+        IReadOnlyList<string> roots,
+        ModuleServices services,
+        ModuleTrustPolicy? trustPolicy,
+        DateTimeOffset? now,
+        IReadOnlySet<string>? availableModuleIds,
+        ModuleRevocationList? revocations,
+        string? snapshotCacheRoot,
+        string? activeCommandRoot,
+        ModuleReleaseAuthority? authority)
     {
         StartupTrace.Mark("loader: start");
         if (services.Find<AccountProviderRegistry>() is null)
@@ -528,6 +607,7 @@ public static class LauncherModuleLoader
         var dynamicSources = services.Find<DynamicCommandSourceRegistry>();
         result.AttachDynamicSourceRegistry(dynamicSources);
         var manifests = new List<ModuleManifest>();
+        var candidateDirectories = new List<string>();
         foreach (var root in roots)
         {
             if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
@@ -539,12 +619,102 @@ public static class LauncherModuleLoader
                 if (!File.Exists(manifestPath))
                     continue;
 
+                candidateDirectories.Add(directory);
+            }
+        }
+
+        if (authority is null)
+        {
+            foreach (var directory in candidateDirectories)
+            {
                 if (!ModuleManifestReader.TryRead(directory, out var manifest, out var error))
                 {
                     result.Errors.Add(error);
                     continue;
                 }
 
+                manifests.Add(manifest);
+            }
+        }
+        else
+        {
+            // Release admission is decided before dedupe, ordering, dependency resolution,
+            // snapshot lookup or any PE/CLR probing. A directory enters the candidate set only
+            // when its manifest id resolves to an exact host release entry whose bytes match and
+            // whose physical path is inside the verified release image.
+            var classified = new List<(string Directory, ModuleReleaseInventoryEntry Entry)>();
+            foreach (var directory in candidateDirectories)
+            {
+                var match = authority.CheckDirectory(directory);
+                if (!match.IsReleaseMember
+                    || match.Entry is null
+                    || !string.Equals(
+                        match.Entry.Role,
+                        ModuleReleaseInventoryEntry.HostRole,
+                        StringComparison.Ordinal))
+                {
+                    if (match.IsReleaseMember)
+                    {
+                        match = new ModuleReleaseInventoryMatch(
+                            ReleaseInventoryStatus.Reserved,
+                            ReleaseInventoryReason.NonHostRole,
+                            match.Entry,
+                            match.Entry is null
+                                ? $"Module directory '{directory}' has no release inventory entry."
+                                : $"Module '{match.Entry.Id}' is recorded in the release inventory "
+                                  + $"with role '{match.Entry.Role}', not "
+                                  + $"'{ModuleReleaseInventoryEntry.HostRole}'.");
+                    }
+                    RecordReleaseRefusal(result, authority, directory, match);
+                    continue;
+                }
+
+                classified.Add((directory, match.Entry));
+            }
+
+            // One inventory id reserves exactly one host directory. If two directories match the
+            // same exact entry, refuse both rather than admitting whichever root or name came
+            // first.
+            var admittedDirectories = new List<(string Directory, ModuleReleaseInventoryEntry Entry)>();
+            foreach (var group in classified.GroupBy(item => item.Entry.Id, StringComparer.Ordinal))
+            {
+                var items = group.ToArray();
+                if (items.Length > 1)
+                {
+                    foreach (var item in items)
+                    {
+                        RecordReleaseRefusal(
+                            result,
+                            authority,
+                            item.Directory,
+                            new ModuleReleaseInventoryMatch(
+                                ReleaseInventoryStatus.Mismatch,
+                                ReleaseInventoryReason.EntryMismatch,
+                                item.Entry,
+                                $"Module '{item.Entry.Id}' matches more than one release "
+                                + $"directory; '{item.Directory}' is refused because a reserved "
+                                + "release id admits one directory."));
+                    }
+                    continue;
+                }
+                admittedDirectories.Add(items[0]);
+            }
+
+            foreach (var (directory, entry) in admittedDirectories)
+            {
+                if (!ModuleManifestReader.TryRead(directory, out var manifest, out var error))
+                {
+                    RecordReleaseRefusal(
+                        result,
+                        authority,
+                        directory,
+                        new ModuleReleaseInventoryMatch(
+                            ReleaseInventoryStatus.Invalid,
+                            ReleaseInventoryReason.InvalidManifest,
+                            entry,
+                            error));
+                    continue;
+                }
                 manifests.Add(manifest);
             }
         }
@@ -656,7 +826,10 @@ public static class LauncherModuleLoader
         foreach (var manifest in unique)
             ReportUnclassifiedAssemblies(manifest, result.Warnings);
 
-        var ordered = Order(unique, result.Errors, availableModuleIds);
+        // With release authority, the dependency closure may only see admitted release members;
+        // externally-declared availability cannot substitute for a refused or unlisted module.
+        var dependencyAvailability = authority is null ? availableModuleIds : null;
+        var ordered = Order(unique, result.Errors, dependencyAvailability);
         var seenPluginIds = new HashSet<PluginId>();
         var seenProbeIds = new HashSet<string>(StringComparer.Ordinal);
         var seenGameIds = new HashSet<string>(StringComparer.Ordinal);
@@ -899,7 +1072,7 @@ public static class LauncherModuleLoader
             var trust = admission.Trust;
             var abi = admission.Abi;
             var missingDependency = MissingAdmissionDependency(
-                manifest, loadedModuleIds, availableModuleIds);
+                manifest, loadedModuleIds, dependencyAvailability);
             if (missingDependency is not null)
             {
                 result.Errors.Add(
@@ -1477,6 +1650,48 @@ public static class LauncherModuleLoader
                 + "register a command group for it; the filtered composition is incomplete.");
         }
         return result;
+    }
+
+    /// <summary>Records one refused directory as both a concise startup error and a typed refusal
+    /// entry, without touching snapshots or loading any assembly.</summary>
+    private static void RecordReleaseRefusal(
+        LauncherModuleSet result,
+        ModuleReleaseAuthority authority,
+        string directory,
+        ModuleReleaseInventoryMatch match)
+    {
+        var error = match.Error;
+        if (string.IsNullOrWhiteSpace(error))
+        {
+            error = match.Status switch
+            {
+                ReleaseInventoryStatus.NotListed =>
+                    $"Module directory '{directory}' is not listed in release inventory "
+                    + $"'{authority.Inventory.ReleaseId}' ({authority.Inventory.Rid}); refused.",
+                ReleaseInventoryStatus.Reserved =>
+                    $"Module directory '{directory}' is reserved by the release inventory with a "
+                    + "non-host role; refused.",
+                ReleaseInventoryStatus.OutsideReleaseRoot =>
+                    $"Module directory '{directory}' is outside the verified release image; "
+                    + "refused.",
+                ReleaseInventoryStatus.Mismatch =>
+                    $"Module directory '{directory}' does not match its release inventory entry; "
+                    + "refused.",
+                ReleaseInventoryStatus.Invalid =>
+                    $"Module directory '{directory}' could not be validated against the release "
+                    + "inventory; refused.",
+                _ => $"Module directory '{directory}' is not an admitted release member; refused.",
+            };
+        }
+
+        result.Errors.Add(error);
+        result.ReleaseRefusals.Add(new ModuleReleaseRefusal(
+            directory,
+            match.Entry?.Id,
+            match.Entry,
+            match.Status,
+            match.Reason,
+            error));
     }
 
     /// <summary>Withdraws the netplay adapters this module added when the generation unloads. The

@@ -244,16 +244,6 @@ step 'sandbox laboratory fixture checks'
 step 'SDK package consumer'
 ./scripts/check-sdk-consumer.sh || fail 'SDK package is not self-contained'
 
-step 'desktop payload contract'
-./scripts/check-gui-payloads.sh || fail 'the generated GUI payload contract is out of date'
-
-if command -v flutter >/dev/null 2>&1; then
-    step 'desktop analyze and unit tests'
-    (cd apps/desktop && flutter analyze && flutter test) || fail 'desktop tests'
-else
-    printf '\ndesktop checks skipped: flutter is not installed on this host\n'
-fi
-
 step 'test'
 log=$(mktemp)
 trap 'rm -f "$log" "${actual_totals:-}"' EXIT
@@ -433,13 +423,6 @@ step 'module signature payload'
 
 step 'signed release update'
 ./scripts/check-release-update.sh "$archive" || fail 'signed release update'
-
-step 'desktop package'
-if command -v flutter >/dev/null 2>&1; then
-  ./scripts/check-desktop-package.sh --build || fail 'desktop package check'
-else
-  printf 'desktop package skipped: flutter is not installed on this host\n'
-fi
 
 # Stamped after every archive-writing step and before the sums that describe them: the commit,
 # dirty flag, environment and archive digest travel together, and release checksums sign exactly

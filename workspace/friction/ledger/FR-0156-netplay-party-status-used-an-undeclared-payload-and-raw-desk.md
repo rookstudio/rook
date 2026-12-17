@@ -7,8 +7,7 @@
 - **Fixed:** 2026-12-15
 - **Guard:** test: rook-modules/tests/Re.Module.Netplay.Tests/NetplayOperationsTests.cs
 - **Guard:** test: rook-modules/tests/Re.Module.Netplay.Tests/NetplayModuleTests.cs
-- **Guard:** test: rook/apps/desktop/test/party_page_test.dart
-- **Guard:** check: rook/scripts/check-gui-payloads.sh
+- **Guard:** check: rook/scripts/check-architecture.sh
 - **Guard:** gate: rook-modules/gate.sh
 - **Source:** `rook-modules/modules/Re.Module.Netplay/PartyCommands.cs`
 
@@ -40,6 +39,6 @@ decoder and uses a text game-id field instead of a hardcoded value.
 ## Prevention
 
 `NetplayOperationsTests` asserts payload JSON and field presence across all paths plus lifecycle
-edge cases; `NetplayModuleTests` checks the command payload declarations; `party_page_test.dart`
-decodes typed payloads in the widget surface. `check-gui-payloads.sh` keeps the generated schema in
-sync with module declarations.
+edge cases; `NetplayModuleTests` checks the command payload declarations. The legacy desktop widget
+test and generated schema were removed with the desktop shell, and
+`rook/scripts/check-architecture.sh` refuses those legacy paths from returning.

@@ -201,7 +201,7 @@ internal sealed class ProductUpdateService(
             throw new ProductUpdateException(
                 "UPDATE_DESKTOP_NOT_INSTALLED",
                 $"No desktop bundle is installed at {paths.DesktopRoot}. "
-                + "Install it once with scripts/install-desktop.sh.");
+                + "Install a desktop bundle there before applying desktop updates.");
         }
 
         if (!stage)
@@ -1007,7 +1007,7 @@ internal sealed class ProductUpdateService(
     }
 
     /// <summary>Stages a validated desktop tree beside the install root. The next run.sh launch
-    /// swaps it in, so a running Flutter shell never loses assets to a rename underneath it.</summary>
+    /// swaps it in, so a running desktop client never loses files to a rename underneath it.</summary>
     private void StageDesktop(string staging)
     {
         var parent = Path.GetDirectoryName(paths.DesktopRoot)
@@ -1157,7 +1157,7 @@ internal sealed class ProductUpdateService(
     {
         if (OperatingSystem.IsWindows())
             return;
-        foreach (var name in new[] { "run.sh", "rook_desktop", "rl", "install-desktop.sh" })
+        foreach (var name in new[] { "run.sh", "rook_desktop", "rl" })
         {
             var path = Path.Combine(root, name);
             if (!File.Exists(path))

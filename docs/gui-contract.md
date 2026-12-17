@@ -2,10 +2,11 @@
 
 Status: current · Owner: rook · Read next: [game-module.md](game-module.md)
 
-This document is the seam a GUI builds on. The Flutter shell in `apps/desktop` is an early product
-surface, not a stable release, and the CLI's `--json` envelope is the machine contract. The typed
-daemon client is the supported operation transport. The contract fixes the machine surface so a
-graphical client does not have to parse terminal text or reimplement product rules.
+This document is the seam a GUI builds on. The CLI's `--json` envelope is the machine contract,
+and the typed daemon protocol and `Re.Daemon.Client` are the supported operation transport. A
+separate C# desktop client over the typed daemon API is planned, but no desktop client is packaged
+in this tree yet. The contract fixes the machine surface so a graphical client does not have to
+parse terminal text or reimplement product rules.
 
 ## Read the same commands as the terminal
 
@@ -120,15 +121,9 @@ declaration the host loaded:
 }
 ```
 
-The generated Dart models and the JSON schema live in
-`apps/desktop/lib/src/domain/payloads.g.dart` and `protocol/payload-schemas.json`; both are produced
-by `tools/Re.PayloadGen` from the declared payload records and checked in the gate with
-`scripts/check-gui-payloads.sh`. The generator follows nested records, arrays and dictionaries and
-emits one `fromJson`/`toJson` class per reachable type plus the payload dispatcher. The generator
-reads the launcher assemblies and every official module manifest/assembly discovered from the
-sibling `rook-modules` and `rook-games` checkouts and unions their declared payload roots. A
-third-party module payload not in that union stays a raw map for its own adapter; a known type with
-a newer `schemaVersion` is refused rather than coerced.
+A desktop client consumes the typed payloads directly over the typed daemon client; no custom
+generated payload schema is kept in this repository. A third-party module payload stays a raw map
+for its own adapter; a known type with a newer `schemaVersion` is refused rather than coerced.
 
 A game module contributes this metadata through its normal command declarations. A typed payload
 is declared with `[Payload(typeof(...))]`; the catalog carries the resulting type name.
@@ -141,13 +136,14 @@ command that explains the plan; a form runs it with the same named/positional va
 submit a consent-bearing command until the preview succeeds. None of these fields is authorization:
 the command still refuses without its flags.
 
-The GUI derives its paths and forms from it; it never names a game command. The Modules page uses
-the same catalog for `module install`, `verify`, `update` and `remove`, and runs `module audit` as a
-plain read-only command. A module package argument declares `File`, so the generated form offers a
-browse control; the backend accepts either that archive or a directory. After a successful change
-the page refreshes the overview and the command catalog, because a separately installed game adds
-a new workspace and command root. The Discover page renders `module registry list`; its install
-control runs `module registry install <id>` and refreshes the same overview/catalog.
+A desktop client derives its paths and forms from the catalog; it never names a game command. The
+module workspace uses the same catalog for `module install`, `verify`, `update` and `remove`, and
+runs `module audit` as a plain read-only command. A module package argument declares `File`, so the
+generated form offers a browse control; the backend accepts either that archive or a directory.
+After a successful change the surface refreshes the overview and the command catalog, because a
+separately installed game adds a new workspace and command root. The discovery view renders
+`module registry list`; its install control runs `module registry install <id>` and refreshes the
+same overview/catalog.
 
 ### Payload-bearing commands
 
@@ -275,9 +271,8 @@ affordances and never infers an edit from the presence of rows. Mutations go bac
 `rl content enable|disable|order|sort` with `--yes`, and each returns the profile as it stands after
 the write, so a surface refreshes without a second read. A game with content but no edit capability
 answers `content.no-edit`; a game that supports some edits answers `content.edit-unsupported` for
-the others. The desktop game workspace renders exactly this: `ModsPanel` in
-`apps/desktop/lib/src/ui/mods_panel.dart` is game-neutral and draws a profile's rows, its drag
-handles, its toggles and its conflict banner from the payload alone.
+the others. A desktop game workspace renders exactly this from the profile payload: rows, drag
+handles, toggles and the conflict banner are derived from the payload alone.
 
 The game-install surface is separate from content on purpose. `GameUpdateCheck` answers one
 question — is the installed client the version the game's own source expects — and carries
@@ -287,15 +282,14 @@ answers `game-update.not-owned` and a surface runs the named command instead. `G
 is the integrity answer: `complete`, `checked`, `missing`, `repaired` and per-file findings with a
 stable `kind`, so a table can mark a row without parsing prose. `checksKind` (`files`, `presence`,
 `manifest`) says what the count counted, because two games' numbers are not comparable. A repair
-never moves the version. The desktop renders this as the client card in
-`apps/desktop/lib/src/ui/client_update_card.dart`: check, selectable versions, verify findings and
-the hand-off button, all driven by these payloads.
-The desktop can render both from the payload alone; the mod table is unrelated and stays content.
+never moves the version. A desktop client renders this as a client card from these payloads: check,
+selectable versions, verify findings and the hand-off button, all driven by the typed data. The
+mod table is unrelated and stays content.
 
 The machine contract carries no game-shaped message. The home-screen read is the `overview`
-command payload: the shell decodes `data.payload` (`LauncherOverview`) into its own plain models
-under `apps/desktop/lib/src/domain`. Adding a product payload therefore never changes the
-transport; a game with richer state reaches the surface through the same typed payload JSON.
+command payload: a desktop client decodes `data.payload` (`LauncherOverview`) into its own models.
+Adding a product payload therefore never changes the transport; a game with richer state reaches
+the surface through the same typed payload JSON.
 
 Each game row carries `installState`, a safe `installDetail`, and optional structured
 `installEvidence` (`source`, `buildId`, `updatedAt`). The evidence comes from local manifests only;
@@ -335,10 +329,10 @@ retained terminal operations and marks interrupted work as recovery-required.
 The command catalog (`rl commands`) describes every declared command path and parameter. A surface
 uses the catalog to build forms and route commands: a surface must send commands declared
 `long-running` or `external-handoff` through an operation, and the generated form hides its
-synchronous Run button for those commands. The Flutter shell uses `rl commands` to build one
-generated workspace per installed game module and `rl overview` for game status and instances; the
-same generator serves Minecraft, Sunrise and any future module. The raw runner in Tools covers the
-low-level diagnostic commands (`plan`, `plugin`, `journal`, `kernel`, `present`, `contain`,
+synchronous Run button for those commands. A future C# desktop client can use `rl commands` to
+build one generated workspace per installed game module and `rl overview` for game status and
+instances; the same generator serves Minecraft, Sunrise and any future module. A raw runner covers
+the low-level diagnostic commands (`plan`, `plugin`, `journal`, `kernel`, `present`, `contain`,
 `kinds`, `completion`, `attach`).
 
 ## Host a GUI prompt
@@ -364,7 +358,7 @@ The same host services a CLI uses are the GUI's services:
   game-specific strings. `stats` is the platform play-time block for the same game; it comes from
   the launch boundary, not from the game's own counter.
 - `IServerBrowser` contributions feed `rl servers`; its `LauncherServerBrowserList` payload has a
-  generated desktop renderer, so a new server-oriented game needs no Dart code.
+  generated desktop renderer, so a new server-oriented game needs no per-game client code.
 - `ISecretVault` for credentials; never pass credential values through a payload.
 
 For a daemon-backed surface, the bridge is explicit:
@@ -394,14 +388,14 @@ The choice is per form submission, not remembered across commands.
   `--allow-launch` values instead of inferring consent from a click.
 - Long installs, repairs, mod/pack applies and Java installs can run as daemon operations once
   `rl daemon start` is running; the daemon streams `OperationProgress` frames. `rl attach OP
-  --follow` streams those frames on standard error in machine mode, and the desktop Tools page
-  uses it to follow an operation without owning the work.
+  --follow` streams those frames on standard error in machine mode, and a desktop client can use
+  it to follow an operation without owning the work.
 - Launch supervises the game process. A GUI that wants the game in its own process tree should call
   the launch workflow through a host instead of treating it as a fire-and-forget command.
 
 ## Not yet covered
 
+- A desktop client in this repository: the typed daemon API and this contract are the seam for a
+  separate C# client to be added later.
 - A reusable `Re.Host`-level GUI host library (today the composition is an executable).
-- A native Windows/macOS packaged GUI; the Linux versioned bundle, desktop entry and
-  install/uninstall path are covered by the gate. Visual redesign remains separate.
-- Windows/macOS packaging and support.
+- Desktop packaging and Windows/macOS support.

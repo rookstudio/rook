@@ -1,11 +1,11 @@
-; Per-user Rook installer. The package is assembled by scripts/package-windows.ps1:
-;   bin\{rl, rl-complete}.exe, bin\modules\, app\ (Flutter shell).
+; Per-user Rook CLI installer. The package is assembled by scripts/package-windows.ps1:
+;   bin\{rl, rl-complete}.exe, bin\modules\, VERSION, LICENSE, LICENSES\
 ;
 ; Build:
 ;   ISCC.exe /DAppVersion=0.1.0-pre /DStageDir=..\artifacts\rook-win-x64 installer\rook.iss
 ;
 ; The installer is deliberately per-user (PrivilegesRequired=lowest): the launcher and game state
-; all live under the signed-in user's profile, so installation and updates need no UAC.
+; all live under the signed-in user's profile, so installation needs no UAC.
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -30,7 +30,7 @@ ArchitecturesAllowed=x64compatible
 OutputDir=..\artifacts
 OutputBaseFilename=Rook-Setup-{#AppVersion}
 SetupIconFile=..\src\Re.Cli.App\Brand\rl.ico
-UninstallDisplayIcon={app}\app\rook_desktop.exe
+UninstallDisplayIcon={app}\bin\rl.exe
 UninstallDisplayName=Rook
 SetupMutex=RookSetupMutex
 Compression=lzma2/max
@@ -45,12 +45,6 @@ SetupLogging=yes
 
 [Files]
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-
-[Icons]
-Name: "{userprograms}\Rook"; Filename: "{app}\app\rook_desktop.exe"; WorkingDir: "{app}\app"; Comment: "Rook desktop"
-
-[Run]
-Filename: "{app}\app\rook_desktop.exe"; Description: "Launch Rook"; WorkingDir: "{app}\app"; Flags: nowait postinstall skipifsilent
 
 [Code]
 const
@@ -149,82 +143,4 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usPostUninstall then
     RemoveFromPath(ExpandConstant('{app}\bin'));
-end;
-
-const
-  SynchronizeAccess = $00100000;
-  WaitObject0 = 0;
-
-function OpenProcess(Access: LongWord; Inherit: Boolean; Pid: LongWord): THandle;
-  external 'OpenProcess@kernel32.dll stdcall';
-function WaitForSingleObject(Handle: THandle; Timeout: LongWord): LongWord;
-  external 'WaitForSingleObject@kernel32.dll stdcall';
-function CloseHandle(Handle: THandle): Boolean;
-  external 'CloseHandle@kernel32.dll stdcall';
-
-// The in-app updater launches this installer with /WAITPID=<running app pid> and /RELAUNCH.
-// The wait covers the named process before setup replaces the install tree.
-function WaitForUpdatingLauncher(): Boolean;
-var
-  Pid: LongWord;
-  Process: THandle;
-begin
-  Pid := StrToIntDef(ExpandConstant('{param:WAITPID|0}'), 0);
-  if Pid = 0 then
-    Result := True
-  else
-  begin
-    Process := OpenProcess(SynchronizeAccess, False, Pid);
-    if Process = 0 then
-      Result := True
-    else
-    begin
-      Result := WaitForSingleObject(Process, 30000) = WaitObject0;
-      CloseHandle(Process);
-    end;
-  end;
-end;
-
-function PrepareToInstall(var NeedsRestart: Boolean): String;
-begin
-  Result := '';
-  if not WaitForUpdatingLauncher() then
-    Result := 'Rook did not close in time. Close it and run the installer again.';
-end;
-
-function RelaunchRequested(): Boolean;
-var
-  Index: Integer;
-begin
-  Result := False;
-  if WizardSilent then
-  begin
-    for Index := 1 to ParamCount do
-    begin
-      if CompareText(ParamStr(Index), '/RELAUNCH') = 0 then
-        Result := True;
-    end;
-  end;
-end;
-
-procedure DeinitializeSetup();
-var
-  ResultCode: Integer;
-  Desktop: String;
-begin
-  if RelaunchRequested() then
-  begin
-    Desktop := ExpandConstant('{app}\app\rook_desktop.exe');
-    if FileExists(Desktop) then
-    begin
-      Log('Relaunching ' + Desktop);
-      // Start in this process first: ExecAsOriginalUser can defer the child until after setup
-      // exits on a hardened runner, which leaves the update looking like it never relaunched.
-      // The per-user installer normally runs unelevated; fall back to the original-user context
-      // when a direct start is refused.
-      if not Exec(Desktop, '', ExpandConstant('{app}\app'), SW_SHOWNORMAL, ewNoWait, ResultCode) then
-        ExecAsOriginalUser(Desktop, '', ExpandConstant('{app}\app'), SW_SHOWNORMAL,
-          ewNoWait, ResultCode);
-    end;
-  end;
 end;

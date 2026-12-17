@@ -5,10 +5,9 @@
 - **Area:** launcher/desktop
 - **Found:** 2026-12-15
 - **Fixed:** 2026-12-15
-- **Guard:** test: rook/apps/desktop/test/fake_launcher_gateway_test.dart
-- **Guard:** test: rook/apps/desktop/test/widget_test.dart
+- **Guard:** check: rook/scripts/check-architecture.sh
 - **Guard:** gate: rook/gate.sh
-- **Source:** `rook/apps/desktop/lib/src/backend/fake_launcher_gateway.dart`
+- **Source:** `rook/docs/gui-contract.md`
 
 ## Symptom
 
@@ -32,6 +31,6 @@ keep working without a game dependency.
 
 ## Prevention
 
-`fake_launcher_gateway_test.dart` exercises both the generic protocol fake and the test-only demo
-gateway, and the shipped `fake_launcher_gateway.dart` contains no game/provider names (checked by
-the cleanup sweep and `flutter analyze`/`flutter test` in the launcher gate).
+The legacy desktop shell and its fake gateway were removed in the desktop cutover; a future C#
+desktop client uses the typed daemon client and explicit test doubles. `rook/scripts/check-architecture.sh`
+refuses the removed desktop stack from returning, and `rook/gate.sh` keeps the base game-free.

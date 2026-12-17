@@ -6,15 +6,11 @@ Status: current · Owner: rook · Read next: [releasing.md](releasing.md)
 
 ```bash
 cd rook
-./gate.sh                         # core gate, build, tests, publish, smoke, desktop package
+./gate.sh                         # core gate, build, tests, publish, smoke
 ./scripts/install-local.sh --archive artifacts/rl-linux-x64.tar.gz
 rl --version
 rl module audit
 ./scripts/check-linux-package.sh artifacts/rl-linux-x64.tar.gz
-./scripts/package-desktop.sh
-./scripts/check-desktop-package.sh
-XDG_DATA_HOME=/tmp/rook-desktop-test \
-  ./scripts/install-desktop.sh artifacts/rook-desktop-linux-x64
 ```
 
 Without a full gate run, `./scripts/install-local.sh` packages the checkout with
@@ -25,15 +21,10 @@ sibling `rook-games`/`rook-modules` checkouts.
 when it is present and fails closed on a mismatch. Publish or distribute the archive and its
 checksum together.
 
-Install roots are separate:
-
-- `${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli` — the CLI binary and bundled modules,
-  exposed as `~/.local/bin/rl`.
-- `${XDG_DATA_HOME:-$HOME/.local/share}/rook/app` — the desktop bundle.
-
-`scripts/install.sh --uninstall` removes only the CLI tree and its symlink.
-`scripts/install-desktop.sh --uninstall` removes only `app`, the desktop entry and the icon. Both
-preserve product data and `rook/user-modules`.
+The CLI install root is `${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli`, exposed as
+`~/.local/bin/rl`. A future separate desktop client will use `${XDG_DATA_HOME:-$HOME/.local/share}/rook/app`;
+no desktop client is packaged in this tree yet. `scripts/install.sh --uninstall` removes only the
+CLI tree and its links and preserves product data and `rook/user-modules`.
 
 Immediately before the first write to an existing product database each UTC day, the launcher
 writes a SQLite snapshot to `product.db.backups/product-YYYYMMDD.db` and keeps the newest seven. A
@@ -105,18 +96,10 @@ module with no backup rules does not block the archive; it is listed as an omiss
 manifest reports `complete: false`, so the gap is visible instead of silent. External-store cards
 (for example Steam apps) are omissions by design and do not clear `complete`.
 
-The desktop package carries the Flutter bundle, `rl`, the modules and a `VERSION` file. `run.sh`
-swaps a staged update and starts the shell; the build sets `RL_REQUIRE_DAEMON=true`, so a failed
-daemon handshake is an error, never a silent fake backend. User-level desktop install writes only:
-
-- `$XDG_DATA_HOME/rook/app/` — the bundle;
-- `$XDG_DATA_HOME/applications/rook.desktop`;
-- `$XDG_DATA_HOME/icons/hicolor/scalable/apps/rook.svg`.
-
-It stages a new bundle and replaces the old tree by rename, and refuses to run while
-`$XDG_DATA_HOME/rook/app/rook_desktop` is running. Pass an archive instead of a
-directory to verify its sibling `.sha256` (or `--sha256 HEX`); `--no-verify` is the explicit
-opt-out.
+No desktop client is packaged in this tree. The typed daemon protocol and `Re.Daemon.Client` are
+ready for a separate C# desktop client. A future desktop bundle will live under
+`$XDG_DATA_HOME/rook/app`; `rl update desktop check|apply|rollback` already targets that root and
+never touches the CLI tree, but no desktop launcher or installer script exists here yet.
 
 Daemon paths: the daemon's Unix socket, `daemon.pid`, startup lease and per-run `daemon.token` live
 under `$XDG_RUNTIME_DIR/rook` (or the `$XDG_DATA_HOME/rook/run` fallback); on Windows
@@ -158,12 +141,11 @@ not set either variable, so the release archive remains reproducible without a s
 
 ## Windows and macOS (native CI, live acceptance still open)
 
-The Windows workflow builds the native CLI, desktop bundle and module suites; the macOS
-workflows build the Apple-silicon CLI, recipes runtime and Minecraft suites, and run the
-detached-daemon smoke. Windows service/socket, Secret Service-equivalent storage, macOS Keychain,
-notarization and signed desktop startup have not been exercised as an end-user acceptance run.
-Treat those as unverified risks; do not claim a signed/notarized release until a native runner
-records the artifact and startup log.
+The Windows workflow builds the native CLI, the per-user CLI installer and module suites; the macOS
+workflow builds the Apple-silicon CLI and runs the detached-daemon smoke. Windows service/socket,
+Secret Service-equivalent storage, macOS Keychain and notarization have not been exercised as an
+end-user acceptance run. Treat those as unverified risks; do not claim a signed/notarized release
+until a native runner records the artifact and startup log.
 
 ## Release checks
 
@@ -174,13 +156,13 @@ tag-triggered through `.github/workflows/sdk-release.yml`. The full procedure an
 1. App and core gates green on the tagged commit, with the `core_commit=` / `respect_version=`
    lines recorded in `artifacts/BUILD-STAMP`; the nightly workspace train is green on the same
    `main`.
-2. `VERSION`, desktop settings and the packaged `rl --version` agree where
-   they describe the same product line; component-specific versions are labelled.
-3. `check-desktop-package.sh`, module provenance, SDK package consumer, package-only SDK scaffold and
-   module template checks pass.
+2. `VERSION` and the packaged `rl --version` agree where they describe the same product line;
+   component-specific versions are labelled.
+3. Module provenance, SDK package consumer, package-only SDK scaffold and module template checks
+   pass.
 4. `rl-linux-x64.tar.gz.sha256`, signed `SHA256SUMS`, and `update.json` plus `.sig` are uploaded and
-   verified by a real install; `check-release-update.sh` also applies and rolls back a synthetic
-   desktop artifact from the same signed manifest.
+   verified by a real install; `check-release-update.sh` also exercises the separate desktop bundle
+   update path from the same signed manifest.
 5. No tag or push is claimed without a reproduced CI run. The private signing key stays outside the
    repository. A release is still blocked until the release workflow has a recorded green run and a
    fresh-clone install is recorded. Artifacts carry a signed checksum; the installer binary itself
@@ -191,9 +173,9 @@ tag-triggered through `.github/workflows/sdk-release.yml`. The full procedure an
 | Gate | Evidence here | What is missing |
 |---|---|---|
 | Linux x64 CLI | gate + `scripts/check-linux-package.sh` install/upgrade/uninstall + smoke | none for the tarball |
-| Linux x64 desktop | versioned bundle, `.desktop`, package check when Flutter is installed | `gate.sh` skips the package step without Flutter; clean-VM window start / screenshot |
-| Windows x64 | native workflow green; build, detached daemon smoke and module suites; package job builds and silently installs/uninstalls the per-user installer | no signed release, Windows update manifest or live game journey |
-| macOS | native workflow green; Apple-silicon CLI, detached daemon smoke, recipes and Minecraft suites | no live game journey, desktop startup, Keychain, signing, notarization or Gatekeeper |
+| Desktop client | typed daemon protocol and `Re.Daemon.Client` | separate C# client, packaging, desktop UI |
+| Windows x64 | native workflow green; build, detached daemon smoke and module suites; package job builds and silently installs/uninstalls the per-user CLI installer | no signed release, Windows update manifest or live game journey |
+| macOS | native workflow green; Apple-silicon CLI and detached daemon smoke | no live game journey, Keychain, signing, notarization or Gatekeeper |
 | Remote/CI | `gate` and `workspace` workflows exist; the workspace check builds consumers against current `main` | no verified push/tag/fresh-clone run; the registry index is published but its release is not exercised from CI |
 
 These rows are blockers, not flaky checks. They must not be marked green from a Linux checkout.
@@ -213,4 +195,5 @@ A committed journal is deleted; the backups stay for `rl update rollback` or
 installed version no longer satisfies the recorded range. Registry downloads live under
 `$XDG_CACHE_HOME/rook/registry`; `rl module cache prune --dry-run` previews removal and
 `rl module cache prune --yes` deletes only expired cache, never installed modules or receipts.
-Desktop in-app updates stage `app.pending`; the packaged `run.sh` swaps it before starting Flutter.
+The desktop update path stages `app.pending` for a future desktop launcher to swap on its next
+start; no desktop client is packaged in this tree yet.

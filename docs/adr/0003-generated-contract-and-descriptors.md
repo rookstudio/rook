@@ -15,9 +15,9 @@ Status: accepted · Owner: rook · Read next: [Module isolation](../module-sandb
    every file size and SHA-256, dependencies, schemas, routes, imports, exports, requested
    scopes, optionality and limits. Reject duplicate keys, unknown fields, noncanonical
    identifiers and ambiguous encodings.
-3. Generate host, client and handler code, WIT bindings, Dart payloads and fixtures from the
-   same schema IR. Every release member and every guest that implements an operation uses the
-   same generated handler interface and host request/validation path; only transport changes.
+3. Generate host, client and handler code, WIT bindings and fixtures from the same schema IR.
+   Every release member and every guest that implements an operation uses the same generated
+   handler interface and host request/validation path; only transport changes.
    Do not add a separate rich in-process API for release members or first-party tests.
 4. Extend only the existing [extension model](../../workspace/extension-model.md) and keyed
    provider registries with descriptor-backed static points. Only catalog-declared points can

@@ -1,9 +1,8 @@
 name: macOS native
 
-# Builds the native CLI and the desktop bundle on Apple silicon, runs the detached daemon smoke and
-# the desktop's analyze/unit tests. This is build/integration evidence, not a live game claim and
-# not a signing/notarization claim: no game client is installed on the runner and the desktop is not
-# started here.
+# Builds the native CLI on Apple silicon and runs the detached daemon smoke. This is
+# build/integration evidence, not a live game claim and not a signing/notarization claim: no game
+# client is installed on the runner.
 on:
   push:
     branches: [main]
@@ -27,7 +26,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: rook
-          submodules: recursive
 
       - uses: actions/checkout@v4
         with:
@@ -55,32 +53,3 @@ jobs:
           "$rl" daemon start --no-color
           trap '"$rl" daemon stop --no-color || true' EXIT
           "$rl" daemon status --no-color
-
-  desktop:
-    name: Analyze, test and build the macOS desktop bundle
-    runs-on: macos-latest
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          path: rook
-          submodules: recursive
-
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-
-      - name: Analyze and unit-test the desktop
-        working-directory: rook/apps/desktop
-        run: |
-          flutter config --enable-macos-desktop
-          flutter pub get
-          flutter analyze
-          flutter test
-
-      - name: Build the macOS bundle
-        working-directory: rook/apps/desktop
-        run: |
-          flutter pub get
-          flutter build macos --release

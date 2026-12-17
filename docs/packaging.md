@@ -24,7 +24,7 @@ paths produce and validate one artifact shape.
   it automatically and fail closed on a mismatch. This is an integrity checksum, not a publisher
   signature.
 - `artifacts/SHA256SUMS` and `artifacts/SHA256SUMS.sig`: the release list covering
-  `rl-linux-x64.tar.gz` and, when built, `rook-desktop-linux-x64.tar.gz`, plus its detached
+  `rl-linux-x64.tar.gz` (and any additional release archive present), plus its detached
   ECDSA P-256 signature. The gate always writes the list; it signs it only when
   `RL_UPDATE_SIGNING_KEY` names the private key.
 
@@ -71,7 +71,7 @@ Module publishes are RID-specific by default: `linux-x64` unless `RID` is set, o
 release scripts keep the `linux-x64` default; portability is opt-in and not a release default.
 With `RL_REQUIRE_SIGNED_MODULES=1` the base publish refuses to run unless `RL_MODULE_SIGNING_KEY`
 is set; the gate sets neither. User installs target `$XDG_DATA_HOME/rook/user-modules`, outside
-both the CLI and desktop install roots.
+the CLI install root and any separate desktop bundle root.
 
 The game and official-module packagers also read the version from `module.json` for the publish
 properties and the archive name (`<id>-<version>.tar.gz`), and fail before building when the
@@ -132,10 +132,9 @@ Signing is optional, so an ordinary gate run never depends on the key. For a rot
 signed by `RL_UPDATE_SIGNING_KEY`. `scripts/build-update-manifest.sh` follows the same convention for
 `update.json.sig` and `update.json.sig.next`.
 
-The installers verify `SHA256SUMS.sig` against the official public key embedded in
-`scripts/install.sh` and `scripts/install-desktop.sh` (the update anchor embedded in
-`OfficialTrust`) before trusting any digest in `SHA256SUMS`, and
-then hash the archive itself. A bad signature or an archive missing from the list is fatal. A
+The installer verifies `SHA256SUMS.sig` against the official public key embedded in
+`scripts/install.sh` (the update anchor embedded in `OfficialTrust`) before trusting any digest in
+`SHA256SUMS`, and then hashes the archive itself. A bad signature or an archive missing from the list is fatal. A
 rotation release keeps the primary `.sig` old-signed and adds `.sig.next` signed by the replacement
 anchor; installers and launchers try the primary first and then the alternate over the same bytes.
 That lets old clients install the transition release while a launcher that already embeds the new
@@ -158,7 +157,6 @@ and requires a modified archive to be rejected before anything is written.
 ```text
 $XDG_DATA_HOME/rook/
   cli/        # CLI binary + bundled modules (install.sh)
-  app/        # desktop bundle (install-desktop.sh)
   user-modules/
 ```
 
@@ -167,39 +165,18 @@ Runtime daemon state lives outside that tree under `$XDG_RUNTIME_DIR/rook`: the 
 socket. On Windows `%LOCALAPPDATA%\rook\run` holds the loopback endpoint record and pid. The token
 is regenerated on each daemon start and is presented in the connection handshake.
 
-`scripts/install.sh` replaces `cli` by staging and rename and links `~/.local/bin/rl`.
-`install-desktop.sh` does the same staging+rename for `app`, verifies signed `SHA256SUMS` or an
-archive's sibling `.sha256` when one is given, and refuses while the installed desktop process is
-running. Neither uninstall touches the other root or `user-modules`.
+`scripts/install.sh` replaces `cli` by staging and rename, links `~/.local/bin/rl`, and verifies
+signed `SHA256SUMS` or an archive's sibling `.sha256` when one is given. Uninstall removes only the
+CLI tree, its links and the completion cache; product data and `user-modules` are preserved. A
+future separate desktop client will use its own `rook/app` root.
 
-## Desktop packaging
+## Windows CLI packaging
 
-The Linux x64 package is built and layout-checked by `gate.sh` when Flutter is available. The
-Windows package is built and installed in CI by `scripts/package-windows.ps1` and
-`scripts/check-windows-package.ps1`; macOS remains unexercised. The Flutter project contains
-`linux/`, `windows/` and `macos/` runners.
-
-`.github/workflows/desktop-packaging.yml` is a manual workflow that builds the raw Windows and
-macOS bundles on their native GitHub runners and uploads them. The Windows native workflow also
-runs this through the installer package job; the raw workflow is not a release path.
-
-## Linux x64 (verified)
-
-```bash
-cd rook/apps/desktop
-flutter build linux --release
-```
-
-The bundle is `build/linux/x64/release/bundle/`; `scripts/package-desktop.sh` assembles the
-game-free `rl` core beside it, and `run.sh` starts the desktop after swapping a staged update.
-
-## Windows (verified package path)
-
-Run on a Windows host with the Visual Studio C++ workload, Inno Setup 6 and Flutter:
+Run on a Windows host with the Visual Studio C++ workload and Inno Setup 6:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1 -CompileInstaller
-powershell -ExecutionPolicy Bypass -File scripts\check-windows-package.ps1 -InstallSmoke
+powershell -ExecutionPolicy Bypass -File scripts\check-windows-package.ps1 -InstallSmoke -PathSmoke
 ```
 
 The package layout is:
@@ -212,46 +189,28 @@ artifacts\rook-win-x64\
   bin\libSkiaSharp.dll
   bin\modules\accounts\
   bin\modules\sharing\
-  app\rook_desktop.exe
-  app\data\...
   VERSION
   LICENSE
   LICENSES\
 ```
 
-The Start Menu shortcut opens `app\rook_desktop.exe`. The installer writes the same tree to
-`%LOCALAPPDATA%\Programs\Rook`, keeps product state under `%LOCALAPPDATA%\rook`, and keeps only
-small configuration under `%APPDATA%\rook`.
-
-The installer is also the update package. It accepts `/WAITPID=<app-pid>` and `/RELAUNCH`:
-`PrepareToInstall` waits for the named process, replaces the installed tree, and `DeinitializeSetup`
-starts the installed desktop when `/RELAUNCH` is present:
-
-```text
-Rook-Setup-<version>.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /WAITPID=<app-pid> /RELAUNCH
-```
-
-`check-windows-package.ps1 -InstallSmoke -UpdateSmoke` exercises the wait, relaunch and uninstall
-path. Product state lives outside the install root, so an update does not rewrite the database,
-kernel workspace or user modules. The installer does not run while a previous setup is active
+The installer writes the same tree to `%LOCALAPPDATA%\Programs\Rook`, adds `bin\` to the per-user
+`PATH` unless `/NOPATH` is passed, and keeps product state under `%LOCALAPPDATA%\rook` with only
+small configuration under `%APPDATA%\rook`. CLI upgrades use `rl update apply`, not the installer.
+Product state lives outside the install root, so an update does not rewrite the database, kernel
+workspace or user modules. The installer does not run while a previous setup is active
 (`SetupMutex`).
 
 Signing is a separate release step: `-SigningCertificateThumbprint` signs and verifies every PE and
 the installer with `signtool`; `-RequireSignature` refuses an unsigned package. A local package
 built without a certificate is a development build, not a release.
 
-## macOS (not exercised here)
+## Desktop client (not packaged here yet)
 
-Run on a macOS host with Xcode command-line tools:
-
-```bash
-cd rook/apps/desktop
-flutter config --enable-macos-desktop
-flutter build macos --release
-```
-
-The expected bundle is `build/macos/Build/Products/Release/rook_desktop.app`. Signing,
-notarization and Keychain behavior are untested.
+No desktop client is packaged in this repository. The typed daemon protocol and `Re.Daemon.Client`
+are ready for a separate C# desktop client; Linux/Windows/macOS desktop packaging and desktop
+update artifacts will be added with that client. `rl update desktop` commands target a separate
+`rook/app` root when such a bundle is installed.
 
 ## Known gaps
 
@@ -260,8 +219,6 @@ notarization and Keychain behavior are untested.
 - Windows token/endpoint files rely on the per-user LocalAppData ACL; an explicit DACL and a
   second-local-user test are still open. Secret storage has no Windows DPAPI/Credential Manager
   backend yet.
-- The desktop package step is skipped when `flutter` is absent, so a gate run on a Flutter-less host
-  proves the CLI and not the desktop bundle.
 - Release signatures authenticate the checksums, not the installer: the embedded public key is the
   anchor, so a replaced installer replaces the anchor. Authenticode is a separate release step.
 - The Linux gate targets Linux x64; Windows has a separate package job and macOS has no automated

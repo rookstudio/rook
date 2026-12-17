@@ -29,7 +29,7 @@ are refused.
 }
 ```
 
-A theme entry contains only the color tokens the desktop understands. Omitted tokens keep the
+A theme entry contains only the color tokens a client understands. Omitted tokens keep the
 built-in scheme; an unknown token is refused rather than silently ignored.
 
 ```json
@@ -42,8 +42,8 @@ built-in scheme; an unknown token is refused rather than silently ignored.
 }
 ```
 
-A locale entry contains one BCP-47 locale and shared-control labels. The desktop applies the labels
-it knows (`back`, `cancel`, `close`, `search`, …); missing keys keep the built-in English text.
+A locale entry contains one BCP-47 locale and shared-control labels. A client applies the labels it
+knows (`back`, `cancel`, `close`, `search`, …); missing keys keep the built-in English text.
 
 ```json
 {
@@ -73,9 +73,9 @@ payload.
 A signed registry may offer `"kind": "assets"`; `rl module registry install <id>` routes such an
 offer to the asset installer and still verifies the registry signature and package digest.
 
-## Desktop
+## Client
 
-The shell reads `rl asset current` on startup and rebuilds its `ThemeData` from the applied theme
-tokens. A locale package changes the shared Prism control labels through the same delegate; the
-launcher's own screen copy remains the built-in text. The Settings page lists installed packages
-and applies one without restarting.
+No desktop client is packaged in this tree yet. A future C# desktop client will read
+`rl asset current` on startup and map the applied theme tokens and shared-control locale labels
+into its own theme and localization layer; the launcher's own screen copy remains the built-in
+text. The asset commands and package validation remain platform behavior.

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# The update anchor exists in three places a release can ship: the launcher constant, the CLI
-# installer and the desktop installer. A rotation that updates one but not the others produces a
-# release that installs or updates only on some paths. Compare the normalized public key and its
-# published fingerprint without trusting a private key.
+# The update anchor exists in two places a release can ship: the launcher constant and the CLI
+# installer. A rotation that updates one but not the other produces a release that installs or
+# updates on only one path. Compare the normalized public key and its published fingerprint
+# without trusting a private key.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -15,12 +15,10 @@ source_file=$("$root/scripts/update-anchor-fingerprint.sh" --path)
 awk '/UpdatePublicKeyPem = """/{f=1;next} f && /^[[:space:]]*"""/{exit} f' \
     "$source_file" |
     sed 's/^[[:space:]]*//' >"$tmp/official.pem"
-for script in install.sh install-desktop.sh; do
-    awk '/^official_release_public_key=\$\(/{f=1;next} f && /^PEM$/{exit} f' \
-        "$root/scripts/$script" |
-        sed 's/^[[:space:]]*//' |
-        grep -E '^(-----|[A-Za-z0-9+/=]+$)' >"$tmp/$script.pem"
-done
+awk '/^official_release_public_key=\$\(/{f=1;next} f && /^PEM$/{exit} f' \
+    "$root/scripts/install.sh" |
+    sed 's/^[[:space:]]*//' |
+    grep -E '^(-----|[A-Za-z0-9+/=]+$)' >"$tmp/install.sh.pem"
 
 grep -q 'BEGIN PUBLIC KEY' "$tmp/official.pem" || {
     printf 'check-trust-anchors: OfficialTrust has no update public key\n' >&2
@@ -28,10 +26,6 @@ grep -q 'BEGIN PUBLIC KEY' "$tmp/official.pem" || {
 }
 cmp -s "$tmp/official.pem" "$tmp/install.sh.pem" || {
     printf 'check-trust-anchors: install.sh update anchor differs from OfficialTrust\n' >&2
-    exit 1
-}
-cmp -s "$tmp/official.pem" "$tmp/install-desktop.sh.pem" || {
-    printf 'check-trust-anchors: install-desktop.sh update anchor differs from OfficialTrust\n' >&2
     exit 1
 }
 

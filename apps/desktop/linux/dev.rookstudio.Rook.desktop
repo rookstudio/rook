@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Rook
-Comment=Launch and manage installed games through modules
-Exec=rook-desktop
-Icon=rook
-Terminal=false
-Categories=Game;Utility;
-StartupWMClass=rook_desktop

@@ -1,6 +1,6 @@
 # Module sandbox implementation roadmap
 
-Status: proposed implementation plan — Stage 0 ADRs/checks, Stage 1 passive help/library/module/status/read-model slices, Stage 2 real Linux helper + managed worker channel qualification and Stage 3 C#/WIT/Dart generator foundation landed; breaking cutover and remaining budgets/admission wiring still pending · Owner: rook · Read next: [Module isolation](module-sandbox.md), [ADR index](adr/README.md), [Guest protocol](sandbox-protocol.md)
+Status: proposed implementation plan — Stage 0 ADRs/checks, Stage 1 passive help/library/module/status/read-model slices, Stage 2 real Linux helper + managed worker channel qualification and Stage 3 C#/WIT generator foundation landed; breaking cutover and remaining budgets/admission wiring still pending · Owner: rook · Read next: [Module isolation](module-sandbox.md), [ADR index](adr/README.md), [Guest protocol](sandbox-protocol.md)
 
 This is the cross-repository work plan for bringing the implementation in line with the
 [module sandbox specification](module-sandbox.md), its [guest protocol](sandbox-protocol.md),
@@ -35,7 +35,7 @@ code lands; until then they are not shipped behavior.
 | Topic | Proposed choice |
 |---|---|
 | Contract cut | One breaking cutover in Stage 3: `ModuleContract.Version` 4 → 5, manifest schema 5, package format 2 and signature v6. No legacy loading shims and no automatic migration of old roots, grants, trust or settings |
-| Source of truth | Static canonical JSON descriptors and closed operation schemas are generated from build-time declarations. One schema produces C# host/client/handler code, WIT bindings, Dart payloads and fixtures. Release members and guests share that generated contract and host validation path; no second rich in-process API |
+| Source of truth | Static canonical JSON descriptors and closed operation schemas are generated from build-time declarations. One schema produces C# host/client/handler code, WIT bindings and fixtures. Release members and guests share that generated contract and host validation path; no second rich in-process API |
 | Release authority | The protected release inventory is generated into the verified launcher artifact, bound to the update-role key/release image, and is the sole exact-match authority for in-process release members. Manifest `distribution`, directory, prefix or publisher signature never grant that role. Inventory includes release id, RID, module id/version, descriptor digest, file tree, entry, dependencies, runner and policy versions |
 | Package policy | External packages are guest-only. Data-only asset packages and module-owned data go through the same bounded data-only inspector/catalog as module packages; mixed package roles are refused. `kind: library`, generic broker hooks and dynamic runtime contributions are not added |
 | Catalog and reads | A new store outside legacy `data/user-modules` and install roots holds immutable package revisions, catalog snapshots, read-model observations and dependency edges. Publication is atomic with a pointer swap and recovery; readers pin generations. Passive requests open only the catalog/read-model store, never `product.db`, jobs, vault, `PluginHost` or module loading |
@@ -152,7 +152,7 @@ shim may be introduced; all are in scope of the one coordinated cut.
   `IModuleBuilder`/`ILauncherModule.Register` as the public authoring path,
   `ModuleExecution.Isolated` and the self-hosted worker protocol.
 - Build the schema-first generator: canonical schema IR to C# descriptors/handlers/clients/
-  dispatchers, WIT bindings and Dart payloads. Extend analyzers/devkit/templates/audit for closed
+  dispatchers and WIT bindings. Extend analyzers/devkit/templates/audit for closed
   schemas, bounds/digests, no reflection/CLR/ambient generic lookup or dynamic registration.
 - Split `Re.Module.Sdk` into the thin guest authoring package without host implementation. Replace
   `Re.Module.Testing`/`ModuleTestHost` with a generated dispatcher and deterministic test broker,
@@ -238,7 +238,7 @@ capability layers, not mechanically by module:
 | `rook-games` | 11 game modules plus `drg-mint` migrated to descriptors/read models and host-owned content/process/network effects; module tests and package drop |
 | `rook-registry` | Format 2 indexes/descriptors, namespace enrollment, revocation sequence/watermark, registry tools/quality gates and signed-release update |
 | `rook-devkit` | Generator use, template/skill/onboarding updates, diagnostics and fixture packaging guidance |
-| `apps/desktop` | Generated Dart payloads/read models from catalog generations, passive refresh/age UX, generation/attach protocol updates and stale-view tests |
+| `apps/desktop` | Future C# desktop client over the typed application API and daemon client; generated read models/contracts from catalog generations, passive refresh/age UX, generation/attach protocol updates and stale-view tests |
 | `libs/ReLib` | Only if a generated SDK/ABI consumer needs adaptation; otherwise unchanged |
 
 ## Working tracker

@@ -6,7 +6,6 @@
 - **Found:** 2026-12-15
 - **Fixed:** 2026-12-15
 - **Guard:** test: rook-modules/tests/Re.Module.Accounts.Tests/AccountModuleTests.cs
-- **Guard:** test: rook/apps/desktop/test/accounts_page_test.dart
 - **Guard:** test: rook-games/games/sunrise/tests/Re.Module.Sunrise.Tests/SunriseModuleTests.cs
 - **Guard:** test: rook-games/games/minecraft/tests/Re.Module.Minecraft.Tests/MinecraftModuleTests.cs
 - **Guard:** gate: rook/gate.sh

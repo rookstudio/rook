@@ -5,29 +5,31 @@
 - **Area:** sdk/presentation
 - **Found:** 2026-12-12
 - **Fixed:** 2026-12-12
-- **Guard:** check: rook/scripts/check-gui-payloads.sh
+- **Guard:** check: rook/scripts/check-architecture.sh
 - **Commit:** rook@434f05a
-- **Source:** `rook/apps/desktop/lib/src/domain/payloads.g.dart`; `rook/protocol/payload-schemas.json`
+- **Source:** `rook/docs/gui-contract.md`
 
 ## Symptom
 
 The GUI payload check failed after the instance activity and metadata contract changed. The
-generated Dart models and `payload-schemas.json` no longer matched the payload roots emitted by the
-C# contract. A desktop build could decode the old shape only by accident.
+generated desktop models and schema no longer matched the payload roots emitted by the C#
+contract. A desktop build could decode the old shape only by accident.
 
 ## Cause
 
 The application contract gained fields and a new payload root, but the generated artifacts were
 not regenerated in the same change. The C# tests exercised the contract; nothing in them compared
-the generated Dart surface. The drift reached the gate because the payload check runs separately.
+the generated desktop surface. The drift reached the gate because the payload check happened
+separately.
 
 ## Resolution
 
 Commit `434f05a` regenerated the payloads from the contract: **76 payload roots** and **137
-models**. The generated file is now treated as build output, not a hand-maintained source.
+models**. The legacy desktop shell, its generator and both generated files were removed in the
+desktop cutover; typed payloads now travel through the command catalog and typed daemon contract.
 
 ## Prevention
 
-`rook/scripts/check-gui-payloads.sh` re-runs the generator and fails on any diff. It also verifies
-that every command declaration naming a `PayloadType` resolves to a real record. `verify.sh` and
-the desktop job run it; a contract change without regeneration fails before merge.
+`rook/scripts/check-architecture.sh` now refuses a returning payload generator, generated schema,
+legacy desktop script or payload check in the repository. A contract change without a real
+payload declaration still fails the C# payload type tests before merge.

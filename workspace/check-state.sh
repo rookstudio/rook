@@ -71,7 +71,7 @@ external_names=$(jq -r '.externalRepos | keys[]' "$workspace_manifest" | tr '\n'
 if [ -n "$caller" ] && [ -z "$(ws_repo_path "$caller")" ]; then
   ws_fail "unknown caller repository: $caller"
 fi
-tracked_generated='(^|/)(bin|obj|artifacts|build|node_modules|\.dart_tool)/'
+tracked_generated='(^|/)(bin|obj|artifacts|build|node_modules)/'
 
 check_remote() {
   local name=$1 url=${2:-} expected

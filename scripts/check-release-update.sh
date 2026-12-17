@@ -39,7 +39,8 @@ tar -C "$tmp/update/tree" -czf "$tmp/update/$name" rl libSkiaSharp.so libe_sqlit
 digest=$(sha256sum "$tmp/update/$name" | awk '{print $1}')
 
 # A synthetic desktop bundle exercises the same signed manifest, journaled swap and rollback
-# without requiring Flutter on this host. Its shape matches package-desktop.sh: one bundle root.
+# for the separate desktop tree. Its shape matches the bundle contract validated by
+# `rl update desktop`; no desktop package is built in this tree yet.
 desktop_name="rook-desktop-linux-x64.tar.gz"
 mkdir -p "$tmp/desktop/rook-desktop-linux-x64"
 printf '%s\n' "$version" >"$tmp/desktop/rook-desktop-linux-x64/VERSION"
@@ -100,7 +101,7 @@ run env "${update_env[@]}" rl update desktop apply --stage >/dev/null
     printf 'staged desktop update did not keep the signed VERSION\n' >&2
     exit 1
 }
-# The packaged run.sh performs this swap on the next launch; simulate it here without Flutter.
+# The packaged desktop launcher performs this swap on the next launch; simulate it here.
 mv "$tmp/data/rook/app" "$tmp/data/rook/app.previous"
 mv "$tmp/data/rook/app.pending" "$tmp/data/rook/app"
 [ "$(cat "$tmp/data/rook/app/VERSION")" = "$version" ] || {

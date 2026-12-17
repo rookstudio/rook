@@ -31,6 +31,46 @@ project_references() {
         | tr '\\' '/' || true
 }
 
+# Retired Flutter/Dart desktop payload stack signatures. Historical release notes and the local
+# .claude state are excluded; a bare apps/desktop tree is deliberately allowed for the future C#
+# client, so only toolchain/codegen names are matched.
+legacy_desktop_pattern='pubspec\.yaml|\.dart_tool|\bflutter\b|prism_ui|Re\.PayloadGen|payload-schemas\.json|check-gui-payloads|scripts/(package-desktop|install-desktop|check-desktop-package|desktop)\.(sh|ps1)|\.github/workflows/desktop-packaging\.yml'
+
+legacy_desktop_matches() {
+    local root=$1
+    grep -rnEi "$legacy_desktop_pattern" "$root" \
+        --exclude-dir=.git --exclude-dir=.claude --exclude-dir=artifacts \
+        --exclude-dir=bin --exclude-dir=obj --exclude-dir=build --exclude-dir=node_modules \
+        2>/dev/null \
+        | grep -vE "^(\./)?(\.github/release-notes/|scripts/check-architecture\.sh:)" || true
+}
+
+legacy_desktop_paths() {
+    local root=$1 path
+    for path in \
+        tools/Re.PayloadGen \
+        protocol/payload-schemas.json \
+        scripts/check-gui-payloads.sh \
+        scripts/package-desktop.sh \
+        scripts/install-desktop.sh \
+        scripts/check-desktop-package.sh \
+        scripts/desktop.sh \
+        scripts/desktop.ps1 \
+        .github/workflows/desktop-packaging.yml; do
+        if [ -e "$root/$path" ]; then
+            printf '%s\n' "$path"
+        fi
+    done
+    (
+        cd "$root" || exit 1
+        find . \
+            \( -name .git -o -name .claude -o -name artifacts -o -name bin -o -name obj \
+               -o -name build -o -name node_modules \) -prune -o \
+            \( -name pubspec.yaml -o -name pubspec.lock -o -name .dart_tool \
+               -o -name payloads.g.dart \) -print
+    ) | sed 's|^\./||'
+}
+
 retired_daemon_pattern='\b(LegacyDaemonWireHost|DaemonGateway|DaemonComposition|ProcessDaemonLauncher|CommandSessionHost|OperationSessionHost|OperationEventHub|DaemonProtocol|DaemonServer|DaemonOperationRecord|DaemonCommandHistoryRecord|DaemonBackground|DaemonStartupLock|IDaemonLauncher|DaemonRecovery|CommandEnvelope)\b|\b(Argv|RunCommand|StartCommand)\b|\bDaemonFrame\b([^<]|$)|daemon\.probe'
 frozen_daemon_contract='src/Re\.Module\.Contracts/Application/DaemonContracts\.cs|src/Re\.Module\.Contracts/Application/SubmitContracts\.cs|src/Re\.Module\.Contracts/ModuleContracts\.cs|src/Re\.Module\.Contracts/ModuleConformance\.cs|src/Re\.Application/TypeForwards\.cs|src/Re\.Module\.Testing/ModuleTestHost\.cs|src/Re\.Modules/LauncherModuleLoader\.cs'
 
@@ -69,6 +109,28 @@ printf '%s' "$stray_request" | grep -q 'Stray.cs' || \
 if printf '%s' "$stray_request" | grep -q 'DaemonContracts.cs'; then
     fail 'guard self-check failed to allow the frozen contract-4 DaemonRequest file'
 fi
+
+mkdir -p "$probe_dir/apps/desktop/Rook.Desktop.App" "$probe_dir/tools/Re.PayloadGen"
+cat >"$probe_dir/apps/desktop/Rook.Desktop.App/App.cs" <<'EOF'
+internal static class App { private const string Name = "Rook desktop"; }
+EOF
+cat >"$probe_dir/apps/desktop/pubspec.yaml" <<'EOF'
+name: rook_desktop
+EOF
+cat >"$probe_dir/legacy.txt" <<'EOF'
+flutter build linux --release
+EOF
+legacy_probe=$(legacy_desktop_matches "$probe_dir")
+printf '%s' "$legacy_probe" | grep -q 'legacy.txt' || \
+    fail 'guard self-check did not detect a synthetic Flutter marker'
+[ -n "$(legacy_desktop_paths "$probe_dir")" ] || \
+    fail 'guard self-check did not detect a synthetic retired desktop path'
+rm -f "$probe_dir/legacy.txt" "$probe_dir/apps/desktop/pubspec.yaml"
+[ -z "$(legacy_desktop_matches "$probe_dir")" ] || \
+    fail 'guard self-check flagged a generic apps/desktop tree or content'
+rm -rf "$probe_dir/tools/Re.PayloadGen"
+[ -z "$(legacy_desktop_paths "$probe_dir")" ] || \
+    fail 'guard self-check flagged a clean tree'
 
 step 'rook-core does not reference the app'
 core_offenders=$(grep -rnE 'RookRoot|(\.\./)+rook/|(\.\.\\)+rook\\' \
@@ -229,6 +291,14 @@ bad=$(grep -rnEi "$legacy_edge" scripts gate.sh .github installer \
     2>/dev/null \
     | grep -vE '^scripts/check-architecture\.sh:' || true)
 [ -z "$bad" ] || fail "old Rust/gRPC daemon edge references returned:
+$bad"
+
+step 'retired Flutter/Dart desktop payload stack stays removed'
+desktop_paths=$(legacy_desktop_paths .)
+[ -z "$desktop_paths" ] || fail "retired Flutter desktop paths returned:
+$desktop_paths"
+bad=$(legacy_desktop_matches .)
+[ -z "$bad" ] || fail "legacy Flutter/Dart payload or desktop stack references returned:
 $bad"
 
 printf '\n\033[32mARCHITECTURE GREEN\033[0m — game-free base, no upward references\n'

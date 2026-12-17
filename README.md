@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="apps/desktop/assets/brand/rook-mark.png" alt="Rook" width="88">
+<img src="src/Re.Cli.App/Brand/rl.svg" alt="Rook" width="88">
 
 # Rook
 
@@ -25,7 +25,7 @@ PC games come with separate launchers, mod managers, runtime installers and mult
 
 - **Neutral core.** The base artifact contains no game name, command group or game-specific branch.
 - **Modules, not branches.** Games, stores, account providers, sharing and multiplayer ship as startup modules and declarative data packs.
-- **Reusable platform machinery.** Rook provides the host, kernel, module loading and trust, durable local state, product services, CLI and desktop transport.
+- **Reusable platform machinery.** Rook provides the host, kernel, module loading and trust, durable local state, product services, CLI and typed daemon transport.
 - **Scriptable first.** `rl` is the primary interface, with text and `--json` output, shell completion, daemon operations and module authoring commands.
 
 ## Architecture
@@ -35,12 +35,12 @@ flowchart LR
     C["rook-core<br/>contracts and ABI"] --> H["Host<br/>module loader and product services"]
     C --> M["Modules<br/>games, accounts, stores, data packs"]
     M --> H
-    H --> CLI["rl CLI, daemon, desktop shell"]
+    H --> CLI["rl CLI and typed daemon"]
     H --> K["Kernel<br/>journal, capabilities, recovery, content store"]
     K --> S["Local state<br/>SQLite, XDG paths, credentials"]
 ```
 
-A game becomes available by installing a module from a registry or a local package. [`rook-core`](https://github.com/rookstudio/rook-core) owns the contracts and ABI; this repository provides the host, kernel, product services, CLI and desktop transport. Read [`docs/architecture.md`](docs/architecture.md) and [`docs/module-sdk.md`](docs/module-sdk.md).
+A game becomes available by installing a module from a registry or a local package. [`rook-core`](https://github.com/rookstudio/rook-core) owns the contracts and ABI; this repository provides the host, kernel, product services, CLI and typed daemon transport. Read [`docs/architecture.md`](docs/architecture.md) and [`docs/module-sdk.md`](docs/module-sdk.md).
 
 ## What works today
 
@@ -48,7 +48,7 @@ A game becomes available by installing a module from a registry or a local packa
 - **Mods and instances.** Native integrations own their loader and mod lifecycle; family packs cover closed BepInEx/Thunderstore and MelonLoader families as data.
 - **Isolated profiles.** Named launch profiles, managed Wine/Proton prefixes, runners, DXVK/VKD3D components and per-profile environment or arguments.
 - **Multiplayer.** `RLPARTY1` invites over an iroh tunnel, TCP and UDP, optional admission, reconnect and a signed community relay directory. Game joins stay per-game.
-- **CLI first.** `rl` is the primary, scriptable interface. The desktop shell is an early test surface over the same daemon, store and module loader.
+- **CLI first.** `rl` is the primary, scriptable interface. The typed daemon API is the transport for a future separate C# desktop client; no desktop client is packaged in this tree yet.
 - **Local state.** XDG-aware files, SQLite product state and Linux Secret Service credentials. Nothing is uploaded by default.
 
 ## Install and run
@@ -76,7 +76,7 @@ rl module registry install minecraft
 
 | Repository | What it owns |
 | --- | --- |
-| `rook` (this repo) | Host, kernel, CLI (`rl`), daemon, desktop shell and module host |
+| `rook` (this repo) | Host, kernel, CLI (`rl`), typed daemon and module host |
 | [`rook-core`](https://github.com/rookstudio/rook-core) | Contracts, ABI, vocabulary and conformance tooling |
 | [`rook-games`](https://github.com/rookstudio/rook-games) | Compiled game modules |
 | [`rook-modules`](https://github.com/rookstudio/rook-modules) | Official providers such as accounts, Steam and netplay, plus family data packs |
@@ -102,7 +102,7 @@ The support matrix separates integration level from verification level and is th
 
 - Compiled game modules live in `rook-games`; family data packs and the catalog live in `rook-modules`.
 - Minecraft is the only live-tested game. Other compiled modules are automated; generated family packs are unverified per game.
-- Linux x86-64 CLI is the primary target. The desktop shell is early, Windows is experimental and macOS is unverified.
+- Linux x86-64 CLI is the primary target. Windows is experimental and macOS is unverified.
 
 ## Security
 
@@ -110,7 +110,7 @@ Signatures, manifests and scoped services decide admission; they do not sandbox 
 
 ## Build from source
 
-Prerequisites: .NET 10 SDK, Rust with `protoc`, Python 3, `jq`, `bc`, `strings`, `tar`, `sha256sum`, `openssl`; Flutter plus X11/Wayland for the desktop package.
+Prerequisites: .NET 10 SDK, Rust, Python 3, `jq`, `bc`, `strings`, `tar`, `sha256sum`, `openssl`.
 
 The build expects `rook-core` at `../rook-core` and ReLib at `../libs/ReLib`. Override `ReLibRoot` for another layout; Respect.CommandLine is restored from NuGet at the version pinned in `Directory.Packages.props`.
 
@@ -128,4 +128,4 @@ Contributions are welcome: bug reports, design feedback, documentation and new m
 
 ## License
 
-[MPL-2.0](LICENSE) for the platform, Apache-2.0 for the module contract package, and GPL-3.0-only for `apps/desktop`. See [LICENSING.md](LICENSING.md).
+[MPL-2.0](LICENSE) for the platform and Apache-2.0 for the module contract package. See [LICENSING.md](LICENSING.md).

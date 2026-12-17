@@ -87,7 +87,6 @@ fi
 
 printf '\nVersion carriers\n'
 note launcher "$(sed -n 's:.*<Version>\([^<]*\)</Version>.*:\1:p' "$rook_root/Directory.Build.props" | head -1)"
-note desktop "$(sed -n 's/^version:[[:space:]]*\([^+]*\).*/\1/p' "$rook_root/apps/desktop/pubspec.yaml" | head -1)"
 note sdk "$sdk_version"
 modules=$(python3 - "$modules_root" <<'PY'
 import json

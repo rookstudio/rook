@@ -1,11 +1,10 @@
-# Build the per-user Windows package and (optionally) the Inno Setup installer.
+# Build the per-user Windows CLI package and (optionally) the Inno Setup installer.
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1
 #   powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1 -CompileInstaller
 #
 # Layout produced under artifacts\rook-win-x64:
 #   bin\rl.exe, bin\rl-complete.exe, bin\e_sqlite3.dll, bin\libSkiaSharp.dll, bin\modules\
-#   app\rook_desktop.exe, app\data\...
 #   VERSION, LICENSE, LICENSES\
 #
 # Signing is explicit. Pass -SigningCertificateThumbprint (or set
@@ -15,8 +14,6 @@ param(
     [string]$Configuration = 'Release',
     [string]$Version = '',
     [string]$Output = '',
-    [string]$Flutter = 'flutter',
-    [switch]$SkipDesktop,
     [switch]$CompileInstaller,
     [switch]$RequireInstaller,
     [string]$SigningCertificateThumbprint = $env:ROOK_WINDOWS_CERT_THUMBPRINT,
@@ -88,8 +85,7 @@ if (Test-Path -LiteralPath $stage) {
     Remove-Item -LiteralPath $stage -Recurse -Force
 }
 $bin = Join-Path $stage 'bin'
-$app = Join-Path $stage 'app'
-New-Item -ItemType Directory -Force -Path $bin, $app | Out-Null
+New-Item -ItemType Directory -Force -Path $bin | Out-Null
 
 Write-Host "Packaging Rook $Version into $stage"
 $env:DOTNET_NOLOGO = 'true'
@@ -161,27 +157,6 @@ if ($missing.Count -gt 0 -or $extra.Count -gt 0) {
     throw "bin/ must contain exactly $($expectedBin -join ', '); missing: $($missing -join ', '); extra: $($extra -join ', ')"
 }
 
-if (-not $SkipDesktop) {
-    $flutterCommand = Get-Command $Flutter -ErrorAction SilentlyContinue
-    if (-not $flutterCommand) { throw "flutter was not found: $Flutter" }
-    $flutterPath = if ($flutterCommand.Source) { $flutterCommand.Source } else { $Flutter }
-    $desktop = Join-Path $root 'apps/desktop'
-    Write-Host 'Building the Windows desktop bundle'
-    Invoke-Checked $flutterPath @('pub', 'get') $desktop
-    Invoke-Checked $flutterPath @(
-        'build', 'windows', '--release',
-        '--dart-define=RL_REQUIRE_DAEMON=true'
-    ) $desktop
-    $release = Join-Path $desktop 'build/windows/x64/runner/Release'
-    if (-not (Test-Path -LiteralPath (Join-Path $release 'rook_desktop.exe'))) {
-        throw "the desktop build did not produce rook_desktop.exe under $release"
-    }
-    Copy-Item -Path (Join-Path $release '*') -Destination $app -Recurse -Force
-}
-elseif (-not (Test-Path -LiteralPath (Join-Path $app 'rook_desktop.exe'))) {
-    throw 'SkipDesktop was requested but the staging app/ has no desktop bundle'
-}
-
 Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination $stage
 Copy-Item -LiteralPath (Join-Path $root 'LICENSES') -Destination $stage -Recurse
 Set-Content -LiteralPath (Join-Path $stage 'VERSION') -Value $Version -NoNewline -Encoding Ascii
@@ -192,10 +167,6 @@ $signFiles = @(
     (Join-Path $bin 'e_sqlite3.dll'),
     (Join-Path $bin 'libSkiaSharp.dll')
 )
-if (-not $SkipDesktop) {
-    $signFiles += (Join-Path $app 'rook_desktop.exe')
-}
-
 $installer = $null
 if ($SigningCertificateThumbprint) {
     Write-Host 'Signing Windows executables'
@@ -259,7 +230,6 @@ if ($RequireSignature) {
         (Join-Path $bin 'e_sqlite3.dll'),
         (Join-Path $bin 'libSkiaSharp.dll')
     )
-    if (-not $SkipDesktop) { $verify += (Join-Path $app 'rook_desktop.exe') }
     if ($installer) { $verify += $installer.FullName }
     foreach ($file in $verify) {
         $signature = Get-AuthenticodeSignature -LiteralPath $file

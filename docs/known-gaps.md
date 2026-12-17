@@ -140,10 +140,9 @@ supported.
   `builder.AddCommand<TCommand, TInput, TResult>()` or
   `builder.AddCommandsFromAssembly(assembly, serviceType)` and their typed payload is declared
   with `[Payload(typeof(...))]`. The assembly helper removes the hand-maintained generic list but does
-  not generate input records or payload shapes. The built-in Dart/JSON payload registry covers the
-  platform payloads and every official module discovered from the sibling `rook-modules` and
-  `rook-games` checkouts by `scripts/check-gui-payloads.sh`; a third-party module payload stays a
-  raw map for its own adapter.
+  not generate input records or payload shapes. The legacy generated desktop payload registry is
+  removed; typed payloads travel through the command catalog and typed daemon contract, and a
+  third-party module payload stays a raw map for its own adapter.
 - A command's `Requires` metadata is enforced centrally: the adapter maps it to a Respect
   dependency, so a supplied option whose required consent/sibling flag is absent is refused before
   the handler runs. `ParamEffect`, `preflight`, `execution` and the generated form's authorization
@@ -362,47 +361,37 @@ supported.
 
 ## Desktop and platforms
 
-- The desktop shell is an early test surface, not the supported interface. The CLI is the primary
-  surface. The Linux bundle and package lifecycle are built
-  and checked only when Flutter is installed; the gate skips that step, with a message, otherwise.
-  The local-library collection renders at most 60 cards per page and asks for another page rather
-  than mounting an unbounded grid; the command still materializes the full filtered list in memory.
-  The Windows desktop bundle is built by `.github/workflows/windows.yml`, which also runs its
-  analyze/unit tests. The macOS workflow runs `flutter pub get`, `flutter analyze`, `flutter test`
-  and `flutter build macos --release` on Apple silicon; the resulting bundle is unsigned and not
-  notarized, and the macOS desktop is not started here.
-- The desktop transport is being cut over to the typed daemon endpoint, so the desktop is not a
-  supported daemon client in this build. The CLI and typed daemon client use the per-user endpoint
-  layout (`daemon.sock` plus `daemon.token` on Unix, `daemon.endpoint` on Windows) and report
-  `daemon.unavailable` when the endpoint is absent.
+- No desktop client is packaged in this tree. The old generated desktop shell, its payload codegen
+  and its platform packaging jobs have been removed. The CLI remains the primary and supported
+  surface; a separate C# desktop client over the typed daemon API is planned but not implemented
+  here. The local-library command still materializes the full filtered list in memory.
+- The CLI and `Re.Daemon.Client` use the per-user endpoint layout (`daemon.sock` plus
+  `daemon.token` on Unix, `daemon.endpoint` on Windows) and report `daemon.unavailable` when the
+  endpoint is absent. A future C# desktop client will use the same typed daemon client.
 - Windows has a loopback daemon endpoint with a per-run token, a native `rl daemon start` path, a
-  full native test suite and a desktop bundle whose analyze/unit tests run in CI.
-  `scripts/package-windows.ps1` assembles a per-user package with `rl`, base modules and the
-  desktop; `installer/rook.iss` installs it under `%LOCALAPPDATA%\Programs\Rook` and supports the
-  `/WAITPID=<app-pid> /RELAUNCH` in-place update contract. Product state lives under
-  `%LOCALAPPDATA%\rook`, and only small configuration roams. A module whose files a running process
-  still holds is renamed out of discovery on removal and deleted by the next process, instead of
-  failing the remove. The package is unsigned until the release environment supplies an Authenticode
-  certificate; there is no Windows update manifest, DPAPI/Credential Manager vault or full live game
-  journey yet. macOS CLI/daemon sockets now have a native CI build and detached-daemon smoke, and
-  its desktop bundle is analyzed, unit-tested and built unsigned; macOS desktop startup,
-  signing/notarization, credential storage, packaging and native Steam/game client checks remain
-  unverified.
+  full native test suite and a per-user CLI package. `scripts/package-windows.ps1` assembles `rl`
+  and base modules; `installer/rook.iss` installs the CLI under `%LOCALAPPDATA%\Programs\Rook`.
+  Product state lives under `%LOCALAPPDATA%\rook`, and only small configuration roams. A module
+  whose files a running process still holds is renamed out of discovery on removal and deleted by
+  the next process, instead of failing the remove. The package is unsigned until the release
+  environment supplies an Authenticode certificate; there is no Windows update manifest,
+  DPAPI/Credential Manager vault or full live game journey yet. macOS CLI/daemon sockets have a
+  native CI build and detached-daemon smoke; macOS signing/notarization, credential storage,
+  packaging and native Steam/game client checks remain unverified.
 - The signed update source is
   `https://github.com/rookstudio/rook/releases/latest/download/update.json`; the release workflow
   publishes `update.json` and `.sig` beside the signed checksums. The manifest names the archive
   SHA-256 and an optional desktop archive/digest. `rl update apply` verifies the CLI archive, runs
   the staged `rl --version`, swaps the CLI tree and retains the replaced tree for `rl update
-  rollback`. `rl update desktop check|apply|rollback` does the same for the separate `rook/app`
-  root; Settings can stage the signed bundle (`app.pending`), which the next `run.sh` launch swaps
-  before Flutter starts. A running typed daemon is drained and restarted only when it is idle: no
-  operation is active, no game session is running, it is not already draining and its handshake is
-  compatible; otherwise the result reports a deferred restart or restart required and
-  `rl daemon status` prints a `Skew` field when the daemon's launcher version, wire protocol, API
-  or module contract differs from the CLI, and the typed handshake refuses an incompatible daemon.
-- The desktop shell has no tray icon, single-instance focus handoff, background updater or full
-  localization yet; its
-  copy is English and the shared prism_ui control strings are the only localization seam.
+  rollback`. `rl update desktop check|apply|rollback` targets the separate `rook/app` root for a
+  future desktop bundle and stages `app.pending`; no desktop client is packaged in this tree yet.
+  A running typed daemon is drained and restarted only when it is idle: no operation is active, no
+  game session is running, it is not already draining and its handshake is compatible; otherwise
+  the result reports a deferred restart or restart required and `rl daemon status` prints a `Skew`
+  field when the daemon's launcher version, wire protocol, API or module contract differs from the
+  CLI, and the typed handshake refuses an incompatible daemon.
+- Tray integration, single-instance focus handoff, background updates and localization belong to
+  a future separate C# desktop client; no client UI is present in this tree.
 - Linux Secret Service is required for online credentials; there is no plaintext fallback.
 
 ## Games
@@ -438,11 +427,9 @@ supported.
   re-discovers the local library on a 5-second TTL (local file I/O, no network); `library.local`
   calls `repository.ListAsync` on every read, and the `library` core reads the registry plus its
   `library.overlay` store. An app installed or a recipe imported or removed while the daemon runs
-  appears or disappears on the next read without a module reload.
-  The desktop shell re-reads the overview and operation list on a bounded interval while the app is
-  resumed, skips a tick during an active operation or an in-flight read, and cancels the timer on
-  dispose; an external change appears without a manual refresh. There is still no change-push
-  notification over the wire.
+  appears or disappears on the next read without a module reload. A future desktop client will
+  need its own refresh or state-event subscription; there is still no change-push notification
+  over the wire.
 - Terraria is Steam-only: Steam owns its install, updates and process, and the launcher reports
   ownership as unknown and refuses a launch it cannot prove.
 - Sunrise's installer downloads and unpacks directly, and Steam-owned install/update/launch

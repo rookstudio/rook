@@ -60,7 +60,7 @@ gated app tests are `Re.Host.Tests`, `Re.Cli.Tests`, `Re.Kernel.Tests`, `Re.Plat
   in that stamp, not hidden. Never label an artifact a clean release from an uncommitted tree.
 - Working directory: `rook/`.
 - Install roots are separate: the CLI and bundled modules go to
-  `${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli`, the desktop bundle to
+  `${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli`, a desktop bundle to
   `.../rook/app`; neither owns the other's files. User modules stay in `.../rook/user-modules`.
 
 ## Git: semantic commits

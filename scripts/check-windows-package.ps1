@@ -8,7 +8,6 @@ param(
     [string]$PackageDir = '',
     [string]$Installer = '',
     [switch]$InstallSmoke,
-    [switch]$UpdateSmoke,
     [switch]$PathSmoke,
     [switch]$RequireSignature
 )
@@ -20,7 +19,6 @@ $PackageDir = [IO.Path]::GetFullPath($PackageDir)
 if (-not (Test-Path -LiteralPath $PackageDir)) { throw "package directory is missing: $PackageDir" }
 
 $bin = Join-Path $PackageDir 'bin'
-$app = Join-Path $PackageDir 'app'
 $versionFile = Join-Path $PackageDir 'VERSION'
 
 function Assert-File([string]$Path) {
@@ -108,9 +106,9 @@ function Stop-InstalledProcesses([string]$InstallDir) {
         }
         catch { }
     }
-    # A relaunch handed to another session can be absent from Get-Process in this one. WMI still
+    # A child launched in another session can be absent from Get-Process in this one. WMI still
     # reports its image path, so the uninstaller does not inherit a locked file.
-    $filter = "Name='rook_desktop.exe' OR Name='rl.exe'"
+    $filter = "Name='rl.exe' OR Name='rl-complete.exe'"
     foreach ($process in @(Get-CimInstance Win32_Process -Filter $filter `
             -ErrorAction SilentlyContinue)) {
         try {
@@ -120,13 +118,6 @@ function Stop-InstalledProcesses([string]$InstallDir) {
             }
         }
         catch { }
-    }
-    # The relaunch can run in a session where neither Get-Process nor WMI exposes its image path.
-    # This script owns the temporary install tree, so terminate the known product images by name
-    # before the uninstaller needs their files to be free.
-    foreach ($name in @('rook_desktop.exe', 'rl.exe')) {
-        Start-Process -FilePath 'taskkill.exe' -ArgumentList @('/F', '/IM', $name) `
-            -Wait -WindowStyle Hidden -ErrorAction SilentlyContinue | Out-Null
     }
 }
 
@@ -149,8 +140,6 @@ Assert-File (Join-Path $bin 'rl-complete.exe')
 Assert-File (Join-Path $bin 'e_sqlite3.dll')
 Assert-File (Join-Path $bin 'libSkiaSharp.dll')
 Assert-Directory (Join-Path $bin 'modules')
-Assert-File (Join-Path $app 'rook_desktop.exe')
-Assert-Directory (Join-Path $app 'data')
 Assert-File (Join-Path $PackageDir 'LICENSE')
 
 $version = (Get-Content -LiteralPath $versionFile -Raw).Trim()
@@ -218,8 +207,7 @@ try {
     if ($RequireSignature) {
         foreach ($file in @((Join-Path $bin 'rl.exe'),
                 (Join-Path $bin 'rl-complete.exe'),
-                (Join-Path $bin 'e_sqlite3.dll'), (Join-Path $bin 'libSkiaSharp.dll'),
-                (Join-Path $app 'rook_desktop.exe'))) {
+                (Join-Path $bin 'e_sqlite3.dll'), (Join-Path $bin 'libSkiaSharp.dll'))) {
             $signature = Get-AuthenticodeSignature -LiteralPath $file
             if ($signature.Status -ne 'Valid') {
                 throw "signature is not valid for ${file}: $($signature.Status)"
@@ -257,7 +245,6 @@ try {
             Assert-File (Join-Path $installDir 'bin/rl-complete.exe')
             Assert-File (Join-Path $installDir 'bin/e_sqlite3.dll')
             Assert-File (Join-Path $installDir 'bin/libSkiaSharp.dll')
-            Assert-File (Join-Path $installDir 'app/rook_desktop.exe')
 
             $installedEnv = @{
                 HOME = $sandboxHome
@@ -274,69 +261,6 @@ try {
 
             $pathAfter = (Get-ItemProperty -Path 'HKCU:\Environment' -Name Path -ErrorAction SilentlyContinue).Path
             if ($pathAfter -ne $pathBefore) { throw 'the /NOPATH install changed the user PATH' }
-
-            if ($UpdateSmoke) {
-                Write-Host 'Checking the seamless update contract (/WAITPID, /RELAUNCH)'
-                $sleeper = Start-Process -FilePath (Get-Command powershell.exe).Source -PassThru -WindowStyle Hidden -ArgumentList @(
-                    '-NoProfile', '-Command', 'Start-Sleep -Seconds 5'
-                )
-                $updateLog = Join-Path $sandbox 'update-install.log'
-                $update = Start-Process -FilePath $Installer -PassThru -ArgumentList @(
-                    '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOICONS', '/NOPATH',
-                    "/LOG=`"$updateLog`"",
-                    "/WAITPID=$($sleeper.Id)", '/RELAUNCH', "/DIR=`"$installDir`""
-                )
-                if (-not $update.WaitForExit(120000)) {
-                    try { $update.Kill() } catch { }
-                    throw 'the update installer did not finish within 120 seconds'
-                }
-                if ($update.ExitCode -ne 0) { throw "update installer exited with $($update.ExitCode)" }
-                $sleeper.WaitForExit()
-
-                # The installer may hand the relaunch to the original-user context after its own
-                # process exits. The setup log records the relaunch at that boundary even when the
-                # child image is not visible from this session; use it as the headless receipt.
-                $relaunched = $null
-                $deadline = (Get-Date).AddSeconds(60)
-                $prefix = [IO.Path]::GetFullPath($installDir).TrimEnd('\') + '\'
-                while ((Get-Date) -lt $deadline) {
-                    $relaunched = Get-Process -Name 'rook_desktop' -ErrorAction SilentlyContinue |
-                        Where-Object {
-                            try {
-                                return -not $_.Path -or
-                                    $_.Path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)
-                            }
-                            catch {
-                                # A process started in another session may hide its image path.
-                                return $true
-                            }
-                        } |
-                        Select-Object -First 1
-                    if ($relaunched) { break }
-                    Start-Sleep -Milliseconds 200
-                }
-                $relaunchLogged = (Test-Path $updateLog) -and
-                    (Select-String -LiteralPath $updateLog -SimpleMatch 'Relaunching' -Quiet)
-                if (-not $relaunched -and $relaunchLogged) {
-                    Write-Host 'installer recorded the relaunch; the child is not visible in this session'
-                    $relaunched = [pscustomobject]@{ Id = 'installer-log' }
-                }
-                if (-not $relaunched) {
-                    $seen = @(Get-Process -Name 'rook_desktop' -ErrorAction SilentlyContinue |
-                        ForEach-Object {
-                            try { "$($_.Id):$($_.Path)" } catch { "$($_.Id):<path unavailable>" }
-                        })
-                    $logTail = if (Test-Path $updateLog) {
-                        (Get-Content $updateLog -Tail 12) -join ' | '
-                    }
-                    else { 'no installer log' }
-                    throw "the update installer did not relaunch the installed desktop. Seen: $($seen -join ', '). Log: $logTail"
-                }
-                if ($relaunched.Id -ne 'installer-log') {
-                    Write-Host "update relaunched desktop pid $($relaunched.Id)"
-                }
-                Stop-InstalledProcesses $installDir
-            }
 
             $uninstaller = Join-Path $installDir 'unins000.exe'
             Assert-File $uninstaller

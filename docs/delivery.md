@@ -3,23 +3,26 @@
 Status: current · Owner: rook · Read next: [releasing.md](releasing.md), [key-custody.md](key-custody.md)
 
 This is the end-to-end contract for how software reaches a user's machine. It covers the launcher
-tree, the desktop bundle, user game modules, the signed registry and the daemon. The canonical
-commands are `rl update check|apply|rollback`, `rl update desktop check|apply|rollback` and
-`rl module registry install|update`.
+tree, user game modules, the signed registry, the typed daemon and the separate desktop bundle
+update path. The canonical commands are `rl update check|apply|rollback`,
+`rl update desktop check|apply|rollback` and `rl module registry install|update`. No desktop
+client is packaged in this tree yet; the desktop commands operate on a bundle at `rook/app` when
+one is installed.
 
 ## Install roots
 
 | Artifact | Root | Updated by |
 |---|---|---|
 | CLI (`rl` + bundled platform modules) | `${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli` | `scripts/install.sh`, `rl update apply` |
-| Desktop bundle (Flutter shell, its own `rl`) | `${XDG_DATA_HOME:-$HOME/.local/share}/rook/app` | `scripts/install-desktop.sh`, `rl update desktop apply` |
+| Desktop bundle (separate client root; not packaged here yet) | `${XDG_DATA_HOME:-$HOME/.local/share}/rook/app` | `rl update desktop apply` |
 | User modules (games, providers, shared kits) | `${XDG_DATA_HOME:-$HOME/.local/share}/rook/user-modules` | `rl module *` |
 | Product state, instances, accounts | `${XDG_DATA_HOME:-$HOME/.local/share}/rook` | product commands |
 | Product database | `${XDG_DATA_HOME:-$HOME/.local/share}/rook/product.db` | the launcher |
 | Download and registry cache | `${XDG_CACHE_HOME:-$HOME/.cache}/rook` | fetchers |
 
-The CLI and desktop never write each other's roots. A CLI update leaves the desktop bundle alone;
-a desktop reinstall leaves the CLI, user modules and product state alone. User modules survive both.
+The CLI and a desktop bundle never write each other's roots. A CLI update leaves the desktop
+bundle alone; a desktop update leaves the CLI, user modules and product state alone. User modules
+survive both.
 
 ## Trust chain
 
@@ -52,15 +55,15 @@ anchor fall back to `.sig.next` over the same bytes. A normal release removes a 
 The release workflow sets this mode when `UPDATE_PREVIOUS_SIGNING_KEY` is present; it requires the
 repository variable `UPDATE_PREVIOUS_ANCHOR_SHA256` to match the old key's public fingerprint.
 `UPDATE_SIGNING_KEY` must always match the update anchor compiled in the tagged source. The update
-anchor exists in `OfficialTrust`, `scripts/install.sh` and `scripts/install-desktop.sh`;
+anchor exists in `OfficialTrust` and `scripts/install.sh`;
 `scripts/check-trust-anchors.sh` refuses a release tree where they disagree.
 
 A complete update-anchor rotation is therefore:
 
 1. Run `rl trust rotate OLD.pem NEW.pem --role update --out rotation --yes` and keep the printed
    fingerprints.
-2. Commit the normalized new public anchor to `OfficialTrust`, `scripts/install.sh` and
-   `scripts/install-desktop.sh`; bump the launcher version.
+2. Commit the normalized new public anchor to `OfficialTrust` and `scripts/install.sh`; bump the
+   launcher version.
 3. Set `UPDATE_SIGNING_KEY` to the new private key, `UPDATE_PREVIOUS_SIGNING_KEY` to the old private
    key, and the repository variable `UPDATE_PREVIOUS_ANCHOR_SHA256` to the old public fingerprint.
 4. Tag the release. The workflow publishes old-signed `.sig` plus new-signed `.sig.next`; old clients
@@ -106,14 +109,14 @@ A complete update-anchor rotation is therefore:
 10. `rl update apply --repair` reinstalls the signed release when its version already equals the
     running launcher; the digest, signature, staged smoke and version binding still apply.
 
-The same signed manifest may name a desktop artifact. `rl update desktop check` compares
+The same signed manifest may name a desktop bundle. `rl update desktop check` compares
 `app/VERSION` with the manifest version and `rl update desktop apply` verifies the desktop archive
-against the same signed `SHA256SUMS` and its manifest digest, checks `VERSION`/`run.sh`/`rook_desktop`,
+against the same signed `SHA256SUMS` and its manifest digest, checks the bundle layout and version,
 and swaps `app` through the same journal; `rl update desktop rollback` restores `app.previous`.
-`--stage` places the validated tree at `app.pending` instead; the packaged `run.sh` swaps it before
-starting Flutter on the next launch, which is what the in-app Settings button uses. An immediate
-swap requires the shell stopped unless `--allow-running` is explicit. The desktop tree and CLI tree
-are never replaced by each other's command.
+`--stage` places the validated tree at `app.pending` for the desktop launcher to swap on its next
+start. An immediate swap requires the desktop client stopped unless `--allow-running` is explicit.
+The desktop tree and CLI tree are never replaced by each other's command. No desktop client is
+packaged in this tree yet, so these commands operate only on a bundle installed there.
 
 A missing manifest (HTTP 404 before the first release) is a successful "not configured" read.
 A present manifest with a missing or invalid signature is a hard refusal. A publisher error that
@@ -241,13 +244,13 @@ not turn a completed on-disk install into a failed one.
 | Crash mid-launcher-swap | the next update/rollback recovers the journal; `cli.previous` is the anchor |
 | Desktop manifest has no `desktop` object | `update desktop apply` refuses; CLI update still works |
 | Desktop archive `VERSION` differs from manifest | refusal before the tree swap |
-| Desktop not installed | `update desktop apply` refuses and names `scripts/install-desktop.sh` |
+| Desktop not installed | `update desktop apply` refuses and names the missing desktop root |
 | Crash mid-desktop-swap | the next update/rollback recovers the journal; `app.previous` is the anchor |
 
 ## Verification
 
 ```bash
-# launcher and desktop identity, update and rollback paths
+# launcher and module update and rollback paths
 dotnet test tests/Re.Cli.Tests --filter FullyQualifiedName~UpdateTests
 scripts/check-release-update.sh artifacts/rl-linux-x64.tar.gz
 
@@ -271,11 +274,11 @@ scripts/check-daemon-hot-reload.sh artifacts/rl-publish/rl
   `RL_REVOCATION_PREVIOUS_TRUST_KEY`); no previous key is shipped by default. The registry anchor
   is still single-key, so rotating it remains a trusted launcher/installer change followed by
   re-signing that role. Module manifests already accept a configured key set.
-- Windows daemon endpoint, token paths and desktop build are implemented and covered by the native
-  Windows workflow; Windows install roots and live game checks remain unverified. macOS daemon
-  packaging and install roots are unverified.
-- The desktop bundle is updated by `rl update desktop apply`; Settings stages the signed bundle and
-  the next `run.sh` launch swaps it. This is not a background updater: the user still quits and
-  reopens the shell.
+- Windows daemon endpoint, token paths and the per-user CLI package are implemented and covered by
+  the native Windows workflow; Windows install roots and live game checks remain unverified. macOS
+  daemon packaging and install roots are unverified.
+- The desktop update commands target a separate `rook/app` bundle; `--stage` leaves the swap for
+  the desktop launcher on its next start. No desktop client is packaged in this tree yet, so there
+  is no in-app updater or background updater to exercise here.
 - `modules.lock.json` is not a signature and does not pin future resolution; it records exact
   archives for explicit restore.

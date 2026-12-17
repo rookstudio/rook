@@ -151,7 +151,7 @@ it never touches a private key or the compiled anchor.
    `UPDATE_PREVIOUS_ANCHOR_SHA256` and `OfficialTrust.PublicKeySha256` use the normalized public-PEM
    SHA-256 (`openssl pkey -in KEY.pem -pubout | sha256sum | awk '{print $1}'`); never use DER.
 2. Commit the new anchor to `OfficialTrust` (`UpdatePublicKeyPem` and the new public-PEM
-   `PublicKeySha256`), `scripts/install.sh` and `scripts/install-desktop.sh`.
+   `PublicKeySha256`) and `scripts/install.sh`.
    `scripts/check-trust-anchors.sh` and `.github/workflows/release.yml` read that constant; a stale
    value rejects the tree and key. Bump the version.
 3. Set `UPDATE_SIGNING_KEY` to the new key, `UPDATE_PREVIOUS_SIGNING_KEY` to the old key, and

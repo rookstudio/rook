@@ -3,8 +3,8 @@
 Status: current · Owner: rook · Read next: [app-invariants.md](app-invariants.md), [proposed activation model](sandbox-performance.md)
 
 Rook is a modular platform, not a single launcher binary with game branches. The base artifact
-contains the host, the kernel, durable product services, the CLI, the typed daemon and the desktop
-shell. Games, account providers and other capabilities arrive as startup modules.
+contains the host, the kernel, durable product services, the CLI and the typed daemon. Games,
+account providers and other capabilities arrive as startup modules.
 
 The full public component table lives here rather than in the root README so a first-time reader
 meets the product before the C# assembly list.
@@ -16,14 +16,14 @@ meets the product before the C# assembly list.
 | Kernel | Neutral effect execution: journal, capabilities, realms, content store, recovery, bounded fetch and process supervision. It stores and interprets no game word. |
 | Host | Extension-point broker: plugin registration, policy and trust, component migrations, diagnostics, command registry and dispatcher. |
 | Product | Surface-neutral command contracts, product models, workflows, reconciliation, supervised launch, progress and operation submission. Domain runtime implementations stay with their owning modules. |
-| Surfaces | The terminal CLI (`Re.Cli`/`Re.Cli.App`) and the desktop shell. Payloads and command groups are generated from module declarations, not hardcoded per game. |
+| Surfaces | The terminal CLI (`Re.Cli`/`Re.Cli.App`) and the typed daemon protocol/client library (`Re.Daemon.Protocol`/`Re.Daemon.Client`). Payloads and command groups are generated from module declarations, not hardcoded per game. A separate C# desktop client over the typed daemon API is not in this tree yet. |
 | Modules | Trusted startup packages. A game module adds one game's commands, status, adapters and launch behavior. The bundled `library` is a read model over every game contribution plus the user overlay; the bundled `library.local` contributes local recipes and their launchable subject. Optional providers add accounts, Steam, netplay, Discord presence and family game packs. |
 
 ## Repositories
 
 | Repository | Purpose |
 |---|---|
-| `rook` (this repository) | Launcher host, CLI, desktop shell, sharing and bundled platform modules. |
+| `rook` (this repository) | Launcher host, CLI, typed daemon, sharing and bundled platform modules. |
 | [`rook-core`](https://github.com/rookstudio/rook-core) | Contract and SDK packages: ABI, command, kernel, vocabulary, game contracts and the conformance bench. Never references `rook`. |
 | [`rook-games`](https://github.com/rookstudio/rook-games) | First-party game modules, one self-contained directory per compiled game. |
 | [`rook-modules`](https://github.com/rookstudio/rook-modules) | Official non-game modules: account providers, Steam, netplay, Discord, family game packs, and the two bundled library modules (`library`, `library.local`). |

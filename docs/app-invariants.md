@@ -39,7 +39,7 @@ a plugin from calling `Console.WriteLine` or reading `Environment` directly; tha
 - **Modules are trusted code.** Signatures and manifests control admission, not process isolation.
   The limitation is restated in [`security.md`](security.md).
 - **Declarations, not UI branches.** Commands, forms, game workspaces and payloads are generated
-  from module declarations. A new game must not require a Dart page or a core command group.
+  from module declarations. A new game must not require a desktop page or a core command group.
 - **Durable effects.** Filesystem, network and process effects cross the kernel's declared,
   journalled boundaries. Product operations and the daemon own their lifecycle. A game module can
   still perform its own writes or start its own processes outside the kernel; those effects are not

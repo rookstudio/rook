@@ -68,7 +68,7 @@ These are production seams, useful beyond the dev module:
    (`src/Re.Module.Testing/Re.Module.Testing.csproj`). Package it into the SDK feed so an external
    author can write a host journey. `ModuleTestHost` remains a test library, not a runtime host.
 5. **Desktop runtime environment**: the packaged desktop must resolve the daemon endpoint and token
-   at runtime from the selected profile, not only through build-time `--dart-define`.
+   at runtime from the selected profile, never baked at build time.
 
 ## Dev profile composition
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prepare and tag a launcher release. The tag is the trigger: the release workflow builds the
-# signed CLI and desktop artifacts, writes update.json, and publishes the GitHub release.
+# signed CLI artifact, writes update.json, and publishes the GitHub release.
 #
 # Usage:
 #   scripts/release.sh check
@@ -8,15 +8,15 @@
 #   scripts/release.sh tag [--push] [--dry-run]
 #   scripts/release.sh sdk-tag [--push] [--dry-run]
 #
-# The version lives in Directory.Build.props; the desktop pubspec carries the same product version
-# with its own build number. SDK packages are released separately with scripts/pack-sdk.sh.
+# The launcher version lives in Directory.Build.props. SDK packages are released separately with
+# scripts/pack-sdk.sh.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
 usage() {
-    sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 die() {
@@ -28,28 +28,9 @@ version() {
     sed -n 's:.*<Version>\([^<]*\)</Version>.*:\1:p' Directory.Build.props | head -1
 }
 
-desktop_version() {
-    sed -n 's/^version:[[:space:]]*\([^+]*\).*/\1/p' apps/desktop/pubspec.yaml | head -1
-}
-
-desktop_default_version() {
-    sed -n "s/.*defaultValue: '\([^']*\)'.*/\1/p" apps/desktop/lib/src/version.dart | head -1
-}
-
-windows_version() {
-    sed -n 's/^#define VERSION_AS_STRING "\([^"]*\)"/\1/p' \
-        apps/desktop/windows/runner/Runner.rc | head -1
-}
-
 check_versions() {
     current="$(version)"
     [ -n "$current" ] || die 'Directory.Build.props has no Version'
-    [ "$(desktop_version)" = "$current" ] || die \
-        "desktop pubspec version $(desktop_version) does not match launcher $current"
-    [ "$(desktop_default_version)" = "$current" ] || die \
-        "desktop version.dart default $(desktop_default_version) does not match launcher $current"
-    [ "$(windows_version)" = "$current" ] || die \
-        "Windows Runner.rc version $(windows_version) does not match launcher $current"
 }
 
 require_clean() {
@@ -77,32 +58,9 @@ case "${1:-}" in
         current="$(version)"
         [ -n "$current" ] || die 'Directory.Build.props has no Version'
         [ "$target" != "$current" ] || die "version is already $current"
-        # Windows resources take a numeric version: parse the core before any -prerelease/+build.
-        numeric="${target%%[-+]*}"
-        major="${numeric%%.*}"
-        rest="${numeric#*.}"
-        minor="${rest%%.*}"
-        patch="${rest#*.}"
-        # The desktop build number is its own counter; an explicit +build overrides it.
-        if [[ "$target" == *+* ]]; then
-            pub_version="$target"
-        else
-            pub_version="$target+1"
-        fi
         sed -i.bak -E "s:<Version>[^<]+</Version>:<Version>$target</Version>:" \
             Directory.Build.props
         rm -f Directory.Build.props.bak
-        sed -i.bak -E "s|^version:[[:space:]]*[^+]+(\+[0-9]+)?|version: $pub_version|" \
-            apps/desktop/pubspec.yaml
-        rm -f apps/desktop/pubspec.yaml.bak
-        sed -i.bak -E "s|defaultValue: '[^']*'|defaultValue: '$target'|" \
-            apps/desktop/lib/src/version.dart
-        rm -f apps/desktop/lib/src/version.dart.bak
-        sed -i.bak -E \
-            -e "s|^#define VERSION_AS_STRING \"[^\"]*\"|#define VERSION_AS_STRING \"$target\"|" \
-            -e "s|^#define VERSION_AS_NUMBER [0-9,]+|#define VERSION_AS_NUMBER $major,$minor,$patch,0|" \
-            apps/desktop/windows/runner/Runner.rc
-        rm -f apps/desktop/windows/runner/Runner.rc.bak
         check_versions
         printf 'prepared launcher %s; review the diff, commit, then run:\n' "$target"
         printf '  scripts/release.sh tag --push\n'
@@ -131,8 +89,6 @@ case "${1:-}" in
         else
             current="$(version)"
             [ -n "$current" ] || die 'Directory.Build.props has no Version'
-            [ "$(desktop_version)" = "$current" ] || die \
-                "desktop pubspec version $(desktop_version) does not match launcher $current"
             tag="v$current"
             message="Rook $current"
         fi

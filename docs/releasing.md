@@ -37,7 +37,7 @@ Two independent release lines exist:
 
 | Line | Tag | Workflow | Artifacts |
 |---|---|---|---|
-| Launcher | `vX.Y.Z` | `.github/workflows/release.yml` | `rl-linux-x64.tar.gz`, Linux desktop archive, `SHA256SUMS`, `update.json` |
+| Launcher | `vX.Y.Z` | `.github/workflows/release.yml` | `rl-linux-x64.tar.gz`, `SHA256SUMS`, `update.json` |
 | Module SDK | `sdk-vX.Y.Z` | `.github/workflows/sdk-release.yml` | `Re.Module.Contracts`, `Re.Module.Sdk` and `Re.Module.Testing` NuGet packages |
 
 The launcher release is a tag-triggered release; do not upload a hand-built archive and call it a
@@ -49,16 +49,15 @@ manifest, and creates one immutable GitHub release. The `rook-core` commit and t
 
 ## Launcher release
 
-`scripts/release.sh prepare` writes every version carrier — `Directory.Build.props`,
-`apps/desktop/pubspec.yaml`, `apps/desktop/lib/src/version.dart` and the Windows `Runner.rc` — and
-then re-runs the same consistency check as the gate. Commit all of them together:
+`scripts/release.sh prepare` updates the launcher version carrier in `Directory.Build.props` and
+then re-runs the same consistency check as the gate. Commit it:
 
 ```bash
 cd rook
 scripts/release.sh check
 scripts/release.sh prepare 0.1.1-pre
-git diff -- Directory.Build.props apps/desktop
-git add Directory.Build.props apps/desktop
+git diff -- Directory.Build.props
+git add Directory.Build.props
 git commit -m "chore(release): prepare v0.1.1-pre"
 scripts/release.sh tag --push
 ```
@@ -93,8 +92,6 @@ The published assets are:
 ```text
 rl-linux-x64.tar.gz
 rl-linux-x64.tar.gz.sha256
-rook-desktop-linux-x64.tar.gz
-rook-desktop-linux-x64.tar.gz.sha256
 SHA256SUMS
 SHA256SUMS.sig
 update.json
@@ -103,10 +100,10 @@ BUILD-STAMP
 ```
 
 `SHA256SUMS` is signed before `update.json` is built. `update.json` names the CLI archive **and its
-SHA-256**, plus an optional `desktop` object naming the desktop archive and digest when
-`artifacts/rook-desktop-linux-x64.tar.gz` exists. The update service verifies the manifest digest,
-the signed sums and the archive before it extracts anything, then runs the staged `rl --version`
-before the atomic swap. The stable update source is:
+SHA-256**; the format also permits an optional `desktop` object for a separately packaged desktop
+bundle, but no desktop client is packaged in this tree yet. The update service verifies the manifest
+digest, the signed sums and the archive before it extracts anything, then runs the staged
+`rl --version` before the atomic swap. The stable update source is:
 
 ```text
 https://github.com/rookstudio/rook/releases/latest/download/update.json
@@ -118,8 +115,9 @@ existed.
 
 ## Version line
 
-The launcher, SDK and official modules use the pre-stabilization line `0.1.0-pre`. `scripts/release.sh prepare` updates the launcher carriers only; registry and
-module manifests are a separate staging step.
+The launcher, SDK and official modules use the pre-stabilization line `0.1.0-pre`.
+`scripts/release.sh prepare` updates the launcher version carrier only; registry and module
+manifests are a separate staging step.
 
 ## SDK release
 
@@ -164,9 +162,7 @@ RL_RELEASE_SIGNING=1 ./scripts/build-update-manifest.sh "$VERSION" stable "Rook 
 ```
 
 For a real release, install the published archive into a fresh XDG root, run `rl update check`, then
-verify the next release with `rl update apply` and a daemon restart. Install the desktop bundle once
-with `scripts/install-desktop.sh`, then verify `rl update desktop check/apply/rollback`; the Flutter
-window and packaged `run.sh` still need a clean VM. The Windows package job builds the unsigned
-per-user installer and runs a silent install/update-stop/uninstall lifecycle; publishing a signed
-Windows release, a Windows update manifest and a live game journey remain open. macOS is unverified
-until its native workflow runs.
+verify the next release with `rl update apply` and a daemon restart. The Windows package job builds
+the unsigned per-user CLI installer and runs a silent install/uninstall lifecycle; publishing a
+signed Windows release, a Windows update manifest and a live game journey remain open. macOS is
+unverified until its native workflow runs.

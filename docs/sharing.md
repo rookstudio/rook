@@ -14,7 +14,7 @@ Nothing in this feature names a game. A game opts in by implementing `IShareGame
 builder.AddShareGame(new AcmeShareGame(/* the module's own services */));
 ```
 
-The rest of the surface appears automatically under `rl share`, and the desktop shell renders it
+The rest of the surface appears automatically under `rl share`, and a desktop client can render it
 from the declared command catalog and typed payloads. The official sharing module and every
 official adapter declare `contributes.commandRoots: ["share"]`, so `rl share` composes only the
 sharing path and its declared dependencies; a third-party adapter must declare `share` in its
@@ -283,16 +283,13 @@ read does not deserialize base64 and duplicate configs share one blob.
 These are deliberately generous for configs and small user data, not for worlds. A world or a large
 custom asset pack belongs in the game's own distribution, not in a share code.
 
-## Desktop shell
+## Client surface
 
-The Sharing page is generated from the same commands the terminal uses: a profile list, a target
-picker for capture, a code preview with sources and byte counts, one-click copy, join, check,
-rollback and publish. It decodes every command through the generated `LauncherShare*` models and
-shows contract errors in the page rather than crashing. Join exposes separate Follow and
-Auto-apply switches; `--auto-apply` is only passed when Follow is enabled, and both reset on each
-new preview, because auto-apply without follow has nothing to poll. It runs `rl share sync --check`
-when it opens for a read-only status; a failed feed check stays visible in the Feed check card
-until the next successful check. "Check for updates" asks before applying a newer revision; "Sync
-now" is the explicit manual apply for every tracked profile. The background daemon runs a
+A client renders sharing from the same commands and typed `LauncherShare*` payloads the terminal
+uses: a profile list, a target picker for capture, a code preview with sources and byte counts,
+copy, join, check, rollback and publish. Join keeps Follow and Auto-apply separate; `--auto-apply`
+is only passed when Follow is enabled, because auto-apply without follow has nothing to poll.
+`rl share sync --check` is the read-only status read; a failed feed check stays visible until the
+next successful check. The explicit manual apply is `rl share sync`. The background daemon runs a
 tracked-profile check every fifteen minutes, but applies only profiles whose auto-apply switch is
 on; a one-shot CLI process schedules nothing.

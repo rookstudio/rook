@@ -15,9 +15,9 @@ done
 fail() { printf '\n\033[31mpre-commit\033[0m — %s\n' "$*" >&2; exit 1; }
 
 staged=$(git diff --cached --name-only --diff-filter=ACM)
-if [ -n "$staged" ] && grep -Eq '(^|/)(bin|obj|artifacts|build|node_modules|\.dart_tool)/' <<< "$staged"; then
+if [ -n "$staged" ] && grep -Eq '(^|/)(bin|obj|artifacts|build|node_modules)/' <<< "$staged"; then
   fail "generated output is staged:
-$(grep -E '(^|/)(bin|obj|artifacts|build|node_modules|\.dart_tool)/' <<< "$staged")"
+$(grep -E '(^|/)(bin|obj|artifacts|build|node_modules)/' <<< "$staged")"
 fi
 
 cyrillic=$(git diff --cached --name-only --diff-filter=ACM -z \

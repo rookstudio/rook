@@ -12,17 +12,16 @@ bundled `modules/`, `sdk-feed/`, the passive help seed `catalog/v1/read-models/c
 and the prototype confinement helper `native/rook-sandbox`. Games are separate module packages
 and are not in the launcher archive. No system .NET runtime is required.
 
-The CLI is the primary and supported interface. The desktop shell is an early test surface over the
-same daemon and product state, not a finished GUI.
+The CLI is the primary and supported interface. A separate C# desktop client over the typed daemon
+API is planned, but no desktop client is packaged in this tree yet.
 
 Platform policy: Linux x86-64 is the supported and gated distribution target. Windows now has a
 native loopback daemon endpoint, detached `rl daemon start`, native `rl` builds, a full native test
-suite, a desktop bundle whose analyze/unit tests run in CI, and a per-user installer built from
-source. A signed public Windows release and a full live game journey are still open; treat a local
-Windows package as a development build until the release pipeline signs it. macOS has a native
-Apple-silicon CLI build and detached daemon smoke workflow, but no signed bundle, desktop startup or
-live game check. The Unix-only installer, tar layout and `0600`/`0700` rules below do not describe a
-Windows install.
+suite and a per-user CLI installer built from source. A signed public Windows release and a full
+live game journey are still open; treat a local Windows package as a development build until the
+release pipeline signs it. macOS has a native Apple-silicon CLI build and detached daemon smoke
+workflow, but no signed bundle or live game check. The Unix-only installer, tar layout and
+`0600`/`0700` rules below do not describe a Windows install.
 
 ## From a source checkout
 
@@ -80,7 +79,6 @@ is per-user (`PrivilegesRequired=lowest`), so neither install nor update needs U
 | Path | Contents |
 |---|---|
 | `%LOCALAPPDATA%\Programs\Rook\bin` | `rl.exe`, `rl-complete.exe`, `e_sqlite3.dll`, `libSkiaSharp.dll`, base `modules\` |
-| `%LOCALAPPDATA%\Programs\Rook\app` | Flutter desktop bundle |
 | `%LOCALAPPDATA%\rook` | durable state, kernel workspace, cache and runtime |
 | `%LOCALAPPDATA%\rook\run` | loopback endpoint record and daemon pid |
 | `%APPDATA%\rook` | small configuration only; binaries and runtime never roam |
@@ -90,21 +88,13 @@ roaming data root (`%APPDATA%\rook`) is not migrated automatically; use a fresh 
 the old root explicitly with `rl profile import --from <old-root>` (see
 [Importing an older launcher root](#importing-an-older-launcher-root)).
 
-The Start Menu shortcut opens the desktop shell directly. `rl.exe` is added to the per-user `PATH`,
-so the CLI is available after a new terminal; start the background daemon with `rl daemon start`.
+`rl.exe` is added to the per-user `PATH`, so the CLI is available after a new terminal; start the
+background daemon with `rl daemon start`. CLI upgrades use `rl update apply` against the signed
+manifest, not the installer. Product state lives outside the install root, so an upgrade never
+rewrites it.
 
-The installer is also the update package. An in-app updater can launch it with:
-
-```text
-Rook-Setup-<version>.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /WAITPID=<app-pid> /RELAUNCH
-```
-
-`PrepareToInstall` waits for that pid before replacing the installed tree in place, and `/RELAUNCH`
-starts the installed desktop after setup commits. Product state lives outside the install root, so
-an update never rewrites it.
-
-`scripts/check-windows-package.ps1 -InstallSmoke -UpdateSmoke` verifies the silent install, the
-`/WAITPID` wait, `/RELAUNCH` and uninstall on a temporary per-user tree.
+`scripts/check-windows-package.ps1 -InstallSmoke` verifies the silent install and uninstall on a
+temporary per-user tree.
 
 Signing is explicit and release-only:
 
@@ -124,21 +114,19 @@ A Windows development build without the installer uses the same project graph:
 dotnet build src/Re.Cli.App/Re.Cli.App.csproj -c Release -r win-x64 --self-contained false
 ```
 
-The native test suite, AOT completion frontend and desktop analyze/unit tests are run by
+The native test suite and AOT completion frontend are run by
 `.github/workflows/windows.yml`.
 
 The Windows daemon publishes `%LOCALAPPDATA%\rook\run\daemon.endpoint` (loopback port plus a per-run
 token) instead of a Unix socket for the typed client and daemon. `ROOK_RL_DAEMON_SOCKET` overrides
 the record path.
 
-On Unix, the CLI and the desktop app use separate install roots under the same XDG data directory:
+On Unix, the CLI installs under the XDG data directory; a future desktop client will use a
+separate `rook/app` root and share product state without writing the CLI tree:
 
 | Install | Root |
 |---|---|
 | CLI (`rl` plus bundled `modules/` and `sdk-feed/`) | `${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli` |
-| Desktop bundle | `${XDG_DATA_HOME:-$HOME/.local/share}/rook/app` |
-
-They share product state, never each other's files.
 
 ## Importing an older launcher root
 
@@ -169,8 +157,7 @@ Installing an archive needs only:
 Building from source and running `./gate.sh` additionally need:
 
 - the .NET 10 SDK, `jq`, `bc`, `strings` (binutils) and `tar`;
-- network access once for the SDK package consumer check (`scripts/check-sdk-consumer.sh`);
-- optionally Flutter for the desktop package check, and an X11/Wayland session to run the app.
+- network access once for the SDK package consumer check (`scripts/check-sdk-consumer.sh`).
 
 At runtime:
 
@@ -199,7 +186,7 @@ RL_RELEASE_SIGNING=1 scripts/sign-release.sh artifacts ~/keys/release-ec-private
 ```
 
 When an archive sits beside `SHA256SUMS` **and** `SHA256SUMS.sig`, the installer first verifies the
-signature against the official public key embedded in `install.sh`/`install-desktop.sh`, then verifies
+signature against the official public key embedded in `install.sh`, then verifies
 the archive digest that `SHA256SUMS` records for it. A bad signature is fatal, and so is a sums file
 that has no entry for the archive. `SHA256SUMS` without a signature is used as a plain checksum with
 a warning; a lone `<archive>.sha256` is handled exactly as before.
@@ -325,19 +312,17 @@ The replaced tree is kept as `cli.previous`; `rl update rollback` restores it an
 tree as `cli.failed-<id>` for diagnosis. A validly signed manifest whose version is not newer than
 the running launcher is refused; `--repair` is the explicit same-version reinstall.
 
-The running process keeps its old image; restart the CLI or desktop afterwards. The same signed
-manifest may name the desktop archive; update that separate root with:
+The running process keeps its old image; restart the CLI afterwards. The same signed manifest may
+name a desktop bundle for a future separate C# desktop client. Those commands target the separate
+`rook/app` root and never touch `rook/cli` or user modules:
 
 ```bash
 rl update desktop check
 rl update desktop apply
 rl update desktop rollback
-rl update desktop apply --stage   # in-app path: run.sh swaps on next launch
 ```
 
-Quit the desktop shell first. The command verifies the desktop archive against the signed sums and
-manifest, checks its `VERSION`/`run.sh`, and swaps `rook/app` journaled, retaining `app.previous`.
-It never touches `rook/cli` or user modules. A running daemon
+No desktop client or desktop installer is packaged in this tree yet. A running daemon
 that is idle is stopped and started from the new tree automatically. A daemon with active
 operations, or the daemon hosting the update command itself, is left running and the result says
 "restart deferred". `rl daemon status` also reports the daemon's version and wire protocol and
@@ -347,23 +332,11 @@ changes; a present but invalid signature, digest, archive or staged binary fails
 swap. Set `updates.manifest` or `RL_UPDATE_MANIFEST` to a local path or another HTTPS source for a
 staging or community channel.
 
-## Desktop app
+## Desktop client
 
-The desktop bundle is installed separately and only owns `rook/app` (the one-time installer is
-still the way to create the desktop entry and icon):
-
-```bash
-./scripts/install-desktop.sh artifacts/rook-desktop-linux-x64
-```
-
-It verifies a tarball against signed `SHA256SUMS`/`SHA256SUMS.sig` or a sibling `.sha256` when
-given an archive (`--sha256`/`--no-verify` work as for the CLI), replaces `app` by staging and
-rename, and refuses while
-`$XDG_DATA_HOME/rook/app/rook_desktop` is running. It writes the desktop entry and icon
-under `$XDG_DATA_HOME/applications` and `$XDG_DATA_HOME/icons`. `--uninstall` removes only those
-three things; the CLI tree, product data and user game modules are preserved.
-
-The typed daemon client authenticates its handshake with the daemon's per-run token. On Unix the
+No desktop client is packaged in this tree. The typed daemon protocol and `Re.Daemon.Client` are
+ready for a separate C# desktop client to build on. The daemon client authenticates its handshake
+with the daemon's per-run token. On Unix the
 endpoint is `$XDG_RUNTIME_DIR/rook/daemon.sock` with `daemon.token` beside it (or under
 `$XDG_DATA_HOME/rook/run` when no runtime dir exists); `ROOK_RL_DAEMON_SOCKET` overrides the
 endpoint path. Start the daemon with `rl daemon start` before connecting. The token is `0600` in a
@@ -429,7 +402,7 @@ rl minecraft instance launch main --allow-launch
 | What | Default |
 |---|---|
 | CLI tree (binary and bundled modules) | `$XDG_DATA_HOME/rook/cli` or `~/.local/share/rook/cli` |
-| Desktop bundle | `$XDG_DATA_HOME/rook/app` or `~/.local/share/rook/app` |
+| Desktop bundle (when a separate client is installed) | `$XDG_DATA_HOME/rook/app` or `~/.local/share/rook/app` |
 | Product database, instances, accounts | `$XDG_DATA_HOME/rook` or `~/.local/share/rook` |
 | User-installed game modules | `$XDG_DATA_HOME/rook/user-modules` |
 | Kernel workspace and content store | inside the product data directory |
@@ -455,16 +428,11 @@ references. An unavailable or locked vault is a named failure, not a plaintext f
 
 ## Remove
 
-Remove the CLI (binary tree and `~/.local/bin/rl`), keeping the desktop app and state:
+Remove the CLI (binary tree and `~/.local/bin/rl`), keeping a separate desktop bundle (if any) and
+product state:
 
 ```bash
 scripts/install.sh --uninstall
-```
-
-Remove the desktop bundle, desktop entry and icon only:
-
-```bash
-./scripts/install-desktop.sh --uninstall
 ```
 
 To delete all product state as well:

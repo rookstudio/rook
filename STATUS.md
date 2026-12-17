@@ -21,9 +21,9 @@ breaking changes are expected. This page is the source of truth for maturity.
 | Platform | Status |
 |---|---|
 | Linux x86-64 CLI | Primary source build target and supported interface. Built and gated. |
-| Linux x86-64 desktop | Early test surface; packaged when Flutter is available. Not a finished GUI. |
-| Windows x86-64 | Experimental: native builds, CI and a per-user installer; no signed public installer, no full live game journey. |
-| macOS | Experimental: native CLI/daemon build and smoke CI; desktop, live game journey, Keychain and notarization are unverified. |
+| Desktop client | No client in this tree. The typed daemon API is ready for a separate C# client to be added later. |
+| Windows x86-64 | Experimental: native builds, CI and a per-user CLI installer; no signed public installer, no full live game journey. |
+| macOS | Experimental: native CLI/daemon build and smoke CI; live game journey, Keychain and notarization are unverified. |
 
 A build or a green CI run is not a supported-platform claim.
 

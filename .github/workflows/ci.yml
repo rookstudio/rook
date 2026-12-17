@@ -71,11 +71,15 @@ jobs:
   sandbox-qualification:
     name: sandbox-qualification
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
           path: rook
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: rook/global.json
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -128,6 +132,64 @@ jobs:
           fi
           exit "$code"
 
+      - name: Run protocol fuzz harness under delegated systemd
+        working-directory: rook
+        run: |
+          set +e
+          systemd-run --user --wait --pipe --quiet \
+            --property=Delegate=yes --property=DelegateSubgroup=supervisor \
+            -- ./scripts/check-sandbox-protocol-fuzz.sh --no-build
+          code=$?
+          set -e
+          if [ "$code" -eq 0 ]; then
+            echo "sandbox protocol fuzz: qualified"
+            exit 0
+          fi
+          if [ "$code" -eq 3 ] && [ -f artifacts/sandbox-protocol-fuzz.json ] && \
+             jq -e '.outcome == "unavailable"' artifacts/sandbox-protocol-fuzz.json >/dev/null; then
+            echo "::warning::delegated systemd protocol fuzz unavailable on this runner (fail-closed)"
+            exit 0
+          fi
+          exit "$code"
+
+      - name: Run hostile managed worker harness under delegated systemd
+        working-directory: rook
+        run: |
+          set +e
+          systemd-run --user --wait --pipe --quiet \
+            --property=Delegate=yes --property=DelegateSubgroup=supervisor \
+            -- ./scripts/check-sandbox-hostile-worker.sh
+          code=$?
+          set -e
+          if [ "$code" -eq 0 ]; then
+            echo "sandbox hostile managed worker: qualified"
+            exit 0
+          fi
+          if [ "$code" -eq 3 ] && [ -f artifacts/sandbox-hostile-worker.json ] && \
+             jq -e '.outcome == "unavailable"' artifacts/sandbox-hostile-worker.json >/dev/null; then
+            echo "::warning::delegated systemd hostile worker unavailable on this runner (fail-closed)"
+            exit 0
+          fi
+          exit "$code"
+
+      - name: Run crash/fencing matrix
+        working-directory: rook
+        run: |
+          set +e
+          ./scripts/check-sandbox-crash-matrix.sh
+          code=$?
+          set -e
+          if [ "$code" -eq 0 ]; then
+            echo "sandbox crash/fencing matrix: qualified"
+            exit 0
+          fi
+          if [ "$code" -eq 3 ] && [ -f artifacts/sandbox-crash-matrix.json ] && \
+             jq -e '.outcome == "unavailable"' artifacts/sandbox-crash-matrix.json >/dev/null; then
+            echo "::warning::crash/fencing matrix unavailable on this runner (fail-closed)"
+            exit 0
+          fi
+          exit "$code"
+
       - name: Upload qualification report
         if: always()
         uses: actions/upload-artifact@v4
@@ -136,6 +198,9 @@ jobs:
           path: |
             rook/artifacts/sandbox-qualification.json
             rook/artifacts/sandbox-hostile.json
+            rook/artifacts/sandbox-protocol-fuzz.json
+            rook/artifacts/sandbox-hostile-worker.json
+            rook/artifacts/sandbox-crash-matrix.json
           if-no-files-found: warn
 
   workspace:

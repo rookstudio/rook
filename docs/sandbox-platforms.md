@@ -286,3 +286,14 @@ fd/env/capability/securebits/rlimit state, W^X, scratch bound and private-PID pr
 concurrent output-flood rounds, and timeout/churn/cancel kill-and-reap rounds with cgroup
 cleanup and untouched host canaries. It is native guest evidence; managed module admission
 must still pass the same battery after its contract adapter lands.
+
+The managed-runtime and protocol layers have their own real-process harnesses:
+`scripts/check-sandbox-hostile-worker.sh` runs 137 hostile checks inside a self-contained
+`net10.0` worker through the real helper/channel (including W^X/JIT, reflection, diagnostics/
+startup-hook leakage, syscalls, fd/env/capability state and malformed/partial/duplicate/timeout
+channel cases); `scripts/check-sandbox-protocol-fuzz.sh` exercises 82 malformed launch requests
+and 68 framed-channel/fake-worker cases with hangs, backpressure, truncation, trailing frames
+and kill/reap; and `scripts/check-sandbox-crash-matrix.sh` drives real probe processes through
+60 SIGKILL/corruption/concurrent-fencing cases (558 checks), including durable approval-ticket
+and journal fail-closed invariants. All are wired into the fail-closed sandbox-qualification CI
+job with report artifacts.

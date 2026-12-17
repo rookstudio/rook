@@ -1,3 +1,4 @@
+using Re.LauncherHost;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using FluentAssertions;

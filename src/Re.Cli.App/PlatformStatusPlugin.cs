@@ -1,3 +1,4 @@
+using Re.LauncherHost;
 using Re.Abi;
 using Re.Cli.Commands;
 using Re.Product;

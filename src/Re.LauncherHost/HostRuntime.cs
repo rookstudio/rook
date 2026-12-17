@@ -1,0 +1,597 @@
+using Re.Abi;
+using Re.Accounts;
+using Re.Application;
+using Re.Application.ContentUpdates;
+using Re.Application.Doctor;
+using Re.Application.Execution;
+using Re.Application.GameUpdates;
+using Re.Application.Launching;
+using Re.Application.Operations;
+using Re.Application.Play;
+using Re.Application.Reconciliation;
+using Re.Application.Saving;
+using Re.Contracts.Commands;
+using Re.GameKit;
+using Re.Host;
+using Re.Kernel;
+using Re.Modules;
+using Re.Modules.Management;
+using Re.Module.Sdk;
+using Re.Platform;
+using Re.Platform.Local;
+using Re.Platform.Local.Jobs;
+using Re.Platform.Local.Secrets;
+using Re.Product;
+using Re.Product.Sharing;
+using Re.Sharing;
+
+namespace Re.LauncherHost;
+
+internal sealed record HostRuntimeCreation(HostRuntime? Runtime, string? RecoveryError);
+
+/// <summary>The process-scoped launcher services shared by the active CLI, the daemon host and
+/// every daemon module generation. Constructing it never loads module code; compositions build
+/// their own plugin hosts and module services over these one-per-process services.</summary>
+internal sealed class HostRuntime : IDisposable
+{
+    private int _disposed;
+    private readonly SemaphoreSlim _daemonHostGate = new(1, 1);
+    private readonly SemaphoreSlim _moduleRecoveryGate = new(1, 1);
+    private bool _daemonHostPrepared;
+    private bool _moduleRecoveryAttempted;
+    private string? _moduleRecoveryResult;
+
+    internal required string[] Args { get; init; }
+    internal required LauncherHostOptions Options { get; init; }
+    internal Action<LauncherComposition>? ConfigurePlatformPlugins { get; init; }
+    internal required ProductPaths Paths { get; init; }
+    internal required KernelWorkspace Workspace { get; init; }
+    internal required SqliteAppStore Store { get; init; }
+    internal required LocalJobs Jobs { get; init; }
+    internal required SecretServiceVault Secrets { get; init; }
+    internal required IPrompt Prompt { get; init; }
+    internal bool PromptBridge { get; init; }
+    internal required PluginHost Host { get; init; }
+    internal required HttpFetcher Fetcher { get; init; }
+    internal required ReconciliationWorkflow Reconciliation { get; init; }
+    internal required PlayStatsService PlayStats { get; init; }
+    internal required LocalProcessSessions ProcessSessions { get; init; }
+    internal required SystemProcessQuery ProcessQuery { get; init; }
+    internal required LaunchSessionOutputStore LaunchOutputs { get; init; }
+    internal required ExternalPlaySessionRunner ExternalPlay { get; init; }
+    internal required ManagedProcessHost ManagedProcesses { get; init; }
+    internal required LaunchExtensionRegistry LaunchExtensions { get; init; }
+    internal required LaunchWorkflow Launch { get; init; }
+    internal required HttpClient Http { get; init; }
+    internal required HttpClient FeedHttp { get; init; }
+    internal required ProductSettingsService ProductSettings { get; init; }
+    internal required ModuleTrustPolicy ModuleTrust { get; init; }
+    internal required string ModuleRoot { get; init; }
+    internal bool HasConfiguredModuleRoot { get; init; }
+    internal required string BundledModuleRoot { get; init; }
+    internal required string RevocationCache { get; init; }
+    internal required CompletionReadModel Completion { get; init; }
+    internal required ModuleDeployment ModuleDeployment { get; init; }
+    internal ModuleRevocationList? StartupRevocations { get; init; }
+    internal string? StartupRevocationError { get; init; }
+    internal bool MachineReadable { get; init; }
+    internal IProgress<OperationProgress>? OperationProgress { get; init; }
+    internal bool ModuleWorker { get; init; }
+    internal required Func<PluginId, TrustLevel, TrustLevel> ClampTrust { get; init; }
+
+    internal static async Task<HostRuntimeCreation> CreateAsync(
+        string[] args,
+        ProductPaths paths,
+        KernelWorkspace workspace,
+        SqliteAppStore store,
+        LauncherHostOptions options,
+        Action<LauncherComposition>? configurePlatformPlugins)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        ArgumentNullException.ThrowIfNull(paths);
+        ArgumentNullException.ThrowIfNull(workspace);
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(options);
+
+        var environment = HostRuntimeEnvironmentFactory.For(args);
+        var moduleWorker = environment.ModuleWorker;
+        var jobs = new LocalJobs();
+        StartupTrace.Mark("store/jobs");
+        var secrets = new SecretServiceVault();
+        var prompt = environment.Prompt;
+        var promptBridge = environment.PromptBridge;
+        var host = new PluginHost(
+            store,
+            new AppEvents(),
+            jobs,
+            secrets,
+            conflictDemand: environment.ConflictDemand,
+            prompt: prompt);
+        var fetcher = new HttpFetcher();
+        var reconciliation = new ReconciliationWorkflow(host, workspace, fetcher);
+        var playStats = new PlayStatsService(store);
+        // One durable session ledger for the CLI and the daemon. Leaving running children alive on
+        // disposal is what makes a detached launch outlive the process that started it; a supervised launch
+        // has already exited by then.
+        var processSessions = new LocalProcessSessions(
+            Path.Combine(paths.RuntimeRoot, "processes"),
+            leaveRunningOnDispose: true);
+        var processQuery = new SystemProcessQuery();
+        var launchOutputs = new LaunchSessionOutputStore(
+            Path.Combine(paths.RuntimeRoot, "launch-outputs"));
+        var externalPlay = new ExternalPlaySessionRunner(
+            playStats, playStats, processQuery,
+            Path.Combine(paths.RuntimeRoot, "external-sessions"));
+        var managedProcesses = new ManagedProcessHost(processSessions);
+        var launchExtensions = new LaunchExtensionRegistry();
+        var launch = new LaunchWorkflow(
+            host, workspace, reconciliation, playTracker: playStats, managedHost: managedProcesses,
+            sessionOutputs: launchOutputs, extensions: launchExtensions);
+        var http = new HttpClient();
+        // The pack-feed installer enforces its own redirect cap and scheme check, which needs a client
+        // that does not follow redirects behind its back. The shared client above keeps its defaults for
+        // the rest of the composition.
+        var feedHttp = new HttpClient(new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false,
+            ConnectTimeout = TimeSpan.FromSeconds(10),
+        });
+
+        var machineReadable = environment.MachineReadable;
+        var operationProgress = environment.OperationProgress;
+
+        // Process-scoped neutral vocabulary only. CLI hooks (the built-in CLI plugin and daemon
+        // control composition) belong to the active CLI composition, never to the daemon path.
+        host.AddPlugin(
+            PlatformVocabularyPlugin.PluginId,
+            new PlatformVocabularyPlugin(),
+            environment.ClampTrust(PlatformVocabularyPlugin.PluginId, TrustLevel.Trusted));
+
+        // Bundled modules ride with the executable; user-installed modules live under durable data and
+        // survive a launcher upgrade. RL_MODULES remains a single-root development override.
+        var configuredModuleRoot = Environment.GetEnvironmentVariable("RL_MODULES");
+        var hasConfiguredModuleRoot = !string.IsNullOrWhiteSpace(configuredModuleRoot);
+        var moduleRoot = hasConfiguredModuleRoot
+            ? Path.GetFullPath(configuredModuleRoot!)
+            : paths.UserModules;
+        var bundledModuleRoot = Path.Combine(AppContext.BaseDirectory, "modules");
+        var productSettings = new ProductSettingsService(store, paths);
+        var settingsSnapshot = await productSettings.ListAsync(CancellationToken.None);
+        StartupTrace.Mark("settings");
+        string? Setting(string key) => settingsSnapshot.Settings
+            .FirstOrDefault(item => string.Equals(item.Key, key, StringComparison.Ordinal))
+            ?.Value;
+        var moduleTrust = ModuleTrustPolicy.FromEnvironment();
+        var storedTrustModeSetting = await productSettings.ReadStoredTrustModeAsync(CancellationToken.None);
+        StaticReadModelStore.WriteTrustMode(paths, storedTrustModeSetting);
+        if (Environment.GetEnvironmentVariable("RL_MODULE_TRUST_MODE") is null
+            && storedTrustModeSetting is { Length: > 0 } storedTrustMode)
+        {
+            moduleTrust = moduleTrust with
+            {
+                Mode = string.Equals(storedTrustMode, "pinned", StringComparison.OrdinalIgnoreCase)
+                    ? ModuleTrustMode.Pinned
+                    : ModuleTrustMode.Permissive,
+            };
+        }
+        if (moduleTrust.PublicKeyPath is null)
+            moduleTrust = moduleTrust with { PublicKeyPem = OfficialTrust.ModulePublicKeyPem };
+        if (moduleTrust.RevocationPublicKeyPath is null)
+            moduleTrust = moduleTrust with
+            {
+                RevocationPublicKeyPem = OfficialTrust.RevocationPublicKeyPem,
+            };
+        var registrySource = Setting(ProductSettingKeys.RegistryUrl);
+        // Revocation is an admission gate at startup and at every daemon generation reload, not only an
+        // audit command. Use the last verified document from the cache; never fetch on the hot path. Once
+        // a cache exists, a missing, stale or unreadable list refuses modules rather than silently running
+        // a withdrawn one.
+        var revocationCache = Path.Combine(paths.Cache, ModuleRevocationFeed.CacheFileName);
+        var (startupRevocations, startupRevocationError) = ReadRevocations(moduleTrust, revocationCache);
+        if (File.Exists(revocationCache) || moduleTrust.Mode == ModuleTrustMode.Pinned)
+            moduleTrust = moduleTrust with { RequireRevocation = true };
+        if (startupRevocationError is not null)
+            Console.Error.WriteLine($"module: revocation: {startupRevocationError}");
+
+        // One object owns the snapshot path, its freshness inputs and the live republish path. The shell
+        // frontend resolves the same profile from its environment; the revision marker covers catalog
+        // mutations (module install/trust mode) that leave no stable header input of their own.
+        var completionReadModel = new CompletionReadModel(
+            paths, moduleRoot, bundledModuleRoot, moduleTrust, revocationCache);
+
+        var moduleDeployment = new ModuleDeployment(
+            moduleRoot,
+            moduleTrust,
+            hasConfiguredModuleRoot ? [] : [bundledModuleRoot],
+            string.IsNullOrWhiteSpace(registrySource) ? null : registrySource)
+        {
+            RegistryTrustKeyPem = OfficialTrust.RegistryPublicKeyPem,
+        };
+
+        var runtime = new HostRuntime
+        {
+            Args = args,
+            Options = options,
+            ConfigurePlatformPlugins = configurePlatformPlugins,
+            Paths = paths,
+            Workspace = workspace,
+            Store = store,
+            Jobs = jobs,
+            Secrets = secrets,
+            Prompt = prompt,
+            PromptBridge = promptBridge,
+            Host = host,
+            Fetcher = fetcher,
+            Reconciliation = reconciliation,
+            PlayStats = playStats,
+            ProcessSessions = processSessions,
+            ProcessQuery = processQuery,
+            LaunchOutputs = launchOutputs,
+            ExternalPlay = externalPlay,
+            ManagedProcesses = managedProcesses,
+            LaunchExtensions = launchExtensions,
+            Launch = launch,
+            Http = http,
+            FeedHttp = feedHttp,
+            ProductSettings = productSettings,
+            ModuleTrust = moduleTrust,
+            ModuleRoot = moduleRoot,
+            HasConfiguredModuleRoot = hasConfiguredModuleRoot,
+            BundledModuleRoot = bundledModuleRoot,
+            RevocationCache = revocationCache,
+            Completion = completionReadModel,
+            ModuleDeployment = moduleDeployment,
+            StartupRevocations = startupRevocations,
+            StartupRevocationError = startupRevocationError,
+            MachineReadable = machineReadable,
+            OperationProgress = operationProgress,
+            ModuleWorker = moduleWorker,
+            ClampTrust = environment.ClampTrust,
+        };
+
+        // A crash during a module mutation leaves a prepared delivery journal. Roll it back before
+        // any loader scans the roots, including game launches and daemon startup, so a half-moved
+        // set is never presented as installed. The daemon defers this one deterministic startup
+        // recovery pass until it holds its startup lease and creates LauncherRuntime, so a losing
+        // second daemon process never rewrites the shared module tree.
+        if (!DaemonInvocation.IsRun(args))
+        {
+            var (moduleRecovery, _) = runtime.RecoverModuleDelivery();
+            if (moduleRecovery is not null)
+            {
+                feedHttp.Dispose();
+                http.Dispose();
+                fetcher.Dispose();
+                return new HostRuntimeCreation(null, moduleRecovery);
+            }
+        }
+
+        return new HostRuntimeCreation(runtime, null);
+    }
+
+    /// <summary>Runs the module-delivery journal recovery once for this process. Active CLI calls it
+    /// during host creation; the daemon calls it from <see cref="LauncherRuntime"/> while holding its
+    /// startup lease, before the initial generation scans module roots.</summary>
+    internal (string? Error, bool Ran) RecoverModuleDelivery()
+    {
+        _moduleRecoveryGate.Wait();
+        try
+        {
+            if (_moduleRecoveryAttempted)
+                return (_moduleRecoveryResult, Ran: true);
+            _moduleRecoveryAttempted = true;
+            _moduleRecoveryResult = ModuleDelivery.Recover(ModuleRoot, TimeSpan.FromSeconds(10));
+            return (_moduleRecoveryResult, Ran: true);
+        }
+        finally
+        {
+            _moduleRecoveryGate.Release();
+        }
+    }
+
+    private static bool HasFlag(string[] arguments, string flag) =>
+        arguments.TakeWhile(arg => arg != "--").Contains(flag, StringComparer.Ordinal);
+
+    private static (ModuleRevocationList? List, string? Error) ReadRevocations(
+        ModuleTrustPolicy moduleTrust,
+        string revocationCache)
+    {
+        if (!File.Exists(revocationCache))
+            return (null, null);
+
+        ModuleTrustKeySet keys;
+        string? keyError;
+        if (moduleTrust.HasSeparateRevocationAnchor)
+            keys = ModuleTrustVerifier.LoadRevocationKeys(moduleTrust, out keyError);
+        else
+            keys = ModuleTrustVerifier.LoadPolicyKeys(moduleTrust, out keyError);
+        using (keys)
+        {
+            var list = ModuleRevocationList.LoadWithKeys(
+                revocationCache,
+                keys.Keys,
+                keys.Error ?? keyError,
+                TimeSpan.FromDays(moduleTrust.OfflineGraceDays),
+                DateTimeOffset.UtcNow,
+                out var error);
+            return (list, error);
+        }
+    }
+
+    internal (ModuleRevocationList? List, string? Error) ReadRevocations() =>
+        ReadRevocations(ModuleTrust, RevocationCache);
+
+    internal (ModuleRevocationList? List, string? Error) ReadRevocations(ModuleTrustPolicy trust) =>
+        ReadRevocations(trust, RevocationCache);
+
+    /// <summary>Registers and builds the process-scoped host plugins the daemon needs: the
+    /// durable operation-store components and the legacy daemon ledger rows retained until Cut 3.
+    /// This is a neutral host-owned plugin set; no CLI or daemon-control plugin is involved.</summary>
+    internal async Task<PluginHost> EnsureDaemonHostAsync(CancellationToken ct = default)
+    {
+        await _daemonHostGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (!_daemonHostPrepared)
+            {
+                Host.AddPlugin(
+                    OperationStoreHostPlugin.Id,
+                    new OperationStoreHostPlugin(),
+                    ClampTrust(OperationStoreHostPlugin.Id, TrustLevel.Trusted));
+                _daemonHostPrepared = true;
+            }
+            await Host.BuildAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _daemonHostGate.Release();
+        }
+        foreach (var componentId in StoreOperationStore.ComponentIds
+                     .Concat([
+                         ScheduledOperationDedupRecord.ComponentId,
+                         DaemonOperationRecord.ComponentId,
+                         DaemonCommandHistoryRecord.ComponentId,
+                     ]))
+        {
+            if (!Host.IsComponentRegistered(componentId))
+            {
+                throw new InvalidOperationException(
+                    $"The daemon host composition did not register required component '{componentId}'.");
+            }
+        }
+        return Host;
+    }
+
+    internal ModuleServices CreateModuleServices(
+        ProductSettingsService settings,
+        bool daemonMode,
+        ModuleTrustPolicy trust,
+        ModuleRevocationList? revocations,
+        string? revocationError,
+        PluginHost? moduleHost = null,
+        ReconciliationWorkflow? moduleReconciliation = null,
+        LaunchWorkflow? moduleLaunch = null,
+        LaunchExtensionRegistry? moduleLaunchExtensions = null,
+        Action<ModuleServices>? configureServices = null)
+    {
+        var services = new ModuleServices();
+        if (moduleLaunchExtensions is not null)
+            services.Provide(moduleLaunchExtensions);
+        services.Provide(new ModuleHealthRegistry());
+        services.Provide(new DynamicCommandSourceRegistry());
+        services.Provide(new AccountProviderRegistry());
+        services.Provide(new ShareGameRegistry());
+        services.Provide(new ContentSortProviderRegistry());
+        services.Provide(new PartyInviteRegistry());
+        services.Provide(new ServerBrowserRegistry());
+        services.Provide<IPackAdmission>(
+            OfficialPackAdmission.Create(trust, revocations, revocationError));
+        // One live registry per composition/generation. Modules register dynamic providers against it
+        // during Register; the host seeds the static game contributions after the load succeeds.
+        services.Provide<IGameStatusRegistry>(new GameStatusRegistry());
+        services.Provide<IGameTargetRegistry>(
+            new GameTargetRegistry(services.Require<IGameStatusRegistry>(), PlayStats));
+        services.Provide<IGameTargetCheckpoints>(
+            new GameTargetCheckpoints(
+                services.Require<IGameTargetRegistry>(),
+                services.Require<IGameStatusRegistry>(),
+                Path.Combine(Paths.Data, "target-checkpoints")));
+        services.Provide(Paths);
+        services.Provide(Workspace);
+        services.Provide<IStore>((moduleHost ?? Host).Store);
+        services.Provide<IContentReferences>(
+            new SaveContentReferences(() => (moduleHost ?? Host).Store));
+        services.Provide<ISettingsService>(settings);
+        var updateWorkflow = new ContentUpdateWorkflow(
+            services.Require<IGameStatusRegistry>(), settings);
+        services.Provide(updateWorkflow);
+        services.Provide<IContentUpdateGate>(updateWorkflow);
+        var packWorkflow = new ContentPackWorkflow(services.Require<IGameStatusRegistry>());
+        services.Provide(packWorkflow);
+        var gameUpdates = new GameUpdateWorkflow(
+            services.Require<IGameStatusRegistry>(), new GameUpdateSettings(settings));
+        services.Provide(gameUpdates);
+        services.Provide<IGameUpdateGate>(gameUpdates);
+        services.Provide<IGameLaunchGate>(new LauncherLaunchGate(
+            updateWorkflow,
+            gameUpdates,
+            new ContentDeploymentRecoveryGate(services.Require<IGameStatusRegistry>())));
+        services.Provide<IJobs>(Jobs);
+        services.Provide(Store);
+        services.Provide(moduleReconciliation ?? Reconciliation);
+        services.Provide(moduleLaunch ?? Launch);
+        services.Provide<IPlayStats>(PlayStats);
+        services.Provide<IPlayTracker>(PlayStats);
+        configureServices?.Invoke(services);
+        services.Provide(Http);
+        services.Provide(new ShareHttpClient(FeedHttp));
+        // Platform seams a game reads instead of calling System.Environment/Process directly. The
+        // Re.Platform.Local adapters are host-owned and seeded once, like the store and job runner.
+        services.Provide<TimeProvider>(TimeProvider.System);
+        services.Provide<IPlatformEnvironment>(new SystemPlatformEnvironment());
+        services.Provide<IPlatformPaths>(Paths.ProfileRoot is not null
+            ? SystemPlatformPaths.FromProfileRoot(Paths)
+            : Paths.PortableRoot is null
+                ? SystemPlatformPaths.FromEnvironment()
+                : SystemPlatformPaths.FromPortableRoot(Paths));
+        services.Provide<IHostInfo>(
+            new HostInfo(ResolveCommandExecutable(), Paths, daemonMode));
+        services.Provide<IProcessQuery>(ProcessQuery);
+        services.Provide<IProcessSessions>(ProcessSessions);
+        services.Provide<ILaunchSessionOutputs>(LaunchOutputs);
+        services.Provide(LaunchOutputs);
+        services.Provide<IExternalPlaySessions>(ExternalPlay);
+        services.Provide(ExternalPlay);
+        services.Provide<Re.Kernel.Contracts.IManagedProcessHost>(ManagedProcesses);
+        services.Provide<IJavaRuntimeProbe>(new JavaVersionProbe());
+        services.Provide(
+            new ModuleOptions(
+                daemonMode ? false : MachineReadable,
+                daemonMode ? null : OperationProgress,
+                ModuleConfiguration())
+            {
+                PromptBridge = daemonMode ? false : PromptBridge,
+                IsDaemon = daemonMode,
+                GameProgress = OperationProgress is null
+                    ? null
+                    : new GameProgressAdapter(OperationProgress),
+            });
+        // Host-owned services are final before module code runs. A module may add a new key for another
+        // module, but cannot replace paths, the product store, the job runner or account providers.
+        services.Seal();
+        return services;
+    }
+
+    // A module reads its own deployment key from this bag; the composition root does not enumerate
+    // ecosystem names. Only launcher-owned prefixes are exposed, so unrelated shell secrets stay out.
+    private static IReadOnlyDictionary<string, string> ModuleConfiguration()
+    {
+        var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (System.Collections.DictionaryEntry entry in Environment.GetEnvironmentVariables())
+        {
+            if (entry.Key is not string key || entry.Value is not string value)
+                continue;
+            if (key.StartsWith("RELIB_", StringComparison.Ordinal)
+                || key.StartsWith("RL_", StringComparison.Ordinal))
+            {
+                values[key] = value;
+            }
+        }
+        return values;
+    }
+
+    internal static void ApplyModuleContributions(ModuleServices services, LauncherModuleSet modules)
+    {
+        var accountProviders = services.Require<AccountProviderRegistry>();
+        foreach (var error in ModuleContributionApplication.ApplyAccountProviders(
+            accountProviders, modules.AccountProviders, modules.Track))
+        {
+            Console.Error.WriteLine($"module: {error}");
+        }
+        var shareGames = services.Require<ShareGameRegistry>();
+        foreach (var error in ModuleContributionApplication.ApplyShareGames(
+            shareGames, modules.ShareGames, modules.Track))
+        {
+            Console.Error.WriteLine($"module: {error}");
+        }
+        var contentSortProviders = services.Require<ContentSortProviderRegistry>();
+        foreach (var error in ModuleContributionApplication.ApplyContentSortProviders(
+            contentSortProviders, modules.ContentSortProviders, modules.Track))
+        {
+            Console.Error.WriteLine($"module: {error}");
+        }
+    }
+
+    internal static void ApplyLaunchExtensions(ModuleServices services, LauncherModuleSet moduleSet)
+    {
+        var registry = services.Require<LaunchExtensionRegistry>();
+        foreach (var extension in moduleSet.LaunchExtensions)
+        {
+            try
+            {
+                moduleSet.Track(registry.AddWithOwner(extension));
+            }
+            catch (Exception exception) when (exception is InvalidOperationException
+                or ArgumentException)
+            {
+                Console.Error.WriteLine(
+                    $"module: launch extension '{extension.Id}' rejected: {exception.Message}");
+            }
+        }
+    }
+
+    internal static void ApplyStoreIntegrations(ModuleServices services, LauncherModuleSet moduleSet)
+    {
+        var registry = services.Require<StoreIntegrationRegistry>();
+        foreach (var integration in moduleSet.StoreIntegrations)
+        {
+            try
+            {
+                moduleSet.Track(registry.AddWithOwner(integration));
+            }
+            catch (Exception exception) when (exception is InvalidOperationException
+                or ArgumentException)
+            {
+                Console.Error.WriteLine(
+                    $"module: store integration '{integration.Kind}' rejected: {exception.Message}");
+            }
+        }
+    }
+
+    internal static void ReportModuleDiagnostics(LauncherModuleSet set, bool moduleWorker)
+    {
+        if (moduleWorker)
+            return;
+        foreach (var error in set.Errors)
+            Console.Error.WriteLine($"module: {error}");
+        foreach (var warning in set.Warnings)
+            Console.Error.WriteLine($"module: warning: {warning}");
+    }
+
+    internal string ResolveCommandExecutable()
+    {
+        var configured = Environment.GetEnvironmentVariable("ROOK_RL");
+        if (!string.IsNullOrWhiteSpace(configured))
+            return configured!;
+        var process = Environment.ProcessPath;
+        if (process is not null
+            && !string.Equals(
+                Path.GetFileNameWithoutExtension(process), "dotnet", StringComparison.OrdinalIgnoreCase))
+            return process;
+        return "rl";
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            return;
+        FeedHttp.Dispose();
+        Http.Dispose();
+        Fetcher.Dispose();
+    }
+}
+
+/// <summary>Maps a module's neutral progress snapshot onto the operation view the CLI and daemon
+/// already render. The operation id is the module phase, not a fake kernel operation.</summary>
+internal sealed class GameProgressAdapter(IProgress<OperationProgress> sink)
+    : IProgress<GameProgress>
+{
+    private const string ModuleOperation = "module";
+
+    public void Report(GameProgress value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        sink.Report(new OperationProgress(
+            ModuleOperation,
+            OperationStatus.Running,
+            value.StageKey,
+            value.Stage,
+            value.Fraction,
+            value.CompletedItems,
+            value.TotalItems,
+            value.CompletedBytes,
+            value.TotalBytes,
+            value.CurrentItem,
+            value.Summary));
+    }
+}

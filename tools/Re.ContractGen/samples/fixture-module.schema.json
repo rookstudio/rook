@@ -1,0 +1,157 @@
+{
+  "schemaVersion": 1,
+  "id": "org.example.catalog",
+  "descriptor": {
+    "descriptorVersion": 1,
+    "publisher": "org.example",
+    "id": "fixture-catalog",
+    "version": "1.2.3",
+    "entrySha256": "9a4a8d8621b98d9675e5b5b805fc5673ae0fbbc2b71452b93ea19be3bb36570d",
+    "minHostApi": 4,
+    "packageFormat": 2,
+    "signatureVersion": 6,
+    "permissions": ["network", "filesystem"],
+    "declarations": {
+      "schemaVersion": 4,
+      "kind": "extension",
+      "distribution": "registry",
+      "assembly": "Fixture.Module.dll",
+      "entry": "Fixture.Module.Entry",
+      "execution": "in-process",
+      "contractVersion": 4,
+      "after": ["legacy"],
+      "afterOptional": ["extra"],
+      "settings": ["RL_FIXTURE"],
+      "capabilities": ["fixture:read"],
+      "platforms": ["linux"],
+      "requires": [
+        { "id": "base", "range": "^1.0.0" }
+      ],
+      "games": [
+        {
+          "id": "eco:fixture",
+          "name": "Fixture Game",
+          "storeIds": { "steam": "42" },
+          "executable": "Fixture.exe",
+          "roots": ["data"],
+          "tools": ["tool"]
+        }
+      ],
+      "commandRoots": ["catalog"]
+    },
+    "targets": [
+      { "runtime": "managed", "entry": "Fixture.Module.dll" }
+    ],
+    "routes": [
+      {
+        "route": "catalog preview",
+        "operation": "org.example/catalog.preview@1",
+        "group": "catalog",
+        "summary": "Preview catalog metadata",
+        "optional": false
+      }
+    ],
+    "exports": [
+      {
+        "operation": "org.example/catalog.preview@1",
+        "optional": false,
+        "imports": [
+          {
+            "operation": "rook/catalog.lookup@1",
+            "required": false,
+            "maxCalls": 1,
+            "scopes": [
+              { "source": "public-index", "id": "selected-public-id" }
+            ]
+          }
+        ]
+      }
+    ],
+    "limits": {
+      "maxFiles": 16,
+      "maxTotalBytes": 1048576,
+      "maxSchemaBytes": 65536
+    },
+    "files": [
+      {
+        "path": "Fixture.Module.dll",
+        "bytes": 21,
+        "sha256": "9a4a8d8621b98d9675e5b5b805fc5673ae0fbbc2b71452b93ea19be3bb36570d"
+      },
+      {
+        "path": "notes.txt",
+        "bytes": 14,
+        "sha256": "368d98c57c95a58af598ce702c07801201ba82e3d88b2ca0e85cd52c13376f49"
+      }
+    ]
+  },
+  "types": [
+    {
+      "kind": "enum",
+      "name": "MetadataField",
+      "values": ["title", "year", "cover-art"]
+    },
+    {
+      "kind": "record",
+      "name": "PublicCatalogQuery",
+      "fields": [
+        { "name": "source", "type": { "kind": "string", "minLength": 1, "maxLength": 128 } },
+        { "name": "catalogId", "type": { "kind": "string", "minLength": 1, "maxLength": 128 } },
+        {
+          "name": "fields",
+          "type": {
+            "kind": "list",
+            "items": { "kind": "ref", "name": "MetadataField" },
+            "minItems": 1,
+            "maxItems": 8
+          }
+        },
+        { "name": "pageSize", "type": { "kind": "int", "min": 1, "max": 100 } },
+        {
+          "name": "cursor",
+          "type": {
+            "kind": "optional",
+            "value": { "kind": "string", "minLength": 0, "maxLength": 256 }
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "MetadataDraft",
+      "fields": [
+        { "name": "catalogId", "type": { "kind": "string", "minLength": 1, "maxLength": 128 } },
+        {
+          "name": "title",
+          "type": {
+            "kind": "optional",
+            "value": { "kind": "string", "minLength": 0, "maxLength": 512 }
+          }
+        },
+        { "name": "year", "type": { "kind": "optional", "value": { "kind": "int", "min": 1800, "max": 2100 } } },
+        {
+          "name": "artwork",
+          "type": {
+            "kind": "optional",
+            "value": { "kind": "bytes", "minBytes": 0, "maxBytes": 65536 }
+          }
+        },
+        { "name": "ready", "type": { "kind": "bool" } }
+      ]
+    }
+  ],
+  "operations": [
+    {
+      "id": "org.example/catalog.preview@1",
+      "input": "PublicCatalogQuery",
+      "output": "MetadataDraft",
+      "effect": "read",
+      "access": "public",
+      "limits": {
+        "maxInputBytes": 4096,
+        "maxOutputBytes": 16384,
+        "maxCalls": 1
+      }
+    }
+  ]
+}

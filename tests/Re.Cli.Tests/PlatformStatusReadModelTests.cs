@@ -1,3 +1,4 @@
+using Re.LauncherHost;
 using FluentAssertions;
 using Re.Abi;
 using Re.Cli.App;
@@ -27,34 +28,38 @@ public sealed class PlatformStatusReadModelTests : IDisposable
     public void StoreRoundTripsRichSnapshotAtomicallyOutsideProductDb()
     {
         var paths = Paths();
-        var store = PlatformStatusReadModelStore.ForPaths(paths);
-        store.TryRead(out var missing, out var missingError).Should().BeFalse();
+        var store = StaticReadModelStore.ForPaths(paths);
+        var expected = Expected(paths, catalogGeneration: null);
+        store.TryReadPlatformStatus(expected, out var missing, out var missingError).Should().BeFalse();
         missing.Should().BeNull();
         missingError.Should().Contain("No status snapshot");
-        Directory.Exists(Path.GetDirectoryName(store.SnapshotPath)).Should().BeFalse();
+        Directory.Exists(Path.GetDirectoryName(store.PlatformStatusPath)).Should().BeFalse();
         File.Exists(paths.Store).Should().BeFalse();
 
         var observed = new DateTimeOffset(2026, 7, 1, 12, 0, 0, TimeSpan.Zero);
         var snapshot = Snapshot(paths, observed, observed.AddMinutes(15));
 
-        store.Write(snapshot);
+        store.WritePlatformStatus(snapshot);
 
         Directory.EnumerateFiles(store.Root).Select(Path.GetFileName).Should()
-            .Equal(PlatformStatusReadModelStore.SnapshotFileName);
-        store.SnapshotPath.Should().StartWith(Path.Combine(paths.Data, "catalog", "v1", "read-models"));
+            .Equal(StaticReadModelStore.PlatformStatusFileName);
+        store.PlatformStatusPath.Should().StartWith(Path.Combine(paths.Data, "catalog", "v1", "read-models"));
         File.Exists(paths.Store).Should().BeFalse();
 
-        store.TryRead(out var loaded, out var error).Should().BeTrue(error);
+        store.TryReadPlatformStatus(expected, out var loaded, out var error).Should().BeTrue(error);
         loaded.Should().NotBeNull();
-        loaded!.SchemaVersion.Should().Be(PlatformStatusReadModelStore.CurrentSchemaVersion);
+        loaded!.SchemaVersion.Should().Be(StaticReadModelStore.PlatformStatusSchemaVersion);
         loaded.Origin.Should().Be(PlatformStatusReadModelPublisher.ActiveStatusOrigin);
-        loaded.Scope.Should().Be(PlatformStatusReadModelStore.ScopeFor(paths));
+        loaded.Scope.Should().Be(StaticReadModelStore.ScopeFor(paths));
         loaded.ObservedAt.Should().Be(observed);
         loaded.ExpiresAt.Should().Be(observed.AddMinutes(15));
-        loaded.ValidationContext.ProductVersion.Should().Be("1.2.3");
-        loaded.ValidationContext.ModuleContractVersion.Should().Be("4");
+        loaded.ValidationContext.ProductVersion.Should()
+            .Be(ReadModelCompatibilityRules.ProductVersion());
+        loaded.ValidationContext.ModuleContractVersion.Should()
+            .Be(ReadModelCompatibilityRules.ModuleContractVersion());
         loaded.ValidationContext.CatalogGeneration.Should().Be("gen-1");
-        loaded.ValidationContext.TrustMode.Should().Be("Pinned");
+        loaded.ValidationContext.TrustMode.Should()
+            .Be(ReadModelCompatibilityContext.CurrentTrustMode(paths));
         loaded.Games.Should().HaveCount(2);
 
         var game = loaded.Games[0];
@@ -115,54 +120,114 @@ public sealed class PlatformStatusReadModelTests : IDisposable
             ObservedAt = observed.AddMinutes(1),
             ExpiresAt = observed.AddMinutes(16),
         };
-        store.Write(refreshed);
-        store.TryRead(out var updated, out error).Should().BeTrue(error);
+        store.WritePlatformStatus(refreshed);
+        store.TryReadPlatformStatus(expected, out var updated, out error).Should().BeTrue(error);
         updated!.Origin.Should().Be("refresh");
         updated.ObservedAt.Should().Be(observed.AddMinutes(1));
         Directory.EnumerateFiles(store.Root).Select(Path.GetFileName).Should()
-            .Equal(PlatformStatusReadModelStore.SnapshotFileName);
+            .Equal(StaticReadModelStore.PlatformStatusFileName);
     }
 
     [Fact]
     public void StoreRejectsCorruptInvalidAndOversizedSnapshots()
     {
         var paths = Paths();
-        var store = PlatformStatusReadModelStore.ForPaths(paths);
+        var store = StaticReadModelStore.ForPaths(paths);
+        var expected = Expected(paths, catalogGeneration: null);
         var observed = new DateTimeOffset(2026, 7, 1, 12, 0, 0, TimeSpan.Zero);
         var snapshot = Snapshot(paths, observed, observed.AddMinutes(15));
-        store.Write(snapshot);
+        store.WritePlatformStatus(snapshot);
 
         var badExpiry = snapshot with { ExpiresAt = snapshot.ObservedAt };
-        Action invalidWrite = () => store.Write(badExpiry);
+        Action invalidWrite = () => store.WritePlatformStatus(badExpiry);
         invalidWrite.Should().Throw<ArgumentException>();
-        store.TryRead(out var intact, out _).Should().BeTrue();
+        store.TryReadPlatformStatus(expected, out var intact, out _).Should().BeTrue();
         intact!.ObservedAt.Should().Be(observed);
 
         var neither = snapshot with
         {
             Games = [new PlatformStatusGameSnapshot("eco:none", "None", null, null)],
         };
-        Action invalidGame = () => store.Write(neither);
+        Action invalidGame = () => store.WritePlatformStatus(neither);
         invalidGame.Should().Throw<ArgumentException>();
 
-        File.WriteAllText(store.SnapshotPath, "{ not json");
-        store.TryRead(out var corrupt, out var corruptError).Should().BeFalse();
+        File.WriteAllText(store.PlatformStatusPath, "{ not json");
+        store.TryReadPlatformStatus(expected, out var corrupt, out var corruptError).Should().BeFalse();
         corrupt.Should().BeNull();
         corruptError.Should().Contain("corrupt");
 
-        store.Write(snapshot);
-        var incompatibleJson = File.ReadAllText(store.SnapshotPath)
+        store.WritePlatformStatus(snapshot);
+        var incompatibleJson = File.ReadAllText(store.PlatformStatusPath)
             .Replace("\"schemaVersion\":1", "\"schemaVersion\":99", StringComparison.Ordinal);
-        File.WriteAllText(store.SnapshotPath, incompatibleJson);
-        store.TryRead(out var incompatible, out var incompatibleError).Should().BeFalse();
+        File.WriteAllText(store.PlatformStatusPath, incompatibleJson);
+        store.TryReadPlatformStatus(expected, out var incompatible, out var incompatibleError).Should().BeFalse();
         incompatible.Should().BeNull();
         incompatibleError.Should().Contain("schema");
 
-        using (var stream = File.Open(store.SnapshotPath, FileMode.OpenOrCreate, FileAccess.Write))
-            stream.SetLength(PlatformStatusReadModelStore.MaximumSnapshotBytes + 1);
-        store.TryRead(out var oversized, out var oversizedError).Should().BeFalse();
+        using (var stream = File.Open(store.PlatformStatusPath, FileMode.OpenOrCreate, FileAccess.Write))
+            stream.SetLength(StaticReadModelStore.MaximumSnapshotBytes + 1);
+        store.TryReadPlatformStatus(expected, out var oversized, out var oversizedError).Should().BeFalse();
         oversized.Should().BeNull();
         oversizedError.Should().Contain("could not be read");
+    }
+
+    [Fact]
+    public void CompatibilityRejectsMismatchedScopeVersionContractTrustAndGeneration()
+    {
+        var paths = Paths();
+        var store = StaticReadModelStore.ForPaths(paths);
+        var observed = new DateTimeOffset(2026, 7, 1, 12, 0, 0, TimeSpan.Zero);
+        var snapshot = Snapshot(paths, observed, observed.AddMinutes(15));
+        var expected = Expected(paths, catalogGeneration: "gen-1");
+        store.WritePlatformStatus(snapshot);
+
+        store.TryReadPlatformStatus(expected, out _, out _).Should().BeTrue();
+        store.TryReadPlatformStatus(expected with { Scope = "profile:/other" }, out _, out var error)
+            .Should().BeFalse();
+        error.Should().Contain("scope");
+
+        store.WritePlatformStatus(snapshot with
+        {
+            ValidationContext = snapshot.ValidationContext with { ProductVersion = "other" },
+        });
+        store.TryReadPlatformStatus(expected, out _, out error).Should().BeFalse();
+        error.Should().Contain("product version");
+
+        store.WritePlatformStatus(snapshot with
+        {
+            ValidationContext = snapshot.ValidationContext with { ModuleContractVersion = "999" },
+        });
+        store.TryReadPlatformStatus(expected, out _, out error).Should().BeFalse();
+        error.Should().Contain("module contract version");
+
+        store.WritePlatformStatus(snapshot with
+        {
+            ValidationContext = snapshot.ValidationContext with { TrustMode = "Pinned" },
+        });
+        store.TryReadPlatformStatus(expected with { TrustMode = "Permissive" }, out _, out error)
+            .Should().BeFalse();
+        error.Should().Contain("trust mode");
+
+        store.WritePlatformStatus(snapshot with
+        {
+            ValidationContext = snapshot.ValidationContext with { TrustMode = null },
+        });
+        store.TryReadPlatformStatus(expected, out _, out error).Should().BeFalse();
+        error.Should().Contain("trust mode");
+
+        store.WritePlatformStatus(snapshot);
+        store.TryReadPlatformStatus(expected with { CatalogGeneration = "gen-2" }, out _, out error)
+            .Should().BeFalse();
+        error.Should().Contain("catalog generation");
+
+        var incompatible = PlatformStatusReadModelSource.Create(
+            snapshot,
+            null,
+            observed,
+            expected with { Scope = "profile:/other" });
+        incompatible.State.Kind.Should().Be(PlatformStatusSnapshotKind.Unknown);
+        incompatible.State.Snapshot.Should().BeNull();
+        incompatible.State.Reason.Should().Contain("scope");
     }
 
     [Fact]
@@ -171,34 +236,36 @@ public sealed class PlatformStatusReadModelTests : IDisposable
         var now = new DateTimeOffset(2026, 7, 1, 12, 0, 0, TimeSpan.Zero);
         var observed = now.AddMinutes(-10);
         var snapshot = new PlatformStatusSnapshot(
-            PlatformStatusReadModelStore.CurrentSchemaVersion,
+            StaticReadModelStore.PlatformStatusSchemaVersion,
             PlatformStatusReadModelPublisher.ActiveStatusOrigin,
             "user",
             observed,
             now.AddMinutes(-5),
-            new PlatformStatusValidationContext("1.2.3", "4", null, "Permissive"),
+            ReadModelValidationContext.Current(
+                null, ReadModelCompatibilityContext.CurrentTrustMode(
+                    new ProductPaths(_root, _root, _root, _root))),
             [],
             []);
 
-        PlatformStatusReadModelStore.IsStale(snapshot, now).Should().BeTrue();
-        PlatformStatusReadModelStore.Age(snapshot, now).Should().Be(TimeSpan.FromMinutes(10));
-        PlatformStatusReadModelStore.Age(snapshot, observed.AddMinutes(-1)).Should()
+        StaticReadModelStore.IsPlatformStatusStale(snapshot, now).Should().BeTrue();
+        StaticReadModelStore.PlatformStatusAge(snapshot, now).Should().Be(TimeSpan.FromMinutes(10));
+        StaticReadModelStore.PlatformStatusAge(snapshot, observed.AddMinutes(-1)).Should()
             .Be(TimeSpan.Zero);
-        PlatformStatusReadModelStore.IsStale(snapshot with
+        StaticReadModelStore.IsPlatformStatusStale(snapshot with
         {
             ObservedAt = now,
             ExpiresAt = now.AddMinutes(15),
         }, now).Should().BeFalse();
 
-        PlatformStatusReadModelStore.FormatAge(TimeSpan.Zero).Should().Be("just now");
-        PlatformStatusReadModelStore.FormatAge(TimeSpan.FromSeconds(30)).Should().Be("30s ago");
-        PlatformStatusReadModelStore.FormatAge(TimeSpan.FromMinutes(5)).Should().Be("5m ago");
-        PlatformStatusReadModelStore.FormatAge(TimeSpan.FromMinutes(125)).Should()
+        StaticReadModelStore.FormatAge(TimeSpan.Zero).Should().Be("just now");
+        StaticReadModelStore.FormatAge(TimeSpan.FromSeconds(30)).Should().Be("30s ago");
+        StaticReadModelStore.FormatAge(TimeSpan.FromMinutes(5)).Should().Be("5m ago");
+        StaticReadModelStore.FormatAge(TimeSpan.FromMinutes(125)).Should()
             .Be("2h 5m ago");
-        PlatformStatusReadModelStore.FormatAge(TimeSpan.FromHours(2)).Should().Be("2h ago");
-        PlatformStatusReadModelStore.FormatAge(TimeSpan.FromDays(2) + TimeSpan.FromHours(4))
+        StaticReadModelStore.FormatAge(TimeSpan.FromHours(2)).Should().Be("2h ago");
+        StaticReadModelStore.FormatAge(TimeSpan.FromDays(2) + TimeSpan.FromHours(4))
             .Should().Be("2d 4h ago");
-        PlatformStatusReadModelStore.FormatAge(TimeSpan.FromDays(3)).Should().Be("3d ago");
+        StaticReadModelStore.FormatAge(TimeSpan.FromDays(3)).Should().Be("3d ago");
     }
 
     [Fact]
@@ -211,8 +278,9 @@ public sealed class PlatformStatusReadModelTests : IDisposable
             Path.Combine(_root, "cache"),
             Path.Combine(_root, "run"));
         var snapshot = Snapshot(paths, now, now.AddMinutes(15));
+        var expected = Expected(paths, catalogGeneration: null);
 
-        var fresh = PlatformStatusReadModelSource.Create(snapshot, null, now.AddMinutes(1));
+        var fresh = PlatformStatusReadModelSource.Create(snapshot, null, now.AddMinutes(1), expected);
         fresh.State.Kind.Should().Be(PlatformStatusSnapshotKind.Fresh);
         var registry = fresh.Source.Games;
         registry.StaticIds.Should().Equal("eco:forest", "eco:broken");
@@ -228,11 +296,11 @@ public sealed class PlatformStatusReadModelTests : IDisposable
         broken.Should().Throw<InvalidOperationException>().WithMessage("*probe exploded*");
         fresh.Source.Stats!.ListGamesAsync().GetAwaiter().GetResult().Should().ContainSingle();
 
-        var stale = PlatformStatusReadModelSource.Create(snapshot, null, snapshot.ExpiresAt);
+        var stale = PlatformStatusReadModelSource.Create(snapshot, null, snapshot.ExpiresAt, expected);
         stale.State.Kind.Should().Be(PlatformStatusSnapshotKind.Stale);
         stale.State.Snapshot.Should().BeSameAs(snapshot);
 
-        var unknown = PlatformStatusReadModelSource.Create(null, "No status snapshot.", now);
+        var unknown = PlatformStatusReadModelSource.Create(null, "No status snapshot.", now, expected);
         unknown.State.Kind.Should().Be(PlatformStatusSnapshotKind.Unknown);
         unknown.Source.Games.ListAsync().GetAwaiter().GetResult().Should().BeEmpty();
         unknown.Source.Stats!.ListGamesAsync().GetAwaiter().GetResult().Should().BeEmpty();
@@ -242,38 +310,45 @@ public sealed class PlatformStatusReadModelTests : IDisposable
     public async Task ActiveStatusPublishesAndRefreshesSnapshotAsSideEffect()
     {
         var paths = Paths();
-        var store = PlatformStatusReadModelStore.ForPaths(paths);
+        var store = StaticReadModelStore.ForPaths(paths);
         var clock = new DateTimeOffset(2026, 7, 1, 12, 0, 0, TimeSpan.Zero);
         var publisher = new PlatformStatusReadModelPublisher(
             store,
             PlatformStatusReadModelPublisher.ActiveStatusOrigin,
-            PlatformStatusReadModelStore.ScopeFor(paths),
-            new PlatformStatusValidationContext("1.2.3", "4", "gen-1", "Permissive"),
+            StaticReadModelStore.ScopeFor(paths),
+            ReadModelValidationContext.Current(
+                "gen-1", ReadModelCompatibilityContext.CurrentTrustMode(paths)),
             TimeSpan.FromMinutes(15),
             () => clock);
         var registry = new GameStatusRegistry();
         registry.Add(new FakeGameStatus(Status("eco:forest", "Forest")));
         var harness = await BuildActiveAsync(registry, publisher);
 
-        File.Exists(store.SnapshotPath).Should().BeFalse(
+        File.Exists(store.PlatformStatusPath).Should().BeFalse(
             "publication happens only when the live status read runs");
+        var expected = Expected(paths, catalogGeneration: null);
         var first = await harness.RunAsync("--json", "status");
         first.Exit.Should().Be(0, first.Error);
-        store.TryRead(out var snapshot, out var error).Should().BeTrue(error);
+        store.TryReadPlatformStatus(expected, out var snapshot, out var error).Should().BeTrue(error);
         snapshot!.Origin.Should().Be(PlatformStatusReadModelPublisher.ActiveStatusOrigin);
         snapshot.ObservedAt.Should().Be(clock);
         snapshot.Games.Select(game => game.Id).Should().Equal("eco:forest");
-        snapshot.ValidationContext.ProductVersion.Should().Be("1.2.3");
+        snapshot.ValidationContext.ProductVersion.Should()
+            .Be(ReadModelCompatibilityRules.ProductVersion());
         snapshot.ValidationContext.CatalogGeneration.Should().Be("gen-1");
 
         registry.Add(new FakeGameStatus(Status("eco:ocean", "Ocean")));
         clock = clock.AddMinutes(1);
         var second = await harness.RunAsync("--json", "status");
         second.Exit.Should().Be(0, second.Error);
-        store.TryRead(out var refreshed, out error).Should().BeTrue(error);
+        store.TryReadPlatformStatus(expected, out var refreshed, out error).Should().BeTrue(error);
         refreshed!.ObservedAt.Should().Be(clock);
         refreshed.Games.Select(game => game.Id).Should().Equal("eco:forest", "eco:ocean");
     }
+
+    private static ReadModelCompatibility Expected(ProductPaths paths, string? catalogGeneration) =>
+        ReadModelCompatibilityContext.ForProfile(
+            paths, catalogGeneration, requireCatalogGeneration: false);
 
     private ProductPaths Paths() => new(
         Path.Combine(_root, "data"),
@@ -397,12 +472,13 @@ public sealed class PlatformStatusReadModelTests : IDisposable
                 null),
         };
         return new PlatformStatusSnapshot(
-            PlatformStatusReadModelStore.CurrentSchemaVersion,
+            StaticReadModelStore.PlatformStatusSchemaVersion,
             PlatformStatusReadModelPublisher.ActiveStatusOrigin,
-            PlatformStatusReadModelStore.ScopeFor(paths),
+            StaticReadModelStore.ScopeFor(paths),
             observed,
             expires,
-            new PlatformStatusValidationContext("1.2.3", "4", "gen-1", "Pinned"),
+            ReadModelValidationContext.Current(
+                "gen-1", ReadModelCompatibilityContext.CurrentTrustMode(paths)),
             [
                 new PlatformStatusGameSnapshot("eco:forest", "Forest", status, null),
                 new PlatformStatusGameSnapshot("eco:broken", "Broken", null, "probe exploded"),

@@ -20,6 +20,31 @@ internal static class ProductCatalogRevision
         return Path.Combine(paths.Cache, FileName);
     }
 
+    /// <summary>Reads the current revision marker, or null when none has been recorded or it is
+    /// unreadable. Never creates or modifies anything.</summary>
+    internal static string? Read(ProductPaths? paths)
+    {
+        if (paths is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var path = PathFor(paths);
+            if (!File.Exists(path))
+            {
+                return null;
+            }
+            var revision = File.ReadAllText(path).Trim();
+            return revision.Length == 0 ? null : revision;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Records one catalog mutation, or reports that the cache root is not writable.</summary>
     internal static bool Bump(ProductPaths? paths)
     {

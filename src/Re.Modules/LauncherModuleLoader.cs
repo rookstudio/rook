@@ -72,6 +72,21 @@ public sealed record LoadedModule(
         Verification.ToString());
 }
 
+/// <summary>One module-owned launch extension plus the execution mode of the module that declared
+/// it, so a host generation can refuse isolated extension code before it reaches the launch
+/// workflow.</summary>
+public sealed record LaunchExtensionContribution(
+    ILaunchExtension Extension,
+    string ModuleId,
+    string Execution);
+
+/// <summary>One module-owned dynamic game-status provider plus the execution mode of the module
+/// that declared it, recorded for placement and ownership diagnostics.</summary>
+public sealed record GameStatusProviderContribution(
+    IGameStatusProvider Provider,
+    string ModuleId,
+    string Execution);
+
 /// <summary>Everything a startup module scan produced. Errors are values, never a reason to keep the
 /// platform from starting: a broken game module leaves the core usable. The set owns one collectible
 /// load context for its whole generation: disposing it drops the module lists and unloads that
@@ -196,6 +211,14 @@ public sealed class LauncherModuleSet : IDisposable
     /// applies them to the seeded registry after the load succeeds.</summary>
     public List<ILaunchExtension> LaunchExtensions { get; } = [];
 
+    /// <summary>Loader-recorded ownership and execution mode for every admitted launch extension.
+    /// Host generations use this to refuse isolated extension code before invocation.</summary>
+    public List<LaunchExtensionContribution> LaunchExtensionContributions { get; } = [];
+
+    /// <summary>Loader-recorded ownership and execution mode for every committed dynamic game
+    /// status provider. Kept alongside the registry metadata for diagnostics and tests.</summary>
+    public List<GameStatusProviderContribution> GameStatusProviders { get; } = [];
+
     /// <summary>Generic store integrations contributed by modules, in load order. The composition
     /// applies them to the seeded registry after the load succeeds.</summary>
     public List<IStoreIntegration> StoreIntegrations { get; } = [];
@@ -287,6 +310,8 @@ public sealed class LauncherModuleSet : IDisposable
         ShareGames.Clear();
         ContentSortProviders.Clear();
         LaunchExtensions.Clear();
+        LaunchExtensionContributions.Clear();
+        GameStatusProviders.Clear();
         StoreIntegrations.Clear();
         IDynamicCommandSource[] contributed;
         lock (_dynamicGrantGate)
@@ -708,7 +733,8 @@ public static class LauncherModuleLoader
                     manifest.Files,
                     revocations,
                     trustKeys.Keys,
-                    manifest.SignatureDeclarations());
+                    manifest.SignatureDeclarations(),
+                    manifest.PackageFormat);
                 if (trust.Error is not null)
                 {
                     result.Errors.Add(trust.Error);
@@ -790,7 +816,8 @@ public static class LauncherModuleLoader
                 manifest.Files,
                 revocations,
                 trustKeys.Keys,
-                manifest.SignatureDeclarations());
+                manifest.SignatureDeclarations(),
+                manifest.PackageFormat);
             if (snapshotTrust.Error is not null)
             {
                 result.Errors.Add(snapshotTrust.Error);
@@ -922,10 +949,11 @@ public static class LauncherModuleLoader
                 var staged = services.Fork();
                 staged.Origin = origin;
                 var builder = new ModuleBuilder(staged);
+                var execution = ModuleExecution.Normalize(manifest.Execution);
                 var liveGames = staged.Find<IGameStatusRegistry>();
                 var stagedGames = liveGames is null
                     ? null
-                    : new StagedGameStatusRegistry(liveGames);
+                    : new StagedGameStatusRegistry(liveGames, manifest.Id, execution);
                 if (stagedGames is not null)
                     staged.ReplaceForHost<IGameStatusRegistry>(stagedGames);
                 var sourcesBefore = dynamicSources?.Sources;
@@ -1228,7 +1256,7 @@ public static class LauncherModuleLoader
                         {
                             Permissions = manifest.Permissions?.ToArray() ?? [],
                             Capabilities = manifest.Capabilities?.ToArray() ?? [],
-                            Execution = ModuleExecution.Normalize(manifest.Execution),
+                            Execution = execution,
                             Verification = trust.Verification,
                             ContractVersion = abi.ActualVersion?.Major ?? ModuleContract.Version,
                             ContractAssemblyVersion = abi.ActualVersion?.ToString()
@@ -1299,6 +1327,11 @@ public static class LauncherModuleLoader
                         contributedGames.Add(game);
                     }
                     TrackGameStatusAdditions(result, liveGames, contributedGames);
+                    foreach (var provider in contributedProviders)
+                    {
+                        result.GameStatusProviders.Add(
+                            new GameStatusProviderContribution(provider, manifest.Id, execution));
+                    }
                     TrackGameStatusProviderAdditions(
                         result, liveGames, contributedProviders);
                     foreach (var (plugin, attachment) in builder.Attachments)
@@ -1383,6 +1416,8 @@ public static class LauncherModuleLoader
                             continue;
                         }
                         result.LaunchExtensions.Add(extension);
+                        result.LaunchExtensionContributions.Add(
+                            new LaunchExtensionContribution(extension, manifest.Id, execution));
                     }
                     foreach (var integration in builder.StoreIntegrations)
                     {
@@ -1573,7 +1608,10 @@ public static class LauncherModuleLoader
     private static Dictionary<string, IGameStatus> StaticGameSnapshot(IGameStatusRegistry registry)
     {
         var snapshot = new Dictionary<string, IGameStatus>(StringComparer.Ordinal);
-        foreach (var game in registry.ListAsync().GetAwaiter().GetResult())
+        IReadOnlyList<IGameStatus> games = registry is GameStatusRegistry concrete
+            ? concrete.StaticGamesSnapshot()
+            : registry.ListAsync().GetAwaiter().GetResult();
+        foreach (var game in games)
         {
             if (game is not null && !snapshot.ContainsKey(game.Id))
                 snapshot[game.Id] = game;

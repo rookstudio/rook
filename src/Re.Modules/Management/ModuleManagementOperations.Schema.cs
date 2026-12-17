@@ -9,39 +9,51 @@ namespace Re.Modules.Management;
 /// validate a manifest without the launcher or a second copy of the contract.</summary>
 internal sealed partial class ModuleManagementOperations
 {
-    private ProductCommandResult Schema(ModuleSchemaInput input)
-    {
-        var schema = ModuleManifestSchema.Text;
-        var view = new ModuleSchemaView(
-            ModuleManifest.CurrentSchemaVersion,
-            ModuleManifest.MinimumSchemaVersion,
-            ModuleManifestSchema.Dialect,
-            string.IsNullOrWhiteSpace(input.Output) ? string.Empty : Path.GetFullPath(input.Output),
-            schema);
+    private ProductCommandResult Schema(ModuleSchemaInput input) => ExecuteSchema(input.Output);
 
-        if (string.IsNullOrWhiteSpace(input.Output))
+    internal static ProductCommandResult ExecuteSchema(string? output)
+    {
+        try
         {
-            // An empty label renders as prose in the plain surface, so `rl module schema` shows the
-            // document itself rather than a "Schema: {...}" form.
-            return new ProductCommandResult(true, [new ResultField(string.Empty, schema)])
+            var schema = ModuleManifestSchema.Text;
+            var view = new ModuleSchemaView(
+                ModuleManifest.CurrentSchemaVersion,
+                ModuleManifest.MinimumSchemaVersion,
+                ModuleManifestSchema.Dialect,
+                string.IsNullOrWhiteSpace(output) ? string.Empty : Path.GetFullPath(output),
+                schema);
+
+            if (string.IsNullOrWhiteSpace(output))
+            {
+                // An empty label renders as prose in the plain surface, so `rl module schema` shows the
+                // document itself rather than a "Schema: {...}" form.
+                return new ProductCommandResult(true, [new ResultField(string.Empty, schema)])
+                {
+                    Payload = view,
+                };
+            }
+
+            File.WriteAllText(view.Path, schema, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            return new ProductCommandResult(true,
+            [
+                new ResultField("Schema version",
+                    view.ManifestSchemaVersion.ToString(CultureInfo.InvariantCulture)),
+                new ResultField("Minimum schema version",
+                    view.MinimumManifestSchemaVersion.ToString(CultureInfo.InvariantCulture)),
+                new ResultField("Dialect", view.Dialect),
+                new ResultField("Path", view.Path),
+            ])
             {
                 Payload = view,
             };
         }
-
-        File.WriteAllText(view.Path, schema, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-        return new ProductCommandResult(true,
-        [
-            new ResultField("Schema version",
-                view.ManifestSchemaVersion.ToString(CultureInfo.InvariantCulture)),
-            new ResultField("Minimum schema version",
-                view.MinimumManifestSchemaVersion.ToString(CultureInfo.InvariantCulture)),
-            new ResultField("Dialect", view.Dialect),
-            new ResultField("Path", view.Path),
-        ])
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or ArgumentException
+            or NotSupportedException)
         {
-            Payload = view,
-        };
+            return ProductCommandResult.Failure(exception.Message);
+        }
     }
 }
 

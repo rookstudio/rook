@@ -11,4 +11,8 @@
     <AssemblyName>Re.ContractGen</AssemblyName>
     <RootNamespace>Re.ContractGen</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\Re.Modules\CanonicalModuleDescriptor.cs"
+             Link="Shared\CanonicalModuleDescriptor.cs" />
+  </ItemGroup>
 </Project>

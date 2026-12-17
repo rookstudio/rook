@@ -64,6 +64,50 @@ for name in ("dependency", "requirement", "settingName", "signedFile", "game", "
     if name not in defs:
         fail(f"{schema_path}: $defs.{name} is missing")
 
+package_format = properties.get("packageFormat", {})
+if package_format.get("const") != 2 or package_format.get("default") != 2:
+    fail(f"{schema_path}: packageFormat must declare const 2 and default 2")
+
+signature_version = properties.get("signatureVersion", {})
+if signature_version.get("enum") != [1, 2, 3, 4, 5, 6]:
+    fail(
+        f"{schema_path}: signatureVersion enum must be [1, 2, 3, 4, 5, 6], "
+        f"got {signature_version.get('enum')!r}")
+
+signed_file = defs.get("signedFile", {})
+signed_properties = signed_file.get("properties", {})
+signed_bytes = signed_properties.get("bytes")
+if not isinstance(signed_bytes, dict) or signed_bytes.get("minimum") != 0:
+    fail(f"{schema_path}: $defs.signedFile.bytes must be a non-negative integer")
+if signed_bytes.get("maximum") != 268435456:
+    fail(f"{schema_path}: $defs.signedFile.bytes maximum must be 268435456")
+if set(signed_file.get("required", [])) != {"path", "sha256"}:
+    fail(f"{schema_path}: $defs.signedFile required must be ['path', 'sha256']")
+
+v6_rule = False
+for rule in schema.get("allOf", []):
+    condition = rule.get("if", {})
+    if condition.get("properties", {}).get("signatureVersion", {}).get("const") != 6:
+        continue
+    then = rule.get("then", {})
+    files_node = then.get("properties", {}).get("files", {})
+    items = files_node.get("items", {})
+    required = items.get("required", [])
+    bytes_type = items.get("properties", {}).get("bytes", {}).get("type")
+    files_required = "files" in then.get("required", [])
+    if not files_required:
+        fail(f"{schema_path}: signatureVersion 6 then.required must include 'files'")
+    if set(required) != {"path", "sha256", "bytes"}:
+        fail(f"{schema_path}: signatureVersion 6 files items must require path, sha256 and bytes")
+    if bytes_type != "integer":
+        fail(
+            f"{schema_path}: signatureVersion 6 files items must constrain bytes to an integer, "
+            f"got {bytes_type!r}")
+    if files_required and set(required) == {"path", "sha256", "bytes"} and bytes_type == "integer":
+        v6_rule = True
+if not v6_rule:
+    fail(f"{schema_path}: allOf must require files and signed file integer bytes for signatureVersion 6")
+
 
 def resolve(node):
     while isinstance(node, dict) and "$ref" in node:
@@ -92,76 +136,94 @@ def type_ok(value, name: str) -> bool:
     raise ValueError(f"unknown JSON Schema type {name}")
 
 
-def validate(value, node, path: str) -> None:
+def validate(value, node, path: str, errors: list[str]) -> None:
     node = resolve(node)
     if not isinstance(node, dict):
         return
 
+    def report(message: str) -> None:
+        errors.append(message)
+
+    for rule in node.get("allOf", []):
+        validate(value, rule, path, errors)
+
+    if "if" in node:
+        probe: list[str] = []
+        validate(value, node["if"], path, probe)
+        if not probe:
+            if "then" in node:
+                validate(value, node["then"], path, errors)
+        elif "else" in node:
+            validate(value, node["else"], path, errors)
+
+    if "const" in node and value != node["const"]:
+        report(f"{path}: expected {node['const']!r}, got {value!r}")
+        return
+
     if "enum" in node and value not in node["enum"]:
-        fail(f"{path}: {value!r} is not one of {node['enum']!r}")
+        report(f"{path}: {value!r} is not one of {node['enum']!r}")
         return
 
     declared = node.get("type")
     if declared is not None:
         allowed = declared if isinstance(declared, list) else [declared]
         if not any(type_ok(value, name) for name in allowed):
-            fail(f"{path}: expected {'/'.join(allowed)}, got {type(value).__name__}")
+            report(f"{path}: expected {'/'.join(allowed)}, got {type(value).__name__}")
             return
 
     if isinstance(value, dict):
         for name in node.get("required", []):
             if name not in value:
-                fail(f"{path}: required property '{name}' is missing")
+                report(f"{path}: required property '{name}' is missing")
         props = node.get("properties", {})
         additional = node.get("additionalProperties", True)
         for name, child in value.items():
             child_path = f"{path}.{name}"
             names = node.get("propertyNames")
             if names is not None:
-                validate(name, names, f"{child_path} (propertyName)")
+                validate(name, names, f"{child_path} (propertyName)", errors)
             if name in props:
-                validate(child, props[name], child_path)
+                validate(child, props[name], child_path, errors)
             elif additional is False:
-                fail(f"{child_path}: property is not declared and additionalProperties is false")
+                report(f"{child_path}: property is not declared and additionalProperties is false")
             elif isinstance(additional, dict):
-                validate(child, additional, child_path)
+                validate(child, additional, child_path, errors)
         if isinstance(node.get("maxProperties"), int) and len(value) > node["maxProperties"]:
-            fail(f"{path}: more than {node['maxProperties']} properties")
+            report(f"{path}: more than {node['maxProperties']} properties")
         return
 
     if isinstance(value, list):
         if isinstance(node.get("maxItems"), int) and len(value) > node["maxItems"]:
-            fail(f"{path}: more than {node['maxItems']} items")
+            report(f"{path}: more than {node['maxItems']} items")
         if isinstance(node.get("minItems"), int) and len(value) < node["minItems"]:
-            fail(f"{path}: fewer than {node['minItems']} items")
+            report(f"{path}: fewer than {node['minItems']} items")
         if node.get("uniqueItems") is True:
             seen = []
             for item in value:
                 if item in seen:
-                    fail(f"{path}: duplicate item {item!r}")
+                    report(f"{path}: duplicate item {item!r}")
                     break
                 seen.append(item)
         if "items" in node:
             for index, item in enumerate(value):
-                validate(item, node["items"], f"{path}[{index}]")
+                validate(item, node["items"], f"{path}[{index}]", errors)
         return
 
     if isinstance(value, str):
         if isinstance(node.get("minLength"), int) and len(value) < node["minLength"]:
-            fail(f"{path}: shorter than {node['minLength']} characters")
+            report(f"{path}: shorter than {node['minLength']} characters")
         if isinstance(node.get("maxLength"), int) and len(value) > node["maxLength"]:
-            fail(f"{path}: longer than {node['maxLength']} characters")
+            report(f"{path}: longer than {node['maxLength']} characters")
         pattern = node.get("pattern")
         if pattern is not None and re.search(pattern, value) is None:
-            fail(f"{path}: does not match {pattern}")
+            report(f"{path}: does not match {pattern}")
         return
 
     if isinstance(value, int) and not isinstance(value, bool):
         if isinstance(node.get("minimum"), (int, float)) and value < node["minimum"]:
-            fail(f"{path}: below minimum {node['minimum']}")
+            report(f"{path}: below minimum {node['minimum']}")
         if isinstance(node.get("maximum"), (int, float)) and value > node["maximum"]:
-            fail(f"{path}: above maximum {node['maximum']}")
-
+            report(f"{path}: above maximum {node['maximum']}")
 
 samples = [
     root / "samples" / "Re.Sample.ExternalModule" / "module.json",
@@ -176,7 +238,39 @@ for sample in samples:
     except json.JSONDecodeError as error:
         fail(f"{sample}: sample manifest is not valid JSON: {error}")
         continue
-    validate(manifest, schema, str(sample.relative_to(root)))
+    validate(manifest, schema, str(sample.relative_to(root)), failures)
+
+def check_fixture(name: str, manifest: dict, should_pass: bool) -> None:
+    errors: list[str] = []
+    validate(manifest, schema, name, errors)
+    if should_pass and errors:
+        for error in errors:
+            fail(f"{name}: expected schema-valid fixture failed: {error}")
+    if not should_pass and not errors:
+        fail(f"{name}: expected schema rejection but the manifest passed")
+
+
+digest = "a" * 64
+v6_manifest = {
+    "id": "test-module",
+    "assembly": "Test.dll",
+    "entry": "Test.Module",
+    "signatureVersion": 6,
+    "files": [{"path": "Test.dll", "sha256": digest, "bytes": 1}],
+}
+check_fixture("v6-positive", v6_manifest, True)
+check_fixture(
+    "v6-missing-files",
+    {key: value for key, value in v6_manifest.items() if key != "files"},
+    False)
+check_fixture(
+    "v6-null-bytes",
+    {**v6_manifest, "files": [{"path": "Test.dll", "sha256": digest, "bytes": None}]},
+    False)
+check_fixture(
+    "v6-missing-bytes",
+    {**v6_manifest, "files": [{"path": "Test.dll", "sha256": digest}]},
+    False)
 
 if failures:
     print("MODULE SCHEMA CHECK FAILED", file=sys.stderr)

@@ -368,12 +368,15 @@ public sealed class ModuleSignatureVersionTests
         File.WriteAllBytes(Path.Combine(directory, "Helper.dll"), [0x4d, 0x5a, 0x07]);
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var digest = ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, "Entry.dll"));
+        var entryBytes = new FileInfo(Path.Combine(directory, "Entry.dll")).Length;
+        var helperBytes = new FileInfo(Path.Combine(directory, "Helper.dll")).Length;
         var files = new[]
         {
-            new ModuleSignedFile("Entry.dll", digest),
+            new ModuleSignedFile("Entry.dll", digest, entryBytes),
             new ModuleSignedFile(
                 "Helper.dll",
-                ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, "Helper.dll"))),
+                ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, "Helper.dll")),
+                helperBytes),
         };
         var declarations = Declarations("Re.Sample.Entry") with
         {
@@ -447,6 +450,422 @@ public sealed class ModuleSignatureVersionTests
     }
 
     [Fact]
+    public void Version6DescriptorEmitterCoversFullSandboxDescriptorDeterministically()
+    {
+        using var tree = new TempTree();
+        var directory = tree.PathFor("v6-full");
+        Directory.CreateDirectory(directory);
+        var entryPath = Path.Combine(directory, "Fixture.Module.dll");
+        var dataPath = Path.Combine(directory, "notes.txt");
+        File.WriteAllBytes(entryPath, [0x4d, 0x5a, 0x06]);
+        File.WriteAllBytes(dataPath, [0x4e, 0x4f, 0x54, 0x45]);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var digest = ModuleTrustVerifier.ComputeSha256(entryPath);
+        var dataDigest = ModuleTrustVerifier.ComputeSha256(dataPath);
+        var files = new[]
+        {
+            new ModuleSignedFile("notes.txt", dataDigest, 4),
+            new ModuleSignedFile("Fixture.Module.dll", digest, 3),
+        };
+        var declarations = Declarations("Fixture.Module.Entry") with
+        {
+            Assembly = "Fixture.Module.dll",
+            After = ["legacy"],
+            AfterOptional = ["extra"],
+            Requires =
+            [
+                new ModuleRequirement("base", "^1.0.0"),
+                new ModuleRequirement("extra", "*", Optional: true),
+                new ModuleRequirement("legacy", "*"),
+            ],
+            Games =
+            [
+                new ModuleGameContribution(
+                    "eco:fixture",
+                    "Fixture Game",
+                    new Dictionary<string, string> { ["steam"] = "42" },
+                    "Fixture.exe",
+                    ["data"],
+                    ["tool"]),
+            ],
+            CommandRoots = ["catalog"],
+            Platforms = ["linux"],
+            Settings = ["RL_FIXTURE"],
+            Capabilities = ["fixture:read"],
+        };
+        var payload = new ModuleSignaturePayload(
+            "fixture-catalog",
+            "1.2.3",
+            digest,
+            4,
+            ["network", "filesystem"])
+        {
+            SignatureVersion = ModuleSignaturePayload.JsonDescriptorVersion,
+            Publisher = "org.example",
+            PackageFormat = ModuleManifest.CurrentPackageFormat,
+            Files = files,
+            Declarations = declarations,
+            Targets = [new ModuleDescriptorTarget("managed", "Fixture.Module.dll")],
+            Schemas =
+            [
+                new ModuleDescriptorSchema("org.example.catalog", 1, new string('a', 64)),
+            ],
+            Routes =
+            [
+                new ModuleDescriptorRoute(
+                    "catalog preview",
+                    "org.example/catalog.preview@1",
+                    "catalog",
+                    "Preview catalog metadata"),
+            ],
+            Exports =
+            [
+                new ModuleDescriptorExport(
+                    "org.example/catalog.preview@1",
+                    "PublicCatalogQuery",
+                    "MetadataDraft",
+                    "read",
+                    "public",
+                    Optional: false,
+                    new ModuleDescriptorOperationLimits(4096, 16384, 1),
+                    [
+                        new ModuleDescriptorImport(
+                            "rook/catalog.lookup@1",
+                            Required: false,
+                            MaxCalls: 1,
+                            [new ModuleDescriptorScope("public-index", "selected-public-id")]),
+                    ]),
+            ],
+            Limits = new ModuleDescriptorLimits(16, 1_048_576, 65_536),
+        };
+
+        var canonical = Encoding.UTF8.GetString(payload.CanonicalBytes());
+        canonical.Should().StartWith(ModuleSignaturePayload.JsonDescriptorDomain);
+        using (var document = JsonDocument.Parse(
+                   canonical[ModuleSignaturePayload.JsonDescriptorDomain.Length..]))
+        {
+            var root = document.RootElement;
+            root.GetProperty("descriptorVersion").GetInt32().Should().Be(1);
+            root.GetProperty("publisher").GetString().Should().Be("org.example");
+            root.GetProperty("signatureVersion").GetInt32()
+                .Should().Be(ModuleSignaturePayload.JsonDescriptorVersion);
+            root.GetProperty("packageFormat").GetInt32()
+                .Should().Be(ModuleManifest.CurrentPackageFormat);
+            root.GetProperty("entrySha256").GetString().Should().Be(digest);
+            root.GetProperty("files").EnumerateArray().Select(file => file.GetProperty("path").GetString())
+                .Should().Equal("Fixture.Module.dll", "notes.txt");
+            root.GetProperty("files").EnumerateArray().Select(file => file.GetProperty("bytes").GetInt64())
+                .Should().Equal(3, 4);
+            var declared = root.GetProperty("declarations");
+            declared.GetProperty("requires").EnumerateArray()
+                .Select(item => item.GetProperty("id").GetString())
+                .Should().Equal("base", "extra", "legacy");
+            declared.GetProperty("games").EnumerateArray()
+                .Select(item => item.GetProperty("id").GetString())
+                .Should().Equal("eco:fixture");
+            declared.GetProperty("commandRoots").EnumerateArray()
+                .Select(item => item.GetString()).Should().Equal("catalog");
+            root.GetProperty("targets").EnumerateArray()
+                .Select(item => item.GetProperty("entry").GetString())
+                .Should().Equal("Fixture.Module.dll");
+            var schema = root.GetProperty("schemas").EnumerateArray().Single();
+            schema.GetProperty("id").GetString().Should().Be("org.example.catalog");
+            schema.GetProperty("digest").GetString().Should().Be(new string('a', 64));
+            var route = root.GetProperty("routes").EnumerateArray().Single();
+            route.GetProperty("route").GetString().Should().Be("catalog preview");
+            route.GetProperty("group").GetString().Should().Be("catalog");
+            var export = root.GetProperty("exports").EnumerateArray().Single();
+            export.GetProperty("operation").GetString()
+                .Should().Be("org.example/catalog.preview@1");
+            export.GetProperty("limits").GetProperty("maxInputBytes").GetInt32().Should().Be(4096);
+            var import = export.GetProperty("imports").EnumerateArray().Single();
+            import.GetProperty("operation").GetString().Should().Be("rook/catalog.lookup@1");
+            import.GetProperty("scopes").EnumerateArray().Single()
+                .GetProperty("id").GetString().Should().Be("selected-public-id");
+            root.GetProperty("limits").GetProperty("maxFiles").GetInt32().Should().Be(16);
+        }
+
+        var reordered = payload with
+        {
+            Files = [files[1], files[0]],
+            Declarations = declarations with
+            {
+                After = ["legacy"],
+                AfterOptional = ["extra"],
+                Requires = [declarations.Requires[2], declarations.Requires[1], declarations.Requires[0]],
+                Settings = ["RL_FIXTURE"],
+                Capabilities = ["fixture:read"],
+            },
+        };
+        reordered.CanonicalBytes().Should().Equal(payload.CanonicalBytes());
+
+        var signature = Sign(key, payload);
+        ModuleTrustVerifier.VerifySignature(key, payload, signature).Should().BeNull();
+        ModuleTrustVerifier.VerifySignature(
+                key, reordered, signature)
+            .Should().BeNull("reordering descriptor arrays must not change the signed bytes");
+        ModuleTrustVerifier.VerifySignature(
+                key,
+                payload with
+                {
+                    Routes = [payload.Routes[0] with { Summary = "Tampered" }],
+                },
+                signature)
+            .Should().Contain("does not match");
+        ModuleTrustVerifier.VerifySignature(
+                key,
+                payload with
+                {
+                    Exports =
+                    [
+                        payload.Exports[0] with
+                        {
+                            Limits = payload.Exports[0].Limits with { MaxCalls = 2 },
+                        },
+                    ],
+                },
+                signature)
+            .Should().Contain("does not match");
+    }
+
+    [Fact]
+    public void Version6RequiresDeclaredFileBytesAndRefusesMismatchedSizes()
+    {
+        using var tree = new TempTree();
+        var directory = tree.PathFor("v6-bytes");
+        Directory.CreateDirectory(directory);
+        var entryPath = Path.Combine(directory, "Entry.dll");
+        File.WriteAllBytes(entryPath, [0x4d, 0x5a, 0x06]);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var digest = ModuleTrustVerifier.ComputeSha256(entryPath);
+        var declarations = Declarations("Re.Sample.Entry");
+        var missingBytes = new ModuleSignaturePayload("v6", "1.0.0", digest, 2, [])
+        {
+            SignatureVersion = ModuleSignaturePayload.JsonDescriptorVersion,
+            Files = [new ModuleSignedFile("Entry.dll", digest)],
+            Declarations = declarations,
+        };
+        Action canonical = () => missingBytes.CanonicalBytes();
+        canonical.Should().Throw<InvalidOperationException>().WithMessage("*byte size*");
+
+        var refusedMissing = ModuleTrustVerifier.VerifyManifest(
+            "v6", "1.0.0", "Entry.dll", digest, "AA==",
+            ModuleTrustVerifier.SignatureAlgorithm, 2, [], directory,
+            new ModuleTrustPolicy(), key, null,
+            ModuleSignaturePayload.JsonDescriptorVersion,
+            [new ModuleSignedFile("Entry.dll", digest)],
+            declarations: declarations);
+        refusedMissing.Error.Should().Contain("byte size");
+        refusedMissing.Verification.Should().Be(ModuleVerification.Unsigned);
+
+        var wrongBytesFiles = new[] { new ModuleSignedFile("Entry.dll", digest, 4) };
+        var wrongBytesPayload = missingBytes with { Files = wrongBytesFiles };
+        var signature = Sign(key, wrongBytesPayload);
+        var refusedMismatch = ModuleTrustVerifier.VerifyManifest(
+            "v6", "1.0.0", "Entry.dll", digest, signature,
+            ModuleTrustVerifier.SignatureAlgorithm, 2, [], directory,
+            new ModuleTrustPolicy(), key, null,
+            ModuleSignaturePayload.JsonDescriptorVersion, wrongBytesFiles,
+            declarations: declarations);
+        refusedMismatch.Error.Should().Contain("size mismatch");
+        refusedMismatch.Verification.Should().Be(ModuleVerification.Unsigned);
+
+        var wrongEntryFiles = new[] { new ModuleSignedFile("Entry.dll", new string('0', 64), 3) };
+        var wrongEntry = ModuleTrustVerifier.VerifyManifest(
+            "v6", "1.0.0", "Entry.dll", digest, "AA==",
+            ModuleTrustVerifier.SignatureAlgorithm, 2, [], directory,
+            new ModuleTrustPolicy(), key, null,
+            ModuleSignaturePayload.JsonDescriptorVersion, wrongEntryFiles,
+            declarations: declarations);
+        wrongEntry.Error.Should().Contain("canonical signature payload is invalid")
+            .And.Contain("entrySha256");
+        wrongEntry.Verification.Should().Be(ModuleVerification.Unsigned);
+    }
+
+    [Fact]
+    public void Version6AcceptsSchemaValidMixedCaseAndUnderscoreStoreIdsThroughManifestSigning()
+    {
+        using var tree = new TempTree();
+        var directory = tree.PathFor("v6-stores");
+        Directory.CreateDirectory(directory);
+        var entryPath = Path.Combine(directory, "Entry.dll");
+        File.WriteAllBytes(entryPath, [0x4d, 0x5a, 0x06]);
+        File.WriteAllText(
+            Path.Combine(directory, "module.json"),
+            """
+            {
+              "schemaVersion": 4,
+              "id": "v6-stores",
+              "version": "1.0.0",
+              "kind": "extension",
+              "distribution": "registry",
+              "assembly": "Entry.dll",
+              "entry": "Re.Sample.Entry",
+              "minHostApi": 2,
+              "contributes": {
+                "games": [{
+                  "id": "eco:fixture",
+                  "name": "Fixture Game",
+                  "storeIds": { "steam_deck": "42", "Steam": "99", "xbox-live": "x" }
+                }]
+              }
+            }
+            """);
+
+        ModuleManifestReader.TryRead(directory, out var manifest, out var error)
+            .Should().BeTrue(error);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var digest = ModuleTrustVerifier.ComputeSha256(entryPath);
+        var files = new[]
+        {
+            new ModuleSignedFile("Entry.dll", digest, new FileInfo(entryPath).Length),
+        };
+        var declarations = manifest.SignatureDeclarations();
+        var payload = new ModuleSignaturePayload(
+            manifest.Id,
+            manifest.Version,
+            digest,
+            manifest.MinHostApi,
+            manifest.Permissions ?? [])
+        {
+            SignatureVersion = ModuleSignaturePayload.JsonDescriptorVersion,
+            PackageFormat = manifest.PackageFormat,
+            Files = files,
+            Declarations = declarations,
+        };
+
+        var canonical = Encoding.UTF8.GetString(payload.CanonicalBytes());
+        using (var document = JsonDocument.Parse(
+                   canonical[ModuleSignaturePayload.JsonDescriptorDomain.Length..]))
+        {
+            var storeIds = document.RootElement
+                .GetProperty("declarations")
+                .GetProperty("games")
+                .EnumerateArray()
+                .Single()
+                .GetProperty("storeIds");
+            storeIds.EnumerateObject().Select(property => property.Name)
+                .Should().BeEquivalentTo("steam_deck", "Steam", "xbox-live");
+        }
+
+        var signature = Sign(key, payload);
+        ModuleTrustVerifier.VerifySignature(key, payload, signature).Should().BeNull();
+        var verified = ModuleTrustVerifier.VerifyManifest(
+            manifest.Id,
+            manifest.Version,
+            manifest.Assembly,
+            digest,
+            signature,
+            ModuleTrustVerifier.SignatureAlgorithm,
+            manifest.MinHostApi,
+            manifest.Permissions,
+            directory,
+            new ModuleTrustPolicy(),
+            key,
+            null,
+            ModuleSignaturePayload.JsonDescriptorVersion,
+            files,
+            declarations: declarations,
+            packageFormat: manifest.PackageFormat);
+        verified.Error.Should().BeNull();
+        verified.Verification.Should().Be(ModuleVerification.Signed);
+
+        var invalidDeclarations = declarations with
+        {
+            Games =
+            [
+                new ModuleGameContribution(
+                    "eco:fixture",
+                    "Fixture Game",
+                    new Dictionary<string, string> { ["_steam"] = "42" },
+                    null,
+                    null,
+                    null),
+            ],
+        };
+        Action invalid = () => (payload with { Declarations = invalidDeclarations }).CanonicalBytes();
+        invalid.Should().Throw<InvalidOperationException>()
+            .WithMessage("*store '_steam' is invalid*");
+    }
+
+    [Fact]
+    public void MalformedDirectPayloadsReturnInvalidPayloadDiagnostic()
+    {
+        using var tree = new TempTree();
+        var directory = tree.PathFor("v6-malformed");
+        Directory.CreateDirectory(directory);
+        var entryPath = Path.Combine(directory, "Entry.dll");
+        File.WriteAllBytes(entryPath, [0x4d, 0x5a, 0x06]);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var digest = ModuleTrustVerifier.ComputeSha256(entryPath);
+        var files = new[]
+        {
+            new ModuleSignedFile("Entry.dll", digest, new FileInfo(entryPath).Length),
+        };
+        var declarations = Declarations("Re.Sample.Entry");
+        var valid = new ModuleSignaturePayload("v6", "1.0.0", digest, 2, [])
+        {
+            SignatureVersion = ModuleSignaturePayload.JsonDescriptorVersion,
+            Files = files,
+            Declarations = declarations,
+        };
+        ModuleTrustVerifier.VerifySignature(key, valid, "AA==")
+            .Should().Contain("does not match");
+
+        var malformed = new (string Message, ModuleSignaturePayload Payload)[]
+        {
+            ("null file", valid with { Files = [null!] }),
+            ("null requirement", valid with
+            {
+                Declarations = declarations with { Requires = [null!] },
+            }),
+            ("null game", valid with
+            {
+                Declarations = declarations with { Games = [null!] },
+            }),
+            ("publisher", valid with { Publisher = null! }),
+            ("version", new ModuleSignaturePayload("v6", null!, digest, 2, [])
+            {
+                SignatureVersion = ModuleSignaturePayload.JsonDescriptorVersion,
+                Files = files,
+                Declarations = declarations,
+            }),
+            ("targets", valid with { Targets = [null!] }),
+        };
+        foreach (var (message, payload) in malformed)
+        {
+            Action canonical = () => payload.CanonicalBytes();
+            canonical.Should().Throw<InvalidOperationException>().WithMessage($"*{message}*");
+            var error = ModuleTrustVerifier.VerifySignature(key, payload, "AA==");
+            error.Should().NotBeNull(message);
+            error.Should().Contain("canonical signature payload is invalid").And.Contain(message);
+        }
+
+        var nullGame = declarations with { Games = [null!] };
+        var manifestError = ModuleTrustVerifier.VerifyManifest(
+            "v6",
+            "1.0.0",
+            "Entry.dll",
+            digest,
+            "AA==",
+            ModuleTrustVerifier.SignatureAlgorithm,
+            2,
+            [],
+            directory,
+            new ModuleTrustPolicy(),
+            key,
+            null,
+            ModuleSignaturePayload.JsonDescriptorVersion,
+            files,
+            declarations: nullGame);
+        manifestError.Error.Should().NotBeNull();
+        manifestError.Error.Should()
+            .Contain("canonical signature payload is invalid")
+            .And.Contain("null game");
+        manifestError.Verification.Should().Be(ModuleVerification.Unsigned);
+    }
+
+    [Fact]
     public void RequiredRevocationRefusesWhenNoListIsAvailable()
     {
         using var tree = new TempTree();
@@ -490,7 +909,10 @@ public sealed class ModuleSignatureVersionTests
         File.WriteAllBytes(entryPath, [0x4d, 0x5a, (byte)version]);
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var digest = ModuleTrustVerifier.ComputeSha256(entryPath);
-        var files = new[] { new ModuleSignedFile("Entry.dll", digest) };
+        var files = new[]
+        {
+            new ModuleSignedFile("Entry.dll", digest, new FileInfo(entryPath).Length),
+        };
         var platforms = version == ModuleSignaturePayload.PlatformsVersion
             ? new[] { "linux" }
             : Array.Empty<string>();
@@ -508,15 +930,31 @@ public sealed class ModuleSignatureVersionTests
         accepted.Verification.Should().Be(ModuleVerification.Signed);
 
         var wrongDigest = new string('0', 64);
+        var mismatchFiles = version == ModuleSignaturePayload.JsonDescriptorVersion
+            ? new[]
+            {
+                new ModuleSignedFile(
+                    "Entry.dll",
+                    wrongDigest,
+                    new FileInfo(entryPath).Length),
+            }
+            : files;
         var mismatchSignature = Sign(
-            key, BuildPayload(version, wrongDigest, files, declarations));
+            key, BuildPayload(version, wrongDigest, mismatchFiles, declarations));
         var mismatch = ModuleTrustVerifier.VerifyManifest(
             "entry", "1.0.0", "Entry.dll", wrongDigest, mismatchSignature,
             ModuleTrustVerifier.SignatureAlgorithm, 2, [], directory, policy,
-            key, null, version, files, declarations: declarations);
+            key, null, version, mismatchFiles, declarations: declarations);
         mismatch.Verification.Should().Be(ModuleVerification.Unsigned);
-        mismatch.Error.Should().Contain("assembly digest mismatch")
-            .And.Contain($"file is {digest}");
+        if (version == ModuleSignaturePayload.JsonDescriptorVersion)
+        {
+            mismatch.Error.Should().Contain("digest mismatch").And.Contain(digest);
+        }
+        else
+        {
+            mismatch.Error.Should().Contain("assembly digest mismatch")
+                .And.Contain($"file is {digest}");
+        }
 
         File.WriteAllBytes(entryPath, [0x4d, 0x5a, 0xff]);
         var tampered = ModuleTrustVerifier.VerifyManifest(

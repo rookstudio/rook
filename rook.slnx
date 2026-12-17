@@ -15,8 +15,12 @@
     <Project Path="src/Re.Product/Re.Product.csproj" />
     <Project Path="src/Re.Sharing/Re.Sharing.csproj" />
     <Project Path="src/Re.Cli/Re.Cli.csproj" />
+    <Project Path="src/Re.LauncherHost/Re.LauncherHost.csproj" />
     <Project Path="src/Re.Application/Re.Application.csproj" />
     <Project Path="src/Re.Platform.Local/Re.Platform.Local.csproj" />
+    <Project Path="src/Re.Daemon.Protocol/Re.Daemon.Protocol.csproj" />
+    <Project Path="src/Re.Daemon/Re.Daemon.csproj" />
+    <Project Path="src/Re.Daemon.Client/Re.Daemon.Client.csproj" />
     <Project Path="src/Re.Sandbox.Worker/Re.Sandbox.Worker.csproj" />
     <Project Path="src/Re.Accounts/Re.Accounts.csproj" />
     <Project Path="samples/Re.Sample.Mods/Re.Sample.Mods.csproj" />
@@ -38,6 +42,7 @@
   <Folder Name="/Tests/">
     <Project Path="tests/Re.Host.Tests/Re.Host.Tests.csproj" />
     <Project Path="tests/Re.Cli.Tests/Re.Cli.Tests.csproj" />
+    <Project Path="tests/Re.Daemon.Tests/Re.Daemon.Tests.csproj" />
     <Project Path="tests/Re.Kernel.Tests/Re.Kernel.Tests.csproj" />
     <Project Path="tests/Re.Kernel.CrashHarness/Re.Kernel.CrashHarness.csproj" />
     <Project Path="tests/Re.Test.Fixture/Re.Test.Fixture.csproj" />

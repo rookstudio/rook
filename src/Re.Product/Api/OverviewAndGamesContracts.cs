@@ -1,0 +1,225 @@
+using System.Text.Json.Serialization;
+using Re.Accounts;
+using Re.Application;
+using Re.Application.Doctor;
+using Re.Product;
+using Re.Vocab.Core;
+
+namespace Re.Product.Api;
+
+/// <summary>Query for the single home-screen snapshot.</summary>
+public sealed record OverviewQuery(bool IncludeAccounts = true, bool IncludeStats = true);
+
+/// <summary>Non-secret account metadata safe for every surface.</summary>
+public sealed record AccountSummary(
+    string Id,
+    string Provider,
+    string Username,
+    string? ProfileId,
+    IReadOnlyDictionary<string, string>? Profiles,
+    bool Offline,
+    bool Selected,
+    DateTimeOffset? ExpiresAt,
+    AccountHealth? Health = null);
+
+/// <summary>One readiness step with its display label and an optional typed action. It never
+/// carries an argv command line.</summary>
+public sealed record GameReadinessStep(string Label, bool Done, NextAction? Action = null);
+
+/// <summary>One installed game as the typed application API reads it. Presentation fields
+/// Rendering and CLI-command fields are deliberately absent.</summary>
+public sealed record GameCard(
+    string GameId,
+    string DisplayName,
+    bool Ready,
+    string? Summary,
+    string InstallState,
+    string? InstallDetail,
+    LauncherGameInstallEvidence? InstallEvidence,
+    GameCapabilities? Capabilities,
+    ImageRef? Image,
+    string? SelectedInstanceId,
+    string? SelectedAccountId,
+    LauncherIdentityView? SelectedIdentity,
+    GameSubjectRef? SelectedSubject,
+    IReadOnlyList<GameReadinessStep> Steps,
+    IReadOnlyList<LauncherInstanceView> Instances,
+    IReadOnlyDictionary<string, string> Facts,
+    LauncherPlayGameStatsView? Stats,
+    string? OwningStore,
+    string? Source,
+    string? Kind,
+    GameExternalIdentity? ExternalIdentity,
+    NextAction? NextAction,
+    ApiDiagnostic? UnavailableReason)
+{
+    /// <summary>The catalog generation this card was read from.</summary>
+    public string CatalogGeneration { get; init; } = string.Empty;
+
+    /// <summary>The state revision this card was read from.</summary>
+    public long StateRevision { get; init; }
+}
+
+/// <summary>The typed home snapshot with the generation and revision it was read from.</summary>
+public sealed record OverviewSnapshot(
+    IReadOnlyList<GameCard> Games,
+    IReadOnlyList<AccountSummary>? Accounts,
+    string? SelectedAccountId,
+    string CatalogGeneration,
+    long StateRevision,
+    DateTimeOffset ObservedAt,
+    IReadOnlyList<ApiDiagnostic> Diagnostics);
+
+/// <summary>Read-only overview, single-game and doctor queries.</summary>
+public interface IOverviewApi
+{
+    /// <summary>Reads every installed game plus, when requested, non-secret account metadata.</summary>
+    Task<OverviewSnapshot> GetOverviewAsync(
+        OverviewQuery? query = null, CancellationToken ct = default);
+
+    /// <summary>Reads one installed game's typed card.</summary>
+    Task<GameCard> GetGameAsync(string gameId, CancellationToken ct = default);
+
+    /// <summary>Runs the product health inspection without performing repair.</summary>
+    Task<DoctorReport> GetDoctorReportAsync(CancellationToken ct = default);
+}
+
+/// <summary>Query for the platform's canonical game targets.</summary>
+public sealed record TargetsQuery(
+    string? GameId = null,
+    GameTargetKind? Kind = null,
+    string? Capability = null,
+    PageRequest? Page = null);
+
+/// <summary>Request to activate one target after a reviewed plan.</summary>
+public sealed record TargetSelectCommand(
+    string GameId,
+    string TargetId,
+    ConsentGrant Consent);
+
+/// <summary>Request to create a game-owned target.</summary>
+public sealed record GameTargetCreateCommand(
+    string GameId,
+    string Name,
+    GameTargetKind Kind = GameTargetKind.Profile,
+    IReadOnlyDictionary<string, string>? Options = null,
+    ConsentGrant? Consent = null);
+
+/// <summary>Request to delete a game-owned target.</summary>
+public sealed record GameTargetDeleteCommand(
+    string GameId,
+    string TargetId,
+    ConsentGrant Consent);
+
+/// <summary>Query for local target checkpoints.</summary>
+public sealed record CheckpointQuery(
+    string? GameId = null,
+    string? TargetId = null,
+    PageRequest? Page = null);
+
+/// <summary>Request to capture one target checkpoint.</summary>
+public sealed record CheckpointCreateCommand(
+    string GameId,
+    string TargetId,
+    string Reason,
+    ConsentGrant Consent);
+
+/// <summary>Request to restore one checkpoint.</summary>
+public sealed record CheckpointRestoreCommand(
+    string CheckpointId,
+    ConsentGrant Consent);
+
+/// <summary>Typed launch request for one game target.</summary>
+public sealed record LaunchCommand(
+    string GameId,
+    string TargetId,
+    string? IdentityId = null,
+    string? Executable = null,
+    bool Offline = false,
+    string? ServerAddress = null,
+    ushort? ServerPort = null,
+    string? SubjectKind = null,
+    bool Detach = false);
+
+/// <summary>The read-only preflight of one launch.</summary>
+public sealed record LaunchPlanView(
+    string PlanId,
+    string PlanHash,
+    bool CanApply,
+    IReadOnlyList<Effect> Effects,
+    IReadOnlyList<EffectKind> RequiredGrants,
+    IReadOnlyList<ApiDiagnostic> Diagnostics,
+    string SourcePlugin,
+    string SubjectKind,
+    string SubjectId,
+    string? Consent,
+    string? Caveat)
+    : EffectPlanView(PlanId, PlanHash, CanApply, Effects, RequiredGrants, Diagnostics);
+
+/// <summary>Typed refusal detail of a launch result.</summary>
+public sealed record LaunchRefusalView(string Code, string Message);
+
+/// <summary>Typed outcome of one launch operation, with no argv or credential material. Launch
+/// identity stays on <see cref="LaunchPlanView"/>; this record carries only the outcome.</summary>
+public sealed record LaunchOutcome(
+    bool Approved,
+    bool Started,
+    bool Successful,
+    int? ExitCode,
+    string? Error,
+    string? Consent,
+    string? Caveat,
+    IReadOnlyList<string> Recovered,
+    LaunchRefusalView? Refusal,
+    bool RecoveryRequired,
+    IReadOnlyList<ApiDiagnostic> Diagnostics,
+    string? SessionId,
+    bool Detached);
+
+/// <summary>Target, checkpoint and launch operations for installed games.</summary>
+public interface IGamesApi
+{
+    /// <summary>Lists canonical game targets with bounded paging.</summary>
+    Task<Page<GameTarget>> QueryTargetsAsync(
+        TargetsQuery query, CancellationToken ct = default);
+
+    /// <summary>Reads one target or throws a typed <c>target.not-found</c> refusal.</summary>
+    Task<GameTarget> GetTargetAsync(
+        string gameId, string targetId, CancellationToken ct = default);
+
+    /// <summary>Reads the effect plan for switching one target.</summary>
+    Task<EffectPlanView> PlanTargetSwitchAsync(
+        string gameId, string targetId, CancellationToken ct = default);
+
+    /// <summary>Switches the active target after validating a matching consent grant.</summary>
+    Task<OperationHandle<GameTarget>> SelectTargetAsync(
+        TargetSelectCommand command, string? idempotencyKey = null, CancellationToken ct = default);
+
+    /// <summary>Creates one target through the game's lifecycle contribution.</summary>
+    Task<OperationHandle<GameTarget>> CreateTargetAsync(
+        GameTargetCreateCommand command, string? idempotencyKey = null, CancellationToken ct = default);
+
+    /// <summary>Deletes one target after explicit delete consent.</summary>
+    Task<OperationHandle<GameTarget>> DeleteTargetAsync(
+        GameTargetDeleteCommand command, string? idempotencyKey = null, CancellationToken ct = default);
+
+    /// <summary>Lists local checkpoints with bounded paging.</summary>
+    Task<Page<GameTargetCheckpoint>> QueryCheckpointsAsync(
+        CheckpointQuery query, CancellationToken ct = default);
+
+    /// <summary>Captures one target checkpoint.</summary>
+    Task<OperationHandle<GameTargetCheckpoint>> CreateCheckpointAsync(
+        CheckpointCreateCommand command, string? idempotencyKey = null, CancellationToken ct = default);
+
+    /// <summary>Restores one checkpoint.</summary>
+    Task<OperationHandle<GameTargetCheckpointRestore>> RestoreCheckpointAsync(
+        CheckpointRestoreCommand command, string? idempotencyKey = null, CancellationToken ct = default);
+
+    /// <summary>Describes the launch without starting any process.</summary>
+    Task<LaunchPlanView> PreviewLaunchAsync(
+        LaunchCommand command, CancellationToken ct = default);
+
+    /// <summary>Starts the launch after validating a matching consent grant under lock.</summary>
+    Task<OperationHandle<LaunchOutcome>> LaunchAsync(
+        LaunchCommand command, ConsentGrant consent, string? idempotencyKey = null, CancellationToken ct = default);
+}

@@ -24,6 +24,7 @@ public sealed class LaunchWorkflow
     private readonly bool _defaultDetach;
     private readonly LaunchSessionOutputStore? _sessionOutputs;
     private readonly LaunchExtensionRegistry _extensions;
+    private Action<ILaunchExtension, string>? _authorizeExtension;
 
     /// <summary>Creates a launch workflow over the host and kernel surroundings.</summary>
     /// <param name="host">The host whose plugins contribute ecosystems.</param>
@@ -67,6 +68,12 @@ public sealed class LaunchWorkflow
         _sessionOutputs = sessionOutputs;
         _extensions = extensions ?? new LaunchExtensionRegistry();
     }
+
+    /// <summary>Host placement hook invoked before any extension code runs. The host generation
+    /// binds this so an isolated module's extension is refused with a typed sandbox error instead
+    /// of executing in-process during preview or launch.</summary>
+    internal void ConfigureExtensionAuthorization(Action<ILaunchExtension, string>? authorizeExtension) =>
+        Volatile.Write(ref _authorizeExtension, authorizeExtension);
 
     /// <summary>Describes and, after explicit approval, starts one subject.</summary>
     public Task<ApplicationLaunchResult> LaunchAsync(
@@ -129,6 +136,8 @@ public sealed class LaunchWorkflow
         // They run in deterministic id order, see a generic context, and cannot take over the
         // host-owned secret references or process ownership.
         var registeredExtensions = _extensions.List();
+        var authorizeExtension = Volatile.Read(ref _authorizeExtension);
+        var extensionOperation = input.AllowLaunch ? "launch" : "launch.plan";
         var baselineValid = false;
         var baseline = described;
         var description = described;
@@ -149,6 +158,9 @@ public sealed class LaunchWorkflow
                 GameIdFor(route, described));
             foreach (var extension in registeredExtensions)
             {
+                // Authorization runs outside the extension-failure catch so a placement refusal
+                // stays a typed sandbox/api error rather than becoming launch.extension-failed.
+                authorizeExtension?.Invoke(extension, extensionOperation);
                 LaunchDescription extended;
                 try
                 {
@@ -314,6 +326,7 @@ public sealed class LaunchWorkflow
         {
             foreach (var extension in registeredExtensions)
             {
+                authorizeExtension?.Invoke(extension, "launch");
                 try
                 {
                     await extension.PrepareAsync(extensionContext, description, ct);

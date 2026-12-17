@@ -5,6 +5,7 @@ using Re.Host;
 using Re.Kernel;
 using Re.Kernel.Contracts;
 using Re.Product;
+using Re.Product.Api;
 using Re.Testing;
 using Re.Vocab.Core;
 
@@ -282,6 +283,51 @@ public sealed class LaunchExtensionWorkflowTests
         }
     }
 
+    [Fact]
+    public async Task Host_authorization_refuses_extension_before_extend_or_prepare_runs()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"re-launch-extension-{Guid.NewGuid():N}");
+        try
+        {
+            var executable = TestProcess.Executable(
+                Path.Combine(root, "fixture"),
+                "exit 0");
+            var extension = new TestExtension("ext.isolated");
+            var registry = new LaunchExtensionRegistry();
+            registry.Add(extension);
+            var runner = new ExtensionLaunch(
+                executable,
+                [],
+                new Dictionary<string, string>(StringComparer.Ordinal));
+            var (workflow, _) = await CreateAsync(runner, registry);
+            workflow.ConfigureExtensionAuthorization((_, operation) =>
+                throw new ApiException(new ApiError(
+                    "sandbox.unavailable",
+                    $"isolated extension refused for {operation}")));
+
+            var preview = () => workflow.LaunchAsync(new ApplicationLaunchRequest(
+                new LaunchTarget("subject", Kind)));
+
+            var refusal = (await preview.Should().ThrowAsync<ApiException>()).Which;
+            refusal.Error.Code.Should().Be("sandbox.unavailable");
+            extension.ExtendCalls.Should().Be(0);
+            extension.Prepared.Should().BeEmpty();
+            runner.Starts.Should().Be(0);
+
+            var launch = () => workflow.LaunchAsync(new ApplicationLaunchRequest(
+                new LaunchTarget("subject", Kind), AllowLaunch: true));
+            (await launch.Should().ThrowAsync<ApiException>())
+                .Which.Error.Code.Should().Be("sandbox.unavailable");
+            extension.ExtendCalls.Should().Be(0);
+            extension.Prepared.Should().BeEmpty();
+            runner.Starts.Should().Be(0);
+        }
+        finally
+        {
+            TestDirectory.Delete(root);
+        }
+    }
+
     private static async Task<(LaunchWorkflow Workflow, KernelWorkspace Workspace)> CreateAsync(
         ILaunchable runner,
         LaunchExtensionRegistry? extensions = null,
@@ -371,11 +417,16 @@ public sealed class LaunchExtensionWorkflowTests
 
         public List<LaunchDescription> Prepared { get; } = [];
 
+        public int ExtendCalls { get; private set; }
+
         public Task<LaunchDescription> ExtendAsync(
             LaunchExtensionContext context,
             LaunchDescription description,
-            CancellationToken ct = default) =>
-            Task.FromResult(Extend(context, description));
+            CancellationToken ct = default)
+        {
+            ExtendCalls++;
+            return Task.FromResult(Extend(context, description));
+        }
 
         public Task PrepareAsync(
             LaunchExtensionContext context,

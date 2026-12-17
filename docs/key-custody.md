@@ -3,7 +3,7 @@
 Status: current · Owner: rook · Read next: [releasing.md](releasing.md), [security.md](security.md)
 
 Rook signs four release roles with separate ECDSA P-256 keys. Public halves live in
-`src/Re.Cli.App/OfficialTrust.cs` (all four) and `rook-registry/keys/` (registry and revocation).
+`src/Re.LauncherHost/OfficialTrust.cs` (all four) and `rook-registry/keys/` (registry and revocation).
 Private halves never enter a checkout, package, registry document, developer home or artifact.
 Official updates, modules and registry documents are signed only in tag-triggered workflows;
 revocation documents are signed manually with the offline key. Items marked **process** are not

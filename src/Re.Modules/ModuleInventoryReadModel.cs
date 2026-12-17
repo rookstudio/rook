@@ -5,6 +5,7 @@ using Re.GameKit;
 using Re.Module.Sdk;
 using Re.Modules.Management;
 using Re.Platform.Local;
+using Re.Product;
 
 namespace Re.Modules;
 
@@ -51,15 +52,20 @@ internal sealed record ModuleInventorySnapshot(
     string Origin,
     string Scope,
     DateTimeOffset ObservedAt,
-    string CatalogGeneration,
-    string TrustMode,
+    ReadModelValidationContext ValidationContext,
     string Root,
     IReadOnlyList<string> BundledRoots,
     IReadOnlyList<ModuleInventoryModule> Modules,
     ModuleInventoryAudit Audit,
     string Warning)
 {
-    internal const int CurrentSchemaVersion = 1;
+    internal const int CurrentSchemaVersion = 2;
+
+    [JsonIgnore]
+    internal string CatalogGeneration => ValidationContext?.CatalogGeneration ?? string.Empty;
+
+    [JsonIgnore]
+    internal string TrustMode => ValidationContext?.TrustMode ?? string.Empty;
 }
 
 /// <summary>Atomic bounded store for module inventory snapshots under <c>catalog/v1/read-models</c>.
@@ -108,12 +114,16 @@ internal sealed class ModuleInventoryReadModelStore
     /// <summary>Reads a snapshot only when the current catalog pointer exists and its generation
     /// matches the snapshot. A pointer mismatch reports stale/unknown rather than a bundled
     /// fallback.</summary>
-    internal bool TryRead(out ModuleInventorySnapshot? snapshot, out string? error)
+    internal bool TryRead(
+        ReadModelCompatibility expected,
+        out ModuleInventorySnapshot? snapshot,
+        out string? error)
     {
         snapshot = null;
         error = null;
         var catalogStore = new ModuleCatalogStore(_catalogRoot);
-        if (!catalogStore.TryOpen(out var catalog, out var catalogError) || catalog is null)
+        if (!catalogStore.TryReadCurrentGeneration(out var catalogGeneration, out var catalogError)
+            || string.IsNullOrWhiteSpace(catalogGeneration))
         {
             error = "Module catalog is unavailable: "
                 + (catalogError ?? "no catalog generation has been published.");
@@ -154,9 +164,18 @@ internal sealed class ModuleInventoryReadModelStore
                 error = validationError;
                 return false;
             }
-            if (!string.Equals(parsed.CatalogGeneration, catalog.Generation, StringComparison.Ordinal))
+            var effective = expected with
             {
-                error = "Module inventory snapshot is stale for the current catalog generation.";
+                CatalogGeneration = catalogGeneration,
+                RequireCatalogGeneration = true,
+            };
+            if (!ReadModelCompatibilityRules.ValidateCompatibility(
+                    parsed.Scope,
+                    parsed.ValidationContext,
+                    effective,
+                    out var compatibilityError))
+            {
+                error = compatibilityError;
                 return false;
             }
             snapshot = parsed;
@@ -174,12 +193,23 @@ internal sealed class ModuleInventoryReadModelStore
 
     internal bool TryReadForBundle(
         ProductPaths paths,
+        ReadModelCompatibility expected,
         out ModuleInventorySnapshot? snapshot,
         out string? error)
     {
         ArgumentNullException.ThrowIfNull(paths);
-        if (!TryRead(out snapshot, out error) || snapshot is null || _bundleRoot is null)
+        if (ForPaths(paths).HasCatalogState)
+        {
+            snapshot = null;
+            error = "The profile has catalog state; a bundled seed cannot answer for it.";
             return false;
+        }
+        if (!TryRead(expected with { RequireScope = false }, out snapshot, out error)
+            || snapshot is null
+            || _bundleRoot is null)
+        {
+            return false;
+        }
         var bundledRoot = Path.Combine(_bundleRoot, "modules");
         var modules = new List<ModuleInventoryModule>(snapshot.Modules.Count);
         foreach (var module in snapshot.Modules)
@@ -275,6 +305,13 @@ internal sealed class ModuleInventoryReadModelStore
         if (snapshot.ObservedAt == default)
         {
             error = "Module inventory snapshot has no observation time.";
+            return false;
+        }
+        if (snapshot.ValidationContext is not { } validation
+            || string.IsNullOrWhiteSpace(validation.ProductVersion)
+            || string.IsNullOrWhiteSpace(validation.ModuleContractVersion))
+        {
+            error = "Module inventory snapshot has no validation context.";
             return false;
         }
         if (!ModuleCatalogStore.IsSafeGeneration(snapshot.CatalogGeneration))
@@ -458,8 +495,9 @@ internal static class ModuleInventoryProjection
             ActiveOrigin,
             Scope(paths),
             observed.ToUniversalTime(),
-            catalog.Generation,
-            deployment.TrustPolicy.Mode.ToString().ToLowerInvariant(),
+            ReadModelValidationContext.Current(
+                catalog.Generation,
+                deployment.TrustPolicy.Mode.ToString().ToLowerInvariant()),
             userRoot,
             (deployment.BundledRoots ?? []).ToArray(),
             inventory,
@@ -508,14 +546,8 @@ internal static class ModuleInventoryProjection
     private static string Normalize(string path) =>
         Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 
-    private static string Scope(ProductPaths paths)
-    {
-        if (!string.IsNullOrWhiteSpace(paths.ProfileRoot))
-            return "profile:" + Path.GetFullPath(paths.ProfileRoot);
-        if (!string.IsNullOrWhiteSpace(paths.PortableRoot))
-            return "portable:" + Path.GetFullPath(paths.PortableRoot);
-        return "user";
-    }
+    private static string Scope(ProductPaths paths) =>
+        ReadModelCompatibilityRules.ScopeFor(paths.ProfileRoot, paths.PortableRoot);
 
     internal static string VerificationText(ModuleVerification verification) => verification switch
     {

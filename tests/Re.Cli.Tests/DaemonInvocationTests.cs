@@ -1,3 +1,4 @@
+using Re.LauncherHost;
 using FluentAssertions;
 using Re.Cli.App;
 

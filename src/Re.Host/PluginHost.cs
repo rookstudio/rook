@@ -43,6 +43,7 @@ public sealed class PluginHost
     private long _contributionSequence;
 
     internal IStore Store => _store;
+    internal bool IsComponentRegistered(string id) => _store.IsRegistered(id);
     internal IEvents Events => _events;
     internal IJobs Jobs => _jobs;
     internal ISecretVault Secrets => _secrets;

@@ -1,3 +1,181 @@
+type Re.Application.Api.ApplicationApi
+  method System.Collections.Generic.IAsyncEnumerable<Re.Product.Api.OperationEvent> WatchOperationAsync(System.String, System.Int64, System.Threading.CancellationToken)
+  method System.Collections.Generic.IAsyncEnumerable<Re.Product.Api.StateEvent> WatchStateAsync(Re.Product.Api.StateCursor, Re.Product.Api.StateQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Accounts.AccountBinding> SetAccountBindingAsync(System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Application.Doctor.DoctorReport> GetDoctorReportAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.AccountsState> QueryAccountsAsync(Re.Product.Api.AccountsQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.CancelResult> CancelOperationAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.ContentDeploymentPlanView> PlanDeploymentAsync(Re.Product.Api.DeploymentQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.ContentPlanView> PlanContentAsync(Re.Product.Api.ContentPlanCommand, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.EffectPlanView> PlanContentUpdateAsync(Re.Product.Api.ContentUpdatePlanQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.EffectPlanView> PlanContentUpdateCheckAsync(Re.Product.Api.ContentUpdateCheckQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.EffectPlanView> PlanDeploymentPurgeAsync(Re.Product.Api.DeploymentPurgePlanQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.EffectPlanView> PlanPackApplyAsync(Re.Product.Api.PackApplyPlanQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.EffectPlanView> PlanPackRollbackAsync(Re.Product.Api.PackRollbackPlanQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.EffectPlanView> PlanTargetSwitchAsync(System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.GameCard> GetGameAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.LaunchPlanView> PreviewLaunchAsync(Re.Product.Api.LaunchCommand, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.Api.AccountLoginOutcome>> StartLoginAsync(Re.Product.Api.AccountLoginCommand, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.Api.AccountRefreshOutcome>> RefreshAccountAsync(System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.Api.AccountRemoveOutcome>> RemoveAccountAsync(System.String, Re.Product.Api.ConsentGrant, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.Api.ContentApplyOutcome>> ApplyContentAsync(Re.Product.Api.ContentApplyCommand, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.Api.ContentUpdateCheckOutcome>> CheckContentUpdateAsync(Re.Product.Api.ContentUpdateCheckCommand, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.Api.LaunchOutcome>> LaunchAsync(Re.Product.Api.LaunchCommand, Re.Product.Api.ConsentGrant, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.ContentDeploymentIngestResult>> IngestDeploymentAsync(Re.Product.Api.DeploymentIngestCommand, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.ContentDeploymentResult>> ApplyDeploymentAsync(Re.Product.Api.DeploymentApplyCommand, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.ContentDeploymentResult>> PurgeDeploymentAsync(Re.Product.Api.DeploymentPurgeCommand, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.ContentPackResult>> ApplyPackAsync(Re.Product.Api.PackApplyCommand, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.ContentPackResult>> PinPackAsync(Re.Product.Api.PackPinCommand, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.ContentPackResult>> RollbackPackAsync(Re.Product.Api.PackRollbackCommand, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.ContentUpdateResult>> ApplyContentUpdateAsync(Re.Product.Api.ContentUpdateApplyCommand, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.GameTarget>> CreateTargetAsync(Re.Product.Api.GameTargetCreateCommand, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.GameTarget>> DeleteTargetAsync(Re.Product.Api.GameTargetDeleteCommand, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.GameTarget>> SelectTargetAsync(Re.Product.Api.TargetSelectCommand, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.GameTargetCheckpoint>> CreateCheckpointAsync(Re.Product.Api.CheckpointCreateCommand, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.GameTargetCheckpointRestore>> RestoreCheckpointAsync(Re.Product.Api.CheckpointRestoreCommand, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationOutcome<T>> GetOperationOutcomeAsync<T>(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationSummary> GetOperationAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OverviewSnapshot> GetOverviewAsync(Re.Product.Api.OverviewQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.Page<Re.Accounts.AccountBinding>> QueryAccountBindingsAsync(System.String, Re.Product.Api.PageRequest, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.Page<Re.Product.Api.OperationSummary>> QueryOperationsAsync(Re.Product.Api.OperationsQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.Page<Re.Product.ContentPackGeneration>> QueryPackGenerationsAsync(Re.Product.Api.PackQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.Page<Re.Product.ContentPackage>> SearchContentAsync(Re.Product.Api.ContentSearchQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.Page<Re.Product.ContentProfile>> QueryContentProfilesAsync(Re.Product.Api.ContentProfilesQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.Page<Re.Product.ContentUpdateStatus>> QueryContentUpdatesAsync(Re.Product.Api.ContentUpdatesQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.Page<Re.Product.GameTarget>> QueryTargetsAsync(Re.Product.Api.TargetsQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.Page<Re.Product.GameTargetCheckpoint>> QueryCheckpointsAsync(Re.Product.Api.CheckpointQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.PromptAnswerResult> AnswerPromptAsync(System.String, Re.Product.Api.PromptAnswer, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.SettingView> GetSettingAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.SettingView> SetSettingAsync(System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.SettingsSnapshot> GetSettingsAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ContentDeploymentState> GetDeploymentStateAsync(Re.Product.Api.DeploymentQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ContentPackCheck> CheckPackAsync(Re.Product.Api.PackCheckQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ContentProfile> GetContentProfileAsync(System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ContentProfile> ReorderContentAsync(Re.Product.Api.ContentOrderCommand, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ContentProfile> SetContentEnabledAsync(Re.Product.Api.ContentToggleCommand, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ContentProfile> SortContentAsync(Re.Product.Api.ContentSortCommand, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ContentUpdatePolicy> SetContentUpdatePolicyAsync(Re.Product.Api.ContentUpdatePolicyCommand, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.GameTarget> GetTargetAsync(System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.LauncherContentDeploymentVerification> VerifyDeploymentAsync(Re.Product.Api.DeploymentQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.LocalIdentity> GetLocalIdentityAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.LocalIdentity> RenameLocalIdentityAsync(System.String, System.Threading.CancellationToken)
+type Re.Application.Api.ApplicationApiDependencies
+  ctor()
+  method Re.Application.Api.ApplicationApiDependencies <Clone>$()
+  method System.Boolean Equals(Re.Application.Api.ApplicationApiDependencies)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Application.Api.ApplicationApiDependencies, Re.Application.Api.ApplicationApiDependencies)
+  method System.Boolean op_Inequality(Re.Application.Api.ApplicationApiDependencies, Re.Application.Api.ApplicationApiDependencies)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  property Re.Accounts.AccountProviderRegistry AccountProviders
+  property Re.Accounts.AccountService AccountService
+  property Re.Accounts.IAccountDirectory Accounts
+  property Re.Accounts.IAccountSessionBroker AccountBroker
+  property Re.Application.ContentUpdates.ContentPackWorkflow ContentPacks
+  property Re.Application.ContentUpdates.ContentUpdateWorkflow ContentUpdates
+  property Re.Application.Doctor.IProductDoctor Doctor
+  property Re.Application.Launching.LaunchWorkflow Launch
+  property Re.Product.IGameStatusRegistry Games
+  property Re.Product.IGameTargetCheckpoints Checkpoints
+  property Re.Product.IGameTargetRegistry Targets
+  property Re.Product.ILocalIdentities LocalIdentities
+  property Re.Product.IPlayStats Stats
+  property Re.Product.ISettingsService Settings
+  property System.Action<System.Exception> ExternalStateProbeError
+  property System.Boolean RequireCatalogReload
+  property System.Func<Re.Application.Api.CatalogReloadRequest, System.Threading.CancellationToken, System.Threading.Tasks.Task<Re.Application.Api.CatalogReloadResult>> ReloadCatalog
+  property System.Func<System.Int64> ExternalStateRevision
+  property System.Nullable<System.TimeSpan> ExternalStatePollInterval
+  property System.String CatalogDigest
+  property System.String CatalogGeneration
+  property System.String ModuleContractVersion
+  property System.String TrustMode
+  property System.TimeProvider Time
+type Re.Application.Api.ApplicationCore
+  method Re.Application.Api.ApplicationApi CreateApi(Re.Application.Api.ApplicationApiDependencies)
+  method Re.Application.Api.ApplicationCore Create(Re.Application.Api.ApplicationApiDependencies, Re.Application.Operations.IOperationStore, System.String, System.Int32, System.Int32, System.Int32)
+  method System.Threading.Tasks.Task RecoverAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Application.Api.ApplicationCore> CreateAsync(Re.Application.Api.ApplicationApiDependencies, Re.Application.Operations.IOperationStore, System.String, System.Int32, System.Int32, System.Int32, System.Threading.CancellationToken)
+  property Re.Application.Api.OperationCoordinator Operations
+  property Re.Application.Api.StateHub State
+type Re.Application.Api.ApplicationRuntime
+  method Re.Application.Api.ApplicationRuntime Create(Re.Application.Api.ApplicationApiDependencies, Re.Application.Operations.IOperationStore, System.String)
+  method Re.Application.Api.ApplicationRuntime FromCore(Re.Application.Api.ApplicationCore, Re.Application.Api.ApplicationApiDependencies)
+  method Re.Product.Api.CatalogChangedEvent NotifyCatalogChanged(System.String, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>)
+  method System.Threading.Tasks.Task RecoverAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Application.Api.ApplicationRuntime> CreateAsync(Re.Application.Api.ApplicationApiDependencies, Re.Application.Operations.IOperationStore, System.String, System.Threading.CancellationToken)
+  property Re.Application.Api.ApplicationApiDependencies Dependencies
+  property Re.Application.Api.ApplicationCore Core
+  property Re.Application.Api.OperationCoordinator Operations
+  property Re.Application.Api.StateHub State
+  property Re.Product.Api.IApplicationApi Api
+type Re.Application.Api.CatalogReloadRequest
+  ctor(System.String, System.String)
+  method Re.Application.Api.CatalogReloadRequest <Clone>$()
+  method System.Boolean Equals(Re.Application.Api.CatalogReloadRequest)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Application.Api.CatalogReloadRequest, Re.Application.Api.CatalogReloadRequest)
+  method System.Boolean op_Inequality(Re.Application.Api.CatalogReloadRequest, Re.Application.Api.CatalogReloadRequest)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String)
+  property System.String PreviousTrustMode
+  property System.String TrustMode
+type Re.Application.Api.CatalogReloadResult
+  ctor(System.String, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Application.Api.CatalogReloadResult <Clone>$()
+  method System.Boolean Equals(Re.Application.Api.CatalogReloadResult)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Application.Api.CatalogReloadResult, Re.Application.Api.CatalogReloadResult)
+  method System.Boolean op_Inequality(Re.Application.Api.CatalogReloadResult, Re.Application.Api.CatalogReloadResult)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Collections.Generic.IReadOnlyList<System.String> ChangedModules
+  property System.String CatalogDigest
+  property System.String CatalogGeneration
+  property System.String ModuleContractVersion
+  property System.String TrustMode
+type Re.Application.Api.OperationContext
+  method System.Threading.Tasks.Task ShowAsync(System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.PromptAnswer> PromptAsync(Re.Product.Api.OperationPrompt, System.Threading.CancellationToken)
+  method System.Void Log(System.String, System.String)
+  method System.Void ReportProgress(Re.Application.OperationProgress)
+  property System.String OperationId
+  property System.Threading.CancellationToken CancellationToken
+type Re.Application.Api.OperationCoordinator
+  ctor(Re.Application.Api.StateHub, Re.Application.Operations.IOperationStore, System.TimeProvider, System.Int32, System.Int32, System.Int32)
+  method System.Collections.Generic.IAsyncEnumerable<Re.Product.Api.OperationEvent> WatchOperationAsync(System.String, System.Int64, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task RecoverAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Application.Operations.OperationRecord> GetOperationOutcomeRecordAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.CancelResult> CancelOperationAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationOutcome<T>> GetOperationOutcomeAsync<T>(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationSummary> GetOperationAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.Page<Re.Product.Api.OperationSummary>> QueryOperationsAsync(Re.Product.Api.OperationsQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.PromptAnswerResult> AnswerPromptAsync(System.String, Re.Product.Api.PromptAnswer, System.Threading.CancellationToken)
+type Re.Application.Api.StateHub
+  ctor(System.String, System.String, System.String, System.String, System.TimeProvider, System.Int32, System.Int32, System.String, System.Func<System.Int64>, System.Nullable<System.TimeSpan>, System.Action<System.Exception>)
+  method Re.Application.Api.StateSnapshot Snapshot()
+  method Re.Product.Api.CatalogChangedEvent PublishCatalog(System.String, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.Api.DomainChangedEvent PublishDomain(System.String, System.String, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>)
+  method System.Boolean ObserveExternalMutation()
+  method System.Collections.Generic.IAsyncEnumerable<Re.Product.Api.StateEvent> WatchAsync(Re.Product.Api.StateCursor, Re.Product.Api.StateQuery, System.Threading.CancellationToken)
+  property System.String DaemonEpoch
+type Re.Application.Api.StateSnapshot
+  ctor(System.String, System.Int64, System.String, System.String)
+  method Re.Application.Api.StateSnapshot <Clone>$()
+  method System.Boolean Equals(Re.Application.Api.StateSnapshot)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Application.Api.StateSnapshot, Re.Application.Api.StateSnapshot)
+  method System.Boolean op_Inequality(Re.Application.Api.StateSnapshot, Re.Application.Api.StateSnapshot)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Int64, ref System.String, ref System.String)
+  property System.Int64 Revision
+  property System.String CatalogDigest
+  property System.String CatalogGeneration
+  property System.String DaemonEpoch
 type Re.Application.Captures.CaptureWorkflow
   ctor(Re.Product.IGameStatusRegistry)
   field System.Int32 DefaultLimit = 100
@@ -23,6 +201,7 @@ type Re.Application.ContentUpdates.ContentUpdateWorkflow
   method System.Threading.Tasks.Task<Re.Product.ContentUpdateResult> ApplyAsync(System.String, System.String, System.Boolean, System.IProgress<Re.Product.ContentUpdateProgress>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.ContentUpdateResult>> RunDueAsync(System.String, System.Boolean, System.IProgress<Re.Product.ContentUpdateProgress>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.ContentUpdateStatus>> ListAsync(System.String, System.String, System.Boolean, System.Threading.CancellationToken, System.Boolean)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.ContentUpdateStatus>> ListCachedAsync(System.String, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Int32> GetMaxConcurrencyAsync(System.Threading.CancellationToken)
 type Re.Application.Diagnostics.DiagnosticsWorkflow
   ctor(Re.Product.IGameStatusRegistry)
@@ -772,6 +951,31 @@ type Re.Application.Operations.IOperationLedger
   method System.Threading.Tasks.Task RecordEndedAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task RecordStartedAsync(System.String, System.String, System.DateTimeOffset, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Application.Operations.OperationLedgerEntry>> LoadInflightAsync(System.Threading.CancellationToken)
+type Re.Application.Operations.IOperationStore
+  method System.Threading.Tasks.Task AppendEventAsync(Re.Application.Operations.OperationRecord, Re.Product.Api.OperationEvent, System.Int32, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task CompleteAsync(Re.Application.Operations.OperationRecord, System.Collections.Generic.IReadOnlyList<Re.Product.Api.OperationEvent>, Re.Product.Api.OperationFinishedEvent, System.Int32, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task SaveIdempotencyAsync(System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task StartAsync(Re.Application.Operations.OperationRecord, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task UpdateAsync(Re.Application.Operations.OperationRecord, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Application.Operations.OperationRecord> FindIdempotentAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Application.Operations.OperationRecord> LoadAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Application.Operations.OperationRecord>> LoadInflightAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Application.Operations.OperationRecord>> QueryAsync(Re.Product.Api.OperationsQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.Api.OperationEvent>> LoadEventsAsync(System.String, System.Int64, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Int32> PruneAsync(System.Int32, System.Int32, System.Threading.CancellationToken)
+type Re.Application.Operations.InMemoryOperationStore
+  ctor()
+  method System.Threading.Tasks.Task AppendEventAsync(Re.Application.Operations.OperationRecord, Re.Product.Api.OperationEvent, System.Int32, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task CompleteAsync(Re.Application.Operations.OperationRecord, System.Collections.Generic.IReadOnlyList<Re.Product.Api.OperationEvent>, Re.Product.Api.OperationFinishedEvent, System.Int32, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task SaveIdempotencyAsync(System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task StartAsync(Re.Application.Operations.OperationRecord, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task UpdateAsync(Re.Application.Operations.OperationRecord, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Application.Operations.OperationRecord> FindIdempotentAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Application.Operations.OperationRecord> LoadAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Application.Operations.OperationRecord>> LoadInflightAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Application.Operations.OperationRecord>> QueryAsync(Re.Product.Api.OperationsQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.Api.OperationEvent>> LoadEventsAsync(System.String, System.Int64, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Int32> PruneAsync(System.Int32, System.Int32, System.Threading.CancellationToken)
 type Re.Application.Operations.OperationEventHub
   ctor(System.Int32)
   method System.Collections.Generic.IAsyncEnumerable<Re.Application.Operations.DaemonFrame> Subscribe(System.String, System.Int64, System.Threading.CancellationToken)
@@ -782,6 +986,8 @@ type Re.Application.Operations.OperationEventHub
   method System.Void Publish(System.String, Re.Application.Operations.DaemonFrame, System.Boolean)
   method System.Void PublishKernel(Re.Application.OperationProgress)
   method System.Void Reopen(System.String)
+type Re.Application.Operations.OperationEventRetention
+  method System.Collections.Generic.IReadOnlyList<Re.Product.Api.OperationEvent> Trim(System.Collections.Generic.IReadOnlyList<Re.Product.Api.OperationEvent>, System.Int32)
 type Re.Application.Operations.OperationLedgerEntry
   ctor(System.String, System.String, System.DateTimeOffset)
   method Re.Application.Operations.OperationLedgerEntry <Clone>$()
@@ -794,6 +1000,36 @@ type Re.Application.Operations.OperationLedgerEntry
   method System.Void Deconstruct(ref System.String, ref System.String, ref System.DateTimeOffset)
   property System.DateTimeOffset StartedAt
   property System.String OperationId
+  property System.String Title
+type Re.Application.Operations.OperationRecord
+  ctor()
+  method Re.Application.Operations.OperationRecord <Clone>$()
+  method System.Boolean Equals(Re.Application.Operations.OperationRecord)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Application.Operations.OperationRecord, Re.Application.Operations.OperationRecord)
+  method System.Boolean op_Inequality(Re.Application.Operations.OperationRecord, Re.Application.Operations.OperationRecord)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  property Re.Application.OperationStatus Status
+  property Re.Product.Api.ApiError Error
+  property Re.Product.Api.OperationResultContract ResultContract
+  property System.Boolean IsTerminal
+  property System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic> Diagnostics
+  property System.DateTimeOffset StartedAt
+  property System.Double Fraction
+  property System.Int64 LastSequence
+  property System.Nullable<System.DateTimeOffset> CompletedAt
+  property System.String CatalogDigest
+  property System.String CatalogGeneration
+  property System.String GameId
+  property System.String IdempotencyKey
+  property System.String Kind
+  property System.String ModuleId
+  property System.String OperationId
+  property System.String RequestFingerprint
+  property System.String ResultPayload
+  property System.String Stage
+  property System.String TargetId
   property System.String Title
 type Re.Application.Operations.OperationSessionHost
   ctor(System.Int32, Re.Application.Operations.IOperationLedger, Re.Application.Operations.OperationEventHub)
@@ -834,6 +1070,20 @@ type Re.Application.Operations.OperationTicket
   property System.Boolean AlreadyRunning
   property System.String OperationId
   property System.Threading.Tasks.Task<Re.Application.Operations.OperationTerminal> Completion
+type Re.Application.Operations.StoreOperationStore
+  ctor(Re.Abi.IStore)
+  method System.Threading.Tasks.Task AppendEventAsync(Re.Application.Operations.OperationRecord, Re.Product.Api.OperationEvent, System.Int32, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task CompleteAsync(Re.Application.Operations.OperationRecord, System.Collections.Generic.IReadOnlyList<Re.Product.Api.OperationEvent>, Re.Product.Api.OperationFinishedEvent, System.Int32, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task SaveIdempotencyAsync(System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task StartAsync(Re.Application.Operations.OperationRecord, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task UpdateAsync(Re.Application.Operations.OperationRecord, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Application.Operations.OperationRecord> FindIdempotentAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Application.Operations.OperationRecord> LoadAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Application.Operations.OperationRecord>> LoadInflightAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Application.Operations.OperationRecord>> QueryAsync(Re.Product.Api.OperationsQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.Api.OperationEvent>> LoadEventsAsync(System.String, System.Int64, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Int32> PruneAsync(System.Int32, System.Int32, System.Threading.CancellationToken)
+  property System.Collections.Generic.IReadOnlyList<System.String> ComponentIds
 type Re.Application.Play.ExternalPlaySessionRunner
   ctor(Re.Product.IPlayTracker, Re.Product.IPlayStats, Re.Platform.IProcessQuery, System.String, System.TimeProvider)
   method System.Threading.Tasks.Task<Re.Product.PlaySession> BeginAsync(Re.Product.ExternalPlayWatch, System.Threading.CancellationToken)
@@ -865,6 +1115,23 @@ type Re.Application.Product.GameStatusPlayProjection
   method Re.Product.GameStatus Apply(Re.Product.GameStatus, System.Collections.Generic.IReadOnlyDictionary<System.String, Re.Product.GameStats>)
   method System.Threading.Tasks.Task<Re.Product.GameStats> ReadGameAsync(Re.Product.IPlayStats, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyDictionary<System.String, Re.Product.GameStats>> ReadAllAsync(Re.Product.IPlayStats, System.Threading.CancellationToken)
+type Re.Application.Product.GameStatusProjection
+  method System.Threading.Tasks.Task<Re.Application.Product.GameStatusProjectionResult> InspectAsync(Re.Product.IGameStatus, Re.Product.IPlayStats, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Application.Product.GameStatusProjectionResult[]> InspectAsync(Re.Product.IGameStatusRegistry, Re.Product.IPlayStats, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Application.Product.GameStatusProjectionResult[]> InspectAsync(System.Collections.Generic.IReadOnlyList<Re.Product.IGameStatus>, Re.Product.IPlayStats, System.Threading.CancellationToken)
+type Re.Application.Product.GameStatusProjectionResult
+  ctor(Re.Product.GameStatus, Re.Product.LauncherPlayGameStatsView)
+  method Re.Application.Product.GameStatusProjectionResult <Clone>$()
+  method System.Boolean Equals(Re.Application.Product.GameStatusProjectionResult)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Application.Product.GameStatusProjectionResult, Re.Application.Product.GameStatusProjectionResult)
+  method System.Boolean op_Inequality(Re.Application.Product.GameStatusProjectionResult, Re.Application.Product.GameStatusProjectionResult)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Product.GameStatus, ref Re.Product.LauncherPlayGameStatsView)
+  property Re.Product.GameStatus Status
+  property Re.Product.LauncherPlayGameStatsView Stats
+  property System.String InspectionError
 type Re.Application.Reconciliation.ReconciliationApplyRequest
   ctor(Re.Application.Reconciliation.ReconciliationTarget, Re.Application.Reconciliation.ReconciliationSourceConsent, System.Collections.Generic.IReadOnlyList<System.Int32>)
   method Re.Application.Reconciliation.ReconciliationApplyRequest <Clone>$()

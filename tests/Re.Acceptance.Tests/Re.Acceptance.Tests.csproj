@@ -18,6 +18,7 @@
          and nothing else is permitted to. -->
     <ProjectReference Include="..\..\src\Re.Cli\Re.Cli.csproj" />
     <ProjectReference Include="..\..\src\Re.Cli.App\Re.Cli.App.csproj" />
+    <ProjectReference Include="..\..\src\Re.LauncherHost\Re.LauncherHost.csproj" />
     <ProjectReference Include="..\..\src\Re.Product\Re.Product.csproj" />
     <ProjectReference Include="..\..\src\Re.Kernel\Re.Kernel.csproj" />
     <ProjectReference Include="..\..\src\Re.Modules\Re.Modules.csproj" />

@@ -1,3 +1,5 @@
+using Re.Product;
+
 namespace Re.Platform.Local;
 
 /// <summary>XDG-aware locations on Unix and roaming/local application-data roots on Windows for
@@ -18,6 +20,7 @@ public sealed record ProductPaths
 
     private readonly string? _runtimeRoot;
     private readonly string? _installRoot;
+    private readonly bool _resolveEndpointFromEnvironment;
 
     /// <summary>Creates product paths from explicit XDG roots. The runtime home holds the ephemeral
     /// daemon socket and pid; when omitted it falls back under <see cref="Data"/>.</summary>
@@ -49,13 +52,15 @@ public sealed record ProductPaths
         string? runtimeRoot,
         string? portableRoot,
         string? installRoot,
-        string? profileRoot = null)
+        string? profileRoot = null,
+        bool resolveEndpointFromEnvironment = false)
     {
         Data = data;
         Config = config;
         Cache = cache;
         _runtimeRoot = runtimeRoot;
         _installRoot = installRoot;
+        _resolveEndpointFromEnvironment = resolveEndpointFromEnvironment;
         PortableRoot = string.IsNullOrWhiteSpace(portableRoot)
             ? null
             : Path.GetFullPath(portableRoot);
@@ -110,33 +115,80 @@ public sealed record ProductPaths
     /// durable data so a headless box without a runtime dir still has a stable location.</summary>
     public string RuntimeRoot => _runtimeRoot ?? Path.Combine(Data, "run");
 
-    /// <summary>The daemon endpoint clients connect to. Unix writes a Unix-domain socket; Windows
-    /// writes a private endpoint record because its loopback transport needs a port and a per-run
-    /// token. The explicit override points the gRPC edge and the daemon at one test endpoint; both
-    /// sides read this same variable.</summary>
-    public string DaemonSocket
+    /// <summary>The daemon endpoint/token/pid/lock layout shared with the typed daemon process
+    /// and client. Explicit profile/portable roots own their runtime directory and ignore an
+    /// ambient socket override; the per-user environment layout honors the override and XDG
+    /// runtime/data roots.</summary>
+    internal DaemonEndpointPathInfo DaemonEndpointInfo
     {
         get
         {
-            // A developer profile owns its runtime root. An ambient socket override must not
-            // silently attach a profile run to the normal user's daemon.
+            var windows = OperatingSystem.IsWindows();
             if (ProfileRoot is not null)
             {
-                return Path.Combine(
-                    RuntimeRoot,
-                    OperatingSystem.IsWindows() ? "daemon.endpoint" : "daemon.sock");
+                return DaemonEndpointPaths.Resolve(
+                    windows,
+                    ProfileRoot,
+                    portableRoot: null,
+                    socketOverride: null,
+                    xdgRuntimeDir: null,
+                    xdgDataHome: null,
+                    home: null,
+                    localAppData: null);
             }
-            var configured = Environment.GetEnvironmentVariable("ROOK_RL_DAEMON_SOCKET");
-            if (!string.IsNullOrWhiteSpace(configured))
-                return Path.GetFullPath(configured);
-            return Path.Combine(
-                RuntimeRoot,
-                OperatingSystem.IsWindows() ? "daemon.endpoint" : "daemon.sock");
+            if (PortableRoot is not null)
+            {
+                return DaemonEndpointPaths.Resolve(
+                    windows,
+                    profileRoot: null,
+                    PortableRoot,
+                    socketOverride: null,
+                    xdgRuntimeDir: null,
+                    xdgDataHome: null,
+                    home: null,
+                    localAppData: null);
+            }
+            if (_resolveEndpointFromEnvironment)
+            {
+                var home = Environment.GetEnvironmentVariable("HOME");
+                if (string.IsNullOrWhiteSpace(home))
+                    home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                string? local = null;
+                if (windows)
+                {
+                    local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                    if (string.IsNullOrWhiteSpace(local) && !string.IsNullOrWhiteSpace(home))
+                        local = Path.Combine(home, "AppData", "Local");
+                }
+                return DaemonEndpointPaths.Resolve(
+                    windows,
+                    profileRoot: null,
+                    portableRoot: null,
+                    Environment.GetEnvironmentVariable(DaemonEndpointPaths.SocketOverrideVariable),
+                    Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR"),
+                    Environment.GetEnvironmentVariable("XDG_DATA_HOME"),
+                    home,
+                    local);
+            }
+            return DaemonEndpointPaths.ResolveForRuntimeRoot(windows, RuntimeRoot);
         }
     }
 
+    /// <summary>The daemon endpoint clients connect to. Unix writes a Unix-domain socket; Windows
+    /// writes a private endpoint record because its loopback transport needs a port and a per-run
+    /// token. The explicit override points the gRPC edge and the daemon at one test endpoint; both
+    /// sides read this same variable through <see cref="DaemonEndpointInfo"/>.</summary>
+    public string DaemonSocket => DaemonEndpointInfo.Endpoint;
+
     /// <summary>File recording the running daemon's process id, for status and graceful stop.</summary>
-    public string DaemonPid => Path.Combine(RuntimeRoot, "daemon.pid");
+    public string DaemonPid => DaemonEndpointInfo.PidFile;
+
+    /// <summary>Private per-run Unix token file; null on Windows where the endpoint record embeds
+    /// the token.</summary>
+    internal string? DaemonToken => DaemonEndpointInfo.TokenFile;
+
+    /// <summary>Exclusive daemon startup lease file shared with the typed daemon process.</summary>
+    internal string DaemonLock => DaemonEndpointInfo.LockFile;
 
     /// <summary>Creates a self-contained profile under one portable root. Product data, config,
     /// cache and the daemon runtime live in sibling <c>data/rook</c>, <c>config/rook</c>,
@@ -177,7 +229,8 @@ public sealed record ProductPaths
     /// roams.</summary>
     internal static ProductPaths ForWindows(
         string localApplicationData,
-        string roamingApplicationData)
+        string roamingApplicationData,
+        bool resolveEndpointFromEnvironment = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(localApplicationData);
         ArgumentException.ThrowIfNullOrWhiteSpace(roamingApplicationData);
@@ -189,7 +242,9 @@ public sealed record ProductPaths
             Path.Combine(local, ProductDirectory, "cache"),
             Path.Combine(local, ProductDirectory, "run"),
             portableRoot: null,
-            installRoot: Path.Combine(local, "Programs", "Rook"));
+            installRoot: Path.Combine(local, "Programs", "Rook"),
+            profileRoot: null,
+            resolveEndpointFromEnvironment: resolveEndpointFromEnvironment);
     }
 
     /// <summary>Creates paths from XDG environment variables and the current user's home. An
@@ -246,14 +301,22 @@ public sealed record ProductPaths
                 roaming = Path.Combine(home, "AppData", "Roaming");
             if (string.IsNullOrWhiteSpace(local))
                 local = Path.Combine(home, "AppData", "Local");
-            return ForWindows(local, roaming);
+            return ForWindows(local, roaming, resolveEndpointFromEnvironment: true);
         }
 
+        var dataHome = AbsoluteOrNull("XDG_DATA_HOME") ?? Path.Combine(home, ".local", "share");
+        var configHome = AbsoluteOrNull("XDG_CONFIG_HOME") ?? Path.Combine(home, ".config");
+        var cacheHome = AbsoluteOrNull("XDG_CACHE_HOME") ?? Path.Combine(home, ".cache");
+        var runtimeHome = AbsoluteOrNull("XDG_RUNTIME_DIR");
         return new ProductPaths(
-            AbsoluteOrNull("XDG_DATA_HOME") ?? Path.Combine(home, ".local", "share"),
-            AbsoluteOrNull("XDG_CONFIG_HOME") ?? Path.Combine(home, ".config"),
-            AbsoluteOrNull("XDG_CACHE_HOME") ?? Path.Combine(home, ".cache"),
-            AbsoluteOrNull("XDG_RUNTIME_DIR"));
+            ProductPath(dataHome),
+            ProductPath(configHome),
+            ProductPath(cacheHome),
+            runtimeHome is null ? null : Path.GetFullPath(Path.Combine(runtimeHome, ProductDirectory)),
+            portableRoot: null,
+            installRoot: null,
+            profileRoot: null,
+            resolveEndpointFromEnvironment: true);
     }
 
     // The XDG base-directory spec says an empty, relative, or otherwise unusable value is ignored

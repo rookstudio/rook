@@ -322,7 +322,7 @@ internal static class RespectAdapter
         return CompleteResult(result, options.Name).WithData(node);
     }
 
-    private static async Task<CommandResult> RenderResultAsync(CommandContext context, ApplicationOptions options,
+    internal static async Task<CommandResult> RenderResultAsync(CommandContext context, ApplicationOptions options,
         CommandDeclaration declaration, object result, CancellationToken ct)
     {
         if (context.Output.IsMachineReadable)
@@ -366,82 +366,6 @@ internal static class RespectAdapter
         // process independent of the host's stdout and preserves --json/redirection semantics.
         context.Output.Write(writer.ToString());
         return CompleteResult(result, options.Name);
-    }
-
-    /// <summary>Renders one already-computed product result for a passive host-owned command
-    /// without building a Respect application or querying a live plugin host. Machine output is
-    /// the same envelope (payloadType/schemaVersion over the result JSON); text uses the same
-    /// ResultLayout/RichRenderer/Fallback writers as active commands.</summary>
-    internal static async Task<int> RenderPassiveResultAsync(
-        object result,
-        string commandPath,
-        string? payloadType,
-        string title,
-        ApplicationOptions options,
-        bool machineReadable,
-        bool supportsColor,
-        int width,
-        TextWriter output,
-        CancellationToken ct,
-        string? commandId = null)
-    {
-        ArgumentNullException.ThrowIfNull(result);
-        ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(output);
-        if (machineReadable)
-        {
-            var node = JsonSerializer.SerializeToNode(result, result.GetType(), MachineJson);
-            if (node is JsonObject obj && payloadType is { Length: > 0 })
-            {
-                obj["payloadType"] = payloadType;
-                if (!obj.ContainsKey("schemaVersion"))
-                    obj["schemaVersion"] = LauncherContract.Version;
-            }
-
-            var exitCode = result is ICommandOutcome { Succeeded: false }
-                ? ExitCodes.Failure
-                : ExitCodes.Success;
-            var command = commandPath.StartsWith("rl ", StringComparison.Ordinal)
-                ? commandPath[3..]
-                : commandPath;
-            var envelope = new OutputEnvelope
-            {
-                ContractVersion = OutputEnvelope.CurrentVersion,
-                Command = command,
-                CommandId = commandId is { Length: > 0 } ? new RespectCommandId(commandId) : null,
-                Status = OutputEnvelope.StatusFor(exitCode),
-                ExitCode = exitCode,
-                Data = node,
-                NextCommands = [],
-                Diagnostics = [],
-            };
-            output.WriteLine(envelope.ToJsonString());
-            return exitCode;
-        }
-
-        using var writer = new StringWriter();
-        var console = PageChrome.ConsoleFor(writer, width, supportsColor);
-        var succeeded = result is not ICommandOutcome { Succeeded: false };
-        ResultLayout.Write(console, new Rows(PageChrome.Route(console, commandPath, failed: !succeeded), Text.Empty));
-        switch (result)
-        {
-            case IFetchPresentable fetch:
-                FetchRenderer.Render(console, fetch.Fetch());
-                break;
-            case IRichlyPresentable rich:
-                RichRenderer.Render(console, rich.Present());
-                break;
-            case IPresentableResult presentable:
-                var fields = presentable.Describe().Select(f => (f.Label, f.Value)).ToArray();
-                Fallback.RenderFields(console, fields, succeeded, title);
-                break;
-            default:
-                await Fallback.RenderAsync(console, result, ct).ConfigureAwait(false);
-                break;
-        }
-
-        output.Write(writer.ToString());
-        return succeeded ? ExitCodes.Success : ExitCodes.Failure;
     }
 
     private static CommandResult CompleteResult(object result, string applicationName)

@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
-# Hermetic check of the module signature-v5 payload. The shell signer and the launcher verifier
-# must produce the same canonical text, including the afterOptional, game, commandRoot, requires and
-# platforms lines. A missing line signs a different payload than the loader verifies, which only
-# shows up after a real key signs a real package.
+# Hermetic check of the module signature-v5 and signature-v6 payloads. The shell signer, the
+# ContractGen canonical descriptor emitter and the launcher verifier must produce the same
+# canonical text: line-oriented v5 (afterOptional, game, commandRoot, requires and platforms lines)
+# and domain-separated canonical JSON v6 over the static descriptor with package format 2,
+# declarations, routes/schemas/exports/imports/scopes/limits and every file size and digest. A
+# missing line or field signs a different payload than the loader verifies, which only shows up
+# after a real key signs a real package.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=lib/contract-gen.sh
+. "$root/scripts/lib/contract-gen.sh"
 command -v openssl >/dev/null || { printf 'check-module-signing: openssl is required\n' >&2; exit 1; }
 command -v jq >/dev/null || { printf 'check-module-signing: jq is required\n' >&2; exit 1; }
 
@@ -19,7 +24,7 @@ cat >"$package/module.json" <<'JSON'
   "id": "fixture",
   "version": "1.2.3",
   "kind": "Extension",
-  "distribution": "Standalone",
+  "distribution": "registry",
   "platforms": ["windows", "linux"],
   "assembly": "Fixture.dll",
   "entry": "Fixture.Module",
@@ -30,7 +35,7 @@ cat >"$package/module.json" <<'JSON'
   "after": ["alpha"],
   "afterOptional": ["accounts"],
   "settings": ["z", "a"],
-  "capabilities": ["net", "fs"],
+  "capabilities": ["net:read", "fs:write"],
   "permissions": ["network", "filesystem"],
   "contributes": {
     "commandRoots": ["z-root", "recipe"],
@@ -188,11 +193,13 @@ v6_files="$tmp/v6-files.json"
   find . -type f ! -name module.json -printf '%P\n' | LC_ALL=C sort |
     while IFS= read -r relative; do
       [ -n "$relative" ] || continue
-      printf '%s\t%s\n' "$relative" "$(sha256sum "$package/$relative" | cut -d' ' -f1)"
+      printf '%s\t%s\t%s\n' "$relative" \
+        "$(sha256sum "$package/$relative" | cut -d' ' -f1)" \
+        "$(wc -c <"$package/$relative" | tr -d '[:space:]')"
     done
 ) | jq -R -s '
   split("\n")
-  | map(select(length > 0) | split("\t") | {path: .[0], sha256: .[1]})
+  | map(select(length > 0) | split("\t") | {path: .[0], sha256: .[1], bytes: (.[2] | tonumber)})
 ' >"$v6_files"
 
 jq -e --slurpfile actual "$v6_files" '.files == $actual[0]' "$manifest" >/dev/null || {
@@ -201,15 +208,10 @@ jq -e --slurpfile actual "$v6_files" '.files == $actual[0]' "$manifest" >/dev/nu
 }
 
 canonical_v6() {
-  local source=$1 target=$2 sha descriptor
-  sha=$(sha256sum "$package/Fixture.dll" | cut -d' ' -f1)
-  descriptor=$(jq -c -a \
-    --arg sha "$sha" \
-    --argjson version 6 \
-    --argjson files "$(jq -c '.files // []' "$source")" \
-    -f "$root/scripts/lib/module-descriptor-v6.jq" \
-    "$source")
-  { printf 'rook.module.descriptor.v6\n'; printf '%s' "$descriptor"; } >"$target"
+  local source=$1 target=$2
+  jq '.files // []' "$source" >"$tmp/v6-source-files.json"
+  rook_contract_gen signing-payload "$source" "$tmp/v6-source-files.json" \
+    --signature-version 6 --output "$target"
 }
 
 canonical_v6 "$manifest" "$tmp/v6-payload"
@@ -227,7 +229,7 @@ if openssl dgst -sha256 -verify "$tmp/public.pem" \
   exit 1
 fi
 
-jq '.files[0].sha256 = "0000000000000000000000000000000000000000000000000000000000000000"' \
+jq '(.files[] | select(.path == "extra.txt") | .sha256) = "0000000000000000000000000000000000000000000000000000000000000000"' \
   "$manifest" >"$tmp/tampered-v6-files.json"
 canonical_v6 "$tmp/tampered-v6-files.json" "$tmp/tampered-v6-files-payload"
 if openssl dgst -sha256 -verify "$tmp/public.pem" \
@@ -235,5 +237,24 @@ if openssl dgst -sha256 -verify "$tmp/public.pem" \
   printf 'check-module-signing: v6 signature accepted changed file digests\n' >&2
   exit 1
 fi
+
+# Uppercase manifest sha256: signing must cover the lowercase digest the signer writes, so the
+# payload still verifies when reconstructed from the signed manifest.
+uppercase_sha=$(sha256sum "$package/Fixture.dll" | cut -d' ' -f1 | tr 'a-f' 'A-F')
+jq --arg sha "$uppercase_sha" '.sha256 = $sha' "$manifest" >"$tmp/uppercase-v6.json"
+mv "$tmp/uppercase-v6.json" "$manifest"
+"$root/scripts/sign-module.sh" "$package" "$tmp/private.pem" --v6 >/dev/null
+expected_sha=$(sha256sum "$package/Fixture.dll" | cut -d' ' -f1)
+[ "$(jq -r '.sha256' "$manifest")" = "$expected_sha" ] || {
+  printf 'check-module-signing: v6 signer did not write the lowercase entry digest\n' >&2
+  exit 1
+}
+printf '%s' "$(jq -r '.signature' "$manifest")" | base64 -d >"$tmp/signature-v6-uppercase.der"
+canonical_v6 "$manifest" "$tmp/v6-uppercase-payload"
+openssl dgst -sha256 -verify "$tmp/public.pem" \
+  -signature "$tmp/signature-v6-uppercase.der" "$tmp/v6-uppercase-payload" >/dev/null || {
+  printf 'check-module-signing: uppercase manifest sha256 broke v6 verification parity\n' >&2
+  exit 1
+}
 
 printf 'module signature payload OK\n'

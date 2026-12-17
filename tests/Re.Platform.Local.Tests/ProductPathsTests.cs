@@ -209,6 +209,48 @@ public sealed class ProductPathsTests
         var paths = ProductPaths.FromEnvironment();
 
         paths.DaemonSocket.Should().Be(Path.Combine(root, "core.sock"));
+        paths.DaemonPid.Should().Be(Path.Combine(root, "daemon.pid"));
+        paths.DaemonLock.Should().Be(Path.Combine(root, "core.sock.lock"));
+        if (!OperatingSystem.IsWindows())
+            paths.DaemonToken.Should().Be(Path.Combine(root, "daemon.token"));
+    }
+
+    [Fact]
+    public void ExplicitPortableAndProfileRootsIgnoreAnAmbientSocketOverride()
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var overrideSocket = Path.Combine(root, "ambient.sock");
+        using var environment = new EnvironmentScope(("ROOK_RL_DAEMON_SOCKET", overrideSocket));
+
+        var portable = ProductPaths.FromPortableRoot(Path.Combine(root, "portable"));
+        portable.DaemonSocket.Should().Be(Path.Combine(
+            root, "portable", "run", "rook", "daemon.sock"));
+
+        var profile = ProductPaths.FromProfileRoot(Path.Combine(root, "profile"));
+        profile.DaemonSocket.Should().Be(Path.Combine(
+            root, "profile", "run", "rook", "daemon.sock"));
+    }
+
+    [Fact]
+    public void XdgRuntimeDirectoryAlignsSocketPidTokenAndLockPaths()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var runtimeDir = Path.Combine(root, "runtime");
+        using var environment = new EnvironmentScope(
+            ("ROOK_RL_DAEMON_SOCKET", null),
+            ("XDG_RUNTIME_DIR", runtimeDir),
+            ("XDG_DATA_HOME", Path.Combine(root, "data")),
+            ("HOME", Path.Combine(root, "home")));
+
+        var paths = ProductPaths.FromEnvironment();
+
+        paths.RuntimeRoot.Should().Be(Path.Combine(runtimeDir, "rook"));
+        paths.DaemonSocket.Should().Be(Path.Combine(runtimeDir, "rook", "daemon.sock"));
+        paths.DaemonPid.Should().Be(Path.Combine(runtimeDir, "rook", "daemon.pid"));
+        paths.DaemonToken.Should().Be(Path.Combine(runtimeDir, "rook", "daemon.token"));
+        paths.DaemonLock.Should().Be(Path.Combine(runtimeDir, "rook", "daemon.sock.lock"));
     }
 
     [Fact]

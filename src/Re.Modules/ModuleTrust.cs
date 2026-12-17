@@ -371,8 +371,9 @@ public sealed record ModuleTrustPolicy(
 }
 
 /// <summary>One file named by a signature-version-2 module signature, relative to the module
-/// directory. The writer sorts a package's files by ordinal path.</summary>
-public sealed record ModuleSignedFile(string Path, string Sha256);
+/// directory. The writer sorts a package's files by ordinal path. <see cref="Bytes"/> is the
+/// declared byte size bound by signature version 6; earlier versions leave it null.</summary>
+public sealed record ModuleSignedFile(string Path, string Sha256, long? Bytes = null);
 
 /// <summary>The manifest declarations a signature-version-3-or-later signature covers. They are the
 /// fields the loader acts on but that the file digests cannot bind: entry point, module kind,
@@ -409,11 +410,13 @@ public sealed record ModuleSignatureDeclarations(
     public IReadOnlyList<ModuleRequirement> Requires { get; init; } = [];
 }
 
-/// <summary>The exact text a module signature covers. The canonical form is the manifest identity
-/// and host metadata plus, for version 2, every covered file digest, for version 3 the declaration
-/// set, and for version 4 the normalized dependency graph as well; never the assembly bytes: the
-/// digests bind the bytes to the signed text. Pinned trust admits only version 4, so a pinned
-/// signature always binds the declarations and the dependency graph the loader acts on.</summary>
+/// <summary>The exact text a module signature covers. Versions 1 through 5 are the line-oriented
+/// manifest identity, host metadata and covered files/declarations/dependencies; version 6 is the
+/// domain-separated canonical JSON descriptor emitted by
+/// <see cref="ModuleDescriptorCanonical"/>. Never the assembly bytes: the digests bind the bytes to
+/// the signed text. Pinned trust admits version 4 and later, so a pinned signature always binds
+/// the declarations and the dependency graph the loader acts on; the pre-cut host accepts earlier
+/// versions until the coordinated Stage 3 cut refuses them.</summary>
 public sealed record ModuleSignaturePayload(
     string Id,
     string Version,
@@ -446,11 +449,12 @@ public sealed record ModuleSignaturePayload(
 
     /// <summary>The Stage 3 signature version. It signs domain-separated canonical JSON of the
     /// static descriptor, declarations, dependency graph, limits, package format and every file
-    /// digest instead of the line-oriented text formats used through version 5.</summary>
-    public const int JsonDescriptorVersion = 6;
+    /// digest instead of the line-oriented text formats used through version 5. It aliases the
+    /// shared canonical descriptor emitter constant.</summary>
+    public const int JsonDescriptorVersion = ModuleDescriptorCanonical.CurrentSignatureVersion;
 
     /// <summary>The domain-separation prefix for a version-6 canonical descriptor payload.</summary>
-    public const string JsonDescriptorDomain = "rook.module.descriptor.v6\n";
+    public const string JsonDescriptorDomain = ModuleDescriptorCanonical.SignatureDomain;
 
     /// <summary>Which canonical text this payload signs. Defaults to the entry-only version so
     /// callers that predate whole-directory signing keep their exact bytes.</summary>
@@ -463,6 +467,30 @@ public sealed record ModuleSignaturePayload(
     /// <summary>The covered declarations for <see cref="ManifestAndFilesVersion"/> and later.
     /// Null for versions 1 and 2.</summary>
     public ModuleSignatureDeclarations? Declarations { get; init; }
+
+    /// <summary>The publisher namespace bound by the canonical descriptor. Empty when the
+    /// publisher is not known to the local manifest signer.</summary>
+    public string Publisher { get; init; } = string.Empty;
+
+    /// <summary>The package envelope format bound by the canonical descriptor.</summary>
+    public int PackageFormat { get; init; } = ModuleManifest.CurrentPackageFormat;
+
+    /// <summary>Execution targets bound by the canonical descriptor. Null derives the managed
+    /// target from the declarations assembly for manifest-based signing.</summary>
+    internal IReadOnlyList<ModuleDescriptorTarget>? Targets { get; init; }
+
+    /// <summary>Operation schema references bound by the canonical descriptor.</summary>
+    internal IReadOnlyList<ModuleDescriptorSchema>? Schemas { get; init; }
+
+    /// <summary>Static routes bound by the canonical descriptor.</summary>
+    internal IReadOnlyList<ModuleDescriptorRoute>? Routes { get; init; }
+
+    /// <summary>Operation exports and their imports/scopes/limits bound by the canonical
+    /// descriptor.</summary>
+    internal IReadOnlyList<ModuleDescriptorExport>? Exports { get; init; }
+
+    /// <summary>Descriptor resource limits. Null uses the host's standard bounds.</summary>
+    internal ModuleDescriptorLimits? Limits { get; init; }
 
     /// <summary>True when the version binds every file in the module directory.</summary>
     public static bool CoversFiles(int version) => version >= AllFilesVersion;
@@ -477,13 +505,16 @@ public sealed record ModuleSignaturePayload(
     /// sorted store ids, executable, roots, tools), then one `commandRoot` line per contributed
     /// command root in ordinal order. Version 4 adds one `requires` line per
     /// normalized dependency (id, range, optional flag) in ordinal id order. Version 5 adds a
-    /// `platforms` line with the sorted declared operating systems joined by commas. Permissions,
-    /// capability and store lists are sorted ordinally and joined with commas; an empty set leaves
-    /// an empty line.</summary>
+    /// `platforms` line with the sorted declared operating systems joined by commas. Version 6 is
+    /// the domain-separated canonical JSON descriptor emitted by
+    /// <see cref="ModuleDescriptorCanonical"/> and binds the full static descriptor, declarations,
+    /// targets, schemas, routes, exports/imports/scopes/limits, package format, and file byte
+    /// sizes and digests. Permissions, capability and store lists are sorted ordinally and joined
+    /// with commas; an empty set leaves an empty line.</summary>
     public string Canonical()
     {
         if (SignatureVersion >= JsonDescriptorVersion)
-            return JsonDescriptorText();
+            return ModuleDescriptorCanonical.EmitSigned(ToDocument());
 
         var permissions = JoinSorted(Permissions);
         var identity = string.Create(
@@ -575,140 +606,88 @@ public sealed record ModuleSignaturePayload(
         return builder.ToString();
     }
 
-    private string JsonDescriptorText()
+    internal ModuleDescriptorDocument ToDocument()
     {
         if (Declarations is null)
         {
             throw new InvalidOperationException(
                 $"A signature-version-{SignatureVersion} payload requires its manifest declarations.");
         }
-        var buffer = new ArrayBufferWriter<byte>();
-        buffer.Write(Encoding.UTF8.GetBytes(JsonDescriptorDomain));
-        using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = false }))
+        var declarations = Declarations;
+        var files = (Files ?? []).Select(file =>
         {
-            var declarations = Declarations;
-            writer.WriteStartObject();
-            writer.WriteString("id", Id);
-            writer.WriteString("version", Version);
-            writer.WriteString("entrySha256", Sha256);
-            writer.WriteNumber("minHostApi", MinHostApi);
-            writer.WriteNumber("signatureVersion", SignatureVersion);
-            writer.WriteNumber("packageFormat", ModuleManifest.CurrentPackageFormat);
-            WriteJsonStrings(writer, "permissions", Permissions);
-            writer.WritePropertyName("declarations");
-            writer.WriteStartObject();
-            writer.WriteNumber("schemaVersion", declarations.SchemaVersion);
-            writer.WriteString("kind", Normalize(declarations.Kind));
-            writer.WriteString("distribution", Normalize(declarations.Distribution));
-            writer.WriteString("assembly", declarations.Assembly);
-            writer.WriteString("entry", declarations.Entry);
-            writer.WriteString("execution", Normalize(declarations.Execution ?? ModuleExecution.InProcess));
-            if (declarations.ContractVersion is { } contractVersion)
-                writer.WriteNumber("contractVersion", contractVersion);
-            else
-                writer.WriteNull("contractVersion");
-            WriteJsonStrings(
-                writer,
-                "after",
-                (declarations.After ?? []).OrderBy(value => value, StringComparer.Ordinal));
-            WriteJsonStrings(
-                writer,
-                "afterOptional",
-                (declarations.AfterOptional ?? []).OrderBy(value => value, StringComparer.Ordinal));
-            WriteJsonStrings(writer, "settings", declarations.Settings);
-            WriteJsonStrings(writer, "capabilities", declarations.Capabilities);
-            WriteJsonStrings(writer, "platforms", declarations.Platforms);
-            writer.WritePropertyName("requires");
-            writer.WriteStartArray();
-            foreach (var requirement in (declarations.Requires ?? [])
-                         .OrderBy(item => item.Id, StringComparer.Ordinal)
-                         .ThenBy(item => item.Range, StringComparer.Ordinal)
-                         .ThenBy(item => item.Optional))
+            if (file is null)
+                throw new InvalidOperationException("A descriptor signature payload contains a null file.");
+            if (file.Bytes is null)
             {
-                writer.WriteStartObject();
-                writer.WriteString("id", requirement.Id);
-                writer.WriteString(
-                    "range",
-                    string.IsNullOrWhiteSpace(requirement.Range) ? "*" : requirement.Range.Trim());
-                writer.WriteBoolean("optional", requirement.Optional);
-                writer.WriteEndObject();
+                throw new InvalidOperationException(
+                    $"A signature-version-{JsonDescriptorVersion} payload requires the byte size of file '{file.Path}'.");
             }
-            writer.WriteEndArray();
-            writer.WritePropertyName("games");
-            writer.WriteStartArray();
-            foreach (var game in (declarations.Games ?? [])
-                         .OrderBy(item => item.Id, StringComparer.Ordinal)
-                         .ThenBy(item => item.Name, StringComparer.Ordinal))
-            {
-                writer.WriteStartObject();
-                writer.WriteString("id", game.Id);
-                writer.WriteString("name", game.Name);
-                if (game.StoreIds is null)
+            return new ModuleDescriptorFile(file.Path, file.Bytes.Value, file.Sha256);
+        }).ToArray();
+        var normalized = new ModuleDescriptorDeclarations(
+            declarations.SchemaVersion,
+            declarations.Kind,
+            declarations.Distribution,
+            declarations.Assembly,
+            declarations.Entry,
+            declarations.Execution,
+            declarations.ContractVersion,
+            declarations.After ?? [],
+            declarations.AfterOptional ?? [],
+            declarations.Settings ?? [],
+            declarations.Capabilities ?? [],
+            declarations.Platforms ?? [],
+            (declarations.Requires ?? [])
+                .Select(requirement =>
                 {
-                    writer.WriteNull("storeIds");
-                }
-                else
+                    if (requirement is null)
+                    {
+                        throw new InvalidOperationException(
+                            "A descriptor signature payload contains a null requirement.");
+                    }
+                    return new ModuleDescriptorRequirement(
+                        requirement.Id,
+                        requirement.Range,
+                        requirement.Optional);
+                })
+                .ToArray(),
+            (declarations.Games ?? [])
+                .Select(game =>
                 {
-                    writer.WritePropertyName("storeIds");
-                    writer.WriteStartObject();
-                    foreach (var pair in game.StoreIds.OrderBy(pair => pair.Key, StringComparer.Ordinal))
-                        writer.WriteString(pair.Key, pair.Value);
-                    writer.WriteEndObject();
-                }
-                if (game.Executable is null)
-                    writer.WriteNull("executable");
-                else
-                    writer.WriteString("executable", game.Executable);
-                WriteNullableJsonStrings(writer, "roots", game.Roots);
-                WriteNullableJsonStrings(writer, "tools", game.Tools);
-                writer.WriteEndObject();
-            }
-            writer.WriteEndArray();
-            WriteJsonStrings(
-                writer,
-                "commandRoots",
-                (declarations.CommandRoots ?? [])
-                    .Distinct(StringComparer.Ordinal)
-                    .OrderBy(value => value, StringComparer.Ordinal));
-            writer.WriteEndObject();
-            writer.WritePropertyName("files");
-            writer.WriteStartArray();
-            foreach (var file in (Files ?? []).OrderBy(file => file.Path, StringComparer.Ordinal))
-            {
-                writer.WriteStartObject();
-                writer.WriteString("path", file.Path);
-                writer.WriteString("sha256", file.Sha256);
-                writer.WriteEndObject();
-            }
-            writer.WriteEndArray();
-            writer.WriteEndObject();
-        }
-        return Encoding.UTF8.GetString(buffer.WrittenSpan);
-    }
-
-    private static void WriteJsonStrings(
-        Utf8JsonWriter writer,
-        string property,
-        IEnumerable<string> values)
-    {
-        writer.WritePropertyName(property);
-        writer.WriteStartArray();
-        foreach (var value in values.OrderBy(item => item, StringComparer.Ordinal))
-            writer.WriteStringValue(value);
-        writer.WriteEndArray();
-    }
-
-    private static void WriteNullableJsonStrings(
-        Utf8JsonWriter writer,
-        string property,
-        IReadOnlyList<string>? values)
-    {
-        if (values is null)
-        {
-            writer.WriteNull(property);
-            return;
-        }
-        WriteJsonStrings(writer, property, values);
+                    if (game is null)
+                    {
+                        throw new InvalidOperationException(
+                            "A descriptor signature payload contains a null game.");
+                    }
+                    return new ModuleDescriptorGame(
+                        game.Id,
+                        game.Name,
+                        game.StoreIds,
+                        game.Executable,
+                        game.Roots,
+                        game.Tools);
+                })
+                .ToArray(),
+            declarations.CommandRoots ?? []);
+        return new ModuleDescriptorDocument(
+            Publisher,
+            Id,
+            Version,
+            Sha256,
+            MinHostApi,
+            SignatureVersion,
+            PackageFormat,
+            Permissions ?? [],
+            normalized,
+            Targets ?? (!string.IsNullOrEmpty(normalized.Assembly)
+                ? [new ModuleDescriptorTarget("managed", normalized.Assembly)]
+                : []),
+            Schemas ?? [],
+            Routes ?? [],
+            Exports ?? [],
+            Limits ?? ModuleDescriptorCanonical.DefaultLimits,
+            files);
     }
 
     /// <summary>The canonical text encoded as UTF-8, ready for signing or verification.</summary>
@@ -983,7 +962,16 @@ public static class ModuleTrustVerifier
         string? signatureBase64)
     {
         ArgumentNullException.ThrowIfNull(payload);
-        return VerifySignature(key, payload.CanonicalBytes(), signatureBase64);
+        byte[] canonical;
+        try
+        {
+            canonical = payload.CanonicalBytes();
+        }
+        catch (InvalidOperationException exception)
+        {
+            return $"canonical signature payload is invalid: {exception.Message}";
+        }
+        return VerifySignature(key, canonical, signatureBase64);
     }
 
     /// <summary>Verifies a detached signature over arbitrary canonical bytes. Used by signed
@@ -1043,7 +1031,8 @@ public static class ModuleTrustVerifier
         IReadOnlyList<ModuleSignedFile>? files = null,
         ModuleRevocationList? revocations = null,
         IReadOnlyList<ModuleTrustKeyMaterial>? keys = null,
-        ModuleSignatureDeclarations? declarations = null)
+        ModuleSignatureDeclarations? declarations = null,
+        int packageFormat = ModuleManifest.CurrentPackageFormat)
     {
         string? signerId = null;
         string? signerSha256 = null;
@@ -1079,6 +1068,15 @@ public static class ModuleTrustVerifier
             return new ModuleTrustCheck(
                 $"Module '{id}' declares signature version {signatureVersion} "
                 + "but no files list.",
+                ModuleVerification.Unsigned);
+        }
+
+        if (signatureVersion >= ModuleSignaturePayload.JsonDescriptorVersion
+            && signedFiles.Any(file => file is null || file.Bytes is null))
+        {
+            return new ModuleTrustCheck(
+                $"Module '{id}' declares signature version {signatureVersion} but a file does not "
+                + "declare its byte size; signature version 6 binds every file size.",
                 ModuleVerification.Unsigned);
         }
 
@@ -1175,6 +1173,7 @@ public static class ModuleTrustVerifier
                 id, version, digest!, minHostApi, permissions ?? [])
             {
                 SignatureVersion = signatureVersion,
+                PackageFormat = packageFormat,
                 Files = allFiles ? [.. signedFiles] : [],
                 Declarations = signatureVersion >= ModuleSignaturePayload.ManifestAndFilesVersion
                     ? declarations
@@ -1208,7 +1207,12 @@ public static class ModuleTrustVerifier
             // A whole-directory signature already hashes the entry assembly while checking the
             // listed files; keep that digest for the manifest-level check instead of hashing it a
             // second time. Version 1 and unsigned manifests still go through VerifyDigest alone.
-            var filesError = VerifySignedFiles(moduleDirectory, assembly, signedFiles, out entryDigest);
+            var filesError = VerifySignedFiles(
+                moduleDirectory,
+                assembly,
+                signedFiles,
+                signatureVersion,
+                out entryDigest);
             if (filesError is not null)
                 return new ModuleTrustCheck($"Module '{id}' {filesError}", ModuleVerification.Unsigned);
         }
@@ -1460,6 +1464,7 @@ public static class ModuleTrustVerifier
         string moduleDirectory,
         string assembly,
         IReadOnlyList<ModuleSignedFile> files,
+        int signatureVersion,
         out string? entryDigest)
     {
         entryDigest = null;
@@ -1570,6 +1575,30 @@ public static class ModuleTrustVerifier
 
             if (!onDiskSet.Contains(path))
                 return $"file '{path}' is not a regular file physically inside the module directory.";
+
+            if (signatureVersion >= ModuleSignaturePayload.JsonDescriptorVersion
+                && file.Bytes is null)
+            {
+                return $"file '{path}' does not declare its byte size for signature version "
+                    + $"{signatureVersion}.";
+            }
+            if (file.Bytes is { } declaredBytes)
+            {
+                long actualBytes;
+                try
+                {
+                    actualBytes = new FileInfo(fullPath).Length;
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    return $"file '{path}' could not be measured: {exception.Message}";
+                }
+                if (declaredBytes != actualBytes)
+                {
+                    return $"file '{path}' size mismatch: manifest declares {declaredBytes}, "
+                        + $"file is {actualBytes}.";
+                }
+            }
 
             string actual;
             try

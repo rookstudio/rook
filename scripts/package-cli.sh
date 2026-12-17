@@ -101,7 +101,7 @@ step 'command surface seed'
 seed_root=$(mktemp -d)
 trap 'rm -rf "$seed_root"' EXIT
 mkdir -p "$seed_root/home" "$seed_root/data" "$seed_root/config" "$seed_root/cache" "$seed_root/run"
-env -u RL_MODULES \
+env -u RL_MODULES -u RL_MODULE_TRUST_MODE -u RL_PROFILE -u RL_PORTABLE_ROOT \
   "HOME=$seed_root/home" \
   "XDG_DATA_HOME=$seed_root/data" \
   "XDG_CONFIG_HOME=$seed_root/config" \

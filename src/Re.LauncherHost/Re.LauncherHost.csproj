@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <PackageDescription>Re.LauncherHost — the launcher composition root: bootstrap/global options, the data-only passive reader over host-owned read models, active CLI and daemon generation composition, catalog/read-model publication and surface capture.</PackageDescription>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="rl" />
+    <InternalsVisibleTo Include="Re.Cli.Tests" />
+    <InternalsVisibleTo Include="Re.Daemon" />
+    <InternalsVisibleTo Include="Re.Daemon.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Re.Product" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Contracts.Commands\Re.Contracts.Commands.csproj" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Contracts.Games\Re.Contracts.Games.csproj" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Kernel.Contracts\Re.Kernel.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Vocab.Core\Re.Vocab.Core.csproj" />
+    <ProjectReference Include="..\Re.Accounts\Re.Accounts.csproj" />
+    <ProjectReference Include="..\Re.Application\Re.Application.csproj" />
+    <ProjectReference Include="..\Re.Cli\Re.Cli.csproj" />
+    <ProjectReference Include="..\Re.GameKit\Re.GameKit.csproj" />
+    <ProjectReference Include="..\Re.Host\Re.Host.csproj" />
+    <ProjectReference Include="..\Re.Kernel\Re.Kernel.csproj" />
+    <ProjectReference Include="..\Re.Module.Contracts\Re.Module.Contracts.csproj" />
+    <ProjectReference Include="..\Re.Module.Sdk\Re.Module.Sdk.csproj" />
+    <ProjectReference Include="..\Re.Modules\Re.Modules.csproj" />
+    <ProjectReference Include="..\Re.Platform.Local\Re.Platform.Local.csproj" />
+    <ProjectReference Include="..\Re.Product\Re.Product.csproj" />
+    <ProjectReference Include="..\Re.Sharing\Re.Sharing.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <PackageReference Include="Respect.CommandLine.Abstractions" />
+    <PackageReference Include="Respect.CommandLine" />
+    <PackageReference Include="Respect.CommandLine.Completion" />
+    <PackageReference Include="Respect.CommandLine.Process" />
+  </ItemGroup>
+</Project>

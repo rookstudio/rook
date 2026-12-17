@@ -18,9 +18,27 @@ public sealed class GameTargetRegistry(IGameStatusRegistry games, IPlayStats? st
         string? gameId = null,
         CancellationToken ct = default)
     {
+        var games = await _games.ListAsync(ct).ConfigureAwait(false);
+        return await InspectGamesAsync(games, gameId, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Projects targets from an already-authorized game snapshot so the placement gate
+    /// and the read that inspects module code operate on the same instances.</summary>
+    internal Task<IReadOnlyList<GameTarget>> ListAsync(
+        IReadOnlyList<IGameStatus> games,
+        string? gameId,
+        CancellationToken ct = default) =>
+        InspectGamesAsync(games, gameId, ct);
+
+    private async Task<IReadOnlyList<GameTarget>> InspectGamesAsync(
+        IReadOnlyList<IGameStatus> games,
+        string? gameId,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(games);
         var statsById = await GameStatusPlayProjection.ReadAllAsync(_stats, ct).ConfigureAwait(false);
         var result = new List<GameTarget>();
-        foreach (var game in await _games.ListAsync(ct).ConfigureAwait(false))
+        foreach (var game in games)
         {
             if (!string.IsNullOrWhiteSpace(gameId)
                 && !string.Equals(game.Id, gameId, StringComparison.Ordinal))
@@ -62,6 +80,20 @@ public sealed class GameTargetRegistry(IGameStatusRegistry games, IPlayStats? st
         if (string.IsNullOrWhiteSpace(gameId) || string.IsNullOrWhiteSpace(targetId))
             return null;
         return (await ListAsync(gameId, ct).ConfigureAwait(false))
+            .FirstOrDefault(target => string.Equals(
+                target.Id, targetId, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Finds a target from an already-authorized game snapshot without re-listing.</summary>
+    internal async Task<GameTarget?> FindAsync(
+        IReadOnlyList<IGameStatus> games,
+        string gameId,
+        string targetId,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(gameId) || string.IsNullOrWhiteSpace(targetId))
+            return null;
+        return (await ListAsync(games, gameId, ct).ConfigureAwait(false))
             .FirstOrDefault(target => string.Equals(
                 target.Id, targetId, StringComparison.OrdinalIgnoreCase));
     }

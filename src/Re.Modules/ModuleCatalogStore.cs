@@ -270,6 +270,21 @@ internal sealed class ModuleCatalogStore
         return snapshot;
     }
 
+    /// <summary>Reads only the current generation id from the pointer. Compatibility checks do
+    /// not need the descriptor file, so a passive reader can compare generations without reading
+    /// the generation body.</summary>
+    internal bool TryReadCurrentGeneration(out string? generation) =>
+        TryReadCurrentGeneration(out generation, out _);
+
+    internal bool TryReadCurrentGeneration(out string? generation, out string? error)
+    {
+        generation = null;
+        if (!TryReadPointer(out var current, out _, out error))
+            return false;
+        generation = current;
+        return true;
+    }
+
     /// <summary>Opens the current generation and pins it for the caller. Later publications or a
     /// recovery pointer swap do not alter the returned snapshot.</summary>
     internal bool TryOpen(out ModuleCatalogSnapshot? snapshot, out string? error)

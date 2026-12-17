@@ -6,6 +6,31 @@ namespace Re.Modules.Tests;
 public sealed class ModuleManifestValidationTests
 {
     [Fact]
+    public void SignatureVersion6RequiresFileByteSizes()
+    {
+        using var tree = new TempTree();
+        var directory = tree.PathFor("module");
+        Directory.CreateDirectory(directory);
+        var digest = new string('a', 64);
+        File.WriteAllText(
+            Path.Combine(directory, "module.json"),
+            JsonSerializer.Serialize(new
+            {
+                schemaVersion = 4,
+                id = "test-module",
+                version = "1.0.0",
+                assembly = "Test.dll",
+                entry = "Test.Module",
+                minHostApi = 1,
+                signatureVersion = 6,
+                files = new[] { new { path = "Test.dll", sha256 = digest } },
+            }));
+
+        ModuleManifestReader.TryRead(directory, out _, out var error).Should().BeFalse();
+        error.Should().Contain("no byte size");
+    }
+
+    [Fact]
     public void UnsupportedPackageFormatIsRefused()
     {
         using var tree = new TempTree();

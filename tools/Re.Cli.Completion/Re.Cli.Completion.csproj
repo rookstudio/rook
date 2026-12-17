@@ -16,7 +16,7 @@
   <ItemGroup>
     <!-- Linked, not project-referenced: the AOT frontend needs only the profile path rules, not the
          SQLite-backed Re.Platform.Local assembly. The live CLI links the same partial class. -->
-    <Compile Include="..\..\src\Re.Cli.App\Completion\CompletionProfilePaths.cs" Link="CompletionProfilePaths.cs" />
+    <Compile Include="..\..\src\Re.LauncherHost\CompletionProfilePaths.cs" Link="CompletionProfilePaths.cs" />
     <!-- The published binary is the frontend the installed shell script tries before rl. It must
          stay a tiny AOT executable: a framework-dependent frontend costs more to start than the
          live CLI composition it is meant to avoid. -->

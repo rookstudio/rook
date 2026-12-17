@@ -1,0 +1,219 @@
+using Re.Abi;
+using Re.Accounts;
+using Re.Application;
+using Re.Application.ContentUpdates;
+using Re.Application.Doctor;
+using Re.Application.GameUpdates;
+using Re.Cli;
+using Re.Cli.Commands;
+using Re.GameKit;
+using Re.Host;
+using Re.Kernel;
+using Re.Modules.Management;
+using Re.Module.Sdk;
+using Re.Platform;
+using Re.Product;
+using Re.LauncherHost;
+
+namespace Re.Cli.App;
+
+/// <summary>Registers the CLI adapter's platform product plugin set against the host-owned
+/// composition. The plugin declarations stay in <c>Re.Cli.App</c> until Slice S2/S3 moves them
+/// into <c>Re.Cli</c>/<c>Re.Application</c>; the host still owns the store, service graph, module
+/// loading, catalog publication, command surface and daemon generations.</summary>
+internal static class PlatformComposition
+{
+    /// <summary>Preserves the ComposeHostAsync + launcher startup behavior until Cut 3 swaps
+    /// the daemon process composition to the typed server.</summary>
+    internal static Task<int> RunDaemonAsync(HostRuntime runtime, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(runtime);
+        return DaemonComposition.RunAsync(runtime);
+    }
+
+    internal static void Register(LauncherComposition composition)
+    {
+        ArgumentNullException.ThrowIfNull(composition);
+        switch (composition.Kind)
+        {
+            case CompositionKind.ActiveCli:
+                RegisterActive(composition);
+                break;
+            default:
+                throw new InvalidOperationException(
+                    $"Composition kind '{composition.Kind}' is daemon-owned; "
+                    + "the daemon path must not register CLI platform plugins.");
+        }
+    }
+
+    private static void RegisterActive(LauncherComposition composition)
+    {
+        var services = composition.Services
+            ?? throw new InvalidOperationException("The active CLI composition has no module services.");
+        var modules = composition.Modules
+            ?? throw new InvalidOperationException("The active CLI composition has no loaded modules.");
+        var paths = composition.Paths;
+        var settings = composition.Settings;
+        var playStats = composition.PlayStats;
+        var http = composition.Http;
+        var feedHttp = composition.FeedHttp;
+        var daemonGateway = composition.DaemonGateway
+            ?? throw new InvalidOperationException(
+                "The active CLI composition requires a daemon control gateway.");
+        var gameStatuses = services.Require<IGameStatusRegistry>();
+        var operationProgress = composition.OperationProgress;
+        var machineReadable = composition.MachineReadable;
+
+        composition.AddPlugin(
+            SettingsProductPlugin.Id,
+            new SettingsProductPlugin(settings),
+            TrustLevel.Trusted);
+        composition.AddPlugin(
+            UpdateProductPlugin.Id,
+            new UpdateProductPlugin(
+                new ProductUpdateService(
+                    http,
+                    paths,
+                    settings,
+                    currentVersion: composition.ProductVersion,
+                    daemonStatus: daemonGateway.StatusAsync,
+                    activeOperations: daemonGateway.ActiveOperationsAsync,
+                    restartDaemon: async token => await daemonGateway.RestartAsync(token)
+                        .ConfigureAwait(false),
+                    runningGameSessions: async token =>
+                        (await playStats.RunningAsync(token).ConfigureAwait(false)).Count)),
+            TrustLevel.Trusted);
+        composition.AddPlugin(
+            PlatformStatusPlugin.Id,
+            new PlatformStatusPlugin(
+                gameStatuses,
+                playStats,
+                composition.StatusPublisher),
+            TrustLevel.Signed);
+        composition.AddPlugin(
+            OverviewProductPlugin.Id,
+            new OverviewProductPlugin(
+                gameStatuses,
+                services.Find<IAccountDirectory>(),
+                playStats),
+            TrustLevel.Signed);
+        composition.AddPlugin(
+            GameTargetProductPlugin.Id,
+            new GameTargetProductPlugin(
+                services.Require<IGameTargetRegistry>(),
+                services.Require<IGameTargetCheckpoints>()),
+            TrustLevel.Signed);
+        composition.AddPlugin(
+            PlayStatsProductPlugin.Id,
+            new PlayStatsProductPlugin(
+                playStats, composition.PlayTracker, externalSessions: composition.ExternalPlay),
+            TrustLevel.Trusted);
+        composition.AddPlugin(
+            ServerBrowserProductPlugin.Id,
+            new ServerBrowserProductPlugin(services.Require<ServerBrowserRegistry>()),
+            TrustLevel.Signed);
+        composition.AddPlugin(
+            SaveProductPlugin.Id,
+            new SaveProductPlugin(
+                services.Require<IGameStatusRegistry>(),
+                services.Require<IStore>(),
+                services.Require<KernelWorkspace>()),
+            TrustLevel.Trusted);
+        composition.AddPlugin(
+            ContentProductPlugin.Id,
+            new ContentProductPlugin(
+                services.Require<IGameStatusRegistry>(),
+                services.Require<IGameTargetRegistry>(),
+                services.Require<IGameTargetCheckpoints>(),
+                operationProgress),
+            TrustLevel.Signed);
+        composition.AddPlugin(
+            DiagnosticsProductPlugin.Id,
+            new DiagnosticsProductPlugin(services.Require<IGameStatusRegistry>()),
+            TrustLevel.Signed);
+        composition.AddPlugin(
+            CaptureProductPlugin.Id,
+            new CaptureProductPlugin(services.Require<IGameStatusRegistry>()),
+            TrustLevel.Signed);
+        composition.AddPlugin(
+            ContentCollectionProductPlugin.Id,
+            new ContentCollectionProductPlugin(services.Require<IGameStatusRegistry>()),
+            TrustLevel.Trusted);
+        composition.AddPlugin(
+            ContentArchiveProductPlugin.Id,
+            new ContentArchiveProductPlugin(paths),
+            TrustLevel.Trusted);
+        composition.AddPlugin(
+            ContentDownloadProductPlugin.Id,
+            new ContentDownloadProductPlugin(
+                new ContentDownloadQueue(Path.Combine(paths.Data, "downloads"), http)),
+            TrustLevel.Trusted);
+        composition.AddPlugin(
+            ContentUpdatePolicyProductPlugin.Id,
+            new ContentUpdatePolicyProductPlugin(services.Require<ContentUpdateWorkflow>()),
+            TrustLevel.Signed);
+        composition.AddPlugin(
+            ContentPackProductPlugin.Id,
+            new ContentPackProductPlugin(services.Require<ContentPackWorkflow>()),
+            TrustLevel.Signed);
+        composition.AddPlugin(
+            GameUpdateProductPlugin.Id,
+            new GameUpdateProductPlugin(services.Require<GameUpdateWorkflow>()),
+            TrustLevel.Signed);
+        composition.AddPlugin(
+            DoctorProductPlugin.Id,
+            DoctorProductPlugin.CreateProduction(
+                composition.Workspace,
+                paths.Store,
+                [
+                    new GameCompositionDoctorProbe(gameStatuses),
+                    new ContentDeploymentDoctorProbe(gameStatuses),
+                    new CompletionCacheDoctorProbe(composition.Completion),
+                    .. modules.DoctorProbes,
+                ],
+                modules.Errors,
+                modules.Modules.Count),
+            TrustLevel.Signed);
+        composition.AddPlugin(
+            StorageProductPlugin.Id,
+            new StorageProductPlugin(
+                composition.Workspace.Store,
+                composition.Workspace.AdditionalStoreRoots,
+                composition.Workspace.StoreCapacities),
+            TrustLevel.Trusted);
+        composition.AddPlugin(
+            BackupProductPlugin.Id,
+            new BackupProductPlugin(paths, services.Require<IGameStatusRegistry>()),
+            TrustLevel.Trusted);
+        composition.AddPlugin(
+            LegacyRootImportProductPlugin.Id,
+            new LegacyRootImportProductPlugin(paths),
+            TrustLevel.Trusted);
+        composition.AddPlugin(
+            RecipeFeedProductPlugin.Id,
+            new RecipeFeedProductPlugin(
+                paths,
+                services.Find<IPackAdmission>(),
+                feedHttp),
+            TrustLevel.Trusted);
+        composition.AddPlugin(
+            TrustProductPlugin.Id,
+            new TrustProductPlugin(),
+            TrustLevel.Trusted);
+        composition.AddPlugin(
+            DaemonProductPlugin.Id,
+            new DaemonProductPlugin(daemonGateway, machineReadable),
+            TrustLevel.Signed);
+
+        var commandCatalogPlugin = new CommandCatalogPlugin(
+            composition.Host,
+            modules.AdmittedDynamicSources is { Count: > 0 } catalogSources
+                ? catalogSources
+                : null);
+        composition.AddPlugin(
+            CommandCatalogPlugin.Id,
+            commandCatalogPlugin,
+            TrustLevel.Signed);
+        composition.SurfaceBuilt += surface => commandCatalogPlugin.Surface = surface;
+    }
+}

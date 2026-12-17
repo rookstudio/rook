@@ -1,3 +1,4 @@
+using Re.LauncherHost;
 using FluentAssertions;
 using Re.Cli.App;
 using Re.Platform.Local;
@@ -33,45 +34,45 @@ public sealed class CompletionQueryTests : IDisposable
     [Fact]
     public void ParserRecognizesDirectCompletionQueriesAndExtractsTheLine()
     {
-        CompletionQueryFastPath.TryParse(
+        CompletionReadModel.TryParseQuery(
             ["completion", "complete", "--", "rl "], out var line).Should().BeTrue();
         line.Should().Be("rl ");
 
-        CompletionQueryFastPath.TryParse(
+        CompletionReadModel.TryParseQuery(
             ["--json", "--no-color", "completion", "complete", "--", "rl mod "],
             out line).Should().BeTrue();
         line.Should().Be("rl mod ");
 
-        CompletionQueryFastPath.TryParse(
+        CompletionReadModel.TryParseQuery(
             ["--profile", "dev", "completion", "complete", "--", "rl "],
             out line).Should().BeTrue();
         line.Should().Be("rl ");
 
-        CompletionQueryFastPath.TryParse(
+        CompletionReadModel.TryParseQuery(
             ["--root=/tmp/rook", "--json", "completion", "complete", "--", "rl "],
             out line).Should().BeTrue();
         line.Should().Be("rl ");
 
-        CompletionQueryFastPath.TryParse(
+        CompletionReadModel.TryParseQuery(
             ["completion", "--no-color", "complete", "--json", "--", "rl "],
             out line).Should().BeTrue();
         line.Should().Be("rl ");
 
         // The protocol command also binds a positional line without the explicit terminator.
-        CompletionQueryFastPath.TryParse(
+        CompletionReadModel.TryParseQuery(
             ["completion", "complete", "rl "], out line).Should().BeTrue();
         line.Should().Be("rl ");
 
         // Everything after `--` is the literal line, including option-looking text.
-        CompletionQueryFastPath.TryParse(
+        CompletionReadModel.TryParseQuery(
             ["completion", "complete", "--", "--profile"], out line).Should().BeTrue();
         line.Should().Be("--profile");
 
-        CompletionQueryFastPath.TryParse(
+        CompletionReadModel.TryParseQuery(
             ["completion", "complete", "--", "--help"], out line).Should().BeTrue();
         line.Should().Be("--help");
 
-        CompletionQueryFastPath.TryParse(
+        CompletionReadModel.TryParseQuery(
             ["completion", "complete", "--", ""], out line).Should().BeTrue();
         line.Should().BeEmpty();
     }
@@ -79,48 +80,48 @@ public sealed class CompletionQueryTests : IDisposable
     [Fact]
     public void ParserRejectsHelpVersionScriptsAndMalformedForms()
     {
-        CompletionQueryFastPath.TryParse([], out _).Should().BeFalse();
-        CompletionQueryFastPath.TryParse(["completion"], out _).Should().BeFalse();
+        CompletionReadModel.TryParseQuery([], out _).Should().BeFalse();
+        CompletionReadModel.TryParseQuery(["completion"], out _).Should().BeFalse();
         foreach (var shell in new[] { "bash", "zsh", "fish", "powershell" })
         {
-            CompletionQueryFastPath.TryParse(["completion", shell], out _).Should().BeFalse();
-            CompletionQueryFastPath.TryParse(
+            CompletionReadModel.TryParseQuery(["completion", shell], out _).Should().BeFalse();
+            CompletionReadModel.TryParseQuery(
                 ["--json", "completion", shell], out _).Should().BeFalse();
         }
 
-        CompletionQueryFastPath.TryParse(["completion", "complete"], out _).Should().BeFalse();
-        CompletionQueryFastPath.TryParse(["completion", "complete", "--"], out _).Should().BeFalse();
-        CompletionQueryFastPath.TryParse(
+        CompletionReadModel.TryParseQuery(["completion", "complete"], out _).Should().BeFalse();
+        CompletionReadModel.TryParseQuery(["completion", "complete", "--"], out _).Should().BeFalse();
+        CompletionReadModel.TryParseQuery(
             ["completion", "complete", "--", "rl ", "extra"], out _).Should().BeFalse();
-        CompletionQueryFastPath.TryParse(
+        CompletionReadModel.TryParseQuery(
             ["completion", "complete", "rl ", "--", "extra"], out _).Should().BeFalse();
-        CompletionQueryFastPath.TryParse(
+        CompletionReadModel.TryParseQuery(
             ["completion", "complete", "--help"], out _).Should().BeFalse();
-        CompletionQueryFastPath.TryParse(
+        CompletionReadModel.TryParseQuery(
             ["completion", "complete", "-h"], out _).Should().BeFalse();
-        CompletionQueryFastPath.TryParse(
+        CompletionReadModel.TryParseQuery(
             ["completion", "complete", "--version"], out _).Should().BeFalse();
-        CompletionQueryFastPath.TryParse(
+        CompletionReadModel.TryParseQuery(
             ["completion", "complete", "--position", "12", "--", "rl "], out _).Should().BeFalse();
-        CompletionQueryFastPath.TryParse(
+        CompletionReadModel.TryParseQuery(
             ["completion", "complete", "--position=12", "--", "rl "], out _).Should().BeFalse();
-        CompletionQueryFastPath.TryParse(
+        CompletionReadModel.TryParseQuery(
             ["completion", "complete", "--unknown", "--", "rl "], out _).Should().BeFalse();
-        CompletionQueryFastPath.TryParse(
+        CompletionReadModel.TryParseQuery(
             ["--help", "completion", "complete", "--", "rl "], out _).Should().BeFalse();
-        CompletionQueryFastPath.TryParse(
+        CompletionReadModel.TryParseQuery(
             ["--version", "completion", "complete", "--", "rl "], out _).Should().BeFalse();
-        CompletionQueryFastPath.TryParse(
+        CompletionReadModel.TryParseQuery(
             ["--", "completion", "complete", "--", "rl "], out _).Should().BeFalse();
-        CompletionQueryFastPath.TryParse(["module", "list"], out _).Should().BeFalse();
+        CompletionReadModel.TryParseQuery(["module", "list"], out _).Should().BeFalse();
 
-        CompletionQueryFastPath.TryParse(
+        CompletionReadModel.TryParseQuery(
             ["--root", "one", "--root", "two", "completion", "complete", "--", "rl "],
             out _).Should().BeFalse();
-        CompletionQueryFastPath.TryParse(
+        CompletionReadModel.TryParseQuery(
             ["--profile", "dev", "--root", "portable", "completion", "complete", "--", "rl "],
             out _).Should().BeFalse();
-        CompletionQueryFastPath.TryParse(
+        CompletionReadModel.TryParseQuery(
             ["--profile=", "completion", "complete", "--", "rl "], out _).Should().BeFalse();
     }
 
@@ -141,7 +142,7 @@ public sealed class CompletionQueryTests : IDisposable
             .ToArray();
 
         using var output = new StringWriter();
-        var handled = CompletionQueryFastPath.TryWrite(
+        var handled = CompletionReadModel.TryWriteQuery(
             ["--json", "--no-color", "completion", "complete", "--", "rl ech"],
             paths,
             output);
@@ -179,7 +180,7 @@ public sealed class CompletionQueryTests : IDisposable
             string[] args = [.. bootstrapArgs, "completion", "complete", "--", "rl ech"];
 
             using var output = new StringWriter();
-            CompletionQueryFastPath.TryWrite(args, paths, output).Should().BeTrue();
+            CompletionReadModel.TryWriteQuery(args, paths, output).Should().BeTrue();
             output.ToString().Should().Be(expected);
             File.Exists(paths.Store).Should().BeFalse();
         }
@@ -191,7 +192,7 @@ public sealed class CompletionQueryTests : IDisposable
         var missingPaths = Paths("missing");
         using (var output = new StringWriter())
         {
-            CompletionQueryFastPath.TryWrite(
+            CompletionReadModel.TryWriteQuery(
                 ["completion", "complete", "--", "rl "], missingPaths, output)
                 .Should().BeFalse();
             output.ToString().Should().BeEmpty();
@@ -208,7 +209,7 @@ public sealed class CompletionQueryTests : IDisposable
         var corruptBefore = File.ReadAllBytes(corruptSnapshot);
         using (var output = new StringWriter())
         {
-            CompletionQueryFastPath.TryWrite(
+            CompletionReadModel.TryWriteQuery(
                 ["completion", "complete", "--", "rl "], corruptPaths, output)
                 .Should().BeFalse();
             output.ToString().Should().BeEmpty();
@@ -233,7 +234,7 @@ public sealed class CompletionQueryTests : IDisposable
         var staleBefore = File.ReadAllBytes(staleSnapshot);
         using (var output = new StringWriter())
         {
-            CompletionQueryFastPath.TryWrite(
+            CompletionReadModel.TryWriteQuery(
                 ["completion", "complete", "--", "rl ech"], stalePaths, output)
                 .Should().BeFalse();
             output.ToString().Should().BeEmpty();
@@ -267,7 +268,7 @@ public sealed class CompletionQueryTests : IDisposable
         foreach (var args in cases)
         {
             using var output = new StringWriter();
-            CompletionQueryFastPath.TryWrite(args, paths, output)
+            CompletionReadModel.TryWriteQuery(args, paths, output)
                 .Should().BeFalse(string.Join(" ", args));
             output.ToString().Should().BeEmpty();
         }

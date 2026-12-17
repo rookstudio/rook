@@ -100,6 +100,46 @@ public sealed class ContentUpdateWorkflow(
         return rows;
     }
 
+    /// <summary>Lists managed-content status from durable policy and the cached check results
+    /// only. This is strictly read-only: it never calls a provider's <see cref="IContentUpdate.CheckAsync"/>
+    /// and never writes the check cache, so a preview/query can use it without consent.</summary>
+    public async Task<IReadOnlyList<ContentUpdateStatus>> ListCachedAsync(
+        string? gameId = null,
+        string? instanceId = null,
+        CancellationToken ct = default)
+    {
+        var candidates = await CandidatesAsync(gameId, ct).ConfigureAwait(false);
+        var policies = await ReadPoliciesAsync(ct).ConfigureAwait(false);
+        var checks = await ReadCheckCacheAsync(ct).ConfigureAwait(false);
+        var rows = new List<ContentUpdateStatus>(candidates.Count);
+        foreach (var candidate in candidates)
+        {
+            ct.ThrowIfCancellationRequested();
+            var policy = PolicyFor(policies, candidate.Update.GameId);
+            ContentUpdateCheck? update = null;
+            if (checks.TryGetValue(
+                    CheckKey(candidate.Update.GameId, instanceId),
+                    out var cached)
+                && cached?.Check is not null)
+            {
+                update = cached.Check;
+            }
+            var now = _time.GetLocalNow();
+            var due = Due(policy, now);
+            rows.Add(new ContentUpdateStatus(
+                candidate.Update.GameId,
+                update?.InstanceId ?? instanceId,
+                policy.Mode,
+                update?.CurrentVersion,
+                update?.AvailableVersion,
+                update?.Available ?? false,
+                due,
+                update?.Summary ?? DescribePolicy(policy, due),
+                null));
+        }
+        return rows;
+    }
+
     /// <summary>Gets one game's durable policy.</summary>
     public async Task<ContentUpdatePolicy> GetPolicyAsync(
         string gameId,

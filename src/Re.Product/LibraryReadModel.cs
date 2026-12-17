@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -7,14 +6,6 @@ using System.Text.Json.Serialization;
 [assembly: InternalsVisibleTo("Re.Module.Library")]
 
 namespace Re.Product;
-
-/// <summary>The validation context recorded beside one library read-model observation: which
-/// launcher build, module contract and catalog generation produced the rows.</summary>
-internal sealed record LibraryReadModelValidationContext(
-    string ProductVersion,
-    string ModuleContractVersion,
-    string? CatalogGeneration = null,
-    string? TrustMode = null);
 
 /// <summary>One platform target in a stored library row. It keeps the same field names as the
 /// live library projection so passive JSON remains compatible without referencing module code.</summary>
@@ -96,7 +87,7 @@ internal sealed record LibraryReadModelSnapshot(
     string Generation,
     DateTimeOffset ObservedAt,
     DateTimeOffset ExpiresAt,
-    LibraryReadModelValidationContext ValidationContext,
+    ReadModelValidationContext ValidationContext,
     IReadOnlyList<LibraryReadModelEntryView> Entries,
     IReadOnlyDictionary<string, string>? Aliases = null);
 
@@ -149,14 +140,8 @@ internal sealed class LibraryReadModelStore
 
     /// <summary>The same scope convention as the status read model: a developer profile, a
     /// portable root, or the per-user profile.</summary>
-    internal static string ScopeFor(string? profileRoot, string? portableRoot)
-    {
-        if (!string.IsNullOrWhiteSpace(profileRoot))
-            return "profile:" + Path.GetFullPath(profileRoot);
-        if (!string.IsNullOrWhiteSpace(portableRoot))
-            return "portable:" + Path.GetFullPath(portableRoot);
-        return "user";
-    }
+    internal static string ScopeFor(string? profileRoot, string? portableRoot) =>
+        ReadModelCompatibilityRules.ScopeFor(profileRoot, portableRoot);
 
     internal string Root => _root;
     internal string SnapshotPath => Path.Combine(_root, SnapshotFileName);
@@ -196,7 +181,10 @@ internal sealed class LibraryReadModelStore
     /// <summary>Reads the current snapshot when it exists, is within the byte bound and validates.
     /// A missing, corrupt or incompatible document is an explicit miss; nothing is created or
     /// modified on this path.</summary>
-    internal bool TryRead(out LibraryReadModelSnapshot? snapshot, out string? error)
+    internal bool TryRead(
+        ReadModelCompatibility expected,
+        out LibraryReadModelSnapshot? snapshot,
+        out string? error)
     {
         snapshot = null;
         error = null;
@@ -234,6 +222,15 @@ internal sealed class LibraryReadModelStore
             if (!Validate(parsed, out var validationError))
             {
                 error = validationError;
+                return false;
+            }
+            if (!ReadModelCompatibilityRules.ValidateCompatibility(
+                    parsed.Scope,
+                    parsed.ValidationContext,
+                    expected,
+                    out var compatibilityError))
+            {
+                error = compatibilityError;
                 return false;
             }
             snapshot = parsed;
@@ -491,30 +488,6 @@ internal sealed class LibraryReadModelStore
         return now.ToUniversalTime() >= snapshot.ExpiresAt.ToUniversalTime();
     }
 
-    /// <summary>A compact human age for stale and unknown output.</summary>
-    internal static string FormatAge(TimeSpan age)
-    {
-        if (age < TimeSpan.Zero)
-            age = TimeSpan.Zero;
-        if (age < TimeSpan.FromSeconds(1))
-            return "just now";
-        if (age < TimeSpan.FromMinutes(1))
-            return $"{(int)age.TotalSeconds}s ago";
-        if (age < TimeSpan.FromHours(1))
-            return $"{(int)age.TotalMinutes}m ago";
-        if (age < TimeSpan.FromDays(1))
-        {
-            var hours = (int)age.TotalHours;
-            var minutes = age.Minutes;
-            return minutes == 0 ? $"{hours}h ago" : $"{hours}h {minutes}m ago";
-        }
-        var days = (int)age.TotalDays;
-        var remainingHours = age.Hours;
-        return remainingHours == 0
-            ? $"{days}d ago"
-            : $"{days}d {remainingHours}h ago";
-    }
-
     private static byte[] ReadBoundedBytes(string path, int limit)
     {
         using var stream = new FileStream(
@@ -544,7 +517,7 @@ internal sealed class LibraryReadModelPublisher
     private readonly LibraryReadModelStore _store;
     private readonly string _origin;
     private readonly string _scope;
-    private readonly LibraryReadModelValidationContext _validationContext;
+    private readonly ReadModelValidationContext _validationContext;
     private readonly TimeSpan _ttl;
     private readonly Func<DateTimeOffset> _clock;
 
@@ -552,7 +525,7 @@ internal sealed class LibraryReadModelPublisher
         LibraryReadModelStore store,
         string origin,
         string scope,
-        LibraryReadModelValidationContext validationContext,
+        ReadModelValidationContext validationContext,
         TimeSpan? ttl = null,
         Func<DateTimeOffset>? clock = null)
     {
@@ -570,20 +543,6 @@ internal sealed class LibraryReadModelPublisher
     }
 
     internal LibraryReadModelStore Store => _store;
-
-    /// <summary>The launcher product version from the entry assembly, matching the status
-    /// read-model validation context.</summary>
-    internal static string ProductVersion()
-    {
-        var assembly = Assembly.GetEntryAssembly() ?? typeof(LibraryReadModelPublisher).Assembly;
-        var informational = assembly
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
-            .InformationalVersion;
-        if (string.IsNullOrWhiteSpace(informational))
-            return assembly.GetName().Version?.ToString(3) ?? "unknown";
-        var plus = informational.IndexOf('+');
-        return plus < 0 ? informational : informational[..plus];
-    }
 
     /// <summary>Records one completed live library projection. Returns false when the snapshot
     /// could not be validated, bounded or written; the caller keeps rendering its live answer.</summary>

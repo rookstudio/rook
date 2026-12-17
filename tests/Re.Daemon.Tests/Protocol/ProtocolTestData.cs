@@ -1,0 +1,476 @@
+using Re.Accounts;
+using Re.Application;
+using Re.Application.Doctor;
+using Re.Daemon.Protocol;
+using Re.Product;
+using Re.Product.Api;
+using Re.Vocab.Core;
+
+namespace Re.Daemon.Tests.Protocol;
+
+internal static class ProtocolTestData
+{
+    public static readonly DateTimeOffset At =
+        new(2026, 12, 17, 1, 2, 3, TimeSpan.Zero);
+
+    public static readonly IReadOnlyList<(DaemonCall Call, string Type)> Calls = BuildCalls();
+    public static readonly IReadOnlyList<(DaemonReply Reply, string Type)> Replies = BuildReplies();
+    public static readonly IReadOnlyList<(OperationResultValue Value, string Type)> ResultValues =
+        BuildResultValues();
+    public static readonly IReadOnlyList<(DaemonStreamEvent Event, string Type)> StreamEvents =
+        BuildStreamEvents();
+
+    public static HelloRequest HelloRequest() =>
+        new(
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            DaemonWire.WireVersion,
+            ApplicationApiVersion.Major,
+            ApplicationApiVersion.Minor,
+            "client-1",
+            "1.2.3",
+            "4",
+            DaemonCapabilities.Queries | DaemonCapabilities.Operations,
+            "catalog-1",
+            "digest-1",
+            "permissive",
+            "epoch-1");
+
+    public static HelloResponse HelloResponse() =>
+        new(
+            DaemonWire.WireVersion,
+            ApplicationApiVersion.Major,
+            ApplicationApiVersion.Minor,
+            ApplicationApiVersion.Minor,
+            "daemon-1",
+            4242,
+            "epoch-1",
+            "4",
+            "catalog-1",
+            "digest-1",
+            "permissive",
+            17,
+            DaemonCapabilities.Queries | DaemonCapabilities.Plans | DaemonCapabilities.Operations,
+            DaemonLimits.MaxFrameBytes,
+            DaemonLimits.MaxEventHistory,
+            DaemonLimits.MaxRetainedOperations,
+            DaemonLimits.MaxConcurrentCallsPerConnection,
+            DaemonLimits.MaxStreamsPerConnection,
+            false);
+
+    public static DaemonStatusSnapshot StatusSnapshot() =>
+        new(
+            "1.2.3",
+            DaemonWire.WireVersion,
+            ApplicationApiVersion.Major,
+            ApplicationApiVersion.Minor,
+            "epoch-1",
+            4242,
+            "4",
+            "catalog-1",
+            "digest-1",
+            "permissive",
+            17,
+            At,
+            2,
+            3,
+            4,
+            false,
+            DaemonCapabilities.Queries | DaemonCapabilities.DaemonControl,
+            DaemonLimits.MaxFrameBytes,
+            DaemonLimits.MaxEventHistory,
+            DaemonLimits.MaxRetainedOperations,
+            DaemonLimits.MaxConcurrentCallsPerConnection,
+            DaemonLimits.MaxStreamsPerConnection);
+
+    private static List<(DaemonCall Call, string Type)> BuildCalls()
+    {
+        var consent = Consent();
+        var page = new PageRequest(25, "cursor-1");
+        var launch = LaunchCommand();
+        var selection = new ContentSelection("pkg:mod", "1.0.0", true);
+        var contentPolicy = new ContentUpdatePolicy("manual", "01:00", "03:00");
+        var idempotency = "act_0123456789abcdef0123456789abcdef";
+
+        return
+        [
+            (new GetOverviewCall(new OverviewQuery(true, false)), "get-overview"),
+            (new GetGameCall("game"), "get-game"),
+            (new GetDoctorReportCall(), "get-doctor-report"),
+            (new QueryTargetsCall(new TargetsQuery("game", GameTargetKind.Profile, "launch", page)), "query-targets"),
+            (new GetTargetCall("game", "target"), "get-target"),
+            (new PlanTargetSwitchCall("game", "target"), "plan-target-switch"),
+            (new QueryCheckpointsCall(new CheckpointQuery("game", "target", page)), "query-checkpoints"),
+            (new PreviewLaunchCall(launch), "preview-launch"),
+            (new QueryContentProfilesCall(new ContentProfilesQuery("game", "instance", "mod", true, page)), "query-content-profiles"),
+            (new GetContentProfileCall("game", "instance"), "get-content-profile"),
+            (new SearchContentCall(new ContentSearchQuery("query", "game", "instance", "mod", "source", page)), "search-content"),
+            (new PlanContentCall(new ContentPlanCommand("instance", [selection], "game", "latest")), "plan-content"),
+            (new SetContentEnabledCall(new ContentToggleCommand("instance", ["entry"], true, consent, "game")), "set-content-enabled"),
+            (new ReorderContentCall(new ContentOrderCommand("instance", ["entry"], consent, "game")), "reorder-content"),
+            (new SortContentCall(new ContentSortCommand("instance", consent, "game", true)), "sort-content"),
+            (new GetDeploymentStateCall(new DeploymentQuery("instance", "game", "auto")), "get-deployment-state"),
+            (new PlanDeploymentCall(new DeploymentQuery("instance", "game", "auto")), "plan-deployment"),
+            (new VerifyDeploymentCall(new DeploymentQuery("instance", "game", "auto")), "verify-deployment"),
+            (new PlanDeploymentPurgeCall(new DeploymentPurgePlanQuery("instance", "game", true)), "plan-deployment-purge"),
+            (new QueryPackGenerationsCall(new PackQuery("game", "instance", page)), "query-pack-generations"),
+            (new CheckPackCall(new PackCheckQuery("game", "instance", "pack")), "check-pack"),
+            (new PlanPackApplyCall(new PackApplyPlanQuery("game", "instance", "pack", "gen", false)), "plan-pack-apply"),
+            (new PlanPackRollbackCall(new PackRollbackPlanQuery("game", "instance", "pack", "gen")), "plan-pack-rollback"),
+            (new QueryContentUpdatesCall(new ContentUpdatesQuery("game", "instance", page)), "query-content-updates"),
+            (new PlanContentUpdateCheckCall(new ContentUpdateCheckQuery("game", "instance")), "plan-content-update-check"),
+            (new SetContentUpdatePolicyCall(new ContentUpdatePolicyCommand("game", contentPolicy)), "set-content-update-policy"),
+            (new PlanContentUpdateCall(new ContentUpdatePlanQuery("game", "instance")), "plan-content-update"),
+            (new QueryAccountsCall(new AccountsQuery(true, "consumer")), "query-accounts"),
+            (new QueryAccountBindingsCall("consumer", page), "query-account-bindings"),
+            (new SetAccountBindingCall("consumer", "account"), "set-account-binding"),
+            (new QueryOperationsCall(new OperationsQuery(OperationStatus.Running, "game", "module", true, page)), "query-operations"),
+            (new GetOperationCall("op-1"), "get-operation"),
+            (new CancelOperationCall("op-1"), "cancel-operation"),
+            (new AnswerPromptCall("op-1", new PromptAnswer("prompt-1", true, "secret-text", 1)), "answer-prompt"),
+            (new GetSettingsCall(), "get-settings"),
+            (new GetSettingCall("theme"), "get-setting"),
+            (new SetSettingCall("theme", "dark"), "set-setting"),
+            (new GetLocalIdentityCall(), "get-local-identity"),
+            (new RenameLocalIdentityCall("Player One"), "rename-local-identity"),
+            (new SelectTargetCall(new TargetSelectCommand("game", "target", consent), idempotency), "select-target"),
+            (new CreateTargetCall(new GameTargetCreateCommand("game", "name", GameTargetKind.Profile, new Dictionary<string, string> { ["k"] = "v" }, consent), idempotency), "create-target"),
+            (new DeleteTargetCall(new GameTargetDeleteCommand("game", "target", consent), idempotency), "delete-target"),
+            (new CreateCheckpointCall(new CheckpointCreateCommand("game", "target", "reason", consent), idempotency), "create-checkpoint"),
+            (new RestoreCheckpointCall(new CheckpointRestoreCommand("checkpoint", consent), idempotency), "restore-checkpoint"),
+            (new LaunchCall(launch, consent, idempotency), "launch"),
+            (new ApplyContentCall(new ContentApplyCommand("instance", [selection], consent, "game", "latest"), idempotency), "apply-content"),
+            (new ApplyDeploymentCall(new DeploymentApplyCommand("instance", consent, "game", "auto"), idempotency), "apply-deployment"),
+            (new IngestDeploymentCall(new DeploymentIngestCommand("instance", consent, "game", null), idempotency), "ingest-deployment"),
+            (new PurgeDeploymentCall(new DeploymentPurgeCommand("instance", consent, "game", true), idempotency), "purge-deployment"),
+            (new ApplyPackCall(new PackApplyCommand("game", "instance", "pack", consent, "gen", false), idempotency), "apply-pack"),
+            (new PinPackCall(new PackPinCommand("game", "instance", "pack", true, consent), idempotency), "pin-pack"),
+            (new RollbackPackCall(new PackRollbackCommand("game", "instance", "pack", consent, "gen"), idempotency), "rollback-pack"),
+            (new CheckContentUpdateCall(new ContentUpdateCheckCommand("game", "instance", consent), idempotency), "check-content-update"),
+            (new ApplyContentUpdateCall(new ContentUpdateApplyCommand("game", "instance", consent), idempotency), "apply-content-update"),
+            (new StartLoginCall(new AccountLoginCommand("offline", "name", "hint"), idempotency), "start-login"),
+            (new RefreshAccountCall("account", idempotency), "refresh-account"),
+            (new RemoveAccountCall("account", consent, idempotency), "remove-account"),
+            (new GetOperationOutcomeCall("op-1", OperationResultContracts.For(typeof(string))), "get-operation-outcome"),
+            (new WatchOperationCall("op-1", 42), "watch-operation"),
+            (new WatchStateCall(new StateCursor(17, "catalog-1", "epoch-1"), new StateQuery(["targets"], "game", "instance")), "watch-state"),
+            (new StatusCall(), "status"),
+            (new StopCall(10, true), "stop"),
+            (new DrainCall(15), "drain"),
+            (new CancelDrainCall(), "cancel-drain"),
+            (new ReloadCall(), "reload"),
+        ];
+    }
+
+    private static List<(DaemonReply Reply, string Type)> BuildReplies()
+    {
+        var consent = Consent();
+        var target = GameTarget();
+        var checkpoint = new GameTargetCheckpoint(
+            "cp-1", "game", "Game", "target", "Target", At, "before update", 3, 128, ["warning"]);
+        var restore = new GameTargetCheckpointRestore(
+            "cp-1", 3, 128, ["restored"], ["none"]);
+        var package = new ContentPackage("pkg:mod", "Mod", "mod", "1.0.0", "source", "summary");
+        var profile = ContentProfile();
+        var deploymentState = new ContentDeploymentState(
+            "instance", "revision-1", "auto", [], [], []);
+        var updateStatus = new ContentUpdateStatus(
+            "game", "instance", "manual", "1.0.0", "1.1.0", true, false, "up to date");
+        var updatePolicy = new ContentUpdatePolicy("manual", "01:00", "03:00");
+        var accountBinding = new AccountBinding("consumer", "account") { SchemaVersion = 1 };
+        var accountSummary = AccountSummary();
+        var identity = LocalIdentity();
+        var doctorReport = new DoctorReport(
+            [
+                new DoctorDiagnostic(
+                    DoctorArea.ProductState,
+                    "probe",
+                    "code",
+                    DoctorSeverity.Information,
+                    null,
+                    DoctorRepairDisposition.None)
+                {
+                    Message = "healthy",
+                    Details = new Dictionary<string, string> { ["count"] = "0" },
+                },
+            ],
+            false);
+        var settings = new SettingsSnapshot(
+            [new SettingView("theme", "dark", "profile", "light", "Theme", ["light", "dark"], "choice")],
+            "catalog-1",
+            17);
+        var accountsState = new AccountsState([accountSummary], [new LauncherAccountProvider("offline", "Offline")], "account", [accountBinding])
+        {
+            CatalogGeneration = "catalog-1",
+            StateRevision = 17,
+        };
+        var operation = OperationSummary();
+        var error = new ApiError(
+            ApiErrorCodes.CatalogReloadFailed,
+            "reload failed",
+            new Dictionary<string, string> { ["reason"] = "invalid" },
+            [Diagnostic()]);
+
+        return
+        [
+            (new OverviewReply(Overview()), "overview"),
+            (new GameReply(GameCard()), "game"),
+            (new DoctorReportReply(doctorReport), "doctor-report"),
+            (new TargetsPageReply(new Page<GameTarget>([target], "next", "catalog-1", 17, "epoch-1")), "targets-page"),
+            (new TargetReply(target), "target"),
+            (new EffectPlanReply(EffectPlan()), "effect-plan"),
+            (new CheckpointsPageReply(new Page<GameTargetCheckpoint>([checkpoint], null, "catalog-1", 17, "epoch-1")), "checkpoints-page"),
+            (new LaunchPlanReply(LaunchPlan(consent)), "launch-plan"),
+            (new ContentProfilesPageReply(new Page<ContentProfile>([profile], null, "catalog-1", 17, "epoch-1")), "content-profiles-page"),
+            (new ContentProfileReply(profile), "content-profile"),
+            (new ContentSearchPageReply(new Page<ContentPackage>([package], null, "catalog-1", 17, "epoch-1")), "content-search-page"),
+            (new ContentPlanReply(ContentPlan(consent, package)), "content-plan"),
+            (new DeploymentStateReply(deploymentState), "deployment-state"),
+            (new DeploymentPlanReply(DeploymentPlan(consent)), "deployment-plan"),
+            (new DeploymentVerificationReply(new LauncherContentDeploymentVerification("instance", true, "rev", 2, 2, 0, 0, 0, [], [], [])), "deployment-verification"),
+            (new PackGenerationsPageReply(new Page<ContentPackGeneration>([new ContentPackGeneration("pack", "gen", "1.0.0", "digest", "src", true, false, false)], null, "catalog-1", 17, "epoch-1")), "pack-generations-page"),
+            (new PackCheckReply(new ContentPackCheck("game", "instance", "pack", "1.0.0", "1.1.0", true, false, "available", ["update"])), "pack-check"),
+            (new ContentUpdatesPageReply(new Page<ContentUpdateStatus>([updateStatus], null, "catalog-1", 17, "epoch-1")), "content-updates-page"),
+            (new ContentUpdatePolicyReply(updatePolicy), "content-update-policy"),
+            (new AccountsReply(accountsState), "accounts"),
+            (new AccountBindingsPageReply(new Page<AccountBinding>([accountBinding], null, "catalog-1", 17, "epoch-1")), "account-bindings-page"),
+            (new AccountBindingReply(accountBinding), "account-binding"),
+            (new OperationsPageReply(new Page<OperationSummary>([operation], null, "catalog-1", 17, "epoch-1")), "operations-page"),
+            (new OperationSummaryReply(operation), "operation-summary"),
+            (new CancelReply(new CancelResult(true, "operation.cancel-requested", "cancel requested")), "cancel"),
+            (new PromptAnswerReply(new PromptAnswerResult(true)), "prompt-answer"),
+            (new SettingsReply(settings), "settings"),
+            (new SettingReply(settings.Settings[0]), "setting"),
+            (new LocalIdentityReply(identity), "local-identity"),
+            (new OperationStartedReply("op-1", true, operation), "operation-started"),
+            (new OperationOutcomeReply(true, "op-1", OperationStatus.Succeeded, OperationResultContracts.For(typeof(string)), new StringValue("result"), null, [Diagnostic()]), "operation-outcome"),
+            (new StreamOpenedReply(9), "stream-opened"),
+            (new StatusReply(StatusSnapshot()), "status"),
+            (new StopReply(true), "stop"),
+            (new DrainReply(false), "drain"),
+            (new ControlOkReply(), "control-ok"),
+            (new ReloadReply("catalog-1", "digest-1", "permissive", "4", ["module-a"]), "reload"),
+        ];
+    }
+
+    private static List<(OperationResultValue Value, string Type)> BuildResultValues() =>
+    [
+        (new GameTargetValue(GameTarget()), "game-target"),
+        (new GameTargetCheckpointValue(new GameTargetCheckpoint("cp-1", "game", "Game", "target", "Target", At, "reason", 1, 2, [])), "game-target-checkpoint"),
+        (new GameTargetCheckpointRestoreValue(new GameTargetCheckpointRestore("cp-1", 1, 2, [], [])), "game-target-checkpoint-restore"),
+        (new LaunchOutcomeValue(LaunchOutcome()), "launch-outcome"),
+        (new ContentApplyOutcomeValue(new ContentApplyOutcome(true, "game", "instance", [new ContentPackage("pkg", "Pkg", "mod")], [])), "content-apply-outcome"),
+        (new ContentDeploymentResultValue(new ContentDeploymentResult(true, "op-1", "rev", 1, 2, 3, [])), "content-deployment-result"),
+        (new ContentDeploymentIngestResultValue(new ContentDeploymentIngestResult(true, "op-1", "rev", 1, 2, [])), "content-deployment-ingest-result"),
+        (new ContentPackResultValue(new ContentPackResult(true, "game", "instance", "pack", "1.0.0", "1.1.0", "moved", ["changed"])), "content-pack-result"),
+        (new ContentUpdateResultValue(new ContentUpdateResult("game", "instance", true, "1.0.0", "1.1.0", 2, "updated", ["changed"])), "content-update-result"),
+        (new ContentUpdateCheckOutcomeValue(new ContentUpdateCheckOutcome([new ContentUpdateStatus("game", "instance", "manual", "1.0", "1.1", true, true, "due")], "catalog-1", 17)), "content-update-check-outcome"),
+        (new AccountLoginOutcomeValue(new AccountLoginOutcome(AccountSummary(), true)), "account-login-outcome"),
+        (new AccountRefreshOutcomeValue(new AccountRefreshOutcome(AccountSummary(), true, false)), "account-refresh-outcome"),
+        (new AccountRemoveOutcomeValue(new AccountRemoveOutcome("account", true)), "account-remove-outcome"),
+        (new Int32Value(-7), "int32"),
+        (new Int64Value(long.MaxValue), "int64"),
+        (new BooleanValue(true), "boolean"),
+        (new StringValue("value"), "string"),
+    ];
+
+    private static List<(DaemonStreamEvent Event, string Type)> BuildStreamEvents() =>
+    [
+        (new OperationStreamEvent(new OperationProgressEvent("op-1", 1, At, new OperationProgress("op-1", OperationStatus.Running, "stage", "Stage", 0.5, 1, 2, 3, 4, "item", "summary"))), "operation"),
+        (new OperationStreamEvent(new OperationLogEvent("op-1", 2, At, "info", "log line")), "operation"),
+        (new OperationStreamEvent(new OperationPromptEvent("op-1", 3, At, new OperationPrompt("prompt-1", PromptKind.Text, "Label", "default", false, [new PromptOption("v", "Label")], 0, ["line"], true))), "operation"),
+        (new OperationStreamEvent(new OperationFinishedEvent("op-1", 4, At, OperationStatus.Succeeded, "done", null, OperationResultContracts.For(typeof(int)), [Diagnostic()])), "operation"),
+        (new StateStreamEvent(new DomainChangedEvent(1, At, "targets", "game", "instance", "target", "op-1", [Diagnostic()]) { DaemonEpoch = "epoch-1" }), "state"),
+        (new StateStreamEvent(new CatalogChangedEvent(2, At, "catalog-1", "digest-1", "permissive", "4", ["module-a"])), "state"),
+        (new StateStreamEvent(new ResyncRequiredEvent(3, At, StateResyncReasons.StreamOverflow) { CatalogGeneration = "catalog-1", DaemonEpoch = "epoch-1" }), "state"),
+    ];
+
+    private static ConsentGrant Consent() =>
+        new("plan-1", "hash-1", [EffectKind.Read, EffectKind.Write]);
+
+    private static LaunchCommand LaunchCommand() =>
+        new("game", "target", "identity", "game.exe", false, "127.0.0.1", 25565, "server", true);
+
+    private static LaunchOutcome LaunchOutcome() =>
+        new(
+            true,
+            true,
+            true,
+            null,
+            null,
+            "consent",
+            "caveat",
+            ["recovered"],
+            new LaunchRefusalView("code", "message"),
+            false,
+            [Diagnostic()],
+            "session-1",
+            true);
+
+    private static ApiDiagnostic Diagnostic() =>
+        new(
+            "diag.code",
+            ApiSeverity.Warning,
+            "message",
+            "hint",
+            new Dictionary<string, string> { ["key"] = "value" },
+            [new NextAction("retry", "subject", "op-1", new Dictionary<string, string> { ["step"] = "1" })],
+            "path");
+
+    private static EffectPlanView EffectPlan() =>
+        new(
+            "plan-1",
+            "hash-1",
+            true,
+            [new Effect(EffectKind.Write, "scope", "detail")],
+            [EffectKind.Write],
+            [Diagnostic()]);
+
+    private static LaunchPlanView LaunchPlan(ConsentGrant consent) =>
+        new(
+            "plan-1",
+            "hash-1",
+            true,
+            [new Effect(EffectKind.Process, "launch", "game")],
+            [EffectKind.Process],
+            [Diagnostic()],
+            "plugin",
+            "server",
+            "subject",
+            consent.PlanId,
+            "caveat");
+
+    private static ContentPlanView ContentPlan(ConsentGrant consent, ContentPackage package) =>
+        new(
+            "plan-1",
+            "hash-1",
+            true,
+            [new Effect(EffectKind.Write, "content", "instance")],
+            [EffectKind.Write],
+            [Diagnostic()],
+            "game",
+            "instance",
+            "Display",
+            [package],
+            [new ContentConflict("pkg", "missing", "message")],
+            ["warning"],
+            [new ContentSource("kind", "prefix:", "purpose")]);
+
+    private static ContentDeploymentPlanView DeploymentPlan(ConsentGrant consent) =>
+        new(
+            "plan-1",
+            "hash-1",
+            true,
+            [new Effect(EffectKind.Write, "deployment", "instance")],
+            [EffectKind.Write],
+            [Diagnostic()],
+            "game",
+            "instance",
+            "auto",
+            [new ContentOperation("link", new ContentFileTarget("mods", "mod.jar"), "pkg", "planned")],
+            [new ContentFileConflict(new ContentFileTarget("mods", "mod.jar"), ["pkg"], "duplicate", "message")],
+            ["warning"]);
+
+    private static ContentProfile ContentProfile() =>
+        new(
+            "game",
+            "instance",
+            "Display",
+            "1.0.0",
+            [new ContentEntry("entry", "Entry", "mod", "1.0.0", "source", true, false)],
+            new ContentPolicy());
+
+    private static GameTarget GameTarget() =>
+        new(
+            "game",
+            "Game",
+            "target",
+            "Target",
+            GameTargetKind.Instance,
+            GameTargetIsolation.Isolated,
+            "1.0.0",
+            2,
+            true)
+        {
+            Detail = "detail",
+            Facts = new Dictionary<string, string> { ["loader"] = "vanilla" },
+            Capabilities = ["launch"],
+            CheckpointSets = ["default"],
+        };
+
+    private static AccountSummary AccountSummary() =>
+        new("account", "offline", "user", "profile", new Dictionary<string, string> { ["svc"] = "id" }, false, true, At);
+
+    private static LocalIdentity LocalIdentity() =>
+        new("identity-1", "Player One", At, At.AddMinutes(5));
+
+    private static OperationSummary OperationSummary() =>
+        new(
+            "op-1",
+            "Title",
+            "content.apply",
+            OperationStatus.Running,
+            0.5,
+            "Stage",
+            At,
+            null,
+            4,
+            "game",
+            "target",
+            "module",
+            OperationResultContracts.For(typeof(string)),
+            "act_key",
+            "catalog-1",
+            null,
+            null,
+            [Diagnostic()]);
+
+    private static OverviewSnapshot Overview() =>
+        new(
+            [GameCard()],
+            [AccountSummary()],
+            "account",
+            "catalog-1",
+            17,
+            At,
+            [Diagnostic()]);
+
+    private static GameCard GameCard() =>
+        new(
+            "game",
+            "Game",
+            true,
+            "summary",
+            "installed",
+            "detail",
+            new LauncherGameInstallEvidence("source", "build", At),
+            new GameCapabilities(),
+            new ImageRef(ImageRole.Icon, "icon.png"),
+            "instance",
+            "account",
+            new LauncherIdentityView("account", "account", "Player"),
+            new GameSubjectRef("instance", "instance", "Instance"),
+            [new GameReadinessStep("Ready", true, new NextAction("launch"))],
+            [
+                new LauncherInstanceView(
+                    "instance",
+                    "Instance",
+                    "game",
+                    "1.0.0",
+                    true,
+                    true,
+                    false,
+                    "account"),
+            ],
+            new Dictionary<string, string> { ["fact"] = "value" },
+            new LauncherPlayGameStatsView("game", 60, 1, At, At, 60, 60, [], true, 30),
+            "store",
+            "source",
+            "module",
+            new GameExternalIdentity("kind", "value"),
+            new NextAction("launch"),
+            Diagnostic())
+        {
+            CatalogGeneration = "catalog-1",
+            StateRevision = 17,
+        };
+}

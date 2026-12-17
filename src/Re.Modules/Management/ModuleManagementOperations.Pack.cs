@@ -299,7 +299,10 @@ internal sealed partial class ModuleManagementOperations
         return Directory.EnumerateFiles(moduleDirectory, "*", SearchOption.AllDirectories)
             .Where(file => !Path.GetFileName(file).Equals("module.json", StringComparison.Ordinal))
             .OrderBy(file => Relative(moduleDirectory, file), StringComparer.Ordinal)
-            .Select(file => new ModuleSignedFile(Relative(moduleDirectory, file), Sha256(file)))
+            .Select(file => new ModuleSignedFile(
+                Relative(moduleDirectory, file),
+                Sha256(file),
+                new FileInfo(file).Length))
             .ToList();
     }
 
@@ -342,6 +345,7 @@ internal sealed partial class ModuleManagementOperations
             manifest.Permissions ?? [])
         {
             SignatureVersion = ModuleSignaturePayload.JsonDescriptorVersion,
+            PackageFormat = manifest.PackageFormat,
             Files = files,
             Declarations = manifest.SignatureDeclarations(),
         };

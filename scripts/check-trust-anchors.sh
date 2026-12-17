@@ -10,9 +10,10 @@ command -v openssl >/dev/null || { printf 'check-trust-anchors: openssl is requi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
+source_file=$("$root/scripts/update-anchor-fingerprint.sh" --path)
 # The C# raw string is indented; the shell heredoc is not.
 awk '/UpdatePublicKeyPem = """/{f=1;next} f && /^[[:space:]]*"""/{exit} f' \
-    "$root/src/Re.Cli.App/OfficialTrust.cs" |
+    "$source_file" |
     sed 's/^[[:space:]]*//' >"$tmp/official.pem"
 for script in install.sh install-desktop.sh; do
     awk '/^official_release_public_key=\$\(/{f=1;next} f && /^PEM$/{exit} f' \
@@ -38,8 +39,7 @@ cmp -s "$tmp/official.pem" "$tmp/install-desktop.sh.pem" || {
 # hashes. `openssl pkey -pubout` is the normalization the release workflow uses.
 fingerprint=$(openssl pkey -pubin -in "$tmp/official.pem" -pubout 2>/dev/null |
     sha256sum | awk '{print $1}') || fingerprint=""
-expected=$(sed -n 's/.*PublicKeySha256 = "\([0-9a-f]\{64\}\)".*/\1/p' \
-    "$root/src/Re.Cli.App/OfficialTrust.cs" | head -1)
+expected=$("$root/scripts/update-anchor-fingerprint.sh")
 [ -n "$fingerprint" ] && [ "$fingerprint" = "$expected" ] || {
     printf 'check-trust-anchors: update anchor fingerprint is %s, expected %s\n' \
         "${fingerprint:-unreadable}" "${expected:-missing}" >&2

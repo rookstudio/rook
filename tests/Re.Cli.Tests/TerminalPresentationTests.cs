@@ -1,4 +1,6 @@
+using Re.LauncherHost;
 using FluentAssertions;
+using Re.Cli;
 using Re.Cli.App;
 using Re.Product;
 using Re.Vocab.Core;

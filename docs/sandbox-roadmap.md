@@ -52,7 +52,7 @@ code lands; until then they are not shipped behavior.
 | 0 | Decisions, schemas, owners and finite model checks | ADRs, owners and canonical schema constants accepted; model checks cover inventory, descriptors, revocation domains, policy epoch and flow labels | in progress — ADRs 0003–0008, ownership/custody and finite checks landed; canonical schema ownership waits for the Stage 3 cut |
 | 1 | Passive data-only read path | Sentinel inert through all data/list/verify/update paths; zero forbidden work on passive commands; production and daemon budgets measured on the scale matrix; no guest dependency resolves | in progress — help, library, status, module list/show/audit and completion snapshot paths are passive and sentinel-inert; module inventory is catalog-bound; full 100-sample matrix recorded (module-list p95 97.8/93.1/102.4/173.8 ms at 1/11/101/1001 installed; module-show growth +4.3/+8.9 ms; status/completion/version/helper pass; `--help` still misses its 100 ms p95 budget at ~145 ms pending the CLI rewrite; `module audit` full listing 601.6 ms at 1001) |
 | 2 | Confined execution prototype (Linux x86-64) | One runner passes the real qualification suite; fresh/reserved/broker/composition measurements recorded; no fallback when controls or profile are unavailable | in progress — hardened real helper passes delegated qualification (29 checks); fresh p50 172.1 ms wall/112.3 ms internal and fan-out 2/4/8 p50 175.2/183.8/240.8 ms; no-exec seccomp bootstrap; broker session wires authority/approval/ledger to channel dispatch and fences failure/epoch changes; helper cgroup uses held `O_NOFOLLOW` descriptors; delegated-systemd CI job added; reserved workers deliberately disabled pending measured idle/latency gate and admission remains closed |
-| 3 | Contract cutover and tooling | One generated fixture works through CLI/daemon/desktop; release-member and guest share the generated validation path; upgrade/disable/revocation/recovery/rollback proved; legacy entries refused | in progress — schema IR/validator plus deterministic C#, WIT and Dart generators in `tools/Re.ContractGen` (63 tests, generated C# input/output bounds validator); package format 2 field/refusal and v6 domain-separated canonical JSON signatures added with tests; durable sandbox operation ledger/journal, process-locked durable policy epoch, staged prepare/freeze/approve/commit plan handles and in-lock dispatch initiation foundation with stale-epoch completion fencing (34 host sandbox tests); public contract/manifest/schema cutover, legacy removal, registry enforcement, SDK/testing split and generated fixture remain pending |
+| 3 | Contract cutover and tooling | One generated fixture works through CLI/daemon/desktop; release-member and guest share the generated validation path; upgrade/disable/revocation/recovery/rollback proved; legacy entries refused | in progress — schema IR/validator plus deterministic C#, WIT and Dart generators in `tools/Re.ContractGen` (84 tests, generated C# input/output bounds validator); package format 2 field/refusal and v6 domain-separated canonical JSON signatures added with tests; one shared `ModuleDescriptorCanonical` emitter links schema-IR descriptor generation, signing scripts and the launcher verifier over declarations, targets, routes, schemas, exports/imports/scopes, limits and file byte sizes, with a checked-in generated descriptor fixture plus canonical/bounds/tamper/parity tests; durable sandbox operation ledger/journal, process-locked durable policy epoch, staged prepare/freeze/approve/commit plan handles and in-lock dispatch initiation foundation with stale-epoch completion fencing (34 host sandbox tests); public contract/manifest/schema cutover, legacy removal, registry enforcement, SDK/testing split and generated fixture remain pending |
 | 4 | Capability-family migration | Each migrated family meets the evidence list in [Module isolation](module-sandbox.md#implementation-order-and-release-criteria); no direct privileged effects or rich state crosses the guest seam; release inventory shrinks | planned |
 | 5 | Additional qualified targets | Windows, macOS and component profiles pass the qualification suite separately; support matrix and emergency disable are updated | planned |
 
@@ -379,17 +379,26 @@ capability layers, not mechanically by module:
   cost and reserved-overhead evidence exist.
 - **Cut 3b (pre-cut package/signature foundation; targeted tests green):** `ModuleManifest`
   declares package format 2 and refuses unsupported explicit values; JSON Schema and schema
-  checks include `packageFormat`. `ModuleSignaturePayload` adds domain-separated canonical JSON
-  signature version 6 (`rook.module.descriptor.v6`) binding descriptor identity, declarations,
-  dependency graph, command roots, games, platforms, files and package format; `module pack`
-  emits v6 while older versions remain accepted until the coordinated cut. Tests cover reordered
-  declarations/files, pinned verification, tamper refusal and unsupported package formats.
-  `ModuleContract.Version` 5, manifest schema 5 exactness, removal of legacy authoring/isolated
-  worker paths, registry format 2 enforcement and SDK/testing split remain pending.
-  `scripts/sign-module.sh --v6` emits the same canonical JSON and package format 2; a real
-  signed bundled module was accepted by the gate-built `rl module verify --trust-mode pinned`
-  path; `scripts/check-module-signing.sh` now verifies both v5 and v6 payloads and v6
-  permissions/files tamper refusal, and passes.
+  checks include `packageFormat`, the signature-version 6 enum value and the v6 signed-file
+  byte-size requirement. `ModuleSignaturePayload` version 6 (`rook.module.descriptor.v6`) is
+  emitted by one shared `ModuleDescriptorCanonical` codec linked into `tools/Re.ContractGen`;
+  there is no hand-built signing JSON or jq copy. The canonical descriptor binds publisher,
+  descriptor identity, version, entry digest, host API, package format 2, declarations,
+  dependency graph, command roots, games, platforms, targets, schema references/digests, routes,
+  exports/imports/scopes/limits, descriptor limits and every covered file path, byte size and
+  SHA-256. `tools/Re.ContractGen generate descriptor` emits the checked-in
+  `fixture-module.descriptor.json` from `fixture-module.schema.json`; `signing-payload` and
+  `scripts/sign-module.sh --v6` use the same emitter; `scripts/check-module-signing.sh`
+  verifies both v5 and v6 payloads plus tamper refusal. Tests cover canonical determinism,
+  field coverage, descriptor bounds/closed-shape refusal, generated fixture roundtrip, shell
+  signing payload parity with `ModuleSignaturePayload`, and missing/mismatched v6 file sizes
+  (84 ContractGen tests and the focused Re.Modules signature/manifest tests pass;
+  `check-module-schema.sh`, `check-module-signing.sh` and `check-trust-anchors.sh` pass).
+  `module pack` emits v6 while older versions remain accepted until the coordinated cut.
+  `ModuleContract.Version` 5, manifest schema 5 exactness, removal of legacy v1-v5 payload paths
+  and authoring/isolated worker paths, registry format 2 enforcement, loader consumption and
+  external verification of generated descriptors, and the SDK/testing split remain pending for
+  the one coordinated Stage 3 cut.
 - **Cut 2g/3c (durable ledger, epoch and locked claim foundation; selected host tests green):**
   `SandboxFileOperationLedger` persists claims, step states and operation bindings as bounded
   atomic JSON, reloads malformed or contradictory state fail-closed, and

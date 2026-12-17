@@ -40,8 +40,9 @@ public sealed class PlatformStatusCommand(PlatformStatusSource source)
     {
         // One broken module must not hide every other game's next step: the shared projection
         // isolates a failed inspection as a typed "unknown" row and reads each game exactly once.
-        var views = await GameStatusProjection.InspectAsync(
+        var results = await GameStatusProjection.InspectAsync(
             source.Games, source.Stats, ct).ConfigureAwait(false);
+        var views = results.Select(ProjectView).ToArray();
         if (views.Length == 0)
         {
             return new RichProductResult(
@@ -78,16 +79,16 @@ public sealed class PlatformStatusCommand(PlatformStatusSource source)
         var catalog = new List<LauncherGameView>();
         foreach (var view in views)
         {
-            var next = view.Next ?? GameStatusProjection.Ready;
+            var next = view.Next ?? Ready;
             fields.Add(new ResultField("Ecosystem", view.DisplayName));
             fields.Add(new ResultField("Ready", view.Ready ? "ready" : "not ready"));
             fields.Add(new ResultField("Summary", view.Summary));
             fields.Add(new ResultField("Next", next));
             if (view.Stats is { } stats)
             {
-                fields.Add(new ResultField("Playtime", GameStatusProjection.Playtime(stats.TotalSeconds)));
+                fields.Add(new ResultField("Playtime", Playtime(stats.TotalSeconds)));
                 if (stats.LastPlayedAt is { } last)
-                    fields.Add(new ResultField("Last played", GameStatusProjection.When(last)));
+                    fields.Add(new ResultField("Last played", When(last)));
             }
 
             // Status is an action list for this machine, not a catalogue: keep installed/local
@@ -169,9 +170,9 @@ public sealed class PlatformStatusCommand(PlatformStatusSource source)
         var cards = games.Select(game =>
         {
             var playtime = game.Stats is { TotalSeconds: > 0 } stats
-                ? $" ({GameStatusProjection.Playtime(stats.TotalSeconds)})" : string.Empty;
+                ? $" ({Playtime(stats.TotalSeconds)})" : string.Empty;
             var fields = new List<PresentedField>();
-            var next = game.Next is GameStatusProjection.Ready ? null : game.Next;
+            var next = game.Next is Ready ? null : game.Next;
             var summary = SummaryForTerminal(game);
             if (!string.IsNullOrWhiteSpace(summary) && summary != next)
                 fields.Add(PresentedField.Of(string.Empty, summary));
@@ -192,7 +193,7 @@ public sealed class PlatformStatusCommand(PlatformStatusSource source)
         // Storefront probes can append a machine-local search trace after the actual failure.
         // Keep that evidence in the payload; on the overview use the provider's short reason.
         if (game.InstallState == LauncherGameInstallState.Unavailable
-            && game.Next is { Length: > 0 } and not GameStatusProjection.Ready
+            && game.Next is { Length: > 0 } and not Ready
             && game.Summary.Contains("; searched ", StringComparison.Ordinal)
             && game.Summary.IndexOf(". ", StringComparison.Ordinal) is var end && end >= 0)
             return game.Summary[..(end + 1)];
@@ -208,191 +209,45 @@ public sealed class PlatformStatusCommand(PlatformStatusSource source)
     private static string StoreName(string value) =>
         char.ToUpperInvariant(value[0]) + value[1..];
 
-    /// <summary>The store label a card groups under: the store that owns the install when named,
-    /// otherwise the first external store the game declares.</summary>
-    internal static string? StoreOf(LauncherGameView game)
-    {
-        if (!string.IsNullOrWhiteSpace(game.OwningStore))
-            return game.OwningStore.Trim();
-        foreach (var store in game.Capabilities.ExternalStores ?? [])
-        {
-            if (!string.IsNullOrWhiteSpace(store))
-                return store.Trim();
-        }
-        return null;
-    }
-
-    /// <summary>The next thing a person should run: the first undone step that names a command,
-    /// otherwise the last step that names one, otherwise <c>ready</c>.</summary>
-    internal static string Next(GameStatus status) => GameStatusProjection.Next(status);
-}
-
-/// <summary>Input for <see cref="PlatformStatusCommand"/>: it takes none.</summary>
-public sealed record PlatformStatusInput();
-
-/// <summary>The live game registry and play-time sources one platform status read aggregates.</summary>
-public sealed record PlatformStatusSource(
-    IGameStatusRegistry Games,
-    IPlayStats? Stats = null);
-
-/// <summary>The single inspection and wire projection shared by <c>rl status</c> and
-/// <c>rl overview</c>, so one game is read once and both surfaces agree on the next command.</summary>
-internal static class GameStatusProjection
-{
-    /// <summary>The word shown when nothing is left to do.</summary>
     internal const string Ready = "ready";
 
-    /// <summary>Reads the registry's snapshot, then inspects every game exactly once. The registry
-    /// re-queries its providers on this call, so a card that appeared or vanished in an external
-    /// library is visible without rebuilding the plugin graph.</summary>
-    internal static async Task<LauncherGameView[]> InspectAsync(
-        IGameStatusRegistry registry,
-        IPlayStats? stats,
-        CancellationToken ct)
+    /// <summary>Projects one typed inspection result into the CLI wire view. Formatting, argv hints
+    /// and store grouping belong to the terminal adapter, never to <c>Re.Application</c>.</summary>
+    internal static LauncherGameView ProjectView(GameStatusProjectionResult result)
     {
-        ArgumentNullException.ThrowIfNull(registry);
-        var games = await registry.ListAsync(ct).ConfigureAwait(false);
-        return await InspectAsync(games, stats, ct).ConfigureAwait(false);
-    }
-
-    /// <summary>Inspects every game once, isolates a failed inspection to its own row, and keeps
-    /// one card when an external store and a dedicated module describe the same display name.</summary>
-    internal static async Task<LauncherGameView[]> InspectAsync(
-        IReadOnlyList<IGameStatus> games,
-        IPlayStats? stats,
-        CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(games);
-        var statsById = await GameStatusPlayProjection.ReadAllAsync(stats, ct).ConfigureAwait(false);
-        var views = await Task.WhenAll(games.Select(game => InspectAsync(game, statsById, ct)))
-            .ConfigureAwait(false);
-        return Deduplicate(views);
-    }
-
-    /// <summary>Reads one game and projects it, turning a failure into a typed unavailable row
-    /// instead of a failed platform read.</summary>
-    internal static async Task<LauncherGameView> InspectAsync(
-        IGameStatus game,
-        IPlayStats? stats,
-        CancellationToken ct)
-    {
-        var gameStats = await GameStatusPlayProjection.ReadGameAsync(stats, game.Id, ct)
-            .ConfigureAwait(false);
-        var statsById = gameStats is null
-            ? EmptyStats
-            : new Dictionary<string, GameStats>(StringComparer.Ordinal)
-            {
-                [gameStats.GameId] = gameStats,
-            };
-        return await InspectAsync(game, statsById, ct).ConfigureAwait(false);
-    }
-
-    private static async Task<LauncherGameView> InspectAsync(
-        IGameStatus game,
-        IReadOnlyDictionary<string, GameStats> statsById,
-        CancellationToken ct)
-    {
-        try
+        ArgumentNullException.ThrowIfNull(result);
+        var status = result.Status;
+        return new LauncherGameView(
+            status.Id,
+            status.DisplayName,
+            status.Ready,
+            status.Summary,
+            result.InspectionError is null ? Next(status) : null,
+            status.Steps.Select(step => new LauncherStepView(step.Label, step.Done, step.Command))
+                .ToArray(),
+            status.Instances,
+            status.SelectedInstanceId,
+            status.SelectedAccountId)
         {
-            var status = await game.InspectAsync(ct).ConfigureAwait(false);
-            var gameStats = statsById.GetValueOrDefault(status.Id)
-                ?? statsById.GetValueOrDefault(game.Id);
-            var projected = GameStatusPlayProjection.Apply(status, gameStats);
-            return Project(projected) with
-            {
-                Stats = StatsView(gameStats),
-            };
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            return Failed(game.Id, game.DisplayName, exception.Message);
-        }
+            Targets = status.Targets
+                .Select(target => GameTargetTokens.View(target) with { Activity = target.Activity })
+                .ToArray(),
+            Capabilities = status.Capabilities,
+            InstallState = status.InstallState,
+            InstallDetail = status.InstallDetail,
+            InstallEvidence = status.InstallEvidence,
+            Image = status.Image,
+            SelectedSubject = status.SelectedSubject,
+            SelectedIdentity = status.SelectedIdentity,
+            NextCommand = status.NextCommand,
+            Facts = status.Facts,
+            OwningStore = status.OwningStore,
+            Source = status.Source,
+            Kind = status.Kind,
+            ExternalIdentity = status.ExternalIdentity,
+            Stats = result.Stats,
+        };
     }
-
-    private static readonly IReadOnlyDictionary<string, GameStats> EmptyStats =
-        new Dictionary<string, GameStats>(StringComparer.Ordinal);
-
-    private static LauncherPlayGameStatsView? StatsView(GameStats? game)
-    {
-        if (game is null)
-            return null;
-        var currentSeconds = game.CurrentSession is { } current
-            ? Math.Max(0, (long)(DateTimeOffset.UtcNow - current.StartedAt).TotalSeconds)
-            : 0;
-        return new LauncherPlayGameStatsView(
-            game.GameId,
-            game.TotalSeconds,
-            game.SessionCount,
-            game.FirstPlayedAt,
-            game.LastPlayedAt,
-            game.LastSessionSeconds,
-            game.LongestSessionSeconds,
-            game.Instances,
-            game.CurrentSession is not null,
-            currentSeconds);
-    }
-
-    /// <summary>The play-time block for one game, isolated from its own status read: a broken
-    /// stats store must not turn a working game into an unavailable row.</summary>
-    internal static async Task<LauncherPlayGameStatsView?> StatsAsync(
-        IPlayStats? stats,
-        string gameId,
-        CancellationToken ct)
-    {
-        var game = await GameStatusPlayProjection.ReadGameAsync(stats, gameId, ct)
-            .ConfigureAwait(false);
-        return StatsView(game);
-    }
-
-    /// <summary>A compact human duration. The typed payload keeps raw seconds.</summary>
-    internal static string Playtime(long seconds)
-    {
-        if (seconds <= 0)
-            return "never";
-        var hours = seconds / 3600;
-        var minutes = seconds % 3600 / 60;
-        return hours > 0 ? $"{hours}h {minutes}m" : $"{minutes}m";
-    }
-
-    /// <summary>A stable local timestamp for cards and fields.</summary>
-    internal static string When(DateTimeOffset value) =>
-        value.ToLocalTime().ToString("u", CultureInfo.InvariantCulture);
-
-    /// <summary>Projects the one status a game returns into the wire row a GUI reads.</summary>
-    internal static LauncherGameView Project(GameStatus status) => new(
-        status.Id,
-        status.DisplayName,
-        status.Ready,
-        status.Summary,
-        Next(status),
-        status.Steps.Select(step => new LauncherStepView(step.Label, step.Done, step.Command))
-            .ToArray(),
-        status.Instances,
-        status.SelectedInstanceId,
-        status.SelectedAccountId)
-    {
-        Targets = status.Targets
-            .Select(target => GameTargetTokens.View(target) with { Activity = target.Activity })
-            .ToArray(),
-        Capabilities = status.Capabilities,
-        InstallState = status.InstallState,
-        InstallDetail = status.InstallDetail,
-        InstallEvidence = status.InstallEvidence,
-        Image = status.Image,
-        SelectedSubject = status.SelectedSubject,
-        SelectedIdentity = status.SelectedIdentity,
-        NextCommand = status.NextCommand,
-        Facts = status.Facts,
-        OwningStore = status.OwningStore,
-        Source = status.Source,
-        Kind = status.Kind,
-        ExternalIdentity = status.ExternalIdentity,
-    };
-
-    /// <summary>A failed inspection is a typed unavailable row, not a failed platform read.</summary>
-    internal static LauncherGameView Failed(string id, string displayName, string error) =>
-        new(id, displayName, Ready: false, Summary: $"inspection failed: {error}", Next: null,
-            Steps: [], Instances: [], SelectedInstanceId: null, SelectedAccountId: null);
 
     /// <summary>The next thing a person should run: the first undone step that names a command,
     /// otherwise the last step that names one, otherwise <c>ready</c>.</summary>
@@ -418,75 +273,46 @@ internal static class GameStatusProjection
         return Ready;
     }
 
-    /// <summary>Renders the typed next command as the same shell line text surfaces already show.
-    /// The route is the command path without the <c>rl</c> prefix.</summary>
+    /// <summary>Renders the typed next command as the shell line terminal surfaces show.</summary>
     internal static string CommandLine(LauncherNextCommand command)
     {
         ArgumentNullException.ThrowIfNull(command);
         return command.ToCommandLine();
     }
 
-    /// <summary>Two cards that name the same external identity describe one game; keep the winner
-    /// by source rank, then source token and game id ordinal. Other cards still collapse by the
-    /// legacy display-name rule, preferring a dedicated module over an external storefront card.
-    /// </summary>
-    private static LauncherGameView[] Deduplicate(LauncherGameView[] games)
+    /// <summary>A compact human duration. The typed payload keeps raw seconds.</summary>
+    internal static string Playtime(long seconds)
     {
-        var ordered = new List<LauncherGameView>(games.Length);
-        var byIdentity = new Dictionary<(string Kind, string Value), int>();
-        foreach (var game in games)
-        {
-            if (game.ExternalIdentity is not { } identity)
-            {
-                ordered.Add(game);
-                continue;
-            }
-
-            var key = (identity.Kind ?? string.Empty, identity.Value ?? string.Empty);
-            if (!byIdentity.TryGetValue(key, out var index))
-            {
-                byIdentity[key] = ordered.Count;
-                ordered.Add(game);
-                continue;
-            }
-
-            if (Precedes(game, ordered[index]))
-                ordered[index] = game;
-        }
-
-        var result = new List<LauncherGameView>(ordered.Count);
-        var byName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        foreach (var game in ordered)
-        {
-            if (!byName.TryGetValue(game.DisplayName, out var index))
-            {
-                byName[game.DisplayName] = result.Count;
-                result.Add(game);
-                continue;
-            }
-
-            if (IsExternal(result[index]) && !IsExternal(game))
-                result[index] = game;
-        }
-
-        return result.ToArray();
+        if (seconds <= 0)
+            return "never";
+        var hours = seconds / 3600;
+        var minutes = seconds % 3600 / 60;
+        return hours > 0 ? $"{hours}h {minutes}m" : $"{minutes}m";
     }
 
-    private static bool Precedes(LauncherGameView candidate, LauncherGameView current)
-    {
-        var rank = GameCardSources.Rank(candidate.Source)
-            .CompareTo(GameCardSources.Rank(current.Source));
-        if (rank != 0)
-            return rank < 0;
-        var source = StringComparer.Ordinal.Compare(
-            candidate.Source ?? string.Empty, current.Source ?? string.Empty);
-        return source != 0
-            ? source < 0
-            : StringComparer.Ordinal.Compare(candidate.Id, current.Id) < 0;
-    }
+    /// <summary>A stable local timestamp for cards and fields.</summary>
+    internal static string When(DateTimeOffset value) =>
+        value.ToLocalTime().ToString("u", CultureInfo.InvariantCulture);
 
-    private static bool IsExternal(LauncherGameView game) =>
-        !string.Equals(game.Source, GameCardSources.Module, StringComparison.OrdinalIgnoreCase)
-        && (PlatformStatusCommand.StoreOf(game) is not null
-            || GameCardSources.Rank(game.Source) >= GameCardSources.Rank(GameCardSources.Store));
+    /// <summary>The store label a card groups under: the store that owns the install when named,
+    /// otherwise the first external store the game declares.</summary>
+    internal static string? StoreOf(LauncherGameView game)
+    {
+        if (!string.IsNullOrWhiteSpace(game.OwningStore))
+            return game.OwningStore.Trim();
+        foreach (var store in game.Capabilities.ExternalStores ?? [])
+        {
+            if (!string.IsNullOrWhiteSpace(store))
+                return store.Trim();
+        }
+        return null;
+    }
 }
+
+/// <summary>Input for <see cref="PlatformStatusCommand"/>: it takes none.</summary>
+public sealed record PlatformStatusInput();
+
+/// <summary>The live game registry and play-time sources one platform status read aggregates.</summary>
+public sealed record PlatformStatusSource(
+    IGameStatusRegistry Games,
+    IPlayStats? Stats = null);

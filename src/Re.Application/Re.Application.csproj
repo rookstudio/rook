@@ -5,12 +5,18 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Re.Application.Tests" />
+    <InternalsVisibleTo Include="Re.LauncherHost" />
+    <InternalsVisibleTo Include="Re.Daemon" />
+    <InternalsVisibleTo Include="Re.Cli.Tests" />
+    <InternalsVisibleTo Include="Re.Modules" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" />
     <ProjectReference Include="..\..\..\rook-core\src\Re.Kernel.Contracts\Re.Kernel.Contracts.csproj" />
     <ProjectReference Include="..\..\..\rook-core\src\Re.Vocab.Core\Re.Vocab.Core.csproj" />
     <ProjectReference Include="..\Re.Module.Contracts\Re.Module.Contracts.csproj" />
+    <ProjectReference Include="..\Re.Product\Re.Product.csproj" />
+    <ProjectReference Include="..\Re.Accounts\Re.Accounts.csproj" />
     <ProjectReference Include="..\Re.Host\Re.Host.csproj" />
     <ProjectReference Include="..\Re.Kernel\Re.Kernel.csproj" />
     <ProjectReference Include="..\Re.GameKit\Re.GameKit.csproj" />

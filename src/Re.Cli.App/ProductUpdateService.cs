@@ -1,3 +1,4 @@
+using Re.LauncherHost;
 using System.Diagnostics;
 using System.Formats.Tar;
 using System.IO.Compression;

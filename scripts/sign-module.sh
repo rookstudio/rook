@@ -9,9 +9,13 @@
 # binds the graph and command roots but not platforms; version 3 binds the declarations
 # but not the graph; version 2 covers files only; version 1 covers the entry assembly
 # digest only. --v6 emits domain-separated canonical JSON over the static descriptor,
-# package format 2, declarations, dependency graph and sorted file digests. Pass
-# --v4, --v3, --v2 or --v1 to emit an older payload.
+# package format 2, declarations, dependency graph, routes/schemas/exports/imports/scopes/limits
+# and sorted file sizes and digests. Pass --v4, --v3, --v2 or --v1 to emit an older payload.
 set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=lib/contract-gen.sh
+. "$root/scripts/lib/contract-gen.sh"
 
 usage() {
   printf 'Usage: %s <package-directory> <ec-private-key.pem> [--v1|--v2|--v3|--v4|--v6]\n' "$0" >&2
@@ -64,9 +68,11 @@ if [ "$signature_version" -eq 1 ]; then
   # Version 1 canonical text: identity, entry digest and sorted permissions only.
   printf '%s\n%s\n%s\n%s\n%s\n' "$id" "$version" "$sha" "$minimum" "$permissions" >"$payload"
 elif [ "$signature_version" -eq 6 ]; then
-  # Version 6 canonical JSON: a UTF-8 domain prefix followed by one deterministic descriptor
-  # document binding the declarations, dependency graph, games, command roots, package format
-  # and every covered file. Field and array order must match ModuleSignaturePayload.
+  # Version 6 canonical JSON is emitted by the shared Re.ContractGen descriptor emitter: a
+  # UTF-8 domain prefix followed by one deterministic descriptor document binding the
+  # declarations, dependency graph, games, command roots, package format, routes, schemas,
+  # exports/imports/scopes/limits and every covered file size and digest. Shell signing and the
+  # launcher verifier share the same code; no jq copy of the canonical shape exists.
   files_tsv="${payload}.files"
   : >"$files_tsv"
   (
@@ -75,27 +81,24 @@ elif [ "$signature_version" -eq 6 ]; then
   ) | LC_ALL=C sort | while IFS= read -r relative; do
     [ -n "$relative" ] || continue
     digest=$(sha256sum "$package/$relative" | cut -d' ' -f1)
-    printf '%s\t%s\n' "$relative" "$digest" >>"$files_tsv"
+    bytes=$(wc -c <"$package/$relative" | tr -d '[:space:]')
+    printf '%s\t%s\t%s\n' "$relative" "$digest" "$bytes" >>"$files_tsv"
   done
   [ -s "$files_tsv" ] || {
     printf 'No files to sign in %s\n' "$package" >&2
     exit 1
   }
-  grep -qxF "$assembly"$'\t'"$sha" "$files_tsv" || {
+  grep -qxF "$assembly"$'\t'"$sha"$'\t'"$(wc -c <"$package/$assembly" | tr -d '[:space:]')" "$files_tsv" || {
     printf 'Entry assembly %s is not in the generated file list\n' "$assembly" >&2
     exit 1
   }
   jq -R -s '
     split("\n")
-    | map(select(length > 0) | split("\t") | {path: .[0], sha256: .[1]})
+    | map(select(length > 0) | split("\t") | {path: .[0], sha256: .[1], bytes: (.[2] | tonumber)})
   ' "$files_tsv" >"${payload}.files.json"
-  descriptor=$(jq -c -a \
-    --arg sha "$sha" \
-    --argjson version "$signature_version" \
-    --argjson files "$(cat "${payload}.files.json")" \
-    -f "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/module-descriptor-v6.jq" \
-    "$package/module.json")
-  { printf 'rook.module.descriptor.v6\n'; printf '%s' "$descriptor"; } >"$payload"
+  rook_contract_gen signing-payload \
+    "$package/module.json" "${payload}.files.json" \
+    --signature-version 6 --output "$payload"
 else
   # Version 2, 3 and 4 cover every file except module.json itself. Paths are relative
   # to the package directory, use forward slashes and are sorted by ordinal path.
@@ -211,10 +214,12 @@ if [ "$signature_version" -eq 1 ]; then
     "$package/module.json" >"$package/module.json.new"
 else
   files_json="${payload}.files.json"
-  jq -R -s '
-    split("\n")
-    | map(select(length > 0) | split("\t") | {path: .[0], sha256: .[1]})
-  ' "${payload}.files" >"$files_json"
+  if [ "$signature_version" -ne 6 ]; then
+    jq -R -s '
+      split("\n")
+      | map(select(length > 0) | split("\t") | {path: .[0], sha256: .[1]})
+    ' "${payload}.files" >"$files_json"
+  fi
   jq --arg sha "$sha" --arg signature "$signature" \
     --argjson files "$(cat "$files_json")" --argjson version "$signature_version" \
     '.sha256 = $sha

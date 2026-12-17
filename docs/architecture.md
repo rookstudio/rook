@@ -39,8 +39,9 @@ contracts; a game name does not appear in core or in the launcher's shared compo
 |---|---|---|
 | `src/Re.Host` | internal, bundled in SDK | Extension-point broker: plugin registration, policy and trust, component migrations, diagnostics, command registry and dispatcher. Product plugins do not reference it; trusted module authors get host workflows through the SDK package. |
 | `src/Re.Cli.UiKit` | library, not a standalone package | Composable Spectre primitives, bounded raster previews, renderers, fallback presentation and theme tokens. |
-| `src/Re.Cli` | library, not a standalone package | Dynamic `Respect.CommandLine` surface over a live host, including platform and diagnostic command declarations; game declarations arrive from modules. |
-| `src/Re.Cli.App` | executable (`rl`) | Platform-only composition root. Wires durable state, jobs, credentials, workflows, the daemon and module discovery; it references no game. |
+| `src/Re.Cli` | library, not a standalone package | Dynamic `Respect.CommandLine` surface over a live host, including platform and diagnostic command declarations and the launcher help renderer; game declarations arrive from modules. |
+| `src/Re.LauncherHost` | internal, not a standalone package | Composition root: bootstrap/global options, the data-only passive router and read-model stores, active CLI composition, daemon generations, catalog/read-model publication and the one surface build/capture. Exposes composed runtime services to CLI adapters. |
+| `src/Re.Cli.App` | executable (`rl`) | Thin entrypoint: runs `Re.LauncherHost` and contributes the CLI platform product plugin set; references no game. |
 | `src/Re.Modules` | internal | Host-side module loader, manifest trust verification, local deployment, registry client and the `rl module *` management surface. The module contract itself lives in `Re.Module.Contracts`. |
 | `src/Re.Module.Sdk` | packable | Full module package for games: contracts, compatibility shim and the host, kernel, local-path and terminal UI implementations. |
 | `src/Re.Module.Contracts` | packable | Module contract assembly and thin package: entry contract, conformance, product/account/share seams, progress and daemon submit contracts. No host or native dependencies. |

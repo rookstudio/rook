@@ -57,6 +57,11 @@ internal sealed record ContractSchema(
     IReadOnlyList<NamedType> Types,
     IReadOnlyList<Operation> Operations)
 {
+    /// <summary>Optional closed module descriptor declaration parsed from the same schema IR.
+    /// It is not part of the operation-schema digest; the generated descriptor references this
+    /// schema's digest separately.</summary>
+    internal ContractDescriptorSpec? Descriptor { get; init; }
+
     internal const int CurrentSchemaVersion = 1;
     internal const int MaxSchemaBytes = 1_048_576;
     internal const int MaxTypes = 128;

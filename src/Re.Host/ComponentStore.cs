@@ -107,6 +107,8 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
         _definitions.Add(definition.Id, definition);
     }
 
+    internal bool IsRegistered(string id) => _definitions.ContainsKey(id);
+
     public async Task<T?> GetAsync<T>(EntityRef entity, CancellationToken ct = default) where T : class
     {
         RejectReserved(entity);

@@ -78,12 +78,32 @@ public static class ReCliApplication
         IEnumerable<ReCliGroup>? groups = null,
         IReadOnlySet<string>? isolatedPluginIds = null,
         ICommandInvoker? isolatedInvoker = null,
+        IReadOnlyList<IDynamicCommandSource>? dynamicSources = null) =>
+        CreateWithSurface(
+            host,
+            out _,
+            options,
+            groups,
+            isolatedPluginIds,
+            isolatedInvoker,
+            dynamicSources);
+
+    /// <summary>Creates the application and exposes the admitted surface it was built from so a
+    /// host can publish a read model without building the surface a second time.</summary>
+    internal static CommandLineApplication CreateWithSurface(
+        PluginHost host,
+        out ReCliSurface admittedSurface,
+        ApplicationOptions? options = null,
+        IEnumerable<ReCliGroup>? groups = null,
+        IReadOnlySet<string>? isolatedPluginIds = null,
+        ICommandInvoker? isolatedInvoker = null,
         IReadOnlyList<IDynamicCommandSource>? dynamicSources = null)
     {
         ArgumentNullException.ThrowIfNull(host);
 
         var built = BuildSurface(host, dynamicSources, captureContributions: true);
         var surface = built.Surface;
+        admittedSurface = surface;
         var declaredGroups = (groups ?? [])
             .GroupBy(group => group.Name, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
@@ -117,7 +137,6 @@ public static class ReCliApplication
             app.AddInvoker(isolatedInvoker);
         var providers = new List<ICompletionProvider>();
         var routes = new List<RespectAdapter.CommandRoute>();
-        var occupied = new HashSet<string>(StringComparer.Ordinal);
         var claimedIds = new HashSet<RespectCommandId>();
 
         var isolatedTarget = ProcessInvocationTargets.For(IsolatedWorkerName);
@@ -150,7 +169,6 @@ public static class ReCliApplication
             }
 
             routes.Add(route);
-            occupied.Add(PathKey(route.Path));
             claimedIds.Add(route.Id);
         }
 
@@ -165,7 +183,6 @@ public static class ReCliApplication
                     command.Source, command.Declaration, app.Options));
 
             routes.Add(route);
-            occupied.Add(PathKey(route.Path));
             claimedIds.Add(route.Id);
         }
 
@@ -174,7 +191,7 @@ public static class ReCliApplication
 
         // Groups are synthesized once over all routes, not per plugin: contributions are
         // re-attributed to the provider's own SourceId, so per-plugin groups would shadow each other.
-        foreach (var group in Groups(routes, occupied, claimedIds, declaredGroups))
+        foreach (var group in SynthesizeGroups(routes, claimedIds, declaredGroups))
         {
             app.Registry.Register(group);
             // Embedders can supply their own resolver for a group, even after creation.
@@ -479,12 +496,14 @@ public static class ReCliApplication
     /// of its own occupies. Without them the catalog drops the children with a stderr diagnostic; a
     /// bare group answers <c>MissingSubcommand</c> and exit 2. A group's summary and rank come from
     /// the composition that owns its commands; the CLI only supplies a mechanical fallback.</summary>
-    private static IEnumerable<CommandContribution> Groups(
+    internal static IEnumerable<CommandContribution> SynthesizeGroups(
         IReadOnlyList<RespectAdapter.CommandRoute> routes,
-        HashSet<string> occupied,
         IReadOnlySet<RespectCommandId> claimedIds,
         IReadOnlyDictionary<string, ReCliGroup> declaredGroups)
     {
+        var occupied = routes
+            .Select(route => PathKey(route.Path))
+            .ToHashSet(StringComparer.Ordinal);
         var synthesized = new HashSet<string>(StringComparer.Ordinal);
         var reservedIds = new HashSet<RespectCommandId>(claimedIds);
         var groups = new List<CommandContribution>();

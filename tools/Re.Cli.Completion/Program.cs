@@ -18,7 +18,7 @@ if (application is null || line is null)
 string path;
 try
 {
-    path = explicitPath ?? Re.Cli.App.CompletionProfilePaths.FromEnvironment();
+    path = explicitPath ?? Re.LauncherHost.CompletionProfilePaths.FromEnvironment();
 }
 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
     or ArgumentException or InvalidOperationException or NotSupportedException)

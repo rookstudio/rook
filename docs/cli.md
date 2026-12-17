@@ -97,14 +97,22 @@ rl module registry install minecraft
 rl status
 ```
 
+`Re.LauncherHost` owns the passive router and the host-owned read models; `rl` is a thin
+entrypoint over it, and the passive path constructs no `PluginHost` and loads no module code.
 `rl --help`, group/command `--help`, `rl module list`, `rl module show`, `rl module audit`,
 `rl module schema`, `rl library list`, `rl library show`, `rl cache status`, default `rl status`,
 shell completion script generation (`rl completion bash|zsh|fish|powershell`) and fresh-snapshot
 `rl completion complete -- <line>` queries render without a product store or module loading.
 `rl status --refresh` and `rl library list|show --refresh` are explicit live refreshes that
 republish their snapshots; missing or stale snapshots report `unknown`/`stale` and never start a
-provider. Help and library render from the active startup read-model snapshots; before the first
-active startup, help falls back to built-in root help and library reports unknown.
+provider. Help uses the packaged seed only when the profile has no catalog state. With profile
+catalog state it reads a compatible profile snapshot: a readable snapshot with an unsupported
+schema or that does not match the current build, scope, trust mode, catalog generation or catalog
+mutation revision falls through to the active composition, which rebuilds and republishes the
+surface, while a missing or corrupt snapshot renders minimal built-in root help. Root and
+dynamic-root help also falls through to the active composition when the stored surface declares
+dynamic command roots. Library renders from
+its profile snapshot and reports `unknown` until one exists.
 
 The same CLI is the authoring surface; no source checkout is required:
 

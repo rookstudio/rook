@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
+    <PackageDescription>Re.Daemon.Client — typed daemon client: framed multiplexed connection, handshake/version negotiation, reconnect/replay/resync, IApplicationApi proxy, operation handles, control lifecycle and detached process launcher.</PackageDescription>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Re.Daemon.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Re.Product" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Re.Daemon.Protocol\Re.Daemon.Protocol.csproj" />
+    <ProjectReference Include="..\Re.Product\Re.Product.csproj" />
+  </ItemGroup>
+</Project>

@@ -10,6 +10,1557 @@ type Re.Module.Sdk.ExtensionPointSlot<TContribution>
 type Re.Product.AccountCompleter
   ctor(Re.Product.IAccountListing)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.CompletionCandidate>> CompleteAsync(Re.Contracts.Commands.CompletionRequest, System.Threading.CancellationToken)
+type Re.Product.Api.AccountLoginCommand
+  ctor(System.String, System.String, System.String)
+  method Re.Product.Api.AccountLoginCommand <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.AccountLoginCommand)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.AccountLoginCommand, Re.Product.Api.AccountLoginCommand)
+  method System.Boolean op_Inequality(Re.Product.Api.AccountLoginCommand, Re.Product.Api.AccountLoginCommand)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String)
+  property System.String Name
+  property System.String Provider
+  property System.String UsernameHint
+type Re.Product.Api.AccountLoginOutcome
+  ctor(Re.Product.Api.AccountSummary, System.Boolean)
+  method Re.Product.Api.AccountLoginOutcome <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.AccountLoginOutcome)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.AccountLoginOutcome, Re.Product.Api.AccountLoginOutcome)
+  method System.Boolean op_Inequality(Re.Product.Api.AccountLoginOutcome, Re.Product.Api.AccountLoginOutcome)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Product.Api.AccountSummary, ref System.Boolean)
+  property Re.Product.Api.AccountSummary Account
+  property System.Boolean Selected
+type Re.Product.Api.AccountRefreshOutcome
+  ctor(Re.Product.Api.AccountSummary, System.Boolean, System.Boolean)
+  method Re.Product.Api.AccountRefreshOutcome <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.AccountRefreshOutcome)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.AccountRefreshOutcome, Re.Product.Api.AccountRefreshOutcome)
+  method System.Boolean op_Inequality(Re.Product.Api.AccountRefreshOutcome, Re.Product.Api.AccountRefreshOutcome)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Product.Api.AccountSummary, ref System.Boolean, ref System.Boolean)
+  property Re.Product.Api.AccountSummary Account
+  property System.Boolean CredentialsRotated
+  property System.Boolean OldCredentialCleanupPending
+type Re.Product.Api.AccountRemoveOutcome
+  ctor(System.String, System.Boolean)
+  method Re.Product.Api.AccountRemoveOutcome <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.AccountRemoveOutcome)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.AccountRemoveOutcome, Re.Product.Api.AccountRemoveOutcome)
+  method System.Boolean op_Inequality(Re.Product.Api.AccountRemoveOutcome, Re.Product.Api.AccountRemoveOutcome)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Boolean)
+  property System.Boolean Removed
+  property System.String AccountId
+type Re.Product.Api.AccountSummary
+  ctor(System.String, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, System.Boolean, System.Boolean, System.Nullable<System.DateTimeOffset>, Re.Accounts.AccountHealth)
+  method Re.Product.Api.AccountSummary <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.AccountSummary)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.AccountSummary, Re.Product.Api.AccountSummary)
+  method System.Boolean op_Inequality(Re.Product.Api.AccountSummary, Re.Product.Api.AccountSummary)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, ref System.Boolean, ref System.Boolean, ref System.Nullable<System.DateTimeOffset>, ref Re.Accounts.AccountHealth)
+  property Re.Accounts.AccountHealth Health
+  property System.Boolean Offline
+  property System.Boolean Selected
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Profiles
+  property System.Nullable<System.DateTimeOffset> ExpiresAt
+  property System.String Id
+  property System.String ProfileId
+  property System.String Provider
+  property System.String Username
+type Re.Product.Api.AccountsQuery
+  ctor(System.Boolean, System.String)
+  method Re.Product.Api.AccountsQuery <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.AccountsQuery)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.AccountsQuery, Re.Product.Api.AccountsQuery)
+  method System.Boolean op_Inequality(Re.Product.Api.AccountsQuery, Re.Product.Api.AccountsQuery)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Boolean, ref System.String)
+  property System.Boolean IncludeBindings
+  property System.String ConsumerId
+type Re.Product.Api.AccountsState
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.Api.AccountSummary>, System.Collections.Generic.IReadOnlyList<Re.Product.LauncherAccountProvider>, System.String, System.Collections.Generic.IReadOnlyList<Re.Accounts.AccountBinding>)
+  method Re.Product.Api.AccountsState <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.AccountsState)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.AccountsState, Re.Product.Api.AccountsState)
+  method System.Boolean op_Inequality(Re.Product.Api.AccountsState, Re.Product.Api.AccountsState)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.AccountSummary>, ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherAccountProvider>, ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Accounts.AccountBinding>)
+  property System.Collections.Generic.IReadOnlyList<Re.Accounts.AccountBinding> Bindings
+  property System.Collections.Generic.IReadOnlyList<Re.Product.Api.AccountSummary> Accounts
+  property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherAccountProvider> Providers
+  property System.Int64 StateRevision
+  property System.String CatalogGeneration
+  property System.String SelectedAccountId
+type Re.Product.Api.ApiDiagnostic
+  ctor(System.String, Re.Product.Api.ApiSeverity, System.String, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, System.Collections.Generic.IReadOnlyList<Re.Product.Api.NextAction>, System.String)
+  method Re.Product.Api.ApiDiagnostic <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.ApiDiagnostic)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.ApiDiagnostic, Re.Product.Api.ApiDiagnostic)
+  method System.Boolean op_Inequality(Re.Product.Api.ApiDiagnostic, Re.Product.Api.ApiDiagnostic)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref Re.Product.Api.ApiSeverity, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.NextAction>, ref System.String)
+  property Re.Product.Api.ApiSeverity Severity
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Details
+  property System.Collections.Generic.IReadOnlyList<Re.Product.Api.NextAction> Actions
+  property System.String Code
+  property System.String Hint
+  property System.String Message
+  property System.String Path
+type Re.Product.Api.ApiError
+  ctor(System.String, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>)
+  method Re.Product.Api.ApiError <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.ApiError)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.ApiError, Re.Product.Api.ApiError)
+  method System.Boolean op_Inequality(Re.Product.Api.ApiError, Re.Product.Api.ApiError)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>)
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Details
+  property System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic> Diagnostics
+  property System.String Code
+  property System.String Message
+type Re.Product.Api.ApiErrorCodes
+  field System.String ArgumentInvalid = api.argument-invalid
+  field System.String CapabilityUnavailable = api.capability-unavailable
+  field System.String CatalogReloadFailed = catalog.reload-failed
+  field System.String ConsentPlanMismatch = consent.plan-mismatch
+  field System.String ConsentRequired = consent.required
+  field System.String DaemonBusy = daemon.busy
+  field System.String Failed = api.failed
+  field System.String GameNotFound = game.not-found
+  field System.String InvalidCursor = query.invalid-cursor
+  field System.String ModuleContractMismatch = module.contract-mismatch
+  field System.String NotFound = api.not-found
+  field System.String OperationFinished = operation.finished
+  field System.String OperationIdConflict = operation.id-conflict
+  field System.String OperationInterrupted = operation.interrupted
+  field System.String OperationNotFound = operation.not-found
+  field System.String OperationResultUnserializable = operation.result-unserializable
+  field System.String OperationResultUnsupported = operation.result-unsupported
+  field System.String OperationResyncRequired = operation.resync-required
+  field System.String PlanNotApplicable = plan.not-applicable
+  field System.String PromptInvalidAnswer = prompt.invalid-answer
+  field System.String PromptNotFound = prompt.not-found
+  field System.String PromptStale = prompt.stale
+  field System.String StaleCursor = query.stale-cursor
+  field System.String TargetNotFound = target.not-found
+type Re.Product.Api.ApiException
+  ctor(Re.Product.Api.ApiError)
+  property Re.Product.Api.ApiError Error
+type Re.Product.Api.ApiRedaction
+  method Re.Application.OperationProgress Redact(Re.Application.OperationProgress)
+  method Re.Product.Api.ApiDiagnostic Redact(Re.Product.Api.ApiDiagnostic)
+  method Re.Product.Api.ApiError Redact(Re.Product.Api.ApiError)
+  method Re.Product.Api.GameCard Redact(Re.Product.Api.GameCard)
+  method Re.Product.Api.LaunchOutcome Redact(Re.Product.Api.LaunchOutcome)
+  method Re.Product.Api.NextAction Redact(Re.Product.Api.NextAction)
+  method Re.Product.Api.OperationPrompt Redact(Re.Product.Api.OperationPrompt)
+  method Re.Product.ContentConflict Redact(Re.Product.ContentConflict)
+  method Re.Product.ContentFileConflict Redact(Re.Product.ContentFileConflict)
+  method Re.Product.ContentPackCheck Redact(Re.Product.ContentPackCheck)
+  method System.Boolean IsSecretKey(System.String)
+  method System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Redact(System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  method System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic> RedactDiagnostics(System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>)
+  method System.Collections.Generic.IReadOnlyList<System.String> RedactLines(System.Collections.Generic.IReadOnlyList<System.String>)
+  method System.String RedactText(System.String)
+type Re.Product.Api.ApiSeverity
+  field Re.Product.Api.ApiSeverity Error = 2
+  field Re.Product.Api.ApiSeverity Info = 0
+  field Re.Product.Api.ApiSeverity Warning = 1
+  field System.Int32 value__
+type Re.Product.Api.ApplicationApiJsonContext
+  ctor()
+  ctor(System.Text.Json.JsonSerializerOptions)
+  method System.Text.Json.Serialization.Metadata.JsonTypeInfo GetTypeInfo(System.Type)
+  property Re.Product.Api.ApplicationApiJsonContext Default
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Accounts.AccountBinding> AccountBinding
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Accounts.AccountHealth> AccountHealth
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Application.Doctor.DoctorArea> DoctorArea
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Application.Doctor.DoctorDiagnostic> DoctorDiagnostic
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Application.Doctor.DoctorRepairDisposition> DoctorRepairDisposition
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Application.Doctor.DoctorReport> DoctorReport
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Application.Doctor.DoctorSeverity> DoctorSeverity
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Application.OperationProgress> OperationProgress
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Application.OperationStatus> OperationStatus
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.AccountLoginCommand> AccountLoginCommand
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.AccountLoginOutcome> AccountLoginOutcome
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.AccountRefreshOutcome> AccountRefreshOutcome
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.AccountRemoveOutcome> AccountRemoveOutcome
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.AccountSummary> AccountSummary
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.AccountsQuery> AccountsQuery
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.AccountsState> AccountsState
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ApiDiagnostic> ApiDiagnostic
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ApiError> ApiError
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ApiSeverity> ApiSeverity
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.CancelResult> CancelResult
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.CatalogChangedEvent> CatalogChangedEvent
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.CheckpointCreateCommand> CheckpointCreateCommand
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.CheckpointQuery> CheckpointQuery
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.CheckpointRestoreCommand> CheckpointRestoreCommand
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ConsentGrant> ConsentGrant
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ContentApplyCommand> ContentApplyCommand
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ContentApplyOutcome> ContentApplyOutcome
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ContentDeploymentPlanView> ContentDeploymentPlanView
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ContentOrderCommand> ContentOrderCommand
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ContentPlanCommand> ContentPlanCommand
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ContentPlanView> ContentPlanView
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ContentProfilesQuery> ContentProfilesQuery
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ContentSearchQuery> ContentSearchQuery
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ContentSortCommand> ContentSortCommand
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ContentToggleCommand> ContentToggleCommand
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ContentUpdateApplyCommand> ContentUpdateApplyCommand
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ContentUpdateCheckCommand> ContentUpdateCheckCommand
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ContentUpdateCheckOutcome> ContentUpdateCheckOutcome
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ContentUpdateCheckQuery> ContentUpdateCheckQuery
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ContentUpdatePlanQuery> ContentUpdatePlanQuery
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ContentUpdatePolicyCommand> ContentUpdatePolicyCommand
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ContentUpdatesQuery> ContentUpdatesQuery
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.DeploymentApplyCommand> DeploymentApplyCommand
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.DeploymentIngestCommand> DeploymentIngestCommand
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.DeploymentPurgeCommand> DeploymentPurgeCommand
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.DeploymentPurgePlanQuery> DeploymentPurgePlanQuery
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.DeploymentQuery> DeploymentQuery
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.DomainChangedEvent> DomainChangedEvent
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.Effect> Effect
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.EffectKind> EffectKind
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.EffectPlanView> EffectPlanView
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.GameCard> GameCard
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.GameReadinessStep> GameReadinessStep
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.GameTargetCreateCommand> GameTargetCreateCommand
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.GameTargetDeleteCommand> GameTargetDeleteCommand
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.LaunchCommand> LaunchCommand
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.LaunchOutcome> LaunchOutcome
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.LaunchPlanView> LaunchPlanView
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.LaunchRefusalView> LaunchRefusalView
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.NextAction> NextAction
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationEvent> OperationEvent
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationFinishedEvent> OperationFinishedEvent
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationLogEvent> OperationLogEvent
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationOutcome<Re.Product.Api.AccountLoginOutcome>> OperationOutcomeAccountLoginOutcome
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationOutcome<Re.Product.Api.AccountRefreshOutcome>> OperationOutcomeAccountRefreshOutcome
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationOutcome<Re.Product.Api.AccountRemoveOutcome>> OperationOutcomeAccountRemoveOutcome
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationOutcome<Re.Product.Api.ContentApplyOutcome>> OperationOutcomeContentApplyOutcome
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationOutcome<Re.Product.Api.ContentUpdateCheckOutcome>> OperationOutcomeContentUpdateCheckOutcome
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationOutcome<Re.Product.Api.LaunchOutcome>> OperationOutcomeLaunchOutcome
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationOutcome<Re.Product.ContentDeploymentIngestResult>> OperationOutcomeContentDeploymentIngestResult
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationOutcome<Re.Product.ContentDeploymentResult>> OperationOutcomeContentDeploymentResult
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationOutcome<Re.Product.ContentPackResult>> OperationOutcomeContentPackResult
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationOutcome<Re.Product.ContentUpdateResult>> OperationOutcomeContentUpdateResult
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationOutcome<Re.Product.GameTarget>> OperationOutcomeGameTarget
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationOutcome<Re.Product.GameTargetCheckpoint>> OperationOutcomeGameTargetCheckpoint
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationOutcome<Re.Product.GameTargetCheckpointRestore>> OperationOutcomeGameTargetCheckpointRestore
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationOutcome<System.Boolean>> OperationOutcomeBoolean
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationOutcome<System.Int32>> OperationOutcomeInt32
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationOutcome<System.Int64>> OperationOutcomeInt64
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationOutcome<System.String>> OperationOutcomeString
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationProgressEvent> OperationProgressEvent
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationPrompt> OperationPrompt
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationPromptEvent> OperationPromptEvent
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationResultContract> OperationResultContract
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationSummary> OperationSummary
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationsQuery> OperationsQuery
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OverviewQuery> OverviewQuery
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OverviewSnapshot> OverviewSnapshot
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.PackApplyCommand> PackApplyCommand
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.PackApplyPlanQuery> PackApplyPlanQuery
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.PackCheckQuery> PackCheckQuery
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.PackPinCommand> PackPinCommand
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.PackQuery> PackQuery
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.PackRollbackCommand> PackRollbackCommand
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.PackRollbackPlanQuery> PackRollbackPlanQuery
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.Page<Re.Accounts.AccountBinding>> PageAccountBinding
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.Page<Re.Product.Api.GameCard>> PageGameCard
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.Page<Re.Product.Api.OperationSummary>> PageOperationSummary
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.Page<Re.Product.ContentPackGeneration>> PageContentPackGeneration
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.Page<Re.Product.ContentPackage>> PageContentPackage
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.Page<Re.Product.ContentProfile>> PageContentProfile
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.Page<Re.Product.ContentUpdateStatus>> PageContentUpdateStatus
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.Page<Re.Product.GameTarget>> PageGameTarget
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.Page<Re.Product.GameTargetCheckpoint>> PageGameTargetCheckpoint
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.PageRequest> PageRequest
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.PromptAnswer> PromptAnswer
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.PromptAnswerResult> PromptAnswerResult
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.PromptKind> PromptKind
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.PromptOption> PromptOption
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ResyncRequiredEvent> ResyncRequiredEvent
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.SettingView> SettingView
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.SettingsSnapshot> SettingsSnapshot
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.StateCursor> StateCursor
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.StateEvent> StateEvent
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.StateQuery> StateQuery
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.TargetSelectCommand> TargetSelectCommand
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.TargetsQuery> TargetsQuery
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentConflict> ContentConflict
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentDeploymentIngestResult> ContentDeploymentIngestResult
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentDeploymentIngestTarget> ContentDeploymentIngestTarget
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentDeploymentPlan> ContentDeploymentPlan
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentDeploymentResult> ContentDeploymentResult
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentDeploymentState> ContentDeploymentState
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentEditView> ContentEditView
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentEntry> ContentEntry
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentFileConflict> ContentFileConflict
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentFileState> ContentFileState
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentFileTarget> ContentFileTarget
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentOperation> ContentOperation
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentPackCheck> ContentPackCheck
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentPackGeneration> ContentPackGeneration
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentPackResult> ContentPackResult
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentPackage> ContentPackage
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentPackageDependency> ContentPackageDependency
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentPolicy> ContentPolicy
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentProfile> ContentProfile
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentSelection> ContentSelection
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentSource> ContentSource
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentUpdatePolicy> ContentUpdatePolicy
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentUpdateResult> ContentUpdateResult
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.ContentUpdateStatus> ContentUpdateStatus
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.GameCapabilities> GameCapabilities
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.GameExternalIdentity> GameExternalIdentity
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.GameSubjectRef> GameSubjectRef
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.GameTarget> GameTarget
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.GameTargetCheckpoint> GameTargetCheckpoint
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.GameTargetCheckpointRestore> GameTargetCheckpointRestore
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.GameTargetIsolation> GameTargetIsolation
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.GameTargetKind> GameTargetKind
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.GameTargetRules> GameTargetRules
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.LauncherAccountProvider> LauncherAccountProvider
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.LauncherContentDeploymentVerification> LauncherContentDeploymentVerification
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.LauncherGameInstallEvidence> LauncherGameInstallEvidence
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.LauncherIdentityView> LauncherIdentityView
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.LauncherInstanceActivity> LauncherInstanceActivity
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.LauncherInstanceMetadata> LauncherInstanceMetadata
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.LauncherInstanceView> LauncherInstanceView
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.LauncherPlayGameStatsView> LauncherPlayGameStatsView
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.LocalIdentity> LocalIdentity
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.PlayInstanceStats> PlayInstanceStats
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Vocab.Core.ImageCrop> ImageCrop
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Vocab.Core.ImageRef> ImageRef
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Vocab.Core.ImageRole> ImageRole
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Boolean> Boolean
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>> IReadOnlyDictionaryStringString
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Accounts.AccountBinding>> IReadOnlyListAccountBinding
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Application.Doctor.DoctorDiagnostic>> IReadOnlyListDoctorDiagnostic
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.Api.AccountSummary>> IReadOnlyListAccountSummary
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>> IReadOnlyListApiDiagnostic
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.Api.Effect>> IReadOnlyListEffect
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.Api.EffectKind>> IReadOnlyListEffectKind
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.Api.GameCard>> IReadOnlyListGameCard
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.Api.GameReadinessStep>> IReadOnlyListGameReadinessStep
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.Api.NextAction>> IReadOnlyListNextAction
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.Api.OperationSummary>> IReadOnlyListOperationSummary
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.Api.PromptOption>> IReadOnlyListPromptOption
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.Api.SettingView>> IReadOnlyListSettingView
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.ContentConflict>> IReadOnlyListContentConflict
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.ContentDeploymentIngestTarget>> IReadOnlyListContentDeploymentIngestTarget
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.ContentEntry>> IReadOnlyListContentEntry
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.ContentFileConflict>> IReadOnlyListContentFileConflict
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.ContentFileState>> IReadOnlyListContentFileState
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.ContentOperation>> IReadOnlyListContentOperation
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.ContentPackGeneration>> IReadOnlyListContentPackGeneration
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.ContentPackage>> IReadOnlyListContentPackage
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.ContentPackageDependency>> IReadOnlyListContentPackageDependency
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.ContentProfile>> IReadOnlyListContentProfile
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.ContentSelection>> IReadOnlyListContentSelection
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.ContentSource>> IReadOnlyListContentSource
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.ContentUpdateStatus>> IReadOnlyListContentUpdateStatus
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.GameTarget>> IReadOnlyListGameTarget
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.GameTargetCheckpoint>> IReadOnlyListGameTargetCheckpoint
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.LauncherAccountProvider>> IReadOnlyListLauncherAccountProvider
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.LauncherInstanceView>> IReadOnlyListLauncherInstanceView
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.PlayInstanceStats>> IReadOnlyListPlayInstanceStats
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<System.String>> IReadOnlyListString
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.DateTimeOffset> DateTimeOffset
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Double> Double
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Int32> Int32
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Int64> Int64
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Nullable<Re.Application.OperationStatus>> NullableOperationStatus
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Nullable<Re.Product.GameTargetKind>> NullableGameTargetKind
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Nullable<System.Boolean>> NullableBoolean
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Nullable<System.DateTimeOffset>> NullableDateTimeOffset
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Nullable<System.Int32>> NullableInt32
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Nullable<System.UInt16>> NullableUInt16
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.String> String
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.UInt16> UInt16
+type Re.Product.Api.ApplicationApiVersion
+  field System.Int32 Major = 1
+  field System.Int32 Minor = 0
+  field System.String Contract = re.application
+type Re.Product.Api.CancelResult
+  ctor(System.Boolean, System.String, System.String)
+  method Re.Product.Api.CancelResult <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.CancelResult)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.CancelResult, Re.Product.Api.CancelResult)
+  method System.Boolean op_Inequality(Re.Product.Api.CancelResult, Re.Product.Api.CancelResult)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Boolean, ref System.String, ref System.String)
+  property System.Boolean Accepted
+  property System.String Code
+  property System.String Message
+type Re.Product.Api.CatalogChangedEvent
+  ctor(System.Int64, System.DateTimeOffset, System.String, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.Api.CatalogChangedEvent <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.CatalogChangedEvent)
+  method System.Boolean Equals(Re.Product.Api.StateEvent)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.CatalogChangedEvent, Re.Product.Api.CatalogChangedEvent)
+  method System.Boolean op_Inequality(Re.Product.Api.CatalogChangedEvent, Re.Product.Api.CatalogChangedEvent)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Int64, ref System.DateTimeOffset, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Collections.Generic.IReadOnlyList<System.String> ChangedModules
+  property System.String CatalogDigest
+  property System.String CatalogGeneration
+  property System.String ModuleContractVersion
+  property System.String TrustMode
+type Re.Product.Api.CheckpointCreateCommand
+  ctor(System.String, System.String, System.String, Re.Product.Api.ConsentGrant)
+  method Re.Product.Api.CheckpointCreateCommand <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.CheckpointCreateCommand)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.CheckpointCreateCommand, Re.Product.Api.CheckpointCreateCommand)
+  method System.Boolean op_Inequality(Re.Product.Api.CheckpointCreateCommand, Re.Product.Api.CheckpointCreateCommand)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref Re.Product.Api.ConsentGrant)
+  property Re.Product.Api.ConsentGrant Consent
+  property System.String GameId
+  property System.String Reason
+  property System.String TargetId
+type Re.Product.Api.CheckpointQuery
+  ctor(System.String, System.String, Re.Product.Api.PageRequest)
+  method Re.Product.Api.CheckpointQuery <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.CheckpointQuery)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.CheckpointQuery, Re.Product.Api.CheckpointQuery)
+  method System.Boolean op_Inequality(Re.Product.Api.CheckpointQuery, Re.Product.Api.CheckpointQuery)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref Re.Product.Api.PageRequest)
+  property Re.Product.Api.PageRequest Page
+  property System.String GameId
+  property System.String TargetId
+type Re.Product.Api.CheckpointRestoreCommand
+  ctor(System.String, Re.Product.Api.ConsentGrant)
+  method Re.Product.Api.CheckpointRestoreCommand <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.CheckpointRestoreCommand)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.CheckpointRestoreCommand, Re.Product.Api.CheckpointRestoreCommand)
+  method System.Boolean op_Inequality(Re.Product.Api.CheckpointRestoreCommand, Re.Product.Api.CheckpointRestoreCommand)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref Re.Product.Api.ConsentGrant)
+  property Re.Product.Api.ConsentGrant Consent
+  property System.String CheckpointId
+type Re.Product.Api.ConsentGrant
+  ctor(System.String, System.String, System.Collections.Generic.IReadOnlyList<Re.Product.Api.EffectKind>)
+  method Re.Product.Api.ConsentGrant <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.ConsentGrant)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.ConsentGrant, Re.Product.Api.ConsentGrant)
+  method System.Boolean op_Inequality(Re.Product.Api.ConsentGrant, Re.Product.Api.ConsentGrant)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.EffectKind>)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.Api.EffectKind> Granted
+  property System.String PlanHash
+  property System.String PlanId
+type Re.Product.Api.ContentApplyCommand
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<Re.Product.ContentSelection>, Re.Product.Api.ConsentGrant, System.String, System.String)
+  method Re.Product.Api.ContentApplyCommand <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.ContentApplyCommand)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.ContentApplyCommand, Re.Product.Api.ContentApplyCommand)
+  method System.Boolean op_Inequality(Re.Product.Api.ContentApplyCommand, Re.Product.Api.ContentApplyCommand)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.ContentSelection>, ref Re.Product.Api.ConsentGrant, ref System.String, ref System.String)
+  property Re.Product.Api.ConsentGrant Consent
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ContentSelection> Selections
+  property System.String GameId
+  property System.String InstanceId
+  property System.String Policy
+type Re.Product.Api.ContentApplyOutcome
+  ctor(System.Boolean, System.String, System.String, System.Collections.Generic.IReadOnlyList<Re.Product.ContentPackage>, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.Api.ContentApplyOutcome <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.ContentApplyOutcome)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.ContentApplyOutcome, Re.Product.Api.ContentApplyOutcome)
+  method System.Boolean op_Inequality(Re.Product.Api.ContentApplyOutcome, Re.Product.Api.ContentApplyOutcome)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Boolean, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.ContentPackage>, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Boolean Applied
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ContentPackage> Packages
+  property System.Collections.Generic.IReadOnlyList<System.String> Warnings
+  property System.String GameId
+  property System.String InstanceId
+type Re.Product.Api.ContentDeploymentPlanView
+  ctor(System.String, System.String, System.Boolean, System.Collections.Generic.IReadOnlyList<Re.Product.Api.Effect>, System.Collections.Generic.IReadOnlyList<Re.Product.Api.EffectKind>, System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<Re.Product.ContentOperation>, System.Collections.Generic.IReadOnlyList<Re.Product.ContentFileConflict>, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.Api.ContentDeploymentPlanView <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.ContentDeploymentPlanView)
+  method System.Boolean Equals(Re.Product.Api.EffectPlanView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.ContentDeploymentPlanView, Re.Product.Api.ContentDeploymentPlanView)
+  method System.Boolean op_Inequality(Re.Product.Api.ContentDeploymentPlanView, Re.Product.Api.ContentDeploymentPlanView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.Effect>, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.EffectKind>, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>, ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.ContentOperation>, ref System.Collections.Generic.IReadOnlyList<Re.Product.ContentFileConflict>, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ContentFileConflict> Conflicts
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ContentOperation> Operations
+  property System.Collections.Generic.IReadOnlyList<System.String> Warnings
+  property System.String GameId
+  property System.String InstanceId
+  property System.String Method
+type Re.Product.Api.ContentOrderCommand
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<System.String>, Re.Product.Api.ConsentGrant, System.String)
+  method Re.Product.Api.ContentOrderCommand <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.ContentOrderCommand)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.ContentOrderCommand, Re.Product.Api.ContentOrderCommand)
+  method System.Boolean op_Inequality(Re.Product.Api.ContentOrderCommand, Re.Product.Api.ContentOrderCommand)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref Re.Product.Api.ConsentGrant, ref System.String)
+  property Re.Product.Api.ConsentGrant Consent
+  property System.Collections.Generic.IReadOnlyList<System.String> EntryIds
+  property System.String GameId
+  property System.String InstanceId
+type Re.Product.Api.ContentPlanCommand
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<Re.Product.ContentSelection>, System.String, System.String)
+  method Re.Product.Api.ContentPlanCommand <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.ContentPlanCommand)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.ContentPlanCommand, Re.Product.Api.ContentPlanCommand)
+  method System.Boolean op_Inequality(Re.Product.Api.ContentPlanCommand, Re.Product.Api.ContentPlanCommand)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.ContentSelection>, ref System.String, ref System.String)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ContentSelection> Selections
+  property System.String GameId
+  property System.String InstanceId
+  property System.String Policy
+type Re.Product.Api.ContentPlanView
+  ctor(System.String, System.String, System.Boolean, System.Collections.Generic.IReadOnlyList<Re.Product.Api.Effect>, System.Collections.Generic.IReadOnlyList<Re.Product.Api.EffectKind>, System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<Re.Product.ContentPackage>, System.Collections.Generic.IReadOnlyList<Re.Product.ContentConflict>, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<Re.Product.ContentSource>)
+  method Re.Product.Api.ContentPlanView <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.ContentPlanView)
+  method System.Boolean Equals(Re.Product.Api.EffectPlanView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.ContentPlanView, Re.Product.Api.ContentPlanView)
+  method System.Boolean op_Inequality(Re.Product.Api.ContentPlanView, Re.Product.Api.ContentPlanView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.Effect>, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.EffectKind>, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>, ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.ContentPackage>, ref System.Collections.Generic.IReadOnlyList<Re.Product.ContentConflict>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<Re.Product.ContentSource>)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ContentConflict> Conflicts
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ContentPackage> Packages
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ContentSource> Sources
+  property System.Collections.Generic.IReadOnlyList<System.String> Warnings
+  property System.String DisplayName
+  property System.String GameId
+  property System.String InstanceId
+type Re.Product.Api.ContentProfilesQuery
+  ctor(System.String, System.String, System.String, System.Boolean, Re.Product.Api.PageRequest)
+  method Re.Product.Api.ContentProfilesQuery <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.ContentProfilesQuery)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.ContentProfilesQuery, Re.Product.Api.ContentProfilesQuery)
+  method System.Boolean op_Inequality(Re.Product.Api.ContentProfilesQuery, Re.Product.Api.ContentProfilesQuery)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Boolean, ref Re.Product.Api.PageRequest)
+  property Re.Product.Api.PageRequest Page
+  property System.Boolean IncludeDisabled
+  property System.String GameId
+  property System.String InstanceId
+  property System.String Kind
+type Re.Product.Api.ContentSearchQuery
+  ctor(System.String, System.String, System.String, System.String, System.String, Re.Product.Api.PageRequest)
+  method Re.Product.Api.ContentSearchQuery <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.ContentSearchQuery)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.ContentSearchQuery, Re.Product.Api.ContentSearchQuery)
+  method System.Boolean op_Inequality(Re.Product.Api.ContentSearchQuery, Re.Product.Api.ContentSearchQuery)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref Re.Product.Api.PageRequest)
+  property Re.Product.Api.PageRequest Page
+  property System.String GameId
+  property System.String InstanceId
+  property System.String Kind
+  property System.String Query
+  property System.String Source
+type Re.Product.Api.ContentSortCommand
+  ctor(System.String, Re.Product.Api.ConsentGrant, System.String, System.Boolean)
+  method Re.Product.Api.ContentSortCommand <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.ContentSortCommand)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.ContentSortCommand, Re.Product.Api.ContentSortCommand)
+  method System.Boolean op_Inequality(Re.Product.Api.ContentSortCommand, Re.Product.Api.ContentSortCommand)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref Re.Product.Api.ConsentGrant, ref System.String, ref System.Boolean)
+  property Re.Product.Api.ConsentGrant Consent
+  property System.Boolean Force
+  property System.String GameId
+  property System.String InstanceId
+type Re.Product.Api.ContentToggleCommand
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Boolean, Re.Product.Api.ConsentGrant, System.String)
+  method Re.Product.Api.ContentToggleCommand <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.ContentToggleCommand)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.ContentToggleCommand, Re.Product.Api.ContentToggleCommand)
+  method System.Boolean op_Inequality(Re.Product.Api.ContentToggleCommand, Re.Product.Api.ContentToggleCommand)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Boolean, ref Re.Product.Api.ConsentGrant, ref System.String)
+  property Re.Product.Api.ConsentGrant Consent
+  property System.Boolean Enabled
+  property System.Collections.Generic.IReadOnlyList<System.String> EntryIds
+  property System.String GameId
+  property System.String InstanceId
+type Re.Product.Api.ContentUpdateApplyCommand
+  ctor(System.String, System.String, Re.Product.Api.ConsentGrant)
+  method Re.Product.Api.ContentUpdateApplyCommand <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.ContentUpdateApplyCommand)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.ContentUpdateApplyCommand, Re.Product.Api.ContentUpdateApplyCommand)
+  method System.Boolean op_Inequality(Re.Product.Api.ContentUpdateApplyCommand, Re.Product.Api.ContentUpdateApplyCommand)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref Re.Product.Api.ConsentGrant)
+  property Re.Product.Api.ConsentGrant Consent
+  property System.String GameId
+  property System.String InstanceId
+type Re.Product.Api.ContentUpdateCheckCommand
+  ctor(System.String, System.String, Re.Product.Api.ConsentGrant)
+  method Re.Product.Api.ContentUpdateCheckCommand <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.ContentUpdateCheckCommand)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.ContentUpdateCheckCommand, Re.Product.Api.ContentUpdateCheckCommand)
+  method System.Boolean op_Inequality(Re.Product.Api.ContentUpdateCheckCommand, Re.Product.Api.ContentUpdateCheckCommand)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref Re.Product.Api.ConsentGrant)
+  property Re.Product.Api.ConsentGrant Consent
+  property System.String GameId
+  property System.String InstanceId
+type Re.Product.Api.ContentUpdateCheckOutcome
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.ContentUpdateStatus>, System.String, System.Int64)
+  method Re.Product.Api.ContentUpdateCheckOutcome <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.ContentUpdateCheckOutcome)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.ContentUpdateCheckOutcome, Re.Product.Api.ContentUpdateCheckOutcome)
+  method System.Boolean op_Inequality(Re.Product.Api.ContentUpdateCheckOutcome, Re.Product.Api.ContentUpdateCheckOutcome)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.ContentUpdateStatus>, ref System.String, ref System.Int64)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ContentUpdateStatus> Updates
+  property System.Int64 StateRevision
+  property System.String CatalogGeneration
+type Re.Product.Api.ContentUpdateCheckQuery
+  ctor(System.String, System.String)
+  method Re.Product.Api.ContentUpdateCheckQuery <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.ContentUpdateCheckQuery)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.ContentUpdateCheckQuery, Re.Product.Api.ContentUpdateCheckQuery)
+  method System.Boolean op_Inequality(Re.Product.Api.ContentUpdateCheckQuery, Re.Product.Api.ContentUpdateCheckQuery)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String)
+  property System.String GameId
+  property System.String InstanceId
+type Re.Product.Api.ContentUpdatePlanQuery
+  ctor(System.String, System.String)
+  method Re.Product.Api.ContentUpdatePlanQuery <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.ContentUpdatePlanQuery)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.ContentUpdatePlanQuery, Re.Product.Api.ContentUpdatePlanQuery)
+  method System.Boolean op_Inequality(Re.Product.Api.ContentUpdatePlanQuery, Re.Product.Api.ContentUpdatePlanQuery)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String)
+  property System.String GameId
+  property System.String InstanceId
+type Re.Product.Api.ContentUpdatePolicyCommand
+  ctor(System.String, Re.Product.ContentUpdatePolicy)
+  method Re.Product.Api.ContentUpdatePolicyCommand <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.ContentUpdatePolicyCommand)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.ContentUpdatePolicyCommand, Re.Product.Api.ContentUpdatePolicyCommand)
+  method System.Boolean op_Inequality(Re.Product.Api.ContentUpdatePolicyCommand, Re.Product.Api.ContentUpdatePolicyCommand)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref Re.Product.ContentUpdatePolicy)
+  property Re.Product.ContentUpdatePolicy Policy
+  property System.String GameId
+type Re.Product.Api.ContentUpdatesQuery
+  ctor(System.String, System.String, Re.Product.Api.PageRequest)
+  method Re.Product.Api.ContentUpdatesQuery <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.ContentUpdatesQuery)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.ContentUpdatesQuery, Re.Product.Api.ContentUpdatesQuery)
+  method System.Boolean op_Inequality(Re.Product.Api.ContentUpdatesQuery, Re.Product.Api.ContentUpdatesQuery)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref Re.Product.Api.PageRequest)
+  property Re.Product.Api.PageRequest Page
+  property System.String GameId
+  property System.String InstanceId
+type Re.Product.Api.DeploymentApplyCommand
+  ctor(System.String, Re.Product.Api.ConsentGrant, System.String, System.String)
+  method Re.Product.Api.DeploymentApplyCommand <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.DeploymentApplyCommand)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.DeploymentApplyCommand, Re.Product.Api.DeploymentApplyCommand)
+  method System.Boolean op_Inequality(Re.Product.Api.DeploymentApplyCommand, Re.Product.Api.DeploymentApplyCommand)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref Re.Product.Api.ConsentGrant, ref System.String, ref System.String)
+  property Re.Product.Api.ConsentGrant Consent
+  property System.String GameId
+  property System.String InstanceId
+  property System.String Method
+type Re.Product.Api.DeploymentIngestCommand
+  ctor(System.String, Re.Product.Api.ConsentGrant, System.String, System.Collections.Generic.IReadOnlyList<Re.Product.ContentDeploymentIngestTarget>)
+  method Re.Product.Api.DeploymentIngestCommand <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.DeploymentIngestCommand)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.DeploymentIngestCommand, Re.Product.Api.DeploymentIngestCommand)
+  method System.Boolean op_Inequality(Re.Product.Api.DeploymentIngestCommand, Re.Product.Api.DeploymentIngestCommand)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref Re.Product.Api.ConsentGrant, ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.ContentDeploymentIngestTarget>)
+  property Re.Product.Api.ConsentGrant Consent
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ContentDeploymentIngestTarget> Targets
+  property System.String GameId
+  property System.String InstanceId
+type Re.Product.Api.DeploymentPurgeCommand
+  ctor(System.String, Re.Product.Api.ConsentGrant, System.String, System.Boolean)
+  method Re.Product.Api.DeploymentPurgeCommand <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.DeploymentPurgeCommand)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.DeploymentPurgeCommand, Re.Product.Api.DeploymentPurgeCommand)
+  method System.Boolean op_Inequality(Re.Product.Api.DeploymentPurgeCommand, Re.Product.Api.DeploymentPurgeCommand)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref Re.Product.Api.ConsentGrant, ref System.String, ref System.Boolean)
+  property Re.Product.Api.ConsentGrant Consent
+  property System.Boolean Force
+  property System.String GameId
+  property System.String InstanceId
+type Re.Product.Api.DeploymentPurgePlanQuery
+  ctor(System.String, System.String, System.Boolean)
+  method Re.Product.Api.DeploymentPurgePlanQuery <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.DeploymentPurgePlanQuery)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.DeploymentPurgePlanQuery, Re.Product.Api.DeploymentPurgePlanQuery)
+  method System.Boolean op_Inequality(Re.Product.Api.DeploymentPurgePlanQuery, Re.Product.Api.DeploymentPurgePlanQuery)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean)
+  property System.Boolean Force
+  property System.String GameId
+  property System.String InstanceId
+type Re.Product.Api.DeploymentQuery
+  ctor(System.String, System.String, System.String)
+  method Re.Product.Api.DeploymentQuery <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.DeploymentQuery)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.DeploymentQuery, Re.Product.Api.DeploymentQuery)
+  method System.Boolean op_Inequality(Re.Product.Api.DeploymentQuery, Re.Product.Api.DeploymentQuery)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String)
+  property System.String GameId
+  property System.String InstanceId
+  property System.String Method
+type Re.Product.Api.DomainChangedEvent
+  ctor(System.Int64, System.DateTimeOffset, System.String, System.String, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>)
+  method Re.Product.Api.DomainChangedEvent <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.DomainChangedEvent)
+  method System.Boolean Equals(Re.Product.Api.StateEvent)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.DomainChangedEvent, Re.Product.Api.DomainChangedEvent)
+  method System.Boolean op_Inequality(Re.Product.Api.DomainChangedEvent, Re.Product.Api.DomainChangedEvent)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Int64, ref System.DateTimeOffset, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic> Diagnostics
+  property System.String Domain
+  property System.String GameId
+  property System.String InstanceId
+  property System.String OperationId
+  property System.String TargetId
+type Re.Product.Api.Effect
+  ctor(Re.Product.Api.EffectKind, System.String, System.String)
+  method Re.Product.Api.Effect <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.Effect)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.Effect, Re.Product.Api.Effect)
+  method System.Boolean op_Inequality(Re.Product.Api.Effect, Re.Product.Api.Effect)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Product.Api.EffectKind, ref System.String, ref System.String)
+  property Re.Product.Api.EffectKind Kind
+  property System.String Detail
+  property System.String Scope
+type Re.Product.Api.EffectKind
+  field Re.Product.Api.EffectKind Delete = 2
+  field Re.Product.Api.EffectKind Network = 3
+  field Re.Product.Api.EffectKind Process = 4
+  field Re.Product.Api.EffectKind Prompt = 6
+  field Re.Product.Api.EffectKind Read = 0
+  field Re.Product.Api.EffectKind Secret = 5
+  field Re.Product.Api.EffectKind Write = 1
+  field System.Int32 value__
+type Re.Product.Api.EffectPlanView
+  ctor(System.String, System.String, System.Boolean, System.Collections.Generic.IReadOnlyList<Re.Product.Api.Effect>, System.Collections.Generic.IReadOnlyList<Re.Product.Api.EffectKind>, System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>)
+  method Re.Product.Api.EffectPlanView <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.EffectPlanView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.EffectPlanView, Re.Product.Api.EffectPlanView)
+  method System.Boolean op_Inequality(Re.Product.Api.EffectPlanView, Re.Product.Api.EffectPlanView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.Effect>, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.EffectKind>, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>)
+  property System.Boolean CanApply
+  property System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic> Diagnostics
+  property System.Collections.Generic.IReadOnlyList<Re.Product.Api.Effect> Effects
+  property System.Collections.Generic.IReadOnlyList<Re.Product.Api.EffectKind> RequiredGrants
+  property System.String PlanHash
+  property System.String PlanId
+type Re.Product.Api.GameCard
+  ctor(System.String, System.String, System.Boolean, System.String, System.String, System.String, Re.Product.LauncherGameInstallEvidence, Re.Product.GameCapabilities, Re.Vocab.Core.ImageRef, System.String, System.String, Re.Product.LauncherIdentityView, Re.Product.GameSubjectRef, System.Collections.Generic.IReadOnlyList<Re.Product.Api.GameReadinessStep>, System.Collections.Generic.IReadOnlyList<Re.Product.LauncherInstanceView>, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, Re.Product.LauncherPlayGameStatsView, System.String, System.String, System.String, Re.Product.GameExternalIdentity, Re.Product.Api.NextAction, Re.Product.Api.ApiDiagnostic)
+  method Re.Product.Api.GameCard <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.GameCard)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.GameCard, Re.Product.Api.GameCard)
+  method System.Boolean op_Inequality(Re.Product.Api.GameCard, Re.Product.Api.GameCard)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean, ref System.String, ref System.String, ref System.String, ref Re.Product.LauncherGameInstallEvidence, ref Re.Product.GameCapabilities, ref Re.Vocab.Core.ImageRef, ref System.String, ref System.String, ref Re.Product.LauncherIdentityView, ref Re.Product.GameSubjectRef, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.GameReadinessStep>, ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherInstanceView>, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, ref Re.Product.LauncherPlayGameStatsView, ref System.String, ref System.String, ref System.String, ref Re.Product.GameExternalIdentity, ref Re.Product.Api.NextAction, ref Re.Product.Api.ApiDiagnostic)
+  property Re.Product.Api.ApiDiagnostic UnavailableReason
+  property Re.Product.Api.NextAction NextAction
+  property Re.Product.GameCapabilities Capabilities
+  property Re.Product.GameExternalIdentity ExternalIdentity
+  property Re.Product.GameSubjectRef SelectedSubject
+  property Re.Product.LauncherGameInstallEvidence InstallEvidence
+  property Re.Product.LauncherIdentityView SelectedIdentity
+  property Re.Product.LauncherPlayGameStatsView Stats
+  property Re.Vocab.Core.ImageRef Image
+  property System.Boolean Ready
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Facts
+  property System.Collections.Generic.IReadOnlyList<Re.Product.Api.GameReadinessStep> Steps
+  property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherInstanceView> Instances
+  property System.Int64 StateRevision
+  property System.String CatalogGeneration
+  property System.String DisplayName
+  property System.String GameId
+  property System.String InstallDetail
+  property System.String InstallState
+  property System.String Kind
+  property System.String OwningStore
+  property System.String SelectedAccountId
+  property System.String SelectedInstanceId
+  property System.String Source
+  property System.String Summary
+type Re.Product.Api.GameReadinessStep
+  ctor(System.String, System.Boolean, Re.Product.Api.NextAction)
+  method Re.Product.Api.GameReadinessStep <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.GameReadinessStep)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.GameReadinessStep, Re.Product.Api.GameReadinessStep)
+  method System.Boolean op_Inequality(Re.Product.Api.GameReadinessStep, Re.Product.Api.GameReadinessStep)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Boolean, ref Re.Product.Api.NextAction)
+  property Re.Product.Api.NextAction Action
+  property System.Boolean Done
+  property System.String Label
+type Re.Product.Api.GameTargetCreateCommand
+  ctor(System.String, System.String, Re.Product.GameTargetKind, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, Re.Product.Api.ConsentGrant)
+  method Re.Product.Api.GameTargetCreateCommand <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.GameTargetCreateCommand)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.GameTargetCreateCommand, Re.Product.Api.GameTargetCreateCommand)
+  method System.Boolean op_Inequality(Re.Product.Api.GameTargetCreateCommand, Re.Product.Api.GameTargetCreateCommand)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref Re.Product.GameTargetKind, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, ref Re.Product.Api.ConsentGrant)
+  property Re.Product.Api.ConsentGrant Consent
+  property Re.Product.GameTargetKind Kind
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Options
+  property System.String GameId
+  property System.String Name
+type Re.Product.Api.GameTargetDeleteCommand
+  ctor(System.String, System.String, Re.Product.Api.ConsentGrant)
+  method Re.Product.Api.GameTargetDeleteCommand <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.GameTargetDeleteCommand)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.GameTargetDeleteCommand, Re.Product.Api.GameTargetDeleteCommand)
+  method System.Boolean op_Inequality(Re.Product.Api.GameTargetDeleteCommand, Re.Product.Api.GameTargetDeleteCommand)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref Re.Product.Api.ConsentGrant)
+  property Re.Product.Api.ConsentGrant Consent
+  property System.String GameId
+  property System.String TargetId
+type Re.Product.Api.IAccountsApi
+  method System.Threading.Tasks.Task<Re.Accounts.AccountBinding> SetAccountBindingAsync(System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.AccountsState> QueryAccountsAsync(Re.Product.Api.AccountsQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.Api.AccountLoginOutcome>> StartLoginAsync(Re.Product.Api.AccountLoginCommand, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.Api.AccountRefreshOutcome>> RefreshAccountAsync(System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.Api.AccountRemoveOutcome>> RemoveAccountAsync(System.String, Re.Product.Api.ConsentGrant, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.Page<Re.Accounts.AccountBinding>> QueryAccountBindingsAsync(System.String, Re.Product.Api.PageRequest, System.Threading.CancellationToken)
+type Re.Product.Api.IApplicationApi
+  method System.Collections.Generic.IAsyncEnumerable<Re.Product.Api.StateEvent> WatchStateAsync(Re.Product.Api.StateCursor, Re.Product.Api.StateQuery, System.Threading.CancellationToken)
+type Re.Product.Api.IContentApi
+  method System.Threading.Tasks.Task<Re.Product.Api.ContentDeploymentPlanView> PlanDeploymentAsync(Re.Product.Api.DeploymentQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.ContentPlanView> PlanContentAsync(Re.Product.Api.ContentPlanCommand, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.EffectPlanView> PlanContentUpdateAsync(Re.Product.Api.ContentUpdatePlanQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.EffectPlanView> PlanContentUpdateCheckAsync(Re.Product.Api.ContentUpdateCheckQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.EffectPlanView> PlanDeploymentPurgeAsync(Re.Product.Api.DeploymentPurgePlanQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.EffectPlanView> PlanPackApplyAsync(Re.Product.Api.PackApplyPlanQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.EffectPlanView> PlanPackRollbackAsync(Re.Product.Api.PackRollbackPlanQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.Api.ContentApplyOutcome>> ApplyContentAsync(Re.Product.Api.ContentApplyCommand, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.Api.ContentUpdateCheckOutcome>> CheckContentUpdateAsync(Re.Product.Api.ContentUpdateCheckCommand, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.ContentDeploymentIngestResult>> IngestDeploymentAsync(Re.Product.Api.DeploymentIngestCommand, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.ContentDeploymentResult>> ApplyDeploymentAsync(Re.Product.Api.DeploymentApplyCommand, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.ContentDeploymentResult>> PurgeDeploymentAsync(Re.Product.Api.DeploymentPurgeCommand, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.ContentPackResult>> ApplyPackAsync(Re.Product.Api.PackApplyCommand, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.ContentPackResult>> PinPackAsync(Re.Product.Api.PackPinCommand, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.ContentPackResult>> RollbackPackAsync(Re.Product.Api.PackRollbackCommand, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.ContentUpdateResult>> ApplyContentUpdateAsync(Re.Product.Api.ContentUpdateApplyCommand, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.Page<Re.Product.ContentPackGeneration>> QueryPackGenerationsAsync(Re.Product.Api.PackQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.Page<Re.Product.ContentPackage>> SearchContentAsync(Re.Product.Api.ContentSearchQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.Page<Re.Product.ContentProfile>> QueryContentProfilesAsync(Re.Product.Api.ContentProfilesQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.Page<Re.Product.ContentUpdateStatus>> QueryContentUpdatesAsync(Re.Product.Api.ContentUpdatesQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ContentDeploymentState> GetDeploymentStateAsync(Re.Product.Api.DeploymentQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ContentPackCheck> CheckPackAsync(Re.Product.Api.PackCheckQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ContentProfile> GetContentProfileAsync(System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ContentProfile> ReorderContentAsync(Re.Product.Api.ContentOrderCommand, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ContentProfile> SetContentEnabledAsync(Re.Product.Api.ContentToggleCommand, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ContentProfile> SortContentAsync(Re.Product.Api.ContentSortCommand, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ContentUpdatePolicy> SetContentUpdatePolicyAsync(Re.Product.Api.ContentUpdatePolicyCommand, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.LauncherContentDeploymentVerification> VerifyDeploymentAsync(Re.Product.Api.DeploymentQuery, System.Threading.CancellationToken)
+type Re.Product.Api.IGamesApi
+  method System.Threading.Tasks.Task<Re.Product.Api.EffectPlanView> PlanTargetSwitchAsync(System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.LaunchPlanView> PreviewLaunchAsync(Re.Product.Api.LaunchCommand, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.Api.LaunchOutcome>> LaunchAsync(Re.Product.Api.LaunchCommand, Re.Product.Api.ConsentGrant, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.GameTarget>> CreateTargetAsync(Re.Product.Api.GameTargetCreateCommand, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.GameTarget>> DeleteTargetAsync(Re.Product.Api.GameTargetDeleteCommand, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.GameTarget>> SelectTargetAsync(Re.Product.Api.TargetSelectCommand, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.GameTargetCheckpoint>> CreateCheckpointAsync(Re.Product.Api.CheckpointCreateCommand, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.GameTargetCheckpointRestore>> RestoreCheckpointAsync(Re.Product.Api.CheckpointRestoreCommand, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.Page<Re.Product.GameTarget>> QueryTargetsAsync(Re.Product.Api.TargetsQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.Page<Re.Product.GameTargetCheckpoint>> QueryCheckpointsAsync(Re.Product.Api.CheckpointQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.GameTarget> GetTargetAsync(System.String, System.String, System.Threading.CancellationToken)
+type Re.Product.Api.IOperationsApi
+  method System.Collections.Generic.IAsyncEnumerable<Re.Product.Api.OperationEvent> WatchOperationAsync(System.String, System.Int64, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.CancelResult> CancelOperationAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationOutcome<T>> GetOperationOutcomeAsync<T>(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationSummary> GetOperationAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.Page<Re.Product.Api.OperationSummary>> QueryOperationsAsync(Re.Product.Api.OperationsQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.PromptAnswerResult> AnswerPromptAsync(System.String, Re.Product.Api.PromptAnswer, System.Threading.CancellationToken)
+type Re.Product.Api.IOverviewApi
+  method System.Threading.Tasks.Task<Re.Application.Doctor.DoctorReport> GetDoctorReportAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.GameCard> GetGameAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OverviewSnapshot> GetOverviewAsync(Re.Product.Api.OverviewQuery, System.Threading.CancellationToken)
+type Re.Product.Api.ISettingsApi
+  method System.Threading.Tasks.Task<Re.Product.Api.SettingView> GetSettingAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.SettingView> SetSettingAsync(System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.SettingsSnapshot> GetSettingsAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.LocalIdentity> GetLocalIdentityAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.LocalIdentity> RenameLocalIdentityAsync(System.String, System.Threading.CancellationToken)
+type Re.Product.Api.LaunchCommand
+  ctor(System.String, System.String, System.String, System.String, System.Boolean, System.String, System.Nullable<System.UInt16>, System.String, System.Boolean)
+  method Re.Product.Api.LaunchCommand <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.LaunchCommand)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.LaunchCommand, Re.Product.Api.LaunchCommand)
+  method System.Boolean op_Inequality(Re.Product.Api.LaunchCommand, Re.Product.Api.LaunchCommand)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.Boolean, ref System.String, ref System.Nullable<System.UInt16>, ref System.String, ref System.Boolean)
+  property System.Boolean Detach
+  property System.Boolean Offline
+  property System.Nullable<System.UInt16> ServerPort
+  property System.String Executable
+  property System.String GameId
+  property System.String IdentityId
+  property System.String ServerAddress
+  property System.String SubjectKind
+  property System.String TargetId
+type Re.Product.Api.LaunchOutcome
+  ctor(System.Boolean, System.Boolean, System.Boolean, System.Nullable<System.Int32>, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>, Re.Product.Api.LaunchRefusalView, System.Boolean, System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>, System.String, System.Boolean)
+  method Re.Product.Api.LaunchOutcome <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.LaunchOutcome)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.LaunchOutcome, Re.Product.Api.LaunchOutcome)
+  method System.Boolean op_Inequality(Re.Product.Api.LaunchOutcome, Re.Product.Api.LaunchOutcome)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.Nullable<System.Int32>, ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref Re.Product.Api.LaunchRefusalView, ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>, ref System.String, ref System.Boolean)
+  property Re.Product.Api.LaunchRefusalView Refusal
+  property System.Boolean Approved
+  property System.Boolean Detached
+  property System.Boolean RecoveryRequired
+  property System.Boolean Started
+  property System.Boolean Successful
+  property System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic> Diagnostics
+  property System.Collections.Generic.IReadOnlyList<System.String> Recovered
+  property System.Nullable<System.Int32> ExitCode
+  property System.String Caveat
+  property System.String Consent
+  property System.String Error
+  property System.String SessionId
+type Re.Product.Api.LaunchPlanView
+  ctor(System.String, System.String, System.Boolean, System.Collections.Generic.IReadOnlyList<Re.Product.Api.Effect>, System.Collections.Generic.IReadOnlyList<Re.Product.Api.EffectKind>, System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>, System.String, System.String, System.String, System.String, System.String)
+  method Re.Product.Api.LaunchPlanView <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.EffectPlanView)
+  method System.Boolean Equals(Re.Product.Api.LaunchPlanView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.LaunchPlanView, Re.Product.Api.LaunchPlanView)
+  method System.Boolean op_Inequality(Re.Product.Api.LaunchPlanView, Re.Product.Api.LaunchPlanView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.Effect>, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.EffectKind>, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String)
+  property System.String Caveat
+  property System.String Consent
+  property System.String SourcePlugin
+  property System.String SubjectId
+  property System.String SubjectKind
+type Re.Product.Api.LaunchRefusalView
+  ctor(System.String, System.String)
+  method Re.Product.Api.LaunchRefusalView <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.LaunchRefusalView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.LaunchRefusalView, Re.Product.Api.LaunchRefusalView)
+  method System.Boolean op_Inequality(Re.Product.Api.LaunchRefusalView, Re.Product.Api.LaunchRefusalView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String)
+  property System.String Code
+  property System.String Message
+type Re.Product.Api.NextAction
+  ctor(System.String, System.String, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  method Re.Product.Api.NextAction <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.NextAction)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.NextAction, Re.Product.Api.NextAction)
+  method System.Boolean op_Inequality(Re.Product.Api.NextAction, Re.Product.Api.NextAction)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Parameters
+  property System.String Kind
+  property System.String OperationId
+  property System.String Subject
+type Re.Product.Api.OperationEvent
+  method Re.Product.Api.OperationEvent <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.OperationEvent)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.OperationEvent, Re.Product.Api.OperationEvent)
+  method System.Boolean op_Inequality(Re.Product.Api.OperationEvent, Re.Product.Api.OperationEvent)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Int64, ref System.DateTimeOffset)
+  property System.DateTimeOffset At
+  property System.Int64 Sequence
+  property System.String OperationId
+type Re.Product.Api.OperationFinishedEvent
+  ctor(System.String, System.Int64, System.DateTimeOffset, Re.Application.OperationStatus, System.String, Re.Product.Api.ApiError, Re.Product.Api.OperationResultContract, System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>)
+  method Re.Product.Api.OperationFinishedEvent <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.OperationEvent)
+  method System.Boolean Equals(Re.Product.Api.OperationFinishedEvent)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.OperationFinishedEvent, Re.Product.Api.OperationFinishedEvent)
+  method System.Boolean op_Inequality(Re.Product.Api.OperationFinishedEvent, Re.Product.Api.OperationFinishedEvent)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Int64, ref System.DateTimeOffset, ref Re.Application.OperationStatus, ref System.String, ref Re.Product.Api.ApiError, ref Re.Product.Api.OperationResultContract, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>)
+  property Re.Application.OperationStatus Status
+  property Re.Product.Api.ApiError Error
+  property Re.Product.Api.OperationResultContract ResultContract
+  property System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic> Diagnostics
+  property System.String Summary
+type Re.Product.Api.OperationHandle<T>
+  ctor(System.String, System.Boolean, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.Task<Re.Product.Api.OperationOutcome<T>>>, System.Func<System.Int64, System.Threading.CancellationToken, System.Collections.Generic.IAsyncEnumerable<Re.Product.Api.OperationEvent>>)
+  method System.Collections.Generic.IAsyncEnumerable<Re.Product.Api.OperationEvent> Watch(System.Int64, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationOutcome<T>> WaitAsync(System.Threading.CancellationToken)
+  property System.Boolean AlreadyRunning
+  property System.String OperationId
+type Re.Product.Api.OperationLogEvent
+  ctor(System.String, System.Int64, System.DateTimeOffset, System.String, System.String)
+  method Re.Product.Api.OperationLogEvent <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.OperationEvent)
+  method System.Boolean Equals(Re.Product.Api.OperationLogEvent)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.OperationLogEvent, Re.Product.Api.OperationLogEvent)
+  method System.Boolean op_Inequality(Re.Product.Api.OperationLogEvent, Re.Product.Api.OperationLogEvent)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Int64, ref System.DateTimeOffset, ref System.String, ref System.String)
+  property System.String Level
+  property System.String Message
+type Re.Product.Api.OperationOutcome<T>
+  ctor(System.String, Re.Application.OperationStatus, T, Re.Product.Api.ApiError, System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>)
+  method Re.Product.Api.OperationOutcome<T> <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.OperationOutcome<T>)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.OperationOutcome<T>, Re.Product.Api.OperationOutcome<T>)
+  method System.Boolean op_Inequality(Re.Product.Api.OperationOutcome<T>, Re.Product.Api.OperationOutcome<T>)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref Re.Application.OperationStatus, ref T, ref Re.Product.Api.ApiError, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>)
+  property Re.Application.OperationStatus Status
+  property Re.Product.Api.ApiError Error
+  property System.Boolean IsSuccess
+  property System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic> Diagnostics
+  property System.String OperationId
+  property T Value
+type Re.Product.Api.OperationProgressEvent
+  ctor(System.String, System.Int64, System.DateTimeOffset, Re.Application.OperationProgress)
+  method Re.Product.Api.OperationProgressEvent <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.OperationEvent)
+  method System.Boolean Equals(Re.Product.Api.OperationProgressEvent)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.OperationProgressEvent, Re.Product.Api.OperationProgressEvent)
+  method System.Boolean op_Inequality(Re.Product.Api.OperationProgressEvent, Re.Product.Api.OperationProgressEvent)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Int64, ref System.DateTimeOffset, ref Re.Application.OperationProgress)
+  property Re.Application.OperationProgress Progress
+type Re.Product.Api.OperationPrompt
+  ctor(System.String, Re.Product.Api.PromptKind, System.String, System.String, System.Boolean, System.Collections.Generic.IReadOnlyList<Re.Product.Api.PromptOption>, System.Nullable<System.Int32>, System.Collections.Generic.IReadOnlyList<System.String>, System.Boolean)
+  method Re.Product.Api.OperationPrompt <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.OperationPrompt)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.OperationPrompt, Re.Product.Api.OperationPrompt)
+  method System.Boolean op_Inequality(Re.Product.Api.OperationPrompt, Re.Product.Api.OperationPrompt)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref Re.Product.Api.PromptKind, ref System.String, ref System.String, ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.PromptOption>, ref System.Nullable<System.Int32>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Boolean)
+  property Re.Product.Api.PromptKind Kind
+  property System.Boolean DefaultConfirmed
+  property System.Boolean RequiresAnswer
+  property System.Collections.Generic.IReadOnlyList<Re.Product.Api.PromptOption> Options
+  property System.Collections.Generic.IReadOnlyList<System.String> Lines
+  property System.Nullable<System.Int32> DefaultIndex
+  property System.String DefaultText
+  property System.String Label
+  property System.String PromptId
+type Re.Product.Api.OperationPromptEvent
+  ctor(System.String, System.Int64, System.DateTimeOffset, Re.Product.Api.OperationPrompt)
+  method Re.Product.Api.OperationPromptEvent <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.OperationEvent)
+  method System.Boolean Equals(Re.Product.Api.OperationPromptEvent)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.OperationPromptEvent, Re.Product.Api.OperationPromptEvent)
+  method System.Boolean op_Inequality(Re.Product.Api.OperationPromptEvent, Re.Product.Api.OperationPromptEvent)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Int64, ref System.DateTimeOffset, ref Re.Product.Api.OperationPrompt)
+  property Re.Product.Api.OperationPrompt Prompt
+type Re.Product.Api.OperationResultContract
+  ctor(System.String, System.String)
+  method Re.Product.Api.OperationResultContract <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.OperationResultContract)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.OperationResultContract, Re.Product.Api.OperationResultContract)
+  method System.Boolean op_Inequality(Re.Product.Api.OperationResultContract, Re.Product.Api.OperationResultContract)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String)
+  property System.String Id
+  property System.String SchemaDigest
+type Re.Product.Api.OperationResultContracts
+  method Re.Product.Api.OperationResultContract For(System.Type)
+  method System.Boolean TryDeserialize<T>(System.String, Re.Product.Api.OperationResultContract, ref T, ref Re.Product.Api.ApiError)
+  method System.Boolean TryGet(System.Type, ref Re.Product.Api.OperationResultContract)
+  method System.Boolean TryResolveType(Re.Product.Api.OperationResultContract, ref System.Type)
+  method System.Boolean TrySerialize(System.Object, System.Type, ref System.String, ref Re.Product.Api.ApiError)
+  property System.Collections.Generic.IReadOnlyCollection<Re.Product.Api.OperationResultContract> All
+type Re.Product.Api.OperationSummary
+  ctor(System.String, System.String, System.String, Re.Application.OperationStatus, System.Double, System.String, System.DateTimeOffset, System.Nullable<System.DateTimeOffset>, System.Int64, System.String, System.String, System.String, Re.Product.Api.OperationResultContract, System.String, System.String, System.String, Re.Product.Api.ApiError, System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>)
+  method Re.Product.Api.OperationSummary <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.OperationSummary)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.OperationSummary, Re.Product.Api.OperationSummary)
+  method System.Boolean op_Inequality(Re.Product.Api.OperationSummary, Re.Product.Api.OperationSummary)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref Re.Application.OperationStatus, ref System.Double, ref System.String, ref System.DateTimeOffset, ref System.Nullable<System.DateTimeOffset>, ref System.Int64, ref System.String, ref System.String, ref System.String, ref Re.Product.Api.OperationResultContract, ref System.String, ref System.String, ref System.String, ref Re.Product.Api.ApiError, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>)
+  property Re.Application.OperationStatus Status
+  property Re.Product.Api.ApiError Error
+  property Re.Product.Api.OperationResultContract ResultContract
+  property System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic> Diagnostics
+  property System.DateTimeOffset StartedAt
+  property System.Double Fraction
+  property System.Int64 LastSequence
+  property System.Nullable<System.DateTimeOffset> CompletedAt
+  property System.String CatalogGeneration
+  property System.String ErrorCode
+  property System.String GameId
+  property System.String IdempotencyKey
+  property System.String Kind
+  property System.String ModuleId
+  property System.String OperationId
+  property System.String Stage
+  property System.String TargetId
+  property System.String Title
+type Re.Product.Api.OperationsQuery
+  ctor(System.Nullable<Re.Application.OperationStatus>, System.String, System.String, System.Boolean, Re.Product.Api.PageRequest)
+  method Re.Product.Api.OperationsQuery <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.OperationsQuery)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.OperationsQuery, Re.Product.Api.OperationsQuery)
+  method System.Boolean op_Inequality(Re.Product.Api.OperationsQuery, Re.Product.Api.OperationsQuery)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Nullable<Re.Application.OperationStatus>, ref System.String, ref System.String, ref System.Boolean, ref Re.Product.Api.PageRequest)
+  property Re.Product.Api.PageRequest Page
+  property System.Boolean IncludeFinished
+  property System.Nullable<Re.Application.OperationStatus> Status
+  property System.String GameId
+  property System.String ModuleId
+type Re.Product.Api.OverviewQuery
+  ctor(System.Boolean, System.Boolean)
+  method Re.Product.Api.OverviewQuery <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.OverviewQuery)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.OverviewQuery, Re.Product.Api.OverviewQuery)
+  method System.Boolean op_Inequality(Re.Product.Api.OverviewQuery, Re.Product.Api.OverviewQuery)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Boolean, ref System.Boolean)
+  property System.Boolean IncludeAccounts
+  property System.Boolean IncludeStats
+type Re.Product.Api.OverviewSnapshot
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.Api.GameCard>, System.Collections.Generic.IReadOnlyList<Re.Product.Api.AccountSummary>, System.String, System.String, System.Int64, System.DateTimeOffset, System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>)
+  method Re.Product.Api.OverviewSnapshot <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.OverviewSnapshot)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.OverviewSnapshot, Re.Product.Api.OverviewSnapshot)
+  method System.Boolean op_Inequality(Re.Product.Api.OverviewSnapshot, Re.Product.Api.OverviewSnapshot)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.GameCard>, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.AccountSummary>, ref System.String, ref System.String, ref System.Int64, ref System.DateTimeOffset, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.Api.AccountSummary> Accounts
+  property System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic> Diagnostics
+  property System.Collections.Generic.IReadOnlyList<Re.Product.Api.GameCard> Games
+  property System.DateTimeOffset ObservedAt
+  property System.Int64 StateRevision
+  property System.String CatalogGeneration
+  property System.String SelectedAccountId
+type Re.Product.Api.PackApplyCommand
+  ctor(System.String, System.String, System.String, Re.Product.Api.ConsentGrant, System.String, System.Boolean)
+  method Re.Product.Api.PackApplyCommand <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.PackApplyCommand)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.PackApplyCommand, Re.Product.Api.PackApplyCommand)
+  method System.Boolean op_Inequality(Re.Product.Api.PackApplyCommand, Re.Product.Api.PackApplyCommand)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref Re.Product.Api.ConsentGrant, ref System.String, ref System.Boolean)
+  property Re.Product.Api.ConsentGrant Consent
+  property System.Boolean AllowNetwork
+  property System.String GameId
+  property System.String Generation
+  property System.String InstanceId
+  property System.String PackId
+type Re.Product.Api.PackApplyPlanQuery
+  ctor(System.String, System.String, System.String, System.String, System.Boolean)
+  method Re.Product.Api.PackApplyPlanQuery <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.PackApplyPlanQuery)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.PackApplyPlanQuery, Re.Product.Api.PackApplyPlanQuery)
+  method System.Boolean op_Inequality(Re.Product.Api.PackApplyPlanQuery, Re.Product.Api.PackApplyPlanQuery)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.Boolean)
+  property System.Boolean AllowNetwork
+  property System.String GameId
+  property System.String Generation
+  property System.String InstanceId
+  property System.String PackId
+type Re.Product.Api.PackCheckQuery
+  ctor(System.String, System.String, System.String)
+  method Re.Product.Api.PackCheckQuery <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.PackCheckQuery)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.PackCheckQuery, Re.Product.Api.PackCheckQuery)
+  method System.Boolean op_Inequality(Re.Product.Api.PackCheckQuery, Re.Product.Api.PackCheckQuery)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String)
+  property System.String GameId
+  property System.String InstanceId
+  property System.String PackId
+type Re.Product.Api.PackPinCommand
+  ctor(System.String, System.String, System.String, System.Boolean, Re.Product.Api.ConsentGrant)
+  method Re.Product.Api.PackPinCommand <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.PackPinCommand)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.PackPinCommand, Re.Product.Api.PackPinCommand)
+  method System.Boolean op_Inequality(Re.Product.Api.PackPinCommand, Re.Product.Api.PackPinCommand)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Boolean, ref Re.Product.Api.ConsentGrant)
+  property Re.Product.Api.ConsentGrant Consent
+  property System.Boolean Pinned
+  property System.String GameId
+  property System.String InstanceId
+  property System.String PackId
+type Re.Product.Api.PackQuery
+  ctor(System.String, System.String, Re.Product.Api.PageRequest)
+  method Re.Product.Api.PackQuery <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.PackQuery)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.PackQuery, Re.Product.Api.PackQuery)
+  method System.Boolean op_Inequality(Re.Product.Api.PackQuery, Re.Product.Api.PackQuery)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref Re.Product.Api.PageRequest)
+  property Re.Product.Api.PageRequest Page
+  property System.String GameId
+  property System.String InstanceId
+type Re.Product.Api.PackRollbackCommand
+  ctor(System.String, System.String, System.String, Re.Product.Api.ConsentGrant, System.String)
+  method Re.Product.Api.PackRollbackCommand <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.PackRollbackCommand)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.PackRollbackCommand, Re.Product.Api.PackRollbackCommand)
+  method System.Boolean op_Inequality(Re.Product.Api.PackRollbackCommand, Re.Product.Api.PackRollbackCommand)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref Re.Product.Api.ConsentGrant, ref System.String)
+  property Re.Product.Api.ConsentGrant Consent
+  property System.String GameId
+  property System.String Generation
+  property System.String InstanceId
+  property System.String PackId
+type Re.Product.Api.PackRollbackPlanQuery
+  ctor(System.String, System.String, System.String, System.String)
+  method Re.Product.Api.PackRollbackPlanQuery <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.PackRollbackPlanQuery)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.PackRollbackPlanQuery, Re.Product.Api.PackRollbackPlanQuery)
+  method System.Boolean op_Inequality(Re.Product.Api.PackRollbackPlanQuery, Re.Product.Api.PackRollbackPlanQuery)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String)
+  property System.String GameId
+  property System.String Generation
+  property System.String InstanceId
+  property System.String PackId
+type Re.Product.Api.Page<T>
+  ctor(System.Collections.Generic.IReadOnlyList<T>, System.String, System.String, System.Int64, System.String)
+  method Re.Product.Api.Page<T> <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.Page<T>)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.Page<T>, Re.Product.Api.Page<T>)
+  method System.Boolean op_Inequality(Re.Product.Api.Page<T>, Re.Product.Api.Page<T>)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<T>, ref System.String, ref System.String, ref System.Int64, ref System.String)
+  property System.Collections.Generic.IReadOnlyList<T> Items
+  property System.Int64 StateRevision
+  property System.String DaemonEpoch
+  property System.String Generation
+  property System.String NextCursor
+type Re.Product.Api.PageRequest
+  ctor(System.Int32, System.String)
+  method Re.Product.Api.PageRequest <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.PageRequest)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.PageRequest, Re.Product.Api.PageRequest)
+  method System.Boolean op_Inequality(Re.Product.Api.PageRequest, Re.Product.Api.PageRequest)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Int32, ref System.String)
+  property System.Int32 Limit
+  property System.String Cursor
+type Re.Product.Api.PromptAnswer
+  ctor(System.String, System.Nullable<System.Boolean>, System.String, System.Nullable<System.Int32>)
+  method Re.Product.Api.PromptAnswer <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.PromptAnswer)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.PromptAnswer, Re.Product.Api.PromptAnswer)
+  method System.Boolean op_Inequality(Re.Product.Api.PromptAnswer, Re.Product.Api.PromptAnswer)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Nullable<System.Boolean>, ref System.String, ref System.Nullable<System.Int32>)
+  property System.Nullable<System.Boolean> Confirmed
+  property System.Nullable<System.Int32> SelectedIndex
+  property System.String PromptId
+  property System.String Text
+type Re.Product.Api.PromptAnswerResult
+  ctor(System.Boolean)
+  method Re.Product.Api.PromptAnswerResult <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.PromptAnswerResult)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.PromptAnswerResult, Re.Product.Api.PromptAnswerResult)
+  method System.Boolean op_Inequality(Re.Product.Api.PromptAnswerResult, Re.Product.Api.PromptAnswerResult)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Boolean)
+  property System.Boolean Accepted
+type Re.Product.Api.PromptKind
+  field Re.Product.Api.PromptKind Confirm = 0
+  field Re.Product.Api.PromptKind OpenUrl = 4
+  field Re.Product.Api.PromptKind Secret = 3
+  field Re.Product.Api.PromptKind Select = 1
+  field Re.Product.Api.PromptKind Show = 5
+  field Re.Product.Api.PromptKind Text = 2
+  field System.Int32 value__
+type Re.Product.Api.PromptOption
+  ctor(System.String, System.String)
+  method Re.Product.Api.PromptOption <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.PromptOption)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.PromptOption, Re.Product.Api.PromptOption)
+  method System.Boolean op_Inequality(Re.Product.Api.PromptOption, Re.Product.Api.PromptOption)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String)
+  property System.String Label
+  property System.String Value
+type Re.Product.Api.ResyncRequiredEvent
+  ctor(System.Int64, System.DateTimeOffset, System.String)
+  method Re.Product.Api.ResyncRequiredEvent <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.ResyncRequiredEvent)
+  method System.Boolean Equals(Re.Product.Api.StateEvent)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.ResyncRequiredEvent, Re.Product.Api.ResyncRequiredEvent)
+  method System.Boolean op_Inequality(Re.Product.Api.ResyncRequiredEvent, Re.Product.Api.ResyncRequiredEvent)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Int64, ref System.DateTimeOffset, ref System.String)
+  property System.String CatalogGeneration
+  property System.String Reason
+type Re.Product.Api.SettingView
+  ctor(System.String, System.String, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.String)
+  method Re.Product.Api.SettingView <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.SettingView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.SettingView, Re.Product.Api.SettingView)
+  method System.Boolean op_Inequality(Re.Product.Api.SettingView, Re.Product.Api.SettingView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.String)
+  property System.Collections.Generic.IReadOnlyList<System.String> Allowed
+  property System.String Default
+  property System.String Description
+  property System.String Key
+  property System.String Source
+  property System.String Value
+  property System.String ValueKind
+type Re.Product.Api.SettingsSnapshot
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.Api.SettingView>, System.String, System.Int64)
+  method Re.Product.Api.SettingsSnapshot <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.SettingsSnapshot)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.SettingsSnapshot, Re.Product.Api.SettingsSnapshot)
+  method System.Boolean op_Inequality(Re.Product.Api.SettingsSnapshot, Re.Product.Api.SettingsSnapshot)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.SettingView>, ref System.String, ref System.Int64)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.Api.SettingView> Settings
+  property System.Int64 StateRevision
+  property System.String CatalogGeneration
+type Re.Product.Api.StateCursor
+  ctor(System.Int64, System.String, System.String)
+  method Re.Product.Api.StateCursor <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.StateCursor)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.StateCursor, Re.Product.Api.StateCursor)
+  method System.Boolean op_Inequality(Re.Product.Api.StateCursor, Re.Product.Api.StateCursor)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Int64, ref System.String, ref System.String)
+  property System.Int64 Revision
+  property System.String CatalogGeneration
+  property System.String DaemonEpoch
+type Re.Product.Api.StateEvent
+  method Re.Product.Api.StateEvent <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.StateEvent)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.StateEvent, Re.Product.Api.StateEvent)
+  method System.Boolean op_Inequality(Re.Product.Api.StateEvent, Re.Product.Api.StateEvent)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Int64, ref System.DateTimeOffset)
+  property System.DateTimeOffset At
+  property System.Int64 Revision
+  property System.String DaemonEpoch
+type Re.Product.Api.StateQuery
+  ctor(System.Collections.Generic.IReadOnlyList<System.String>, System.String, System.String)
+  method Re.Product.Api.StateQuery <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.StateQuery)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.StateQuery, Re.Product.Api.StateQuery)
+  method System.Boolean op_Inequality(Re.Product.Api.StateQuery, Re.Product.Api.StateQuery)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.String, ref System.String)
+  property System.Collections.Generic.IReadOnlyList<System.String> Domains
+  property System.String GameId
+  property System.String InstanceId
+type Re.Product.Api.StateResyncReasons
+  field System.String CatalogChanged = catalog.changed
+  field System.String CursorOutOfRange = cursor.out-of-range
+  field System.String EpochChanged = epoch.changed
+  field System.String ExternalWrite = state.external-write
+  field System.String HistoryTrimmed = history.trimmed
+  field System.String StreamOverflow = stream.overflow
+type Re.Product.Api.TargetSelectCommand
+  ctor(System.String, System.String, Re.Product.Api.ConsentGrant)
+  method Re.Product.Api.TargetSelectCommand <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.TargetSelectCommand)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.TargetSelectCommand, Re.Product.Api.TargetSelectCommand)
+  method System.Boolean op_Inequality(Re.Product.Api.TargetSelectCommand, Re.Product.Api.TargetSelectCommand)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref Re.Product.Api.ConsentGrant)
+  property Re.Product.Api.ConsentGrant Consent
+  property System.String GameId
+  property System.String TargetId
+type Re.Product.Api.TargetsQuery
+  ctor(System.String, System.Nullable<Re.Product.GameTargetKind>, System.String, Re.Product.Api.PageRequest)
+  method Re.Product.Api.TargetsQuery <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.TargetsQuery)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.TargetsQuery, Re.Product.Api.TargetsQuery)
+  method System.Boolean op_Inequality(Re.Product.Api.TargetsQuery, Re.Product.Api.TargetsQuery)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Nullable<Re.Product.GameTargetKind>, ref System.String, ref Re.Product.Api.PageRequest)
+  property Re.Product.Api.PageRequest Page
+  property System.Nullable<Re.Product.GameTargetKind> Kind
+  property System.String Capability
+  property System.String GameId
 type Re.Product.CompatibilityRunner
   ctor(System.String, System.String, System.String, System.String)
   method Re.Product.CompatibilityRunner <Clone>$()
@@ -24,6 +1575,33 @@ type Re.Product.CompatibilityRunner
   property System.String Id
   property System.String Kind
   property System.String Version
+type Re.Product.DaemonEndpointPathInfo
+  ctor(System.String, System.String, System.String, System.String, System.String, System.Boolean)
+  method Re.Product.DaemonEndpointPathInfo <Clone>$()
+  method System.Boolean Equals(Re.Product.DaemonEndpointPathInfo)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.DaemonEndpointPathInfo, Re.Product.DaemonEndpointPathInfo)
+  method System.Boolean op_Inequality(Re.Product.DaemonEndpointPathInfo, Re.Product.DaemonEndpointPathInfo)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Boolean)
+  property System.Boolean UsesLoopbackRecord
+  property System.String Endpoint
+  property System.String LockFile
+  property System.String PidFile
+  property System.String RuntimeRoot
+  property System.String TokenFile
+type Re.Product.DaemonEndpointPaths
+  field System.String EndpointFileName = daemon.endpoint
+  field System.String PidFileName = daemon.pid
+  field System.String PortableRootVariable = RL_PORTABLE_ROOT
+  field System.String ProductDirectory = rook
+  field System.String ProfileRootVariable = RL_PROFILE
+  field System.String SocketFileName = daemon.sock
+  field System.String SocketOverrideVariable = ROOK_RL_DAEMON_SOCKET
+  field System.String TokenFileName = daemon.token
+  method Re.Product.DaemonEndpointPathInfo Resolve(System.Boolean, System.String, System.String, System.String, System.String, System.String, System.String, System.String)
+  method Re.Product.DaemonEndpointPathInfo ResolveFromEnvironment(System.Nullable<System.Boolean>, System.String, System.String, System.Func<System.String, System.String>)
 type Re.Product.IAccountListing
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.CompletionCandidate>> ListAsync(System.Threading.CancellationToken)
 type Re.Product.ICompatibilityRuntime

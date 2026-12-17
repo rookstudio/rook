@@ -41,6 +41,8 @@ public sealed class ProductDoctor : IProductDoctor
         _diagnosticLimit = diagnosticLimit;
     }
 
+    internal IReadOnlyList<IDoctorProbe> Probes => _probes;
+
     /// <inheritdoc />
     public Task<DoctorReport> InspectAsync(
         DoctorRequest request,

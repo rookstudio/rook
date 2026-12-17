@@ -1,3 +1,4 @@
+using Re.LauncherHost;
 using System.Reflection;
 using Re.Abi;
 using Re.Application;

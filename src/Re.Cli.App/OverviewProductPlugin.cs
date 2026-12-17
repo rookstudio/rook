@@ -1,5 +1,6 @@
 using Re.Abi;
 using Re.Accounts;
+using Re.Application.Product;
 using Re.Cli.Commands;
 using Re.Product;
 using Re.Vocab.Core;
@@ -27,8 +28,9 @@ internal sealed class OverviewCommand(OverviewSource source)
         var accountList = await AccountsAsync(source.Accounts, ct).ConfigureAwait(false);
         // Every game is inspected exactly once, through the same projection `rl status` uses, so
         // the two surfaces cannot disagree about a next command or an instance.
-        var games = await GameStatusProjection.InspectAsync(
+        var results = await GameStatusProjection.InspectAsync(
             source.Games, source.Stats, ct).ConfigureAwait(false);
+        var games = results.Select(PlatformStatusCommand.ProjectView).ToArray();
         var payload = new LauncherOverview(accountList.Views, accountList.SelectedId, games);
 
         var fields = new List<ResultField>();
@@ -47,11 +49,11 @@ internal sealed class OverviewCommand(OverviewSource source)
             fields.Add(new ResultField("Summary", game.Summary));
             if (game.Stats is { } stats)
             {
-                fields.Add(new ResultField("Playtime", GameStatusProjection.Playtime(stats.TotalSeconds)));
+                fields.Add(new ResultField("Playtime", PlatformStatusCommand.Playtime(stats.TotalSeconds)));
                 if (stats.LastPlayedAt is { } last)
-                    fields.Add(new ResultField("Last played", GameStatusProjection.When(last)));
+                    fields.Add(new ResultField("Last played", PlatformStatusCommand.When(last)));
             }
-            fields.Add(new ResultField("Next", game.Next ?? GameStatusProjection.Ready));
+            fields.Add(new ResultField("Next", game.Next ?? PlatformStatusCommand.Ready));
         }
         foreach (var account in accountList.Views)
         {
@@ -96,11 +98,11 @@ internal sealed class OverviewCommand(OverviewSource source)
                 if (game.Stats is { } stats)
                 {
                     details.Add(PresentedField.Of(
-                        "Playtime", GameStatusProjection.Playtime(stats.TotalSeconds), Emphasis.Muted));
+                        "Playtime", PlatformStatusCommand.Playtime(stats.TotalSeconds), Emphasis.Muted));
                     if (stats.LastPlayedAt is { } last)
-                        details.Add(PresentedField.Of("Last played", GameStatusProjection.When(last)));
+                        details.Add(PresentedField.Of("Last played", PlatformStatusCommand.When(last)));
                 }
-                if (!string.IsNullOrWhiteSpace(game.Next) && game.Next != GameStatusProjection.Ready)
+                if (!string.IsNullOrWhiteSpace(game.Next) && game.Next != PlatformStatusCommand.Ready)
                     details.Add(PresentedField.Of("Next", game.Next, Emphasis.Accent));
                 return new PresentedCard(game.DisplayName, game.Image, details)
                 {

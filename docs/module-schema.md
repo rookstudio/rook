@@ -56,7 +56,7 @@ missing means 1, `kind` missing means an extension, `distribution` missing means
 | `contributes` | Schema 3. Games a surface can show without loading the assembly, and `commandRoots` for lazy composition. |
 | `sha256` | Entry assembly digest, 64 hexadecimal characters. |
 | `signature`, `signatureAlgorithm`, `signatureVersion` | Admission signature and the canonical text it covers. |
-| `files` | Files covered by signature version 2, 3, 4 or 5, each with its SHA-256. |
+| `files` | Files covered by signature version 2 through 6, each with its SHA-256; signature version 6 also requires a non-empty `files` list and an integer (non-null) byte size on every entry. |
 
 `requires[]` entries require `id`; `range` is a semantic version range using the same grammar as
 the signed index (exact, `*`, comparisons, caret and tilde), and `optional` defaults to false. The
@@ -79,8 +79,22 @@ use signature version 3 or later, which binds `contributes.commandRoots`.
 Pinned trust requires signature version 4: versions 1-3 do not bind the normalized dependency
 graph, so a signature could be carried over to a different `requires` range. A manifest that
 declares `platforms` requires signature version 5, which also binds the sorted platform list.
-Signature version 6 is the Stage 3 canonical JSON payload: a domain-separated
-`rook.module.descriptor.v6` document binding the static descriptor, package format, declarations,
-dependency graph, command roots, games and sorted file digests; packed modules emit version 6 and
-`scripts/sign-module.sh --v6` signs module directories with the same payload, while the pre-cut
-host still accepts earlier versions until the coordinated Stage 3 cut refuses them.
+Signature version 6 is the Stage 3 canonical JSON descriptor payload emitted by the single
+shared `ModuleDescriptorCanonical` emitter (`src/Re.Modules/CanonicalModuleDescriptor.cs`, linked
+into `tools/Re.ContractGen`). It is domain-separated with `rook.module.descriptor.v6` and binds
+publisher, descriptor identity, version, entry digest, minimum host API, package format 2,
+declarations (schema version, kind, distribution, assembly, entry, execution, contract version,
+`after`/`afterOptional`, normalized `requires`, settings, capabilities, platforms, games and
+command roots), execution targets, schema references and digests, routes, exports with
+input/output/effect/access/limits and imports/scopes, descriptor limits, and every covered file
+path, byte size and SHA-256. Keys and arrays are emitted in one deterministic canonical order.
+`tools/Re.ContractGen/samples/fixture-module.schema.json` generates the checked-in
+`fixture-module.descriptor.json` byte-for-byte; `scripts/sign-module.sh --v6` and
+`scripts/check-module-signing.sh` call the same emitter through
+`Re.ContractGen signing-payload`, while the pre-cut host still accepts earlier signature versions
+until the coordinated Stage 3 cut refuses them. The shared emitter normalizes every digest in the
+canonical descriptor to lowercase, so an uppercase manifest `sha256` signs and verifies over the
+same bytes as the lowercase digest the signer writes. Store ids use the same
+`[A-Za-z0-9][A-Za-z0-9._-]{0,31}` token in the manifest reader, schema, canonical descriptor and
+ContractGen parsers; duplicate `storeIds` keys are refused as a schema error rather than an
+unhandled exception.

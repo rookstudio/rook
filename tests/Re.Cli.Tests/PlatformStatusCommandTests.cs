@@ -1,3 +1,4 @@
+using Re.LauncherHost;
 using System.Text.Json;
 using FluentAssertions;
 using Re.Abi;

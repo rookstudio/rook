@@ -10,6 +10,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\tools\Re.ContractGen\Re.ContractGen.csproj" />
+    <ProjectReference Include="..\..\src\Re.Modules\Re.Modules.csproj" />
+    <ProjectReference Include="..\..\src\Re.Module.Contracts\Re.Module.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="xunit" />

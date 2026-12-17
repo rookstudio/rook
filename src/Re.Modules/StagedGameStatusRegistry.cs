@@ -9,6 +9,8 @@ namespace Re.Modules;
 internal sealed class StagedGameStatusRegistry : IGameStatusRegistry
 {
     private readonly IGameStatusRegistry _live;
+    private readonly string? _ownerModuleId;
+    private readonly bool _ownerIsolated;
     private readonly List<IGameStatus> _added = [];
     private readonly List<IGameStatusProvider> _providers = [];
     private readonly List<IGameStatusProvider> _removedProviders = [];
@@ -16,8 +18,34 @@ internal sealed class StagedGameStatusRegistry : IGameStatusRegistry
     private EventHandler? _pendingChanged;
     private bool _committed;
 
-    public StagedGameStatusRegistry(IGameStatusRegistry live) =>
+    public StagedGameStatusRegistry(IGameStatusRegistry live)
+        : this(live, ownerModuleId: null, ownerIsolated: false)
+    {
+    }
+
+    /// <summary>Creates a staged view that carries the registering module's ownership and
+    /// execution mode into the live registry so isolated providers can never execute
+    /// in-process once committed.</summary>
+    internal StagedGameStatusRegistry(
+        IGameStatusRegistry live,
+        string? ownerModuleId,
+        bool ownerIsolated)
+    {
         _live = live ?? throw new ArgumentNullException(nameof(live));
+        _ownerModuleId = ownerModuleId;
+        _ownerIsolated = ownerIsolated;
+    }
+
+    internal StagedGameStatusRegistry(
+        IGameStatusRegistry live,
+        string? ownerModuleId,
+        string execution)
+        : this(
+            live,
+            ownerModuleId,
+            string.Equals(execution, ModuleExecution.Isolated, StringComparison.Ordinal))
+    {
+    }
 
     /// <inheritdoc />
     public long Revision => _live.Revision;
@@ -72,7 +100,7 @@ internal sealed class StagedGameStatusRegistry : IGameStatusRegistry
         ArgumentNullException.ThrowIfNull(provider);
         if (_committed)
         {
-            _live.AddProvider(provider);
+            AddProviderToLive(provider);
             return;
         }
 
@@ -150,6 +178,19 @@ internal sealed class StagedGameStatusRegistry : IGameStatusRegistry
         return games;
     }
 
+    private void AddProviderToLive(IGameStatusProvider provider)
+    {
+        if (_live is GameStatusRegistry concrete && !string.IsNullOrWhiteSpace(_ownerModuleId))
+            concrete.AddProviderWithOwner(provider, _ownerModuleId, _ownerIsolated);
+        else
+            _live.AddProvider(provider);
+    }
+
+    private static IReadOnlyList<IGameStatus> StaticGamesSnapshot(IGameStatusRegistry registry) =>
+        registry is GameStatusRegistry concrete
+            ? concrete.StaticGamesSnapshot()
+            : registry.ListAsync().GetAwaiter().GetResult();
+
     /// <summary>Applies the pending mutations to the live registry and switches every later read
     /// and write to it. Called only after the loader has admitted the module.</summary>
     public void Commit()
@@ -161,7 +202,7 @@ internal sealed class StagedGameStatusRegistry : IGameStatusRegistry
         // enumeration), so snapshot the game cards and the provider references this commit will
         // remove and restore them if a later mutation throws.
         var liveBefore = _removed.Count > 0
-            ? _live.ListAsync().GetAwaiter().GetResult()
+            ? StaticGamesSnapshot(_live)
             : [];
         var removedBefore = liveBefore
             .Where(game => _removed.Contains(game.Id))
@@ -194,7 +235,7 @@ internal sealed class StagedGameStatusRegistry : IGameStatusRegistry
             foreach (var provider in _providers)
             {
                 addedProviders.Add(provider);
-                _live.AddProvider(provider);
+                AddProviderToLive(provider);
             }
             foreach (var provider in _removedProviders)
             {

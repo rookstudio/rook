@@ -22,11 +22,16 @@
     <InternalsVisibleTo Include="Re.Cli.Tests" />
     <InternalsVisibleTo Include="Re.Modules" />
     <InternalsVisibleTo Include="rl" />
+    <InternalsVisibleTo Include="Re.LauncherHost" />
+    <InternalsVisibleTo Include="Re.Daemon" />
+    <InternalsVisibleTo Include="Re.Daemon.Client" />
+    <InternalsVisibleTo Include="Re.Daemon.Tests" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" />
     <ProjectReference Include="..\..\..\rook-core\src\Re.Kernel.Contracts\Re.Kernel.Contracts.csproj" />
     <ProjectReference Include="..\Re.Module.Contracts\Re.Module.Contracts.csproj" />
+    <ProjectReference Include="..\Re.Product\Re.Product.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" />

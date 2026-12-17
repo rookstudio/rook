@@ -1,0 +1,437 @@
+using System.Globalization;
+using Re.Application;
+using Re.Application.Api;
+using Re.Daemon.Protocol;
+using Re.LauncherHost;
+using Re.Product;
+using Re.Product.Api;
+
+namespace Re.Daemon;
+
+/// <summary>Typed result of routing one decoded call before any frame is written.</summary>
+internal abstract record DaemonDispatchResult;
+
+internal sealed record DaemonReplyResult(DaemonReply Reply) : DaemonDispatchResult;
+
+internal sealed record DaemonOperationStreamResult(
+    IAsyncEnumerable<OperationEvent> Events) : DaemonDispatchResult;
+
+internal sealed record DaemonStateStreamResult(
+    StateCursor Cursor, StateQuery? Filter) : DaemonDispatchResult;
+
+internal sealed record DaemonStopResult(int GraceSeconds, bool CancelActive) : DaemonDispatchResult;
+
+/// <summary>Maps every closed <see cref="DaemonCall"/> variant to the single process-scoped core:
+/// operation/state queries and streams and daemon control run over <see cref="LauncherRuntime"/>
+/// directly, while every other query, plan, single-step call and operation start resolves the
+/// current generation API pointer per call (never cached across requests). The host generation's
+/// leased API owns generation leases; this dispatcher only maps typed values and errors.</summary>
+internal sealed class DaemonCallDispatcher
+{
+    private readonly DaemonProcess _server;
+    private readonly LauncherRuntime _launcher;
+
+    internal DaemonCallDispatcher(DaemonProcess server, LauncherRuntime launcher)
+    {
+        _server = server ?? throw new ArgumentNullException(nameof(server));
+        _launcher = launcher ?? throw new ArgumentNullException(nameof(launcher));
+    }
+
+    internal async Task<DaemonDispatchResult> DispatchAsync(
+        DaemonCall call, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        ct.ThrowIfCancellationRequested();
+        var core = _launcher.Core;
+        switch (call)
+        {
+            // ---- Process-scoped operations (generation-independent; survive reload/drain) ----
+            case QueryOperationsCall query:
+                return Reply(new OperationsPageReply(
+                    await core.Operations.QueryOperationsAsync(query.Query, ct).ConfigureAwait(false)));
+            case GetOperationCall get:
+                return Reply(new OperationSummaryReply(
+                    await core.Operations.GetOperationAsync(get.OperationId, ct).ConfigureAwait(false)));
+            case GetOperationOutcomeCall outcome:
+                return Reply(DaemonOutcomeMapper.ToReply(
+                    await core.Operations.GetOperationOutcomeRecordAsync(outcome.OperationId, ct)
+                        .ConfigureAwait(false)));
+            case WatchOperationCall watch:
+            {
+                if (watch.AfterSequence < 0)
+                    throw InvalidArgument("The operation replay sequence must not be negative.");
+                // The stream pump owns the watch lifetime token; the call token ends when the
+                // stream-open acknowledgement is sent and must not cancel the tail.
+                var events = core.Operations.WatchOperationAsync(
+                    watch.OperationId, watch.AfterSequence, CancellationToken.None);
+                return new DaemonOperationStreamResult(events);
+            }
+            case WatchStateCall watchState:
+            {
+                var cursor = watchState.Cursor
+                    ?? throw InvalidArgument("A state watch requires a cursor.");
+                if (string.IsNullOrWhiteSpace(cursor.CatalogGeneration))
+                    throw InvalidArgument("The state cursor requires a catalog generation.");
+                return new DaemonStateStreamResult(cursor, watchState.Filter);
+            }
+            case CancelOperationCall cancel:
+                return Reply(new CancelReply(
+                    await core.Operations.CancelOperationAsync(cancel.OperationId, ct)
+                        .ConfigureAwait(false)));
+            case AnswerPromptCall answer:
+                return Reply(new PromptAnswerReply(
+                    await core.Operations.AnswerPromptAsync(
+                        answer.OperationId, answer.Answer, ct).ConfigureAwait(false)));
+
+            // ---- Daemon control ----
+            case StatusCall:
+                return Reply(new StatusReply(_server.BuildStatusSnapshot()));
+            case StopCall stop:
+                return new DaemonStopResult(
+                    Math.Clamp(stop.GraceSeconds, 0, 3600), stop.CancelActive);
+            case DrainCall drain:
+                return await DrainAsync(drain.TimeoutSeconds, ct).ConfigureAwait(false);
+            case CancelDrainCall:
+                _server.ClearDraining();
+                _launcher.Generations.CancelDrain();
+                return Reply(new ControlOkReply());
+            case ReloadCall:
+                return await ReloadAsync(ct).ConfigureAwait(false);
+
+            // ---- Generation-scoped application API ----
+            default:
+                return await DispatchGenerationAsync(call, ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<DaemonDispatchResult> DispatchGenerationAsync(
+        DaemonCall call, CancellationToken ct)
+    {
+        var api = CurrentApi();
+        switch (call)
+        {
+            case GetOverviewCall query:
+                return Reply(new OverviewReply(
+                    await api.GetOverviewAsync(query.Query, ct).ConfigureAwait(false)));
+            case GetGameCall game:
+                return Reply(new GameReply(
+                    await api.GetGameAsync(game.GameId, ct).ConfigureAwait(false)));
+            case GetDoctorReportCall:
+                return Reply(new DoctorReportReply(
+                    await api.GetDoctorReportAsync(ct).ConfigureAwait(false)));
+
+            case QueryTargetsCall query:
+                return Reply(new TargetsPageReply(
+                    await api.QueryTargetsAsync(query.Query, ct).ConfigureAwait(false)));
+            case GetTargetCall target:
+                return Reply(new TargetReply(
+                    await api.GetTargetAsync(target.GameId, target.TargetId, ct)
+                        .ConfigureAwait(false)));
+            case PlanTargetSwitchCall plan:
+                return Reply(new EffectPlanReply(
+                    await api.PlanTargetSwitchAsync(plan.GameId, plan.TargetId, ct)
+                        .ConfigureAwait(false)));
+            case QueryCheckpointsCall query:
+                return Reply(new CheckpointsPageReply(
+                    await api.QueryCheckpointsAsync(query.Query, ct).ConfigureAwait(false)));
+            case PreviewLaunchCall preview:
+                return Reply(new LaunchPlanReply(
+                    await api.PreviewLaunchAsync(preview.Command, ct).ConfigureAwait(false)));
+
+            case QueryContentProfilesCall query:
+                return Reply(new ContentProfilesPageReply(
+                    await api.QueryContentProfilesAsync(query.Query, ct).ConfigureAwait(false)));
+            case GetContentProfileCall profile:
+                return Reply(new ContentProfileReply(
+                    await api.GetContentProfileAsync(profile.GameId, profile.InstanceId, ct)
+                        .ConfigureAwait(false)));
+            case SearchContentCall search:
+                return Reply(new ContentSearchPageReply(
+                    await api.SearchContentAsync(search.Query, ct).ConfigureAwait(false)));
+            case PlanContentCall plan:
+                return Reply(new ContentPlanReply(
+                    await api.PlanContentAsync(plan.Command, ct).ConfigureAwait(false)));
+            case SetContentEnabledCall toggle:
+                return Reply(new ContentProfileReply(
+                    await api.SetContentEnabledAsync(toggle.Command, ct).ConfigureAwait(false)));
+            case ReorderContentCall reorder:
+                return Reply(new ContentProfileReply(
+                    await api.ReorderContentAsync(reorder.Command, ct).ConfigureAwait(false)));
+            case SortContentCall sort:
+                return Reply(new ContentProfileReply(
+                    await api.SortContentAsync(sort.Command, ct).ConfigureAwait(false)));
+            case GetDeploymentStateCall deployment:
+                return Reply(new DeploymentStateReply(
+                    await api.GetDeploymentStateAsync(deployment.Query, ct).ConfigureAwait(false)));
+            case PlanDeploymentCall plan:
+                return Reply(new DeploymentPlanReply(
+                    await api.PlanDeploymentAsync(plan.Query, ct).ConfigureAwait(false)));
+            case VerifyDeploymentCall verify:
+                return Reply(new DeploymentVerificationReply(
+                    await api.VerifyDeploymentAsync(verify.Query, ct).ConfigureAwait(false)));
+            case PlanDeploymentPurgeCall plan:
+                return Reply(new EffectPlanReply(
+                    await api.PlanDeploymentPurgeAsync(plan.Query, ct).ConfigureAwait(false)));
+            case QueryPackGenerationsCall query:
+                return Reply(new PackGenerationsPageReply(
+                    await api.QueryPackGenerationsAsync(query.Query, ct).ConfigureAwait(false)));
+            case CheckPackCall check:
+                return Reply(new PackCheckReply(
+                    await api.CheckPackAsync(check.Query, ct).ConfigureAwait(false)));
+            case PlanPackApplyCall plan:
+                return Reply(new EffectPlanReply(
+                    await api.PlanPackApplyAsync(plan.Query, ct).ConfigureAwait(false)));
+            case PlanPackRollbackCall plan:
+                return Reply(new EffectPlanReply(
+                    await api.PlanPackRollbackAsync(plan.Query, ct).ConfigureAwait(false)));
+            case QueryContentUpdatesCall query:
+                return Reply(new ContentUpdatesPageReply(
+                    await api.QueryContentUpdatesAsync(query.Query, ct).ConfigureAwait(false)));
+            case PlanContentUpdateCheckCall plan:
+                return Reply(new EffectPlanReply(
+                    await api.PlanContentUpdateCheckAsync(plan.Query, ct).ConfigureAwait(false)));
+            case SetContentUpdatePolicyCall policy:
+                return Reply(new ContentUpdatePolicyReply(
+                    await api.SetContentUpdatePolicyAsync(policy.Command, ct).ConfigureAwait(false)));
+            case PlanContentUpdateCall plan:
+                return Reply(new EffectPlanReply(
+                    await api.PlanContentUpdateAsync(plan.Query, ct).ConfigureAwait(false)));
+            case QueryAccountsCall accounts:
+                return Reply(new AccountsReply(
+                    await api.QueryAccountsAsync(accounts.Query, ct).ConfigureAwait(false)));
+            case QueryAccountBindingsCall bindings:
+                return Reply(new AccountBindingsPageReply(
+                    await api.QueryAccountBindingsAsync(bindings.ConsumerId, bindings.Page, ct)
+                        .ConfigureAwait(false)));
+            case SetAccountBindingCall binding:
+                return Reply(new AccountBindingReply(
+                    await api.SetAccountBindingAsync(binding.ConsumerId, binding.AccountId, ct)
+                        .ConfigureAwait(false)));
+
+            case GetSettingsCall:
+                return Reply(new SettingsReply(
+                    await api.GetSettingsAsync(ct).ConfigureAwait(false)));
+            case GetSettingCall setting:
+                return Reply(new SettingReply(
+                    await api.GetSettingAsync(setting.Key, ct).ConfigureAwait(false)));
+            case SetSettingCall setting:
+                return Reply(new SettingReply(
+                    await api.SetSettingAsync(setting.Key, setting.Value, ct).ConfigureAwait(false)));
+            case GetLocalIdentityCall:
+                return Reply(new LocalIdentityReply(
+                    await api.GetLocalIdentityAsync(ct).ConfigureAwait(false)));
+            case RenameLocalIdentityCall rename:
+                return Reply(new LocalIdentityReply(
+                    await api.RenameLocalIdentityAsync(rename.DisplayName, ct)
+                        .ConfigureAwait(false)));
+
+            // ---- Operation starts: client-supplied idempotency key, typed handle ----
+            case SelectTargetCall start:
+                return await StartedAsync(
+                    api.SelectTargetAsync(start.Command, start.IdempotencyKey, ct), ct)
+                    .ConfigureAwait(false);
+            case CreateTargetCall start:
+                return await StartedAsync(
+                    api.CreateTargetAsync(start.Command, start.IdempotencyKey, ct), ct)
+                    .ConfigureAwait(false);
+            case DeleteTargetCall start:
+                return await StartedAsync(
+                    api.DeleteTargetAsync(start.Command, start.IdempotencyKey, ct), ct)
+                    .ConfigureAwait(false);
+            case CreateCheckpointCall start:
+                return await StartedAsync(
+                    api.CreateCheckpointAsync(start.Command, start.IdempotencyKey, ct), ct)
+                    .ConfigureAwait(false);
+            case RestoreCheckpointCall start:
+                return await StartedAsync(
+                    api.RestoreCheckpointAsync(start.Command, start.IdempotencyKey, ct), ct)
+                    .ConfigureAwait(false);
+            case LaunchCall start:
+                return await StartedAsync(
+                    api.LaunchAsync(start.Command, start.Consent, start.IdempotencyKey, ct), ct)
+                    .ConfigureAwait(false);
+            case ApplyContentCall start:
+                return await StartedAsync(
+                    api.ApplyContentAsync(start.Command, start.IdempotencyKey, ct), ct)
+                    .ConfigureAwait(false);
+            case ApplyDeploymentCall start:
+                return await StartedAsync(
+                    api.ApplyDeploymentAsync(start.Command, start.IdempotencyKey, ct), ct)
+                    .ConfigureAwait(false);
+            case IngestDeploymentCall start:
+                return await StartedAsync(
+                    api.IngestDeploymentAsync(start.Command, start.IdempotencyKey, ct), ct)
+                    .ConfigureAwait(false);
+            case PurgeDeploymentCall start:
+                return await StartedAsync(
+                    api.PurgeDeploymentAsync(start.Command, start.IdempotencyKey, ct), ct)
+                    .ConfigureAwait(false);
+            case ApplyPackCall start:
+                return await StartedAsync(
+                    api.ApplyPackAsync(start.Command, start.IdempotencyKey, ct), ct)
+                    .ConfigureAwait(false);
+            case PinPackCall start:
+                return await StartedAsync(
+                    api.PinPackAsync(start.Command, start.IdempotencyKey, ct), ct)
+                    .ConfigureAwait(false);
+            case RollbackPackCall start:
+                return await StartedAsync(
+                    api.RollbackPackAsync(start.Command, start.IdempotencyKey, ct), ct)
+                    .ConfigureAwait(false);
+            case CheckContentUpdateCall start:
+                return await StartedAsync(
+                    api.CheckContentUpdateAsync(start.Command, start.IdempotencyKey, ct), ct)
+                    .ConfigureAwait(false);
+            case ApplyContentUpdateCall start:
+                return await StartedAsync(
+                    api.ApplyContentUpdateAsync(start.Command, start.IdempotencyKey, ct), ct)
+                    .ConfigureAwait(false);
+            case StartLoginCall start:
+                return await StartedAsync(
+                    api.StartLoginAsync(start.Command, start.IdempotencyKey, ct), ct)
+                    .ConfigureAwait(false);
+            case RefreshAccountCall start:
+                return await StartedAsync(
+                    api.RefreshAccountAsync(start.AccountId, start.IdempotencyKey, ct), ct)
+                    .ConfigureAwait(false);
+            case RemoveAccountCall start:
+                return await StartedAsync(
+                    api.RemoveAccountAsync(
+                        start.AccountId, start.Consent, start.IdempotencyKey, ct), ct)
+                    .ConfigureAwait(false);
+
+            default:
+                throw new ApiException(DaemonServerErrors.Bound(new ApiError(
+                    DaemonErrorCodes.UnsupportedMethod,
+                    "The call discriminator has no handler in this daemon.",
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["method"] = call.GetType().Name,
+                    })));
+        }
+    }
+
+    private IApplicationApi CurrentApi()
+    {
+        try
+        {
+            return _launcher.Generations.Current.Api;
+        }
+        catch (ObjectDisposedException)
+        {
+            throw new ApiException(DaemonServerErrors.Bound(new ApiError(
+                DaemonErrorCodes.ShuttingDown,
+                "The daemon is shutting down; the generation is no longer available.")));
+        }
+        catch (InvalidOperationException)
+        {
+            throw new ApiException(DaemonServerErrors.Bound(new ApiError(
+                DaemonErrorCodes.Unavailable,
+                "No daemon generation is current.")));
+        }
+    }
+
+    private async Task<DaemonDispatchResult> StartedAsync<T>(
+        Task<OperationHandle<T>> start, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(start);
+        var handle = await start.ConfigureAwait(false);
+        var summary = await _launcher.Core.Operations
+            .GetOperationAsync(handle.OperationId, ct)
+            .ConfigureAwait(false)
+            ?? new OperationSummary(
+                handle.OperationId,
+                handle.OperationId,
+                "daemon.operation",
+                OperationStatus.Running,
+                0,
+                null,
+                _launcher.Time.GetUtcNow(),
+                null,
+                0);
+        return Reply(new OperationStartedReply(
+            handle.OperationId, handle.AlreadyRunning, summary));
+    }
+
+    private async Task<DaemonDispatchResult> DrainAsync(
+        int timeoutSeconds, CancellationToken ct)
+    {
+        if (timeoutSeconds < 0)
+            throw InvalidArgument("The drain timeout must not be negative.");
+        if (_server.IsShuttingDown)
+            throw ShuttingDown();
+        var seconds = Math.Min(timeoutSeconds, 3600);
+        _server.MarkDraining();
+        var drained = await _launcher.Generations
+            .DrainAsync(TimeSpan.FromSeconds(seconds), ct)
+            .ConfigureAwait(false);
+        if (drained)
+            return Reply(new DrainReply(true));
+        var active = _launcher.Core.Operations.ActiveOperationIds();
+        var details = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["activeCount"] = active.Count.ToString(CultureInfo.InvariantCulture),
+            ["activeOperationIds"] = string.Join(",", active.Take(32)),
+        };
+        throw new ApiException(DaemonServerErrors.Bound(new ApiError(
+            ApiErrorCodes.DaemonBusy,
+            "The daemon still has active operations after the drain timeout.",
+            details)));
+    }
+
+    private async Task<DaemonDispatchResult> ReloadAsync(CancellationToken ct)
+    {
+        if (_server.IsShuttingDown)
+            throw ShuttingDown();
+        HostGeneration previous;
+        try
+        {
+            previous = _launcher.Generations.Current;
+        }
+        catch (ObjectDisposedException)
+        {
+            throw ShuttingDown();
+        }
+        HostGeneration next;
+        try
+        {
+            next = await _launcher.Generations.ReloadAsync(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (ObjectDisposedException)
+        {
+            throw ShuttingDown();
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            throw new ApiException(DaemonServerErrors.Bound(new ApiError(
+                ApiErrorCodes.CatalogReloadFailed,
+                "The catalog reload failed; the previous generation remains current.",
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["reason"] = ApiRedaction.RedactText(exception.Message),
+                })));
+        }
+        var changed = LauncherGenerationFactory.ChangedModules(
+            previous.CatalogSnapshot, next.CatalogSnapshot);
+        return Reply(new ReloadReply(
+            next.CatalogGeneration,
+            next.CatalogDigest,
+            next.TrustMode,
+            next.ModuleContractVersion,
+            changed));
+    }
+
+    private static DaemonReplyResult Reply(DaemonReply reply) => new(reply);
+
+    private static ApiException InvalidArgument(string message) =>
+        new(DaemonServerErrors.Bound(new ApiError(ApiErrorCodes.ArgumentInvalid, message)));
+
+    private static ApiException ShuttingDown() =>
+        new(DaemonServerErrors.Bound(new ApiError(
+            DaemonErrorCodes.ShuttingDown,
+            "The daemon is shutting down and refuses new work.")));
+}

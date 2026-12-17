@@ -1,3 +1,5 @@
+using Re.Host;
+using Re.LauncherHost;
 using FluentAssertions;
 using Re.Abi;
 using Re.Cli;

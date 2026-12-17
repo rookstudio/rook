@@ -1,3 +1,4 @@
+using Re.LauncherHost;
 using System.Text.Json;
 using FluentAssertions;
 using Re.Cli.App;
@@ -15,7 +16,8 @@ public sealed class PassiveLibraryReadTests
     {
         using var layout = new Layout();
         var store = LibraryReadModelStore.ForDataRoot(layout.Paths.Data);
-        store.TryRead(out var missing, out var missingError).Should().BeFalse();
+        var expected = Expected(layout.Paths);
+        store.TryRead(expected, out var missing, out var missingError).Should().BeFalse();
         missing.Should().BeNull();
         missingError.Should().Contain("No library snapshot");
         Directory.Exists(Path.GetDirectoryName(store.SnapshotPath)).Should().BeFalse();
@@ -32,7 +34,7 @@ public sealed class PassiveLibraryReadTests
             Path.Combine(layout.Paths.Data, "catalog", "v1", "read-models"));
         File.Exists(layout.Paths.Store).Should().BeFalse();
 
-        store.TryRead(out var loaded, out var error).Should().BeTrue(error);
+        store.TryRead(expected, out var loaded, out var error).Should().BeTrue(error);
         loaded.Should().NotBeNull();
         loaded!.SchemaVersion.Should().Be(LibraryReadModelStore.CurrentSchemaVersion);
         loaded.Origin.Should().Be(LibraryReadModelPublisher.ActiveLibraryOrigin);
@@ -40,10 +42,13 @@ public sealed class PassiveLibraryReadTests
         loaded.Generation.Should().NotBeNullOrWhiteSpace();
         loaded.ObservedAt.Should().Be(observed);
         loaded.ExpiresAt.Should().Be(observed.AddMinutes(15));
-        loaded.ValidationContext.ProductVersion.Should().Be("1.2.3");
-        loaded.ValidationContext.ModuleContractVersion.Should().Be("4");
+        loaded.ValidationContext.ProductVersion.Should()
+            .Be(ReadModelCompatibilityRules.ProductVersion());
+        loaded.ValidationContext.ModuleContractVersion.Should()
+            .Be(ReadModelCompatibilityRules.ModuleContractVersion());
         loaded.ValidationContext.CatalogGeneration.Should().Be("gen-1");
-        loaded.ValidationContext.TrustMode.Should().Be("Pinned");
+        loaded.ValidationContext.TrustMode.Should()
+            .Be(ReadModelCompatibilityContext.CurrentTrustMode(layout.Paths));
         loaded.Entries.Should().ContainSingle();
         var storedRow = loaded.Entries[0];
         storedRow.Id.Should().Be("eco:forest");
@@ -62,7 +67,7 @@ public sealed class PassiveLibraryReadTests
             Generation = "gen-2",
         };
         store.Write(refreshed);
-        store.TryRead(out var updated, out error).Should().BeTrue(error);
+        store.TryRead(expected, out var updated, out error).Should().BeTrue(error);
         updated!.Generation.Should().Be("gen-2");
         updated.ObservedAt.Should().Be(observed.AddMinutes(1));
         Directory.EnumerateFiles(store.Root).Select(Path.GetFileName).Should()
@@ -74,6 +79,7 @@ public sealed class PassiveLibraryReadTests
     {
         using var layout = new Layout();
         var store = LibraryReadModelStore.ForDataRoot(layout.Paths.Data);
+        var expected = Expected(layout.Paths);
         var observed = new DateTimeOffset(2026, 7, 1, 12, 0, 0, TimeSpan.Zero);
         var snapshot = Snapshot(layout.Paths, observed, observed.AddMinutes(15), [Entry("eco:one", "One")]);
         store.Write(snapshot);
@@ -84,11 +90,11 @@ public sealed class PassiveLibraryReadTests
             .ToArray();
         Action overLimit = () => store.Write(snapshot with { Entries = tooMany });
         overLimit.Should().Throw<ArgumentException>();
-        store.TryRead(out var intact, out _).Should().BeTrue();
+        store.TryRead(expected, out var intact, out _).Should().BeTrue();
         intact!.ObservedAt.Should().Be(observed);
 
         File.WriteAllText(store.SnapshotPath, "{ not json");
-        store.TryRead(out var corrupt, out var corruptError).Should().BeFalse();
+        store.TryRead(expected, out var corrupt, out var corruptError).Should().BeFalse();
         corrupt.Should().BeNull();
         corruptError.Should().Contain("corrupt");
 
@@ -96,15 +102,74 @@ public sealed class PassiveLibraryReadTests
         var incompatibleJson = File.ReadAllText(store.SnapshotPath)
             .Replace("\"schemaVersion\":1", "\"schemaVersion\":99", StringComparison.Ordinal);
         File.WriteAllText(store.SnapshotPath, incompatibleJson);
-        store.TryRead(out var incompatible, out var schemaError).Should().BeFalse();
+        store.TryRead(expected, out var incompatible, out var schemaError).Should().BeFalse();
         incompatible.Should().BeNull();
         schemaError.Should().Contain("schema");
 
         using (var stream = File.Open(store.SnapshotPath, FileMode.OpenOrCreate, FileAccess.Write))
             stream.SetLength(LibraryReadModelStore.MaximumSnapshotBytes + 1);
-        store.TryRead(out var oversized, out var oversizeError).Should().BeFalse();
+        store.TryRead(expected, out var oversized, out var oversizeError).Should().BeFalse();
         oversized.Should().BeNull();
         oversizeError.Should().Contain("could not be read");
+    }
+
+    [Fact]
+    public void CompatibilityRejectsMismatchedScopeVersionContractTrustAndGeneration()
+    {
+        using var layout = new Layout();
+        var store = LibraryReadModelStore.ForDataRoot(layout.Paths.Data);
+        var observed = new DateTimeOffset(2026, 7, 1, 12, 0, 0, TimeSpan.Zero);
+        var snapshot = Snapshot(layout.Paths, observed, observed.AddMinutes(15), [Entry("eco:one", "One")]);
+        var expected = Expected(layout.Paths);
+        store.Write(snapshot);
+
+        store.TryRead(expected, out _, out _).Should().BeTrue();
+        store.TryRead(expected with { Scope = "profile:/other" }, out _, out var error)
+            .Should().BeFalse();
+        error.Should().Contain("scope");
+
+        store.Write(snapshot with
+        {
+            ValidationContext = snapshot.ValidationContext with { ProductVersion = "other" },
+        });
+        store.TryRead(expected, out _, out error).Should().BeFalse();
+        error.Should().Contain("product version");
+
+        store.Write(snapshot with
+        {
+            ValidationContext = snapshot.ValidationContext with { ModuleContractVersion = "999" },
+        });
+        store.TryRead(expected, out _, out error).Should().BeFalse();
+        error.Should().Contain("module contract version");
+
+        store.Write(snapshot with
+        {
+            ValidationContext = snapshot.ValidationContext with { TrustMode = "Pinned" },
+        });
+        store.TryRead(expected with { TrustMode = "Permissive" }, out _, out error)
+            .Should().BeFalse();
+        error.Should().Contain("trust mode");
+
+        store.Write(snapshot with
+        {
+            ValidationContext = snapshot.ValidationContext with { TrustMode = null },
+        });
+        store.TryRead(expected, out _, out error).Should().BeFalse();
+        error.Should().Contain("trust mode");
+
+        store.Write(snapshot);
+        store.TryRead(expected with { CatalogGeneration = "gen-2" }, out _, out error)
+            .Should().BeFalse();
+        error.Should().Contain("catalog generation");
+
+        var incompatible = PassiveLibraryReadSource.Create(
+            snapshot,
+            null,
+            expected with { Scope = "profile:/other" },
+            observed);
+        incompatible.State.Kind.Should().Be(PassiveLibrarySnapshotKind.Unknown);
+        incompatible.State.Snapshot.Should().BeNull();
+        incompatible.State.Reason.Should().Contain("scope");
     }
 
     [Fact]
@@ -122,14 +187,14 @@ public sealed class PassiveLibraryReadTests
             ObservedAt = now,
             ExpiresAt = now.AddMinutes(15),
         }, now).Should().BeFalse();
-        LibraryReadModelStore.FormatAge(TimeSpan.Zero).Should().Be("just now");
-        LibraryReadModelStore.FormatAge(TimeSpan.FromSeconds(30)).Should().Be("30s ago");
-        LibraryReadModelStore.FormatAge(TimeSpan.FromMinutes(5)).Should().Be("5m ago");
-        LibraryReadModelStore.FormatAge(TimeSpan.FromMinutes(125)).Should().Be("2h 5m ago");
-        LibraryReadModelStore.FormatAge(TimeSpan.FromHours(2)).Should().Be("2h ago");
-        LibraryReadModelStore.FormatAge(TimeSpan.FromDays(2) + TimeSpan.FromHours(4))
+        StaticReadModelStore.FormatAge(TimeSpan.Zero).Should().Be("just now");
+        StaticReadModelStore.FormatAge(TimeSpan.FromSeconds(30)).Should().Be("30s ago");
+        StaticReadModelStore.FormatAge(TimeSpan.FromMinutes(5)).Should().Be("5m ago");
+        StaticReadModelStore.FormatAge(TimeSpan.FromMinutes(125)).Should().Be("2h 5m ago");
+        StaticReadModelStore.FormatAge(TimeSpan.FromHours(2)).Should().Be("2h ago");
+        StaticReadModelStore.FormatAge(TimeSpan.FromDays(2) + TimeSpan.FromHours(4))
             .Should().Be("2d 4h ago");
-        LibraryReadModelStore.FormatAge(TimeSpan.FromDays(3)).Should().Be("3d ago");
+        StaticReadModelStore.FormatAge(TimeSpan.FromDays(3)).Should().Be("3d ago");
     }
 
     [Fact]
@@ -142,13 +207,15 @@ public sealed class PassiveLibraryReadTests
             store,
             LibraryReadModelPublisher.ActiveLibraryOrigin,
             LibraryReadModelStore.ScopeFor(layout.Paths.ProfileRoot, layout.Paths.PortableRoot),
-            new LibraryReadModelValidationContext("1.2.3", "4", null, "Permissive"),
+            ReadModelValidationContext.Current(
+                null, ReadModelCompatibilityContext.CurrentTrustMode(layout.Paths)),
             TimeSpan.FromMinutes(5),
             () => clock);
+        var expected = Expected(layout.Paths);
 
         var first = Entry("eco:one", "One");
         publisher.Publish([first]).Should().BeTrue();
-        store.TryRead(out var snapshot, out var error).Should().BeTrue(error);
+        store.TryRead(expected, out var snapshot, out var error).Should().BeTrue(error);
         snapshot!.ObservedAt.Should().Be(clock);
         snapshot.ExpiresAt.Should().Be(clock.AddMinutes(5));
         snapshot.Entries.Select(entry => entry.Id).Should().Equal("eco:one");
@@ -157,7 +224,7 @@ public sealed class PassiveLibraryReadTests
         clock = clock.AddMinutes(1);
         var second = Entry("eco:two", "Two");
         publisher.Publish([first, second]).Should().BeTrue();
-        store.TryRead(out var updated, out error).Should().BeTrue(error);
+        store.TryRead(expected, out var updated, out error).Should().BeTrue(error);
         updated!.ObservedAt.Should().Be(clock);
         updated.ExpiresAt.Should().Be(clock.AddMinutes(5));
         updated.Entries.Select(entry => entry.Id).Should().Equal("eco:one", "eco:two");
@@ -169,7 +236,8 @@ public sealed class PassiveLibraryReadTests
             new LibraryReadModelStore(blocked),
             LibraryReadModelPublisher.ActiveLibraryOrigin,
             "user",
-            new LibraryReadModelValidationContext("1.2.3", "4"),
+            ReadModelValidationContext.Current(
+                null, ReadModelCompatibilityContext.CurrentTrustMode(layout.Paths)),
             TimeSpan.FromMinutes(5),
             () => clock);
         failing.Publish([first]).Should().BeFalse(
@@ -540,15 +608,20 @@ public sealed class PassiveLibraryReadTests
             "gen-test",
             observed,
             expires,
-            new LibraryReadModelValidationContext("1.2.3", "4", "gen-1", "Pinned"),
+            ReadModelValidationContext.Current(
+                "gen-1", ReadModelCompatibilityContext.CurrentTrustMode(paths)),
             entries,
             aliases);
+
+    private static ReadModelCompatibility Expected(ProductPaths paths) =>
+        ReadModelCompatibilityContext.ForProfile(
+            paths, catalogGeneration: null, requireCatalogGeneration: false);
 
     private static Task<Captured> RunPassiveAsync(
         ProductPaths paths,
         DateTimeOffset now,
         params string[] args) =>
-        CaptureAsync(() => PassiveLibraryRead.RunAsync(args, paths, Version, now));
+        CaptureAsync(() => PassiveHost.RunAsync(args, paths, Version, now));
 
     private static async Task<Captured> CaptureAsync(Func<Task<int>> run)
     {

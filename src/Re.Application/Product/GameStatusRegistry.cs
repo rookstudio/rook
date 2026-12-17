@@ -1,4 +1,5 @@
 using Re.Abi;
+using Re.Product.Api;
 
 namespace Re.Product;
 
@@ -7,13 +8,24 @@ namespace Re.Product;
 /// disturbing module-owned entries, and every read flattens both into a fresh snapshot.</summary>
 public sealed class GameStatusRegistry : IGameStatusRegistry
 {
+    private const string GamesListOperation = "games.list";
+    private const string SandboxUnavailable = "sandbox.unavailable";
     private readonly Lock _gate = new();
     private readonly ProviderRegistry<string, IGameStatus> _games =
         new(StringComparer.Ordinal, ProviderConflictPolicy.FirstWins);
     private readonly ProviderRegistry<IGameStatusProvider, IGameStatusProvider> _providers =
         new(ReferenceEqualityComparer.Instance, ProviderConflictPolicy.FirstWins);
+    private readonly Dictionary<IGameStatusProvider, ProviderOwnership> _providerOwners =
+        new(ReferenceEqualityComparer.Instance);
+    private Action<object, string>? _contributionAuthorizer;
     private IReadOnlyList<GameStatusConflict> _conflicts = [];
     private long _revision;
+
+    private readonly record struct ProviderOwnership(string ModuleId, bool Isolated);
+
+    private readonly record struct ProviderSnapshot(
+        IGameStatusProvider Provider,
+        ProviderOwnership? Ownership);
 
     /// <inheritdoc />
     public long Revision
@@ -58,7 +70,21 @@ public sealed class GameStatusRegistry : IGameStatusRegistry
     }
 
     /// <inheritdoc />
-    public void AddProvider(IGameStatusProvider provider)
+    public void AddProvider(IGameStatusProvider provider) =>
+        AddProviderCore(provider, ownership: null);
+
+    /// <summary>Registers a provider together with the module ownership and execution mode the
+    /// loader recorded for it. Isolated providers are refused before their code runs.</summary>
+    internal void AddProviderWithOwner(
+        IGameStatusProvider provider,
+        string moduleId,
+        bool isolated)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(moduleId);
+        AddProviderCore(provider, new ProviderOwnership(moduleId, isolated));
+    }
+
+    private void AddProviderCore(IGameStatusProvider provider, ProviderOwnership? ownership)
     {
         ArgumentNullException.ThrowIfNull(provider);
 
@@ -69,11 +95,23 @@ public sealed class GameStatusRegistry : IGameStatusRegistry
             // a no-op and the first registration keeps its position.
             if (!_providers.Register(provider, provider).IsActive)
                 return;
+            if (ownership is { } owner)
+                _providerOwners[provider] = owner;
+            else
+                _providerOwners.Remove(provider);
             _revision++;
             changed = Changed;
         }
 
         changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Binds the generation placement gate so every provider and provider-returned game
+    /// is authorized before its code can run anywhere this registry is read.</summary>
+    internal void ConfigureContributionAuthorization(Action<object, string>? authorizer)
+    {
+        lock (_gate)
+            _contributionAuthorizer = authorizer;
     }
 
     /// <inheritdoc />
@@ -105,6 +143,7 @@ public sealed class GameStatusRegistry : IGameStatusRegistry
         {
             if (!_providers.Remove(provider))
                 return false;
+            _providerOwners.Remove(provider);
             _revision++;
             changed = Changed;
         }
@@ -117,15 +156,28 @@ public sealed class GameStatusRegistry : IGameStatusRegistry
     public async Task<IReadOnlyList<IGameStatus>> ListAsync(CancellationToken ct = default)
     {
         IGameStatus[] games;
-        IGameStatusProvider[] providers;
+        ProviderSnapshot[] providers;
+        Action<object, string>? authorizer;
         lock (_gate)
         {
             // A snapshot keeps a provider added during the read from changing the enumeration, and
             // puts every provider query on the same revision as the static copy. Both keyed sets
             // preserve registration order because every entry carries the same priority.
             games = _games.Entries().Select(entry => entry.Provider).ToArray();
-            providers = _providers.Entries().Select(entry => entry.Provider).ToArray();
+            providers = _providers.Entries()
+                .Select(entry => new ProviderSnapshot(
+                    entry.Provider,
+                    _providerOwners.TryGetValue(entry.Provider, out var ownership)
+                        ? ownership
+                        : null))
+                .ToArray();
+            authorizer = _contributionAuthorizer;
         }
+
+        // Authorize every provider before any provider code runs; one isolated or unknown
+        // contribution refuses the whole read fail-closed instead of being skipped silently.
+        foreach (var provider in providers)
+            AuthorizeProvider(provider, authorizer);
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var sources = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -149,17 +201,22 @@ public sealed class GameStatusRegistry : IGameStatusRegistry
             // Providers are independent and local; querying them concurrently stops one slow
             // source from serializing every other card. A throwing provider is skipped so it
             // cannot hide the games other sources own.
-            var lists = await Task.WhenAll(providers.Select(provider => SafeListAsync(provider, ct)))
+            var lists = await Task.WhenAll(
+                    providers.Select(provider => SafeListAsync(provider.Provider, ct)))
                 .ConfigureAwait(false);
             for (var index = 0; index < lists.Length; index++)
             {
-                var source = "provider:" + providers[index].GetType().Name;
+                var source = "provider:" + providers[index].Provider.GetType().Name;
                 foreach (var game in lists[index])
                 {
                     // Providers are external data; a null entry or an id the registry itself
                     // would refuse must not turn a status read into an exception.
                     if (game is null || string.IsNullOrWhiteSpace(game.Id))
                         continue;
+                    // A provider can return different instances on every read. Authorize each
+                    // returned contribution before it reaches any caller so a trusted provider
+                    // cannot hand out an isolated module's game after the placement gate.
+                    authorizer?.Invoke(game, GamesListOperation);
                     if (seen.Add(game.Id))
                     {
                         snapshot.Add(game);
@@ -177,6 +234,45 @@ public sealed class GameStatusRegistry : IGameStatusRegistry
             _conflicts = conflicts;
         return snapshot;
     }
+
+    /// <summary>Static games only; never invokes a dynamic provider. Loader bookkeeping and staged
+    /// commits use this while isolated providers are present but must not be run.</summary>
+    internal IReadOnlyList<IGameStatus> StaticGamesSnapshot()
+    {
+        lock (_gate)
+            return _games.Entries().Select(entry => entry.Provider).ToArray();
+    }
+
+    private static void AuthorizeProvider(
+        ProviderSnapshot provider,
+        Action<object, string>? authorizer)
+    {
+        if (provider.Ownership is { Isolated: true } isolated)
+        {
+            throw Refusal(
+                SandboxUnavailable,
+                $"Module '{isolated.ModuleId}' contribution "
+                + $"'{provider.Provider.GetType().FullName}' requires the sandbox for operation "
+                + $"'{GamesListOperation}'; sandbox worker admission is closed in this build.",
+                isolated.ModuleId,
+                GamesListOperation);
+        }
+        authorizer?.Invoke(provider.Provider, GamesListOperation);
+    }
+
+    private static ApiException Refusal(
+        string code,
+        string message,
+        string moduleId,
+        string operation) =>
+        new(new ApiError(
+            code,
+            message,
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["moduleId"] = moduleId,
+                ["operation"] = operation,
+            }));
 
     /// <inheritdoc />
     public IReadOnlyCollection<string> StaticIds

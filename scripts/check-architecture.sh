@@ -39,5 +39,11 @@ grep -q 'ProjectReference Include=.*Re\.Product' src/Re.Sharing/Re.Sharing.cspro
     fail 'Re.Sharing must reference Re.Module.Contracts, not Re.Product'
 grep -q 'ProjectReference Include=.*Re\.Application' src/Re.Platform.Local/Re.Platform.Local.csproj && \
     fail 'Re.Platform.Local must not reference Re.Application'
+grep -q 'ProjectReference Include=.*Re\.Cli\.App' src/Re.LauncherHost/Re.LauncherHost.csproj && \
+    fail 'Re.LauncherHost must not reference the CLI executable'
+grep -q 'ProjectReference Include=.*Re\.LauncherHost' src/Re.Product/Re.Product.csproj && \
+    fail 'Re.Product must not reference Re.LauncherHost'
+grep -q 'ProjectReference Include=.*Re\.LauncherHost' src/Re.Application/Re.Application.csproj && \
+    fail 'Re.Application must not reference Re.LauncherHost'
 
 printf '\n\033[32mARCHITECTURE GREEN\033[0m — game-free base, no upward references\n'

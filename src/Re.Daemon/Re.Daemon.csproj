@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <PackageDescription>Re.Daemon — the typed daemon process host: framed multiplexed listener, per-run authentication and handshake, session dispatch over the single process application core and generation manager, bounded streams and daemon control.</PackageDescription>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Re.Daemon.Tests" />
+    <InternalsVisibleTo Include="rl" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Re.Product" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Re.Daemon.Protocol\Re.Daemon.Protocol.csproj" />
+    <ProjectReference Include="..\Re.LauncherHost\Re.LauncherHost.csproj" />
+    <ProjectReference Include="..\Re.Application\Re.Application.csproj" />
+    <ProjectReference Include="..\Re.Product\Re.Product.csproj" />
+    <ProjectReference Include="..\Re.Kernel\Re.Kernel.csproj" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" />
+    <ProjectReference Include="..\Re.Module.Contracts\Re.Module.Contracts.csproj" />
+  </ItemGroup>
+</Project>

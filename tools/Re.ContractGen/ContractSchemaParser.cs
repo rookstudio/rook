@@ -4,7 +4,7 @@ namespace Re.ContractGen;
 
 internal static class ContractSchemaParser
 {
-    private static readonly string[] SchemaFields = ["schemaVersion", "id", "types", "operations"];
+    private static readonly string[] SchemaFields = ["schemaVersion", "id", "types", "operations", "descriptor"];
     private static readonly string[] NamedTypeFields = ["kind", "name", "fields", "values"];
     private static readonly string[] RecordFieldFields = ["name", "type"];
     private static readonly string[] OperationFields = ["id", "input", "output", "effect", "access", "limits"];
@@ -133,6 +133,9 @@ internal static class ContractSchemaParser
 
         var operationsElement = Required(root, "schema", "operations");
         var operations = ParseOperations(operationsElement);
+        var descriptor = root.TryGetValue("descriptor", out var descriptorElement)
+            ? ContractDescriptorParser.Parse(descriptorElement, operations)
+            : null;
 
         var byName = new Dictionary<string, NamedType>(StringComparer.Ordinal);
         foreach (var type in types)
@@ -158,7 +161,10 @@ internal static class ContractSchemaParser
         var orderedOperations = operations
             .OrderBy(operation => operation.Id, StringComparer.Ordinal)
             .ToArray();
-        return new ContractSchema(version, id, orderedTypes, orderedOperations);
+        return new ContractSchema(version, id, orderedTypes, orderedOperations)
+        {
+            Descriptor = descriptor,
+        };
     }
 
     private static List<NamedType> ParseNamedTypes(JsonElement element)

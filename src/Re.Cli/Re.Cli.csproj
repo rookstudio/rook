@@ -9,6 +9,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Re.Cli.Tests" />
     <InternalsVisibleTo Include="rl" />
+    <InternalsVisibleTo Include="Re.LauncherHost" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Re.Product" />

@@ -129,14 +129,10 @@ jobs:
           module_sha=$(openssl pkey -in "$RUNNER_TEMP/module-key.pem" -pubout 2>/dev/null | sha256sum | awk '{print $1}')
           # The update anchor is compiled from source. During a rotation the source commit already
           # embeds the replacement key, while UPDATE_SIGNING_KEY must still match it; the old key
-          # is optional and only adds the primary signature old clients verify.
-          expected_update=$(sed -n \
-            's/.*PublicKeySha256 = "\([0-9a-f]\{64\}\)".*/\1/p' \
-            src/Re.Cli.App/OfficialTrust.cs | head -1)
-          [ -n "$expected_update" ] || {
-            printf 'release: could not read the embedded update anchor fingerprint\n' >&2
-            exit 1
-          }
+          # is optional and only adds the primary signature old clients verify. The anchor path
+          # lives in scripts/update-anchor-fingerprint.sh so a move cannot leave this check stale.
+          ./scripts/check-trust-anchors.sh
+          expected_update=$(./scripts/update-anchor-fingerprint.sh)
           [ "$update_sha" = "$expected_update" ] || {
             printf 'release: UPDATE_SIGNING_KEY public half is %s, expected update anchor %s\n' \
               "$update_sha" "$expected_update" >&2

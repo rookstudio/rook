@@ -1,4 +1,5 @@
 using Re.Abi;
+using Re.Host;
 
 namespace Re.Cli;
 

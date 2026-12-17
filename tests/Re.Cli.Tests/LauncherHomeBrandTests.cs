@@ -1,5 +1,7 @@
+using Re.LauncherHost;
 using System.Text.RegularExpressions;
 using FluentAssertions;
+using Re.Cli;
 using Re.Cli.App;
 using Respect.CommandLine;
 using Spectre.Console;

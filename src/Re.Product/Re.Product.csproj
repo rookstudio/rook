@@ -6,7 +6,12 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Re.Cli.Tests" />
+    <InternalsVisibleTo Include="Re.Modules" />
+    <InternalsVisibleTo Include="Re.Modules.Tests" />
     <InternalsVisibleTo Include="rl" />
+    <InternalsVisibleTo Include="Re.LauncherHost" />
+    <InternalsVisibleTo Include="Re.Platform.Local" />
+    <InternalsVisibleTo Include="Re.Application" />
     <ProjectReference Include="..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" />
     <ProjectReference Include="..\..\..\rook-core\src\Re.Contracts.Commands\Re.Contracts.Commands.csproj" />
     <ProjectReference Include="..\..\..\rook-core\src\Re.Vocab.Core\Re.Vocab.Core.csproj" />

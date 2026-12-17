@@ -29,7 +29,7 @@ internal sealed class CommandsCommand(CommandCatalogSource source)
         // The admitted surface is the same set the terminal routes from: a malformed id, a
         // rejected descriptor or a duplicate-id loser is already absent, so the catalog cannot
         // advertise a command that no invocation can reach.
-        var surface = ReCliApplication.Surface(source.Host, source.DynamicSources);
+        var surface = source.Surface ?? ReCliApplication.Surface(source.Host, source.DynamicSources);
         var commands = surface.Commands
             .Select(command => View(command.Declaration, command.Path))
             .Concat(surface.DynamicCommands.Select(
@@ -116,10 +116,19 @@ internal sealed class CommandCatalogPlugin(
     IReadOnlyList<IDynamicCommandSource>? dynamicSources = null) : IPlugin
 {
     internal static readonly PluginId Id = new("re.platform.commands");
+    private readonly CommandCatalogSource _source = new(host, dynamicSources);
+
+    /// <summary>The active composition's admitted surface, assigned once startup has built it so
+    /// `rl commands` reports the same surface without rebuilding it.</summary>
+    internal ReCliSurface? Surface
+    {
+        get => _source.Surface;
+        set => _source.Surface = value;
+    }
 
     public void Configure(IPluginBuilder builder)
     {
-        builder.Export(_ => new CommandCatalogSource(host, dynamicSources));
+        builder.Export(_ => _source);
         builder.AddCommand<CommandsCommand, CommandsInput, ProductCommandResult>();
     }
 
@@ -132,4 +141,7 @@ internal sealed class CommandCatalogPlugin(
 /// <summary>The live host the catalog reads its declarations from at execution time.</summary>
 internal sealed record CommandCatalogSource(
     PluginHost Host,
-    IReadOnlyList<IDynamicCommandSource>? DynamicSources = null);
+    IReadOnlyList<IDynamicCommandSource>? DynamicSources = null)
+{
+    internal ReCliSurface? Surface { get; set; }
+}

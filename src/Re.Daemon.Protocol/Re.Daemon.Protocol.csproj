@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
+    <PackageDescription>Re.Daemon.Protocol — neutral typed daemon wire protocol: framed binary header, source-generated JSON DTO unions, result-value union, handshake, limits, error codes and private endpoint/pid/lock primitives.</PackageDescription>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Re.Daemon" />
+    <InternalsVisibleTo Include="Re.Daemon.Client" />
+    <InternalsVisibleTo Include="Re.Daemon.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Re.Product" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Re.Product\Re.Product.csproj" />
+  </ItemGroup>
+</Project>

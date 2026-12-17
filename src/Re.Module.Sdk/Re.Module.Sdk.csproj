@@ -38,6 +38,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="rl" />
+    <InternalsVisibleTo Include="Re.LauncherHost" />
     <InternalsVisibleTo Include="Re.Module.Sdk.Tests" />
     <InternalsVisibleTo Include="Re.Modules" />
     <InternalsVisibleTo Include="Re.Module.Steam" />

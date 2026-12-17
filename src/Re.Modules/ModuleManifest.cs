@@ -28,8 +28,9 @@ internal sealed record ModuleManifest
     public const int RequirementsSchemaVersion = 4;
 
     /// <summary>The current package envelope format. Format 2 binds the canonical descriptor
-    /// signature payload and is the only format emitted by updated packers.</summary>
-    public const int CurrentPackageFormat = 2;
+    /// signature payload and is the only format emitted by updated packers; the constant lives
+    /// with the canonical descriptor emitter so signing and reading cannot drift.</summary>
+    public const int CurrentPackageFormat = ModuleDescriptorCanonical.CurrentPackageFormat;
 
     /// <summary>The package format this manifest declares. Older manifests default to format 2
     /// so existing manifests remain parseable until the coordinated Stage 3 cut enforces the
@@ -127,13 +128,15 @@ internal sealed record ModuleManifest
     /// <summary>Which canonical text the signature covers: 1 (or absent) signs the identity and the
     /// entry assembly digest only; 2 additionally signs every file named in <see cref="Files"/>; 3
     /// also signs the manifest declarations the loader acts on; 4 also signs the normalized
-    /// dependency graph. Pinned trust admits only version 4; version 2 remains file integrity under
-    /// permissive trust.</summary>
+    /// dependency graph; 5 also signs the declared operating-system platforms; 6 signs the
+    /// domain-separated canonical JSON descriptor shared with <c>Re.ContractGen</c>. Pinned trust
+    /// admits version 4 and later and requires version 5 when platforms are declared; the pre-cut
+    /// host accepts versions 1 through 6 until the coordinated Stage 3 cut.</summary>
     public int SignatureVersion { get; init; } = ModuleSignaturePayload.EntryOnlyVersion;
 
-    /// <summary>Every file a signature-version-2, 3, 4 or 5 signature covers, with its declared
-    /// SHA-256. Absent or empty for signature version 1. Sorted by ordinal path when the publisher
-    /// writes it.</summary>
+    /// <summary>Every file a signature-version-2 through 6 signature covers, with its declared
+    /// SHA-256 and, for version 6, its declared byte size. Absent or empty for signature version
+    /// 1. Sorted by ordinal path when the publisher writes it.</summary>
     public IReadOnlyList<ModuleSignedFile>? Files { get; init; }
 
     /// <summary>The directory the manifest was read from. Never accepted from the manifest file.</summary>
@@ -167,31 +170,22 @@ internal sealed record ModuleManifest
     /// <see cref="AfterOptional"/> entries become required or optional <c>*</c> requirements.</summary>
     public IReadOnlyList<ModuleRequirement> Requirements()
     {
-        var requirements = new List<ModuleRequirement>();
-        foreach (var requirement in Requires ?? [])
-        {
-            if (requirement is null)
-                continue;
-            requirements.Add(requirement with
-            {
-                Range = string.IsNullOrWhiteSpace(requirement.Range) ? "*" : requirement.Range.Trim(),
-            });
-        }
-        foreach (var id in After ?? [])
-        {
-            if (!string.IsNullOrWhiteSpace(id))
-                requirements.Add(new ModuleRequirement(id, "*", Optional: false));
-        }
-        if (SchemaVersion >= OptionalOrderingSchemaVersion)
-        {
-            foreach (var id in AfterOptional ?? [])
-            {
-                if (!string.IsNullOrWhiteSpace(id))
-                    requirements.Add(new ModuleRequirement(id, "*", Optional: true));
-            }
-        }
+        var requirements = ModuleDescriptorCanonical.NormalizeRequirements(
+            (Requires ?? [])
+                .Where(requirement => requirement is not null)
+                .Select(requirement => new ModuleDescriptorRequirement(
+                    requirement.Id,
+                    requirement.Range,
+                    requirement.Optional))
+                .ToArray(),
+            After ?? [],
+            AfterOptional ?? [],
+            SchemaVersion);
         return requirements
-            .OrderBy(requirement => requirement.Id, StringComparer.Ordinal)
+            .Select(requirement => new ModuleRequirement(
+                requirement.Id,
+                requirement.Range,
+                requirement.Optional))
             .ToArray();
     }
 }
@@ -395,6 +389,17 @@ internal static class ModuleCompatibility
                 {
                     return $"Module '{manifest.Id}' files list contains an empty, control-bearing "
                         + $"or duplicate path '{file?.Path}'.";
+                }
+                if (manifest.SignatureVersion >= ModuleSignaturePayload.JsonDescriptorVersion
+                    && file.Bytes is null)
+                {
+                    return $"Module '{manifest.Id}' declares signature version "
+                        + $"{manifest.SignatureVersion} but file '{file.Path}' has no byte size; "
+                        + "signature version 6 binds every file size.";
+                }
+                if (file.Bytes is < 0)
+                {
+                    return $"Module '{manifest.Id}' file '{file.Path}' declares a negative byte size.";
                 }
             }
         }
@@ -632,7 +637,7 @@ internal static class ModuleCompatibility
                 return $"Module '{manifest.Id}' game '{game.Id}' declares more than 16 store ids.";
             foreach (var (store, value) in game.StoreIds ?? new Dictionary<string, string>())
             {
-                if (!IsStoreToken(store) || string.IsNullOrWhiteSpace(value)
+                if (!ModuleDescriptorCanonical.IsStoreToken(store) || string.IsNullOrWhiteSpace(value)
                     || value.Length > 128 || HasControl(value)
                     || HasCanonicalDelimiter(value))
                 {
@@ -674,12 +679,6 @@ internal static class ModuleCompatibility
         && char.IsAsciiLetterOrDigit(value[0])
         && value.All(character => char.IsAsciiLetterOrDigit(character)
             || character is '-' or '_' or '.' or ':');
-
-    private static bool IsStoreToken(string? value) =>
-        value is { Length: > 0 and <= 32 }
-        && char.IsAsciiLetterOrDigit(value[0])
-        && value.All(character => char.IsAsciiLetterOrDigit(character)
-            || character is '-' or '_' or '.');
 
     private static bool HasControl(string? value) =>
         value is not null && value.Any(char.IsControl);

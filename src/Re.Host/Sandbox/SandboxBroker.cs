@@ -11,22 +11,28 @@ internal sealed class SandboxBroker
     private readonly ISandboxOperationJournal? _journal;
     private readonly Func<int, string>? _tokenGenerator;
     private readonly ISandboxPolicyEpochStore? _policyEpochStore;
+    private readonly ISandboxApprovalStore? _approvalStore;
     private readonly Dictionary<string, ResourceRecord> _resources = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ApprovalRecord> _approvals = new(StringComparer.Ordinal);
     private readonly Dictionary<string, PlanRecord> _plans = new(StringComparer.Ordinal);
+    private bool _approvalsChanged;
     private long _policyEpoch;
 
     internal SandboxBroker(
         ISandboxOperationLedger? ledger = null,
         ISandboxOperationJournal? journal = null,
         Func<int, string>? tokenGenerator = null,
-        ISandboxPolicyEpochStore? policyEpochStore = null)
+        ISandboxPolicyEpochStore? policyEpochStore = null,
+        ISandboxApprovalStore? approvalStore = null)
     {
         _ledger = ledger ?? new SandboxInMemoryOperationLedger();
         _journal = journal;
         _tokenGenerator = tokenGenerator;
         _policyEpochStore = policyEpochStore;
+        _approvalStore = approvalStore;
         _policyEpoch = policyEpochStore?.Read() ?? 1;
+        if (approvalStore is not null)
+            LoadApprovalStateLocked();
     }
 
     internal long PolicyEpoch
@@ -125,6 +131,7 @@ internal sealed class SandboxBroker
                 MaxUses = request.MaxUses,
                 ExpiresAt = expiresAt,
             };
+            _approvalsChanged = true;
             return SandboxBrokerResult<SandboxResourceHandle>.Success(new SandboxResourceHandle(token));
         });
         }
@@ -199,6 +206,7 @@ internal sealed class SandboxBroker
             }
 
             record.UsageCount++;
+            _approvalsChanged = true;
             return SandboxBrokerResult<SandboxResourceUse>.Success(new SandboxResourceUse(
                 record.Operation,
                 record.ObjectIdentity,
@@ -260,6 +268,7 @@ internal sealed class SandboxBroker
                 PolicyEpoch = _policyEpoch,
                 ExpiresAt = expiresAt,
             };
+            _approvalsChanged = true;
             return SandboxBrokerResult<SandboxApprovalTicket>.Success(new SandboxApprovalTicket(token));
         });
         }
@@ -320,6 +329,7 @@ internal sealed class SandboxBroker
                     ExpiresAt = expiresAt,
                     State = SandboxPlanState.Prepared,
                 };
+                _approvalsChanged = true;
                 return SandboxBrokerResult<SandboxPlanHandle>.Success(new SandboxPlanHandle(token));
             });
         }
@@ -356,6 +366,7 @@ internal sealed class SandboxBroker
                 }
 
                 plan.State = SandboxPlanState.Frozen;
+                _approvalsChanged = true;
                 return SandboxBrokerResult<SandboxFrozenPlan>.Success(new SandboxFrozenPlan(
                     handle.Value,
                     plan.PlanDigest,
@@ -440,6 +451,7 @@ internal sealed class SandboxBroker
                     PlanToken = plan.Handle,
                 };
                 plan.State = SandboxPlanState.Approved;
+                _approvalsChanged = true;
                 return SandboxBrokerResult<SandboxApprovalTicket>.Success(new SandboxApprovalTicket(token));
             });
         }
@@ -468,6 +480,7 @@ internal sealed class SandboxBroker
                 return SandboxBrokerResult<SandboxApprovalReceipt>.Denied(approvalRefusal);
             approval!.Consumed = true;
             MarkPlanCommitted(approval);
+            _approvalsChanged = true;
             return SandboxBrokerResult<SandboxApprovalReceipt>.Success(
                 new SandboxApprovalReceipt(ticket!.Value, planDigest, _policyEpoch));
         });
@@ -571,6 +584,7 @@ internal sealed class SandboxBroker
                 _policyEpoch,
                 now));
             MarkPlanCommitted(approval!);
+            _approvalsChanged = true;
             var claimed = new SandboxOperationClaim(SandboxOperationClaimKind.Claimed, entry);
             startDispatch?.Invoke(claimed);
             return SandboxBrokerResult<SandboxOperationClaim>.Success(claimed);
@@ -898,13 +912,147 @@ internal sealed class SandboxBroker
     private T WithPolicyLock<T>(Func<T> action)
     {
         if (_policyEpochStore is null)
-            return action();
+            return WithApprovalStateLocked(action);
         return _policyEpochStore.ExecuteLocked(durableEpoch =>
         {
             if (durableEpoch > _policyEpoch)
                 _policyEpoch = durableEpoch;
-            return action();
+            return WithApprovalStateLocked(action);
         });
+    }
+
+    private T WithApprovalStateLocked<T>(Func<T> action)
+    {
+        if (_approvalStore is null)
+            return action();
+        LoadApprovalStateLocked();
+        try
+        {
+            return action();
+        }
+        finally
+        {
+            if (_approvalsChanged)
+            {
+                PersistApprovalStateLocked();
+                _approvalsChanged = false;
+            }
+        }
+    }
+
+    private void LoadApprovalStateLocked()
+    {
+        if (_approvalStore is null)
+            return;
+        var snapshot = _approvalStore.Read();
+        _resources.Clear();
+        _approvals.Clear();
+        _plans.Clear();
+        foreach (var pair in snapshot.Resources)
+        {
+            var record = pair.Value;
+            _resources[pair.Key] = new ResourceRecord
+            {
+                Operation = record.Operation,
+                ObjectIdentity = record.ObjectIdentity,
+                AccessMode = record.AccessMode,
+                InvocationId = record.InvocationId,
+                SessionId = record.SessionId,
+                Principal = record.Principal,
+                PolicyEpoch = record.PolicyEpoch,
+                MaxUses = record.MaxUses,
+                ExpiresAt = record.ExpiresAt,
+                UsageCount = record.UsageCount,
+            };
+        }
+
+        foreach (var pair in snapshot.Approvals)
+        {
+            var record = pair.Value;
+            _approvals[pair.Key] = new ApprovalRecord
+            {
+                InvocationId = record.InvocationId,
+                SessionId = record.SessionId,
+                Principal = record.Principal,
+                PlanDigest = record.PlanDigest,
+                PolicyEpoch = record.PolicyEpoch,
+                ExpiresAt = record.ExpiresAt,
+                PlanToken = record.PlanToken,
+                Consumed = record.Consumed,
+            };
+        }
+
+        foreach (var pair in snapshot.Plans)
+        {
+            var record = pair.Value;
+            _plans[pair.Key] = new PlanRecord
+            {
+                Handle = record.Handle,
+                InvocationId = record.InvocationId,
+                SessionId = record.SessionId,
+                Principal = record.Principal,
+                PlanDigest = record.PlanDigest,
+                PolicyEpoch = record.PolicyEpoch,
+                ExpiresAt = record.ExpiresAt,
+                State = record.State,
+            };
+        }
+
+        _approvalsChanged = false;
+    }
+
+    private void PersistApprovalStateLocked()
+    {
+        if (_approvalStore is null)
+            return;
+        var resources = new Dictionary<string, SandboxStoredResource>(StringComparer.Ordinal);
+        foreach (var pair in _resources)
+        {
+            var record = pair.Value;
+            resources[pair.Key] = new SandboxStoredResource(
+                record.Operation,
+                record.ObjectIdentity,
+                record.AccessMode,
+                record.InvocationId,
+                record.SessionId,
+                record.Principal,
+                record.PolicyEpoch,
+                record.MaxUses,
+                record.UsageCount,
+                record.ExpiresAt);
+        }
+
+        var approvals = new Dictionary<string, SandboxStoredApproval>(StringComparer.Ordinal);
+        foreach (var pair in _approvals)
+        {
+            var record = pair.Value;
+            approvals[pair.Key] = new SandboxStoredApproval(
+                record.InvocationId,
+                record.SessionId,
+                record.Principal,
+                record.PlanDigest,
+                record.PolicyEpoch,
+                record.ExpiresAt,
+                record.PlanToken,
+                record.Consumed);
+        }
+
+        var plans = new Dictionary<string, SandboxStoredPlan>(StringComparer.Ordinal);
+        foreach (var pair in _plans)
+        {
+            var record = pair.Value;
+            plans[pair.Key] = new SandboxStoredPlan(
+                record.Handle,
+                record.InvocationId,
+                record.SessionId,
+                record.Principal,
+                record.PlanDigest,
+                record.PolicyEpoch,
+                record.ExpiresAt,
+                record.State);
+        }
+
+        _approvalStore.Write(new SandboxApprovalSnapshot(resources, approvals, plans));
     }
 
     private static DateTimeOffset? Earliest(DateTimeOffset? left, DateTimeOffset? right)

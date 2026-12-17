@@ -409,8 +409,11 @@ capability layers, not mechanically by module:
   callback before releasing it, and fences stale epochs into indeterminate/no-success even
   without the session wrapper. Added `PreparePlan`/`FreezePlan`/`ApprovePlan` staged plan
   lifecycle: opaque handles, freeze/approve state checks, plan-binding and expiry validation,
-  and commit-on-ticket-consumption/claim; host sandbox tests (34) pass. Full CLI/daemon
-  coordinator reuse, durable plan persistence and module admission wiring remain open; the
+  and commit-on-ticket-consumption/claim; `SandboxFileApprovalStore` persists resources,
+  single-use approval tickets and staged plans as a bounded atomic snapshot, reloads under the
+  shared policy lock before each mutation and fails closed on malformed or inconsistent state
+  (host sandbox tests: 37 passed, including reload, replay refusal, stale epoch after reload and
+  corruption). Full CLI/daemon coordinator reuse and module admission wiring remain open; the
   process lock is not yet used by production admission.
 - **Next cut (Cut 1h/2g/3d):** execute the coordinated Stage 3 breaking cut (contract 5,
   manifest schema 5, exact package/signature 6, registry format 2, SDK/testing split, legacy

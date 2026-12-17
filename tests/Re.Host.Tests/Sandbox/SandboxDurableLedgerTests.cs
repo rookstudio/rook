@@ -122,6 +122,115 @@ public sealed class SandboxDurableLedgerTests : IDisposable
     }
 
     [Fact]
+    public void DurableApprovalStoreKeepsPlanAndTicketSingleUseAcrossReload()
+    {
+        var approvalPath = Path.Combine(_directory, "approvals.json");
+        var ledgerPath = Path.Combine(_directory, "approval-ledger.json");
+        var epochPath = Path.Combine(_directory, "approval-epoch.json");
+        var first = NewFileBroker(approvalPath, ledgerPath, epochPath);
+        var invocation = Invocation();
+        var plan = Digest('a');
+        var prepared = Succeeded(first.PreparePlan(invocation, plan, Now, TimeSpan.FromSeconds(60)));
+        var frozen = Succeeded(first.FreezePlan(prepared, invocation, plan, Now));
+
+        var second = NewFileBroker(approvalPath, ledgerPath, epochPath);
+        var approved = Succeeded(second.ApprovePlan(
+            frozen,
+            invocation,
+            Now,
+            TimeSpan.FromSeconds(30)));
+        var request = new SandboxOperationRequest(
+            "write",
+            "step-durable-plan",
+            Digest('3'),
+            plan,
+            approved);
+        var claimed = Succeeded(second.BeginOperation(invocation, request, Now));
+        Assert.Equal(SandboxOperationClaimKind.Claimed, claimed.Kind);
+        var completed = second.CompleteOperation(claimed, Now.AddSeconds(1));
+        Assert.True(completed.Succeeded, completed.Refusal?.Code);
+
+        var third = NewFileBroker(approvalPath, ledgerPath, epochPath);
+        var replayApprove = third.ApprovePlan(
+            frozen,
+            invocation,
+            Now.AddSeconds(2),
+            TimeSpan.FromSeconds(30));
+        Assert.False(replayApprove.Succeeded);
+        Assert.Equal(SandboxRefusalCodes.ApprovalChanged, replayApprove.Refusal!.Code);
+        var replay = third.BeginOperation(invocation, request, Now.AddSeconds(3));
+        Assert.True(replay.Succeeded, replay.Refusal?.Code);
+        Assert.Equal(SandboxOperationClaimKind.Existing, replay.Value!.Kind);
+        Assert.Equal(SandboxLedgerState.Success, replay.Value.Entry.State);
+    }
+
+    [Fact]
+    public void DurableResourceUsageSurvivesReloadAndStaleEpochInvalidatesIt()
+    {
+        var approvalPath = Path.Combine(_directory, "resource-approvals.json");
+        var ledgerPath = Path.Combine(_directory, "resource-ledger.json");
+        var epochPath = Path.Combine(_directory, "resource-epoch.json");
+        var first = NewFileBroker(approvalPath, ledgerPath, epochPath);
+        var invocation = Invocation();
+        var issued = first.IssueResource(
+            invocation,
+            ResourceAuthority(),
+            new SandboxResourceRequest("lookup", "selected", "read"),
+            Now);
+        Assert.True(issued.Succeeded, issued.Refusal?.Code);
+
+        var second = NewFileBroker(approvalPath, ledgerPath, epochPath);
+        var used = second.UseResource(issued.Value!, invocation, "lookup", "read", Now);
+        Assert.True(used.Succeeded, used.Refusal?.Code);
+        Assert.Equal(1, used.Value!.Uses);
+        var replayed = second.UseResource(issued.Value!, invocation, "lookup", "read", Now);
+        Assert.False(replayed.Succeeded);
+        Assert.Equal(SandboxRefusalCodes.ResourceReplay, replayed.Refusal!.Code);
+
+        var third = NewFileBroker(approvalPath, ledgerPath, epochPath);
+        Assert.Equal(2, third.AdvancePolicyEpoch());
+        var stale = second.UseResource(issued.Value!, invocation, "lookup", "read", Now);
+        Assert.False(stale.Succeeded);
+        Assert.Equal(SandboxRefusalCodes.PolicyEpoch, stale.Refusal!.Code);
+    }
+
+    [Fact]
+    public void MalformedApprovalStoreFailsClosed()
+    {
+        var approvalPath = Path.Combine(_directory, "malformed-approvals.json");
+        File.WriteAllText(
+            approvalPath,
+            "{\"schemaVersion\":2,\"resources\":[],\"approvals\":[],\"plans\":[]}");
+        Assert.Throws<InvalidDataException>(
+            () => new SandboxBroker(
+                approvalStore: new SandboxFileApprovalStore(approvalPath)));
+
+        File.WriteAllText(approvalPath, "{not json");
+        Assert.ThrowsAny<JsonException>(
+            () => new SandboxBroker(
+                approvalStore: new SandboxFileApprovalStore(approvalPath)));
+
+        File.WriteAllText(
+            approvalPath,
+            "{\"schemaVersion\":1,\"resources\":[],\"approvals\":[],\"plans\":["
+            + "{\"handle\":\"plan-1\",\"invocationId\":\"inv-1\",\"sessionId\":\"ses-1\","
+            + "\"principal\":\"p\",\"planDigest\":\"" + Digest('a') + "\","
+            + "\"policyEpoch\":1,\"expiresAt\":\"2026-01-01T00:01:00+00:00\","
+            + "\"state\":\"Bogus\"}]}");
+        Assert.Throws<InvalidDataException>(
+            () => new SandboxBroker(
+                approvalStore: new SandboxFileApprovalStore(approvalPath)));
+    }
+
+    private static SandboxBroker NewFileBroker(
+        string approvalPath,
+        string ledgerPath,
+        string epochPath) => new(
+            new SandboxFileOperationLedger(ledgerPath),
+            policyEpochStore: new SandboxFilePolicyEpochStore(epochPath),
+            approvalStore: new SandboxFileApprovalStore(approvalPath));
+
+    [Fact]
     public void DurablePolicyEpochRefusesMalformedStateAndBusyLock()
     {
         var epochPath = Path.Combine(_directory, "policy-epoch.json");

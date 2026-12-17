@@ -182,6 +182,12 @@ internal static class LinuxSandboxPlanner
                 detail = "directory must not be a symlink";
                 return false;
             }
+
+            if (HasSymlinkComponent(normalized))
+            {
+                detail = "path must not contain a symlink component";
+                return false;
+            }
         }
         catch (Exception exception) when (
             exception is IOException or UnauthorizedAccessException or ArgumentException)
@@ -224,6 +230,12 @@ internal static class LinuxSandboxPlanner
             if (info.LinkTarget is not null)
             {
                 detail = "executable must not be a symlink";
+                return false;
+            }
+
+            if (HasSymlinkComponent(normalized))
+            {
+                detail = "executable must not contain a symlink component";
                 return false;
             }
 
@@ -272,6 +284,41 @@ internal static class LinuxSandboxPlanner
         }
 
         return normalized.Length > 0 && !normalized.Contains('\0');
+    }
+
+    /// <summary>Walks every component below the filesystem root and refuses link
+    /// indirection. The native helper enforces the same rule before mounting or applying
+    /// Landlock rules, so a parent-directory swap cannot redirect a later open.</summary>
+    private static bool HasSymlinkComponent(string normalized)
+    {
+        var root = Path.GetPathRoot(normalized);
+        if (string.IsNullOrEmpty(root))
+            return true;
+        var remainder = normalized[root.Length..];
+        if (remainder.Length == 0)
+            return false;
+        var current = root;
+        foreach (var segment in remainder.Split(
+                     [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
+                     StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, segment);
+            try
+            {
+                if (new FileInfo(current).LinkTarget is not null)
+                    return true;
+            }
+            catch (Exception exception) when (
+                exception is IOException
+                    or UnauthorizedAccessException
+                    or ArgumentException
+                    or NotSupportedException)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsSameOrWithin(string parent, string child)

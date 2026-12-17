@@ -271,6 +271,45 @@ public sealed class SandboxPlannerTests
     }
 
     [Fact]
+    public void SymlinkAncestorsInRootsRuntimeOrExecutableAreRefused()
+    {
+        using var fixture = new SandboxFixture();
+        var snapshot = SandboxTestSupport.AvailableSnapshot();
+        var linkedParent = Path.Combine(fixture.Root, "linked-parent");
+        Directory.CreateSymbolicLink(linkedParent, fixture.Root);
+        var runtimeThroughLink = Path.Combine(linkedParent, "runtime");
+        var roots = ImmutableArray.Create(fixture.Root);
+
+        var linkedRuntime = LinuxSandboxPlanner.Plan(
+            Profile,
+            fixture.Request(
+                runtimeRoot: runtimeThroughLink,
+                roots: roots,
+                environment: DotnetDiagnosticsEnvironment.CreateMinimal(runtimeThroughLink)),
+            snapshot);
+        Assert.False(linkedRuntime.IsAllowed);
+        Assert.Null(linkedRuntime.Plan);
+        Assert.Contains(linkedRuntime.Refusals, refusal =>
+            refusal.Reason == SandboxRefusalReason.PrivateRuntimeInvalid &&
+            refusal.Code == SandboxRefusals.PlanRuntime);
+
+        var linkedDirectory = Path.Combine(fixture.RuntimeRoot, "linked-package");
+        Directory.CreateSymbolicLink(linkedDirectory, fixture.PackageRoot);
+        var linkedExecutable = Path.Combine(linkedDirectory, "worker");
+        File.Copy(fixture.Executable, linkedExecutable);
+        SandboxFixture.MakeExecutable(linkedExecutable);
+        var linkedWorker = LinuxSandboxPlanner.Plan(
+            Profile,
+            fixture.Request(executable: linkedExecutable),
+            snapshot);
+        Assert.False(linkedWorker.IsAllowed);
+        Assert.Null(linkedWorker.Plan);
+        Assert.Contains(linkedWorker.Refusals, refusal =>
+            refusal.Reason == SandboxRefusalReason.ExecutableInvalid &&
+            refusal.Code == SandboxRefusals.PlanExecutable);
+    }
+
+    [Fact]
     public void InvalidProfileLimitsRefuseBeforePlan()
     {
         using var fixture = new SandboxFixture();

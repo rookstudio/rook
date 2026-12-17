@@ -456,8 +456,13 @@ capability layers, not mechanically by module:
   captured at claim time and persist in durable ledger entries and journal records (ledger
   schema 2). Managed launch planning now rejects symlink components and `/proc`, `/sys`,
   `/dev`, `/run`, `/var/run` descendants alongside the native helper (Cargo tests: 26 passed;
-  planner tests: 10 passed; delegated qualification: `qualified`, 29 checks). Live admission
-  composition and checkpoint/continuation storage remain for the coordinated seam.
+  planner tests: 10 passed; delegated qualification: `qualified`, 29 checks). Durable bounded
+  checkpoint/continuation storage (`SandboxFileCheckpointStore`) records source identity,
+  invocation/session/principal/profile binding, flow labels, policy epoch and expiry; strict
+  canonical validation rejects stale epochs, downgraded labels, non-fresh continuations,
+  duplicate continuation links and malformed or oversized documents (checkpoint store tests:
+  6 passed). Live admission composition of checkpoint/continuation records and verified
+  revocation metadata remains for the coordinated seam.
 - **Next cut (Cut 1h/2g/3d):** execute the coordinated Stage 3 breaking cut (contract 5,
   manifest schema 5, exact package/signature 6, registry format 2, SDK/testing split, legacy
   surface removal) across all managed repositories; keep `--help` optimization deferred to the

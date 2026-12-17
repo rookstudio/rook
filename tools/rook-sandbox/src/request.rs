@@ -790,6 +790,8 @@ pub fn validate_host_paths(plan: &SandboxPlan) -> Result<(), Refusal> {
     if executable_meta.file_type().is_symlink() {
         return Err(Refusal::executable("executable must not be a symlink"));
     }
+    require_no_symlink_components(&plan.executable)
+        .map_err(|detail| Refusal::executable(format!("executable {detail}")))?;
     if !executable_meta.file_type().is_file() {
         return Err(Refusal::executable("executable is not a regular file"));
     }
@@ -809,6 +811,7 @@ pub fn validate_host_paths(plan: &SandboxPlan) -> Result<(), Refusal> {
 }
 
 fn require_directory(path: &str) -> Result<(), &'static str> {
+    require_no_symlink_components(path)?;
     let meta = std::fs::symlink_metadata(path)
         .map_err(|_| "directory cannot be inspected")?;
     if meta.file_type().is_symlink() {
@@ -816,6 +819,26 @@ fn require_directory(path: &str) -> Result<(), &'static str> {
     }
     if !meta.file_type().is_dir() {
         return Err("path is not a directory");
+    }
+    Ok(())
+}
+
+/// Rejects a symlink at any component of an absolute host path. Final-component
+/// `O_NOFOLLOW` checks alone leave a parent-directory swap able to redirect a later mount or
+/// Landlock rule; walking the canonical path keeps every host root free of link indirection.
+fn require_no_symlink_components(path: &str) -> Result<(), &'static str> {
+    if path == "/" {
+        return Ok(());
+    }
+    let mut current = String::new();
+    for segment in path.split('/').skip(1) {
+        current.push('/');
+        current.push_str(segment);
+        let meta = std::fs::symlink_metadata(&current)
+            .map_err(|_| "path component cannot be inspected")?;
+        if meta.file_type().is_symlink() {
+            return Err("path must not contain a symlink component");
+        }
     }
     Ok(())
 }
@@ -1338,5 +1361,34 @@ mod tests {
         assert!(is_valid_cgroup_parent("/sys/fs/cgroup/user.slice/test"));
         assert!(!is_valid_cgroup_parent("/sys/fs/cgroup-other/test"));
         assert!(!is_valid_cgroup_parent("/sys/fs/cgroup/"));
+    }
+
+    #[test]
+    fn host_path_validation_rejects_symlink_components() {
+        let base = std::env::temp_dir().join(format!(
+            "rook-sandbox-path-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        let real = base.join("real");
+        std::fs::create_dir_all(&real).expect("create temp directory");
+        let link = base.join("link");
+        std::os::unix::fs::symlink(&real, &link).expect("create temp symlink");
+        let nested = link.join("child");
+        std::fs::create_dir_all(&nested).expect("create nested directory");
+
+        assert!(require_no_symlink_components(
+            real.to_str().expect("utf-8 temp path")
+        )
+        .is_ok());
+        assert!(
+            require_no_symlink_components(link.to_str().expect("utf-8 temp path")).is_err()
+        );
+        assert!(require_no_symlink_components(
+            nested.to_str().expect("utf-8 temp path")
+        )
+        .is_err());
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

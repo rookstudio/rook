@@ -306,6 +306,8 @@ internal sealed class SandboxInMemoryOperationJournal : ISandboxOperationJournal
 /// coordinator replaces it without changing broker decisions.</summary>
 internal interface ISandboxOperationLedger
 {
+    void Refresh();
+
     bool TryGetEntry(string operation, string step, out SandboxLedgerEntry entry);
 
     bool TryGetBinding(string operation, out SandboxOperationBinding binding);
@@ -321,6 +323,10 @@ internal sealed class SandboxInMemoryOperationLedger : ISandboxOperationLedger
 {
     private readonly Dictionary<(string Operation, string Step), SandboxLedgerEntry> _entries = new();
     private readonly Dictionary<string, SandboxOperationBinding> _bindings = new(StringComparer.Ordinal);
+
+    public void Refresh()
+    {
+    }
 
     public bool TryGetEntry(string operation, string step, out SandboxLedgerEntry entry)
     {

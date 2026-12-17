@@ -222,6 +222,45 @@ public sealed class SandboxDurableLedgerTests : IDisposable
                 approvalStore: new SandboxFileApprovalStore(approvalPath)));
     }
 
+    [Fact]
+    public void LiveBrokersShareLedgerAndApprovalFileUnderPolicyLock()
+    {
+        var approvalPath = Path.Combine(_directory, "live-approvals.json");
+        var ledgerPath = Path.Combine(_directory, "live-ledger.json");
+        var epochPath = Path.Combine(_directory, "live-epoch.json");
+        var first = NewFileBroker(approvalPath, ledgerPath, epochPath);
+        var second = NewFileBroker(approvalPath, ledgerPath, epochPath);
+        var invocation = Invocation();
+        var plan = Digest('a');
+        var prepared = Succeeded(first.PreparePlan(invocation, plan, Now, TimeSpan.FromSeconds(60)));
+        var frozen = Succeeded(first.FreezePlan(prepared, invocation, plan, Now));
+        var approved = Succeeded(second.ApprovePlan(
+            frozen,
+            invocation,
+            Now,
+            TimeSpan.FromSeconds(30)));
+        var request = new SandboxOperationRequest(
+            "write",
+            "step-live",
+            Digest('4'),
+            plan,
+            approved);
+
+        var claimed = Succeeded(second.BeginOperation(invocation, request, Now));
+        Assert.Equal(SandboxOperationClaimKind.Claimed, claimed.Kind);
+        var duplicate = first.BeginOperation(invocation, request, Now.AddSeconds(1));
+        Assert.True(duplicate.Succeeded, duplicate.Refusal?.Code);
+        Assert.Equal(SandboxOperationClaimKind.Existing, duplicate.Value!.Kind);
+        Assert.Equal(SandboxLedgerState.Intent, duplicate.Value.Entry.State);
+
+        var completed = first.CompleteOperation(claimed, Now.AddSeconds(2));
+        Assert.True(completed.Succeeded, completed.Refusal?.Code);
+        var afterComplete = second.BeginOperation(invocation, request, Now.AddSeconds(3));
+        Assert.True(afterComplete.Succeeded, afterComplete.Refusal?.Code);
+        Assert.Equal(SandboxOperationClaimKind.Existing, afterComplete.Value!.Kind);
+        Assert.Equal(SandboxLedgerState.Success, afterComplete.Value.Entry.State);
+    }
+
     private static SandboxBroker NewFileBroker(
         string approvalPath,
         string ledgerPath,

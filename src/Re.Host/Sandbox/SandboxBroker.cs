@@ -500,6 +500,7 @@ internal sealed class SandboxBroker
         {
             return WithPolicyLock(() =>
         {
+            _ledger.Refresh();
             var invocationRefusal = ValidateInvocationLocked(invocation);
             if (invocationRefusal is not null)
                 return SandboxBrokerResult<SandboxOperationClaim>.Denied(invocationRefusal);
@@ -600,6 +601,7 @@ internal sealed class SandboxBroker
         {
             return WithPolicyLock(() =>
         {
+            _ledger.Refresh();
             if (claim is null || claim.Entry is null)
             {
                 return SandboxBrokerResult<SandboxLedgerEntry>.Denied(
@@ -673,39 +675,43 @@ internal sealed class SandboxBroker
     {
         lock (_gate)
         {
-            if (claim is null || claim.Entry is null)
+            return WithPolicyLock(() =>
             {
-                return SandboxBrokerResult<SandboxLedgerEntry>.Denied(
-                    new(SandboxBrokerRefusalReason.InvalidRequest, "operation claim is invalid"));
-            }
-            if (claim.Kind != SandboxOperationClaimKind.Claimed)
-            {
-                return SandboxBrokerResult<SandboxLedgerEntry>.Denied(
-                    new(SandboxBrokerRefusalReason.LedgerReuse, "existing operation claim is immutable"));
-            }
-
-            var entry = claim.Entry;
-            if (!_ledger.TrySetState(
-                    entry.Operation,
-                    entry.Step,
-                    SandboxLedgerState.Indeterminate,
-                    out var updated))
-            {
-                if (_ledger.TryGetEntry(entry.Operation, entry.Step, out var current)
-                    && current.State == SandboxLedgerState.Indeterminate)
+                _ledger.Refresh();
+                if (claim is null || claim.Entry is null)
                 {
-                    return SandboxBrokerResult<SandboxLedgerEntry>.Success(current);
+                    return SandboxBrokerResult<SandboxLedgerEntry>.Denied(
+                        new(SandboxBrokerRefusalReason.InvalidRequest, "operation claim is invalid"));
                 }
-                return SandboxBrokerResult<SandboxLedgerEntry>.Denied(
-                    new(SandboxBrokerRefusalReason.LedgerReuse, "claimed operation cannot be abandoned"));
-            }
+                if (claim.Kind != SandboxOperationClaimKind.Claimed)
+                {
+                    return SandboxBrokerResult<SandboxLedgerEntry>.Denied(
+                        new(SandboxBrokerRefusalReason.LedgerReuse, "existing operation claim is immutable"));
+                }
 
-            _journal?.Append(new SandboxJournalRecord(
-                SandboxJournalKind.Indeterminate,
-                updated,
-                updated.PolicyEpoch,
-                now));
-            return SandboxBrokerResult<SandboxLedgerEntry>.Success(updated);
+                var entry = claim.Entry;
+                if (!_ledger.TrySetState(
+                        entry.Operation,
+                        entry.Step,
+                        SandboxLedgerState.Indeterminate,
+                        out var updated))
+                {
+                    if (_ledger.TryGetEntry(entry.Operation, entry.Step, out var current)
+                        && current.State == SandboxLedgerState.Indeterminate)
+                    {
+                        return SandboxBrokerResult<SandboxLedgerEntry>.Success(current);
+                    }
+                    return SandboxBrokerResult<SandboxLedgerEntry>.Denied(
+                        new(SandboxBrokerRefusalReason.LedgerReuse, "claimed operation cannot be abandoned"));
+                }
+
+                _journal?.Append(new SandboxJournalRecord(
+                    SandboxJournalKind.Indeterminate,
+                    updated,
+                    updated.PolicyEpoch,
+                    now));
+                return SandboxBrokerResult<SandboxLedgerEntry>.Success(updated);
+            });
         }
     }
 
@@ -715,17 +721,21 @@ internal sealed class SandboxBroker
     {
         lock (_gate)
         {
-            var recovered = _ledger.MarkIndeterminate();
-            foreach (var entry in recovered)
+            return WithPolicyLock(() =>
             {
-                _journal?.Append(new SandboxJournalRecord(
-                    SandboxJournalKind.Indeterminate,
-                    entry,
-                    _policyEpoch,
-                    now));
-            }
+                _ledger.Refresh();
+                var recovered = _ledger.MarkIndeterminate();
+                foreach (var entry in recovered)
+                {
+                    _journal?.Append(new SandboxJournalRecord(
+                        SandboxJournalKind.Indeterminate,
+                        entry,
+                        _policyEpoch,
+                        now));
+                }
 
-            return recovered;
+                return recovered;
+            });
         }
     }
 
@@ -733,6 +743,7 @@ internal sealed class SandboxBroker
     {
         lock (_gate)
         {
+            _ledger.Refresh();
             return _ledger.TryGetEntry(operation, step, out entry);
         }
     }

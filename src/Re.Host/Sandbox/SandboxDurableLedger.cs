@@ -23,6 +23,16 @@ internal sealed class SandboxFileOperationLedger : ISandboxOperationLedger
         Load();
     }
 
+    public void Refresh()
+    {
+        lock (_gate)
+        {
+            _entries.Clear();
+            _bindings.Clear();
+            Load();
+        }
+    }
+
     public bool TryGetEntry(string operation, string step, out SandboxLedgerEntry entry)
     {
         lock (_gate)

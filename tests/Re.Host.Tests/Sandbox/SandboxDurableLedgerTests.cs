@@ -335,7 +335,7 @@ public sealed class SandboxDurableLedgerTests : IDisposable
             request,
             Authority(),
             "worker.echo@1",
-            Now);
+            Now, flow: Flow());
 
         Assert.Equal(SandboxBrokerSessionStatus.Completed, result.Status);
         Assert.True(sawIntent);
@@ -582,6 +582,12 @@ public sealed class SandboxDurableLedgerTests : IDisposable
         SandboxScope.Allowed(new[] { "lookup" }, new[] { "selected" }),
         SandboxScope.Allowed(new[] { "lookup" }, new[] { "selected" }),
         SandboxScope.Allowed(new[] { "lookup" }, new[] { "selected" }));
+
+    private static SandboxFlowRequest Flow() => new(
+        SandboxFlowLabels.Public,
+        SandboxFlowLabels.Public,
+        SandboxFlowMode.Pure,
+        SandboxFlowSink.HostView);
 
     private static string Digest(char value) => new(value, 64);
 

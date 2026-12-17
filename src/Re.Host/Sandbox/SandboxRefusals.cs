@@ -46,6 +46,17 @@ internal static class SandboxRefusalCodes
     internal const string RevocationInvalid = "revocation.invalid";
     internal const string RevocationBusy = "revocation.busy";
     internal const string RevocationUnavailable = "revocation.unavailable";
+
+    // Host-owned data-flow labels and fixed sinks.
+    internal const string FlowDenied = "flow.denied";
+    internal const string FlowLabelMissing = "flow.label-missing";
+    internal const string FlowModeUnknown = "flow.mode-unknown";
+    internal const string FlowSinkUnknown = "flow.sink-unknown";
+    internal const string FlowSecretBoundary = "flow.secret-boundary";
+    internal const string FlowPrivateMode = "flow.private-mode";
+    internal const string FlowDowngrade = "flow.downgrade";
+    internal const string FlowMode = "flow.mode";
+    internal const string FlowSinkDenied = "flow.sink-denied";
 }
 
 /// <summary>Typed reasons a channel frame was refused before or during decoding.</summary>
@@ -102,6 +113,15 @@ internal enum SandboxBrokerRefusalReason
     PolicyEpochMismatch,
     LedgerReuse,
     LedgerPredecessor,
+    FlowDenied,
+    FlowLabelMissing,
+    FlowModeUnknown,
+    FlowSinkUnknown,
+    FlowSecretBoundary,
+    FlowPrivateMode,
+    FlowDowngrade,
+    FlowMode,
+    FlowSinkDenied,
 }
 
 /// <summary>One typed broker refusal. Detail is bounded, non-secret host text; Code is stable.</summary>
@@ -124,6 +144,15 @@ internal sealed record SandboxBrokerRefusal(SandboxBrokerRefusalReason Reason, s
         SandboxBrokerRefusalReason.PolicyEpochMismatch => SandboxRefusalCodes.PolicyEpoch,
         SandboxBrokerRefusalReason.LedgerReuse => SandboxRefusalCodes.LedgerReuse,
         SandboxBrokerRefusalReason.LedgerPredecessor => SandboxRefusalCodes.LedgerPredecessor,
+        SandboxBrokerRefusalReason.FlowDenied => SandboxRefusalCodes.FlowDenied,
+        SandboxBrokerRefusalReason.FlowLabelMissing => SandboxRefusalCodes.FlowLabelMissing,
+        SandboxBrokerRefusalReason.FlowModeUnknown => SandboxRefusalCodes.FlowModeUnknown,
+        SandboxBrokerRefusalReason.FlowSinkUnknown => SandboxRefusalCodes.FlowSinkUnknown,
+        SandboxBrokerRefusalReason.FlowSecretBoundary => SandboxRefusalCodes.FlowSecretBoundary,
+        SandboxBrokerRefusalReason.FlowPrivateMode => SandboxRefusalCodes.FlowPrivateMode,
+        SandboxBrokerRefusalReason.FlowDowngrade => SandboxRefusalCodes.FlowDowngrade,
+        SandboxBrokerRefusalReason.FlowMode => SandboxRefusalCodes.FlowMode,
+        SandboxBrokerRefusalReason.FlowSinkDenied => SandboxRefusalCodes.FlowSinkDenied,
         _ => throw new ArgumentOutOfRangeException(nameof(Reason), Reason, "unknown broker refusal reason"),
     };
 }

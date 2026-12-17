@@ -40,7 +40,7 @@ public sealed class SandboxBrokerSessionTests
             request,
             layers,
             "worker.echo@1",
-            Now);
+            Now, flow: Flow());
 
         Assert.Equal(SandboxBrokerSessionStatus.Completed, result.Status);
         Assert.True(result.Succeeded);
@@ -57,7 +57,7 @@ public sealed class SandboxBrokerSessionTests
             request,
             layers,
             "worker.echo@1",
-            Now.AddSeconds(1));
+            Now.AddSeconds(1), flow: Flow());
         Assert.Equal(SandboxBrokerSessionStatus.ExistingSuccess, duplicate.Status);
         Assert.True(duplicate.Succeeded);
         Assert.Single(dispatcher.Requests);
@@ -70,7 +70,7 @@ public sealed class SandboxBrokerSessionTests
             Ticket = ticket,
             PredecessorStep = "step-1",
         };
-        var reused = await session.ExecuteAsync(secondStep, layers, "worker.echo@1", Now);
+        var reused = await session.ExecuteAsync(secondStep, layers, "worker.echo@1", Now, flow: Flow());
         Assert.Equal(SandboxBrokerSessionStatus.Refused, reused.Status);
         Assert.Equal(SandboxRefusalCodes.ApprovalReused, reused.Refusal!.Code);
         Assert.Single(dispatcher.Requests);
@@ -105,7 +105,7 @@ public sealed class SandboxBrokerSessionTests
             request,
             layers,
             "worker.echo@1",
-            Now);
+            Now, flow: Flow());
 
         Assert.Equal(SandboxBrokerSessionStatus.Refused, refusedSession.Status);
         Assert.Equal(SandboxRefusalCodes.GrantScope, refusedSession.Refusal!.Code);
@@ -117,7 +117,7 @@ public sealed class SandboxBrokerSessionTests
             request,
             Authority("other", "fixture:input"),
             "worker.echo@1",
-            Now);
+            Now, flow: Flow());
         Assert.Equal(SandboxBrokerSessionStatus.Refused, deniedScope.Status);
         Assert.Equal(SandboxRefusalCodes.GrantScope, deniedScope.Refusal!.Code);
         Assert.Empty(dispatcher.Requests);
@@ -127,7 +127,7 @@ public sealed class SandboxBrokerSessionTests
             request,
             layers,
             "worker.echo@1",
-            Now);
+            Now, flow: Flow());
         Assert.Equal(SandboxBrokerSessionStatus.Completed, completed.Status);
         Assert.Single(dispatcher.Requests);
     }
@@ -156,7 +156,7 @@ public sealed class SandboxBrokerSessionTests
                 request,
                 layers,
                 "worker.echo@1",
-                Now);
+                Now, flow: Flow());
 
             Assert.NotEqual(SandboxBrokerSessionStatus.Completed, result.Status);
             Assert.Equal(SandboxLedgerState.Indeterminate, result.Entry!.State);
@@ -165,7 +165,7 @@ public sealed class SandboxBrokerSessionTests
                 request,
                 layers,
                 "worker.echo@1",
-                Now.AddSeconds(1));
+                Now.AddSeconds(1), flow: Flow());
             Assert.Equal(SandboxBrokerSessionStatus.ExistingIndeterminate, replay.Status);
             Assert.Equal(SandboxRefusalCodes.LedgerReuse, replay.Refusal!.Code);
             Assert.Single(dispatcher.Requests);
@@ -186,7 +186,7 @@ public sealed class SandboxBrokerSessionTests
             epochRequest,
             Authority("worker.echo", "fixture:input"),
             "worker.echo@1",
-            Now);
+            Now, flow: Flow());
         Assert.Equal(SandboxBrokerSessionStatus.Refused, changed.Status);
         Assert.Equal(SandboxRefusalCodes.PolicyEpoch, changed.Refusal!.Code);
         Assert.Equal(SandboxLedgerState.Indeterminate, changed.Entry!.State);
@@ -207,7 +207,7 @@ public sealed class SandboxBrokerSessionTests
                 invocation,
                 Handshake,
                 cancelledDispatcher)
-            .ExecuteAsync(request, layers, "worker.echo@1", Now);
+            .ExecuteAsync(request, layers, "worker.echo@1", Now, flow: Flow());
         Assert.Equal(SandboxBrokerSessionStatus.Cancelled, cancelled.Status);
         Assert.Equal(SandboxLedgerState.Indeterminate, cancelled.Entry!.State);
         Assert.Equal(1, cancelledDispatcher.Calls);
@@ -224,7 +224,7 @@ public sealed class SandboxBrokerSessionTests
                 Request(broker2, invocation2),
                 layers,
                 "worker.echo@1",
-                Now);
+                Now, flow: Flow());
         Assert.Equal(SandboxBrokerSessionStatus.Indeterminate, failed.Status);
         Assert.Equal(SandboxLedgerState.Indeterminate, failed.Entry!.State);
         Assert.Equal(1, throwingDispatcher.Calls);
@@ -263,6 +263,12 @@ public sealed class SandboxBrokerSessionTests
         var scope = SandboxScope.Allowed([operation], [resource], maxCalls: 2, Now.AddMinutes(5));
         return new SandboxAuthorityLayers(scope, scope, scope, scope);
     }
+
+    private static SandboxFlowRequest Flow() => new(
+        SandboxFlowLabels.Public,
+        SandboxFlowLabels.Public,
+        SandboxFlowMode.Pure,
+        SandboxFlowSink.HostView);
 
     private static string Digest(char value) => new(value, 64);
 

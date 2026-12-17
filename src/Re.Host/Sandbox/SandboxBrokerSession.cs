@@ -43,6 +43,8 @@ internal sealed class SandboxBrokerSession
     private readonly SandboxInvocationBinding _invocation;
     private readonly SandboxHandshake _handshake;
     private readonly ISandboxWorkerDispatcher _dispatcher;
+    private SandboxFlowLabels _sessionLabels = SandboxFlowLabels.Public;
+    private int _active;
 
     internal SandboxBrokerSession(
         SandboxBroker broker,
@@ -64,7 +66,34 @@ internal sealed class SandboxBrokerSession
         SandboxAuthorityLayers authority,
         string workerOperation,
         DateTimeOffset now,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        SandboxFlowRequest? flow = null)
+    {
+        if (Interlocked.CompareExchange(ref _active, 1, 0) != 0)
+        {
+            return Refused(
+                SandboxBrokerRefusalReason.FlowDenied,
+                "session already has an active invocation; conflicting calls are refused");
+        }
+
+        try
+        {
+            return await ExecuteCoreAsync(request, authority, workerOperation, now, flow, ct)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            Volatile.Write(ref _active, 0);
+        }
+    }
+
+    private async Task<SandboxBrokerSessionResult> ExecuteCoreAsync(
+        SandboxOperationRequest request,
+        SandboxAuthorityLayers authority,
+        string workerOperation,
+        DateTimeOffset now,
+        SandboxFlowRequest? flow,
+        CancellationToken ct)
     {
         var limits = SandboxChannelLimits.Default;
         var resource = request?.Resource;
@@ -124,6 +153,15 @@ internal sealed class SandboxBrokerSession
                 SandboxBrokerSessionStatus.Refused,
                 Refusal: permitted.Refusal);
         }
+
+        var flowDecision = SandboxFlowPolicy.Evaluate(_sessionLabels, flow);
+        if (!flowDecision.Allowed)
+        {
+            return Refused(
+                flowDecision.RefusalReason!.Value,
+                flowDecision.Detail ?? "data-flow labels refused this call");
+        }
+        _sessionLabels = flowDecision.Result;
 
         var dispatch = new SandboxWorkerDispatchRequest(
             _handshake.ProfileId,

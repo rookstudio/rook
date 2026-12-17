@@ -116,6 +116,18 @@ commands are in [`friction/README.md`](friction/README.md).
 performance findings and improvement proposals. It keeps problem confidence and solution confidence
 separate; measured behavior remains in [`../docs/performance.md`](../docs/performance.md).
 
+## CLI, GUI and static-surface roadmap
+
+[`cli-gui-roadmap.md`](cli-gui-roadmap.md) is the working register for CLI cleanup, the neutral
+Respect extensions, the application/GUI API, the Avalonia desktop, and the static command/catalog
+projection. It also carries the deletion register and phase gates.
+
+Session checkpoint (paused 2026-12-17): [`cli-gui-checkpoint.md`](cli-gui-checkpoint.md).
+
+[`cli-gui-cutover-plan.md`](cli-gui-cutover-plan.md) is the deletion-first execution plan that
+supersedes the incremental phase ordering where they differ: target architecture, assembly
+ownership, ordered slices, delete list, freeze list and the first parallel wave.
+
 ## Frozen contracts
 
 Public surfaces are recorded twice: the approval baseline that the test compares against, and

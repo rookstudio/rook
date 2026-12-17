@@ -486,7 +486,7 @@ approval/lock migration is scheduled as one coordinated change.
 - Extension contract: `rook-core/src/Re.Abi/ExtensionPoints.cs`,
   `rook-core/src/Re.Abi/Lifecycle.cs`, `rook-core/src/Re.Abi/Trust.cs`.
 - Module contract: `rook/src/Re.Module.Contracts/ModuleContracts.cs:150-303`.
-- Registries: `rook/src/Re.Cli.App/Program.cs:258-299`.
+- Registries: `rook/src/Re.LauncherHost/LauncherHost.cs` (`CreateModuleServices`).
 - DRG/DrgMint: `rook-games/games/drg/src/Re.Eco.Drg/DrgIntegrationPoint.cs`,
   `DrgIntegrationProvider.cs`, `DrgIntegrator.cs`, `Re.Module.Drg/DrgIntegrationSlot.cs`,
   `Re.Module.Drg/DrgProductPlugin.cs`, `Re.Module.DrgMint/DrgMintPlugin.cs`, both `module.json` files.

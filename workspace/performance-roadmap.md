@@ -205,12 +205,12 @@ body materialisation behind a lazy accessor and measure startup on the full 19-m
   reader/split entry point
 - **Found:** 2026-12-16
 - **Evidence:** passive `cache status` ~156 ms, `completion bash` ~159 ms, `module list` ~226 ms,
-  `module show drg` ~324–643 ms versus `--version` ~41 ms; `PassiveCliRead.RunAsync` constructs
-  `PluginHost` and `ReCliApplication`; `ModuleManagementOperations.List`/`Show` call `InspectRoots`
-  and `ModuleTrustAudit.Inspect` over every root; `ModuleCatalogReadModel` exists in
-  `ModuleCatalogReadModels.cs` but is only referenced by tests in the snapshot; passive `status`
-  in the working tree still constructs `PluginHost` and `ReCliApplication` inside
-  `RunStatusAsync`.
+  `module show drg` ~324–643 ms versus `--version` ~41 ms (2026-12-16 snapshot before the passive
+  collapse); `PassiveHost` in `src/Re.LauncherHost/PassiveHost.cs` now serves every passive route
+  from host-owned read models without a `PluginHost` or `ReCliApplication`; the former
+  `ModuleCatalogReadModel` (`ModuleCatalogReadModels.cs`) was deleted as dead weight on 2026-12-16,
+  so `module list/show` read `ModuleInventoryReadModel`/`ModuleCatalogStore`; `status` and
+  `library` read their own snapshots through `StaticReadModelStore`/`PassiveLibraryRead`.
 
 **Symptom / hot path.** Commands advertised as passive still pay R2R process startup plus
 Respect/`PluginHost`/`ReCliApplication` JIT and, for module commands, a full trust audit of every
@@ -277,8 +277,8 @@ being implemented and should be verified before optimising the refresh path.
 - **Solution confidence:** high
 - **Found:** 2026-12-16
 - **Evidence:** `PlatformStatusReadModelPublisher.Publish` constructs a snapshot and calls
-  `_store.Write`; `PlatformStatusReadModelStore.Write` validates the model, calls
-  `JsonSerializer.SerializeToUtf8Bytes` and `AtomicFile.Write`; `PlatformStatusReadCapture`
+  `_store.WritePlatformStatus`; `StaticReadModelStore.WritePlatformStatus` validates the model,
+  calls `JsonSerializer.SerializeToUtf8Bytes` and `AtomicFile.Write`; `PlatformStatusReadCapture`
   publishes after every live status read.
 
 **Symptom / hot path.** Active `status` now pays validation, JSON serialisation and an atomic file

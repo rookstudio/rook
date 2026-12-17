@@ -276,3 +276,12 @@ and fuzz bounded decoders independently. Preserve denial codes and redacted host
 CI artifacts. Requalify after runtime, kernel, OS, runner or policy changes, recording the exact
 patch. The current lab uses bubblewrap namespaces only; its timing is not a qualification result.
 Report absent hardware as unverified.
+
+The Linux x86-64 hostile-guest harness `scripts/check-sandbox-hostile.sh` runs static hostile
+fixtures through the real helper under delegated systemd and records
+`artifacts/sandbox-hostile.json`: 38 escape checks (host paths/root-proc, writes, links/symlinks,
+namespace/mount/network/process syscalls, ptrace/process_vm_readv, kill(1,0), chroot, fd/env,
+scratch bound and private-PID proc visibility), concurrent output-flood rounds, and timeout/
+cancel kill-and-reap rounds with cgroup cleanup and untouched host canaries. It is native
+guest evidence; managed module admission must still pass the same battery after its contract
+adapter lands.

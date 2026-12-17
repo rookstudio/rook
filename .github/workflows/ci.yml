@@ -108,12 +108,34 @@ jobs:
           fi
           exit "$code"
 
+      - name: Run hostile-guest stress harness under delegated systemd
+        working-directory: rook
+        run: |
+          set +e
+          systemd-run --user --wait --pipe --quiet \
+            --property=Delegate=yes --property=DelegateSubgroup=supervisor \
+            -- ./scripts/check-sandbox-hostile.sh --no-build
+          code=$?
+          set -e
+          if [ "$code" -eq 0 ]; then
+            echo "sandbox hostile harness: qualified"
+            exit 0
+          fi
+          if [ "$code" -eq 3 ] && [ -f artifacts/sandbox-hostile.json ] && \
+             jq -e '.outcome == "unavailable"' artifacts/sandbox-hostile.json >/dev/null; then
+            echo "::warning::delegated systemd hostile harness unavailable on this runner (fail-closed)"
+            exit 0
+          fi
+          exit "$code"
+
       - name: Upload qualification report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: sandbox-qualification
-          path: rook/artifacts/sandbox-qualification.json
+          path: |
+            rook/artifacts/sandbox-qualification.json
+            rook/artifacts/sandbox-hostile.json
           if-no-files-found: warn
 
   workspace:

@@ -37,6 +37,7 @@ internal static class SandboxNoExecSeccomp
     internal const uint NrExecve = 59;
     internal const uint NrExecveat = 322;
 
+    internal const int PrSetDumpable = 4;
     internal const int PrGetSeccomp = 21;
     internal const int PrSetSeccomp = 22;
     internal const int PrSetNoNewPrivs = 38;
@@ -112,6 +113,14 @@ internal static class SandboxNoExecSeccomp
         {
             return SandboxNoExecFilterResult.Failed(
                 $"cannot set no_new_privileges (errno {Marshal.GetLastPInvokeError()})");
+        }
+
+        // The helper sets dumpable=0 before exec, but Linux resets mm->dumpable on exec of an
+        // ordinary binary. Reapply it in the release-owned worker before dispatching guest work.
+        if (Prctl(PrSetDumpable, 0, 0, 0, 0) != 0)
+        {
+            return SandboxNoExecFilterResult.Failed(
+                $"cannot make worker non-dumpable (errno {Marshal.GetLastPInvokeError()})");
         }
 
         var program = BuildProgram();

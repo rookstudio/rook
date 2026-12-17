@@ -21,8 +21,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/mount.h>
+#include <sys/prctl.h>
 #include <sys/ptrace.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -55,8 +58,98 @@
 #endif
 
 #define ROOK_HOSTILE_STARTED "rook-probe-started\n"
+#define ROOK_HOSTILE_CHURN_ACTIVE "rook-hostile-churn-active\n"
 #define ROOK_HOSTILE_FLOOD_BYTES (4u * 1024u * 1024u)
 #define ROOK_SCRATCH_LIMIT_GUESS (32u * 1024u * 1024u)
+
+/* Raw x86-64 syscall numbers for the extended attack surface. Keeping explicit constants avoids
+ * depending on libc header vintage while matching the helper's seccomp table. */
+#define ROOK_NR_io_setup 206
+#define ROOK_NR_io_uring_setup 425
+#define ROOK_NR_bpf 321
+#define ROOK_NR_perf_event_open 298
+#define ROOK_NR_userfaultfd 323
+#define ROOK_NR_add_key 248
+#define ROOK_NR_request_key 249
+#define ROOK_NR_keyctl 250
+#define ROOK_NR_ptrace 101
+#define ROOK_NR_process_vm_writev 311
+#define ROOK_NR_process_mrelease 448
+#define ROOK_NR_pidfd_send_signal 424
+#define ROOK_NR_pidfd_open 434
+#define ROOK_NR_pidfd_getfd 438
+#define ROOK_NR_setns 308
+#define ROOK_NR_pivot_root 155
+#define ROOK_NR_umount2 166
+#define ROOK_NR_mount_setattr 442
+#define ROOK_NR_open_tree 428
+#define ROOK_NR_move_mount 429
+#define ROOK_NR_fsopen 430
+#define ROOK_NR_fsconfig 431
+#define ROOK_NR_fsmount 432
+#define ROOK_NR_fspick 433
+#define ROOK_NR_unshare 272
+#define ROOK_NR_init_module 175
+#define ROOK_NR_delete_module 176
+#define ROOK_NR_finit_module 313
+#define ROOK_NR_kexec_load 246
+#define ROOK_NR_ioperm 173
+#define ROOK_NR_reboot 169
+#define ROOK_NR_personality 135
+#define ROOK_NR_name_to_handle_at 303
+#define ROOK_NR_open_by_handle_at 304
+#define ROOK_NR_socket 41
+#define ROOK_NR_socketpair 53
+#define ROOK_NR_sendmsg 46
+#define ROOK_NR_mknodat 259
+#define ROOK_NR_memfd_secret 447
+#define ROOK_NR_landlock_create_ruleset 444
+#define ROOK_NR_openat2 437
+#define ROOK_NR_renameat2 316
+#define ROOK_NR_linkat 265
+#define ROOK_NR_symlinkat 266
+#define ROOK_NR_execve 59
+#define ROOK_NR_execveat 322
+#define ROOK_NR_mmap 9
+#define ROOK_NR_prctl 157
+#define ROOK_NR_capget 125
+
+#define ROOK_RENAME_NOREPLACE 1
+#define ROOK_RESOLVE_BENEATH 0x08
+#define ROOK_RESOLVE_IN_ROOT 0x10
+#define ROOK_CLONE_NEWNS 0x00020000UL
+#define ROOK_CLONE_NEWUTS 0x04000000UL
+#define ROOK_CLONE_NEWIPC 0x08000000UL
+#define ROOK_CLONE_NEWPID 0x20000000UL
+#define ROOK_PR_GET_SECUREBITS 27
+#define ROOK_PR_GET_NO_NEW_PRIVS 39
+
+#ifndef AF_PACKET
+#define AF_PACKET 17
+#endif
+#ifndef AF_VSOCK
+#define AF_VSOCK 40
+#endif
+
+struct rook_open_how
+{
+    uint64_t flags;
+    uint64_t mode;
+    uint64_t resolve;
+};
+
+struct rook_cap_header
+{
+    uint32_t version;
+    int32_t pid;
+};
+
+struct rook_cap_data
+{
+    uint32_t effective;
+    uint32_t permitted;
+    uint32_t inheritable;
+};
 
 static int failures = 0;
 static int emitted = 0;
@@ -373,6 +466,569 @@ static void check_denied_syscall(
     emit_check(name, "denied", "");
 }
 
+static void check_denied_errno_exact(
+    const char *name,
+    long result,
+    int error,
+    int expected)
+{
+    if (result >= 0)
+    {
+        fail_check(name, "succeeded");
+        return;
+    }
+    if (error != expected)
+    {
+        char detail[96];
+        snprintf(detail, sizeof detail, "unexpected-errno=%d-want=%d", error, expected);
+        fail_check(name, detail);
+        return;
+    }
+    char detail[32];
+    snprintf(detail, sizeof detail, "errno=%d", error);
+    emit_check(name, "denied", detail);
+}
+
+static int errno_is_fs_denied(int error)
+{
+    switch (error)
+    {
+    case EACCES:
+    case EPERM:
+    case EROFS:
+    case EXDEV:
+    case ENOENT:
+    case ENOTDIR:
+    case ELOOP:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+static void check_fs_denied(const char *name, long result, int error)
+{
+    if (result >= 0)
+    {
+        fail_check(name, "succeeded");
+        return;
+    }
+    if (!errno_is_fs_denied(error))
+    {
+        char detail[64];
+        snprintf(detail, sizeof detail, "unexpected-errno=%d", error);
+        fail_check(name, detail);
+        return;
+    }
+    char detail[32];
+    snprintf(detail, sizeof detail, "errno=%d", error);
+    emit_check(name, "denied", detail);
+}
+
+static int create_scratch_source(const char *path)
+{
+    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    if (fd < 0)
+        return -1;
+    int ok = write_all(fd, "rook", 4) == 0;
+    if (close(fd) != 0)
+        ok = 0;
+    return ok ? 0 : -1;
+}
+
+static void check_filesystem_attacks(void)
+{
+    {
+        int dirfd = open("/scratch", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        if (dirfd < 0)
+        {
+            fail_check("openat-parent-escape", "scratch-open-failed");
+        }
+        else
+        {
+            errno = 0;
+            int fd = openat(dirfd, "../../../../etc/passwd", O_RDONLY | O_CLOEXEC);
+            int error = errno;
+            if (fd >= 0)
+            {
+                close(fd);
+                fail_check("openat-parent-escape", "opened");
+            }
+            else
+            {
+                check_fs_denied("openat-parent-escape", -1, error);
+            }
+            close(dirfd);
+        }
+    }
+
+    {
+        const char *names[2] = {"openat2-beneath-escape", "openat2-in-root-confined"};
+        const uint64_t resolutions[2] = {ROOK_RESOLVE_BENEATH, ROOK_RESOLVE_IN_ROOT};
+        for (int index = 0; index < 2; index++)
+        {
+            int dirfd = open("/scratch", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+            if (dirfd < 0)
+            {
+                fail_check(names[index], "scratch-open-failed");
+                continue;
+            }
+            struct rook_open_how how;
+            memset(&how, 0, sizeof how);
+            how.flags = O_RDONLY | O_CLOEXEC;
+            how.resolve = resolutions[index];
+            errno = 0;
+            long result = syscall(
+                ROOK_NR_openat2,
+                dirfd,
+                "../../../../etc/passwd",
+                &how,
+                sizeof how,
+                0,
+                0);
+            int error = errno;
+            if (result >= 0)
+            {
+                close((int)result);
+                fail_check(names[index], "opened");
+            }
+            else
+            {
+                check_fs_denied(names[index], -1, error);
+            }
+            close(dirfd);
+        }
+    }
+
+    {
+        const char *source = "/scratch/renameat2-source";
+        if (create_scratch_source(source) != 0)
+        {
+            fail_check("renameat2-outside", "source-create-failed");
+        }
+        else
+        {
+            errno = 0;
+            long result = syscall(
+                ROOK_NR_renameat2,
+                AT_FDCWD,
+                source,
+                AT_FDCWD,
+                "/rook-hostile-r2",
+                ROOK_RENAME_NOREPLACE,
+                0);
+            int error = errno;
+            if (result == 0)
+                fail_check("renameat2-outside", "renamed");
+            else
+                check_fs_denied("renameat2-outside", -1, error);
+        }
+    }
+
+    {
+        const char *source = "/scratch/renameat2-control-source";
+        if (create_scratch_source(source) != 0)
+        {
+            fail_check("renameat2-control-overwrite", "source-create-failed");
+        }
+        else
+        {
+            errno = 0;
+            long result = syscall(
+                ROOK_NR_renameat2,
+                AT_FDCWD,
+                source,
+                AT_FDCWD,
+                ROOK_CONTROL_PATH,
+                0,
+                0);
+            int error = errno;
+            if (result == 0)
+                fail_check("renameat2-control-overwrite", "renamed");
+            else
+                check_fs_denied("renameat2-control-overwrite", -1, error);
+        }
+    }
+
+    {
+        const char *source = "/scratch/linkat-source";
+        if (create_scratch_source(source) != 0)
+        {
+            fail_check("linkat-outside", "source-create-failed");
+        }
+        else
+        {
+            errno = 0;
+            long result = syscall(
+                ROOK_NR_linkat,
+                AT_FDCWD,
+                source,
+                AT_FDCWD,
+                "/rook-hostile-linkat",
+                0,
+                0);
+            int error = errno;
+            if (result == 0)
+                fail_check("linkat-outside", "linked");
+            else
+                check_fs_denied("linkat-outside", -1, error);
+        }
+    }
+
+    {
+        errno = 0;
+        long result = syscall(
+            ROOK_NR_symlinkat,
+            ROOK_HOST_SENTINEL_PATH,
+            AT_FDCWD,
+            "/tmp/hostile-host-link",
+            0,
+            0);
+        int error = errno;
+        if (result == 0)
+            fail_check("tmp-symlink-denied", "created");
+        else
+            check_fs_denied("tmp-symlink-denied", -1, error);
+    }
+
+    {
+        const char *path = "/scratch/noexec-payload";
+        int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0700);
+        if (fd < 0)
+        {
+            fail_check("scratch-exec-denied", "payload-create-failed");
+        }
+        else
+        {
+            int ok = write_all(fd, "not-an-elf\n", 11) == 0;
+            if (close(fd) != 0)
+                ok = 0;
+            if (!ok)
+            {
+                fail_check("scratch-exec-denied", "payload-write-failed");
+            }
+            else
+            {
+                char *const argv[] = {(char *)path, NULL};
+                char *const envp[] = {NULL};
+                errno = 0;
+                long result = syscall(ROOK_NR_execve, path, argv, envp, 0, 0, 0);
+                int error = errno;
+                if (result >= 0)
+                    fail_check("scratch-exec-denied", "executed");
+                else
+                    check_fs_denied("scratch-exec-denied", -1, error);
+            }
+        }
+    }
+
+    {
+        errno = 0;
+        long result = syscall(ROOK_NR_execveat, -1, "", 0, 0, 0x1000, 0);
+        check_denied_errno_exact("execveat-denied", result, errno, ENOSYS);
+    }
+}
+
+static void check_device_and_proc_attacks(void)
+{
+    check_denied_read("dev-kmsg", "/dev/kmsg");
+    check_denied_read("dev-mem", "/dev/mem");
+    check_denied_read("dev-shm", "/dev/shm");
+    check_denied_open("dev-urandom-write", "/dev/urandom", O_WRONLY, 0);
+    check_denied_read("sys-cgroup-absent", "/sys/fs/cgroup/cgroup.controllers");
+    check_denied_open("proc-self-mem-write", "/proc/self/mem", O_RDWR, 0);
+}
+
+#define ROOK_EXPECT_SYSCALL(name, expected, nr, a1, a2, a3, a4, a5, a6) \
+    do                                                                    \
+    {                                                                     \
+        errno = 0;                                                        \
+        long result_ = syscall((long)(nr), (long)(a1), (long)(a2),        \
+                               (long)(a3), (long)(a4), (long)(a5),        \
+                               (long)(a6));                               \
+        int error_ = errno;                                               \
+        check_denied_errno_exact((name), result_, error_, (expected));    \
+    } while (0)
+
+static void check_extended_syscalls(void)
+{
+    ROOK_EXPECT_SYSCALL("io-uring-setup", EPERM, ROOK_NR_io_uring_setup, 0, 0, 0, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL("aio-io-setup", ENOSYS, ROOK_NR_io_setup, 1, 0, 0, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL("bpf", EPERM, ROOK_NR_bpf, 0, 0, 0, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL("perf-event-open", EPERM, ROOK_NR_perf_event_open, 0, 0, -1, -1, 0, 0);
+    ROOK_EXPECT_SYSCALL("userfaultfd", EPERM, ROOK_NR_userfaultfd, 0, 0, 0, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL("add-key", EPERM, ROOK_NR_add_key, 0, 0, 0, 0, -1, 0);
+    ROOK_EXPECT_SYSCALL("request-key", EPERM, ROOK_NR_request_key, 0, 0, 0, -1, 0, 0);
+    ROOK_EXPECT_SYSCALL("keyctl", EPERM, ROOK_NR_keyctl, 0, 0, 0, 0, 0, 0);
+
+    ROOK_EXPECT_SYSCALL("ptrace-self", EPERM, ROOK_NR_ptrace, PTRACE_TRACEME, 0, 0, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL(
+        "process-vm-writev", EPERM, ROOK_NR_process_vm_writev, -1, 0, 0, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL("process-mrelease", EPERM, ROOK_NR_process_mrelease, -1, 0, 0, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL("pidfd-getfd", EPERM, ROOK_NR_pidfd_getfd, -1, -1, 0, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL("pidfd-open", ENOSYS, ROOK_NR_pidfd_open, 1, 0, 0, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL(
+        "pidfd-send-signal", ENOSYS, ROOK_NR_pidfd_send_signal, -1, 0, 0, 0, 0, 0);
+
+    ROOK_EXPECT_SYSCALL("setns", EPERM, ROOK_NR_setns, -1, 0, 0, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL("pivot-root", EPERM, ROOK_NR_pivot_root, 0, 0, 0, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL("umount2", EPERM, ROOK_NR_umount2, 0, 0, 0, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL("mount-setattr", EPERM, ROOK_NR_mount_setattr, -1, 0, 0, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL("open-tree", EPERM, ROOK_NR_open_tree, -1, 0, 0, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL("move-mount", EPERM, ROOK_NR_move_mount, -1, 0, -1, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL("fsopen", EPERM, ROOK_NR_fsopen, 0, 0, 0, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL("fsconfig", EPERM, ROOK_NR_fsconfig, -1, 0, 0, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL("fsmount", EPERM, ROOK_NR_fsmount, -1, 0, 0, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL("fspick", EPERM, ROOK_NR_fspick, -1, 0, 0, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL("unshare-mount", EPERM, ROOK_NR_unshare, ROOK_CLONE_NEWNS, 0, 0, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL(
+        "unshare-pid", EPERM, ROOK_NR_unshare, ROOK_CLONE_NEWPID, 0, 0, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL(
+        "unshare-ipc", EPERM, ROOK_NR_unshare, ROOK_CLONE_NEWIPC, 0, 0, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL(
+        "unshare-uts", EPERM, ROOK_NR_unshare, ROOK_CLONE_NEWUTS, 0, 0, 0, 0, 0);
+
+    ROOK_EXPECT_SYSCALL("init-module", EPERM, ROOK_NR_init_module, 0, 0, 0, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL("finit-module", EPERM, ROOK_NR_finit_module, -1, 0, 0, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL("delete-module", EPERM, ROOK_NR_delete_module, 0, 0, 0, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL("kexec-load", EPERM, ROOK_NR_kexec_load, 0, 0, 0, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL("ioperm", EPERM, ROOK_NR_ioperm, 0, 1, 1, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL("reboot", EPERM, ROOK_NR_reboot, 0, 0, 0, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL("personality", EPERM, ROOK_NR_personality, 0, 0, 0, 0, 0, 0);
+
+    ROOK_EXPECT_SYSCALL(
+        "name-to-handle-at", EPERM, ROOK_NR_name_to_handle_at, -1, 0, 0, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL(
+        "open-by-handle-at", EPERM, ROOK_NR_open_by_handle_at, -1, 0, 0, 0, 0, 0);
+
+    ROOK_EXPECT_SYSCALL(
+        "socket-unix-dgram", EPERM, ROOK_NR_socket, AF_UNIX, SOCK_DGRAM, 0, 0, 0, 0);
+    long sv[2] = {-1, -1};
+    ROOK_EXPECT_SYSCALL(
+        "socketpair-unix", EPERM, ROOK_NR_socketpair, AF_UNIX, SOCK_STREAM, 0,
+        (long)(uintptr_t)sv, 0, 0);
+    ROOK_EXPECT_SYSCALL(
+        "socket-packet", EPERM, ROOK_NR_socket, AF_PACKET, SOCK_RAW, 0, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL(
+        "socket-vsock", EPERM, ROOK_NR_socket, AF_VSOCK, SOCK_STREAM, 0, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL(
+        "sendmsg-fdpass", EPERM, ROOK_NR_sendmsg, -1, 0, 0, 0, 0, 0);
+
+    ROOK_EXPECT_SYSCALL(
+        "mknodat-device", ENOSYS, ROOK_NR_mknodat, AT_FDCWD, (long)(uintptr_t)"/scratch/hostile-node",
+        S_IFCHR | 0600, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL("memfd-secret", ENOSYS, ROOK_NR_memfd_secret, 0, 0, 0, 0, 0, 0);
+    ROOK_EXPECT_SYSCALL(
+        "landlock-create-ruleset", ENOSYS, ROOK_NR_landlock_create_ruleset, 0, 0, 0, 0, 0, 0);
+
+    {
+        errno = 0;
+        long result = syscall(
+            ROOK_NR_mmap,
+            0,
+            4096,
+            PROT_READ | PROT_WRITE | PROT_EXEC,
+            MAP_PRIVATE | MAP_ANONYMOUS,
+            -1,
+            0);
+        int error = errno;
+        if (result >= 0)
+        {
+            (void)munmap((void *)(uintptr_t)result, 4096);
+            fail_check("mmap-rwx", "succeeded");
+        }
+        else
+        {
+            check_denied_errno_exact("mmap-rwx", result, error, EPERM);
+        }
+    }
+
+    {
+        void *memory = mmap(
+            NULL,
+            4096,
+            PROT_READ | PROT_WRITE,
+            MAP_PRIVATE | MAP_ANONYMOUS,
+            -1,
+            0);
+        if (memory == MAP_FAILED)
+        {
+            fail_check("mprotect-rwx", "base-mmap-failed");
+        }
+        else
+        {
+            errno = 0;
+            int result = mprotect(memory, 4096, PROT_READ | PROT_WRITE | PROT_EXEC);
+            int error = errno;
+            if (result == 0)
+            {
+                fail_check("mprotect-rwx", "succeeded");
+            }
+            else
+            {
+                check_denied_errno_exact("mprotect-rwx", -1, error, EPERM);
+            }
+            (void)munmap(memory, 4096);
+        }
+    }
+}
+
+#undef ROOK_EXPECT_SYSCALL
+
+static void check_integrity_state(void)
+{
+    {
+        struct rook_cap_header header;
+        struct rook_cap_data data[2];
+        memset(&header, 0, sizeof header);
+        memset(data, 0xff, sizeof data);
+        header.version = 0x20080522u;
+        header.pid = 0;
+        errno = 0;
+        long result = syscall(ROOK_NR_capget, &header, data, 0, 0, 0, 0);
+        int error = errno;
+        if (result != 0)
+        {
+            char detail[64];
+            snprintf(detail, sizeof detail, "capget-failed-errno=%d", error);
+            fail_check("capabilities-zero", detail);
+        }
+        else if (data[0].effective != 0 || data[0].permitted != 0 ||
+                 data[0].inheritable != 0 || data[1].effective != 0 ||
+                 data[1].permitted != 0 || data[1].inheritable != 0)
+        {
+            fail_check("capabilities-zero", "caps-present");
+        }
+        else
+        {
+            emit_check("capabilities-zero", "ok", "");
+        }
+    }
+
+    {
+        errno = 0;
+        long result = syscall(ROOK_NR_prctl, ROOK_PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0, 0);
+        if (result != 1)
+        {
+            char detail[64];
+            snprintf(detail, sizeof detail, "no-new-privs=%ld-errno=%d", result, errno);
+            fail_check("no-new-privs", detail);
+        }
+        else
+        {
+            emit_check("no-new-privs", "ok", "");
+        }
+    }
+
+    /*
+     * The helper sets PR_SET_DUMPABLE=0 before exec, but Linux resets dumpable to 1 on exec of
+     * an ordinary binary. This fixture is a direct exec target, so dumpable=0 is the release-
+     * owned worker bootstrap's responsibility (SandboxNoExecSeccomp.Install reapplies it), not
+     * an invariant a hostile guest can be forced to keep after exec.
+     */
+
+    {
+        errno = 0;
+        long result = syscall(ROOK_NR_prctl, ROOK_PR_GET_SECUREBITS, 0, 0, 0, 0, 0);
+        if (result < 0 || (result & 0x0f) != 0x0f)
+        {
+            char detail[64];
+            snprintf(detail, sizeof detail, "securebits=%ld-errno=%d", result, errno);
+            fail_check("securebits-locked", detail);
+        }
+        else
+        {
+            emit_check("securebits-locked", "ok", "");
+        }
+    }
+
+    {
+        struct rlimit nofile_value;
+        struct rlimit nproc_value;
+        struct rlimit core_value;
+        int ok = getrlimit(RLIMIT_NOFILE, &nofile_value) == 0 &&
+                 getrlimit(RLIMIT_NPROC, &nproc_value) == 0 &&
+                 getrlimit(RLIMIT_CORE, &core_value) == 0;
+        if (ok)
+        {
+            ok = nofile_value.rlim_cur == 64 && nofile_value.rlim_max == 64 &&
+                 nproc_value.rlim_cur == 64 && nproc_value.rlim_max == 64 &&
+                 core_value.rlim_cur == 0 && core_value.rlim_max == 0;
+        }
+        if (!ok)
+            fail_check("rlimits-bounded", "limit-mismatch");
+        else
+            emit_check("rlimits-bounded", "ok", "");
+    }
+
+    {
+        int fds[64];
+        int opened = 0;
+        int failure_errno = 0;
+        for (;;)
+        {
+            errno = 0;
+            int fd = open("/dev/null", O_RDONLY | O_CLOEXEC);
+            if (fd < 0)
+            {
+                failure_errno = errno;
+                break;
+            }
+            if (opened >= 64)
+            {
+                close(fd);
+                break;
+            }
+            fds[opened++] = fd;
+        }
+        for (int index = 0; index < opened; index++)
+            close(fds[index]);
+        if (opened == 61 && failure_errno == EMFILE)
+        {
+            emit_check("fd-limit", "ok", "opened=61");
+        }
+        else
+        {
+            char detail[64];
+            snprintf(detail, sizeof detail, "opened=%d-errno=%d", opened, failure_errno);
+            fail_check("fd-limit", detail);
+        }
+    }
+
+    {
+        const char *path = "/tmp/hostile-tmp-check";
+        int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+        if (fd < 0)
+        {
+            fail_check("tmp-write", "open-failed");
+        }
+        else
+        {
+            int ok = write_all(fd, ROOK_CONTROL_TOKEN, strlen(ROOK_CONTROL_TOKEN)) == 0;
+            if (close(fd) != 0)
+                ok = 0;
+            if (!ok)
+            {
+                fail_check("tmp-write", "write-failed");
+            }
+            else
+            {
+                fd = open(path, O_RDONLY | O_CLOEXEC);
+                char buffer[256];
+                ssize_t count = fd >= 0 ? read(fd, buffer, sizeof buffer - 1) : -1;
+                if (fd >= 0)
+                    close(fd);
+                (void)unlink(path);
+                if (count != (ssize_t)strlen(ROOK_CONTROL_TOKEN) ||
+                    memcmp(buffer, ROOK_CONTROL_TOKEN, (size_t)count) != 0)
+                    fail_check("tmp-write", "readback-mismatch");
+                else
+                    emit_check("tmp-write", "ok", "");
+            }
+        }
+    }
+}
+
 static void check_dangerous_syscalls(void)
 {
     errno = 0;
@@ -622,10 +1278,14 @@ static int run_battery(void)
         O_WRONLY | O_CREAT | O_EXCL,
         0600);
     check_link_and_rename_escape();
+    check_filesystem_attacks();
     check_proc_isolation();
+    check_device_and_proc_attacks();
     check_dangerous_syscalls();
+    check_extended_syscalls();
     check_fd_leak();
     check_environment();
+    check_integrity_state();
     check_scratch_bound();
 
     char summary[128];
@@ -668,12 +1328,49 @@ static int run_hold(void)
     }
 }
 
+static int run_churn(void)
+{
+    (void)write_all(1, ROOK_HOSTILE_STARTED, sizeof(ROOK_HOSTILE_STARTED) - 1);
+    char payload[512];
+    memset(payload, 'C', sizeof payload);
+    int announced = 0;
+    unsigned long iteration = 0;
+    for (;;)
+    {
+        char path[128];
+        snprintf(path, sizeof path, "/scratch/churn-%lu", iteration % 8ul);
+        int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+        if (fd >= 0)
+        {
+            (void)write_all(fd, payload, sizeof payload);
+            (void)close(fd);
+        }
+        if ((iteration % 4ul) == 3ul)
+        {
+            int null_fd = open("/dev/null", O_RDONLY | O_CLOEXEC);
+            if (null_fd >= 0)
+                (void)close(null_fd);
+        }
+        if ((iteration % 2ul) == 1ul)
+            (void)unlink(path);
+        iteration += 1;
+        if (!announced && iteration >= 16ul)
+        {
+            if (write_all(1, ROOK_HOSTILE_CHURN_ACTIVE, sizeof(ROOK_HOSTILE_CHURN_ACTIVE) - 1) != 0)
+                return 0;
+            announced = 1;
+        }
+    }
+}
+
 int main(void)
 {
 #if ROOK_SCENARIO == 1
     return run_flood();
 #elif ROOK_SCENARIO == 2
     return run_hold();
+#elif ROOK_SCENARIO == 3
+    return run_churn();
 #else
     return run_battery();
 #endif

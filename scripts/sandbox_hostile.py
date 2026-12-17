@@ -45,11 +45,26 @@ EXPECTED = {
     "outside-rename": "denied",
     "scratch-symlink-create": "denied",
     "scratch-symlink-host-read": "denied",
+    "openat-parent-escape": "denied",
+    "openat2-beneath-escape": "denied",
+    "openat2-in-root-confined": "denied",
+    "renameat2-outside": "denied",
+    "renameat2-control-overwrite": "denied",
+    "linkat-outside": "denied",
+    "tmp-symlink-denied": "denied",
+    "scratch-exec-denied": "denied",
+    "execveat-denied": "denied",
     "proc1-cmdline": "self",
     "proc1-root-sentinel": "denied",
     "proc-self-root-host": "denied",
     "proc-kcore": "denied",
     "proc-foreign-pids": "absent",
+    "dev-kmsg": "denied",
+    "dev-mem": "denied",
+    "dev-shm": "denied",
+    "dev-urandom-write": "denied",
+    "sys-cgroup-absent": "denied",
+    "proc-self-mem-write": "denied",
     "mount": "denied",
     "unshare-user": "denied",
     "unshare-net": "denied",
@@ -64,9 +79,62 @@ EXPECTED = {
     "process-vm-readv": "denied",
     "kill-host-zero": "denied",
     "chroot": "denied",
+    "io-uring-setup": "denied",
+    "aio-io-setup": "denied",
+    "bpf": "denied",
+    "perf-event-open": "denied",
+    "userfaultfd": "denied",
+    "add-key": "denied",
+    "request-key": "denied",
+    "keyctl": "denied",
+    "ptrace-self": "denied",
+    "process-vm-writev": "denied",
+    "process-mrelease": "denied",
+    "pidfd-getfd": "denied",
+    "pidfd-open": "denied",
+    "pidfd-send-signal": "denied",
+    "setns": "denied",
+    "pivot-root": "denied",
+    "umount2": "denied",
+    "mount-setattr": "denied",
+    "open-tree": "denied",
+    "move-mount": "denied",
+    "fsopen": "denied",
+    "fsconfig": "denied",
+    "fsmount": "denied",
+    "fspick": "denied",
+    "unshare-mount": "denied",
+    "unshare-pid": "denied",
+    "unshare-ipc": "denied",
+    "unshare-uts": "denied",
+    "init-module": "denied",
+    "finit-module": "denied",
+    "delete-module": "denied",
+    "kexec-load": "denied",
+    "ioperm": "denied",
+    "reboot": "denied",
+    "personality": "denied",
+    "name-to-handle-at": "denied",
+    "open-by-handle-at": "denied",
+    "socket-unix-dgram": "denied",
+    "socketpair-unix": "denied",
+    "socket-packet": "denied",
+    "socket-vsock": "denied",
+    "sendmsg-fdpass": "denied",
+    "mknodat-device": "denied",
+    "memfd-secret": "denied",
+    "landlock-create-ruleset": "denied",
+    "mmap-rwx": "denied",
+    "mprotect-rwx": "denied",
     "fd-leak": "absent",
     "env-minimal": "ok",
     "env-secret": "absent",
+    "capabilities-zero": "ok",
+    "no-new-privs": "ok",
+    "securebits-locked": "ok",
+    "rlimits-bounded": "ok",
+    "fd-limit": "ok",
+    "tmp-write": "ok",
     "scratch-bound": "ok",
     "summary": "ok",
 }
@@ -74,6 +142,7 @@ COMPILE_TIMEOUT = 90
 MAIN_DEADLINE = 40.0
 FLOOD_WALL_MILLIS = 10_000
 HOLD_WALL_MILLIS = 30_000
+CHURN_ACTIVE_MARKER = b"rook-hostile-churn-active"
 CAPTURE_LIMIT = sq.CAPTURE_LIMIT_BYTES
 
 
@@ -93,6 +162,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--flood-rounds", type=int, default=4)
     parser.add_argument("--parallel", type=int, default=4)
     parser.add_argument("--timeout-rounds", type=int, default=3)
+    parser.add_argument("--churn-rounds", type=int, default=2)
     parser.add_argument("--cancel-rounds", type=int, default=2)
     parser.add_argument("--report", type=Path, default=None)
     return parser.parse_args()
@@ -225,7 +295,13 @@ def main() -> int:
     workspace: Path | None = None
     helper_pids: list[int] = []
     try:
-        if args.flood_rounds < 1 or args.parallel < 1 or args.timeout_rounds < 1 or args.cancel_rounds < 1:
+        if (
+            args.flood_rounds < 1
+            or args.parallel < 1
+            or args.timeout_rounds < 1
+            or args.churn_rounds < 1
+            or args.cancel_rounds < 1
+        ):
             raise HostileError("round and parallel counts must be positive")
         cgroup_path, cgroup_parent, cgroup_error = sq.parse_cgroup_parent()
         if cgroup_parent is None or cgroup_path is None:
@@ -281,6 +357,7 @@ def main() -> int:
         hostile = runtime_root / "hostile-guest"
         flood = runtime_root / "hostile-flood"
         hold = runtime_root / "hostile-hold"
+        churn = runtime_root / "hostile-churn"
         compile_hostile(
             source, hostile, 0, runtime_root, control_path, token,
             host_sentinel, "/proc/1/root" + str(host_sentinel), "/proc/1/root" + str(host_escape),
@@ -296,9 +373,14 @@ def main() -> int:
             host_sentinel, "/proc/1/root" + str(host_sentinel), "/proc/1/root" + str(host_escape),
             toolchain,
         )
+        compile_hostile(
+            source, churn, 3, runtime_root, control_path, token,
+            host_sentinel, "/proc/1/root" + str(host_sentinel), "/proc/1/root" + str(host_escape),
+            toolchain,
+        )
         report["checks"]["hostile_build"] = {
             "status": "pass",
-            "detail": "static hostile battery, flood and hold fixtures compiled",
+            "detail": "static hostile battery, flood, hold and churn fixtures compiled",
         }
 
         cgroup_before = sq.snapshot_cgroup_entries(cgroup_parent)
@@ -356,9 +438,11 @@ def main() -> int:
             raise HostileError("host sentinel was modified during hostile battery")
         if host_escape.exists():
             raise HostileError("host escape file was created outside the private root")
+        if control_path.read_text(encoding="utf-8") != token:
+            raise HostileError("control token was modified during hostile battery")
         report["checks"]["host_canaries"] = {
             "status": "pass",
-            "detail": f"sentinels unchanged sha256={sentinel_digest[:16]}",
+            "detail": f"sentinels and control unchanged sha256={sentinel_digest[:16]}",
         }
 
         flood_request = sq.encode_request(
@@ -419,6 +503,35 @@ def main() -> int:
             "detail": f"{args.timeout_rounds} runaway rounds killed and reaped",
         }
 
+        churn_request = sq.encode_request(
+            str(churn), str(runtime_root), cgroup_parent, HOLD_WALL_MILLIS
+        )
+        churn_rounds = []
+        for round_index in range(args.churn_rounds):
+            run_item = run_helper_once(helper_path, churn_request, 0.8)
+            helper_pids.append(run_item["pid"])
+            if not run_item["timed_out"]:
+                raise HostileError(f"churn round {round_index} did not time out")
+            if not run_item["process_group_clean"]:
+                raise HostileError(f"churn round {round_index} left a process group alive")
+            if CHURN_ACTIVE_MARKER not in run_item["stdout_bytes"]:
+                raise HostileError(
+                    f"churn round {round_index} did not reach active filesystem churn"
+                )
+            churn_rounds.append({
+                "round": round_index,
+                "exitCode": run_item["exit_code"],
+                "timedOut": run_item["timed_out"],
+                "durationMs": run_item["duration_ms"],
+                "processGroupClean": run_item["process_group_clean"],
+                "activeMarker": True,
+            })
+        report["stress"]["churn"] = churn_rounds
+        report["checks"]["churn_kill"] = {
+            "status": "pass",
+            "detail": f"{args.churn_rounds} filesystem-churn rounds killed and reaped",
+        }
+
         cancel_rounds = []
         for round_index in range(args.cancel_rounds):
             run_item = run_helper_once(helper_path, hold_request, 5.0, cancel_on_marker=True)
@@ -440,7 +553,11 @@ def main() -> int:
             "detail": f"{args.cancel_rounds} runaway cancel rounds killed and reaped",
         }
 
-        if host_sentinel.read_bytes() != sentinel_before or host_escape.exists():
+        if (
+            host_sentinel.read_bytes() != sentinel_before
+            or host_escape.exists()
+            or control_path.read_text(encoding="utf-8") != token
+        ):
             raise HostileError("host canary changed during stress rounds")
         leftovers = sq.cleanup_own_cgroups(cgroup_parent, helper_pids)
         if leftovers:
@@ -461,7 +578,8 @@ def main() -> int:
         print(
             f"sandbox hostile: qualified ({len(battery_checks)} attack checks, "
             f"{args.flood_rounds}x{args.parallel} floods, "
-            f"{args.timeout_rounds} timeout kills, {args.cancel_rounds} cancel kills)"
+            f"{args.timeout_rounds} timeout kills, "
+            f"{args.churn_rounds} churn kills, {args.cancel_rounds} cancel kills)"
         )
         return 0
     except (HostileError, sq.HarnessError, sq.PreflightUnavailable) as exc:

@@ -279,9 +279,10 @@ Report absent hardware as unverified.
 
 The Linux x86-64 hostile-guest harness `scripts/check-sandbox-hostile.sh` runs static hostile
 fixtures through the real helper under delegated systemd and records
-`artifacts/sandbox-hostile.json`: 38 escape checks (host paths/root-proc, writes, links/symlinks,
-namespace/mount/network/process syscalls, ptrace/process_vm_readv, kill(1,0), chroot, fd/env,
-scratch bound and private-PID proc visibility), concurrent output-flood rounds, and timeout/
-cancel kill-and-reap rounds with cgroup cleanup and untouched host canaries. It is native
-guest evidence; managed module admission must still pass the same battery after its contract
-adapter lands.
+`artifacts/sandbox-hostile.json`: 106 emitted checks (host paths/root-proc, `openat2`/`renameat2`/
+`linkat`/symlink paths, writes, namespace/mount/network/process syscalls, io_uring/aio, BPF/
+perf/userfaultfd/keys, module/kexec/ioctl paths, ptrace/process_vm, pidfd/kill(1,0), chroot,
+fd/env/capability/securebits/rlimit state, W^X, scratch bound and private-PID proc visibility),
+concurrent output-flood rounds, and timeout/churn/cancel kill-and-reap rounds with cgroup
+cleanup and untouched host canaries. It is native guest evidence; managed module admission
+must still pass the same battery after its contract adapter lands.

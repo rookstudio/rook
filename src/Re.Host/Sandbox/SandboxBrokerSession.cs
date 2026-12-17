@@ -207,6 +207,7 @@ internal sealed class SandboxBrokerSession
                     delegation,
                     resource,
                     limits,
+                    flowDecision.Result,
                     ct)
                 .ConfigureAwait(false);
         }
@@ -224,6 +225,7 @@ internal sealed class SandboxBrokerSession
         SandboxDelegationHandle? delegation,
         string resource,
         SandboxChannelLimits limits,
+        SandboxFlowLabels flowLabels,
         CancellationToken ct)
     {
         var permitted = delegation is null
@@ -277,7 +279,8 @@ internal sealed class SandboxBrokerSession
                 {
                     startException = exception;
                 }
-            });
+            },
+            flowLabels: flowLabels);
         if (!claim.Succeeded || claim.Value is null)
         {
             return new SandboxBrokerSessionResult(

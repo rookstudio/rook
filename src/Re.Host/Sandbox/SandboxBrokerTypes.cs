@@ -256,7 +256,13 @@ internal sealed record SandboxLedgerEntry(
     string Principal,
     string InvocationId,
     long PolicyEpoch,
-    SandboxLedgerState State);
+    SandboxLedgerState State)
+{
+    /// <summary>Host-assigned data-flow sensitivity captured when the claim was recorded. It
+    /// persists with the ledger entry and journal record so recovery never releases derived or
+    /// queued work without its labels.</summary>
+    internal SandboxFlowLabels FlowLabels { get; init; } = SandboxFlowLabels.Public;
+}
 
 internal sealed record SandboxOperationBinding(
     string Principal,

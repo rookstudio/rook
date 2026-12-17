@@ -9,7 +9,7 @@ namespace Re.Host.Sandbox;
 /// starting with an empty ledger.</summary>
 internal sealed class SandboxFileOperationLedger : ISandboxOperationLedger
 {
-    private const int SchemaVersion = 1;
+    private const int SchemaVersion = 2;
     private const int MaxDocumentBytes = 16 * 1024 * 1024;
     private readonly object _gate = new();
     private readonly string _path;
@@ -307,6 +307,7 @@ internal sealed class SandboxFileOperationLedger : ISandboxOperationLedger
         writer.WriteString("invocationId", entry.InvocationId);
         writer.WriteNumber("policyEpoch", entry.PolicyEpoch);
         writer.WriteString("state", StateName(entry.State));
+        writer.WriteNumber("flowLabels", (int)entry.FlowLabels);
         writer.WriteEndObject();
     }
 
@@ -331,6 +332,7 @@ internal sealed class SandboxFileOperationLedger : ISandboxOperationLedger
             "indeterminate" => SandboxLedgerState.Indeterminate,
             _ => throw new InvalidDataException("Sandbox ledger state is unknown."),
         };
+        var flowLabels = SandboxFileOperationLedger.ReadFlowLabels(element);
         return new SandboxLedgerEntry(
             operation,
             step,
@@ -340,7 +342,10 @@ internal sealed class SandboxFileOperationLedger : ISandboxOperationLedger
             principal,
             invocationId,
             epoch,
-            state);
+            state)
+        {
+            FlowLabels = flowLabels,
+        };
     }
 
     private static (string Operation, SandboxOperationBinding Binding) ReadBinding(JsonElement element)
@@ -361,6 +366,21 @@ internal sealed class SandboxFileOperationLedger : ISandboxOperationLedger
         && string.Equals(entry.InputDigest, binding.InputDigest, StringComparison.Ordinal)
         && string.Equals(entry.PlanDigest, binding.PlanDigest, StringComparison.Ordinal)
         && string.Equals(entry.InvocationId, binding.InvocationId, StringComparison.Ordinal);
+
+    internal static SandboxFlowLabels ReadFlowLabels(JsonElement element)
+    {
+        if (!element.TryGetProperty("flowLabels", out var labelsElement)
+            || labelsElement.ValueKind != JsonValueKind.Number
+            || !labelsElement.TryGetInt32(out var rawLabels))
+        {
+            throw new InvalidDataException("Sandbox ledger flow labels are missing or invalid.");
+        }
+
+        var labels = (SandboxFlowLabels)rawLabels;
+        if (!SandboxFlowPolicy.TryNormalize(labels, out var normalized) || normalized != labels)
+            throw new InvalidDataException("Sandbox ledger flow labels are invalid.");
+        return labels;
+    }
 
     private static string RequiredField(JsonElement element, string property)
     {
@@ -462,6 +482,7 @@ internal sealed class SandboxFileOperationJournal : ISandboxOperationJournal
                     SandboxLedgerState.Indeterminate => "indeterminate",
                     _ => throw new ArgumentOutOfRangeException(nameof(record)),
                 });
+                writer.WriteNumber("flowLabels", (int)record.Entry.FlowLabels);
                 writer.WriteEndObject();
                 writer.WriteEndObject();
             }
@@ -565,6 +586,7 @@ internal sealed class SandboxFileOperationJournal : ISandboxOperationJournal
             "indeterminate" => SandboxLedgerState.Indeterminate,
             _ => throw new InvalidDataException("Sandbox journal entry state is unknown."),
         };
+        var flowLabels = SandboxFileOperationLedger.ReadFlowLabels(element);
         return new SandboxLedgerEntry(
             Text(element, "operation"),
             Text(element, "step"),
@@ -574,6 +596,9 @@ internal sealed class SandboxFileOperationJournal : ISandboxOperationJournal
             Text(element, "principal"),
             Text(element, "invocationId"),
             epoch,
-            state);
+            state)
+        {
+            FlowLabels = flowLabels,
+        };
     }
 }

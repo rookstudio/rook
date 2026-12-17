@@ -507,13 +507,19 @@ internal sealed class SandboxBroker
         SandboxInvocationBinding invocation,
         SandboxOperationRequest request,
         DateTimeOffset now,
-        Action<SandboxOperationClaim>? startDispatch = null)
+        Action<SandboxOperationClaim>? startDispatch = null,
+        SandboxFlowLabels flowLabels = SandboxFlowLabels.Public)
     {
         lock (_gate)
         {
             return WithPolicyLock(() =>
         {
             _ledger.Refresh();
+            if (!SandboxFlowPolicy.TryNormalize(flowLabels, out var normalizedFlowLabels))
+            {
+                return SandboxBrokerResult<SandboxOperationClaim>.Denied(
+                    new(SandboxBrokerRefusalReason.FlowLabelMissing, "operation flow labels are missing or invalid"));
+            }
             var invocationRefusal = ValidateInvocationLocked(invocation);
             if (invocationRefusal is not null)
                 return SandboxBrokerResult<SandboxOperationClaim>.Denied(invocationRefusal);
@@ -585,7 +591,10 @@ internal sealed class SandboxBroker
                 invocation.Principal,
                 invocation.InvocationId,
                 _policyEpoch,
-                SandboxLedgerState.Intent);
+                SandboxLedgerState.Intent)
+            {
+                FlowLabels = normalizedFlowLabels,
+            };
             var operationBinding = new SandboxOperationBinding(
                 invocation.Principal,
                 request.InputDigest,

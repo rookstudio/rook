@@ -313,6 +313,8 @@ public sealed class SandboxFlowPolicyTests
                 SandboxFlowMode.PrivateOffline,
                 SandboxFlowSink.HostView));
         Assert.Equal(SandboxBrokerSessionStatus.Completed, privateResult.Status);
+        Assert.True(broker.TryGetLedgerEntry("worker.echo", "step-1", out var privateEntry));
+        Assert.Equal(SandboxFlowLabels.Private, privateEntry.FlowLabels);
 
         var downgrade = await session.ExecuteAsync(
             Request(broker, invocation, "step-2"),

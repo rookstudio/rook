@@ -690,10 +690,47 @@ public sealed class SandboxDurableLedgerTests : IDisposable
     }
 
     [Fact]
+    public void DurableLedgerAndJournalCarryFlowLabels()
+    {
+        var ledgerPath = Path.Combine(_directory, "flow-ledger.json");
+        var journalPath = Path.Combine(_directory, "flow-journal.jsonl");
+        var broker = new SandboxBroker(
+            new SandboxFileOperationLedger(ledgerPath),
+            new SandboxFileOperationJournal(journalPath));
+        var invocation = Invocation();
+        var plan = Digest('a');
+        var ticket = Succeeded(broker.IssueApprovalTicket(
+            invocation,
+            plan,
+            Now,
+            TimeSpan.FromSeconds(60)));
+        var request = new SandboxOperationRequest(
+            "write",
+            "step-flow",
+            Digest('3'),
+            plan,
+            ticket);
+        var claimed = broker.BeginOperation(
+            invocation,
+            request,
+            Now,
+            flowLabels: SandboxFlowLabels.Private);
+        Assert.True(claimed.Succeeded, claimed.Refusal?.Code);
+        Assert.Equal(SandboxFlowLabels.Private, claimed.Value!.Entry.FlowLabels);
+
+        var reopened = new SandboxFileOperationLedger(ledgerPath);
+        Assert.True(reopened.TryGetEntry("write", "step-flow", out var stored));
+        Assert.Equal(SandboxFlowLabels.Private, stored.FlowLabels);
+        var journal = new SandboxFileOperationJournal(journalPath).ReadAll();
+        Assert.Equal(SandboxJournalKind.Intent, Assert.Single(journal).Kind);
+        Assert.Equal(SandboxFlowLabels.Private, journal[0].Entry.FlowLabels);
+    }
+
+    [Fact]
     public void MalformedLedgerFailsClosed()
     {
         var path = Path.Combine(_directory, "ledger.json");
-        File.WriteAllText(path, "{\"schemaVersion\":1,\"entries\":[],\"bindings\":[]}");
+        File.WriteAllText(path, "{\"schemaVersion\":2,\"entries\":[],\"bindings\":[]}");
         Assert.False(new SandboxFileOperationLedger(path).TryGetBinding("write", out _));
 
         File.WriteAllText(path, "{not json");
@@ -701,7 +738,7 @@ public sealed class SandboxDurableLedgerTests : IDisposable
 
         File.WriteAllText(
             path,
-            "{\"schemaVersion\":1,\"entries\":[{\"operation\":\"x\",\"step\":\"s\","
+            "{\"schemaVersion\":2,\"entries\":[{\"operation\":\"x\",\"step\":\"s\","
             + "\"inputDigest\":\"" + Digest('1') + "\",\"planDigest\":\"" + Digest('2')
             + "\",\"ticketId\":\"t\",\"principal\":\"p\",\"invocationId\":\"i\","
             + "\"policyEpoch\":1,\"state\":\"intent\"}],\"bindings\":[]}");

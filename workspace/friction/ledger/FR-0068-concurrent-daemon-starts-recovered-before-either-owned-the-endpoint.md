@@ -6,8 +6,9 @@
 - **Found:** 2026-12-12
 - **Fixed:** 2026-12-12
 - **Commit:** rook@718e988
-- **Guard:** test: rook/tests/Re.Application.Tests/DaemonSocketTests.cs
-- **Source:** `src/Re.Cli.App/Program.cs`; `src/Re.Application/Operations/DaemonStartupLock.cs`
+- **Guard:** test: rook/tests/Re.Daemon.Tests/Protocol/EndpointPrimitivesTests.cs
+- **Guard:** test: rook/tests/Re.Daemon.Tests/Server/EndpointAndLifecycleTests.cs
+- **Source:** `src/Re.Cli.App/Program.cs`; `src/Re.Daemon.Protocol/DaemonLockFile.cs`; `src/Re.Daemon/DaemonProcess.cs`
 
 ## Symptom
 
@@ -29,5 +30,8 @@ file does not block the next start.
 
 ## Prevention
 
-`A_second_startup_lease_is_refused_until_the_first_is_released` holds one lease, requires the
-second acquisition to fail, then releases it and requires a third to succeed.
+`EndpointPrimitivesTests::Startup_lock_is_exclusive_until_disposed` holds one lease, requires the
+second acquisition to fail and a third to succeed after release. `EndpointAndLifecycleTests` proves a
+second server or live endpoint refuses before recovery and leaves the in-flight row untouched
+(`Startup_refuses_a_live_pid_or_endpoint_without_touching_recovery_or_rows`,
+`Second_server_against_a_live_daemon_refuses_and_does_not_recover_rows`).

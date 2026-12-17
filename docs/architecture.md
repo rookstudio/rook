@@ -3,8 +3,8 @@
 Status: current · Owner: rook · Read next: [app-invariants.md](app-invariants.md), [proposed activation model](sandbox-performance.md)
 
 Rook is a modular platform, not a single launcher binary with game branches. The base artifact
-contains the host, the kernel, durable product services, the CLI and the desktop transport. Games,
-account providers and other capabilities arrive as startup modules.
+contains the host, the kernel, durable product services, the CLI, the typed daemon and the desktop
+shell. Games, account providers and other capabilities arrive as startup modules.
 
 The full public component table lives here rather than in the root README so a first-time reader
 meets the product before the C# assembly list.
@@ -15,8 +15,8 @@ meets the product before the C# assembly list.
 |---|---|
 | Kernel | Neutral effect execution: journal, capabilities, realms, content store, recovery, bounded fetch and process supervision. It stores and interprets no game word. |
 | Host | Extension-point broker: plugin registration, policy and trust, component migrations, diagnostics, command registry and dispatcher. |
-| Product | Surface-neutral command contracts, product models, workflows, reconciliation, supervised launch, progress and daemon submission. Domain runtime implementations stay with their owning modules. |
-| Surfaces | The terminal CLI (`Re.Cli`/`Re.Cli.App`) and the desktop transport. Payloads and command groups are generated from module declarations, not hardcoded per game. |
+| Product | Surface-neutral command contracts, product models, workflows, reconciliation, supervised launch, progress and operation submission. Domain runtime implementations stay with their owning modules. |
+| Surfaces | The terminal CLI (`Re.Cli`/`Re.Cli.App`) and the desktop shell. Payloads and command groups are generated from module declarations, not hardcoded per game. |
 | Modules | Trusted startup packages. A game module adds one game's commands, status, adapters and launch behavior. The bundled `library` is a read model over every game contribution plus the user overlay; the bundled `library.local` contributes local recipes and their launchable subject. Optional providers add accounts, Steam, netplay, Discord presence and family game packs. |
 
 ## Repositories
@@ -41,12 +41,15 @@ contracts; a game name does not appear in core or in the launcher's shared compo
 | `src/Re.Cli.UiKit` | library, not a standalone package | Composable Spectre primitives, bounded raster previews, renderers, fallback presentation and theme tokens. |
 | `src/Re.Cli` | library, not a standalone package | Dynamic `Respect.CommandLine` surface over a live host, including platform and diagnostic command declarations and the launcher help renderer; game declarations arrive from modules. |
 | `src/Re.LauncherHost` | internal, not a standalone package | Composition root: bootstrap/global options, the data-only passive router and read-model stores, active CLI composition, daemon generations, catalog/read-model publication and the one surface build/capture. Exposes composed runtime services to CLI adapters. |
+| `src/Re.Daemon.Protocol` | internal, not a standalone package | Typed daemon wire protocol: framed header, source-generated DTO unions, handshake, limits, error codes and private endpoint/pid/lock primitives. |
+| `src/Re.Daemon` | internal, not a standalone package | Typed daemon process host: per-run authentication and handshake, session dispatch over the application core and generation manager, bounded streams and daemon control. |
+| `src/Re.Daemon.Client` | internal, not a standalone package | Typed daemon client: connection/reconnect, operation handles, `IApplicationApi` proxy, control lifecycle and detached process launcher. |
 | `src/Re.Cli.App` | executable (`rl`) | Thin entrypoint: runs `Re.LauncherHost` and contributes the CLI platform product plugin set; references no game. |
 | `src/Re.Modules` | internal | Host-side module loader, manifest trust verification, local deployment, registry client and the `rl module *` management surface. The module contract itself lives in `Re.Module.Contracts`. |
 | `src/Re.Module.Sdk` | packable | Full module package for games: contracts, compatibility shim and the host, kernel, local-path and terminal UI implementations. |
-| `src/Re.Module.Contracts` | packable | Module contract assembly and thin package: entry contract, conformance, product/account/share seams, progress and daemon submit contracts. No host or native dependencies. |
+| `src/Re.Module.Contracts` | packable | Module contract assembly and thin package: entry contract, conformance, product/account/share seams, progress and operation contracts. No host or native dependencies. |
 | `src/Re.Module.Testing` | packable test host | Real `PluginHost` and `ReCliApplication` dispatcher over an in-memory platform, for a module's own acceptance suite. The package carries the CLI/test-host assemblies and depends on `Re.Module.Sdk`; it is not a second launcher and not a sandbox. |
-| `src/Re.Product` | internal, bundled in SDK | Surface-neutral product command contracts, presentation helpers and daemon-submit helpers shared by modules. |
+| `src/Re.Product` | internal, bundled in SDK | Surface-neutral product command contracts, presentation helpers and operation helpers shared by modules. |
 | `src/Re.Sharing` | internal | Game-neutral shared profiles: portable codes, revisions, attachment custody, durable follows, feeds and synchronisation. |
 | `src/Re.Application` | internal, bundled in SDK | Product workflows for reconciliation, supervised launch, background operations, progress models and diagnostics. |
 | `src/Re.Platform.Local` | internal, bundled in SDK | XDG-aware SQLite state, local jobs and Linux Secret Service credentials. |

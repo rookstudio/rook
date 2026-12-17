@@ -111,9 +111,6 @@ public sealed class TerrariaModule : ILauncherModule
         // Optional: module-owned diagnostics.
         builder.AddDoctorProbe(new TerrariaStorageDoctorProbe(/* ... */));
 
-        // Claim daemon operation kinds only if the game has background work.
-        builder.AddDaemonHandler("terraria-install", SubmitAsync);
-
         // Optional global contributions: the loader applies these after a successful load.
         builder.AddShareGame(new TerrariaShareGame(/* the module's own services */));
     }
@@ -122,7 +119,7 @@ public sealed class TerrariaModule : ILauncherModule
 
 `Register` runs before the plugin host is built. Required shared services are seeded by
 `Re.Cli.App` (`IStore`, `IJobs`, `KernelWorkspace`, `ReconciliationWorkflow`, `LaunchWorkflow`,
-`DaemonGateway`, `HttpClient`, account contracts, `ModuleOptions`, and the platform seams
+`HttpClient`, account contracts, `ModuleOptions`, and the platform seams
 `TimeProvider`, `IPlatformEnvironment`, `IHostInfo`, `IProcessQuery` and `IJavaRuntimeProbe`).
 Read those seams
 instead of calling `System.Environment`, `Process` or `DateTime` directly: the test host replaces

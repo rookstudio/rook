@@ -5,9 +5,8 @@ the design record for the developer toolchain. Do not treat the temporary `rook-
 wrappers as the target design.
 
 Implemented: `rl --profile`/`RL_PROFILE`, propagation to detached daemons and isolated command
-workers, `rookd --port`/`--token-file`, profile-owned daemon socket/token/pid, desktop
-`ROOKD_PORT` plus profile token discovery, and `IHostInfo`/`TestHostInfo` so a module can re-enter
-the same launcher and read its active profile. The optional `dev` module in `rook-modules` ships
+workers, profile-owned typed daemon endpoint/token/pid, and `IHostInfo`/`TestHostInfo` so a module
+can re-enter the same launcher and read its active profile. The optional `dev` module in `rook-modules` ships
 `dev profile`, `dev environment`, `dev doctor`, `dev inspect`, `dev diff`, `dev verify`, `dev run`,
 `dev scenario`, `dev test`, `dev audit`, `dev gui`, `dev fixture`, `dev registry`, `dev compat`,
 `dev logs`, `dev watch` and `dev bench`; it is published in the signed central registry. The
@@ -15,13 +14,13 @@ the same launcher and read its active profile. The optional `dev` module in `roo
 
 ## Decision
 
-The production host stays single. An optional `dev` module orchestrates the same `rl`, `rookd`
-and desktop application against an isolated profile. The devkit becomes an agent environment
+The production host stays single. An optional `dev` module orchestrates the same `rl` and desktop
+application against an isolated profile. The devkit becomes an agent environment
 (skills, prompts, briefs, policy), not a second CLI.
 
 | Entity | Owns | Does not own |
 |---|---|---|
-| `rl`, `rookd`, desktop | loader, trust, commands, daemon, gRPC, UI | developer commands |
+| `rl`, desktop | loader, trust, commands, typed daemon, UI | developer commands |
 | `dev` module (`re.dev`, optional) | `rl dev ...`: orchestration, policy, fixtures, mocks, audit, GUI profile | a second host or loader |
 | `rook-devkit` | skills, prompts, briefs, policy definitions, agent contracts | command implementations or shell wrappers |
 | `Re.Module.Testing` | deterministic in-process test host for unit/integration tests | a runtime development host |
@@ -44,7 +43,7 @@ Then:
 rl dev run <project> [-- <rl args>]      isolated profile + target + fixtures
 rl dev test <project>                     conformance + host journey + command smoke
 rl dev audit <project> [--tier ...]       policy + package + registry shape
-rl dev gui <project>                      real rookd + real desktop, temp profile
+rl dev gui <project>                      real typed daemon + real desktop, temp profile
 rl dev fixture install <name>             fake provider/game/content fixture
 rl dev registry check <dir>               thin call to the native registry gate
 ```
@@ -58,18 +57,18 @@ These are production seams, useful beyond the dev module:
 
 1. **Profile root**: `rl --profile DIR` and `RL_PROFILE`. A profile selects data, cache, module root
    and daemon state. It must not touch the user's normal profile.
-2. **Daemon address and token**: `rookd --port 0 --token-file PATH`; the desktop reads
-   `ROOKD_PORT` and `ROOKD_TOKEN_FILE` from the environment. The current
-   `GrpcLauncherGateway` defaults to port `47654`
-   (`apps/desktop/lib/src/backend/grpc_launcher_gateway.dart:91`), so concurrent dev profiles
-   cannot coexist.
+2. **Daemon endpoint and token**: the typed daemon resolves its socket/endpoint, token, pid and
+   startup lease under the selected profile (`<profile>/run/rook` on Unix; a private loopback
+   endpoint record on Windows); `ROOK_RL_DAEMON_SOCKET` overrides the endpoint when no explicit
+   root is set. The desktop transport must read the same profile-owned layout so concurrent dev
+   profiles do not share a daemon.
 3. **Host info seam**: an SDK service exposing `LauncherPath`, `DataRoot`, `ProfileRoot` and the
-   daemon address. The dev module must not guess `Environment.ProcessPath` or parse layout.
+   daemon endpoint layout. The dev module must not guess `Environment.ProcessPath` or parse layout.
 4. **`Re.Module.Testing` package**: currently `IsPackable=false`
    (`src/Re.Module.Testing/Re.Module.Testing.csproj`). Package it into the SDK feed so an external
    author can write a host journey. `ModuleTestHost` remains a test library, not a runtime host.
-5. **Desktop runtime environment**: the packaged desktop must accept the daemon port and token at
-   runtime, not only through build-time `--dart-define`.
+5. **Desktop runtime environment**: the packaged desktop must resolve the daemon endpoint and token
+   at runtime from the selected profile, not only through build-time `--dart-define`.
 
 ## Dev profile composition
 
@@ -84,9 +83,9 @@ It then starts the same `rl` binary as a child with the dev profile. This is pro
 a second implementation. The dev module must never load the target into its own `rl` process: that
 would mutate the live command registry and trust state.
 
-`rl dev gui` starts the same `rookd` and desktop binary with the same profile and a fresh port/token.
-The GUI must use the real daemon. `RL_BACKEND=fake` remains a UI fixture and must not be accepted as
-proof that a module works.
+`rl dev gui` starts the same `rl` daemon and desktop binary with the same profile, so the daemon
+endpoint and token are profile-owned. The GUI must use the real daemon. `RL_BACKEND=fake` remains a
+UI fixture and must not be accepted as proof that a module works.
 
 ## Mocks
 
@@ -129,12 +128,12 @@ The registry gate stays native and independent of the optional dev module. A rel
 
 ## Implementation order
 
-1. `rl --profile` / `RL_PROFILE`; `rookd --port 0 --token-file`; desktop reads port/token.
+1. `rl --profile` / `RL_PROFILE`; profile-owned typed daemon endpoint/token; desktop reads the shared layout.
 2. SDK host-info seam.
 3. Package `Re.Module.Testing` into the SDK feed; make host-journey tests possible externally.
 4. Create `dev` module in `rook-modules`: commands, process orchestration, audit `--json`.
 5. Add fixture modules and `rl dev fixture`.
-6. Add `rl dev gui` with the real daemon and runtime port/token.
+6. Add `rl dev gui` with the real daemon and the profile-owned runtime endpoint.
 7. Reach parity, delete `tools/rook dev/audit`, and reduce the devkit to skills/policy/bootstrap.
 
 ## Acceptance
@@ -145,7 +144,7 @@ The registry gate stays native and independent of the optional dev module. A rel
 - `rl dev gui` shows the target in the real desktop application against the real daemon.
 - `rl dev audit --tier publish --json` fails an unsigned, host-referencing, missing-test or
   absolute-path module.
-- The same `rl`/`rookd`/desktop binaries are used; no test-only launcher is built.
+- The same `rl`/desktop binaries are used; no test-only launcher is built.
 - The native registry gate remains the release authority and does not depend on `dev`.
 
 ## Open questions

@@ -50,16 +50,15 @@ manifest, and creates one immutable GitHub release. The `rook-core` commit and t
 ## Launcher release
 
 `scripts/release.sh prepare` writes every version carrier — `Directory.Build.props`,
-`apps/desktop/pubspec.yaml`, `daemon/Cargo.toml`/`Cargo.lock`, `apps/desktop/lib/src/version.dart`
-and the Windows `Runner.rc` — and then re-runs the same consistency check as the gate. Commit all
-of them together:
+`apps/desktop/pubspec.yaml`, `apps/desktop/lib/src/version.dart` and the Windows `Runner.rc` — and
+then re-runs the same consistency check as the gate. Commit all of them together:
 
 ```bash
 cd rook
 scripts/release.sh check
 scripts/release.sh prepare 0.1.1-pre
-git diff -- Directory.Build.props apps/desktop daemon
-git add Directory.Build.props apps/desktop daemon
+git diff -- Directory.Build.props apps/desktop
+git add Directory.Build.props apps/desktop
 git commit -m "chore(release): prepare v0.1.1-pre"
 scripts/release.sh tag --push
 ```

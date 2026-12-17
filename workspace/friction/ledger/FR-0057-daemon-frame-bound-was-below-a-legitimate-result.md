@@ -5,9 +5,10 @@
 - **Area:** tooling/daemon
 - **Found:** 2026-12-12
 - **Fixed:** 2026-12-12
-- **Guard:** test: rook/daemon/src/tests.rs
+- **Guard:** test: rook/tests/Re.Daemon.Tests/Protocol/FramingResilienceTests.cs
+- **Guard:** test: rook/tests/Re.Daemon.Tests/Server/MalformedAndOversizeTests.cs
 - **Commit:** rook@f51d778
-- **Source:** `daemon/src/backend.rs`; `src/Re.Application/Operations/CommandSessionHost.cs`
+- **Source:** `src/Re.Daemon.Protocol/DaemonFrameCodec.cs`; `src/Re.Daemon.Protocol/DaemonLimits.cs`
 
 ## Symptom
 
@@ -28,5 +29,7 @@ It remains a finite one-line bound, so an endless backend line is still refused.
 
 ## Prevention
 
-`daemon/src/tests.rs::a_large_but_legitimate_result_frame_is_accepted` feeds a 2 MiB line through
-the real bounded reader. The endless-line test remains the opposite guard.
+`FramingResilienceTests::Outcome_reply_carries_a_near_bound_terminal_result_and_refuses_an_over_bound_envelope`
+and `MalformedAndOversizeTests::Near_limit_terminal_result_roundtrips_within_the_outcome_envelope_headroom`
+pin the typed protocol's outcome-reply headroom (`DaemonLimits.MaxOperationOutcomeReplyBytes`) and the
+codec's at-boundary acceptance and one-byte-over refusal.

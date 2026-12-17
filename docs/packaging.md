@@ -28,9 +28,8 @@ paths produce and validate one artifact shape.
   ECDSA P-256 signature. The gate always writes the list; it signs it only when
   `RL_UPDATE_SIGNING_KEY` names the private key.
 
-The gate needs the .NET 10 SDK, the Rust toolchain (`cargo`), `jq`, `bc`, `strings` (binutils),
-`tar`, `sha256sum` (coreutils) and, on a first run, network access for the SDK package consumer
-check. `protobuf-compiler` is required for the daemon.
+The gate needs the .NET 10 SDK, `jq`, `bc`, `strings` (binutils), `tar`, `sha256sum` (coreutils)
+and, on a first run, network access for the SDK package consumer check.
 
 `rl --version` prints the launcher version, the module contract version (`ModuleContract.Version`,
 currently `4`) and the bundled `Re.Module.Contracts` assembly version (`4.0.0.0`), so a deployed
@@ -164,10 +163,9 @@ $XDG_DATA_HOME/rook/
 ```
 
 Runtime daemon state lives outside that tree under `$XDG_RUNTIME_DIR/rook`: the per-run
-`daemon.token` (`0600`, directory `0700`), the Rust adapter's `rookd.pid`, and the C# background
-daemon's `daemon.pid` and Unix socket.
-The Rust `rookd` adapter listens on loopback TCP rather than a Unix socket, and every RPC to it
-presents the token in `x-rook-token`; the token is regenerated on each daemon start.
+`daemon.token` (`0600`, directory `0700`), the daemon's `daemon.pid`, startup lease and Unix
+socket. On Windows `%LOCALAPPDATA%\rook\run` holds the loopback endpoint record and pid. The token
+is regenerated on each daemon start and is presented in the connection handshake.
 
 `scripts/install.sh` replaces `cli` by staging and rename and links `~/.local/bin/rl`.
 `install-desktop.sh` does the same staging+rename for `app`, verifies signed `SHA256SUMS` or an
@@ -192,8 +190,8 @@ cd rook/apps/desktop
 flutter build linux --release
 ```
 
-The bundle is `build/linux/x64/release/bundle/`; `scripts/desktop.sh` starts it with the local
-daemon and the published `rl` modules.
+The bundle is `build/linux/x64/release/bundle/`; `scripts/package-desktop.sh` assembles the
+game-free `rl` core beside it, and `run.sh` starts the desktop after swapping a staged update.
 
 ## Windows (verified package path)
 
@@ -208,10 +206,8 @@ The package layout is:
 
 ```text
 artifacts\rook-win-x64\
-  rook-launcher.exe
   bin\rl.exe
   bin\rl-complete.exe
-  bin\rookd.exe
   bin\e_sqlite3.dll
   bin\libSkiaSharp.dll
   bin\modules\accounts\
@@ -223,29 +219,22 @@ artifacts\rook-win-x64\
   LICENSES\
 ```
 
-`rook-launcher.exe` is the stable per-user entry point. It starts the edge, waits for the token and
-loopback port, starts the desktop, and stays alive until the desktop exits. The installer writes
-the same tree to `%LOCALAPPDATA%\Programs\Rook`, keeps product state under `%LOCALAPPDATA%\rook`,
-and keeps only small configuration under `%APPDATA%\rook`.
+The Start Menu shortcut opens `app\rook_desktop.exe`. The installer writes the same tree to
+`%LOCALAPPDATA%\Programs\Rook`, keeps product state under `%LOCALAPPDATA%\rook`, and keeps only
+small configuration under `%APPDATA%\rook`.
 
-The installer is also the update package. It accepts `/WAITPID=<launcher-pid>` and `/RELAUNCH`:
-`PrepareToInstall` waits for the launcher, runs `rook-launcher.exe --stop` to drain the edge and
-operation daemon, replaces the installed tree, and `DeinitializeSetup` starts the new launcher when
-`/RELAUNCH` is present. The launcher exports `ROOK_LAUNCHER_PID` and `ROOK_INSTALL_ROOT` to the
-desktop so the in-app updater can construct the same command RainClash uses:
+The installer is also the update package. It accepts `/WAITPID=<app-pid>` and `/RELAUNCH`:
+`PrepareToInstall` waits for the named process, replaces the installed tree, and `DeinitializeSetup`
+starts the installed desktop when `/RELAUNCH` is present:
 
 ```text
-Rook-Setup-<version>.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /WAITPID=<launcher-pid> /RELAUNCH
+Rook-Setup-<version>.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /WAITPID=<app-pid> /RELAUNCH
 ```
 
-The updater may instead call `rook-launcher.exe --update <setup.exe>`; the launcher forwards the
-parent pid, starts the installer and exits, leaving the installer to wait for the launcher/desktop
-and relaunch. `check-windows-package.ps1 -InstallSmoke -UpdateSmoke` exercises the wait, backend
-stop, relaunch and uninstall path.
-
-Product state lives outside the install root, so an update does not rewrite the database, kernel
-workspace or user modules. The installer does not run while a previous setup is active
-(`SetupMutex`), and an uninstall runs `--stop` before removing files.
+`check-windows-package.ps1 -InstallSmoke -UpdateSmoke` exercises the wait, relaunch and uninstall
+path. Product state lives outside the install root, so an update does not rewrite the database,
+kernel workspace or user modules. The installer does not run while a previous setup is active
+(`SetupMutex`).
 
 Signing is a separate release step: `-SigningCertificateThumbprint` signs and verifies every PE and
 the installer with `signtool`; `-RequireSignature` refuses an unsigned package. A local package

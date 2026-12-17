@@ -105,11 +105,9 @@ module with no backup rules does not block the archive; it is listed as an omiss
 manifest reports `complete: false`, so the gap is visible instead of silent. External-store cards
 (for example Steam apps) are omissions by design and do not clear `complete`.
 
-The desktop package carries `rookd`, `rl`, the modules and a `VERSION` file. `run.sh` requires
-the bundled edge (`RL_REQUIRE_DAEMON=true` at build time), refuses a version mismatch between `VERSION` and
-`rookd`, starts the C# operation daemon and then `rookd` on loopback `47654`, and stops
-both it started when the window closes. A failed handshake is an error, never a silent fake
-backend. User-level desktop install writes only:
+The desktop package carries the Flutter bundle, `rl`, the modules and a `VERSION` file. `run.sh`
+swaps a staged update and starts the shell; the build sets `RL_REQUIRE_DAEMON=true`, so a failed
+daemon handshake is an error, never a silent fake backend. User-level desktop install writes only:
 
 - `$XDG_DATA_HOME/rook/app/` — the bundle;
 - `$XDG_DATA_HOME/applications/rook.desktop`;
@@ -120,18 +118,15 @@ It stages a new bundle and replaces the old tree by rename, and refuses to run w
 directory to verify its sibling `.sha256` (or `--sha256 HEX`); `--no-verify` is the explicit
 opt-out.
 
-Daemon paths: the C# background daemon's Unix socket and `daemon.pid`, and the Rust adapter's
-per-run token and `rookd.pid`, live under `$XDG_RUNTIME_DIR/rook` (or the
-`$XDG_STATE_HOME`/`$HOME/.local/state` fallback for the token and state); journals live under the
-product state directory. The token is
-`0600` in a `0700` directory; every RPC to the Rust adapter, which listens on loopback TCP, must
-carry it in `x-rook-token`. Stop the C# daemon with `rl daemon stop`. A stale pid is reported,
-not signalled.
+Daemon paths: the daemon's Unix socket, `daemon.pid`, startup lease and per-run `daemon.token` live
+under `$XDG_RUNTIME_DIR/rook` (or the `$XDG_DATA_HOME/rook/run` fallback); on Windows
+`%LOCALAPPDATA%\rook\run` holds the loopback endpoint record and pid. Journals live under the
+product state directory. The token is `0600` in a `0700` directory and regenerated on every daemon
+start. Stop the daemon with `rl daemon stop`; a stale pid is reported, not signalled.
 
 `rl daemon cancel OPERATION` asks the daemon to cancel the operation's own token; closing an
-`rl attach --follow` view does not cancel work. `rl daemon probe --seconds N` submits a side-effect-free
-diagnostic operation so attach/detach/cancel can be exercised without a game. `scripts/check-daemon-attach.sh`
-runs that journey against a throwaway home and is part of `gate.sh`.
+`rl attach --follow` view does not cancel work. `scripts/check-daemon-hot-reload.sh` proves a module
+install and remove reload in place without replacing the daemon process and is part of `gate.sh`.
 
 Module lock/restore: `rl module lock` writes `modules.lock.json`; `rl module restore
 [--lock PATH]` downloads the exact archives it names and commits one journaled transaction. Module
@@ -163,8 +158,8 @@ not set either variable, so the release archive remains reproducible without a s
 
 ## Windows and macOS (native CI, live acceptance still open)
 
-The Windows workflow builds the native CLI, daemon, desktop bundle and module suites; the macOS
-workflows build the Apple-silicon CLI, daemon, recipes runtime and Minecraft suites, and run the
+The Windows workflow builds the native CLI, desktop bundle and module suites; the macOS
+workflows build the Apple-silicon CLI, recipes runtime and Minecraft suites, and run the
 detached-daemon smoke. Windows service/socket, Secret Service-equivalent storage, macOS Keychain,
 notarization and signed desktop startup have not been exercised as an end-user acceptance run.
 Treat those as unverified risks; do not claim a signed/notarized release until a native runner
@@ -179,13 +174,10 @@ tag-triggered through `.github/workflows/sdk-release.yml`. The full procedure an
 1. App and core gates green on the tagged commit, with the `core_commit=` / `respect_version=`
    lines recorded in `artifacts/BUILD-STAMP`; the nightly workspace train is green on the same
    `main`.
-2. `VERSION`, `rookd --version`, desktop settings and the packaged `rl --version` agree where
+2. `VERSION`, desktop settings and the packaged `rl --version` agree where
    they describe the same product line; component-specific versions are labelled.
 3. `check-desktop-package.sh`, module provenance, SDK package consumer, package-only SDK scaffold and
-   module template checks pass. With the sibling `rook-modules` checkout, run
-   `ROOK_MODULES_ROOT=../rook-modules ./scripts/check-library-desktop.sh` to publish both bundled
-   library modules and exercise the unified library payloads plus a supervised local launch through
-   the real daemon and gRPC edge.
+   module template checks pass.
 4. `rl-linux-x64.tar.gz.sha256`, signed `SHA256SUMS`, and `update.json` plus `.sig` are uploaded and
    verified by a real install; `check-release-update.sh` also applies and rolls back a synthetic
    desktop artifact from the same signed manifest.
@@ -200,8 +192,8 @@ tag-triggered through `.github/workflows/sdk-release.yml`. The full procedure an
 |---|---|---|
 | Linux x64 CLI | gate + `scripts/check-linux-package.sh` install/upgrade/uninstall + smoke | none for the tarball |
 | Linux x64 desktop | versioned bundle, `.desktop`, package check when Flutter is installed | `gate.sh` skips the package step without Flutter; clean-VM window start / screenshot |
-| Windows x64 | native workflow green; build, daemon endpoint and module suites; package job builds and silently installs/uninstalls the per-user installer | no signed release, Windows update manifest or live game journey |
-| macOS | native workflow green; Apple-silicon CLI, daemon smoke, recipes and Minecraft suites | no live game journey, desktop startup, Keychain, signing, notarization or Gatekeeper |
+| Windows x64 | native workflow green; build, detached daemon smoke and module suites; package job builds and silently installs/uninstalls the per-user installer | no signed release, Windows update manifest or live game journey |
+| macOS | native workflow green; Apple-silicon CLI, detached daemon smoke, recipes and Minecraft suites | no live game journey, desktop startup, Keychain, signing, notarization or Gatekeeper |
 | Remote/CI | `gate` and `workspace` workflows exist; the workspace check builds consumers against current `main` | no verified push/tag/fresh-clone run; the registry index is published but its release is not exercised from CI |
 
 These rows are blockers, not flaky checks. They must not be marked green from a Linux checkout.

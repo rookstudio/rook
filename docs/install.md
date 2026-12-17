@@ -16,13 +16,13 @@ The CLI is the primary and supported interface. The desktop shell is an early te
 same daemon and product state, not a finished GUI.
 
 Platform policy: Linux x86-64 is the supported and gated distribution target. Windows now has a
-native loopback daemon endpoint, detached `rl daemon start`, native `rl`/`rookd` builds, a full
-native test suite, a desktop bundle whose analyze/unit tests and real daemon↔edge↔Flutter transport
-contract run in CI, and a per-user installer built from source. A signed public Windows release and
-a full live game journey are still open; treat a local Windows package as a development build until
-the release pipeline signs it. macOS has a native Apple-silicon CLI/daemon build and smoke workflow,
-but no signed bundle, desktop startup or live game check. The Unix-only installer, tar layout and
-`0600`/`0700` rules below do not describe a Windows install.
+native loopback daemon endpoint, detached `rl daemon start`, native `rl` builds, a full native test
+suite, a desktop bundle whose analyze/unit tests run in CI, and a per-user installer built from
+source. A signed public Windows release and a full live game journey are still open; treat a local
+Windows package as a development build until the release pipeline signs it. macOS has a native
+Apple-silicon CLI build and detached daemon smoke workflow, but no signed bundle, desktop startup or
+live game check. The Unix-only installer, tar layout and `0600`/`0700` rules below do not describe a
+Windows install.
 
 ## From a source checkout
 
@@ -79,12 +79,10 @@ is per-user (`PrivilegesRequired=lowest`), so neither install nor update needs U
 
 | Path | Contents |
 |---|---|
-| `%LOCALAPPDATA%\Programs\Rook\bin` | `rl.exe`, `rl-complete.exe`, `rookd.exe`, `e_sqlite3.dll`, `libSkiaSharp.dll`, base `modules\` |
+| `%LOCALAPPDATA%\Programs\Rook\bin` | `rl.exe`, `rl-complete.exe`, `e_sqlite3.dll`, `libSkiaSharp.dll`, base `modules\` |
 | `%LOCALAPPDATA%\Programs\Rook\app` | Flutter desktop bundle |
-| `%LOCALAPPDATA%\Programs\Rook\rook-launcher.exe` | stable GUI entry point |
 | `%LOCALAPPDATA%\rook` | durable state, kernel workspace, cache and runtime |
 | `%LOCALAPPDATA%\rook\run` | loopback endpoint record and daemon pid |
-| `%LOCALAPPDATA%\rook\daemon.token` | `rookd` bearer token |
 | `%APPDATA%\rook` | small configuration only; binaries and runtime never roam |
 
 This Windows layout is new for the per-user package. A pre-release profile created under the old
@@ -92,30 +90,21 @@ roaming data root (`%APPDATA%\rook`) is not migrated automatically; use a fresh 
 the old root explicitly with `rl profile import --from <old-root>` (see
 [Importing an older launcher root](#importing-an-older-launcher-root)).
 
-`rook-launcher.exe` starts `rookd` beside itself, waits for the token and loopback port, starts the
-desktop shell, and stays alive as its parent. The edge autostarts the operation daemon on the first
-RPC. The Start Menu shortcut points at the launcher; the installer can also create a `--background`
-startup shortcut. `rl.exe` is added to the per-user `PATH`, so the CLI is available after a new
-terminal.
+The Start Menu shortcut opens the desktop shell directly. `rl.exe` is added to the per-user `PATH`,
+so the CLI is available after a new terminal; start the background daemon with `rl daemon start`.
 
-The installer is also the update package. An in-app updater launches it with:
+The installer is also the update package. An in-app updater can launch it with:
 
 ```text
-Rook-Setup-<version>.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /WAITPID=<launcher-pid> /RELAUNCH
+Rook-Setup-<version>.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /WAITPID=<app-pid> /RELAUNCH
 ```
 
-The launcher exports its own pid as `ROOK_LAUNCHER_PID` to the desktop; because the launcher stays
-alive until the desktop exits, `/WAITPID` covers both processes. The updater can also run
-`rook-launcher.exe --update <setup.exe>`: the launcher forwards `ROOK_LAUNCHER_PID` (or its own pid
-when launched outside a desktop session), starts the installer and exits, and the installer
-performs the same wait/stop/relaunch sequence. `PrepareToInstall` waits for that pid, runs
-`rook-launcher.exe --stop` to drain the edge and operation daemon, then replaces the installed tree
-in place. `/RELAUNCH` starts the new launcher after the installer commits. Product state lives
-outside the install root, so an update never rewrites it. The launcher and desktop also expose the
-install root as `ROOK_INSTALL_ROOT` for the updater.
+`PrepareToInstall` waits for that pid before replacing the installed tree in place, and `/RELAUNCH`
+starts the installed desktop after setup commits. Product state lives outside the install root, so
+an update never rewrites it.
 
 `scripts/check-windows-package.ps1 -InstallSmoke -UpdateSmoke` verifies the silent install, the
-`/WAITPID` wait, backend stop, `/RELAUNCH` and uninstall on a temporary per-user tree.
+`/WAITPID` wait, `/RELAUNCH` and uninstall on a temporary per-user tree.
 
 Signing is explicit and release-only:
 
@@ -133,17 +122,14 @@ A Windows development build without the installer uses the same project graph:
 
 ```powershell
 dotnet build src/Re.Cli.App/Re.Cli.App.csproj -c Release -r win-x64 --self-contained false
-cargo build --release --manifest-path daemon/Cargo.toml
-scripts\desktop.ps1
 ```
 
-The native test suite, AOT completion frontend, `cargo test`, desktop analyze/unit tests and the
-real daemon↔edge↔Flutter contract are run by `.github/workflows/windows.yml`. Run the desktop
-contract locally with `powershell -ExecutionPolicy Bypass -File scripts\check-desktop-daemon.ps1`.
+The native test suite, AOT completion frontend and desktop analyze/unit tests are run by
+`.github/workflows/windows.yml`.
 
 The Windows daemon publishes `%LOCALAPPDATA%\rook\run\daemon.endpoint` (loopback port plus a per-run
-token) instead of a Unix socket; `rookd` consumes that record. `ROOK_RL_DAEMON_SOCKET` overrides the
-record path.
+token) instead of a Unix socket for the typed client and daemon. `ROOK_RL_DAEMON_SOCKET` overrides
+the record path.
 
 On Unix, the CLI and the desktop app use separate install roots under the same XDG data directory:
 
@@ -182,9 +168,7 @@ Installing an archive needs only:
 
 Building from source and running `./gate.sh` additionally need:
 
-- the .NET 10 SDK, `cargo` (Rust toolchain) for the daemon, `jq`, `bc`, `strings` (binutils) and
-  `tar`;
-- `protobuf-compiler`;
+- the .NET 10 SDK, `jq`, `bc`, `strings` (binutils) and `tar`;
 - network access once for the SDK package consumer check (`scripts/check-sdk-consumer.sh`);
 - optionally Flutter for the desktop package check, and an X11/Wayland session to run the app.
 
@@ -379,12 +363,11 @@ rename, and refuses while
 under `$XDG_DATA_HOME/applications` and `$XDG_DATA_HOME/icons`. `--uninstall` removes only those
 three things; the CLI tree, product data and user game modules are preserved.
 
-The client authenticates every RPC with the daemon's per-run token. It reads the first readable
-file of `ROOKD_TOKEN_FILE`, `$XDG_RUNTIME_DIR/rook/daemon.token`,
-`$XDG_STATE_HOME/rook/daemon.token` and `$HOME/.local/state/rook/daemon.token`, and
-reports `DAEMON_TOKEN_MISSING` when none exists. Start the daemon before the app (`run.sh` does) or
-point both at the same `ROOKD_TOKEN_FILE`. The token is `0600` in a `0700` directory and is
-regenerated on every daemon start.
+The typed daemon client authenticates its handshake with the daemon's per-run token. On Unix the
+endpoint is `$XDG_RUNTIME_DIR/rook/daemon.sock` with `daemon.token` beside it (or under
+`$XDG_DATA_HOME/rook/run` when no runtime dir exists); `ROOK_RL_DAEMON_SOCKET` overrides the
+endpoint path. Start the daemon with `rl daemon start` before connecting. The token is `0600` in a
+`0700` directory and is regenerated on every daemon start.
 
 ## First launch
 

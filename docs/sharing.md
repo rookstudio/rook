@@ -293,6 +293,6 @@ Auto-apply switches; `--auto-apply` is only passed when Follow is enabled, and b
 new preview, because auto-apply without follow has nothing to poll. It runs `rl share sync --check`
 when it opens for a read-only status; a failed feed check stays visible in the Feed check card
 until the next successful check. "Check for updates" asks before applying a newer revision; "Sync
-now" is the explicit manual apply for every tracked profile. The desktop's `rookd` daemon runs a
+now" is the explicit manual apply for every tracked profile. The background daemon runs a
 tracked-profile check every fifteen minutes, but applies only profiles whose auto-apply switch is
 on; a one-shot CLI process schedules nothing.

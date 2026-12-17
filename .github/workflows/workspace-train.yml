@@ -71,7 +71,7 @@ jobs:
       - name: Install gate dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y protobuf-compiler jq bc
+          sudo apt-get install -y jq bc
 
       - name: Run every gate
         run: ./rook/workspace/train.sh --root "$GITHUB_WORKSPACE"

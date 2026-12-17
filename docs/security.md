@@ -79,14 +79,15 @@ Private-key custody and CI-only release signing are covered in [key-custody.md](
 
 ## Local daemon
 
-The Rust `rookd` adapter listens on loopback TCP and has no TLS. On every start it writes 32
-random bytes as 64 lowercase hex characters to the first of `ROOKD_TOKEN_FILE`,
-`$XDG_RUNTIME_DIR/rook/daemon.token`, `$XDG_STATE_HOME/rook/daemon.token` or
-`$HOME/.local/state/rook/daemon.token`, with mode `0600` in a `0700` directory, and writes
-`rookd.pid` beside it. Every RPC must present that token in the `x-rook-token` metadata
-header; a missing or wrong value is `UNAUTHENTICATED`. The token is regenerated on every start, so
-a restarted daemon invalidates old connections. The token file is the credential: any process that
-can read it can drive the daemon.
+The typed daemon listens on a private per-user endpoint: a Unix socket plus a per-run token file
+(`daemon.token`) on Unix, or a private loopback endpoint record (`daemon.endpoint`) carrying the
+port and token on Windows. On every start it writes 32 random bytes as 64 lowercase hex characters
+to the token file with mode `0600` in a `0700` directory, and a verified `daemon.pid` beside it.
+Every connection presents the token in its handshake; a missing or wrong token is
+`daemon.unauthorized`, and the handshake also checks wire, API and module-contract versions. The
+endpoint has no TLS and is not a network service; the token file is the credential, regenerated on
+every start, so a restarted daemon invalidates old connections. Any process that can read it can
+drive the daemon.
 
 ## What is not enforced
 

@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>Re.Daemon.AotProbe</AssemblyName>
+    <RootNamespace>Re.Daemon.AotProbe</RootNamespace>
+    <PublishAot>true</PublishAot>
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <DebugSymbols>false</DebugSymbols>
+    <DebugType>None</DebugType>
+    <AllowedReferenceRelatedFileExtensions>none</AllowedReferenceRelatedFileExtensions>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The daemon protocol and typed client are the AOT-compatible daemon surface. The server
+         assembly is intentionally not referenced: its host/Application composition is reflection
+         based and stays JIT. -->
+    <ProjectReference Include="..\..\src\Re.Daemon.Protocol\Re.Daemon.Protocol.csproj" />
+    <ProjectReference Include="..\..\src\Re.Daemon.Client\Re.Daemon.Client.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Same SDK toolchain advisory as the other AOT tools. -->
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-p3jp-9v83-76w9" />
+  </ItemGroup>
+</Project>

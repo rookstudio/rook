@@ -5,9 +5,70 @@
 # mechanical version and runs in the launcher gate.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+export LC_ALL=C
 
 fail() { printf '\n\033[31mARCHITECTURE FAILED\033[0m — %s\n' "$1" >&2; exit 1; }
 step() { printf '\n» %s\n' "$1"; }
+
+# Matching source lines under the given paths, ignoring build output. The optional allowlist is
+# an extended regex of repository-relative path prefixes whose matches are ignored.
+source_matches() {
+    local pattern=$1 allow=${2:-}
+    shift 2
+    local matches
+    matches=$(grep -rnE "$pattern" "$@" --include='*.cs' 2>/dev/null \
+        | grep -vE '/(bin|obj)/' || true)
+    if [ -n "$allow" ] && [ -n "$matches" ]; then
+        matches=$(printf '%s\n' "$matches" | grep -vE "^(${allow}):" || true)
+    fi
+    printf '%s' "$matches"
+}
+
+# ProjectReference Include values with backslashes normalized to forward slashes.
+project_references() {
+    grep -E 'ProjectReference' "$1" 2>/dev/null \
+        | sed -n 's/.*Include="\([^"]*\)".*/\1/p' \
+        | tr '\\' '/' || true
+}
+
+retired_daemon_pattern='\b(LegacyDaemonWireHost|DaemonGateway|DaemonComposition|ProcessDaemonLauncher|CommandSessionHost|OperationSessionHost|OperationEventHub|DaemonProtocol|DaemonServer|DaemonOperationRecord|DaemonCommandHistoryRecord|DaemonBackground|DaemonStartupLock|IDaemonLauncher|DaemonRecovery|CommandEnvelope)\b|\b(Argv|RunCommand|StartCommand)\b|\bDaemonFrame\b([^<]|$)|daemon\.probe'
+frozen_daemon_contract='src/Re\.Module\.Contracts/Application/DaemonContracts\.cs|src/Re\.Module\.Contracts/Application/SubmitContracts\.cs|src/Re\.Module\.Contracts/ModuleContracts\.cs|src/Re\.Module\.Contracts/ModuleConformance\.cs|src/Re\.Application/TypeForwards\.cs|src/Re\.Module\.Testing/ModuleTestHost\.cs|src/Re\.Modules/LauncherModuleLoader\.cs'
+
+# Synthetic violation check: a guard whose patterns silently stop matching would pass an unchanged
+# repository. Exercise the same scanner on throwaway files before scanning the tree: a retired
+# symbol must be caught, live protocol/client names must not collide by substring, and the frozen
+# contract-4 allowlist must keep its named files and reject a stray reference.
+probe_dir=$(mktemp -d)
+trap 'rm -rf "$probe_dir"' EXIT
+mkdir -p "$probe_dir/src/Re.Daemon.Client" "$probe_dir/src/Re.Module.Contracts/Application"
+cat >"$probe_dir/src/Re.Daemon.Client/Violation.cs" <<'EOF'
+internal static class Hidden { private const string Old = "DaemonGateway"; }
+EOF
+cat >"$probe_dir/src/Re.Daemon.Client/Live.cs" <<'EOF'
+internal sealed record DaemonFrame<T>(int Value);
+internal static class LiveProbe
+{
+    private const string Names = "DaemonClient DaemonClientOptions DaemonProtocolJsonContext DaemonServerErrors DaemonProcessLauncher";
+}
+EOF
+[ -n "$(source_matches "$retired_daemon_pattern" '' "$probe_dir/src/Re.Daemon.Client/Violation.cs")" ] || \
+    fail 'guard self-check did not detect a synthetic retired daemon symbol'
+live_matches=$(source_matches "$retired_daemon_pattern" '' "$probe_dir/src/Re.Daemon.Client/Live.cs")
+[ -z "$live_matches" ] || fail "guard self-check flagged live daemon protocol/client names:
+$live_matches"
+
+cat >"$probe_dir/src/Re.Module.Contracts/Application/DaemonContracts.cs" <<'EOF'
+internal sealed class FrozenContract { private DaemonRequest? _request; }
+EOF
+cat >"$probe_dir/src/Re.Module.Contracts/Stray.cs" <<'EOF'
+internal sealed class StrayContract { private DaemonRequest? _request; }
+EOF
+stray_request=$(cd "$probe_dir" && source_matches '\bDaemonRequest\b' "$frozen_daemon_contract" src)
+printf '%s' "$stray_request" | grep -q 'Stray.cs' || \
+    fail 'guard self-check did not detect a stray DaemonRequest'
+if printf '%s' "$stray_request" | grep -q 'DaemonContracts.cs'; then
+    fail 'guard self-check failed to allow the frozen contract-4 DaemonRequest file'
+fi
 
 step 'rook-core does not reference the app'
 core_offenders=$(grep -rnE 'RookRoot|(\.\./)+rook/|(\.\.\\)+rook\\' \
@@ -45,5 +106,129 @@ grep -q 'ProjectReference Include=.*Re\.LauncherHost' src/Re.Product/Re.Product.
     fail 'Re.Product must not reference Re.LauncherHost'
 grep -q 'ProjectReference Include=.*Re\.LauncherHost' src/Re.Application/Re.Application.csproj && \
     fail 'Re.Application must not reference Re.LauncherHost'
+
+step 'daemon dependency direction'
+protocol_project=src/Re.Daemon.Protocol/Re.Daemon.Protocol.csproj
+client_project=src/Re.Daemon.Client/Re.Daemon.Client.csproj
+server_project=src/Re.Daemon/Re.Daemon.csproj
+for project in "$protocol_project" "$client_project" "$server_project"; do
+    [ -f "$project" ] || fail "missing daemon project $project"
+done
+
+protocol_refs=$(project_references "$protocol_project")
+printf '%s\n' "$protocol_refs" | grep -qxF '../Re.Product/Re.Product.csproj' || \
+    fail 'Re.Daemon.Protocol must reference Re.Product'
+bad=$(printf '%s\n' "$protocol_refs" \
+    | grep -vE '^\.\./Re\.Product/Re\.Product\.csproj$' || true)
+[ -z "$bad" ] || fail "Re.Daemon.Protocol may reference only Re.Product:
+$bad"
+if grep -q 'PackageReference' "$protocol_project"; then
+    fail 'Re.Daemon.Protocol must not take package dependencies'
+fi
+
+client_refs=$(project_references "$client_project")
+bad=$(printf '%s\n' "$client_refs" \
+    | grep -vE '^\.\./Re\.Daemon\.Protocol/Re\.Daemon\.Protocol\.csproj$|^\.\./Re\.Product/Re\.Product\.csproj$' || true)
+[ -z "$bad" ] || fail "Re.Daemon.Client may reference only Re.Daemon.Protocol and Re.Product:
+$bad"
+printf '%s\n' "$client_refs" | grep -qxF '../Re.Daemon.Protocol/Re.Daemon.Protocol.csproj' || \
+    fail 'Re.Daemon.Client must reference Re.Daemon.Protocol'
+printf '%s\n' "$client_refs" | grep -qxF '../Re.Product/Re.Product.csproj' || \
+    fail 'Re.Daemon.Client must reference Re.Product'
+if grep -q 'PackageReference' "$client_project"; then
+    fail 'Re.Daemon.Client must not take package dependencies'
+fi
+
+bad=$(grep -nE '<(ProjectReference|PackageReference)[^>]*(Re\.Cli|Spectre|Avalonia)' \
+    "$server_project" || true)
+[ -z "$bad" ] || fail "Re.Daemon must not reference the CLI, Spectre or Avalonia:
+$bad"
+bad=$(source_matches '\bRe\.Cli\b|\bSpectre\b|\bAvalonia\b' '' src/Re.Daemon)
+[ -z "$bad" ] || fail "Re.Daemon sources must not mention the CLI, Spectre or Avalonia:
+$bad"
+bad=$(source_matches '\bRe\.Host\b|\bRe\.Cli\b|\bRe\.LauncherHost\b|\bSpectre\b|\bAvalonia\b' '' \
+    src/Re.Daemon.Client)
+[ -z "$bad" ] || fail "Re.Daemon.Client sources must not mention Host, CLI, LauncherHost, Spectre or Avalonia:
+$bad"
+
+for project in src/Re.LauncherHost/Re.LauncherHost.csproj \
+               src/Re.Application/Re.Application.csproj; do
+    bad=$(grep -nE '<(ProjectReference|PackageReference)[^>]*Re\.Daemon' "$project" || true)
+    [ -z "$bad" ] || fail "$project must not reference Re.Daemon*:
+$bad"
+done
+bad=$(grep -nE '<(ProjectReference|PackageReference)[^>]*(Re\.Daemon|Spectre)' \
+    src/Re.Modules/Re.Modules.csproj || true)
+[ -z "$bad" ] || fail "Re.Modules must not reference Re.Daemon or Spectre:
+$bad"
+bad=$(grep -nE '<(ProjectReference|PackageReference)[^>]*Re\.Daemon' \
+    src/Re.Cli/Re.Cli.csproj || true)
+[ -z "$bad" ] || fail "Re.Cli must not reference Re.Daemon*:
+$bad"
+
+step 'daemon AOT surface stays protocol and client only'
+probe_project=tools/Re.Daemon.AotProbe/Re.Daemon.AotProbe.csproj
+[ -f "$probe_project" ] || fail "missing daemon AOT probe $probe_project"
+probe_refs=$(project_references "$probe_project")
+bad=$(printf '%s\n' "$probe_refs" \
+    | grep -vE '^\.\./\.\./src/Re\.Daemon\.Protocol/Re\.Daemon\.Protocol\.csproj$|^\.\./\.\./src/Re\.Daemon\.Client/Re\.Daemon\.Client\.csproj$' || true)
+[ -z "$bad" ] || fail "Re.Daemon.AotProbe may reference only Re.Daemon.Protocol and Re.Daemon.Client:
+$bad"
+printf '%s\n' "$probe_refs" \
+    | grep -qxF '../../src/Re.Daemon.Protocol/Re.Daemon.Protocol.csproj' || \
+    fail 'Re.Daemon.AotProbe must reference Re.Daemon.Protocol'
+printf '%s\n' "$probe_refs" \
+    | grep -qxF '../../src/Re.Daemon.Client/Re.Daemon.Client.csproj' || \
+    fail 'Re.Daemon.AotProbe must reference Re.Daemon.Client'
+if grep -q 'PackageReference' "$probe_project"; then
+    fail 'Re.Daemon.AotProbe must not take package dependencies'
+fi
+grep -qF '<IsAotCompatible>true</IsAotCompatible>' "$protocol_project" || \
+    fail 'Re.Daemon.Protocol must stay IsAotCompatible'
+grep -qF '<IsAotCompatible>true</IsAotCompatible>' "$client_project" || \
+    fail 'Re.Daemon.Client must stay IsAotCompatible'
+if grep -qE 'PublishAot|IsAotCompatible' "$server_project"; then
+    fail 'Re.Daemon server must not be marked AOT-compatible or PublishAot'
+fi
+grep -q 'Re.Daemon.AotProbe.csproj' gate.sh || \
+    fail 'gate.sh must publish the daemon protocol/client AOT probe'
+
+step 'retired daemon and argv stack symbols stay gone'
+bad=$(source_matches "$retired_daemon_pattern" '' \
+    src/Re.Daemon src/Re.Daemon.Client src/Re.Daemon.Protocol \
+    src/Re.Cli.App src/Re.Cli src/Re.LauncherHost src/Re.Application src/Re.Modules)
+[ -z "$bad" ] || fail "retired daemon/argv symbols returned:
+$bad"
+
+bad=$(source_matches '\bDaemonClient\b' '' \
+    src/Re.Application src/Re.LauncherHost src/Re.Daemon src/Re.Daemon.Protocol src/Re.Modules)
+[ -z "$bad" ] || fail "old Re.Application.Operations.DaemonClient returned:
+$bad"
+bad=$(source_matches 'Re\.Application\.Operations\.DaemonClient' '' \
+    src/Re.Daemon src/Re.Daemon.Client src/Re.Daemon.Protocol \
+    src/Re.Cli.App src/Re.Cli src/Re.LauncherHost src/Re.Application src/Re.Modules)
+[ -z "$bad" ] || fail "old fully-qualified DaemonClient returned:
+$bad"
+
+bad=$(source_matches '\b(DaemonRequest|AddDaemonHandler)\b' "$frozen_daemon_contract" src)
+[ -z "$bad" ] || fail "DaemonRequest/AddDaemonHandler escaped the frozen contract-4 allowlist:
+$bad"
+
+step 'process launch sites stay allowlisted'
+process_allow='src/Re\.Daemon\.Client/DaemonProcessLauncher\.cs|src/Re\.LauncherHost/ActiveComposition\.cs|src/Re\.Cli\.App/CaptureProductPlugin\.cs|src/Re\.Cli\.App/ProductUpdateService\.cs|src/Re\.GameKit/ToolRunner\.cs|src/Re\.Kernel/ProcessSupervisor\.cs|src/Re\.Platform\.Local/JavaRuntimeProbe\.cs|src/Re\.Platform\.Local/ProcessSessions\.cs|src/Re\.Platform\.Local/Sandbox/SandboxExecutor\.cs|src/Re\.Platform\.Local/Secrets/SecretToolBackend\.cs'
+bad=$(source_matches 'Process\.Start|ProcessStartInfo' "$process_allow" src)
+[ -z "$bad" ] || fail "Process.Start/ProcessStartInfo must stay in the allowlisted launch sites:
+$bad"
+
+step 'removed Rust daemon edge and packaging references stay absent'
+[ ! -e daemon ] || fail 'daemon/ Rust crate must stay removed'
+[ ! -e protocol/rook ] || fail 'protocol/rook/ (launcher.proto edge) must stay removed'
+legacy_edge='\brookd\b|daemon[/\\]Cargo|launcher\.proto|check-daemon-attach|check-desktop-daemon|check-library-desktop|daemon\.probe|grpc_launcher'
+bad=$(grep -rnEi "$legacy_edge" scripts gate.sh .github installer \
+    --include='*.sh' --include='*.ps1' --include='*.yml' --include='*.yaml' --include='*.iss' \
+    2>/dev/null \
+    | grep -vE '^scripts/check-architecture\.sh:' || true)
+[ -z "$bad" ] || fail "old Rust/gRPC daemon edge references returned:
+$bad"
 
 printf '\n\033[32mARCHITECTURE GREEN\033[0m — game-free base, no upward references\n'

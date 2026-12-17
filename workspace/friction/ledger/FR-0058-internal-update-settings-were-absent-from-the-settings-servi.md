@@ -7,7 +7,7 @@
 - **Fixed:** 2026-12-12
 - **Guard:** test: rook/tests/Re.Cli.Tests/SettingsTests.cs
 - **Commit:** rook@f51d778
-- **Source:** `src/Re.Cli.App/ProductSettingsService.cs`; `ContentUpdateWorkflow`; `GameUpdateWorkflow`
+- **Source:** `src/Re.LauncherHost/ProductSettingsService.cs`; `ContentUpdateWorkflow`; `GameUpdateWorkflow`
 
 ## Symptom
 

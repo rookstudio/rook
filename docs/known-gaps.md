@@ -283,16 +283,13 @@ supported.
   declares post-exit hooks (`launch.detach-hooks`), because hooks must run after the game exits;
   the daemon's default detach silently keeps such a launch supervised instead.
 - Live command children do not survive a core-daemon restart, and the child itself is not resumed.
-  The operation ledger and attach/replay do: kernel work stays in the durable journal, and command
-  sessions persist summary, frames, error and exit code in product.db, so a restarted daemon lists
-  and replays that history. A detached game session is not a command child: it has its own durable
-  record, stays running across the restart, and is closed by pid reconciliation or `rl session
-  stop`.
-- One operation ledger: the C# daemon (`rl daemon run`) owns command execution, sequence-numbered
-  event history and the merged operation list. The Rust `rookd` edge serves the desktop over
-  loopback TCP and forwards every RPC to that daemon over a Unix socket or, on Windows, a private
-  loopback endpoint record, keeping no store of its own; `rl ops list` and the desktop see the same
-  operations.
+  Kernel work stays in the durable journal, and the daemon records hosted operations so a restarted
+  daemon reports interrupted work as recovery-required instead of pretending it finished. A
+  detached game session is not a command child: it has its own durable record, stays running across
+  the restart, and is closed by pid reconciliation or `rl session stop`.
+- One operation ledger: the typed daemon (`rl daemon run`) owns command execution, sequence-numbered
+  event history and the merged operation list. `rl ops list` and clients see the same operations
+  over the private per-user endpoint.
 
 - Game-neutral content is read/plan/install plus optional file deployment
   (`rl content list|search|plan|install` and `status|conflicts|diff|deploy|verify|ingest|purge`).
@@ -371,32 +368,26 @@ supported.
   The local-library collection renders at most 60 cards per page and asks for another page rather
   than mounting an unbounded grid; the command still materializes the full filtered list in memory.
   The Windows desktop bundle is built by `.github/workflows/windows.yml`, which also runs its
-  analyze/unit tests, the real daemon↔edge↔Flutter transport contract, and a staged
-  `app\rook_desktop.exe` start against `rook-launcher --background` that waits for an established
-  loopback connection before it stops both processes. That start is a connection check, not a game
-  launch. The macOS workflow runs `flutter pub get`, `flutter analyze`, `flutter test` and
-  `flutter build macos --release` on Apple silicon; the resulting bundle is unsigned and not
+  analyze/unit tests. The macOS workflow runs `flutter pub get`, `flutter analyze`, `flutter test`
+  and `flutter build macos --release` on Apple silicon; the resulting bundle is unsigned and not
   notarized, and the macOS desktop is not started here.
-- The desktop client requires the daemon token file (first of `ROOKD_TOKEN_FILE`,
-  `%LOCALAPPDATA%\rook\daemon.token` on Windows, `$XDG_RUNTIME_DIR/rook/daemon.token`,
-  `$XDG_STATE_HOME/rook/daemon.token` or `$HOME/.local/state/rook/daemon.token`) and reports
-  `DAEMON_TOKEN_MISSING` when none is readable; it cannot drive another user's daemon or a
-  different runtime directory.
-- Windows has a loopback daemon endpoint with a per-run token, a native `rl daemon start` path,
-  a full native test suite and a desktop bundle whose analyze/unit tests and real
-  daemon↔edge↔Flutter transport contract run in CI, plus a packaged desktop start that must
-  establish a loopback connection to the staged launcher. `scripts/package-windows.ps1` assembles a
-  per-user package with a native `rook-launcher.exe`, `rl`, `rookd`, base modules and the desktop;
-  `installer/rook.iss` installs it under `%LOCALAPPDATA%\Programs\Rook` and supports the
-  `/WAITPID=<launcher-pid> /RELAUNCH` in-place update contract. Product state lives under
+- The desktop transport is being cut over to the typed daemon endpoint, so the desktop is not a
+  supported daemon client in this build. The CLI and typed daemon client use the per-user endpoint
+  layout (`daemon.sock` plus `daemon.token` on Unix, `daemon.endpoint` on Windows) and report
+  `daemon.unavailable` when the endpoint is absent.
+- Windows has a loopback daemon endpoint with a per-run token, a native `rl daemon start` path, a
+  full native test suite and a desktop bundle whose analyze/unit tests run in CI.
+  `scripts/package-windows.ps1` assembles a per-user package with `rl`, base modules and the
+  desktop; `installer/rook.iss` installs it under `%LOCALAPPDATA%\Programs\Rook` and supports the
+  `/WAITPID=<app-pid> /RELAUNCH` in-place update contract. Product state lives under
   `%LOCALAPPDATA%\rook`, and only small configuration roams. A module whose files a running process
   still holds is renamed out of discovery on removal and deleted by the next process, instead of
   failing the remove. The package is unsigned until the release environment supplies an Authenticode
   certificate; there is no Windows update manifest, DPAPI/Credential Manager vault or full live game
-  journey yet. The CI desktop start does not exercise a game client. macOS CLI/daemon sockets now have
-  a native CI build and detached-daemon smoke, and its desktop bundle is analyzed, unit-tested and
-  built unsigned; macOS desktop startup, signing/notarization, credential storage, packaging and
-  native Steam/game client checks remain unverified.
+  journey yet. macOS CLI/daemon sockets now have a native CI build and detached-daemon smoke, and
+  its desktop bundle is analyzed, unit-tested and built unsigned; macOS desktop startup,
+  signing/notarization, credential storage, packaging and native Steam/game client checks remain
+  unverified.
 - The signed update source is
   `https://github.com/rookstudio/rook/releases/latest/download/update.json`; the release workflow
   publishes `update.json` and `.sig` beside the signed checksums. The manifest names the archive
@@ -404,11 +395,11 @@ supported.
   the staged `rl --version`, swaps the CLI tree and retains the replaced tree for `rl update
   rollback`. `rl update desktop check|apply|rollback` does the same for the separate `rook/app`
   root; Settings can stage the signed bundle (`app.pending`), which the next `run.sh` launch swaps
-  before Flutter starts. A running daemon is restarted only when it is idle, no operation is
-  active and no game session is running, and the update is not daemon-hosted; otherwise the result
-  reports a deferred restart and
-  `rl daemon status` prints a `Skew` field when the daemon's launcher version or wire protocol
-  differs from the CLI. Command-shaped requests from another daemon protocol generation are refused.
+  before Flutter starts. A running typed daemon is drained and restarted only when it is idle: no
+  operation is active, no game session is running, it is not already draining and its handshake is
+  compatible; otherwise the result reports a deferred restart or restart required and
+  `rl daemon status` prints a `Skew` field when the daemon's launcher version, wire protocol, API
+  or module contract differs from the CLI, and the typed handshake refuses an incompatible daemon.
 - The desktop shell has no tray icon, single-instance focus handoff, background updater or full
   localization yet; its
   copy is English and the shared prism_ui control strings are the only localization seam.

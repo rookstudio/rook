@@ -7,7 +7,7 @@
 - **Fixed:** 2026-12-13
 - **Guard:** test: rook/tests/Re.Cli.Tests/RichRendererTests.cs
 - **Guard:** test: rook/tests/Re.Cli.Tests/LauncherHomeBrandTests.cs
-- **Source:** `rook/src/Re.Cli.UiKit/WrappedText.cs` and `rook/src/Re.Cli.App/GuideMasthead.cs`
+- **Source:** `rook/src/Re.Cli.UiKit/WrappedText.cs` and `rook/src/Re.Cli/GuideMasthead.cs`
 
 ## Symptom
 

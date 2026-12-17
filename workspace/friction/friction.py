@@ -64,7 +64,6 @@ PATH_PREFIXES = (
     "src/",
     "docs/",
     "scripts/",
-    "daemon/",
     "libs/",
     "modules/",
     "tests/",

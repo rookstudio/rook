@@ -1,11 +1,11 @@
 ; Per-user Rook installer. The package is assembled by scripts/package-windows.ps1:
-;   rook-launcher.exe, bin\{rl, rl-complete, rookd}.exe, bin\modules\, app\ (Flutter shell).
+;   bin\{rl, rl-complete}.exe, bin\modules\, app\ (Flutter shell).
 ;
 ; Build:
 ;   ISCC.exe /DAppVersion=0.1.0-pre /DStageDir=..\artifacts\rook-win-x64 installer\rook.iss
 ;
-; The installer is deliberately per-user (PrivilegesRequired=lowest): the launcher, daemon and
-; game state all live under the signed-in user's profile, so installation and updates need no UAC.
+; The installer is deliberately per-user (PrivilegesRequired=lowest): the launcher and game state
+; all live under the signed-in user's profile, so installation and updates need no UAC.
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -43,21 +43,14 @@ UsePreviousAppDir=yes
 LicenseFile=..\LICENSE
 SetupLogging=yes
 
-[Tasks]
-Name: "startup"; Description: "Start Rook in the background when I sign in"; GroupDescription: "Startup:"; Flags: unchecked
-
 [Files]
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{userprograms}\Rook"; Filename: "{app}\rook-launcher.exe"; WorkingDir: "{app}"; Comment: "Rook launcher"
-Name: "{userstartup}\Rook"; Filename: "{app}\rook-launcher.exe"; Parameters: "--background"; Tasks: startup; Comment: "Rook background launcher"
+Name: "{userprograms}\Rook"; Filename: "{app}\app\rook_desktop.exe"; WorkingDir: "{app}\app"; Comment: "Rook desktop"
 
 [Run]
-Filename: "{app}\rook-launcher.exe"; Description: "Launch Rook"; Flags: nowait postinstall skipifsilent
-
-[UninstallRun]
-Filename: "{app}\rook-launcher.exe"; Parameters: "--stop"; RunOnceId: "StopRook"; Flags: runhidden waituntilterminated
+Filename: "{app}\app\rook_desktop.exe"; Description: "Launch Rook"; WorkingDir: "{app}\app"; Flags: nowait postinstall skipifsilent
 
 [Code]
 const
@@ -169,8 +162,8 @@ function WaitForSingleObject(Handle: THandle; Timeout: LongWord): LongWord;
 function CloseHandle(Handle: THandle): Boolean;
   external 'CloseHandle@kernel32.dll stdcall';
 
-// The in-app updater launches this installer with /WAITPID=<launcher pid> and /RELAUNCH.
-// The launcher stays alive until the desktop exits, so this wait covers both processes.
+// The in-app updater launches this installer with /WAITPID=<running app pid> and /RELAUNCH.
+// The wait covers the named process before setup replaces the install tree.
 function WaitForUpdatingLauncher(): Boolean;
 var
   Pid: LongWord;
@@ -193,19 +186,10 @@ begin
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
-var
-  ResultCode: Integer;
-  Launcher: String;
 begin
   Result := '';
   if not WaitForUpdatingLauncher() then
-    Result := 'Rook did not close in time. Close it and run the installer again.'
-  else
-  begin
-    Launcher := ExpandConstant('{app}\rook-launcher.exe');
-    if FileExists(Launcher) then
-      Exec(Launcher, '--stop', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  end;
+    Result := 'Rook did not close in time. Close it and run the installer again.';
 end;
 
 function RelaunchRequested(): Boolean;
@@ -226,20 +210,20 @@ end;
 procedure DeinitializeSetup();
 var
   ResultCode: Integer;
-  Launcher: String;
+  Desktop: String;
 begin
   if RelaunchRequested() then
   begin
-    Launcher := ExpandConstant('{app}\rook-launcher.exe');
-    if FileExists(Launcher) then
+    Desktop := ExpandConstant('{app}\app\rook_desktop.exe');
+    if FileExists(Desktop) then
     begin
-      Log('Relaunching ' + Launcher);
+      Log('Relaunching ' + Desktop);
       // Start in this process first: ExecAsOriginalUser can defer the child until after setup
       // exits on a hardened runner, which leaves the update looking like it never relaunched.
       // The per-user installer normally runs unelevated; fall back to the original-user context
       // when a direct start is refused.
-      if not Exec(Launcher, '', ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, ResultCode) then
-        ExecAsOriginalUser(Launcher, '', ExpandConstant('{app}'), SW_SHOWNORMAL,
+      if not Exec(Desktop, '', ExpandConstant('{app}\app'), SW_SHOWNORMAL, ewNoWait, ResultCode) then
+        ExecAsOriginalUser(Desktop, '', ExpandConstant('{app}\app'), SW_SHOWNORMAL,
           ewNoWait, ResultCode);
     end;
   end;

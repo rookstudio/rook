@@ -5,7 +5,7 @@ path; a more specific path wins over a broader one.
 
 | Path | SPDX | Why |
 |---|---|---|
-| `src/`, `daemon/`, `modules/`, `net/`, `protocol/`, `samples/`, `tests/`, `tools/`, `scripts/`, `workspace/` | MPL-2.0 | Platform implementation |
+| `src/`, `modules/`, `net/`, `protocol/`, `samples/`, `tests/`, `tools/`, `scripts/`, `workspace/` | MPL-2.0 | Platform implementation |
 | `src/Re.Module.Contracts/` | Apache-2.0 | Public module contract package; no implementation |
 | `apps/desktop/*.md` | CC-BY-4.0 | Desktop prose |
 | `apps/desktop/` | GPL-3.0-only | Compiles the GPL-3.0-only `prism_ui` submodule into the bundle |

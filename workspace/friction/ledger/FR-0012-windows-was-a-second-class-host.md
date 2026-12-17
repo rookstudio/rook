@@ -5,7 +5,7 @@
 - **Area:** launcher/desktop
 - **Found:** 2026-12-06
 - **Fixed:** 2026-12-06
-- **Guard:** test: rook/tests/Re.Application.Tests/DaemonEndpointTests.cs
+- **Guard:** test: rook/tests/Re.Daemon.Tests/Server/EndpointAndLifecycleTests.cs
 - **Guard:** gate: rook/.github/workflows/windows.yml
 - **Commit:** rook@e8b024b
 - **Commit:** rook@1b96517
@@ -14,7 +14,7 @@
 
 ## Symptom
 
-The Windows slice only looked done. `rookd` did not compile, the daemon and netplay were unusable,
+The Windows slice only looked done. The native daemon did not compile, the daemon and netplay were unusable,
 the desktop build was absent from CI, and cancellation and sidecar teardown tests were
 platform-specific. The netplay sidecar had no Windows start/stop lifecycle, and paths assumed XDG.
 
@@ -31,6 +31,7 @@ builds on Windows, and the daemon endpoint and detached start/stop are smoked th
 
 ## Prevention
 
-`DaemonEndpointTests` exercises the endpoint contract; the `windows` workflow builds and tests the
-Windows daemon and the desktop bundle. The netplay sidecar's cancellation and teardown tests live in
-the module suite; a Windows UDP smoke is not in this workflow yet.
+`EndpointAndLifecycleTests` exercises the typed endpoint contract, including the Windows loopback
+record over TCP; the `windows` workflow builds and smokes the Windows CLI and desktop bundle. The
+netplay sidecar's cancellation and teardown tests live in the module suite; a Windows UDP smoke is not
+in this workflow yet.

@@ -6,9 +6,9 @@
 - **Found:** 2026-12-12
 - **Fixed:** 2026-12-12
 - **Commit:** rook@0ac3bdf
-- **Guard:** test: rook/tests/Re.Application.Tests/OperationEventHubTests.cs
-- **Guard:** test: rook/tests/Re.Application.Tests/OperationSessionHostTests.cs
-- **Source:** `src/Re.Application/Operations/OperationEventHub.cs`; `OperationSession.cs`
+- **Guard:** test: rook/tests/Re.Daemon.Tests/Server/ConcurrencyAndBackpressureTests.cs
+- **Guard:** test: rook/tests/Re.Daemon.Tests/Client/StreamTests.cs
+- **Source:** `src/Re.Daemon/DaemonConnectionSession.cs`; `src/Re.Daemon.Client/DaemonStreams.cs`; `src/Re.Daemon.Protocol/DaemonLimits.cs`
 
 ## Symptom
 
@@ -28,7 +28,7 @@ still consumes a sequence, so a late reader sees a detectable gap instead of a s
 
 ## Prevention
 
-The hub and session tests stall a reader, publish far more than the bound, and require the queue
-count to stay at the limit, replay to stay contiguous, the live tail to be the newest window, the
-terminal frame to survive, and adjacent sequences to show a gap. A dispose-while-publishing test
-bounds the lock/reader interaction.
+`ConcurrencyAndBackpressureTests` stalls operation and state watchers and requires bounded per-stream
+queues to overflow with a typed resync error without blocking the producer;
+`StreamTests::Operation_watch_overflow_fails_with_resync_and_cancels_only_the_stream` proves the
+client stream slot fails with `operation.resync-required` and cancels only that stream.

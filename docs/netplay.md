@@ -217,7 +217,8 @@ manifest to participate in that lazy composition.
 command child; the sidecar it starts is a durable process session in the shared process ledger.
 The module writes a private session record with the invite or local address and that process
 session id and pid, so a later process can show and stop the session without keeping module code
-alive. This is the process ledger, not a second netplay RPC; `rookd` remains a stateless gRPC edge.
+alive. This is the process ledger, not a second netplay RPC; the daemon owns the command child and
+the sidecar.
 `party leave` cancels the daemon operation when it exists and stops the sidecar by process session
 id. A foreground command keeps its parent-death watcher and removes its record when it exits.
 
@@ -225,10 +226,9 @@ id. A foreground command keeps its parent-death watcher and removes its record w
 
 A separate Rust helper (`rook-net`) is the lowest-risk path:
 
-- Rook already ships a Rust `rookd`; cargo is in the gate.
 - `iroh` is a Rust library; the C# FFI surface is undocumented (`iroh-c-ffi` README is a 50-word
   build stub), while community .NET bindings exist but are unproven for this use.
-- A helper isolates QUIC/NAT/relay code and can be packaged per RID like `rookd`.
+- A helper isolates QUIC/NAT/relay code and can be packaged per RID beside the launcher binary.
 
 The helper speaks newline-delimited JSON events on stdout and receives a per-session token through
 `ROOK_NET_TOKEN`. The control stream carries `ROOKNET1 <token>` for raw TCP or
@@ -574,10 +574,9 @@ runs a relay for the hard NAT cases.
 
 ### 11.2 Sidecar ownership and IPC
 
-The Rust `rook-net` sidecar is owned by the C# daemon through `IProcessSessions`, not by `rookd`:
+The Rust `rook-net` sidecar is owned by the daemon through `IProcessSessions`:
 
-- `rookd` stays a stateless gRPC edge; the daemon owns the command child, the sidecar and its
-  cancellation.
+- The daemon owns the command child, the sidecar and its cancellation.
 - The child is an ordinary daemon command session; the sidecar is a durable process session, so
   status and leave resolve it by id instead of needing a second netplay socket.
 - The daemon keeps the sidecar alive across UI restarts; the desktop is a client, not the owner.

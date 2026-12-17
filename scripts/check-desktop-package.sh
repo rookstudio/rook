@@ -14,7 +14,7 @@ package="${1:-$root/artifacts/rook-desktop-linux-x64}"
   exit 1
 }
 
-for file in VERSION run.sh rookd rl rook_desktop rook.desktop rook.svg; do
+for file in VERSION run.sh rl rook_desktop rook.desktop rook.svg; do
   [ -e "$package/$file" ] || {
     printf 'Desktop package is missing %s\n' "$file" >&2
     exit 1
@@ -37,10 +37,9 @@ done
   exit 1
 }
 version="$(cat "$package/VERSION")"
-daemon_version="$("$package/rookd" --version | awk '{print $2}')"
-[ "$daemon_version" = "$version" ] || {
-  printf 'daemon %s != package %s\n' "$daemon_version" "$version" >&2
+[ -n "$version" ] || {
+  printf 'Desktop package VERSION is empty\n' >&2
   exit 1
 }
 git_commit="$(git -C "$root" rev-parse --short HEAD 2>/dev/null || printf unknown)"
-printf 'desktop package OK: %s (daemon %s, commit %s)\n' "$version" "$daemon_version" "$git_commit"
+printf 'desktop package OK: %s (commit %s)\n' "$version" "$git_commit"

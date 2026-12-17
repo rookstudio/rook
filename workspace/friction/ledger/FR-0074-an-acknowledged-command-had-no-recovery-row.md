@@ -6,8 +6,8 @@
 - **Found:** 2026-12-12
 - **Fixed:** 2026-12-12
 - **Commit:** rook@0ac3bdf
-- **Guard:** test: rook/tests/Re.Application.Tests/DaemonCommandTests.cs
-- **Source:** `src/Re.Application/Operations/CommandSessionHost.cs`; `DaemonRecovery.cs`; `OperationLedger.cs`
+- **Guard:** test: rook/tests/Re.Daemon.Tests/Server/RecoveryTests.cs
+- **Source:** `src/Re.Application/Api/OperationCoordinator.cs`; `src/Re.LauncherHost/OperationStoreHostPlugin.cs`; `src/Re.Application/Operations/StoreOperationStore.cs`
 
 ## Symptom
 
@@ -29,6 +29,8 @@ is internal and defaults old rows to kernel work.
 
 ## Prevention
 
-`DaemonCommandTests` starts a real long-running command against `StoreOperationLedger`, disposes the
-host without a terminal, and requires a fresh recovery to find it as `RecoveryRequired` in the
-command host. A completed command stays `Succeeded` and is not revived.
+`RecoveryTests::Typed_inflight_rows_are_sealed_recovery_required_with_kernel_recovery_summary` seeds
+an in-flight store row, starts the typed server, and requires the operation summary, outcome, terminal
+event and store row to report `RecoveryRequired` with kernel/module diagnostics.
+`Non_cooperative_inflight_operation_is_left_for_next_start_recovery` proves a shutdown that cannot
+finish keeps the pending row for the next start instead of reviving it.

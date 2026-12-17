@@ -2,10 +2,10 @@
 
 Status: current · Owner: rook · Read next: [game-module.md](game-module.md)
 
-This document is the seam a GUI builds on. The Flutter shell in `apps/desktop` and the Rust gRPC
-adapter in `daemon` drive the real `rl` core end to end; this is still an early product surface, not a
-stable release. The contract fixes the machine surface so a graphical client does not have to parse
-terminal text or reimplement product rules.
+This document is the seam a GUI builds on. The Flutter shell in `apps/desktop` is an early product
+surface, not a stable release, and the CLI's `--json` envelope is the machine contract. The typed
+daemon client is the supported operation transport. The contract fixes the machine surface so a
+graphical client does not have to parse terminal text or reimplement product rules.
 
 ## Read the same commands as the terminal
 
@@ -292,11 +292,10 @@ never moves the version. The desktop renders this as the client card in
 the hand-off button, all driven by these payloads.
 The desktop can render both from the payload alone; the mod table is unrelated and stays content.
 
-The gRPC wire carries no game-shaped message. The home-screen read is
-`RunCommand(['overview'])`: the shell decodes `data.payload` (`LauncherOverview`) into its own
-plain models under `apps/desktop/lib/src/domain`. Adding a product payload therefore never changes
-the protocol; a game with richer state reaches the surface through the same generic
-`RunCommand`/`StartCommand` payload JSON.
+The machine contract carries no game-shaped message. The home-screen read is the `overview`
+command payload: the shell decodes `data.payload` (`LauncherOverview`) into its own plain models
+under `apps/desktop/lib/src/domain`. Adding a product payload therefore never changes the
+transport; a game with richer state reaches the surface through the same typed payload JSON.
 
 Each game row carries `installState`, a safe `installDetail`, and optional structured
 `installEvidence` (`source`, `buildId`, `updatedAt`). The evidence comes from local manifests only;
@@ -305,97 +304,42 @@ but must not invent progress for an external store.
 
 ## Run every product command
 
-The wire package stays `rook.v1`; the handshake's `protocol_version` is 1.
-The wire carries the handshake, generic command RPCs, the command event, the operation list and
-the prompt bridge. The home-screen snapshot is not a typed RPC: the shell reads it with
-`RunCommand(['overview'])` and decodes `data.payload`. Legacy game-specific RPCs remain removed
-rather than kept as a second path, and no new game-shaped message replaces them.
+Every command has a bounded one-shot `--json` result and the typed daemon protocol is the only
+daemon transport. The machine contract carries no game-shaped message; the home-screen snapshot is
+read from the `overview` command payload. Legacy game-specific payloads remain removed rather than
+kept as a second path.
 
-Every RPC must carry the daemon's per-run token in the `x-rook-token` metadata header. The
-daemon writes 32 random bytes as 64 lowercase hex characters to the first of `--token-file`,
-`$RL_PROFILE/run/rook/daemon.token`, `ROOKD_TOKEN_FILE`,
-`$XDG_RUNTIME_DIR/rook/daemon.token`, `$XDG_STATE_HOME/rook/daemon.token`,
-`$HOME/.local/state/rook/daemon.token`, or on Windows `%LOCALAPPDATA%\rook\daemon.token`, with
-`rookd.pid` beside it. Unix files use `0600` and a `0700` parent; Windows relies on the user
-profile ACL. A missing or wrong token is `UNAUTHENTICATED`; the daemon is loopback-only
-and has no TLS, so the token file is the credential. A client that does not match the daemon's
-protocol version refuses to drive it, and the server likewise rejects a mismatched `Hello` with
-`FAILED_PRECONDITION`, naming both versions. The edge port is `47654` by default; `ROOKD_PORT`
-selects an isolated edge for a developer profile.
+The endpoint follows the shared per-user layout: on Unix `daemon.sock` with a per-run
+`daemon.token` under `$XDG_RUNTIME_DIR/rook` (or `$XDG_DATA_HOME/rook/run`), with
+`ROOK_RL_DAEMON_SOCKET` as an explicit override; on Windows `%LOCALAPPDATA%\rook\run` holds
+`daemon.endpoint`, a private loopback record carrying the port and token. Unix files use `0600` in a
+`0700` directory; Windows relies on the user profile ACL. Every connection opens with a handshake
+carrying the token, wire/API versions, module contract and required capabilities. A missing or
+wrong token is `daemon.unauthorized`; version or contract skew is refused with
+`daemon.protocol-mismatch`/`daemon.api-incompatible` or reported as `daemon.restart-required`. The
+daemon is loopback/private and has no TLS, so the per-run token is the credential; it is
+regenerated on every start and re-read on every connection.
 
-`rookd` is the gRPC edge in front of the CLI's own daemon (`rl daemon run`), so a surface never
-has to reimplement a product rule, parse terminal text or run a child. The edge keeps the token and
-the gRPC limits; command execution and the operation ledger belong to the core daemon. On Unix the
-edge reaches it over a Unix socket (`RL_PROFILE` runtime root, then `ROOK_RL_DAEMON_SOCKET`, then
-`$XDG_RUNTIME_DIR/rook/daemon.sock`, then `$XDG_DATA_HOME/rook/run/daemon.sock`). On Windows the
-profile or `ROOK_RL_DAEMON_SOCKET` names the endpoint record, defaulting to
-`%APPDATA%\rook\run\daemon.endpoint`; the record carries a loopback port and a per-run token. When
-the endpoint is absent it starts `rl daemon run` once.
+The daemon owns command execution, the operation ledger, durable recovery and event history, so a
+surface never has to reimplement a product rule, parse terminal text or run a child. Bounded reads
+and short mutations use the one-shot result; long installs, repairs, mod/pack applies and Java
+installs run as daemon operations. Each operation streams progress, log, prompt and terminal
+events; a surface may detach from a live view without cancelling work, and only an explicit cancel
+asks the daemon to stop it. Progress and prompt streams use the structured CLI flags
+(`RL_PROGRESS_STREAM=1`, `RL_PROMPT_STREAM=1`), and a prompt answer is accepted only for an open
+prompt of the same operation. Limits are advertised in the handshake; a surface trusts the offered
+frame, stream and retained-history bounds. The daemon is the merged ledger: kernel operations and
+command sessions appear in one `ops list`, newest started first, and a restarted daemon exposes
+retained terminal operations and marks interrupted work as recovery-required.
 
-- `RunCommand(argv)` runs one bounded command and returns `succeeded`, the flat
-  `fields`, `payload_json` (empty when the command has no typed payload) and
-  `data_json` (the whole `data` object, including legacy root properties kept
-  beside the typed payload). A command-level refusal is a normal result with
-  `succeeded=false` and a typed `error` object; only a transport failure is a gRPC error.
-  `RunCommand(['overview'])` is the home-screen read: the decoded `payload`
-  inside `data_json` is `LauncherOverview`, with accounts plus every game's
-  status, instances, capabilities and install evidence. `succeeded=false` results
-  carry the typed `ProductError` in `data.error` and the normalized
-  `diagnostics` array.
-- `StartCommand(argv)` runs a command whose standard error matters while it
-  works (provider sign-in, setup, a foreground repair). Each stderr line arrives
-  as a `log` event, the parsed terminal result arrives as a `command` event,
-  and `finished` follows. Cancellation kills the child process. A command that
-  asks a question emits a `prompt` event; the surface answers it with
-  `AnswerPrompt(operation_id, prompt_id, ...)`. The daemon forwards that answer
-  to the child's stdin and refuses stale ids or finished operations.
-  A stderr line shaped as `{"type":"log","level":"warn","message":"..."}` becomes
-  a log event carrying that level; any other non-progress line remains an `info`
-  log event. `rl hytale logs follow --background` and its Minecraft counterpart
-  use this frame, so `attach --follow` can stream redacted records without
-  reparsing terminal text.
-
-  The daemon writes one durable record when a command session reaches any terminal: summary, status,
-error, exit code and its bounded frames. On startup it loads the newest records, lists them beside
-live work and replays their frames into the event hub, so Activity and `attach` survive a daemon
-restart. Live child processes still do not survive; the record says the operation ended, not that
-its work continued.
-
-The core daemon starts `StartCommand` children with `RL_PROGRESS_STREAM=1` and
-  `RL_PROMPT_STREAM=1`, so structured progress frames and prompt lines arrive as
-  `Progress` and `Prompt` events rather than being parsed out of prose. In the
-  core, `RL_PROGRESS_STREAM=1` forces machine progress on standard error even
-  when stdout is a terminal; when the variable is unset, redirected stdout also
-  turns it on; `RL_PROGRESS_STREAM=0` suppresses it. `RunCommand` children do not
-  get either variable and have no progress or prompt channel.
-
-Limits apply to the core daemon: `StartCommand` has a 30-minute wall clock, at
-most 8 live command sessions run at once (a further start is
-`RESOURCE_EXHAUSTED`), captured stdout is capped at 4 MiB and stderr at 1 MiB,
-and per-operation event history is bounded at 2048 frames. The edge's
-`SIGINT`/`SIGTERM` stops accepting and drains in-flight RPCs; command children
-belong to the core daemon and keep running, so a surface reattaches and resumes
-`WatchEvents` from its last sequence. `ListOperations` is the core daemon's merged
-ledger: kernel operations and command sessions in one list, newest started first.
-
-`rookd` retries the core daemon after a crash: a socket that stopped listening is treated as a
-dead core, one autostart is serialized across concurrent RPCs, and the client re-reads the token on
-every call because the edge regenerates it per run. The Flutter controller reconnects an operation
-stream from its last delivered sequence with bounded backoff.
-
-The argv never contains the executable or the global `--json`/`--no-color`
-flags; the daemon supplies those and rejects an argv that tries to repeat them.
-`RunCommand` is bounded (currently 180 seconds) and is for reads and short
-mutations. A surface must route a command declared `long-running` or
-`external-handoff` through `StartCommand`; the generated form does so by hiding
-its synchronous Run button for those commands. The Tools raw runner resolves the
-same catalog before choosing a path.
-The Flutter shell uses `rl commands` to build one generated workspace per
-installed game module: game status and instances come from `rl overview`, and every
-button comes from the declared command path and parameters. The same generator
-serves Minecraft, Sunrise and any future module; the raw runner in Tools covers
-the low-level diagnostic commands (`plan`, `plugin`, `journal`, `kernel`,
-`present`, `contain`, `kinds`, `completion`, `attach`).
+The command catalog (`rl commands`) describes every declared command path and parameter. A surface
+uses the catalog to build forms and route commands: a surface must send commands declared
+`long-running` or `external-handoff` through an operation, and the generated form hides its
+synchronous Run button for those commands. The Flutter shell uses `rl commands` to build one
+generated workspace per installed game module and `rl overview` for game status and instances; the
+same generator serves Minecraft, Sunrise and any future module. The raw runner in Tools covers the
+low-level diagnostic commands (`plan`, `plugin`, `journal`, `kernel`, `present`, `contain`,
+`kinds`, `completion`, `attach`).
 
 ## Host a GUI prompt
 
@@ -425,19 +369,16 @@ The same host services a CLI uses are the GUI's services:
 
 For a daemon-backed surface, the bridge is explicit:
 
-1. `StartCommand` forwards to the core daemon, which runs the child with `RL_PROMPT_STREAM=1` and a
-   stdin pipe.
+1. A daemon operation runs the child with `RL_PROMPT_STREAM=1` and a stdin pipe.
 2. The child's `JsonPrompt` writes one `{"type":"prompt",...}` line to stderr and waits on stdin.
-3. The core daemon turns that line into a `prompt` event and records the pending id.
-4. The surface answers with `AnswerPrompt`; the edge forwards it and the core daemon writes one
-   `promptAnswer` line to the child.
+3. The daemon turns that line into a prompt event and records the pending id.
+4. The surface answers the prompt; the daemon writes one `promptAnswer` line to the child.
 5. A stale id, a finished operation or a closed pipe is refused rather than silently choosing a
    default.
 
-`RunCommand` remains a bounded, non-interactive call: it has no question channel. A command that
-needs input must be started through `StartCommand`; the generated forms already use that path for
-`long-running` and `external-handoff` commands. `ShowAsync` is informational and does not block the
-child.
+One-shot command results have no question channel. A command that needs input runs as a daemon
+operation; the generated forms already use that path for `long-running` and `external-handoff`
+commands. `ShowAsync` is informational and does not block the child.
 
 ## Actions and consent
 
@@ -451,10 +392,10 @@ The choice is per form submission, not remembered across commands.
   and shows the returned sources, bytes, stages and refusal codes.
 - `--yes` means source and launch consent. A GUI should use explicit `--allow-sources` and
   `--allow-launch` values instead of inferring consent from a click.
-- Long installs, repairs, mod/pack applies and Java installs can be submitted to the core daemon
-  (`rl daemon start`, then a submit/attach client); the daemon streams `OperationProgress` frames.
-  `rl attach OP --follow` now streams those frames on standard error in machine mode, and the
-  desktop Tools page uses it to follow a core-daemon operation without owning the work.
+- Long installs, repairs, mod/pack applies and Java installs can run as daemon operations once
+  `rl daemon start` is running; the daemon streams `OperationProgress` frames. `rl attach OP
+  --follow` streams those frames on standard error in machine mode, and the desktop Tools page
+  uses it to follow an operation without owning the work.
 - Launch supervises the game process. A GUI that wants the game in its own process tree should call
   the launch workflow through a host instead of treating it as a fire-and-forget command.
 

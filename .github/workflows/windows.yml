@@ -1,10 +1,9 @@
 name: Windows native
 
-# Build the native Windows pieces without claiming a native game launch. The daemon endpoint
-# round trip runs here because it is the one Windows transport that cannot be exercised on Linux;
-# the desktop job proves the Flutter Windows bundle compiles and its tests pass in the same tree,
-# and the package job starts the staged desktop against the packaged launcher long enough to prove
-# the loopback connection.
+# Build the native Windows pieces without claiming a native game launch. The detached daemon
+# lifecycle runs here because it is the Windows transport that cannot be exercised on Linux; the
+# desktop job proves the Flutter Windows bundle compiles and its tests pass in the same tree, and
+# the package job builds and silently installs the per-user installer.
 on:
   push:
     branches: [main]
@@ -17,7 +16,7 @@ permissions:
 
 jobs:
   daemon:
-    name: Build and test the Windows daemon
+    name: Build and smoke the native Windows CLI
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -34,12 +33,6 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: rook/global.json
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: arduino/setup-protoc@v3
-        with:
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build rl for win-x64
         run: >-
@@ -78,21 +71,6 @@ jobs:
           path: rook/artifacts/rl-complete-win-x64/rl-complete.exe
           if-no-files-found: error
 
-      - name: Build rookd
-        run: cargo build --release --locked --manifest-path daemon/Cargo.toml
-        working-directory: rook
-
-      - name: Test the daemon
-        run: cargo test --locked --manifest-path daemon/Cargo.toml --quiet
-        working-directory: rook
-
-      - name: Test the Windows daemon endpoint
-        run: >-
-          dotnet test tests/Re.Application.Tests/Re.Application.Tests.csproj
-          --configuration Release --runtime win-x64 --nologo
-          --filter "FullyQualifiedName~DaemonEndpointTests"
-        working-directory: rook
-
       - name: Smoke the detached daemon lifecycle
         shell: pwsh
         working-directory: rook
@@ -105,36 +83,6 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "daemon status exited $LASTEXITCODE" }
           }
           finally {
-            & $rl daemon stop --no-color
-          }
-
-      - name: Smoke the rookd edge
-        shell: pwsh
-        working-directory: rook
-        run: |
-          $rl = (Resolve-Path 'src/Re.Cli.App/bin/Release/net10.0/win-x64/rl.exe').Path
-          $rookd = (Resolve-Path 'daemon/target/release/rookd.exe').Path
-          $log = Join-Path $env:RUNNER_TEMP 'rookd-edge.log'
-          $env:ROOK_RL = $rl
-          $edge = Start-Process -FilePath $rookd `
-            -ArgumentList @('--listen', '127.0.0.1:47655') `
-            -RedirectStandardOutput $log -RedirectStandardError "$log.err" `
-            -WindowStyle Hidden -PassThru
-          try {
-            $deadline = (Get-Date).AddSeconds(20)
-            do {
-              $ready = Test-NetConnection -ComputerName 127.0.0.1 -Port 47655 `
-                -InformationLevel Quiet -WarningAction SilentlyContinue
-              if ($ready) { break }
-              if ($edge.HasExited) { throw "rookd exited before listening. See $log.err" }
-              Start-Sleep -Milliseconds 100
-            } while ((Get-Date) -lt $deadline)
-            if (-not $ready) { throw 'rookd did not open 127.0.0.1:47655' }
-            $token = Join-Path $env:LOCALAPPDATA 'rook/daemon.token'
-            if (-not (Test-Path $token)) { throw "rookd did not publish $token" }
-          }
-          finally {
-            if (-not $edge.HasExited) { Stop-Process -Id $edge.Id -Force }
             & $rl daemon stop --no-color
           }
 
@@ -159,25 +107,6 @@ jobs:
 
       - name: Test every launcher assembly
         run: dotnet test --configuration Release --nologo -m:1
-        working-directory: rook
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: arduino/setup-protoc@v3
-        with:
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build rookd
-        run: cargo build --release --locked --manifest-path daemon/Cargo.toml
-        working-directory: rook
-
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-
-      - name: Desktop daemon contract
-        run: powershell -ExecutionPolicy Bypass -File scripts/check-desktop-daemon.ps1
         working-directory: rook
 
   desktop:
@@ -227,12 +156,6 @@ jobs:
         with:
           global-json-file: rook/global.json
 
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: arduino/setup-protoc@v3
-        with:
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -244,81 +167,6 @@ jobs:
       - name: Build the package and installer
         run: powershell -ExecutionPolicy Bypass -File scripts/package-windows.ps1 -CompileInstaller -RequireInstaller
         working-directory: rook
-
-      - name: Start the packaged desktop against the staged launcher
-        shell: pwsh
-        working-directory: rook
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $stage = (Resolve-Path 'artifacts/rook-win-x64').Path
-          $launcher = Join-Path $stage 'rook-launcher.exe'
-          $desktopExe = Join-Path $stage 'app/rook_desktop.exe'
-          $sandbox = Join-Path $env:RUNNER_TEMP ("rook-desktop-smoke-" + [guid]::NewGuid().ToString('N'))
-          $local = Join-Path $sandbox 'local'
-          $roaming = Join-Path $sandbox 'roaming'
-          $homeDir = Join-Path $sandbox 'home'
-          New-Item -ItemType Directory -Force -Path $local, $roaming, $homeDir | Out-Null
-          $token = Join-Path $local 'rook/daemon.token'
-          $launcherLog = Join-Path $local 'rook/logs/launcher.log'
-          $env:HOME = $homeDir
-          $env:USERPROFILE = $homeDir
-          $env:APPDATA = $roaming
-          $env:LOCALAPPDATA = $local
-          $env:ROOKD_TOKEN_FILE = $token
-          $env:ROOK_RL_DAEMON_SOCKET = (Join-Path $local 'rook/run/daemon.endpoint')
-          foreach ($name in @('RL_PROFILE', 'ROOK_RL', 'ROOKD_LISTEN', 'RL_MODULES',
-              'RL_PORTABLE_ROOT', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME',
-              'XDG_RUNTIME_DIR')) {
-            Remove-Item -Path "Env:$name" -ErrorAction SilentlyContinue
-          }
-
-          $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
-          $listener.Start()
-          $port = ([Net.IPEndPoint]$listener.LocalEndpoint).Port
-          $listener.Stop()
-          $env:ROOKD_PORT = "$port"
-
-          $desktop = $null
-          try {
-            $start = Start-Process -FilePath $launcher -ArgumentList @('--background', '--port', "$port") -PassThru -WindowStyle Hidden
-            if (-not $start.WaitForExit(60000)) { throw 'rook-launcher --background did not finish within 60 seconds' }
-            if ($start.ExitCode -ne 0) { throw "rook-launcher --background exited $($start.ExitCode)" }
-            if (-not (Test-Path -LiteralPath $token)) { throw "the launcher did not publish $token" }
-
-            $desktop = Start-Process -FilePath $desktopExe -WorkingDirectory (Join-Path $stage 'app') -PassThru
-            $deadline = (Get-Date).AddSeconds(30)
-            $connected = $false
-            while ((Get-Date) -lt $deadline) {
-              if ($desktop.HasExited) { break }
-              $connected = @(Get-NetTCPConnection -State Established -RemotePort $port `
-                -ErrorAction SilentlyContinue |
-                Where-Object { $_.OwningProcess -eq $desktop.Id }).Count -gt 0
-              if ($connected) { break }
-              Start-Sleep -Milliseconds 250
-            }
-            if (-not $connected) {
-              $logTail = if (Test-Path -LiteralPath $launcherLog) {
-                (Get-Content -LiteralPath $launcherLog -Tail 20) -join "`n"
-              }
-              else { 'no launcher log' }
-              $connections = @(Get-NetTCPConnection -RemotePort $port `
-                -ErrorAction SilentlyContinue |
-                ForEach-Object {
-                  "local=$($_.LocalAddress):$($_.LocalPort) remote=$($_.RemoteAddress):$($_.RemotePort) state=$($_.State) pid=$($_.OwningProcess)"
-                }) -join "`n"
-              throw "app/rook_desktop.exe did not connect to 127.0.0.1:$port within 30 seconds (exited=$($desktop.HasExited)).`nlauncher.log:`n$logTail`nconnections:`n$connections"
-            }
-            Write-Host "the packaged desktop connected to 127.0.0.1:$port as pid $($desktop.Id)"
-          }
-          finally {
-            if ($desktop -and -not $desktop.HasExited) {
-              Stop-Process -Id $desktop.Id -Force -ErrorAction SilentlyContinue
-            }
-            $stop = Start-Process -FilePath $launcher -ArgumentList @('--stop', '--port', "$port") -PassThru -WindowStyle Hidden
-            if (-not $stop.WaitForExit(60000)) {
-              Stop-Process -Id $stop.Id -Force -ErrorAction SilentlyContinue
-            }
-          }
 
       - name: Verify install, update and uninstall lifecycle
         run: powershell -ExecutionPolicy Bypass -File scripts/check-windows-package.ps1 -InstallSmoke -UpdateSmoke -PathSmoke

@@ -49,9 +49,6 @@ jobs:
         with:
           global-json-file: rook/global.json
 
-      # The desktop daemon builds its protobuf bindings during the gate.
-      - run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
-
       # The gate is the single authority on green: the SDK gate first, then build with
       # warnings as errors, every hermetic suite, the zero-skip and per-assembly test
       # baselines, the English-only content check, and the published executable smoke test.

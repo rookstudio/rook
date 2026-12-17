@@ -21,7 +21,6 @@ if (-not (Test-Path -LiteralPath $PackageDir)) { throw "package directory is mis
 
 $bin = Join-Path $PackageDir 'bin'
 $app = Join-Path $PackageDir 'app'
-$launcher = Join-Path $PackageDir 'rook-launcher.exe'
 $versionFile = Join-Path $PackageDir 'VERSION'
 
 function Assert-File([string]$Path) {
@@ -61,9 +60,9 @@ function Invoke-Isolated {
     foreach ($key in @($Environment.Keys)) {
         $info.EnvironmentVariables[$key] = [string]$Environment[$key]
     }
-    foreach ($key in @('ROOK_RL', 'ROOKD_TOKEN_FILE', 'ROOK_RL_DAEMON_SOCKET',
-            'ROOKD_LISTEN', 'RL_MODULES', 'RL_PORTABLE_ROOT', 'XDG_DATA_HOME',
-            'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_RUNTIME_DIR')) {
+    foreach ($key in @('ROOK_RL', 'ROOK_RL_DAEMON_SOCKET', 'RL_MODULES',
+            'RL_PORTABLE_ROOT', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME',
+            'XDG_RUNTIME_DIR')) {
         if (-not $Environment.ContainsKey($key)) {
             [void]$info.EnvironmentVariables.Remove($key)
         }
@@ -98,30 +97,6 @@ function Invoke-Isolated {
     }
 }
 
-function New-FreePort {
-    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
-    $listener.Start()
-    try { return ([Net.IPEndPoint]$listener.LocalEndpoint).Port }
-    finally { $listener.Stop() }
-}
-
-function Wait-Port([int]$Port, [bool]$Open, [int]$Seconds = 20) {
-    $deadline = (Get-Date).AddSeconds($Seconds)
-    while ((Get-Date) -lt $deadline) {
-        $client = $null
-        try {
-            $client = [Net.Sockets.TcpClient]::new()
-            $client.Connect('127.0.0.1', $Port)
-            $connected = $true
-        }
-        catch { $connected = $false }
-        finally { if ($client) { $client.Dispose() } }
-        if ($connected -eq $Open) { return }
-        Start-Sleep -Milliseconds 100
-    }
-    throw "port $Port did not become open=$Open"
-}
-
 function Stop-InstalledProcesses([string]$InstallDir) {
     $prefix = [IO.Path]::GetFullPath($InstallDir).TrimEnd('\') + '\'
     foreach ($process in @(Get-Process -ErrorAction SilentlyContinue)) {
@@ -135,8 +110,7 @@ function Stop-InstalledProcesses([string]$InstallDir) {
     }
     # A relaunch handed to another session can be absent from Get-Process in this one. WMI still
     # reports its image path, so the uninstaller does not inherit a locked file.
-    $filter = "Name='rook-launcher.exe' OR Name='rook_desktop.exe' OR " +
-        "Name='rookd.exe' OR Name='rl.exe'"
+    $filter = "Name='rook_desktop.exe' OR Name='rl.exe'"
     foreach ($process in @(Get-CimInstance Win32_Process -Filter $filter `
             -ErrorAction SilentlyContinue)) {
         try {
@@ -150,7 +124,7 @@ function Stop-InstalledProcesses([string]$InstallDir) {
     # The relaunch can run in a session where neither Get-Process nor WMI exposes its image path.
     # This script owns the temporary install tree, so terminate the known product images by name
     # before the uninstaller needs their files to be free.
-    foreach ($name in @('rook-launcher.exe', 'rook_desktop.exe', 'rookd.exe', 'rl.exe')) {
+    foreach ($name in @('rook_desktop.exe', 'rl.exe')) {
         Start-Process -FilePath 'taskkill.exe' -ArgumentList @('/F', '/IM', $name) `
             -Wait -WindowStyle Hidden -ErrorAction SilentlyContinue | Out-Null
     }
@@ -169,11 +143,9 @@ function Assert-PathEntriesEqual([string]$Before, [string]$After, [string]$Messa
     }
 }
 
-Assert-File $launcher
 Assert-File $versionFile
 Assert-File (Join-Path $bin 'rl.exe')
 Assert-File (Join-Path $bin 'rl-complete.exe')
-Assert-File (Join-Path $bin 'rookd.exe')
 Assert-File (Join-Path $bin 'e_sqlite3.dll')
 Assert-File (Join-Path $bin 'libSkiaSharp.dll')
 Assert-Directory (Join-Path $bin 'modules')
@@ -184,7 +156,7 @@ Assert-File (Join-Path $PackageDir 'LICENSE')
 $version = (Get-Content -LiteralPath $versionFile -Raw).Trim()
 if (-not $version) { throw 'VERSION is empty' }
 
-$expectedBin = @('rl.exe', 'rl-complete.exe', 'rookd.exe', 'e_sqlite3.dll', 'libSkiaSharp.dll', 'modules')
+$expectedBin = @('rl.exe', 'rl-complete.exe', 'e_sqlite3.dll', 'libSkiaSharp.dll', 'modules')
 $actualBin = @(Get-ChildItem -LiteralPath $bin | Select-Object -ExpandProperty Name)
 $missing = @($expectedBin | Where-Object { $_ -notin $actualBin })
 $extra = @($actualBin | Where-Object { $_ -notin $expectedBin })
@@ -229,7 +201,6 @@ $environment = @{
     APPDATA = $roaming
     LOCALAPPDATA = $local
     ROOK_RL = (Join-Path $bin 'rl.exe')
-    ROOKD_TOKEN_FILE = (Join-Path $local 'rook/daemon.token')
     ROOK_RL_DAEMON_SOCKET = (Join-Path $local 'rook/run/daemon.endpoint')
 }
 
@@ -243,31 +214,10 @@ try {
     if ($result.ExitCode -ne 0 -or $result.Output -notmatch 'module') {
         throw "rl --help failed: $($result.Output)$($result.Error)"
     }
-    $result = Invoke-Isolated (Join-Path $bin 'rookd.exe') @('--version') $environment 60
-    if ($result.ExitCode -ne 0 -or $result.Output -notmatch 'rookd') {
-        throw "rookd --version failed: $($result.Output)$($result.Error)"
-    }
-
-    Write-Host 'Checking the staged launcher backend'
-    $port = New-FreePort
-    $result = Invoke-Isolated $launcher @('--background', '--port', $port) $environment 60 -NoRedirect
-    if ($result.ExitCode -ne 0) {
-        $log = Join-Path $local 'rook/logs/launcher.log'
-        if (Test-Path -LiteralPath $log) { Write-Host (Get-Content -LiteralPath $log -Raw) }
-        throw "rook-launcher --background failed: $($result.Output)$($result.Error)"
-    }
-    Wait-Port $port $true 20
-    if (-not (Test-Path -LiteralPath $environment.ROOKD_TOKEN_FILE)) {
-        throw 'the launcher did not publish the edge token'
-    }
-    $result = Invoke-Isolated $launcher @('--stop', '--port', $port) $environment 60 -NoRedirect
-    if ($result.ExitCode -ne 0) { throw "rook-launcher --stop failed: $($result.Error)" }
-    Wait-Port $port $false 20
-    Write-Host "launcher backend passed on 127.0.0.1:$port"
 
     if ($RequireSignature) {
-        foreach ($file in @($launcher, (Join-Path $bin 'rl.exe'),
-                (Join-Path $bin 'rl-complete.exe'), (Join-Path $bin 'rookd.exe'),
+        foreach ($file in @((Join-Path $bin 'rl.exe'),
+                (Join-Path $bin 'rl-complete.exe'),
                 (Join-Path $bin 'e_sqlite3.dll'), (Join-Path $bin 'libSkiaSharp.dll'),
                 (Join-Path $app 'rook_desktop.exe'))) {
             $signature = Get-AuthenticodeSignature -LiteralPath $file
@@ -303,8 +253,8 @@ try {
                 "/DIR=`"$installDir`""
             )
             if ($install.ExitCode -ne 0) { throw "installer exited with $($install.ExitCode)" }
-            Assert-File (Join-Path $installDir 'rook-launcher.exe')
             Assert-File (Join-Path $installDir 'bin/rl.exe')
+            Assert-File (Join-Path $installDir 'bin/rl-complete.exe')
             Assert-File (Join-Path $installDir 'bin/e_sqlite3.dll')
             Assert-File (Join-Path $installDir 'bin/libSkiaSharp.dll')
             Assert-File (Join-Path $installDir 'app/rook_desktop.exe')
@@ -315,7 +265,6 @@ try {
                 APPDATA = $roaming
                 LOCALAPPDATA = $local
                 ROOK_RL = (Join-Path $installDir 'bin/rl.exe')
-                ROOKD_TOKEN_FILE = (Join-Path $local 'rook/daemon.token')
                 ROOK_RL_DAEMON_SOCKET = (Join-Path $local 'rook/run/daemon.endpoint')
             }
             $result = Invoke-Isolated (Join-Path $installDir 'bin/rl.exe') @('--version') $installedEnv 60
@@ -323,34 +272,11 @@ try {
                 throw "installed rl --version failed: $($result.Output)$($result.Error)"
             }
 
-            $installedPort = New-FreePort
-            $result = Invoke-Isolated (Join-Path $installDir 'rook-launcher.exe') @('--background', '--port', $installedPort) $installedEnv 60 -NoRedirect
-            if ($result.ExitCode -ne 0) { throw "installed launcher failed: $($result.Error)" }
-            Wait-Port $installedPort $true 20
-            $result = Invoke-Isolated (Join-Path $installDir 'rook-launcher.exe') @('--stop', '--port', $installedPort) $installedEnv 60 -NoRedirect
-            if ($result.ExitCode -ne 0) { throw "installed launcher stop failed: $($result.Error)" }
-            Wait-Port $installedPort $false 20
-
             $pathAfter = (Get-ItemProperty -Path 'HKCU:\Environment' -Name Path -ErrorAction SilentlyContinue).Path
             if ($pathAfter -ne $pathBefore) { throw 'the /NOPATH install changed the user PATH' }
 
             if ($UpdateSmoke) {
-                Write-Host 'Checking the seamless update contract (/WAITPID, stop, /RELAUNCH)'
-                $updatePort = New-FreePort
-                $result = Invoke-Isolated (Join-Path $installDir 'rook-launcher.exe') @('--background', '--port', $updatePort) $installedEnv 60 -NoRedirect
-                if ($result.ExitCode -ne 0) { throw "update preflight launcher failed: $($result.Error)" }
-                Wait-Port $updatePort $true 20
-
-                # The preflight launcher owns a non-default port, so the installer's own --stop
-                # leaves it alive. Stop it explicitly before the update; stopping it afterwards
-                # would stop the freshly relaunched edge instead.
-                $result = Invoke-Isolated (Join-Path $installDir 'rook-launcher.exe') @(
-                    '--stop', '--port', $updatePort) $installedEnv 60 -NoRedirect
-                if ($result.ExitCode -ne 0) {
-                    throw "update preflight launcher stop failed: $($result.Error)"
-                }
-                Wait-Port $updatePort $false 20
-
+                Write-Host 'Checking the seamless update contract (/WAITPID, /RELAUNCH)'
                 $sleeper = Start-Process -FilePath (Get-Command powershell.exe).Source -PassThru -WindowStyle Hidden -ArgumentList @(
                     '-NoProfile', '-Command', 'Start-Sleep -Seconds 5'
                 )
@@ -374,7 +300,7 @@ try {
                 $deadline = (Get-Date).AddSeconds(60)
                 $prefix = [IO.Path]::GetFullPath($installDir).TrimEnd('\') + '\'
                 while ((Get-Date) -lt $deadline) {
-                    $relaunched = Get-Process -Name 'rook-launcher' -ErrorAction SilentlyContinue |
+                    $relaunched = Get-Process -Name 'rook_desktop' -ErrorAction SilentlyContinue |
                         Where-Object {
                             try {
                                 return -not $_.Path -or
@@ -396,7 +322,7 @@ try {
                     $relaunched = [pscustomobject]@{ Id = 'installer-log' }
                 }
                 if (-not $relaunched) {
-                    $seen = @(Get-Process -Name 'rook-launcher' -ErrorAction SilentlyContinue |
+                    $seen = @(Get-Process -Name 'rook_desktop' -ErrorAction SilentlyContinue |
                         ForEach-Object {
                             try { "$($_.Id):$($_.Path)" } catch { "$($_.Id):<path unavailable>" }
                         })
@@ -404,10 +330,10 @@ try {
                         (Get-Content $updateLog -Tail 12) -join ' | '
                     }
                     else { 'no installer log' }
-                    throw "the update installer did not relaunch the installed launcher. Seen: $($seen -join ', '). Log: $logTail"
+                    throw "the update installer did not relaunch the installed desktop. Seen: $($seen -join ', '). Log: $logTail"
                 }
                 if ($relaunched.Id -ne 'installer-log') {
-                    Write-Host "update stopped the old edge and relaunched pid $($relaunched.Id)"
+                    Write-Host "update relaunched desktop pid $($relaunched.Id)"
                 }
                 Stop-InstalledProcesses $installDir
             }

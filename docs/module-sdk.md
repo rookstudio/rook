@@ -197,7 +197,7 @@ the shape check.
 - plugins (`AddPlugin`) that declare commands, components, exports and extension points;
 - one game status (`AddGame`) per game: setup steps, install evidence, capabilities, the account
   binding and every instance the game owns, returned from a single local read;
-- read-only doctor probes (`AddDoctorProbe`) and daemon operation handlers (`AddDaemonHandler`);
+- read-only doctor probes (`AddDoctorProbe`);
 - account providers (`AddAccountProvider`), shared-profile adapters (`AddShareGame`) and
   server browsers through the seeded `ServerBrowserRegistry`;
 - content-sort providers (`AddContentSortProvider`), launch extensions (`AddLaunchExtension`) and

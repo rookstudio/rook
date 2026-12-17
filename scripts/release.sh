@@ -32,10 +32,6 @@ desktop_version() {
     sed -n 's/^version:[[:space:]]*\([^+]*\).*/\1/p' apps/desktop/pubspec.yaml | head -1
 }
 
-daemon_version() {
-    sed -n 's/^version = "\([^"]*\)"/\1/p' daemon/Cargo.toml | head -1
-}
-
 desktop_default_version() {
     sed -n "s/.*defaultValue: '\([^']*\)'.*/\1/p" apps/desktop/lib/src/version.dart | head -1
 }
@@ -50,14 +46,10 @@ check_versions() {
     [ -n "$current" ] || die 'Directory.Build.props has no Version'
     [ "$(desktop_version)" = "$current" ] || die \
         "desktop pubspec version $(desktop_version) does not match launcher $current"
-    [ "$(daemon_version)" = "$current" ] || die \
-        "daemon Cargo.toml version $(daemon_version) does not match launcher $current"
     [ "$(desktop_default_version)" = "$current" ] || die \
         "desktop version.dart default $(desktop_default_version) does not match launcher $current"
     [ "$(windows_version)" = "$current" ] || die \
         "Windows Runner.rc version $(windows_version) does not match launcher $current"
-    grep -q "^version = \"$current\"$" daemon/Cargo.lock || die \
-        "daemon Cargo.lock does not carry rookd $current; run cargo update --workspace"
 }
 
 require_clean() {
@@ -103,11 +95,6 @@ case "${1:-}" in
         sed -i.bak -E "s|^version:[[:space:]]*[^+]+(\+[0-9]+)?|version: $pub_version|" \
             apps/desktop/pubspec.yaml
         rm -f apps/desktop/pubspec.yaml.bak
-        sed -i.bak -E "s|^version = \"[^\"]+\"$|version = \"$target\"|" daemon/Cargo.toml
-        rm -f daemon/Cargo.toml.bak
-        sed -i.bak -E "/^name = \"rookd\"$/,/^version = / s|^version = \"[^\"]+\"$|version = \"$target\"|" \
-            daemon/Cargo.lock
-        rm -f daemon/Cargo.lock.bak
         sed -i.bak -E "s|defaultValue: '[^']*'|defaultValue: '$target'|" \
             apps/desktop/lib/src/version.dart
         rm -f apps/desktop/lib/src/version.dart.bak

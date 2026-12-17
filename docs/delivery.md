@@ -12,7 +12,7 @@ commands are `rl update check|apply|rollback`, `rl update desktop check|apply|ro
 | Artifact | Root | Updated by |
 |---|---|---|
 | CLI (`rl` + bundled platform modules) | `${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli` | `scripts/install.sh`, `rl update apply` |
-| Desktop bundle (`rookd`, Flutter shell, its own `rl`) | `${XDG_DATA_HOME:-$HOME/.local/share}/rook/app` | `scripts/install-desktop.sh`, `rl update desktop apply` |
+| Desktop bundle (Flutter shell, its own `rl`) | `${XDG_DATA_HOME:-$HOME/.local/share}/rook/app` | `scripts/install-desktop.sh`, `rl update desktop apply` |
 | User modules (games, providers, shared kits) | `${XDG_DATA_HOME:-$HOME/.local/share}/rook/user-modules` | `rl module *` |
 | Product state, instances, accounts | `${XDG_DATA_HOME:-$HOME/.local/share}/rook` | product commands |
 | Product database | `${XDG_DATA_HOME:-$HOME/.local/share}/rook/product.db` | the launcher |
@@ -123,13 +123,13 @@ names a different archive, version, channel or build fails closed before the swa
 `stable` and `beta`. The single official `update.json` is the latest release; a stable launcher
 therefore never applies a beta build even when the manifest is newer.
 
-**Daemon rule.** `rl update apply` never kills active work. It restarts a running daemon only when
-the daemon reports no active operations, no game session is running, and the updater is not itself
-daemon-hosted. Otherwise it reports a deferred restart (naming the active operations or running
-game sessions when present). `rl daemon status` compares the daemon's launcher version and
-wire-protocol version with the CLI and prints a `Skew` field when they differ. Direct `rl` commands
-that submit work first refuse a daemon from another protocol generation instead of executing a shape
-it may misread.
+**Daemon rule.** `rl update apply` never kills active work. It drains and restarts a running typed
+daemon only when the daemon reports no active operations, no game session is running and it is not
+already draining; an incompatible daemon is reported as restart required, never stopped. Otherwise it
+reports a deferred restart (naming the active operations or running game sessions when present).
+`rl daemon status` compares the daemon's launcher version and wire-protocol version with the CLI and
+prints a `Skew` field when they differ. Direct `rl` commands that submit work first refuse a daemon
+from another protocol generation instead of executing a shape it may misread.
 
 ## Module install and update
 
@@ -213,8 +213,8 @@ not turn a completed on-disk install into a failed one.
 | Manifest schema | `module.json` `schemaVersion` | Unknown version refused by every surface |
 | Signature version | `module.json` `signatureVersion` | 1 = entry only (permissive only), 2 = every regular file (permissive only), 3 = every regular file + declarations, 4 = declarations + dependency graph (required by pinned) |
 | Registry schema | signed registry `schemaVersion` | Unknown version refuses the whole document |
-| Daemon protocol | `DaemonProtocol.CurrentVersion` | Reported in the status handshake |
-| Desktop bundle | `VERSION` + `rookd --version` | `run.sh` refuses a mismatched pair |
+| Daemon wire | `DaemonWire.WireVersion` | Reported in the typed daemon handshake |
+| Desktop bundle | `VERSION` | `rl update desktop apply` refuses a mismatched archive |
 
 ## Failure matrix
 
@@ -256,7 +256,7 @@ dotnet test tests/Re.Cli.Tests --filter "FullyQualifiedName~ModuleRegistryTests|
 dotnet test tests/Re.GameKit.Tests --filter FullyQualifiedName~DeliveryTransactionTests
 
 # daemon handshake and generation reload
-dotnet test tests/Re.Application.Tests --filter FullyQualifiedName~DaemonGatewayTests
+dotnet test tests/Re.Daemon.Tests
 scripts/check-daemon-hot-reload.sh artifacts/rl-publish/rl
 
 # whole repository
@@ -271,9 +271,9 @@ scripts/check-daemon-hot-reload.sh artifacts/rl-publish/rl
   `RL_REVOCATION_PREVIOUS_TRUST_KEY`); no previous key is shipped by default. The registry anchor
   is still single-key, so rotating it remains a trusted launcher/installer change followed by
   re-signing that role. Module manifests already accept a configured key set.
-- Windows daemon transport, token paths and desktop build are implemented and covered by the native
-  Windows workflow; Windows install roots and live game checks remain unverified. macOS daemons and
-  install roots are unverified.
+- Windows daemon endpoint, token paths and desktop build are implemented and covered by the native
+  Windows workflow; Windows install roots and live game checks remain unverified. macOS daemon
+  packaging and install roots are unverified.
 - The desktop bundle is updated by `rl update desktop apply`; Settings stages the signed bundle and
   the next `run.sh` launch swaps it. This is not a background updater: the user still quits and
   reopens the shell.

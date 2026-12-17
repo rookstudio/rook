@@ -228,7 +228,7 @@ sed \
   -e "s|^Icon=.*|Icon=$icon|" \
   "$app/rook.desktop" >"$desktop"
 install -m644 "$app/rook.svg" "$icon"
-chmod +x "$app/run.sh" "$app/rook_desktop" "$app/rookd" "$app/rl"
+chmod +x "$app/run.sh" "$app/rook_desktop" "$app/rl"
 command -v update-desktop-database >/dev/null 2>&1 && \
   update-desktop-database "$(dirname "$desktop")" >/dev/null 2>&1 || true
 printf 'Installed Rook %s at %s\n' "$(cat "$app/VERSION")" "$app"

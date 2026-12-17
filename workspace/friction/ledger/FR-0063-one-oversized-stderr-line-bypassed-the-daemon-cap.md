@@ -6,8 +6,9 @@
 - **Found:** 2026-12-12
 - **Fixed:** 2026-12-12
 - **Commit:** rook@718e988
-- **Guard:** test: rook/tests/Re.Application.Tests/DaemonCommandTests.cs
-- **Source:** `src/Re.Application/Operations/CommandSessionHost.cs`
+- **Guard:** test: rook/tests/Re.Daemon.Tests/Server/ConcurrencyAndBackpressureTests.cs
+- **Guard:** test: rook/tests/Re.Daemon.Tests/Protocol/HandshakeAndCodesTests.cs
+- **Source:** `src/Re.Application/Api/OperationCoordinator.cs`; `src/Re.Daemon.Protocol/DaemonLimits.cs`
 
 ## Symptom
 
@@ -27,5 +28,8 @@ keeps the newest lines.
 
 ## Prevention
 
-`An_oversized_stderr_line_is_truncated_before_decode` feeds a 200 KB line through a 64-byte bound
-and requires exactly one truncated line followed by the next line.
+`OperationCoordinator.Log` bounds every redacted log line with `BoundUtf8(..., MaxLogLineUtf8Bytes)`
+(16 KiB). `ConcurrencyAndBackpressureTests::Stalled_operation_watcher_overflows_with_resync_error_without_blocking_producer`
+requires emitted log events to stay within `DaemonLimits.MaxLogLineUtf8Bytes`, and
+`HandshakeAndCodesTests::Limits_match_the_documented_bounds_and_per_kind_payload_ceilings` pins the
+limit.

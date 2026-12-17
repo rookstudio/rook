@@ -49,8 +49,8 @@ rl --profile /tmp/rook-dev status
 RL_PROFILE=/tmp/rook-dev rl daemon start
 ```
 
-The daemon and isolated command workers receive the same `--profile`, and `rookd` resolves its
-token, pid and core socket under that profile. Use a fresh profile for tests; it never touches the
+The daemon and isolated command workers receive the same `--profile`, and the daemon resolves its
+endpoint, token and pid under that profile. Use a fresh profile for tests; it never touches the
 per-user store or modules.
 
 ## Boundaries

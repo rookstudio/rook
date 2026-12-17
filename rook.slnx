@@ -36,6 +36,7 @@
   <Folder Name="/Tools/">
     <Project Path="tools/Re.Cli.Completion/Re.Cli.Completion.csproj" />
     <Project Path="tools/Re.ContractGen/Re.ContractGen.csproj" />
+    <Project Path="tools/Re.Daemon.AotProbe/Re.Daemon.AotProbe.csproj" />
     <Project Path="tools/Re.ReleaseInventory/Re.ReleaseInventory.csproj" />
     <Project Path="tools/Re.SandboxProbe/Re.SandboxProbe.csproj" />
   </Folder>

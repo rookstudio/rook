@@ -1,9 +1,9 @@
 name: macOS native
 
-# Builds the native CLI, the daemon and the desktop bundle on Apple silicon, then runs the endpoint
-# unit tests, a detached daemon smoke and the desktop's analyze/unit tests. This is build/integration
-# evidence, not a live game claim and not a signing/notarization claim: no game client is installed
-# on the runner and the desktop is not started here.
+# Builds the native CLI and the desktop bundle on Apple silicon, runs the detached daemon smoke and
+# the desktop's analyze/unit tests. This is build/integration evidence, not a live game claim and
+# not a signing/notarization claim: no game client is installed on the runner and the desktop is not
+# started here.
 on:
   push:
     branches: [main]
@@ -39,27 +39,11 @@ jobs:
         with:
           global-json-file: rook/global.json
 
-      - uses: dtolnay/rust-toolchain@stable
-
-      - name: Install protobuf
-        run: brew install protobuf
-
       - name: Build the native CLI
         working-directory: rook
         run: >-
           dotnet build src/Re.Cli.App/Re.Cli.App.csproj
           --configuration Release --runtime osx-arm64 --self-contained false --nologo
-
-      - name: Build the daemon
-        working-directory: rook
-        run: cargo build --release --locked --manifest-path daemon/Cargo.toml
-
-      - name: Test the daemon endpoint
-        working-directory: rook
-        run: >-
-          dotnet test tests/Re.Application.Tests/Re.Application.Tests.csproj
-          --configuration Release --nologo
-          --filter "FullyQualifiedName~DaemonEndpointTests"
 
       - name: Smoke the detached daemon
         shell: bash

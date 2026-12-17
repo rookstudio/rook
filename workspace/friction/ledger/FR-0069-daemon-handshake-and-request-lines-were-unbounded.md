@@ -6,8 +6,9 @@
 - **Found:** 2026-12-12
 - **Fixed:** 2026-12-12
 - **Commit:** rook@eb62b73
-- **Guard:** test: rook/tests/Re.Application.Tests/DaemonSocketTests.cs
-- **Source:** `src/Re.Application/Operations/DaemonServer.cs`; `src/Re.Application/Operations/DaemonProtocol.cs`
+- **Guard:** test: rook/tests/Re.Daemon.Tests/Protocol/MalformedFrameTests.cs
+- **Guard:** test: rook/tests/Re.Daemon.Tests/Server/HandshakeAndAuthTests.cs
+- **Source:** `src/Re.Daemon.Protocol/DaemonFrameCodec.cs`; `src/Re.Daemon.Protocol/DaemonHandshake.cs`; `src/Re.Daemon.Protocol/DaemonLimits.cs`
 
 ## Symptom
 
@@ -29,6 +30,7 @@ the operation, if any, keeps running.
 
 ## Prevention
 
-`Bounded_reader_refuses_an_oversized_line` requires the refusal before the string grows, and
-`Bounded_reader_preserves_lines_after_the_first` proves the read-ahead does not swallow the next
-request.
+`MalformedFrameTests::Oversized_header_lengths_are_rejected_at_the_header_boundary_before_body_read`
+and `Control_and_regular_frame_limits_are_enforced_on_write_and_post_decode` require bounded typed
+frames refused before body allocation. `HandshakeAndAuthTests` proves non-Hello first frames, header
+skew, oversize and handshake timeouts close without occupying a connection slot forever.

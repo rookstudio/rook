@@ -6,8 +6,9 @@
 - **Found:** 2026-12-12
 - **Fixed:** 2026-12-12
 - **Commit:** rook@0ac3bdf
-- **Guard:** test: rook/daemon/src/tests.rs
-- **Source:** `daemon/src/backend.rs`
+- **Guard:** test: rook/tests/Re.Daemon.Tests/Protocol/FramingResilienceTests.cs
+- **Guard:** test: rook/tests/Re.Daemon.Tests/Server/MalformedAndOversizeTests.cs
+- **Source:** `src/Re.Daemon.Protocol/DaemonLimits.cs`; `src/Re.Daemon.Protocol/DaemonFrameCodec.cs`
 
 ## Symptom
 
@@ -27,6 +28,9 @@ endless line; it is a finite bound, not an unbounded allocation.
 
 ## Prevention
 
-`a_frame_at_the_producer_cap_with_worst_case_escaping_is_accepted` feeds 24 MiB of worst-case
-escaped `<` and fails against the old 16 MiB value; the boundary test pins exactly-at-limit
-acceptance and one-byte-over refusal.
+`FramingResilienceTests::Event_control_and_reply_writers_enforce_exact_boundaries_before_writing`
+and `Outcome_reply_carries_a_near_bound_terminal_result_and_refuses_an_over_bound_envelope` pin
+exactly-at-limit acceptance and one-byte-over refusal;
+`MalformedAndOversizeTests::Near_limit_terminal_result_roundtrips_within_the_outcome_envelope_headroom`
+roundtrips a near-limit terminal result over the server. `DaemonLimits` publishes the finite frame
+and outcome-reply bounds.

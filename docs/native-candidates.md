@@ -39,5 +39,5 @@ embedded pack catalog that a sidecar cannot avoid copying.
 
 ## Existing native code
 
-`rook/daemon` (`rookd`, gRPC edge and GUI spawner) and `rook-modules/net` (`rook-net`, iroh tunnel)
-are Rust, but neither owns a file tree, archive or digest kernel that a CLI command could reuse.
+`rook-modules/net` (`rook-net`, iroh tunnel) is Rust, but it does not own a file tree, archive or
+digest kernel that a CLI command could reuse.

@@ -250,9 +250,6 @@ step 'desktop payload contract'
 if command -v flutter >/dev/null 2>&1; then
     step 'desktop analyze and unit tests'
     (cd apps/desktop && flutter analyze && flutter test) || fail 'desktop tests'
-
-    step 'desktop daemon integration'
-    ./scripts/check-desktop-daemon.sh || fail 'desktop transport contract'
 else
     printf '\ndesktop checks skipped: flutter is not installed on this host\n'
 fi
@@ -290,8 +287,23 @@ compare_test_baseline "$actual_totals" "$TEST_BASELINE" || \
 rm -f "$actual_totals"
 printf 'test baseline holds for %s assemblies\n' "$(grep -vc '^#\|^$' "$TEST_BASELINE")"
 
-step 'daemon tests'
-cargo test --locked --manifest-path daemon/Cargo.toml --quiet || fail 'daemon tests'
+step 'daemon protocol and client AOT probe'
+rm -rf artifacts/daemon-aot-probe
+# PublishAot lives in the probe project: passing it as a global -p: property would enable the AOT
+# analyzers on the non-AOT shared contract assemblies (Re.Product/Re.Module.Contracts) and fail
+# there instead of testing the daemon protocol/client surface this probe owns.
+dotnet publish tools/Re.Daemon.AotProbe/Re.Daemon.AotProbe.csproj \
+  --configuration Release \
+  --runtime linux-x64 \
+  -p:NuGetAudit=false \
+  --output artifacts/daemon-aot-probe \
+  --nologo || fail 'publish daemon protocol/client AOT probe'
+[ -x artifacts/daemon-aot-probe/Re.Daemon.AotProbe ] || \
+  fail 'daemon AOT probe binary is missing or not executable'
+probe_output=$(artifacts/daemon-aot-probe/Re.Daemon.AotProbe) || \
+  fail 'daemon protocol/client AOT probe failed'
+[ "$probe_output" = 'daemon-aot-probe ok' ] || \
+  fail "daemon protocol/client AOT probe returned unexpected output: $probe_output"
 
 # One packaging owner: the release archive is built and checked exactly as `install-local.sh`
 # builds it, so a local developer install cannot drift from the gate's artifact.
@@ -395,9 +407,6 @@ env "${smoke_env[@]}" "$smoke_root/artifact/rl" account login offline --name Smo
   >/dev/null || fail 'archived rl could not create an offline account through its account module'
 env "${smoke_env[@]}" "$smoke_root/artifact/rl" account list | grep -q 'SmokeUser' || \
   fail 'archived rl did not persist the offline account'
-
-step 'daemon attach ownership'
-./scripts/check-daemon-attach.sh "$smoke_root/artifact/rl" || fail 'daemon attach ownership'
 
 step 'daemon module hot reload'
 ./scripts/check-daemon-hot-reload.sh "$smoke_root/artifact/rl" || fail 'daemon module hot reload'

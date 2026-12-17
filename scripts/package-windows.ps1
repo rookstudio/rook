@@ -4,8 +4,7 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1 -CompileInstaller
 #
 # Layout produced under artifacts\rook-win-x64:
-#   rook-launcher.exe
-#   bin\rl.exe, bin\rl-complete.exe, bin\rookd.exe, bin\e_sqlite3.dll, bin\libSkiaSharp.dll, bin\modules\
+#   bin\rl.exe, bin\rl-complete.exe, bin\e_sqlite3.dll, bin\libSkiaSharp.dll, bin\modules\
 #   app\rook_desktop.exe, app\data\...
 #   VERSION, LICENSE, LICENSES\
 #
@@ -116,15 +115,6 @@ Invoke-Checked 'dotnet' @(
     '--nologo'
 )
 
-Write-Host 'Building rookd and rook-launcher'
-Invoke-Checked 'cargo' @(
-    'build', '--release', '--locked',
-    '--manifest-path', 'daemon/Cargo.toml',
-    '--bin', 'rookd', '--bin', 'rook-launcher'
-)
-Copy-Item -LiteralPath (Join-Path $root 'daemon/target/release/rookd.exe') -Destination $bin
-Copy-Item -LiteralPath (Join-Path $root 'daemon/target/release/rook-launcher.exe') -Destination $stage
-
 Write-Host 'Publishing base modules'
 $modulesRoot = Join-Path $root 'modules'
 $publishedModules = @()
@@ -163,7 +153,7 @@ Get-ChildItem -LiteralPath $bin -Recurse -File |
     Where-Object { $_.Extension -in '.pdb', '.xml' } |
     Remove-Item -Force
 
-$expectedBin = @('rl.exe', 'rl-complete.exe', 'rookd.exe', 'e_sqlite3.dll', 'libSkiaSharp.dll', 'modules')
+$expectedBin = @('rl.exe', 'rl-complete.exe', 'e_sqlite3.dll', 'libSkiaSharp.dll', 'modules')
 $actualBin = @(Get-ChildItem -LiteralPath $bin | Select-Object -ExpandProperty Name)
 $missing = @($expectedBin | Where-Object { $_ -notin $actualBin })
 $extra = @($actualBin | Where-Object { $_ -notin $expectedBin })
@@ -199,10 +189,8 @@ Set-Content -LiteralPath (Join-Path $stage 'VERSION') -Value $Version -NoNewline
 $signFiles = @(
     (Join-Path $bin 'rl.exe'),
     (Join-Path $bin 'rl-complete.exe'),
-    (Join-Path $bin 'rookd.exe'),
     (Join-Path $bin 'e_sqlite3.dll'),
-    (Join-Path $bin 'libSkiaSharp.dll'),
-    (Join-Path $stage 'rook-launcher.exe')
+    (Join-Path $bin 'libSkiaSharp.dll')
 )
 if (-not $SkipDesktop) {
     $signFiles += (Join-Path $app 'rook_desktop.exe')
@@ -268,10 +256,8 @@ if ($RequireSignature) {
     $verify = @(
         (Join-Path $bin 'rl.exe'),
         (Join-Path $bin 'rl-complete.exe'),
-        (Join-Path $bin 'rookd.exe'),
         (Join-Path $bin 'e_sqlite3.dll'),
-        (Join-Path $bin 'libSkiaSharp.dll'),
-        (Join-Path $stage 'rook-launcher.exe')
+        (Join-Path $bin 'libSkiaSharp.dll')
     )
     if (-not $SkipDesktop) { $verify += (Join-Path $app 'rook_desktop.exe') }
     if ($installer) { $verify += $installer.FullName }

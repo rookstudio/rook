@@ -14,13 +14,17 @@ internal sealed class SandboxBroker
     private readonly Func<int, string>? _tokenGenerator;
     private readonly ISandboxPolicyEpochStore? _policyEpochStore;
     private readonly ISandboxApprovalStore? _approvalStore;
+    private readonly ISandboxCheckpointStore? _checkpointStore;
     private readonly Dictionary<string, ResourceRecord> _resources = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ApprovalRecord> _approvals = new(StringComparer.Ordinal);
     private readonly Dictionary<string, PlanRecord> _plans = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SandboxDelegationRecord> _delegations = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SandboxStoredFlowSession> _flowSessions = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, SandboxStoredCheckpoint> _checkpoints = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, SandboxStoredContinuation> _continuations = new(StringComparer.Ordinal);
     private readonly HashSet<string> _activeFlowSessions = new(StringComparer.Ordinal);
     private bool _approvalsChanged;
+    private bool _checkpointsChanged;
     private long _policyEpoch;
 
     internal SandboxBroker(
@@ -28,13 +32,15 @@ internal sealed class SandboxBroker
         ISandboxOperationJournal? journal = null,
         Func<int, string>? tokenGenerator = null,
         ISandboxPolicyEpochStore? policyEpochStore = null,
-        ISandboxApprovalStore? approvalStore = null)
+        ISandboxApprovalStore? approvalStore = null,
+        ISandboxCheckpointStore? checkpointStore = null)
     {
         _ledger = ledger ?? new SandboxInMemoryOperationLedger();
         _journal = journal;
         _tokenGenerator = tokenGenerator;
         _policyEpochStore = policyEpochStore;
         _approvalStore = approvalStore;
+        _checkpointStore = checkpointStore;
         _policyEpoch = policyEpochStore?.Read() ?? 1;
         if (approvalStore is not null)
             LoadApprovalStateLocked();
@@ -1351,6 +1357,504 @@ internal sealed class SandboxBroker
         {
             plan.State = SandboxPlanState.Committed;
         }
+    }
+
+    /// <summary>Records one completed checkpoint boundary from a selected resource handle under
+    /// the policy lock. The checkpoint joins the current session taint with the resource labels,
+    /// refuses downgrade or secret boundary crossing, and binds the current epoch and lifetime to
+    /// the source handle.</summary>
+    internal SandboxBrokerResult<SandboxCheckpointHandle> RecordCheckpoint(
+        SandboxInvocationBinding invocation,
+        SandboxCheckpointRequest request,
+        DateTimeOffset now)
+    {
+        lock (_gate)
+        {
+            return WithPolicyLock(() => WithCheckpointStateLocked(() =>
+            {
+                var limits = SandboxChannelLimits.Default;
+                if (request is null || !request.IsWellFormed(limits))
+                {
+                    return SandboxBrokerResult<SandboxCheckpointHandle>.Denied(
+                        new(SandboxBrokerRefusalReason.InvalidRequest, "checkpoint request is invalid"));
+                }
+
+                if (!SandboxFlowPolicy.TryNormalize(request.FlowLabels, out _))
+                {
+                    return SandboxBrokerResult<SandboxCheckpointHandle>.Denied(
+                        new(SandboxBrokerRefusalReason.FlowLabelMissing, "checkpoint flow labels are missing or invalid"));
+                }
+
+                var invocationRefusal = ValidateInvocationLocked(invocation);
+                if (invocationRefusal is not null)
+                    return SandboxBrokerResult<SandboxCheckpointHandle>.Denied(invocationRefusal);
+
+                if (request.Resource is null
+                    || !_resources.TryGetValue(request.Resource.Value, out var resource))
+                {
+                    return SandboxBrokerResult<SandboxCheckpointHandle>.Denied(
+                        new(SandboxBrokerRefusalReason.ResourceInvalid, "checkpoint source resource handle is unknown"));
+                }
+
+                if (!string.Equals(resource.InvocationId, invocation.InvocationId, StringComparison.Ordinal)
+                    || !string.Equals(resource.SessionId, invocation.SessionId, StringComparison.Ordinal)
+                    || !string.Equals(resource.Principal, invocation.Principal, StringComparison.Ordinal)
+                    || !string.Equals(resource.Operation, request.Operation, StringComparison.Ordinal))
+                {
+                    return SandboxBrokerResult<SandboxCheckpointHandle>.Denied(
+                        new(SandboxBrokerRefusalReason.ResourceScope, "checkpoint source resource belongs to another scope"));
+                }
+
+                if (!_flowSessions.TryGetValue(invocation.SessionId, out var session))
+                {
+                    return SandboxBrokerResult<SandboxCheckpointHandle>.Denied(
+                        new(SandboxBrokerRefusalReason.FlowLabelMissing, "checkpoint session has no admitted flow labels"));
+                }
+
+                if (!SandboxFlowPolicy.TryJoin(
+                        [session.Labels, resource.FlowLabels],
+                        out var sourceLabels))
+                {
+                    return SandboxBrokerResult<SandboxCheckpointHandle>.Denied(
+                        new(SandboxBrokerRefusalReason.FlowLabelMissing, "checkpoint source flow labels are invalid"));
+                }
+
+                var derived = SandboxFlowPolicy.Derive(sourceLabels, request.FlowLabels);
+                if (!derived.Allowed)
+                {
+                    return SandboxBrokerResult<SandboxCheckpointHandle>.Denied(
+                        new(
+                            derived.RefusalReason!.Value,
+                            derived.Detail ?? "checkpoint flow labels were refused"));
+                }
+
+                var expiresAt = resource.ExpiresAt is { } resourceExpiry
+                    && resourceExpiry < request.ExpiresAt
+                    ? resourceExpiry
+                    : request.ExpiresAt;
+                if (now >= expiresAt)
+                {
+                    return SandboxBrokerResult<SandboxCheckpointHandle>.Denied(
+                        new(SandboxBrokerRefusalReason.CheckpointExpired, "checkpoint expiry is not in the future"));
+                }
+
+                if (_checkpoints.Count >= SandboxFileCheckpointStore.MaxCheckpoints)
+                {
+                    return SandboxBrokerResult<SandboxCheckpointHandle>.Denied(
+                        new(SandboxBrokerRefusalReason.InvalidRequest, "checkpoint table is full"));
+                }
+
+                var token = TryCreateToken(candidate => IsAnyHandleInUse(candidate));
+                if (token is null)
+                {
+                    return SandboxBrokerResult<SandboxCheckpointHandle>.Denied(
+                        new(SandboxBrokerRefusalReason.InvalidRequest, "could not allocate a unique checkpoint handle"));
+                }
+
+                _checkpoints[token] = new SandboxStoredCheckpoint(
+                    token,
+                    invocation.InvocationId,
+                    invocation.SessionId,
+                    invocation.Principal,
+                    invocation.ProfileId,
+                    request.Operation,
+                    resource.ObjectIdentity,
+                    request.Sequence,
+                    request.ContentDigest,
+                    request.PayloadBytes,
+                    derived.Result,
+                    _policyEpoch,
+                    now.ToUniversalTime(),
+                    expiresAt.ToUniversalTime());
+                _checkpointsChanged = true;
+                return SandboxBrokerResult<SandboxCheckpointHandle>.Success(
+                    new SandboxCheckpointHandle(token));
+            }));
+        }
+    }
+
+    /// <summary>Reads one checkpoint back to its own invocation after rechecking epoch, identity,
+    /// expiry and the current session flow labels.</summary>
+    internal SandboxBrokerResult<SandboxResumedCheckpoint> ReadCheckpoint(
+        SandboxCheckpointHandle handle,
+        SandboxInvocationBinding invocation,
+        DateTimeOffset now)
+    {
+        lock (_gate)
+        {
+            return WithPolicyLock(() => WithCheckpointStateLocked(() =>
+            {
+                var invocationRefusal = ValidateInvocationLocked(invocation);
+                if (invocationRefusal is not null)
+                    return SandboxBrokerResult<SandboxResumedCheckpoint>.Denied(invocationRefusal);
+                if (handle is null
+                    || string.IsNullOrEmpty(handle.Value)
+                    || !_checkpoints.TryGetValue(handle.Value, out var checkpoint))
+                {
+                    return SandboxBrokerResult<SandboxResumedCheckpoint>.Denied(
+                        new(SandboxBrokerRefusalReason.CheckpointInvalid, "checkpoint handle is unknown"));
+                }
+
+                if (checkpoint.PolicyEpoch != _policyEpoch)
+                {
+                    return SandboxBrokerResult<SandboxResumedCheckpoint>.Denied(
+                        new(SandboxBrokerRefusalReason.PolicyEpochMismatch, "checkpoint policy epoch is stale"));
+                }
+
+                if (!string.Equals(checkpoint.InvocationId, invocation.InvocationId, StringComparison.Ordinal)
+                    || !string.Equals(checkpoint.SessionId, invocation.SessionId, StringComparison.Ordinal)
+                    || !string.Equals(checkpoint.Principal, invocation.Principal, StringComparison.Ordinal)
+                    || !string.Equals(checkpoint.ProfileId, invocation.ProfileId, StringComparison.Ordinal))
+                {
+                    return SandboxBrokerResult<SandboxResumedCheckpoint>.Denied(
+                        new(SandboxBrokerRefusalReason.CheckpointInvalid, "checkpoint belongs to another invocation scope"));
+                }
+
+                if (now >= checkpoint.ExpiresAt)
+                {
+                    return SandboxBrokerResult<SandboxResumedCheckpoint>.Denied(
+                        new(SandboxBrokerRefusalReason.CheckpointExpired, "checkpoint is expired"));
+                }
+
+                if (!_flowSessions.TryGetValue(invocation.SessionId, out var session))
+                {
+                    return SandboxBrokerResult<SandboxResumedCheckpoint>.Denied(
+                        new(SandboxBrokerRefusalReason.FlowLabelMissing, "checkpoint session has no admitted flow labels"));
+                }
+                if (!SandboxFlowPolicy.AtLeast(session.Labels, checkpoint.FlowLabels))
+                {
+                    return SandboxBrokerResult<SandboxResumedCheckpoint>.Denied(
+                        new(SandboxBrokerRefusalReason.FlowDowngrade, "checkpoint flow labels are not covered by the session"));
+                }
+
+                return SandboxBrokerResult<SandboxResumedCheckpoint>.Success(ToResumedCheckpoint(checkpoint));
+            }));
+        }
+    }
+
+    /// <summary>Issues one single-use continuation for a fresh invocation and session. The fresh
+    /// session taint must cover the checkpoint labels, fresh authority must allow the checkpoint
+    /// operation/source, and only one continuation may ever reference a checkpoint.</summary>
+    internal SandboxBrokerResult<SandboxContinuationHandle> IssueContinuation(
+        SandboxCheckpointHandle checkpointHandle,
+        SandboxInvocationBinding freshInvocation,
+        SandboxAuthorityLayers layers,
+        SandboxContinuationRequest request,
+        DateTimeOffset now)
+    {
+        lock (_gate)
+        {
+            return WithPolicyLock(() => WithCheckpointStateLocked(() =>
+            {
+                var invocationRefusal = ValidateInvocationLocked(freshInvocation);
+                if (invocationRefusal is not null)
+                    return SandboxBrokerResult<SandboxContinuationHandle>.Denied(invocationRefusal);
+                if (checkpointHandle is null
+                    || string.IsNullOrEmpty(checkpointHandle.Value)
+                    || !_checkpoints.TryGetValue(checkpointHandle.Value, out var checkpoint))
+                {
+                    return SandboxBrokerResult<SandboxContinuationHandle>.Denied(
+                        new(SandboxBrokerRefusalReason.CheckpointInvalid, "checkpoint handle is unknown"));
+                }
+
+                if (now >= checkpoint.ExpiresAt)
+                {
+                    return SandboxBrokerResult<SandboxContinuationHandle>.Denied(
+                        new(SandboxBrokerRefusalReason.CheckpointExpired, "checkpoint is expired"));
+                }
+
+                if (string.Equals(freshInvocation.InvocationId, checkpoint.InvocationId, StringComparison.Ordinal)
+                    || string.Equals(freshInvocation.SessionId, checkpoint.SessionId, StringComparison.Ordinal)
+                    || !string.Equals(freshInvocation.Principal, checkpoint.Principal, StringComparison.Ordinal)
+                    || !string.Equals(freshInvocation.ProfileId, checkpoint.ProfileId, StringComparison.Ordinal))
+                {
+                    return SandboxBrokerResult<SandboxContinuationHandle>.Denied(
+                        new(SandboxBrokerRefusalReason.ContinuationInvalid, "continuation must use a fresh matching invocation"));
+                }
+
+                if (request is null || request.ExpiresAt <= now)
+                {
+                    return SandboxBrokerResult<SandboxContinuationHandle>.Denied(
+                        new(SandboxBrokerRefusalReason.ContinuationExpired, "continuation expiry is not in the future"));
+                }
+
+                if (_continuations.Values.Any(record =>
+                        string.Equals(record.CheckpointHandle, checkpoint.Handle, StringComparison.Ordinal)))
+                {
+                    return SandboxBrokerResult<SandboxContinuationHandle>.Denied(
+                        new(SandboxBrokerRefusalReason.ContinuationReplay, "checkpoint already has a continuation"));
+                }
+
+                var sessionCheck = ValidateContinuationSessionLocked(
+                    freshInvocation.SessionId,
+                    checkpoint.FlowLabels,
+                    out var continuationLabels);
+                if (sessionCheck is not null)
+                    return SandboxBrokerResult<SandboxContinuationHandle>.Denied(sessionCheck);
+
+                if (layers is null)
+                {
+                    return SandboxBrokerResult<SandboxContinuationHandle>.Denied(
+                        new(SandboxBrokerRefusalReason.InvalidRequest, "continuation authority layers are missing"));
+                }
+
+                var authority = EvaluateAuthorityLocked(
+                    freshInvocation,
+                    layers,
+                    checkpoint.Operation,
+                    checkpoint.SourceIdentity,
+                    now);
+                if (!authority.Succeeded)
+                {
+                    return SandboxBrokerResult<SandboxContinuationHandle>.Denied(authority.Refusal!);
+                }
+
+                var expiresAt = request.ExpiresAt;
+                if (checkpoint.ExpiresAt < expiresAt)
+                    expiresAt = checkpoint.ExpiresAt;
+                if (authority.Value!.ExpiresAt is { } authorityExpiry && authorityExpiry < expiresAt)
+                    expiresAt = authorityExpiry;
+                if (now >= expiresAt)
+                {
+                    return SandboxBrokerResult<SandboxContinuationHandle>.Denied(
+                        new(SandboxBrokerRefusalReason.ContinuationExpired, "continuation expiry is exhausted"));
+                }
+
+                if (_continuations.Count >= SandboxFileCheckpointStore.MaxContinuations)
+                {
+                    return SandboxBrokerResult<SandboxContinuationHandle>.Denied(
+                        new(SandboxBrokerRefusalReason.InvalidRequest, "continuation table is full"));
+                }
+
+                var token = TryCreateToken(candidate => IsAnyHandleInUse(candidate));
+                if (token is null)
+                {
+                    return SandboxBrokerResult<SandboxContinuationHandle>.Denied(
+                        new(SandboxBrokerRefusalReason.InvalidRequest, "could not allocate a unique continuation handle"));
+                }
+
+                _continuations[token] = new SandboxStoredContinuation(
+                    token,
+                    checkpoint.Handle,
+                    freshInvocation.InvocationId,
+                    freshInvocation.SessionId,
+                    freshInvocation.Principal,
+                    freshInvocation.ProfileId,
+                    checkpoint.Operation,
+                    checkpoint.SourceIdentity,
+                    continuationLabels,
+                    _policyEpoch,
+                    now.ToUniversalTime(),
+                    expiresAt.ToUniversalTime(),
+                    Consumed: false,
+                    Revoked: false);
+                _checkpointsChanged = true;
+                return SandboxBrokerResult<SandboxContinuationHandle>.Success(
+                    new SandboxContinuationHandle(token));
+            }));
+        }
+    }
+
+    /// <summary>Consumes one continuation exactly once for its bound fresh invocation and
+    /// rechecks current epoch, flow labels, expiry, revocation and authority before returning the
+    /// checkpoint metadata to host code.</summary>
+    internal SandboxBrokerResult<SandboxResumedCheckpoint> ConsumeContinuation(
+        SandboxContinuationHandle handle,
+        SandboxInvocationBinding invocation,
+        SandboxAuthorityLayers layers,
+        DateTimeOffset now)
+    {
+        lock (_gate)
+        {
+            return WithPolicyLock(() => WithCheckpointStateLocked(() =>
+            {
+                var invocationRefusal = ValidateInvocationLocked(invocation);
+                if (invocationRefusal is not null)
+                    return SandboxBrokerResult<SandboxResumedCheckpoint>.Denied(invocationRefusal);
+                if (handle is null
+                    || string.IsNullOrEmpty(handle.Value)
+                    || !_continuations.TryGetValue(handle.Value, out var continuation))
+                {
+                    return SandboxBrokerResult<SandboxResumedCheckpoint>.Denied(
+                        new(SandboxBrokerRefusalReason.ContinuationInvalid, "continuation handle is unknown"));
+                }
+
+                if (!string.Equals(continuation.InvocationId, invocation.InvocationId, StringComparison.Ordinal)
+                    || !string.Equals(continuation.SessionId, invocation.SessionId, StringComparison.Ordinal)
+                    || !string.Equals(continuation.Principal, invocation.Principal, StringComparison.Ordinal)
+                    || !string.Equals(continuation.ProfileId, invocation.ProfileId, StringComparison.Ordinal))
+                {
+                    return SandboxBrokerResult<SandboxResumedCheckpoint>.Denied(
+                        new(SandboxBrokerRefusalReason.ContinuationInvalid, "continuation belongs to another invocation scope"));
+                }
+
+                if (continuation.PolicyEpoch != _policyEpoch)
+                {
+                    return SandboxBrokerResult<SandboxResumedCheckpoint>.Denied(
+                        new(SandboxBrokerRefusalReason.PolicyEpochMismatch, "continuation policy epoch is stale"));
+                }
+
+                if (continuation.Revoked)
+                {
+                    return SandboxBrokerResult<SandboxResumedCheckpoint>.Denied(
+                        new(SandboxBrokerRefusalReason.ContinuationInvalid, "continuation was revoked"));
+                }
+
+                if (continuation.Consumed)
+                {
+                    return SandboxBrokerResult<SandboxResumedCheckpoint>.Denied(
+                        new(SandboxBrokerRefusalReason.ContinuationReplay, "continuation was already consumed"));
+                }
+
+                if (now >= continuation.ExpiresAt)
+                {
+                    return SandboxBrokerResult<SandboxResumedCheckpoint>.Denied(
+                        new(SandboxBrokerRefusalReason.ContinuationExpired, "continuation is expired"));
+                }
+
+                if (!_checkpoints.TryGetValue(continuation.CheckpointHandle, out var checkpoint))
+                {
+                    return SandboxBrokerResult<SandboxResumedCheckpoint>.Denied(
+                        new(SandboxBrokerRefusalReason.CheckpointInvalid, "continuation checkpoint is missing"));
+                }
+
+                var sessionCheck = ValidateContinuationSessionLocked(
+                    invocation.SessionId,
+                    continuation.FlowLabels,
+                    out _);
+                if (sessionCheck is not null)
+                    return SandboxBrokerResult<SandboxResumedCheckpoint>.Denied(sessionCheck);
+
+                if (layers is null)
+                {
+                    return SandboxBrokerResult<SandboxResumedCheckpoint>.Denied(
+                        new(SandboxBrokerRefusalReason.InvalidRequest, "continuation authority layers are missing"));
+                }
+
+                var authority = EvaluateAuthorityLocked(
+                    invocation,
+                    layers,
+                    continuation.Operation,
+                    continuation.SourceIdentity,
+                    now);
+                if (!authority.Succeeded)
+                    return SandboxBrokerResult<SandboxResumedCheckpoint>.Denied(authority.Refusal!);
+
+                _continuations[handle.Value] = continuation with { Consumed = true };
+                _checkpointsChanged = true;
+                return SandboxBrokerResult<SandboxResumedCheckpoint>.Success(
+                    new SandboxResumedCheckpoint(
+                        checkpoint.Operation,
+                        checkpoint.SourceIdentity,
+                        checkpoint.Sequence,
+                        checkpoint.ContentDigest,
+                        checkpoint.PayloadBytes,
+                        continuation.FlowLabels,
+                        continuation.ExpiresAt));
+            }));
+        }
+    }
+
+    /// <summary>Revokes one continuation while holding the policy lock. Returns false only when
+    /// the handle is unknown; repeated revocation is idempotent.</summary>
+    internal bool RevokeContinuation(SandboxContinuationHandle handle)
+    {
+        lock (_gate)
+        {
+            return WithPolicyLock(() => WithCheckpointStateLocked(() =>
+            {
+                if (handle is null
+                    || string.IsNullOrEmpty(handle.Value)
+                    || !_continuations.TryGetValue(handle.Value, out var record))
+                {
+                    return false;
+                }
+
+                if (!record.Revoked)
+                {
+                    _continuations[handle.Value] = record with { Revoked = true };
+                    _checkpointsChanged = true;
+                }
+                return true;
+            }));
+        }
+    }
+
+    private SandboxBrokerRefusal? ValidateContinuationSessionLocked(
+        string sessionId,
+        SandboxFlowLabels required,
+        out SandboxFlowLabels labels)
+    {
+        labels = SandboxFlowLabels.None;
+        if (!_flowSessions.TryGetValue(sessionId, out var session))
+            return new(SandboxBrokerRefusalReason.FlowLabelMissing, "continuation session has no admitted flow labels");
+        if (!SandboxFlowPolicy.AtLeast(session.Labels, required))
+            return new(SandboxBrokerRefusalReason.FlowDowngrade, "continuation session drops checkpoint flow sensitivity");
+        labels = session.Labels;
+        return null;
+    }
+
+    private static SandboxResumedCheckpoint ToResumedCheckpoint(SandboxStoredCheckpoint checkpoint) => new(
+        checkpoint.Operation,
+        checkpoint.SourceIdentity,
+        checkpoint.Sequence,
+        checkpoint.ContentDigest,
+        checkpoint.PayloadBytes,
+        checkpoint.FlowLabels,
+        checkpoint.ExpiresAt);
+
+    private bool IsAnyHandleInUse(string candidate) =>
+        _resources.ContainsKey(candidate)
+        || _approvals.ContainsKey(candidate)
+        || _plans.ContainsKey(candidate)
+        || _delegations.ContainsKey(candidate)
+        || _checkpoints.ContainsKey(candidate)
+        || _continuations.ContainsKey(candidate);
+
+    private T WithCheckpointStateLocked<T>(Func<T> action)
+    {
+        if (_checkpointStore is null)
+            return action();
+        LoadCheckpointStateLocked();
+        try
+        {
+            return action();
+        }
+        finally
+        {
+            if (_checkpointsChanged)
+            {
+                PersistCheckpointStateLocked();
+                _checkpointsChanged = false;
+            }
+        }
+    }
+
+    private void LoadCheckpointStateLocked()
+    {
+        if (_checkpointStore is null)
+            return;
+        var snapshot = _checkpointStore.Read();
+        _checkpoints.Clear();
+        _continuations.Clear();
+        foreach (var pair in snapshot.Checkpoints)
+            _checkpoints[pair.Key] = pair.Value;
+        foreach (var pair in snapshot.Continuations)
+            _continuations[pair.Key] = pair.Value;
+        _checkpointsChanged = false;
+    }
+
+    private void PersistCheckpointStateLocked()
+    {
+        if (_checkpointStore is null)
+            return;
+        var checkpoints = new Dictionary<string, SandboxStoredCheckpoint>(StringComparer.Ordinal);
+        foreach (var pair in _checkpoints)
+            checkpoints[pair.Key] = pair.Value;
+        var continuations = new Dictionary<string, SandboxStoredContinuation>(StringComparer.Ordinal);
+        foreach (var pair in _continuations)
+            continuations[pair.Key] = pair.Value;
+        _checkpointStore.Write(new SandboxCheckpointSnapshot(checkpoints, continuations));
     }
 
     private string? TryCreateToken(Func<string, bool> exists)

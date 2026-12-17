@@ -65,6 +65,13 @@ internal static class SandboxRefusalCodes
     internal const string DelegationExpired = "delegation.expired";
     internal const string DelegationBudget = "delegation.budget";
     internal const string DelegationRevoked = "delegation.revoked";
+
+    // Durable checkpoint metadata and fresh-invocation continuations.
+    internal const string CheckpointInvalid = "checkpoint.invalid";
+    internal const string CheckpointExpired = "checkpoint.expired";
+    internal const string ContinuationInvalid = "continuation.invalid";
+    internal const string ContinuationExpired = "continuation.expired";
+    internal const string ContinuationReplay = "continuation.replay";
 }
 
 /// <summary>Typed reasons a channel frame was refused before or during decoding.</summary>
@@ -136,6 +143,11 @@ internal enum SandboxBrokerRefusalReason
     DelegationExpired,
     DelegationBudget,
     DelegationRevoked,
+    CheckpointInvalid,
+    CheckpointExpired,
+    ContinuationInvalid,
+    ContinuationExpired,
+    ContinuationReplay,
 }
 
 /// <summary>One typed broker refusal. Detail is bounded, non-secret host text; Code is stable.</summary>
@@ -173,6 +185,11 @@ internal sealed record SandboxBrokerRefusal(SandboxBrokerRefusalReason Reason, s
         SandboxBrokerRefusalReason.DelegationExpired => SandboxRefusalCodes.DelegationExpired,
         SandboxBrokerRefusalReason.DelegationBudget => SandboxRefusalCodes.DelegationBudget,
         SandboxBrokerRefusalReason.DelegationRevoked => SandboxRefusalCodes.DelegationRevoked,
+        SandboxBrokerRefusalReason.CheckpointInvalid => SandboxRefusalCodes.CheckpointInvalid,
+        SandboxBrokerRefusalReason.CheckpointExpired => SandboxRefusalCodes.CheckpointExpired,
+        SandboxBrokerRefusalReason.ContinuationInvalid => SandboxRefusalCodes.ContinuationInvalid,
+        SandboxBrokerRefusalReason.ContinuationExpired => SandboxRefusalCodes.ContinuationExpired,
+        SandboxBrokerRefusalReason.ContinuationReplay => SandboxRefusalCodes.ContinuationReplay,
         _ => throw new ArgumentOutOfRangeException(nameof(Reason), Reason, "unknown broker refusal reason"),
     };
 }

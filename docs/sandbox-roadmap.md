@@ -461,8 +461,12 @@ capability layers, not mechanically by module:
   invocation/session/principal/profile binding, flow labels, policy epoch and expiry; strict
   canonical validation rejects stale epochs, downgraded labels, non-fresh continuations,
   duplicate continuation links and malformed or oversized documents (checkpoint store tests:
-  6 passed). Live admission composition of checkpoint/continuation records and verified
-  revocation metadata remains for the coordinated seam.
+  6 passed). The broker composes checkpoint/continuation records under the policy lock: recording
+  joins session taint and resource labels, issues a single-use fresh-invocation continuation only
+  after authority and label rechecks, enforces expiry/epoch/revocation and reloads file-backed
+  state across brokers (4 broker tests; host sandbox tests now include 10 checkpoint tests).
+  Composition of verified external revocation metadata into module admission remains for the
+  coordinated seam.
 - **Next cut (Cut 1h/2g/3d):** execute the coordinated Stage 3 breaking cut (contract 5,
   manifest schema 5, exact package/signature 6, registry format 2, SDK/testing split, legacy
   surface removal) across all managed repositories; keep `--help` optimization deferred to the

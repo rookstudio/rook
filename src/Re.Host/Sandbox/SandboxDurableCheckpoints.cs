@@ -47,11 +47,21 @@ internal sealed record SandboxCheckpointSnapshot(
     IReadOnlyDictionary<string, SandboxStoredCheckpoint> Checkpoints,
     IReadOnlyDictionary<string, SandboxStoredContinuation> Continuations);
 
+/// <summary>Persistence seam for checkpoint/continuation metadata. A broker without a store keeps
+/// the same records in memory; a file-backed store reloads and persists them under the broker
+/// policy lock.</summary>
+internal interface ISandboxCheckpointStore
+{
+    SandboxCheckpointSnapshot Read();
+
+    void Write(SandboxCheckpointSnapshot snapshot);
+}
+
 /// <summary>Bounded atomic JSON storage for checkpoint and continuation metadata. It validates
 /// the full snapshot on both write and read: malformed, duplicate, inconsistent or oversized
 /// state fails closed. The store is deliberately independent of broker live composition so the
 /// durable layout can be integrated under the policy lock without a second store.</summary>
-internal sealed class SandboxFileCheckpointStore
+internal sealed class SandboxFileCheckpointStore : ISandboxCheckpointStore
 {
     internal const int SchemaVersion = 1;
     internal const int MaxDocumentBytes = 4 * 1024 * 1024;
@@ -107,7 +117,7 @@ internal sealed class SandboxFileCheckpointStore
         Directory.CreateDirectory(directory);
     }
 
-    internal SandboxCheckpointSnapshot Read()
+    public SandboxCheckpointSnapshot Read()
     {
         lock (_gate)
         {
@@ -184,7 +194,7 @@ internal sealed class SandboxFileCheckpointStore
         }
     }
 
-    internal void Write(SandboxCheckpointSnapshot snapshot)
+    public void Write(SandboxCheckpointSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         if (snapshot.Checkpoints is null || snapshot.Continuations is null)

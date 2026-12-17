@@ -33,6 +33,19 @@ internal static class SandboxRefusalCodes
     internal const string PolicyEpoch = "policy.epoch";
     internal const string LedgerReuse = "ledger.reuse";
     internal const string LedgerPredecessor = "ledger.predecessor";
+
+    // Host-owned per-domain revocation watermarks and domain locks.
+    internal const string RevocationMissing = "revocation.missing";
+    internal const string RevocationExpired = "revocation.expired";
+    internal const string RevocationRevoked = "revocation.revoked";
+    internal const string RevocationRolledBack = "revocation.rolled_back";
+    internal const string RevocationClock = "revocation.clock";
+    internal const string RevocationUnknownDomain = "revocation.unknown_domain";
+    internal const string RevocationChanged = "revocation.changed";
+    internal const string RevocationDigest = "revocation.digest";
+    internal const string RevocationInvalid = "revocation.invalid";
+    internal const string RevocationBusy = "revocation.busy";
+    internal const string RevocationUnavailable = "revocation.unavailable";
 }
 
 /// <summary>Typed reasons a channel frame was refused before or during decoding.</summary>

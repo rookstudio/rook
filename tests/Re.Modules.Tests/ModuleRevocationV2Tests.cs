@@ -456,6 +456,16 @@ public sealed class ModuleRevocationV2Tests
             [new ModuleRevocationV2Entry("acme.other/game", Reason: "withdrawn")]);
         VerifyResult(outside, enrollment, revocationKey).Should().Contain("outside the enrolled");
 
+        var hyphenBoundary = SignRevocation(
+            revocationKey,
+            CommunityDomain,
+            1,
+            Issued,
+            Expires,
+            [new ModuleRevocationV2Entry("acme.games-fake/game", Reason: "withdrawn")]);
+        VerifyResult(hyphenBoundary, enrollment, revocationKey)
+            .Should().Contain("outside the enrolled");
+
         var wrongSigner = document with
         {
             Signer = ModuleRevocationV2.ComputeFingerprint(otherKey),

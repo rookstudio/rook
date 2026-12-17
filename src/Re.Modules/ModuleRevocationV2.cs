@@ -1402,7 +1402,7 @@ internal static class ModuleRevocationV2
         string.Equals(moduleId, @namespace, StringComparison.Ordinal)
         || (moduleId.Length > @namespace.Length
             && moduleId.StartsWith(@namespace, StringComparison.Ordinal)
-            && moduleId[@namespace.Length] is '.' or '/' or '-');
+            && moduleId[@namespace.Length] is '.' or '/');
 
     private static int CompareEntries(
         ModuleRevocationV2Entry left,

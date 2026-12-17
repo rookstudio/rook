@@ -17,7 +17,17 @@ internal sealed record ModulePackageInspection(
     string DescriptorDigest,
     ModuleFileTree? Tree,
     ModuleAbiCheck? EntryAbi,
-    IReadOnlyList<(string Path, string Error)> DependencyErrors);
+    IReadOnlyList<(string Path, string Error)> DependencyErrors)
+{
+    /// <summary>The SHA-256 of the canonical v6 descriptor built from the manifest declarations
+    /// and the sealed file tree. It binds every package file size and digest without loading the
+    /// assembly. Empty when the package could not be inspected.</summary>
+    internal string CanonicalDescriptorDigest { get; init; } = string.Empty;
+
+    /// <summary>The manifest's normalized dependency declarations (required and optional) as
+    /// declared, before release-inventory closure expansion.</summary>
+    internal IReadOnlyList<ModuleRequirement> Dependencies { get; init; } = [];
+}
 
 /// <summary>Admission inspection for a candidate module package. It combines the existing
 /// trust-only verifier with PE metadata checks (contract reference, assembly contract stamp,
@@ -71,6 +81,7 @@ internal static class ModulePackageInspector
 
         var descriptor = ModuleDescriptor.FromManifest(manifest);
         var descriptorDigest = descriptor.Digest;
+        var dependencies = manifest.Requirements();
         ModuleFileTree? tree = null;
         ModuleAbiCheck? entryAbi = null;
         var dependencyErrors = new List<(string Path, string Error)>();
@@ -111,6 +122,15 @@ internal static class ModulePackageInspector
         if (treeError is not null)
             errors.Add(treeError);
 
+        var canonicalDescriptorDigest = string.Empty;
+        if (treeError is null && tree is not null && File.Exists(assemblyPath))
+        {
+            canonicalDescriptorDigest = ComputeCanonicalDescriptorDigest(
+                manifest,
+                tree,
+                errors);
+        }
+
         var valid = errors.Count == 0;
         return new ModulePackageInspection(
             valid,
@@ -120,7 +140,11 @@ internal static class ModulePackageInspector
             descriptorDigest,
             tree,
             entryAbi,
-            dependencyErrors);
+            dependencyErrors)
+        {
+            CanonicalDescriptorDigest = canonicalDescriptorDigest,
+            Dependencies = dependencies,
+        };
 
         static ModulePackageInspection Failure(
             ModulePackageVerification verification,
@@ -143,6 +167,59 @@ internal static class ModulePackageInspector
                 dependencyErrors);
         }
     }
+
+    /// <summary>Builds the same canonical v6 descriptor the packer signs, from the manifest
+    /// declarations and the sealed file tree. No package code runs and the manifest itself is not
+    /// part of the signed file list.</summary>
+    private static string ComputeCanonicalDescriptorDigest(
+        ModuleManifest manifest,
+        ModuleFileTree tree,
+        List<string> errors)
+    {
+        var assembly = tree.Files.FirstOrDefault(file =>
+            string.Equals(file.Path, manifest.Assembly, StringComparison.Ordinal));
+        if (assembly is null)
+        {
+            errors.Add(
+                $"Module '{manifest.Id}' canonical descriptor is missing its entry assembly "
+                + $"'{manifest.Assembly}' in the file tree.");
+            return string.Empty;
+        }
+
+        var files = tree.Files
+            .Where(file => !IsManifestPath(file.Path))
+            .Select(file => new ModuleSignedFile(file.Path, file.Sha256, file.Bytes))
+            .ToArray();
+        try
+        {
+            var payload = new ModuleSignaturePayload(
+                manifest.Id,
+                manifest.Version,
+                assembly.Sha256,
+                manifest.MinHostApi,
+                manifest.Permissions ?? [])
+            {
+                SignatureVersion = ModuleSignaturePayload.JsonDescriptorVersion,
+                PackageFormat = manifest.PackageFormat,
+                Publisher = string.Empty,
+                Files = files,
+                Declarations = manifest.SignatureDeclarations(),
+            };
+            return ModuleDescriptorCanonical.Digest(payload.ToDocument());
+        }
+        catch (Exception exception) when (exception is InvalidOperationException
+            or ArgumentException
+            or FormatException)
+        {
+            errors.Add(
+                $"Module '{manifest.Id}' canonical descriptor is invalid: {exception.Message}");
+            return string.Empty;
+        }
+    }
+
+    private static bool IsManifestPath(string path) =>
+        string.Equals(path, ModuleManifest.FileName, StringComparison.Ordinal)
+        || path.EndsWith("/" + ModuleManifest.FileName, StringComparison.Ordinal);
 
     internal static string? ResolveAssemblyPath(string directory, string assembly)
     {

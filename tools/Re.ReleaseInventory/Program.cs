@@ -19,7 +19,8 @@ internal static class Program
                     inventory.Write(output);
                     Console.WriteLine(
                         $"release-inventory: wrote {inventory.Entries.Count} modules "
-                        + $"({inventory.ReleaseId}/{inventory.Rid}) digest {inventory.Digest} to {output}");
+                        + $"({inventory.ReleaseId}/{inventory.Rid}, schema {inventory.SchemaVersion}, "
+                        + $"policy {inventory.PolicyVersion}) digest {inventory.Digest} to {output}");
                     return 0;
                 }
                 catch (Exception exception) when (exception is IOException
@@ -33,19 +34,21 @@ internal static class Program
             }
             case ["verify", var inventoryPath, var modulesRoot]:
             {
-                if (!ModuleReleaseInventory.TryRead(inventoryPath, out var inventory, out var error))
+                if (!ModuleReleaseAuthority.TryLoad(
+                        inventoryPath,
+                        modulesRoot,
+                        out var authority,
+                        out var loadError)
+                    || authority is null)
                 {
-                    Console.Error.WriteLine($"release-inventory: {error}");
+                    Console.Error.WriteLine($"release-inventory: {loadError}");
                     return 1;
                 }
 
-                if (!Directory.Exists(modulesRoot))
-                {
-                    Console.Error.WriteLine($"release-inventory: module root '{modulesRoot}' does not exist.");
-                    return 1;
-                }
-
-                var listed = inventory.Entries.Select(entry => entry.Id).ToHashSet(StringComparer.Ordinal);
+                var inventory = authority.Inventory;
+                var listed = inventory.Entries
+                    .Select(entry => entry.Id)
+                    .ToHashSet(StringComparer.Ordinal);
                 var found = new HashSet<string>(StringComparer.Ordinal);
                 var failed = false;
                 foreach (var directory in Directory
@@ -54,22 +57,19 @@ internal static class Program
                 {
                     if (!File.Exists(Path.Combine(directory, "module.json")))
                         continue;
-                    if (!ModuleManifestReader.TryRead(directory, out var manifest, out var manifestError))
+                    var match = authority.CheckDirectory(directory);
+                    if (!match.IsReleaseMember)
                     {
-                        Console.Error.WriteLine($"release-inventory: {manifestError}");
+                        var subject = match.Entry?.Id ?? Path.GetFileName(directory);
+                        Console.Error.WriteLine(
+                            $"release-inventory: module '{subject}' is not an exact "
+                            + $"{inventory.ReleaseId}/{inventory.Rid} release member: "
+                            + $"status {match.Status}, reason {match.Reason}"
+                            + (match.Error is null ? string.Empty : " — " + match.Error));
                         failed = true;
                         continue;
                     }
-                    found.Add(manifest.Id);
-                    var match = inventory.CheckDirectory(directory);
-                    if (!match.IsReleaseMember)
-                    {
-                        Console.Error.WriteLine(
-                            $"release-inventory: module '{manifest.Id}' is not an exact "
-                            + $"{inventory.ReleaseId}/{inventory.Rid} release member: "
-                            + (match.Error ?? match.Status.ToString()));
-                        failed = true;
-                    }
+                    found.Add(match.Entry!.Id);
                 }
 
                 foreach (var missing in listed.Except(found, StringComparer.Ordinal))
@@ -83,7 +83,9 @@ internal static class Program
                 {
                     Console.WriteLine(
                         $"release-inventory: verified {found.Count} modules against "
-                        + $"{inventory.ReleaseId}/{inventory.Rid} digest {inventory.Digest}");
+                        + $"{inventory.ReleaseId}/{inventory.Rid} schema "
+                        + $"{inventory.SchemaVersion} policy {inventory.PolicyVersion} "
+                        + $"digest {inventory.Digest}");
                 }
                 return failed ? 1 : 0;
             }

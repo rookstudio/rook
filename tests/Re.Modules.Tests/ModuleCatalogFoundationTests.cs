@@ -119,6 +119,8 @@ public sealed class ModuleCatalogFoundationTests : IDisposable
         inspection.Tree!.Files.Select(file => file.Path).Should().Contain(["module.json", "Re.Sample.ExternalModule.dll"]);
         inspection.Tree.Digest.Should().MatchRegex("^[0-9a-f]{64}$");
         inspection.DescriptorDigest.Should().MatchRegex("^[0-9a-f]{64}$");
+        inspection.CanonicalDescriptorDigest.Should().MatchRegex("^[0-9a-f]{64}$");
+        inspection.Dependencies.Should().BeEmpty();
     }
 
     [Fact]
@@ -149,25 +151,44 @@ public sealed class ModuleCatalogFoundationTests : IDisposable
         var modules = Directory.CreateDirectory(Path.Combine(_root, "modules")).FullName;
         var module = CreateModule(Path.Combine(modules, SampleId));
         var inventory = ModuleReleaseInventory.Generate(modules, "release-test", "linux-x64");
+        inventory.SchemaVersion.Should().Be(ModuleReleaseInventory.CurrentSchemaVersion);
+        inventory.PolicyVersion.Should().Be(ModuleReleaseInventory.CurrentPolicyVersion);
+        var entry = inventory.Entries.Should().ContainSingle().Subject;
+        entry.Id.Should().Be(SampleId);
+        entry.Role.Should().Be(ModuleReleaseInventoryEntry.HostRole);
+        entry.Runner.Should().Be(ModuleReleaseInventoryEntry.ManagedRunner);
+        entry.PolicyVersion.Should().Be(ModuleReleaseInventory.CurrentPolicyVersion);
+        entry.DescriptorDigest.Should().MatchRegex("^[0-9a-f]{64}$");
+        entry.TreeDigest.Should().MatchRegex("^[0-9a-f]{64}$");
+        entry.Files.Should().Be(2);
+        entry.Bytes.Should().BeGreaterThan(0);
+        entry.Dependencies.Should().BeEmpty();
+
         var path = Path.Combine(_root, "release-inventory.json");
         inventory.Write(path);
 
         ModuleReleaseInventory.TryRead(path, out var read, out var error).Should().BeTrue(error);
         read.Digest.Should().Be(inventory.Digest);
-        read.CheckDirectory(module).IsReleaseMember.Should().BeTrue(
-            read.CheckDirectory(module).Error);
+        ModuleReleaseAuthority.TryLoad(path, modules, out var authority, out var loadError)
+            .Should().BeTrue(loadError);
+        var member = authority!.CheckDirectory(module);
+        member.IsReleaseMember.Should().BeTrue(member.Error);
+        member.Status.Should().Be(ReleaseInventoryStatus.ReleaseMember);
+        member.Reason.Should().Be(ReleaseInventoryReason.ExactMatch);
 
         var manifestPath = Path.Combine(module, "module.json");
         var manifest = JsonNode.Parse(File.ReadAllText(manifestPath))!.AsObject();
         manifest["version"] = "2.0.0";
         File.WriteAllText(manifestPath, manifest.ToJsonString());
-        read.CheckDirectory(module).Status.Should().Be(ReleaseInventoryStatus.Mismatch,
+        var versionMismatch = authority.CheckDirectory(module);
+        versionMismatch.Status.Should().Be(ReleaseInventoryStatus.Mismatch,
             "a changed declaration is no longer the exact release entry");
+        versionMismatch.Reason.Should().Be(ReleaseInventoryReason.VersionMismatch);
 
         manifest["version"] = "1.0.0";
         File.WriteAllText(manifestPath, manifest.ToJsonString());
         File.AppendAllText(Path.Combine(module, "Re.Sample.ExternalModule.dll"), "tampered");
-        read.CheckDirectory(module).Status.Should().Be(ReleaseInventoryStatus.Mismatch);
+        authority.CheckDirectory(module).Status.Should().Be(ReleaseInventoryStatus.Mismatch);
 
         var tampered = File.ReadAllText(path).Replace(read.Digest, new string('0', 64));
         File.WriteAllText(path, tampered);
@@ -181,6 +202,10 @@ public sealed class ModuleCatalogFoundationTests : IDisposable
         var modules = Directory.CreateDirectory(Path.Combine(_root, "modules")).FullName;
         CreateModule(Path.Combine(modules, SampleId));
         var inventory = ModuleReleaseInventory.Generate(modules, "release-test", "linux-x64");
+        var path = Path.Combine(_root, "release-inventory.json");
+        inventory.Write(path);
+        ModuleReleaseAuthority.TryLoad(path, modules, out var authority, out var loadError)
+            .Should().BeTrue(loadError);
 
         var unrelatedRoot = Directory.CreateDirectory(Path.Combine(_root, "unrelated")).FullName;
         var impostor = CreateModule(Path.Combine(unrelatedRoot, "accounts"), manifest =>
@@ -189,8 +214,11 @@ public sealed class ModuleCatalogFoundationTests : IDisposable
             manifest["distribution"] = "bundled";
         });
 
-        inventory.CheckDirectory(impostor).Status.Should().Be(ReleaseInventoryStatus.NotListed,
+        var match = authority!.CheckDirectory(impostor);
+        match.IsReleaseMember.Should().BeFalse(
             "manifest distribution and the directory name do not grant release-member authority");
+        match.Status.Should().Be(ReleaseInventoryStatus.OutsideReleaseRoot);
+        match.Reason.Should().Be(ReleaseInventoryReason.OutsideReleaseRoot);
     }
 
     [Fact]

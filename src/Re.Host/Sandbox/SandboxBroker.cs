@@ -879,6 +879,7 @@ internal sealed class SandboxBroker
                     maxCalls,
                     expiresAt.ToUniversalTime(),
                     _policyEpoch);
+                _approvalsChanged = true;
                 return SandboxBrokerResult<SandboxDelegationHandle>.Success(
                     new SandboxDelegationHandle(token));
             });
@@ -1014,6 +1015,7 @@ internal sealed class SandboxBroker
                     maxCalls,
                     expiry);
                 record.UsedCalls++;
+                _approvalsChanged = true;
                 return SandboxBrokerResult<SandboxEffectiveScope>.Success(effective);
             });
         }
@@ -1025,15 +1027,22 @@ internal sealed class SandboxBroker
     {
         lock (_gate)
         {
-            if (handle is null
-                || string.IsNullOrEmpty(handle.Value)
-                || !_delegations.TryGetValue(handle.Value, out var record))
+            return WithPolicyLock(() =>
             {
-                return false;
-            }
+                if (handle is null
+                    || string.IsNullOrEmpty(handle.Value)
+                    || !_delegations.TryGetValue(handle.Value, out var record))
+                {
+                    return false;
+                }
 
-            record.Revoked = true;
-            return true;
+                if (!record.Revoked)
+                {
+                    record.Revoked = true;
+                    _approvalsChanged = true;
+                }
+                return true;
+            });
         }
     }
 
@@ -1045,33 +1054,39 @@ internal sealed class SandboxBroker
             return 0;
         lock (_gate)
         {
-            var count = 0;
-            foreach (var record in _delegations.Values)
+            return WithPolicyLock(() =>
             {
-                if ((string.Equals(
-                         record.ParentInvocationId,
-                         invocation.InvocationId,
-                         StringComparison.Ordinal)
-                     && string.Equals(
-                         record.ParentPrincipal,
-                         invocation.Principal,
-                         StringComparison.Ordinal))
-                    || (string.Equals(
-                            record.ChildInvocationId,
-                            invocation.InvocationId,
-                            StringComparison.Ordinal)
-                        && string.Equals(
-                            record.ChildPrincipal,
-                            invocation.Principal,
-                            StringComparison.Ordinal)))
+                var count = 0;
+                foreach (var record in _delegations.Values)
                 {
-                    if (!record.Revoked)
-                        count++;
-                    record.Revoked = true;
+                    if ((string.Equals(
+                             record.ParentInvocationId,
+                             invocation.InvocationId,
+                             StringComparison.Ordinal)
+                         && string.Equals(
+                             record.ParentPrincipal,
+                             invocation.Principal,
+                             StringComparison.Ordinal))
+                        || (string.Equals(
+                                record.ChildInvocationId,
+                                invocation.InvocationId,
+                                StringComparison.Ordinal)
+                            && string.Equals(
+                                record.ChildPrincipal,
+                                invocation.Principal,
+                                StringComparison.Ordinal)))
+                    {
+                        if (!record.Revoked)
+                        {
+                            count++;
+                            record.Revoked = true;
+                            _approvalsChanged = true;
+                        }
+                    }
                 }
-            }
 
-            return count;
+                return count;
+            });
         }
     }
 
@@ -1297,6 +1312,7 @@ internal sealed class SandboxBroker
         _resources.Clear();
         _approvals.Clear();
         _plans.Clear();
+        _delegations.Clear();
         foreach (var pair in snapshot.Resources)
         {
             var record = pair.Value;
@@ -1344,6 +1360,30 @@ internal sealed class SandboxBroker
                 PolicyEpoch = record.PolicyEpoch,
                 ExpiresAt = record.ExpiresAt,
                 State = record.State,
+            };
+        }
+
+        foreach (var pair in snapshot.Delegations)
+        {
+            var record = pair.Value;
+            _delegations[pair.Key] = new SandboxDelegationRecord(
+                record.Handle,
+                record.ParentInvocationId,
+                record.ParentSessionId,
+                record.ParentPrincipal,
+                record.ParentProfileId,
+                record.ChildInvocationId,
+                record.ChildSessionId,
+                record.ChildPrincipal,
+                record.ChildProfileId,
+                record.Operation,
+                record.Resource,
+                record.MaxCalls,
+                record.ExpiresAt,
+                record.PolicyEpoch)
+            {
+                UsedCalls = record.UsedCalls,
+                Revoked = record.Revoked,
             };
         }
 
@@ -1401,7 +1441,30 @@ internal sealed class SandboxBroker
                 record.State);
         }
 
-        _approvalStore.Write(new SandboxApprovalSnapshot(resources, approvals, plans));
+        var delegations = new Dictionary<string, SandboxStoredDelegation>(StringComparer.Ordinal);
+        foreach (var pair in _delegations)
+        {
+            var record = pair.Value;
+            delegations[pair.Key] = new SandboxStoredDelegation(
+                record.Token,
+                record.ParentInvocationId,
+                record.ParentSessionId,
+                record.ParentPrincipal,
+                record.ParentProfileId,
+                record.ChildInvocationId,
+                record.ChildSessionId,
+                record.ChildPrincipal,
+                record.ChildProfileId,
+                record.Operation,
+                record.Resource,
+                record.MaxCalls,
+                record.UsedCalls,
+                record.ExpiresAt,
+                record.PolicyEpoch,
+                record.Revoked);
+        }
+
+        _approvalStore.Write(new SandboxApprovalSnapshot(resources, approvals, plans, delegations));
     }
 
     private static DateTimeOffset? Earliest(DateTimeOffset? left, DateTimeOffset? right)

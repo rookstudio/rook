@@ -261,6 +261,101 @@ public sealed class SandboxDurableLedgerTests : IDisposable
         Assert.Equal(SandboxLedgerState.Success, afterComplete.Value.Entry.State);
     }
 
+    [Fact]
+    public void DurableDelegationUsageAndRevocationSurviveReload()
+    {
+        var approvalPath = Path.Combine(_directory, "delegation-approvals.json");
+        var ledgerPath = Path.Combine(_directory, "delegation-ledger.json");
+        var epochPath = Path.Combine(_directory, "delegation-epoch.json");
+        var first = NewFileBroker(approvalPath, ledgerPath, epochPath);
+        var parent = Invocation();
+        var request = new SandboxDelegationRequest(
+            "inv-child",
+            "ses-child",
+            "profile-a/package-b@1",
+            "linux-x64-managed",
+            "lookup",
+            "selected",
+            MaxCalls: 2,
+            ExpiresAt: Now.AddSeconds(60));
+        var issued = first.IssueDelegation(parent, ResourceAuthority(), request, Now);
+        Assert.True(issued.Succeeded, issued.Refusal?.Code);
+        var child = new SandboxInvocationBinding(
+            "inv-child",
+            "ses-child",
+            "profile-a/package-b@1",
+            "linux-x64-managed",
+            1);
+
+        var second = NewFileBroker(approvalPath, ledgerPath, epochPath);
+        var firstUse = second.EvaluateDelegatedAuthority(
+            child,
+            issued.Value!,
+            ResourceAuthority(),
+            "lookup",
+            "selected",
+            Now);
+        Assert.True(firstUse.Succeeded, firstUse.Refusal?.Code);
+        Assert.Equal((int?)2, firstUse.Value!.MaxCalls);
+
+        var third = NewFileBroker(approvalPath, ledgerPath, epochPath);
+        var secondUse = third.EvaluateDelegatedAuthority(
+            child,
+            issued.Value!,
+            ResourceAuthority(),
+            "lookup",
+            "selected",
+            Now);
+        Assert.True(secondUse.Succeeded, secondUse.Refusal?.Code);
+        Assert.Equal((int?)1, secondUse.Value!.MaxCalls);
+
+        var fourth = NewFileBroker(approvalPath, ledgerPath, epochPath);
+        var exhausted = fourth.EvaluateDelegatedAuthority(
+            child,
+            issued.Value!,
+            ResourceAuthority(),
+            "lookup",
+            "selected",
+            Now);
+        Assert.False(exhausted.Succeeded);
+        Assert.Equal(SandboxRefusalCodes.DelegationBudget, exhausted.Refusal!.Code);
+
+        var revokeRequest = request with
+        {
+            ChildInvocationId = "inv-child-revoke",
+            ChildSessionId = "ses-child-revoke",
+            ChildPrincipal = "profile-a/package-c@1",
+        };
+        var revocable = fourth.IssueDelegation(parent, ResourceAuthority(), revokeRequest, Now);
+        Assert.True(revocable.Succeeded, revocable.Refusal?.Code);
+        var fifth = NewFileBroker(approvalPath, ledgerPath, epochPath);
+        Assert.True(fifth.RevokeDelegation(revocable.Value!));
+        var sixth = NewFileBroker(approvalPath, ledgerPath, epochPath);
+        var childRevoke = new SandboxInvocationBinding(
+            "inv-child-revoke",
+            "ses-child-revoke",
+            "profile-a/package-c@1",
+            "linux-x64-managed",
+            1);
+        var revoked = sixth.EvaluateDelegatedAuthority(
+            childRevoke,
+            revocable.Value!,
+            ResourceAuthority(),
+            "lookup",
+            "selected",
+            Now);
+        Assert.False(revoked.Succeeded);
+        Assert.Equal(SandboxRefusalCodes.DelegationRevoked, revoked.Refusal!.Code);
+
+        File.WriteAllText(
+            approvalPath,
+            "{\"schemaVersion\":2,\"resources\":[],\"approvals\":[],\"plans\":[],"
+            + "\"delegations\":[{\"handle\":\"bad\"}]}");
+        Assert.Throws<InvalidDataException>(
+            () => new SandboxBroker(
+                approvalStore: new SandboxFileApprovalStore(approvalPath)));
+    }
+
     private static SandboxBroker NewFileBroker(
         string approvalPath,
         string ledgerPath,

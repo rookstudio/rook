@@ -39,10 +39,29 @@ internal sealed record SandboxStoredPlan(
     DateTimeOffset ExpiresAt,
     SandboxPlanState State);
 
+internal sealed record SandboxStoredDelegation(
+    string Handle,
+    string ParentInvocationId,
+    string ParentSessionId,
+    string ParentPrincipal,
+    string ParentProfileId,
+    string ChildInvocationId,
+    string ChildSessionId,
+    string ChildPrincipal,
+    string ChildProfileId,
+    string Operation,
+    string Resource,
+    int MaxCalls,
+    int UsedCalls,
+    DateTimeOffset ExpiresAt,
+    long PolicyEpoch,
+    bool Revoked);
+
 internal sealed record SandboxApprovalSnapshot(
     IReadOnlyDictionary<string, SandboxStoredResource> Resources,
     IReadOnlyDictionary<string, SandboxStoredApproval> Approvals,
-    IReadOnlyDictionary<string, SandboxStoredPlan> Plans);
+    IReadOnlyDictionary<string, SandboxStoredPlan> Plans,
+    IReadOnlyDictionary<string, SandboxStoredDelegation> Delegations);
 
 /// <summary>Hook for durable broker resources, approval tickets and staged plans. The default
 /// broker keeps an in-memory snapshot; a coordinator may supply a file-backed store so plans and
@@ -59,11 +78,12 @@ internal interface ISandboxApprovalStore
 /// file through a sibling temporary file and flushed rename; a missing file is an empty state.</summary>
 internal sealed class SandboxFileApprovalStore : ISandboxApprovalStore
 {
-    private const int SchemaVersion = 1;
+    private const int SchemaVersion = 2;
     private const int MaxDocumentBytes = 4 * 1024 * 1024;
     private const int MaxResources = 4096;
     private const int MaxApprovals = 4096;
     private const int MaxPlans = 4096;
+    private const int MaxDelegations = 4096;
 
     private readonly object _gate = new();
     private readonly string _path;
@@ -86,7 +106,8 @@ internal sealed class SandboxFileApprovalStore : ISandboxApprovalStore
                 return new SandboxApprovalSnapshot(
                     new Dictionary<string, SandboxStoredResource>(StringComparer.Ordinal),
                     new Dictionary<string, SandboxStoredApproval>(StringComparer.Ordinal),
-                    new Dictionary<string, SandboxStoredPlan>(StringComparer.Ordinal));
+                    new Dictionary<string, SandboxStoredPlan>(StringComparer.Ordinal),
+                    new Dictionary<string, SandboxStoredDelegation>(StringComparer.Ordinal));
             }
 
             var info = new FileInfo(_path);
@@ -106,7 +127,9 @@ internal sealed class SandboxFileApprovalStore : ISandboxApprovalStore
                 || !root.TryGetProperty("approvals", out var approvalsElement)
                 || approvalsElement.ValueKind != JsonValueKind.Array
                 || !root.TryGetProperty("plans", out var plansElement)
-                || plansElement.ValueKind != JsonValueKind.Array)
+                || plansElement.ValueKind != JsonValueKind.Array
+                || !root.TryGetProperty("delegations", out var delegationsElement)
+                || delegationsElement.ValueKind != JsonValueKind.Array)
             {
                 throw new InvalidDataException($"Sandbox approval store '{_path}' has an unsupported shape.");
             }
@@ -141,6 +164,22 @@ internal sealed class SandboxFileApprovalStore : ISandboxApprovalStore
                     throw new InvalidDataException($"Sandbox approval store '{_path}' contains duplicate plan '{key}'.");
             }
 
+            var delegations = new Dictionary<string, SandboxStoredDelegation>(StringComparer.Ordinal);
+            if (delegationsElement.GetArrayLength() > MaxDelegations)
+                throw new InvalidDataException($"Sandbox approval store '{_path}' has too many delegations.");
+            var childInvocations = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var element in delegationsElement.EnumerateArray())
+            {
+                var (key, record) = ReadDelegation(element);
+                if (!delegations.TryAdd(key, record))
+                    throw new InvalidDataException($"Sandbox approval store '{_path}' contains duplicate delegation '{key}'.");
+                if (!childInvocations.Add(record.ChildInvocationId))
+                {
+                    throw new InvalidDataException(
+                        $"Sandbox approval store '{_path}' has duplicate child invocation identities.");
+                }
+            }
+
             foreach (var approval in approvals.Values)
             {
                 if (approval.PlanToken is not { } planToken)
@@ -157,7 +196,7 @@ internal sealed class SandboxFileApprovalStore : ISandboxApprovalStore
                 }
             }
 
-            return new SandboxApprovalSnapshot(resources, approvals, plans);
+            return new SandboxApprovalSnapshot(resources, approvals, plans, delegations);
         }
     }
 
@@ -166,7 +205,8 @@ internal sealed class SandboxFileApprovalStore : ISandboxApprovalStore
         ArgumentNullException.ThrowIfNull(snapshot);
         if (snapshot.Resources.Count > MaxResources
             || snapshot.Approvals.Count > MaxApprovals
-            || snapshot.Plans.Count > MaxPlans)
+            || snapshot.Plans.Count > MaxPlans
+            || snapshot.Delegations.Count > MaxDelegations)
         {
             throw new IOException($"Sandbox approval store '{_path}' exceeds its entry bound.");
         }
@@ -190,6 +230,11 @@ internal sealed class SandboxFileApprovalStore : ISandboxApprovalStore
             writer.WriteStartArray();
             foreach (var pair in snapshot.Plans.OrderBy(item => item.Key, StringComparer.Ordinal))
                 WritePlan(writer, pair.Key, pair.Value);
+            writer.WriteEndArray();
+            writer.WritePropertyName("delegations");
+            writer.WriteStartArray();
+            foreach (var pair in snapshot.Delegations.OrderBy(item => item.Key, StringComparer.Ordinal))
+                WriteDelegation(writer, pair.Key, pair.Value);
             writer.WriteEndArray();
             writer.WriteEndObject();
         }
@@ -416,6 +461,104 @@ internal sealed class SandboxFileApprovalStore : ISandboxApprovalStore
                 policyEpoch,
                 expiresAt,
                 state));
+    }
+
+    private static void WriteDelegation(Utf8JsonWriter writer, string handle, SandboxStoredDelegation record)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("handle", handle);
+        writer.WriteString("parentInvocationId", record.ParentInvocationId);
+        writer.WriteString("parentSessionId", record.ParentSessionId);
+        writer.WriteString("parentPrincipal", record.ParentPrincipal);
+        writer.WriteString("parentProfileId", record.ParentProfileId);
+        writer.WriteString("childInvocationId", record.ChildInvocationId);
+        writer.WriteString("childSessionId", record.ChildSessionId);
+        writer.WriteString("childPrincipal", record.ChildPrincipal);
+        writer.WriteString("childProfileId", record.ChildProfileId);
+        writer.WriteString("operation", record.Operation);
+        writer.WriteString("resource", record.Resource);
+        writer.WriteNumber("maxCalls", record.MaxCalls);
+        writer.WriteNumber("usedCalls", record.UsedCalls);
+        writer.WriteString("expiresAt", record.ExpiresAt);
+        writer.WriteNumber("policyEpoch", record.PolicyEpoch);
+        writer.WriteBoolean("revoked", record.Revoked);
+        writer.WriteEndObject();
+    }
+
+    private static (string Key, SandboxStoredDelegation Record) ReadDelegation(JsonElement element)
+    {
+        if (element.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException("Sandbox approval delegation is not an object.");
+        var handle = RequiredField(element, "handle");
+        var maxField = SandboxChannelLimits.Default.MaxFieldBytes;
+        if (!SandboxFieldValidation.IsField(handle, maxField))
+            throw new InvalidDataException("Sandbox approval delegation handle is invalid.");
+        var parentInvocationId = RequiredField(element, "parentInvocationId");
+        var parentSessionId = RequiredField(element, "parentSessionId");
+        var parentPrincipal = RequiredField(element, "parentPrincipal");
+        var parentProfileId = RequiredField(element, "parentProfileId");
+        var childInvocationId = RequiredField(element, "childInvocationId");
+        var childSessionId = RequiredField(element, "childSessionId");
+        var childPrincipal = RequiredField(element, "childPrincipal");
+        var childProfileId = RequiredField(element, "childProfileId");
+        var operation = RequiredField(element, "operation");
+        var resource = RequiredField(element, "resource");
+        if (!SandboxFieldValidation.IsField(parentInvocationId, maxField)
+            || !SandboxFieldValidation.IsField(parentSessionId, maxField)
+            || !SandboxFieldValidation.IsField(parentPrincipal, maxField)
+            || !SandboxFieldValidation.IsField(parentProfileId, maxField)
+            || !SandboxFieldValidation.IsField(childInvocationId, maxField)
+            || !SandboxFieldValidation.IsField(childSessionId, maxField)
+            || !SandboxFieldValidation.IsField(childPrincipal, maxField)
+            || !SandboxFieldValidation.IsField(childProfileId, maxField)
+            || !SandboxFieldValidation.IsField(operation, maxField)
+            || !SandboxFieldValidation.IsField(resource, maxField)
+            || string.Equals(parentInvocationId, childInvocationId, StringComparison.Ordinal)
+            || string.Equals(parentSessionId, childSessionId, StringComparison.Ordinal)
+            || string.Equals(parentPrincipal, childPrincipal, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException("Sandbox approval delegation fields are invalid.");
+        }
+
+        var maxCalls = RequiredInt(element, "maxCalls");
+        var usedCalls = RequiredInt(element, "usedCalls");
+        if (maxCalls < 1 || usedCalls < 0 || usedCalls > maxCalls)
+            throw new InvalidDataException("Sandbox approval delegation accounting is invalid.");
+        if (!element.TryGetProperty("expiresAt", out var expiresElement)
+            || expiresElement.ValueKind != JsonValueKind.String
+            || !expiresElement.TryGetDateTimeOffset(out var expiresAt))
+        {
+            throw new InvalidDataException("Sandbox approval delegation expiry is invalid.");
+        }
+
+        var policyEpoch = RequiredLong(element, "policyEpoch");
+        if (policyEpoch < 1)
+            throw new InvalidDataException("Sandbox approval delegation policy epoch is invalid.");
+        if (!element.TryGetProperty("revoked", out var revokedElement)
+            || revokedElement.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        {
+            throw new InvalidDataException("Sandbox approval delegation revoked flag is invalid.");
+        }
+
+        return (
+            handle,
+            new SandboxStoredDelegation(
+                handle,
+                parentInvocationId,
+                parentSessionId,
+                parentPrincipal,
+                parentProfileId,
+                childInvocationId,
+                childSessionId,
+                childPrincipal,
+                childProfileId,
+                operation,
+                resource,
+                maxCalls,
+                usedCalls,
+                expiresAt,
+                policyEpoch,
+                revokedElement.GetBoolean()));
     }
 
     private static string RequiredField(JsonElement element, string name)

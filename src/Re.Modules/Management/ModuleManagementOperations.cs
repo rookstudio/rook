@@ -4,7 +4,6 @@ using System.IO.Compression;
 using Re.Abi;
 using Re.Accounts;
 using Re.GameKit;
-using Re.Application.Operations;
 using Re.Contracts.Commands;
 using Re.Modules;
 using Re.Modules.Assets;
@@ -350,9 +349,9 @@ internal sealed partial class ModuleManagementOperations(
         return new ProductCommandResult(result.Errors.Count == 0, fields);
     }
 
-    /// <summary>Asks a running daemon to end its module generation after this session. The
-    /// installer is itself a daemon-hosted child: the daemon acknowledges immediately, lets this
-    /// command finish, then reloads. A direct CLI run sees the daemon only when one is running.</summary>
+    /// <summary>Asks a running daemon to swap its module generation after a module change. The
+    /// surface adapter answers whether a live compatible daemon accepted the reload; a direct CLI
+    /// run sees the daemon only when one is running.</summary>
     private async Task<ProductCommandResult> NotifyDaemonOfChangeAsync(
         string operation,
         ProductCommandResult result,
@@ -364,7 +363,7 @@ internal sealed partial class ModuleManagementOperations(
                 or "module.registry.update"))
             return result;
 
-        if (services.Find<DaemonGateway>() is not { } daemon)
+        if (services.Find<IDaemonReloadNotifier>() is not { } daemon)
             return result;
 
         try

@@ -2,7 +2,6 @@ using System.Formats.Tar;
 using System.Globalization;
 using System.IO.Compression;
 using Re.Abi;
-using Re.Application.Operations;
 using Re.Contracts.Commands;
 using Re.Modules;
 using Re.Module.Sdk;

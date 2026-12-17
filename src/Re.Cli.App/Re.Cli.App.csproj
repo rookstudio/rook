@@ -25,5 +25,8 @@
     <ProjectReference Include="..\Re.Application\Re.Application.csproj" />
     <ProjectReference Include="..\Re.Sharing\Re.Sharing.csproj" />
     <ProjectReference Include="..\Re.Platform.Local\Re.Platform.Local.csproj" />
+    <ProjectReference Include="..\Re.Daemon\Re.Daemon.csproj" />
+    <ProjectReference Include="..\Re.Daemon.Client\Re.Daemon.Client.csproj" />
+    <ProjectReference Include="..\Re.Daemon.Protocol\Re.Daemon.Protocol.csproj" />
   </ItemGroup>
 </Project>

@@ -52,7 +52,7 @@ public interface IHostInfo
     string Executable { get; }
 
     /// <summary>The application directory containing bundled modules, <c>sdk-feed</c> and sibling
-    /// binaries such as <c>rookd</c>.</summary>
+    /// runtime assets.</summary>
     string BaseDirectory { get; }
 
     /// <summary>The durable product-data root for the active profile, including the product

@@ -230,8 +230,8 @@ internal sealed class LauncherRuntime : IAsyncDisposable
 internal sealed class ModuleRecoveryFailedException(string message) : Exception(message);
 
 /// <summary>Reads a bounded durable mutation revision from the shared SQLite product store.
-/// It hashes the component count and sum of per-row revisions excluding operation/legacy ledger
-/// rows and the host-internal scheduled-window dedup record; inserts, updates, deletes and external
+/// It hashes the component count and sum of per-row revisions excluding operation/ledger rows
+/// and the host-internal scheduled-window dedup record; inserts, updates, deletes and external
 /// CLI/module writers all change the value. The probe
 /// never writes; an absent store reads as revision zero, while SQLite/IO failures surface to the
 /// caller so the state hub emits a fail-closed external-write resync and reports the error.</summary>
@@ -267,9 +267,7 @@ internal sealed class SqliteStoreRevisionProbe
             WHERE kind NOT IN (
                 're.application/operation',
                 're.application/operation-idempotency',
-                're.launcher/scheduled-operation-dedup',
-                're.daemon/operation',
-                're.daemon/command-history')
+                're.launcher/scheduled-operation-dedup')
             """;
         using var reader = command.ExecuteReader();
         if (!reader.Read())

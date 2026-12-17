@@ -677,8 +677,7 @@ public sealed class LauncherGenerationTests
         var repo = FindRepositoryRoot();
         var daemonFiles = new[]
         {
-            "src/Re.LauncherHost/DaemonComposition.cs",
-            "src/Re.LauncherHost/LegacyDaemonWireHost.cs",
+            "src/Re.LauncherHost/DaemonInvocation.cs",
             "src/Re.LauncherHost/HostRuntime.cs",
             "src/Re.LauncherHost/LauncherRuntime.cs",
             "src/Re.LauncherHost/HostGeneration.cs",
@@ -696,7 +695,7 @@ public sealed class LauncherGenerationTests
             text.Should().NotContain("Re.Cli", relative);
             text.Should().NotContain("ReCliPlugin", relative);
             text.Should().NotContain("Spectre", relative);
-            text.Should().NotContain("new DaemonGateway", relative);
+            text.Should().NotContain("DaemonGateway", relative);
             text.Should().NotContain("Re.Daemon", relative);
         }
         foreach (var relative in Directory.EnumerateFiles(
@@ -994,24 +993,9 @@ public sealed class LauncherGenerationTests
             File.ReadAllText(targetFile).Should().Be("new",
                 "daemon startup defers module recovery until the startup lease holder builds its runtime");
 
-            var startupPath = paths.DaemonSocket + ".startup";
-            Directory.CreateDirectory(Path.GetDirectoryName(startupPath)!);
-            using (var lease = new FileStream(
-                       startupPath,
-                       FileMode.OpenOrCreate,
-                       FileAccess.ReadWrite,
-                       FileShare.None,
-                       1,
-                       FileOptions.None))
-            {
-                // A losing daemon process refuses before touching the journal or recovery.
-                var refused = await DaemonComposition.RunAsync(runtime);
-                refused.Should().Be(1);
-                File.ReadAllText(targetFile).Should().Be("new");
-                await using var launcher = await LauncherRuntime.CreateAsync(runtime);
-                File.ReadAllText(targetFile).Should().Be("old");
-                launcher.Generations.Current.Should().NotBeNull();
-            }
+            await using var launcher = await LauncherRuntime.CreateAsync(runtime);
+            File.ReadAllText(targetFile).Should().Be("old");
+            launcher.Generations.Current.Should().NotBeNull();
         }
         finally
         {
@@ -1587,42 +1571,106 @@ public sealed class LauncherGenerationTests
     }
 
     [Fact]
-    public void LegacyBridgeCommandSpawnerIsIsolatedToCut3RemovalBridge()
+    public void LegacyDaemonStackFilesAreDeleted()
     {
         var repo = FindRepositoryRoot();
-        var bridgePath = Path.Combine(repo, "src/Re.LauncherHost/LegacyDaemonWireHost.cs");
-        var bridge = File.ReadAllText(bridgePath);
-        bridge.Should().Contain("CommandSessionHost.WithLedger");
-        bridge.Should().Contain("REMOVAL CONDITION");
-        bridge.Should().Contain("Cut 3");
-        var allHostFiles = Directory.GetFiles(
-            Path.Combine(repo, "src/Re.LauncherHost"), "*.cs");
-        var spawnerUsers = allHostFiles
-            .Where(file => File.ReadAllText(file).Contains(
-                "CommandSessionHost.WithLedger", StringComparison.Ordinal))
-            .Select(Path.GetFileName)
-            .ToArray();
-        spawnerUsers.Should().Equal("LegacyDaemonWireHost.cs");
-        var runtimeFiles = new[]
+        foreach (var relative in new[]
+                 {
+                     "src/Re.Application/Operations/DaemonProtocol.cs",
+                     "src/Re.Application/Operations/DaemonServer.cs",
+                     "src/Re.Application/Operations/DaemonClient.cs",
+                     "src/Re.Application/Operations/DaemonGateway.cs",
+                     "src/Re.Application/Operations/DaemonEndpoint.cs",
+                     "src/Re.Application/Operations/DaemonStartupLock.cs",
+                     "src/Re.Application/Operations/DaemonPidFile.cs",
+                     "src/Re.Application/Operations/DaemonBackground.cs",
+                     "src/Re.Application/Operations/IDaemonLauncher.cs",
+                     "src/Re.Application/Operations/CommandSessionHost.cs",
+                     "src/Re.Application/Operations/CommandHistory.cs",
+                     "src/Re.Application/Operations/CommandEnvelope.cs",
+                     "src/Re.Application/Operations/OperationLedger.cs",
+                     "src/Re.Application/Operations/OperationSession.cs",
+                     "src/Re.Application/Operations/OperationSessionHost.cs",
+                     "src/Re.Application/Operations/OperationEventHub.cs",
+                     "src/Re.Application/Operations/DaemonRecovery.cs",
+                     "src/Re.LauncherHost/LegacyDaemonWireHost.cs",
+                     "src/Re.LauncherHost/DaemonComposition.cs",
+                     "src/Re.LauncherHost/ProcessDaemonLauncher.cs",
+                     "src/Re.LauncherHost/DaemonCommandHistory.cs",
+                     "src/Re.Daemon/Legacy/LegacyOperationMigration.cs",
+                     "src/Re.Daemon/Legacy/LegacyStoreAccess.cs",
+                 })
         {
-            "src/Re.LauncherHost/DaemonComposition.cs",
-            "src/Re.LauncherHost/LauncherRuntime.cs",
-            "src/Re.LauncherHost/HostGeneration.cs",
-            "src/Re.LauncherHost/GenerationManager.cs",
-            "src/Re.LauncherHost/LauncherGenerationFactory.cs",
-            "src/Re.LauncherHost/DaemonOperationScheduler.cs",
-            "src/Re.LauncherHost/OperationPlacement.cs",
-            "src/Re.LauncherHost/HostedOperation.cs",
-            "src/Re.LauncherHost/OperationStoreHostPlugin.cs",
+            File.Exists(Path.Combine(repo, relative)).Should().BeFalse(
+                $"{relative} belonged to the removed daemon stack");
+        }
+        var hostAssembly = typeof(LauncherRuntime).Assembly;
+        foreach (var retired in new[]
+                 {
+                     "Re.LauncherHost.DaemonComposition",
+                     "Re.LauncherHost.LegacyDaemonWireHost",
+                     "Re.LauncherHost.ProcessDaemonLauncher",
+                     "Re.LauncherHost.DaemonCommandHistoryRecord",
+                     "Re.LauncherHost.StoreCommandHistory",
+                 })
+        {
+            hostAssembly.GetType(retired).Should().BeNull($"{retired} was removed in Cut 3");
+        }
+        var applicationAssembly = typeof(Re.Application.OperationStatus).Assembly;
+        foreach (var retired in new[]
+                 {
+                     "Re.Application.Operations.DaemonProtocol",
+                     "Re.Application.Operations.DaemonServer",
+                     "Re.Application.Operations.DaemonClient",
+                     "Re.Application.Operations.DaemonGateway",
+                     "Re.Application.Operations.DaemonEndpoint",
+                     "Re.Application.Operations.DaemonStartupLock",
+                     "Re.Application.Operations.DaemonPidFile",
+                     "Re.Application.Operations.DaemonBackground",
+                     "Re.Application.Operations.IDaemonLauncher",
+                     "Re.Application.Operations.CommandSessionHost",
+                     "Re.Application.Operations.CommandHistoryEntry",
+                     "Re.Application.Operations.ICommandHistoryStore",
+                     "Re.Application.Operations.CommandEnvelope",
+                     "Re.Application.Operations.OperationEventHub",
+                     "Re.Application.Operations.OperationSessionHost",
+                     "Re.Application.Operations.DaemonRecovery",
+                     "Re.Application.Operations.DaemonOperationRecord",
+                     "Re.Application.Operations.StoreOperationLedger",
+                 })
+        {
+            applicationAssembly.GetType(retired).Should().BeNull($"{retired} was removed in Cut 3");
+        }
+        var removedTokens = new[]
+        {
+            "DaemonGateway",
+            "DaemonBackground",
+            "DaemonComposition",
+            "LegacyDaemonWireHost",
+            "ProcessDaemonLauncher",
+            "CommandSessionHost",
+            "OperationSessionHost",
+            "OperationEventHub",
+            "DaemonStartupLock",
+            "IDaemonLauncher",
+            "re.daemon/operation",
+            "re.daemon/command-history",
         };
-        foreach (var relative in runtimeFiles)
+        foreach (var directory in new[]
+                 {
+                     "src/Re.LauncherHost", "src/Re.Cli.App", "src/Re.Daemon", "src/Re.Cli",
+                 })
         {
-            var text = File.ReadAllText(Path.Combine(repo, relative));
-            text.Should().NotContain("CommandSessionHost", relative);
-            text.Should().NotContain("OperationSessionHost", relative);
-            text.Should().NotContain("OperationEventHub", relative);
-            text.Should().NotContain("StoreOperationLedger", relative);
-            text.Should().NotContain("StoreCommandHistory", relative);
+            foreach (var file in Directory.EnumerateFiles(
+                         Path.Combine(repo, directory), "*.cs", SearchOption.AllDirectories)
+                     .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+                         && !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal)))
+            {
+                var relative = Path.GetRelativePath(repo, file);
+                var text = File.ReadAllText(file);
+                foreach (var token in removedTokens)
+                    text.Should().NotContain(token, relative);
+            }
         }
     }
 

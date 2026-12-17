@@ -1,15 +1,17 @@
 using Re.LauncherHost;
 using System.Diagnostics;
 using System.Formats.Tar;
+using System.Globalization;
 using System.IO.Compression;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
-using Re.Application.Operations;
+using Re.Daemon.Client;
 using Re.GameKit;
 using Re.Modules;
 using Re.Platform.Local;
 using Re.Product;
+using Re.Product.Api;
 
 namespace Re.Cli.App;
 
@@ -88,9 +90,7 @@ internal sealed class ProductUpdateService(
     string? currentVersion = null,
     string? binDirectory = null,
     string? releaseKeyPem = null,
-    Func<CancellationToken, Task<DaemonStatus>>? daemonStatus = null,
-    Func<CancellationToken, Task<int?>>? activeOperations = null,
-    Func<CancellationToken, Task>? restartDaemon = null,
+    IDaemonControl? daemon = null,
     Func<CancellationToken, Task<int>>? runningGameSessions = null,
     string? previousReleaseKeyPem = null)
 {
@@ -628,54 +628,152 @@ internal sealed class ProductUpdateService(
         }
     }
 
-    /// <summary>Restarts the daemon only when it is idle, so an update never cancels hosted work.
-    /// A daemon that hosted this command defers the restart to the surface that owns it; stopping
-    /// the parent would cancel the child running the update.</summary>
+    /// <summary>Restarts an idle typed daemon after a launcher update: drain refuses new work,
+    /// stop persists a graceful shutdown, and start brings up the replaced image. A daemon with
+    /// active work, active games, an incompatible protocol or any failure is left running and the
+    /// returned sentence says why; a drain that did not restart is cancelled best-effort so the
+    /// daemon never stays stuck in draining.</summary>
     internal async Task<string?> RestartDaemonIfIdleAsync(CancellationToken ct)
     {
-        if (daemonStatus is null)
+        if (daemon is null)
             return null;
         try
         {
-            var status = await daemonStatus(ct).ConfigureAwait(false);
+            var status = await daemon.GetStatusAsync(ct).ConfigureAwait(false);
             if (!status.Listening)
                 return "not running";
-            var version = status.DaemonVersion ?? "unknown";
-            if (string.Equals(
-                    Environment.GetEnvironmentVariable("RL_DAEMON_HOSTED"),
-                    "1",
-                    StringComparison.Ordinal))
+            if (status.IncompatibleReason is not null || status.Snapshot is null)
             {
-                return $"running {version}; restart deferred (hosted update)";
+                return $"running {status.Snapshot?.DaemonVersion ?? "unknown"}; "
+                    + "restart required (incompatible daemon)";
             }
-
-            var active = activeOperations is null ? null : await activeOperations(ct).ConfigureAwait(false);
-            if (active is null)
-                return $"running {version}; restart deferred (active state unknown)";
-            if (active > 0)
-                return $"running {version}; restart deferred ({active} active operation(s))";
+            var snapshot = status.Snapshot;
+            var version = snapshot.DaemonVersion;
+            if (snapshot.ActiveOperations > 0)
+                return $"running {version}; restart deferred ({snapshot.ActiveOperations} active operation(s))";
             if (runningGameSessions is not null)
             {
                 var games = await runningGameSessions(ct).ConfigureAwait(false);
                 if (games > 0)
                     return $"running {version}; restart deferred ({games} running game session(s))";
             }
-            if (restartDaemon is null)
-                return $"running {version}; restart required";
+            if (snapshot.Draining)
+                return $"running {version}; restart deferred (daemon is draining)";
 
+            bool drained;
             try
             {
-                await restartDaemon(ct).ConfigureAwait(false);
-                return "restarted";
+                drained = await daemon.DrainForUpdateAsync(TimeSpan.FromSeconds(5), ct)
+                    .ConfigureAwait(false);
+            }
+            catch (ApiException exception) when (exception.Error.Code == ApiErrorCodes.DaemonBusy)
+            {
+                await CancelDrainBestEffortAsync().ConfigureAwait(false);
+                return $"running {version}; restart deferred ({ActiveOperationsDetail(exception.Error)})";
+            }
+            catch (OperationCanceledException)
+            {
+                await CancelDrainBestEffortAsync().ConfigureAwait(false);
+                throw;
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
+                await CancelDrainBestEffortAsync().ConfigureAwait(false);
+                return $"running {version}; restart deferred ({exception.Message})";
+            }
+            if (!drained)
+            {
+                await CancelDrainBestEffortAsync().ConfigureAwait(false);
+                return $"running {version}; restart deferred (daemon did not drain)";
+            }
+
+            try
+            {
+                var stop = await daemon.StopAsync(
+                    graceSeconds: 10, cancelActive: false, ct).ConfigureAwait(false);
+                if (stop is DaemonLifecycle.StalePid)
+                {
+                    await CancelDrainBestEffortAsync().ConfigureAwait(false);
+                    return $"running {version}; restart failed: the daemon pid file is stale";
+                }
+                if (stop is DaemonLifecycle.RestartRequired)
+                {
+                    await CancelDrainBestEffortAsync().ConfigureAwait(false);
+                    return $"running {version}; restart failed: incompatible daemon";
+                }
+                if (stop is not (
+                    DaemonLifecycle.Stopped
+                    or DaemonLifecycle.Signalled
+                    or DaemonLifecycle.NotRunning))
+                {
+                    await CancelDrainBestEffortAsync().ConfigureAwait(false);
+                    return $"running {version}; restart failed: stop returned {stop}";
+                }
+
+                var start = await daemon.StartAsync(ct).ConfigureAwait(false);
+                if (start is not (DaemonLifecycle.Started or DaemonLifecycle.AlreadyRunning))
+                {
+                    await CancelDrainBestEffortAsync().ConfigureAwait(false);
+                }
+                return start switch
+                {
+                    DaemonLifecycle.Started or DaemonLifecycle.AlreadyRunning => "restarted",
+                    DaemonLifecycle.StartTimedOut =>
+                        "restart failed: daemon did not start in time",
+                    DaemonLifecycle.RestartRequired =>
+                        "restart failed: incompatible daemon",
+                    _ => $"restart failed: start returned {start}",
+                };
+            }
+            catch (OperationCanceledException)
+            {
+                await CancelDrainBestEffortAsync().ConfigureAwait(false);
+                throw;
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                await CancelDrainBestEffortAsync().ConfigureAwait(false);
                 return $"running {version}; restart failed: {exception.Message}";
             }
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             return $"status unavailable: {exception.Message}";
+        }
+    }
+
+    private static string ActiveOperationsDetail(ApiError error)
+    {
+        if (error.Details is { } details)
+        {
+            if (details.TryGetValue("activeCount", out var count)
+                && int.TryParse(count, NumberStyles.Integer, CultureInfo.InvariantCulture, out var active)
+                && active > 0)
+            {
+                return $"{active} active operation(s)";
+            }
+            if (details.TryGetValue("activeOperationIds", out var ids)
+                && !string.IsNullOrWhiteSpace(ids))
+            {
+                return $"active operations: {ids}";
+            }
+        }
+        return error.Message;
+    }
+
+    private async Task CancelDrainBestEffortAsync()
+    {
+        if (daemon is null)
+            return;
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            await daemon.CancelDrainAsync(timeout.Token).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // The restart already failed or was cancelled; a drain that cannot be cancelled must
+            // not mask that outcome. The fresh deadline keeps cleanup from hanging on a dead peer.
         }
     }
 
@@ -1059,7 +1157,7 @@ internal sealed class ProductUpdateService(
     {
         if (OperatingSystem.IsWindows())
             return;
-        foreach (var name in new[] { "run.sh", "rook_desktop", "rookd", "rl", "install-desktop.sh" })
+        foreach (var name in new[] { "run.sh", "rook_desktop", "rl", "install-desktop.sh" })
         {
             var path = Path.Combine(root, name);
             if (!File.Exists(path))

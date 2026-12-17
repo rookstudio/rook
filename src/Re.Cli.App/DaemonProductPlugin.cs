@@ -1,30 +1,31 @@
-using Re.LauncherHost;
-using System.Reflection;
+using System.Globalization;
 using Re.Abi;
 using Re.Application;
-using Re.Application.Operations;
 using Re.Cli;
 using Re.Cli.Commands.Product;
+using Re.Daemon.Client;
+using Re.Daemon.Protocol;
 using Re.GameKit;
+using Re.LauncherHost;
+using Re.Module.Sdk;
 using Re.Product;
+using Re.Product.Api;
 using Re.Vocab.Core;
 
 namespace Re.Cli.App;
 
 /// <summary>Surfaces the daemon lifecycle and operation attach as product commands. The daemon is
 /// the launcher's own helper process, not a kernel-world effect, so this plugin holds no store or
-/// journal — it only talks to a <see cref="DaemonGateway"/> over the socket.</summary>
-internal sealed class DaemonProductPlugin(DaemonGateway daemon, bool machineReadable) : IPlugin
+/// journal — it talks to the running daemon through the typed client.</summary>
+internal sealed class DaemonProductPlugin(
+    IApplicationApi api, IDaemonControl control, bool machineReadable) : IPlugin
 {
     internal static readonly PluginId Id = new("re.daemon");
 
     public void Configure(IPluginBuilder builder)
     {
-        // The daemon reads its own in-flight ledger back after a restart through the component store,
-        // so its record type must be registered in a plugin the daemon process loads.
-        builder.Component<DaemonOperationRecord>();
-        builder.Component<DaemonCommandHistoryRecord>();
-        builder.Export<IDaemonOperations>(_ => new DaemonOperationsAdapter(daemon, machineReadable));
+        builder.Export<IDaemonOperations>(
+            _ => new DaemonOperationsAdapter(api, control, machineReadable));
         builder.AddDaemonCommands();
     }
 
@@ -33,13 +34,14 @@ internal sealed class DaemonProductPlugin(DaemonGateway daemon, bool machineRead
     public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
 }
 
-/// <summary>Turns daemon lifecycle and attach commands into round trips over the
-/// <see cref="DaemonGateway"/>. Under <c>--json</c> a live attach does not tail: it returns the
-/// first replayed snapshot (or an error/terminal status) and detaches, so the machine-readable path
-/// is a single bounded result rather than a stream.</summary>
-internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machineReadable)
-    : IDaemonOperations
+/// <summary>Turns daemon lifecycle and attach commands into typed client calls. A non-follow
+/// JSON attach returns one bounded snapshot; every other attach streams progress/log events and
+/// ends with the terminal result on standard output. Detaching never cancels the operation.</summary>
+internal sealed class DaemonOperationsAdapter(
+    IApplicationApi api, IDaemonControl control, bool machineReadable) : IDaemonOperations
 {
+    private const int OperationsPageSize = 200;
+
     public async Task<ProductCommandResult> ExecuteAsync(
         string operation, object input, IExecutionContext context, CancellationToken ct)
     {
@@ -52,17 +54,6 @@ internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machine
                 "daemon.status" => await StatusAsync(ct),
                 "daemon.cancel" when input is DaemonCancelInput value =>
                     await CancelAsync(value.Operation, ct),
-                "daemon.probe" when input is DaemonProbeInput value =>
-                    await DaemonBackground.SubmitAsync(
-                        daemon,
-                        machineReadable,
-                        new DaemonRequest(
-                            DaemonProtocol.Submit,
-                            Kind: "probe",
-                            Target: Math.Clamp(value.Seconds, 1, 60).ToString(
-                                System.Globalization.CultureInfo.InvariantCulture)),
-                        ct,
-                        machineReadable ? null : new ConsoleOperationProgress(Console.Error)),
                 "ops.list" => await ListAsync(ct),
                 "attach" when input is AttachInput value =>
                     await AttachAsync(value.Operation, value.Follow, ct),
@@ -78,83 +69,93 @@ internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machine
 
     private async Task<ProductCommandResult> StartAsync(CancellationToken ct)
     {
-        var lifecycle = await daemon.StartAsync(ct);
+        var lifecycle = await control.StartAsync(ct);
         var message = lifecycle switch
         {
             DaemonLifecycle.AlreadyRunning => "already running",
             DaemonLifecycle.Started => "started",
             DaemonLifecycle.StartTimedOut => "did not come up in time",
+            DaemonLifecycle.RestartRequired =>
+                "restart required: the daemon answers with an incompatible protocol; "
+                + "run `rl daemon stop` and start it again",
             _ => lifecycle.ToString(),
         };
+        var succeeded = lifecycle is DaemonLifecycle.Started or DaemonLifecycle.AlreadyRunning;
+        var status = await control.GetStatusAsync(ct);
         var fields = new List<ResultField>
         {
             new("Daemon", message),
-            new("Socket", daemon.SocketPath),
+            new("Socket", status.Endpoint),
         };
-        if (lifecycle is DaemonLifecycle.Started or DaemonLifecycle.AlreadyRunning
-            && (await daemon.StatusAsync(ct)).Pid is { } pid)
-        {
-            fields.Add(new ResultField("Pid", pid.ToString()));
-        }
-        return new ProductCommandResult(lifecycle is not DaemonLifecycle.StartTimedOut, fields);
+        if (succeeded && status.Pid is { } pid)
+            fields.Add(new ResultField("Pid", pid.ToString(CultureInfo.InvariantCulture)));
+        return new ProductCommandResult(succeeded, fields);
     }
 
     private async Task<ProductCommandResult> StopAsync(CancellationToken ct)
     {
-        var lifecycle = await daemon.StopAsync(ct);
+        var lifecycle = await control.StopAsync(graceSeconds: 10, cancelActive: false, ct);
         if (lifecycle is DaemonLifecycle.StalePid)
         {
             return ProductCommandResult.Failure(
                 "The daemon pid file is stale: it does not identify this launcher's process, so "
                 + "nothing was signalled.");
         }
+        if (lifecycle is DaemonLifecycle.RestartRequired)
+        {
+            return ProductCommandResult.Failure(
+                "The daemon at the endpoint speaks an incompatible protocol and no verified pid "
+                + "could be signalled; stop it manually and run `rl daemon start`.");
+        }
         var message = lifecycle switch
         {
             DaemonLifecycle.NotRunning => "not running",
             DaemonLifecycle.Stopped => "stopped",
             DaemonLifecycle.Signalled => "stopped (signalled)",
-            _ => lifecycle.ToString(),
+            _ => null,
         };
-        return ProductCommandResult.Success("Daemon", message);
+        return message is null
+            ? ProductCommandResult.Failure($"The daemon stop returned '{lifecycle}'.")
+            : ProductCommandResult.Success("Daemon", message);
     }
 
     private async Task<ProductCommandResult> StatusAsync(CancellationToken ct)
     {
-        var status = await daemon.StatusAsync(ct);
+        var status = await control.GetStatusAsync(ct);
         var fields = new List<ResultField>
         {
             new("Running", status.Listening ? "true" : "false"),
             new("Daemon", status.Listening ? "running" : "not running"),
-            new("Socket", status.SocketPath),
+            new("Socket", status.Endpoint),
         };
         if (status.Pid is { } pid)
-            fields.Add(new ResultField(
-                "Pid", status.PidAlive ? pid.ToString() : $"{pid} (stale)"));
-        if (status.Listening)
         {
             fields.Add(new ResultField(
-                "Version", status.DaemonVersion ?? "unknown (pre-handshake daemon)"));
+                "Pid",
+                status.PidAlive
+                    ? pid.ToString(CultureInfo.InvariantCulture)
+                    : $"{pid} (stale)"));
+        }
+        string? skew = null;
+        if (status.Listening)
+        {
+            var snapshot = status.Snapshot;
+            fields.Add(new ResultField(
+                "Version",
+                snapshot?.DaemonVersion ?? "unknown (incompatible daemon)"));
             fields.Add(new ResultField(
                 "Protocol",
-                status.ProtocolVersion is { } protocol
-                    ? protocol.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                snapshot is { } reported
+                    ? reported.WireVersion.ToString(CultureInfo.InvariantCulture)
                     : "unknown"));
-            var current = Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3);
-            if (status.DaemonVersion is { } running && current is { } launcher
-                && !string.Equals(running, launcher, StringComparison.Ordinal))
-            {
-                fields.Add(new ResultField(
-                    "Skew",
-                    $"daemon {running} does not match launcher {launcher}; "
-                    + "run `rl daemon stop` and start it again"));
-            }
-            else if (status.ProtocolCompatible == false)
-            {
-                fields.Add(new ResultField(
-                    "Skew",
-                    $"daemon protocol {status.ProtocolVersion} does not match "
-                    + $"{DaemonProtocol.CurrentVersion}; run `rl daemon stop` and start it again"));
-            }
+            if (status.IncompatibleReason is { } reason)
+                skew = IncompatibleMessage(reason);
+            else if (snapshot is null)
+                skew = "The daemon did not report a status snapshot; run `rl daemon stop` and start it again.";
+            else
+                skew = SkewReason(snapshot);
+            if (skew is not null)
+                fields.Add(new ResultField("Skew", skew));
         }
         // Asking whether the daemon runs is a successful read in both states: exit 0 lets a
         // script branch on the field instead of treating "not running" as an operation failure.
@@ -166,7 +167,7 @@ internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machine
                 "Pid" when !status.PidAlive => Emphasis.Warning,
                 _ => Emphasis.Neutral,
             })).ToList();
-        if (!details.Any(field => field.Label == "Skew"))
+        if (skew is null)
             details.Add(PresentedField.Of("Next", status.Listening ? "rl ops list" : "rl daemon start"));
         return new RichProductResult(
             true,
@@ -174,19 +175,86 @@ internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machine
             PresentationView.Detail("Background service", details),
             new LauncherDaemonStatusView(
                 status.Listening,
-                status.SocketPath,
+                status.Endpoint,
                 status.Pid,
                 status.PidAlive));
     }
 
+    private static string? SkewReason(DaemonStatusSnapshot snapshot)
+    {
+        var launcher = LauncherIdentity.Version();
+        if (!string.Equals(snapshot.DaemonVersion, launcher, StringComparison.Ordinal))
+        {
+            return $"daemon {snapshot.DaemonVersion} does not match launcher {launcher}; "
+                + "run `rl daemon stop` and start it again";
+        }
+        var contract = ModuleContract.Version.ToString(CultureInfo.InvariantCulture);
+        if (!string.Equals(snapshot.ModuleContractVersion, contract, StringComparison.Ordinal))
+        {
+            return $"daemon module contract {snapshot.ModuleContractVersion} does not match "
+                + $"{contract}; run `rl daemon stop` and start it again";
+        }
+        if (snapshot.WireVersion != DaemonWire.WireVersion)
+        {
+            return $"daemon protocol {snapshot.WireVersion} does not match {DaemonWire.WireVersion}; "
+                + "run `rl daemon stop` and start it again";
+        }
+        if (snapshot.ApiMajor != ApplicationApiVersion.Major)
+        {
+            return $"daemon API {snapshot.ApiMajor} does not match {ApplicationApiVersion.Major}; "
+                + "run `rl daemon stop` and start it again";
+        }
+        return null;
+    }
+
     private async Task<ProductCommandResult> CancelAsync(string operation, CancellationToken ct)
     {
-        if (!await daemon.IsRunningAsync(ct))
+        var status = await control.GetStatusAsync(ct);
+        if (!status.Listening)
+        {
             return ProductCommandResult.Failure(
                 "The daemon is not running. Start it with `rl daemon start`.");
-        if (!await daemon.CancelAsync(operation, ct))
+        }
+        if (status.IncompatibleReason is not null || status.Snapshot is null)
+            return ProductCommandResult.Failure(IncompatibleMessage(status));
+        try
+        {
+            var result = await api.CancelOperationAsync(operation, ct);
+            if (result.Accepted)
+            {
+                return ProductCommandResult.Success(
+                    "Operation", $"{operation}: cancellation requested");
+            }
+            if (string.Equals(result.Code, ApiErrorCodes.OperationFinished, StringComparison.Ordinal))
+            {
+                return ProductCommandResult.Failure(
+                    result.Message ?? $"Operation '{operation}' has already finished.");
+            }
+            if (string.Equals(result.Code, ApiErrorCodes.OperationNotFound, StringComparison.Ordinal))
+                return ProductCommandResult.Failure($"No operation '{operation}' is hosted.");
+            return ProductCommandResult.Failure(
+                result.Message ?? $"No operation '{operation}' is hosted.");
+        }
+        catch (ApiException exception) when (
+            exception.Error.Code == ApiErrorCodes.OperationNotFound)
+        {
             return ProductCommandResult.Failure($"No operation '{operation}' is hosted.");
-        return ProductCommandResult.Success("Operation", $"{operation}: cancellation requested");
+        }
+        catch (ApiException exception) when (
+            exception.Error.Code is DaemonErrorCodes.RestartRequired
+                or DaemonErrorCodes.ProtocolMismatch
+                or DaemonErrorCodes.ApiIncompatible
+                or DaemonErrorCodes.ModuleContractMismatch)
+        {
+            return ProductCommandResult.Failure(IncompatibleMessage(exception.Error.Code));
+        }
+        catch (ApiException exception) when (
+            exception.Error.Code is DaemonErrorCodes.Unavailable
+                or DaemonErrorCodes.ConnectionClosed)
+        {
+            return ProductCommandResult.Failure(
+                "The daemon is not running. Start it with `rl daemon start`.");
+        }
     }
 
     private static ProductCommandResult EmptyOperations(bool running) =>
@@ -200,18 +268,23 @@ internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machine
 
     private async Task<ProductCommandResult> ListAsync(CancellationToken ct)
     {
-        if (!await daemon.IsRunningAsync(ct))
+        var status = await control.GetStatusAsync(ct);
+        if (!status.Listening)
             return EmptyOperations(running: false);
+        if (status.IncompatibleReason is not null || status.Snapshot is null)
+            return ProductCommandResult.Failure(IncompatibleMessage(status));
 
-        var ops = new List<DaemonOpSummary>();
-        await foreach (var frame in daemon.SendAsync(new DaemonRequest(DaemonProtocol.List), ct))
-        {
-            if (frame.Type == DaemonFrame.Error)
-                return ProductCommandResult.Failure(frame.Message ?? "the daemon reported an error");
-            if (frame.Ops is { } listed)
-                ops.AddRange(listed);
-        }
-
+        var page = await api.QueryOperationsAsync(
+            new OperationsQuery(
+                IncludeFinished: true,
+                Page: new PageRequest(OperationsPageSize)),
+            ct);
+        var ops = page.Items;
+        // The cursor is bound to the daemon's mutation counter, which advances on operation
+        // progress, logs, prompts and cancellation. Following it would make `ops list` fail with
+        // query.stale-cursor whenever an operation is live, so this surface stays one bounded
+        // page and reports truncation instead.
+        var truncated = !string.IsNullOrWhiteSpace(page.NextCursor);
         if (ops.Count == 0)
             return EmptyOperations(running: true);
 
@@ -219,38 +292,69 @@ internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machine
         // The flat fields stay the machine-readable and plain-text truth; the table below only adds
         // the coloured view a drawing surface prefers.
         var fields = ordered
-            .Select(op => new ResultField(
-                op.OperationId,
-                $"{op.Status.ToLowerInvariant()} {Percent(op.Fraction)}"
-                    + (op.Stage is { Length: > 0 } stage ? $" — {stage}" : string.Empty)))
+            .Select(op =>
+            {
+                var token = StatusToken(op.Status);
+                return new ResultField(
+                    op.OperationId,
+                    $"{token} {Percent(op.Fraction)}"
+                        + (op.Stage is { Length: > 0 } stage ? $" — {stage}" : string.Empty));
+            })
             .ToList();
-        var view = ProductPresentation.Table(
+        if (truncated)
+            fields.Add(new ResultField("Truncated", "yes"));
+        var table = ProductPresentation.Table(
             $"Background operations ({ordered.Count})",
             [" ", "Operation", "Status", "Progress", "Stage"],
             ordered.Select(op =>
             {
-                var (glyph, emphasis) = StatusStyle(op.Status);
+                var token = StatusToken(op.Status);
+                var (glyph, emphasis) = StatusStyle(token);
                 return new[]
                 {
                     ProductPresentation.Cell(glyph, emphasis),
                     ProductPresentation.Cell(op.OperationId, Emphasis.Accent),
-                    ProductPresentation.Cell(op.Status.ToLowerInvariant(), emphasis),
+                    ProductPresentation.Cell(token, emphasis),
                     ProductPresentation.Cell(Percent(op.Fraction), Emphasis.Muted),
                     ProductPresentation.Cell(
                         op.Stage is { Length: > 0 } stage ? stage : null),
                 };
             }));
+        var view = truncated
+            ? new PresentationView([
+                .. table.Sections,
+                new FieldsSection([
+                    PresentedField.Of(
+                        "Truncated",
+                        $"showing the newest {ordered.Count} operations; older operations are not listed",
+                        Emphasis.Warning),
+                ]),
+            ])
+            : table;
         var payload = new LauncherOperationListView(
             ordered.Select(op => new LauncherOperationSummaryView(
                 op.OperationId,
                 op.Title,
-                op.Status,
+                StatusToken(op.Status),
                 op.Fraction,
                 op.Stage,
                 op.StartedAt.ToString("O"),
                 op.CompletedAt?.ToString("O"))).ToArray());
         return new RichProductResult(true, fields, view, payload);
     }
+
+    /// <summary>Maps an operation status onto the lowercase wire token shared with the daemon
+    /// status/operation contracts.</summary>
+    private static string StatusToken(OperationStatus status) => status switch
+    {
+        OperationStatus.Pending => "pending",
+        OperationStatus.Running => "running",
+        OperationStatus.Succeeded => "succeeded",
+        OperationStatus.Failed => "failed",
+        OperationStatus.Canceled => "cancelled",
+        OperationStatus.RecoveryRequired => "recovery-required",
+        _ => status.ToString().ToLowerInvariant(),
+    };
 
     /// <summary>Renders a completion fraction as a whole-percent cell.</summary>
     private static string Percent(double fraction) =>
@@ -267,7 +371,7 @@ internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machine
             "pending" => ("○", Emphasis.Info),
             "failed" => ("✗", Emphasis.Negative),
             "canceled" or "cancelled" => ("·", Emphasis.Muted),
-            "recoveryrequired" => ("▲", Emphasis.Warning),
+            "recovery-required" or "recoveryrequired" => ("▲", Emphasis.Warning),
             _ => ("·", Emphasis.Neutral),
         };
 
@@ -276,87 +380,151 @@ internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machine
         bool follow,
         CancellationToken ct)
     {
-        if (!await daemon.IsRunningAsync(ct))
+        var status = await control.GetStatusAsync(ct);
+        if (!status.Listening)
+        {
             return ProductCommandResult.Failure(
                 "The daemon is not running. Start it with `rl daemon start`.");
-
-        if (machineReadable && !follow)
-        {
-            await foreach (var frame in daemon.SendAsync(
-                new DaemonRequest(DaemonProtocol.Attach, Id: operationId), ct))
-            {
-                if (frame.Type == DaemonFrame.Error)
-                    return ProductCommandResult.Failure(
-                        frame.Message ?? "the daemon reported an error");
-                if (frame.Type == DaemonFrame.FinishedKind)
-                {
-                    return new ProductCommandResult(
-                        string.Equals(frame.Status, "succeeded", StringComparison.OrdinalIgnoreCase),
-                        [
-                            new ResultField("Operation", operationId),
-                            new ResultField("Status", frame.Status ?? "finished"),
-                        ]);
-                }
-                if (frame.Progress is not { } snapshot)
-                    continue;
-                var fields = new List<ResultField>
-                {
-                    new("Operation", operationId),
-                    new("Status", snapshot.Status.ToString()),
-                };
-                if (snapshot.Stage is { Length: > 0 } stage)
-                    fields.Add(new ResultField("Stage", stage));
-                return new ProductCommandResult(true, fields);
-            }
-            return ProductCommandResult.Failure(
-                $"No operation '{operationId}' is hosted. See `rl ops list`.");
         }
+        if (status.IncompatibleReason is not null || status.Snapshot is null)
+            return ProductCommandResult.Failure(IncompatibleMessage(status));
+        if (!follow && machineReadable)
+            return await AttachSnapshotAsync(operationId, ct);
 
         IProgress<OperationProgress> render = machineReadable
             ? new JsonOperationProgress(Console.Error)
             : new ConsoleOperationProgress(Console.Error);
         OperationProgress? last = null;
-        string? finalStatus = null;
+        OperationStatus? finalStatus = null;
         var any = false;
-        await foreach (var frame in daemon.SendAsync(
-            new DaemonRequest(DaemonProtocol.Attach, Id: operationId), ct))
+        try
         {
-            if (frame.Type == DaemonFrame.Error)
-                return ProductCommandResult.Failure(frame.Message ?? "the daemon reported an error");
-            if (frame.Type == DaemonFrame.LogKind && frame.Message is { Length: > 0 } message)
+            await foreach (var evt in api.WatchOperationAsync(operationId, 0, ct))
             {
-                any = true;
-                var level = LogLevelParser.TryParse(frame.Level, out var parsed)
-                    ? parsed
-                    : LogLevel.Unknown;
-                LogStream.Write(Console.Error, new LogRecord(message, level), machineReadable);
-                continue;
+                switch (evt)
+                {
+                    case OperationPromptEvent:
+                        // Prompt answers belong to the command session's interactive surface; an
+                        // attach view only observes progress, logs and the terminal state.
+                        break;
+                    case OperationProgressEvent progress:
+                        any = true;
+                        last = progress.Progress;
+                        render.Report(progress.Progress);
+                        break;
+                    case OperationLogEvent log:
+                        any = true;
+                        var level = LogLevelParser.TryParse(log.Level, out var parsed)
+                            ? parsed
+                            : LogLevel.Unknown;
+                        LogStream.Write(
+                            Console.Error,
+                            new LogRecord(log.Message, level),
+                            machineReadable);
+                        break;
+                    case OperationFinishedEvent finished:
+                        any = true;
+                        finalStatus = finished.Status;
+                        break;
+                }
+                if (finalStatus is not null)
+                    break;
             }
-            if (frame.Type == DaemonFrame.FinishedKind)
-            {
-                any = true;
-                finalStatus = frame.Status;
-                break;
-            }
-            if (frame.Progress is not { } snapshot)
-                continue;
-            any = true;
-            last = snapshot;
-            render.Report(snapshot);
+        }
+        catch (ApiException exception) when (
+            exception.Error.Code == ApiErrorCodes.OperationNotFound)
+        {
+            return ProductCommandResult.Failure(
+                $"No operation '{operationId}' is hosted. See `rl ops list`.");
+        }
+        catch (ApiException exception) when (
+            exception.Error.Code == ApiErrorCodes.OperationResyncRequired)
+        {
+            return ProductCommandResult.Failure(
+                $"The daemon could not replay operation '{operationId}' without a gap: "
+                + $"{exception.Error.Message} Run `rl ops list` and attach again.");
+        }
+        catch (ApiException exception) when (
+            exception.Error.Code is DaemonErrorCodes.RestartRequired
+                or DaemonErrorCodes.ProtocolMismatch
+                or DaemonErrorCodes.ApiIncompatible
+                or DaemonErrorCodes.ModuleContractMismatch)
+        {
+            return ProductCommandResult.Failure(IncompatibleMessage(exception.Error.Code));
+        }
+        catch (ApiException exception) when (
+            exception.Error.Code is DaemonErrorCodes.Unavailable
+                or DaemonErrorCodes.ConnectionClosed)
+        {
+            return ProductCommandResult.Failure(
+                "The daemon is not running or the connection closed. Start it with `rl daemon start`.");
         }
 
         if (!any)
+        {
             return ProductCommandResult.Failure(
                 $"No operation '{operationId}' is hosted. See `rl ops list`.");
-        var status = finalStatus
-            ?? last?.Status.ToString()
-            ?? "finished";
+        }
+        var value = finalStatus ?? last?.Status ?? OperationStatus.Succeeded;
+        var succeeded = finalStatus is null or OperationStatus.Succeeded;
         return new ProductCommandResult(
-            finalStatus is null
-                || string.Equals(finalStatus, "succeeded", StringComparison.OrdinalIgnoreCase),
+            succeeded,
             [
                 new ResultField("Operation", operationId),
-                new ResultField("Status", status),
+                new ResultField("Status", StatusToken(value)),
             ]);
     }
+
+    private async Task<ProductCommandResult> AttachSnapshotAsync(
+        string operationId,
+        CancellationToken ct)
+    {
+        OperationSummary? summary;
+        try
+        {
+            summary = await api.GetOperationAsync(operationId, ct);
+        }
+        catch (ApiException exception) when (
+            exception.Error.Code == ApiErrorCodes.OperationNotFound)
+        {
+            summary = null;
+        }
+        catch (ApiException exception) when (
+            exception.Error.Code is DaemonErrorCodes.RestartRequired
+                or DaemonErrorCodes.ProtocolMismatch
+                or DaemonErrorCodes.ApiIncompatible
+                or DaemonErrorCodes.ModuleContractMismatch)
+        {
+            return ProductCommandResult.Failure(IncompatibleMessage(exception.Error.Code));
+        }
+        catch (ApiException exception) when (
+            exception.Error.Code is DaemonErrorCodes.Unavailable
+                or DaemonErrorCodes.ConnectionClosed)
+        {
+            return ProductCommandResult.Failure(
+                "The daemon is not running or the connection closed. Start it with `rl daemon start`.");
+        }
+        if (summary is null)
+        {
+            return ProductCommandResult.Failure(
+                $"No operation '{operationId}' is hosted. See `rl ops list`.");
+        }
+        var fields = new List<ResultField>
+        {
+            new("Operation", operationId),
+            new("Status", StatusToken(summary.Status)),
+        };
+        if (summary.Stage is { Length: > 0 } stage)
+            fields.Add(new ResultField("Stage", stage));
+        var succeeded = summary.Status is not (
+            OperationStatus.Failed or OperationStatus.Canceled or OperationStatus.RecoveryRequired);
+        return new ProductCommandResult(succeeded, fields);
+    }
+
+    private static string IncompatibleMessage(DaemonClientStatus status) =>
+        IncompatibleMessage(status.IncompatibleReason ?? DaemonErrorCodes.ProtocolMismatch);
+
+    private static string IncompatibleMessage(string reason) =>
+        $"The daemon speaks an incompatible protocol ({reason}); "
+        + "run `rl daemon stop` and start it again.";
 }

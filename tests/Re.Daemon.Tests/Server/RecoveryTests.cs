@@ -1,20 +1,54 @@
 using System.Globalization;
 using FluentAssertions;
+using Re.Abi;
 using Re.Application;
 using Re.Application.Operations;
 using Re.Daemon.Client;
 using Re.Daemon.Protocol;
 using Re.Daemon.Tests.Client;
 using Re.LauncherHost;
+using Re.Platform.Local;
 using Re.Product;
 using Re.Product.Api;
 using ClientLifecycle = Re.Daemon.Client.DaemonLifecycle;
 
 namespace Re.Daemon.Tests.Server;
 
-public sealed class RecoveryAndMigrationTests
+public sealed class RecoveryTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(25);
+
+    [Fact]
+    public async Task Legacy_daemon_rows_are_inert_and_do_not_block_startup_or_migrate()
+    {
+        await using var fixture = await ServerFixture.CreateAsync();
+        var store = fixture.Runtime.Store;
+        var legacyOperation = new Dictionary<string, string>(StringComparer.Ordinal) { ["value"] = "old" };
+        var legacyHistory = new Dictionary<string, string>(StringComparer.Ordinal) { ["value"] = "old" };
+        await store.SetAsync(new EntityRef("re.daemon/operation", "op_legacy"), legacyOperation);
+        await store.SetAsync(new EntityRef("re.daemon/command-history", "cmd_legacy"), legacyHistory);
+
+        await fixture.StartServerAsync();
+        await using (var client = fixture.CreateClient())
+        {
+            var status = await client.GetStatusAsync().WaitAsync(Timeout);
+            status.Running.Should().BeTrue();
+            var operations = await client.QueryOperationsAsync(new OperationsQuery())
+                .WaitAsync(Timeout);
+            operations.Items.Should().BeEmpty(
+                "legacy rows are ignored instead of being migrated into the typed operation store");
+            var typed = new StoreOperationStore(await fixture.ComponentStoreAsync());
+            (await typed.LoadAsync("op_legacy")).Should().BeNull();
+            (await typed.LoadAsync("cmd_legacy")).Should().BeNull();
+        }
+        (await fixture.StopServerAsync(graceSeconds: 0, cancelActive: false)).Should().Be(0);
+        (await store.GetAsync<Dictionary<string, string>>(
+                new EntityRef("re.daemon/operation", "op_legacy")))
+            .Should().NotBeNull("legacy rows are left untouched rather than migrated or deleted");
+        (await store.GetAsync<Dictionary<string, string>>(
+                new EntityRef("re.daemon/command-history", "cmd_legacy")))
+            .Should().NotBeNull();
+    }
 
     [Fact]
     public async Task Typed_inflight_rows_are_sealed_recovery_required_with_kernel_recovery_summary()

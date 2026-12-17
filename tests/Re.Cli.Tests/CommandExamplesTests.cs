@@ -4,7 +4,6 @@ using System.Text.RegularExpressions;
 using FluentAssertions;
 using Re.Abi;
 using Re.Application.GameUpdates;
-using Re.Application.Operations;
 using Re.Cli.App;
 using Re.Cli.Commands;
 using Re.Module.Sdk;
@@ -251,13 +250,10 @@ public sealed class CommandExamplesTests
             new OverviewProductPlugin(new GameStatusRegistry(), null),
             TrustLevel.Signed);
 
-        var gateway = new DaemonGateway(
-            Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "daemon.sock"),
-            Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "daemon.pid"),
-            new NoopLauncher());
         host.AddPlugin(
             DaemonProductPlugin.Id,
-            new DaemonProductPlugin(gateway, machineReadable: false),
+            new DaemonProductPlugin(
+                new FakeApplicationApi(), new FakeDaemonControl(), machineReadable: false),
             TrustLevel.Signed);
         host.AddPlugin(
             CommandCatalogPlugin.Id,
@@ -302,11 +298,6 @@ public sealed class CommandExamplesTests
     }
 
     private sealed record DeclaredExample(string DeclarationId, string Example);
-
-    private sealed class NoopLauncher : IDaemonLauncher
-    {
-        public Task<int?> StartAsync(CancellationToken ct) => Task.FromResult<int?>(null);
-    }
 
     /// <summary>Exposes the sharing command declarations without a manager: registration derives
     /// the declarations, and no handler is run.</summary>

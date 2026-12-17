@@ -296,7 +296,6 @@ public sealed class LauncherHostTests
                 null!,
                 null!,
                 null!,
-                null,
                 null!,
                 null!,
                 Re.Modules.ModuleTrustPolicy.Permissive,

@@ -6,10 +6,12 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
-using Re.Application.Operations;
 using Re.Cli.App;
+using Re.Daemon.Client;
+using Re.Daemon.Protocol;
 using Re.Platform.Local;
 using Re.Product;
+using Re.Product.Api;
 
 namespace Re.Cli.Tests;
 
@@ -462,44 +464,40 @@ public sealed class UpdateTests
     }
 
     [Fact]
-    public async Task An_idle_daemon_is_restarted_after_an_update()
+    public async Task A_stopped_daemon_needs_no_restart()
     {
-        var root = Path.Combine(Path.GetTempPath(), $"re-update-test-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(root);
+        var (updates, control, root) = CreateDaemonUpdates();
         try
         {
-            var paths = new ProductPaths(
-                Path.Combine(root, "data"),
-                Path.Combine(root, "config"),
-                Path.Combine(root, "cache"));
-            var settings = new ProductSettingsService(new SqliteAppStore(paths.Store));
-            var restarted = false;
-            var updates = new ProductUpdateService(
-                new HttpClient(),
-                paths,
-                settings,
-                currentVersion: "1.0.0",
-                daemonStatus: _ => Task.FromResult(new DaemonStatus(
-                    Listening: true,
-                    Pid: 1,
-                    PidAlive: true,
-                    SocketPath: "test.sock")
-                {
-                    DaemonVersion = "1.0.0",
-                    ProtocolVersion = DaemonProtocol.CurrentVersion,
-                    ProtocolCompatible = true,
-                }),
-                activeOperations: _ => Task.FromResult<int?>(0),
-                restartDaemon: _ =>
-                {
-                    restarted = true;
-                    return Task.CompletedTask;
-                });
+            var state = await updates.RestartDaemonIfIdleAsync(CancellationToken.None);
+
+            state.Should().Be("not running");
+            control.Calls.Should().Equal("status");
+        }
+        finally
+        {
+            TestDirectory.Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task An_idle_daemon_is_drained_stopped_and_started_after_an_update()
+    {
+        var (updates, control, root) = CreateDaemonUpdates();
+        try
+        {
+            control.Status = DaemonTestData.RunningStatus();
+            control.DrainResult = true;
+            control.StopResult = DaemonLifecycle.Stopped;
+            control.StartResult = DaemonLifecycle.Started;
 
             var state = await updates.RestartDaemonIfIdleAsync(CancellationToken.None);
 
             state.Should().Be("restarted");
-            restarted.Should().BeTrue();
+            control.Calls.Should().Equal("status", "drain", "stop", "start");
+            control.DrainTimeouts.Should().Equal(TimeSpan.FromSeconds(5));
+            control.StopGraceSeconds.Should().Equal(10);
+            control.StopCancelActive.Should().Equal(false);
         }
         finally
         {
@@ -510,42 +508,16 @@ public sealed class UpdateTests
     [Fact]
     public async Task A_busy_daemon_is_not_stopped_by_an_update()
     {
-        var root = Path.Combine(Path.GetTempPath(), $"re-update-test-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(root);
+        var (updates, control, root) = CreateDaemonUpdates();
         try
         {
-            var paths = new ProductPaths(
-                Path.Combine(root, "data"),
-                Path.Combine(root, "config"),
-                Path.Combine(root, "cache"));
-            var settings = new ProductSettingsService(new SqliteAppStore(paths.Store));
-            var restarted = false;
-            var updates = new ProductUpdateService(
-                new HttpClient(),
-                paths,
-                settings,
-                currentVersion: "1.0.0",
-                daemonStatus: _ => Task.FromResult(new DaemonStatus(
-                    Listening: true,
-                    Pid: 1,
-                    PidAlive: true,
-                    SocketPath: "test.sock")
-                {
-                    DaemonVersion = "1.0.0",
-                    ProtocolVersion = DaemonProtocol.CurrentVersion,
-                    ProtocolCompatible = true,
-                }),
-                activeOperations: _ => Task.FromResult<int?>(2),
-                restartDaemon: _ =>
-                {
-                    restarted = true;
-                    return Task.CompletedTask;
-                });
+            control.Status = DaemonTestData.RunningStatus(
+                snapshot: DaemonTestData.Snapshot(activeOperations: 2));
 
             var state = await updates.RestartDaemonIfIdleAsync(CancellationToken.None);
 
             state.Should().Contain("restart deferred").And.Contain("2 active operation(s)");
-            restarted.Should().BeFalse();
+            control.Calls.Should().Equal("status");
         }
         finally
         {
@@ -556,6 +528,288 @@ public sealed class UpdateTests
     [Fact]
     public async Task A_running_game_session_defers_the_daemon_restart()
     {
+        var (updates, control, root) = CreateDaemonUpdates(
+            runningGames: _ => Task.FromResult(1));
+        try
+        {
+            control.Status = DaemonTestData.RunningStatus();
+
+            var state = await updates.RestartDaemonIfIdleAsync(CancellationToken.None);
+
+            state.Should().Contain("restart deferred").And.Contain("1 running game session(s)");
+            control.Calls.Should().Equal("status");
+        }
+        finally
+        {
+            TestDirectory.Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task A_draining_daemon_defers_the_restart()
+    {
+        var (updates, control, root) = CreateDaemonUpdates();
+        try
+        {
+            control.Status = DaemonTestData.RunningStatus(
+                snapshot: DaemonTestData.Snapshot(draining: true));
+
+            var state = await updates.RestartDaemonIfIdleAsync(CancellationToken.None);
+
+            state.Should().Contain("restart deferred").And.Contain("draining");
+            control.Calls.Should().Equal("status");
+        }
+        finally
+        {
+            TestDirectory.Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task An_incompatible_daemon_requires_manual_restart()
+    {
+        var (updates, control, root) = CreateDaemonUpdates();
+        try
+        {
+            control.Status = new DaemonClientStatus(
+                true, 1, true, "test.sock", null, DaemonErrorCodes.RestartRequired);
+
+            var state = await updates.RestartDaemonIfIdleAsync(CancellationToken.None);
+
+            state.Should().Contain("restart required (incompatible daemon)");
+            control.Calls.Should().Equal("status");
+        }
+        finally
+        {
+            TestDirectory.Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task A_daemon_busy_during_drain_defers_with_active_count()
+    {
+        var (updates, control, root) = CreateDaemonUpdates();
+        try
+        {
+            control.Status = DaemonTestData.RunningStatus();
+            control.DrainException = new ApiException(new ApiError(
+                ApiErrorCodes.DaemonBusy,
+                "busy",
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["activeCount"] = "3",
+                    ["activeOperationIds"] = "op-a,op-b,op-c",
+                }));
+
+            var state = await updates.RestartDaemonIfIdleAsync(CancellationToken.None);
+
+            state.Should().Contain("restart deferred").And.Contain("3 active operation(s)");
+            control.Calls.Should().Equal("status", "drain", "cancel-drain");
+        }
+        finally
+        {
+            TestDirectory.Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task A_drain_refusal_without_a_count_names_active_ids()
+    {
+        var (updates, control, root) = CreateDaemonUpdates();
+        try
+        {
+            control.Status = DaemonTestData.RunningStatus();
+            control.DrainException = new ApiException(new ApiError(
+                ApiErrorCodes.DaemonBusy,
+                "busy",
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["activeOperationIds"] = "op-a,op-b",
+                }));
+
+            var state = await updates.RestartDaemonIfIdleAsync(CancellationToken.None);
+
+            state.Should().Contain("restart deferred").And.Contain("op-a,op-b");
+            control.Calls.Should().Equal("status", "drain", "cancel-drain");
+        }
+        finally
+        {
+            TestDirectory.Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task A_drain_transport_error_defers_without_stopping()
+    {
+        var (updates, control, root) = CreateDaemonUpdates();
+        try
+        {
+            control.Status = DaemonTestData.RunningStatus();
+            control.DrainException = new ApiException(
+                new ApiError(DaemonErrorCodes.Unavailable, "endpoint absent"));
+
+            var state = await updates.RestartDaemonIfIdleAsync(CancellationToken.None);
+
+            state.Should().Contain("restart deferred").And.Contain("endpoint absent");
+            control.Calls.Should().Equal("status", "drain", "cancel-drain");
+        }
+        finally
+        {
+            TestDirectory.Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task A_drain_that_returns_not_drained_defers_and_cancels_drain()
+    {
+        var (updates, control, root) = CreateDaemonUpdates();
+        try
+        {
+            control.Status = DaemonTestData.RunningStatus();
+            control.DrainResult = false;
+
+            var state = await updates.RestartDaemonIfIdleAsync(CancellationToken.None);
+
+            state.Should().Contain("restart deferred").And.Contain("did not drain");
+            control.Calls.Should().Equal("status", "drain", "cancel-drain");
+        }
+        finally
+        {
+            TestDirectory.Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task Cancellation_during_drain_cancels_the_drain_with_a_live_token_and_rethrows()
+    {
+        var (updates, control, root) = CreateDaemonUpdates();
+        try
+        {
+            control.Status = DaemonTestData.RunningStatus();
+            using var cts = new CancellationTokenSource();
+            control.DrainException = new OperationCanceledException(cts.Token);
+            cts.Cancel();
+
+            var act = () => updates.RestartDaemonIfIdleAsync(cts.Token);
+
+            await act.Should().ThrowAsync<OperationCanceledException>();
+            control.Calls.Should().Equal("status", "drain", "cancel-drain");
+            control.CancelDrainTokenWasCanceled.Should().Equal(false);
+        }
+        finally
+        {
+            TestDirectory.Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task Cancellation_during_stop_cancels_the_drain_with_a_live_token_and_rethrows()
+    {
+        var (updates, control, root) = CreateDaemonUpdates();
+        try
+        {
+            control.Status = DaemonTestData.RunningStatus();
+            using var cts = new CancellationTokenSource();
+            control.StopException = new OperationCanceledException(cts.Token);
+            cts.Cancel();
+
+            var act = () => updates.RestartDaemonIfIdleAsync(cts.Token);
+
+            await act.Should().ThrowAsync<OperationCanceledException>();
+            control.Calls.Should().Equal("status", "drain", "stop", "cancel-drain");
+            control.CancelDrainTokenWasCanceled.Should().Equal(false);
+        }
+        finally
+        {
+            TestDirectory.Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task A_stale_pid_stop_cancels_the_drain_and_reports_failure()
+    {
+        var (updates, control, root) = CreateDaemonUpdates();
+        try
+        {
+            control.Status = DaemonTestData.RunningStatus();
+            control.StopResult = DaemonLifecycle.StalePid;
+
+            var state = await updates.RestartDaemonIfIdleAsync(CancellationToken.None);
+
+            state.Should().Contain("restart failed").And.Contain("stale");
+            control.Calls.Should().Equal("status", "drain", "stop", "cancel-drain");
+        }
+        finally
+        {
+            TestDirectory.Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task A_stop_exception_cancels_the_drain_and_reports_failure()
+    {
+        var (updates, control, root) = CreateDaemonUpdates();
+        try
+        {
+            control.Status = DaemonTestData.RunningStatus();
+            control.StopException = new IOException("stop exploded");
+
+            var state = await updates.RestartDaemonIfIdleAsync(CancellationToken.None);
+
+            state.Should().Contain("restart failed").And.Contain("stop exploded");
+            control.Calls.Should().Equal("status", "drain", "stop", "cancel-drain");
+        }
+        finally
+        {
+            TestDirectory.Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task A_start_timeout_cancels_the_drain_and_reports_failure()
+    {
+        var (updates, control, root) = CreateDaemonUpdates();
+        try
+        {
+            control.Status = DaemonTestData.RunningStatus();
+            control.StopResult = DaemonLifecycle.Stopped;
+            control.StartResult = DaemonLifecycle.StartTimedOut;
+
+            var state = await updates.RestartDaemonIfIdleAsync(CancellationToken.None);
+
+            state.Should().Be("restart failed: daemon did not start in time");
+            control.Calls.Should().Contain("cancel-drain");
+        }
+        finally
+        {
+            TestDirectory.Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task A_start_incompatible_result_reports_failure()
+    {
+        var (updates, control, root) = CreateDaemonUpdates();
+        try
+        {
+            control.Status = DaemonTestData.RunningStatus();
+            control.StopResult = DaemonLifecycle.Stopped;
+            control.StartResult = DaemonLifecycle.RestartRequired;
+
+            var state = await updates.RestartDaemonIfIdleAsync(CancellationToken.None);
+
+            state.Should().Be("restart failed: incompatible daemon");
+            control.Calls.Should().Contain("cancel-drain");
+        }
+        finally
+        {
+            TestDirectory.Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task Without_a_daemon_control_the_update_does_not_touch_a_daemon()
+    {
         var root = Path.Combine(Path.GetTempPath(), $"re-update-test-{Guid.NewGuid():N}");
         Directory.CreateDirectory(root);
         try
@@ -565,39 +819,38 @@ public sealed class UpdateTests
                 Path.Combine(root, "config"),
                 Path.Combine(root, "cache"));
             var settings = new ProductSettingsService(new SqliteAppStore(paths.Store));
-            var restarted = false;
             var updates = new ProductUpdateService(
-                new HttpClient(),
-                paths,
-                settings,
-                currentVersion: "1.0.0",
-                daemonStatus: _ => Task.FromResult(new DaemonStatus(
-                    Listening: true,
-                    Pid: 1,
-                    PidAlive: true,
-                    SocketPath: "test.sock")
-                {
-                    DaemonVersion = "1.0.0",
-                    ProtocolVersion = DaemonProtocol.CurrentVersion,
-                    ProtocolCompatible = true,
-                }),
-                activeOperations: _ => Task.FromResult<int?>(0),
-                restartDaemon: _ =>
-                {
-                    restarted = true;
-                    return Task.CompletedTask;
-                },
-                runningGameSessions: _ => Task.FromResult(1));
+                new HttpClient(), paths, settings, currentVersion: "1.0.0");
 
             var state = await updates.RestartDaemonIfIdleAsync(CancellationToken.None);
 
-            state.Should().Contain("restart deferred").And.Contain("1 running game session(s)");
-            restarted.Should().BeFalse();
+            state.Should().BeNull();
         }
         finally
         {
             TestDirectory.Delete(root);
         }
+    }
+
+    private static (ProductUpdateService Updates, FakeDaemonControl Control, string Root)
+        CreateDaemonUpdates(Func<CancellationToken, Task<int>>? runningGames = null)
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"re-update-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        var paths = new ProductPaths(
+            Path.Combine(root, "data"),
+            Path.Combine(root, "config"),
+            Path.Combine(root, "cache"));
+        var settings = new ProductSettingsService(new SqliteAppStore(paths.Store));
+        var control = new FakeDaemonControl();
+        var updates = new ProductUpdateService(
+            new HttpClient(),
+            paths,
+            settings,
+            currentVersion: "1.0.0",
+            daemon: control,
+            runningGameSessions: runningGames);
+        return (updates, control, root);
     }
 
     [Fact]

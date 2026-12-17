@@ -176,7 +176,7 @@ public sealed record ProductPaths
 
     /// <summary>The daemon endpoint clients connect to. Unix writes a Unix-domain socket; Windows
     /// writes a private endpoint record because its loopback transport needs a port and a per-run
-    /// token. The explicit override points the gRPC edge and the daemon at one test endpoint; both
+    /// token. The explicit override points typed clients and the daemon at one test endpoint; both
     /// sides read this same variable through <see cref="DaemonEndpointInfo"/>.</summary>
     public string DaemonSocket => DaemonEndpointInfo.Endpoint;
 

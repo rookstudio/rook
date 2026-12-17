@@ -209,6 +209,7 @@ public sealed record LauncherOperationSummaryView(
     string StartedAt,
     string? CompletedAt);
 
-/// <summary>Every operation the daemon hosts; an empty list is still a successful read.</summary>
+/// <summary>One bounded page of operations the daemon hosts, newest first; an empty list is still
+/// a successful read. The command marks a truncated view with the flat <c>Truncated</c> field.</summary>
 public sealed record LauncherOperationListView(
     IReadOnlyList<LauncherOperationSummaryView> Operations);

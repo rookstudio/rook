@@ -2,7 +2,6 @@ using System.Formats.Tar;
 using System.Globalization;
 using System.IO.Compression;
 using Re.Abi;
-using Re.Application.Operations;
 using Re.Contracts.Commands;
 using Re.Modules;
 using Re.Module.Sdk;
@@ -16,7 +15,7 @@ namespace Re.Modules.Management;
 /// remove a package without editing files by hand. Package mutation validates staged manifests,
 /// trust, ABI, entry metadata, dependencies and sealed file trees data-only; module code executes
 /// only on a later launcher startup/load. A successful change asks a running daemon to reload its
-/// generation after the current command session ends. The optional
+/// generation through the typed control. The optional
 /// <paramref name="startupRevocations"/> is the verified revocation snapshot startup already
 /// loaded; read-only inventory reuses it instead of fetching the feed or reporting it missing.</summary>
 public sealed class ModuleManagementPlugin(

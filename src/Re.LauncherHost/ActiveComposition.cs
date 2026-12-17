@@ -3,7 +3,6 @@ using Re.Abi;
 using Re.Application;
 using Re.Application.Doctor;
 using Re.Application.Launching;
-using Re.Application.Operations;
 using Re.Application.Play;
 using Re.Application.Reconciliation;
 using Re.Cli;
@@ -52,22 +51,13 @@ internal static class ActiveComposition
                 runtime.PlayStats,
                 runtime.ExternalPlay),
             PlatformTrust.Clamp(ReCliPlugin.PluginId, TrustLevel.Trusted));
-        var daemonGateway = new DaemonGateway(
-            paths.DaemonSocket,
-            paths.DaemonPid,
-            new ProcessDaemonLauncher(
-                Environment.ProcessPath ?? "rl",
-                Path.Combine(paths.RuntimeRoot, "daemon.log"),
-                portableRoot: paths.PortableRoot,
-                profileRoot: paths.ProfileRoot));
         var moduleServices = runtime.CreateModuleServices(
             productSettings,
             daemonMode: false,
             moduleTrust,
             runtime.StartupRevocations,
             runtime.StartupRevocationError,
-            moduleLaunchExtensions: runtime.LaunchExtensions,
-            configureServices: services => services.Provide(daemonGateway));
+            moduleLaunchExtensions: runtime.LaunchExtensions);
         StartupTrace.Mark("pre-load");
         using var modules = LauncherModuleLoader.Load(
             runtime.ModuleDeployment.LoadRoots,
@@ -162,7 +152,6 @@ internal static class ActiveComposition
             runtime.Fetcher,
             runtime.Http,
             runtime.FeedHttp,
-            daemonGateway,
             runtime.Completion,
             runtime.ModuleDeployment,
             moduleTrust,

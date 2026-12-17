@@ -1,7 +1,6 @@
 using Re.Abi;
 using Re.Application;
 using Re.Application.Launching;
-using Re.Application.Operations;
 using Re.Application.Reconciliation;
 using Re.Cli;
 using Re.Host;
@@ -41,7 +40,6 @@ internal sealed class LauncherComposition
         IFetcher fetcher,
         HttpClient http,
         HttpClient feedHttp,
-        DaemonGateway? daemonGateway,
         CompletionReadModel completion,
         ModuleDeployment deployment,
         ModuleTrustPolicy trust,
@@ -66,7 +64,6 @@ internal sealed class LauncherComposition
         Fetcher = fetcher;
         Http = http;
         FeedHttp = feedHttp;
-        DaemonGateway = daemonGateway;
         Completion = completion;
         Deployment = deployment;
         Trust = trust;
@@ -94,7 +91,6 @@ internal sealed class LauncherComposition
     internal IFetcher Fetcher { get; }
     internal HttpClient Http { get; }
     internal HttpClient FeedHttp { get; }
-    internal DaemonGateway? DaemonGateway { get; }
     internal CompletionReadModel Completion { get; }
     internal ModuleDeployment Deployment { get; }
     internal ModuleTrustPolicy Trust { get; }

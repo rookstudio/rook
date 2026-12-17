@@ -1,3 +1,4 @@
+using System.Globalization;
 using Re.Abi;
 using Re.Accounts;
 using Re.Application;
@@ -6,6 +7,8 @@ using Re.Application.Doctor;
 using Re.Application.GameUpdates;
 using Re.Cli;
 using Re.Cli.Commands;
+using Re.Daemon.Client;
+using Re.Daemon.Protocol;
 using Re.GameKit;
 using Re.Host;
 using Re.Kernel;
@@ -23,12 +26,11 @@ namespace Re.Cli.App;
 /// loading, catalog publication, command surface and daemon generations.</summary>
 internal static class PlatformComposition
 {
-    /// <summary>Preserves the ComposeHostAsync + launcher startup behavior until Cut 3 swaps
-    /// the daemon process composition to the typed server.</summary>
+    /// <summary>Starts the typed daemon process server over the composed host runtime.</summary>
     internal static Task<int> RunDaemonAsync(HostRuntime runtime, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(runtime);
-        return DaemonComposition.RunAsync(runtime);
+        return Re.Daemon.DaemonProcess.RunAsync(runtime, ct);
     }
 
     internal static void Register(LauncherComposition composition)
@@ -57,9 +59,25 @@ internal static class PlatformComposition
         var playStats = composition.PlayStats;
         var http = composition.Http;
         var feedHttp = composition.FeedHttp;
-        var daemonGateway = composition.DaemonGateway
-            ?? throw new InvalidOperationException(
-                "The active CLI composition requires a daemon control gateway.");
+        var daemon = new DaemonClient(new DaemonClientOptions
+        {
+            Paths = paths.DaemonEndpointInfo,
+            ClientId = "rl",
+            ClientVersion = LauncherIdentity.Version(),
+            ModuleContractVersion = ModuleContract.Version.ToString(CultureInfo.InvariantCulture),
+            RequiredCapabilities = DaemonCapabilities.Operations
+                | DaemonCapabilities.OperationWatch
+                | DaemonCapabilities.DaemonControl
+                | DaemonCapabilities.Drain
+                | DaemonCapabilities.Reload,
+            Launcher = new DaemonProcessLauncher(
+                Environment.ProcessPath ?? "rl",
+                Path.Combine(paths.RuntimeRoot, "daemon.log"),
+                paths.PortableRoot,
+                paths.ProfileRoot),
+            AutoStart = false,
+        });
+        services.Provide<IDaemonReloadNotifier>(new DaemonReloadNotifier(daemon));
         var gameStatuses = services.Require<IGameStatusRegistry>();
         var operationProgress = composition.OperationProgress;
         var machineReadable = composition.MachineReadable;
@@ -76,10 +94,7 @@ internal static class PlatformComposition
                     paths,
                     settings,
                     currentVersion: composition.ProductVersion,
-                    daemonStatus: daemonGateway.StatusAsync,
-                    activeOperations: daemonGateway.ActiveOperationsAsync,
-                    restartDaemon: async token => await daemonGateway.RestartAsync(token)
-                        .ConfigureAwait(false),
+                    daemon: daemon,
                     runningGameSessions: async token =>
                         (await playStats.RunningAsync(token).ConfigureAwait(false)).Count)),
             TrustLevel.Trusted);
@@ -202,7 +217,7 @@ internal static class PlatformComposition
             TrustLevel.Trusted);
         composition.AddPlugin(
             DaemonProductPlugin.Id,
-            new DaemonProductPlugin(daemonGateway, machineReadable),
+            new DaemonProductPlugin(daemon, daemon, machineReadable),
             TrustLevel.Signed);
 
         var commandCatalogPlugin = new CommandCatalogPlugin(

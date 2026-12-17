@@ -65,6 +65,71 @@ public sealed class ModuleManagementTests
     }
 
     [Fact]
+    public async Task Install_ReportsDaemonReloadingAfterThisCommand()
+    {
+        using var layout = new Layout();
+        var package = layout.CreatePackage();
+        var notifier = new FakeDaemonReloadNotifier(_ => Task.FromResult(true));
+        var rl = await HarnessAsync(
+            layout.Root,
+            configureServices: services => services.Provide<IDaemonReloadNotifier>(notifier));
+
+        var installed = await rl.RunAsync("module", "install", package, "--json");
+
+        installed.Exit.Should().Be(0, Because(installed));
+        using var document = JsonDocument.Parse(installed.Written.Trim());
+        var fields = document.RootElement.GetProperty("data").GetProperty("fields")
+            .EnumerateArray().ToDictionary(
+                field => field.GetProperty("label").GetString()!,
+                field => field.GetProperty("value").GetString()!);
+        fields["Daemon"].Should().Be("reloading after this command");
+        notifier.Calls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Install_WhenNoDaemonAcceptedReloadOmitsTheDaemonField()
+    {
+        using var layout = new Layout();
+        var package = layout.CreatePackage();
+        var notifier = new FakeDaemonReloadNotifier(_ => Task.FromResult(false));
+        var rl = await HarnessAsync(
+            layout.Root,
+            configureServices: services => services.Provide<IDaemonReloadNotifier>(notifier));
+
+        var installed = await rl.RunAsync("module", "install", package, "--json");
+
+        installed.Exit.Should().Be(0, Because(installed));
+        using var document = JsonDocument.Parse(installed.Written.Trim());
+        var fields = document.RootElement.GetProperty("data").GetProperty("fields")
+            .EnumerateArray().Select(field => field.GetProperty("label").GetString()).ToArray();
+        fields.Should().NotContain("Daemon");
+        notifier.Calls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Install_WhenDaemonReloadThrowsReportsTheDeferredReason()
+    {
+        using var layout = new Layout();
+        var package = layout.CreatePackage();
+        var notifier = new FakeDaemonReloadNotifier(
+            _ => Task.FromException<bool>(new IOException("daemon gone")));
+        var rl = await HarnessAsync(
+            layout.Root,
+            configureServices: services => services.Provide<IDaemonReloadNotifier>(notifier));
+
+        var installed = await rl.RunAsync("module", "install", package, "--json");
+
+        installed.Exit.Should().Be(0, Because(installed));
+        using var document = JsonDocument.Parse(installed.Written.Trim());
+        var fields = document.RootElement.GetProperty("data").GetProperty("fields")
+            .EnumerateArray().ToDictionary(
+                field => field.GetProperty("label").GetString()!,
+                field => field.GetProperty("value").GetString()!);
+        fields["Daemon"].Should().Be("reload deferred: daemon gone");
+        notifier.Calls.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Install_RefusesAnExistingTarget_UnlessReplaceIsGiven()
     {
         using var layout = new Layout();
@@ -961,14 +1026,17 @@ public sealed class ModuleManagementTests
         string root,
         ModuleTrustPolicy? policy = null,
         string? bundledRoot = null,
-        ModuleRevocationList? startupRevocations = null)
+        ModuleRevocationList? startupRevocations = null,
+        Action<ModuleServices>? configureServices = null)
     {
+        var services = new ModuleServices();
+        configureServices?.Invoke(services);
         var plugin = new ModuleManagementPlugin(
             new ModuleDeployment(
                 root,
                 policy ?? ModuleTrustPolicy.Permissive,
                 bundledRoot is null ? null : [bundledRoot]),
-            new ModuleServices(),
+            services,
             startupRevocations);
         return await SurfaceFixture.BuildCliAsync(
             SurfaceFixture.ConfigDir(),

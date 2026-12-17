@@ -337,14 +337,12 @@ public sealed class LauncherGenerationHardeningTests
                              "re.application/operation",
                              "re.application/operation-idempotency",
                              "re.launcher/scheduled-operation-dedup",
-                             "re.daemon/operation",
-                             "re.daemon/command-history",
                          })
                 {
                     await store.SetAsync(new EntityRef(kind, "row-1"), new ProbeRow { Value = "ledger" });
                 }
                 probe.Read().Should().Be(baseline,
-                    "operation/legacy ledger rows are excluded from the external mutation revision");
+                    "operation/ledger rows are excluded from the external mutation revision");
                 await store.SetAsync(new EntityRef("account", "a2"), new ProbeRow { Value = "two" });
                 probe.Read().Should().NotBe(baseline);
             }

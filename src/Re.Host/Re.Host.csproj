@@ -21,5 +21,6 @@
     <InternalsVisibleTo Include="rl" />
     <InternalsVisibleTo Include="Re.LauncherHost" />
     <InternalsVisibleTo Include="Re.SandboxProbe" />
+    <InternalsVisibleTo Include="Re.SandboxCrashProbe" />
   </ItemGroup>
 </Project>

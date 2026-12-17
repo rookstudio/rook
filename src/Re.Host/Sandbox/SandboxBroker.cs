@@ -520,6 +520,7 @@ internal sealed class SandboxBroker
         {
             return WithPolicyLock(() =>
         {
+            _journal?.Validate();
             _ledger.Refresh();
             if (!SandboxFlowPolicy.TryNormalize(flowLabels, out var normalizedFlowLabels))
             {
@@ -588,6 +589,11 @@ internal sealed class SandboxBroker
             }
 
             approval!.Consumed = true;
+            MarkPlanCommitted(approval!);
+            _approvalsChanged = true;
+            // A crash after the ledger claim or journal intent must not leave the single-use
+            // ticket unconsumed; persist consumption before any durable operation intent exists.
+            FlushApprovalStateLocked();
             var entry = new SandboxLedgerEntry(
                 request.Operation,
                 request.Step,
@@ -612,8 +618,6 @@ internal sealed class SandboxBroker
                 entry,
                 _policyEpoch,
                 now));
-            MarkPlanCommitted(approval!);
-            _approvalsChanged = true;
             var claimed = new SandboxOperationClaim(SandboxOperationClaimKind.Claimed, entry);
             startDispatch?.Invoke(claimed);
             return SandboxBrokerResult<SandboxOperationClaim>.Success(claimed);
@@ -629,6 +633,7 @@ internal sealed class SandboxBroker
         {
             return WithPolicyLock(() =>
         {
+            _journal?.Validate();
             _ledger.Refresh();
             if (claim is null || claim.Entry is null)
             {
@@ -705,6 +710,7 @@ internal sealed class SandboxBroker
         {
             return WithPolicyLock(() =>
             {
+                _journal?.Validate();
                 _ledger.Refresh();
                 if (claim is null || claim.Entry is null)
                 {
@@ -751,6 +757,7 @@ internal sealed class SandboxBroker
         {
             return WithPolicyLock(() =>
             {
+                _journal?.Validate();
                 _ledger.Refresh();
                 var recovered = _ledger.MarkIndeterminate();
                 foreach (var entry in recovered)
@@ -1893,12 +1900,16 @@ internal sealed class SandboxBroker
         }
         finally
         {
-            if (_approvalsChanged)
-            {
-                PersistApprovalStateLocked();
-                _approvalsChanged = false;
-            }
+            FlushApprovalStateLocked();
         }
+    }
+
+    private void FlushApprovalStateLocked()
+    {
+        if (!_approvalsChanged)
+            return;
+        PersistApprovalStateLocked();
+        _approvalsChanged = false;
     }
 
     private void LoadApprovalStateLocked()

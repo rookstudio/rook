@@ -447,6 +447,14 @@ internal sealed class SandboxFileOperationJournal : ISandboxOperationJournal
         }
     }
 
+    public void Validate()
+    {
+        lock (_gate)
+        {
+            _ = ReadAllUnlocked();
+        }
+    }
+
     public void Append(SandboxJournalRecord record)
     {
         ArgumentNullException.ThrowIfNull(record);
@@ -512,44 +520,55 @@ internal sealed class SandboxFileOperationJournal : ISandboxOperationJournal
     {
         lock (_gate)
         {
-            if (!File.Exists(_path))
-                return [];
-            var records = new List<SandboxJournalRecord>();
-            foreach (var line in File.ReadLines(_path))
-            {
-                if (line.Length == 0)
-                    continue;
-                using var document = JsonDocument.Parse(line);
-                var root = document.RootElement;
-                if (root.ValueKind != JsonValueKind.Object
-                    || !root.TryGetProperty("kind", out var kindElement)
-                    || kindElement.ValueKind != JsonValueKind.String
-                    || !root.TryGetProperty("at", out var atElement)
-                    || !DateTimeOffset.TryParse(
-                        atElement.GetString(),
-                        System.Globalization.CultureInfo.InvariantCulture,
-                        System.Globalization.DateTimeStyles.RoundtripKind,
-                        out var at)
-                    || !root.TryGetProperty("policyEpoch", out var policyElement)
-                    || !policyElement.TryGetInt64(out var policyEpoch)
-                    || !root.TryGetProperty("entry", out var entryElement))
-                {
-                    throw new InvalidDataException($"Sandbox journal '{_path}' contains a malformed record.");
-                }
+            return ReadAllUnlocked();
+        }
+    }
 
-                var kind = kindElement.GetString() switch
-                {
-                    "intent" => SandboxJournalKind.Intent,
-                    "success" => SandboxJournalKind.Success,
-                    "indeterminate" => SandboxJournalKind.Indeterminate,
-                    _ => throw new InvalidDataException($"Sandbox journal '{_path}' contains an unknown kind."),
-                };
-                var entry = ReadEntry(entryElement);
-                records.Add(new SandboxJournalRecord(kind, entry, policyEpoch, at));
+    private IReadOnlyList<SandboxJournalRecord> ReadAllUnlocked()
+    {
+        if (!File.Exists(_path))
+            return [];
+        if (new FileInfo(_path).Length > MaxJournalBytes)
+        {
+            throw new InvalidDataException(
+                $"Sandbox journal '{_path}' is above the {MaxJournalBytes}-byte bound.");
+        }
+
+        var records = new List<SandboxJournalRecord>();
+        foreach (var line in File.ReadLines(_path))
+        {
+            if (line.Length == 0)
+                continue;
+            using var document = JsonDocument.Parse(line);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty("kind", out var kindElement)
+                || kindElement.ValueKind != JsonValueKind.String
+                || !root.TryGetProperty("at", out var atElement)
+                || !DateTimeOffset.TryParse(
+                    atElement.GetString(),
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.RoundtripKind,
+                    out var at)
+                || !root.TryGetProperty("policyEpoch", out var policyElement)
+                || !policyElement.TryGetInt64(out var policyEpoch)
+                || !root.TryGetProperty("entry", out var entryElement))
+            {
+                throw new InvalidDataException($"Sandbox journal '{_path}' contains a malformed record.");
             }
 
-            return records;
+            var kind = kindElement.GetString() switch
+            {
+                "intent" => SandboxJournalKind.Intent,
+                "success" => SandboxJournalKind.Success,
+                "indeterminate" => SandboxJournalKind.Indeterminate,
+                _ => throw new InvalidDataException($"Sandbox journal '{_path}' contains an unknown kind."),
+            };
+            var entry = ReadEntry(entryElement);
+            records.Add(new SandboxJournalRecord(kind, entry, policyEpoch, at));
         }
+
+        return records;
     }
 
     private static SandboxLedgerEntry ReadEntry(JsonElement element)

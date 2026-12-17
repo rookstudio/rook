@@ -297,6 +297,8 @@ internal sealed record SandboxJournalRecord(
 /// and records the completed or recovered outcome.</summary>
 internal interface ISandboxOperationJournal
 {
+    void Validate();
+
     void Append(SandboxJournalRecord record);
 }
 
@@ -305,6 +307,10 @@ internal sealed class SandboxInMemoryOperationJournal : ISandboxOperationJournal
     private readonly List<SandboxJournalRecord> _records = new();
 
     internal IReadOnlyList<SandboxJournalRecord> Records => _records;
+
+    public void Validate()
+    {
+    }
 
     public void Append(SandboxJournalRecord record)
     {

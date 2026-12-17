@@ -19,6 +19,9 @@ internal static class Program
 
     private static async Task<int> Main(string[] args)
     {
+        if (args.Length > 0 && string.Equals(args[0], "harness", StringComparison.Ordinal))
+            return await HarnessMode.RunAsync(args[1..]).ConfigureAwait(false);
+
         var options = Options.Parse(args);
         if (options.Error is not null)
         {

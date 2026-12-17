@@ -10,6 +10,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Re.Platform.Local\Re.Platform.Local.csproj" />
+    <ProjectReference Include="..\..\tools\Re.SandboxProbe\Re.SandboxProbe.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="xunit" />

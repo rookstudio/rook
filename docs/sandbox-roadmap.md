@@ -470,8 +470,13 @@ capability layers, not mechanically by module:
   joins session taint and resource labels, issues a single-use fresh-invocation continuation only
   after authority and label rechecks, enforces expiry/epoch/revocation and reloads file-backed
   state across brokers (4 broker tests; host sandbox tests now include 10 checkpoint tests).
-  Composition of verified external revocation metadata into module admission remains for the
-  coordinated seam.
+  `tools/Re.SandboxProbe harness` drives the durable broker/ledger/channel in a separate OS
+  process so tests can SIGKILL it at an arbitrary dispatch point; the next process recovers the
+  unfinished intent as `Indeterminate`, refuses replay, and the helper/worker process tree exits
+  when the host channel closes. Process tests cover cross-process idempotence, repeated kills,
+  and concurrent fan-out through real pipes and child processes (4 tests; full platform tests
+  below). Composition of verified external revocation metadata into module admission remains
+  for the coordinated seam.
 - **Next cut (Cut 1h/2g/3d):** execute the coordinated Stage 3 breaking cut (contract 5,
   manifest schema 5, exact package/signature 6, registry format 2, SDK/testing split, legacy
   surface removal) across all managed repositories; keep `--help` optimization deferred to the

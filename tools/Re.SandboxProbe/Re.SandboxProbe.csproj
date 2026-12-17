@@ -8,5 +8,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Re.Platform.Local\Re.Platform.Local.csproj" />
+    <ProjectReference Include="..\..\src\Re.Host\Re.Host.csproj">
+      <Aliases>host</Aliases>
+    </ProjectReference>
   </ItemGroup>
 </Project>

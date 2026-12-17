@@ -20,5 +20,6 @@
          store, so it must see the same enveloped rows the plugins read and write. -->
     <InternalsVisibleTo Include="rl" />
     <InternalsVisibleTo Include="Re.LauncherHost" />
+    <InternalsVisibleTo Include="Re.SandboxProbe" />
   </ItemGroup>
 </Project>

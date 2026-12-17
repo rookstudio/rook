@@ -105,6 +105,84 @@ public sealed class SandboxRevocationCoordinatorTests : IDisposable
     }
 
     [Fact]
+    public void HeldDispatchGateSerializesRevocationAndFencesTheInFlightClaim()
+    {
+        var root = Path.Combine(_directory, "held-dispatch");
+        var revocations = new SandboxRevocationState(
+            root,
+            new[] { "acme" },
+            TimeSpan.FromSeconds(5));
+        var broker = new SandboxBroker();
+        var coordinator = new SandboxBrokerRevocationCoordinator(broker, revocations);
+        Assert.True(coordinator.ApplyRevocation(Metadata("acme", 1, 'b'), Now).Succeeded);
+
+        var invocation = new SandboxInvocationBinding(
+            "inv-claim",
+            "ses-1",
+            "profile-a/package-a@1",
+            "linux-x64-managed",
+            broker.PolicyEpoch);
+        var plan = new string('a', 64);
+        var ticket = broker.IssueApprovalTicket(invocation, plan, Now, TimeSpan.FromSeconds(60));
+        Assert.True(ticket.Succeeded, ticket.Refusal?.Code);
+        var request = new SandboxOperationRequest(
+            "op.dispatch",
+            "step-1",
+            new string('b', 64),
+            plan,
+            ticket.Value);
+
+        var gate = coordinator.AcquireDispatch(
+            new[] { "acme" },
+            "acme/other",
+            Now.AddSeconds(1));
+        Assert.True(gate.Succeeded, gate.Refusal?.Code);
+        using var scope = gate.Scope!;
+
+        var advance = Task.Run(() =>
+            coordinator.ApplyRevocation(
+                Metadata("acme", 2, 'c', "acme/game"),
+                Now.AddSeconds(2)));
+        Assert.False(advance.Wait(TimeSpan.FromMilliseconds(100)));
+        Assert.Equal(2, broker.PolicyEpoch);
+
+        var dispatched = default(SandboxOperationClaim);
+        var claim = broker.BeginOperation(
+            invocation,
+            request,
+            Now.AddSeconds(1),
+            claimed =>
+            {
+                Assert.Equal("acme", scope.Domains.Single());
+                dispatched = claimed;
+            });
+        Assert.True(claim.Succeeded, claim.Refusal?.Code);
+        Assert.Equal(SandboxOperationClaimKind.Claimed, claim.Value!.Kind);
+        Assert.NotNull(dispatched);
+        Assert.Equal(broker.PolicyEpoch, claim.Value!.Entry!.PolicyEpoch);
+
+        scope.Dispose();
+        Assert.True(advance.Wait(TimeSpan.FromSeconds(2)));
+        var accepted = advance.Result;
+        Assert.True(accepted.Succeeded, accepted.Refusal?.Code);
+        Assert.Equal(3, broker.PolicyEpoch);
+        Assert.Equal(2, revocations.Read("acme").Watermark!.Sequence);
+
+        var completion = broker.CompleteOperation(claim.Value, Now.AddSeconds(3));
+        Assert.False(completion.Succeeded);
+        Assert.Equal(SandboxRefusalCodes.PolicyEpoch, completion.Refusal!.Code);
+        Assert.True(broker.TryGetLedgerEntry("op.dispatch", "step-1", out var entry));
+        Assert.Equal(SandboxLedgerState.Indeterminate, entry.State);
+
+        var revoked = coordinator.AcquireDispatch(
+            new[] { "acme" },
+            "acme/game",
+            Now.AddSeconds(3));
+        Assert.False(revoked.Succeeded);
+        Assert.Equal(SandboxRefusalCodes.RevocationRevoked, revoked.Refusal!.Code);
+    }
+
+    [Fact]
     public void DispatchGateRejectsEmptyOrInvalidDomainsAndInvalidMetadata()
     {
         var root = Path.Combine(_directory, "invalid");

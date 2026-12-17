@@ -356,6 +356,64 @@ public sealed class SandboxDurableLedgerTests : IDisposable
                 approvalStore: new SandboxFileApprovalStore(approvalPath)));
     }
 
+    [Fact]
+    public void DurableFlowSessionTaintSurvivesReloadAndRefusesConcurrentCalls()
+    {
+        var approvalPath = Path.Combine(_directory, "flow-approvals.json");
+        var ledgerPath = Path.Combine(_directory, "flow-ledger.json");
+        var epochPath = Path.Combine(_directory, "flow-epoch.json");
+        var first = NewFileBroker(approvalPath, ledgerPath, epochPath);
+        var privateFlow = new SandboxFlowRequest(
+            SandboxFlowLabels.Private,
+            SandboxFlowLabels.Private,
+            SandboxFlowMode.PrivateOffline,
+            SandboxFlowSink.HostView);
+        var publicFlow = new SandboxFlowRequest(
+            SandboxFlowLabels.Public,
+            SandboxFlowLabels.Public,
+            SandboxFlowMode.Pure,
+            SandboxFlowSink.HostView);
+
+        var admitted = first.BeginFlowCall("ses-taint", privateFlow);
+        Assert.True(admitted.Allowed, admitted.Detail);
+        Assert.Equal(SandboxFlowLabels.Private, admitted.Result);
+        first.EndFlowCall("ses-taint");
+        var active = first.BeginFlowCall("ses-taint", privateFlow);
+        Assert.True(active.Allowed, active.Detail);
+        var concurrent = first.BeginFlowCall("ses-taint", privateFlow);
+        Assert.False(concurrent.Allowed);
+        Assert.Equal(SandboxBrokerRefusalReason.FlowDenied, concurrent.RefusalReason);
+        first.EndFlowCall("ses-taint");
+
+        var second = NewFileBroker(approvalPath, ledgerPath, epochPath);
+        var downgrade = second.BeginFlowCall("ses-taint", publicFlow);
+        Assert.False(downgrade.Allowed);
+        Assert.Equal(SandboxBrokerRefusalReason.FlowDowngrade, downgrade.RefusalReason);
+        var retained = second.BeginFlowCall(
+            "ses-taint",
+            new SandboxFlowRequest(
+                SandboxFlowLabels.Public,
+                SandboxFlowLabels.Private,
+                SandboxFlowMode.PrivateOffline,
+                SandboxFlowSink.HostView));
+        Assert.True(retained.Allowed, retained.Detail);
+        Assert.Equal(SandboxFlowLabels.Private, retained.Result);
+        second.EndFlowCall("ses-taint");
+
+        var third = NewFileBroker(approvalPath, ledgerPath, epochPath);
+        var stillPrivate = third.BeginFlowCall("ses-taint", publicFlow);
+        Assert.False(stillPrivate.Allowed);
+        Assert.Equal(SandboxBrokerRefusalReason.FlowDowngrade, stillPrivate.RefusalReason);
+
+        File.WriteAllText(
+            approvalPath,
+            "{\"schemaVersion\":2,\"resources\":[],\"approvals\":[],\"plans\":[],"
+            + "\"delegations\":[],\"flowSessions\":[{\"sessionId\":\"ses-1\",\"labels\":99}]}");
+        Assert.Throws<InvalidDataException>(
+            () => new SandboxBroker(
+                approvalStore: new SandboxFileApprovalStore(approvalPath)));
+    }
+
     private static SandboxBroker NewFileBroker(
         string approvalPath,
         string ledgerPath,

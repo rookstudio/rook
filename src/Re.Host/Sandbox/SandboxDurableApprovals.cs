@@ -57,11 +57,16 @@ internal sealed record SandboxStoredDelegation(
     long PolicyEpoch,
     bool Revoked);
 
+internal sealed record SandboxStoredFlowSession(
+    string SessionId,
+    SandboxFlowLabels Labels);
+
 internal sealed record SandboxApprovalSnapshot(
     IReadOnlyDictionary<string, SandboxStoredResource> Resources,
     IReadOnlyDictionary<string, SandboxStoredApproval> Approvals,
     IReadOnlyDictionary<string, SandboxStoredPlan> Plans,
-    IReadOnlyDictionary<string, SandboxStoredDelegation> Delegations);
+    IReadOnlyDictionary<string, SandboxStoredDelegation> Delegations,
+    IReadOnlyDictionary<string, SandboxStoredFlowSession> FlowSessions);
 
 /// <summary>Hook for durable broker resources, approval tickets and staged plans. The default
 /// broker keeps an in-memory snapshot; a coordinator may supply a file-backed store so plans and
@@ -84,6 +89,7 @@ internal sealed class SandboxFileApprovalStore : ISandboxApprovalStore
     private const int MaxApprovals = 4096;
     private const int MaxPlans = 4096;
     private const int MaxDelegations = 4096;
+    private const int MaxFlowSessions = 4096;
 
     private readonly object _gate = new();
     private readonly string _path;
@@ -107,7 +113,8 @@ internal sealed class SandboxFileApprovalStore : ISandboxApprovalStore
                     new Dictionary<string, SandboxStoredResource>(StringComparer.Ordinal),
                     new Dictionary<string, SandboxStoredApproval>(StringComparer.Ordinal),
                     new Dictionary<string, SandboxStoredPlan>(StringComparer.Ordinal),
-                    new Dictionary<string, SandboxStoredDelegation>(StringComparer.Ordinal));
+                    new Dictionary<string, SandboxStoredDelegation>(StringComparer.Ordinal),
+                    new Dictionary<string, SandboxStoredFlowSession>(StringComparer.Ordinal));
             }
 
             var info = new FileInfo(_path);
@@ -129,7 +136,9 @@ internal sealed class SandboxFileApprovalStore : ISandboxApprovalStore
                 || !root.TryGetProperty("plans", out var plansElement)
                 || plansElement.ValueKind != JsonValueKind.Array
                 || !root.TryGetProperty("delegations", out var delegationsElement)
-                || delegationsElement.ValueKind != JsonValueKind.Array)
+                || delegationsElement.ValueKind != JsonValueKind.Array
+                || !root.TryGetProperty("flowSessions", out var flowSessionsElement)
+                || flowSessionsElement.ValueKind != JsonValueKind.Array)
             {
                 throw new InvalidDataException($"Sandbox approval store '{_path}' has an unsupported shape.");
             }
@@ -180,6 +189,16 @@ internal sealed class SandboxFileApprovalStore : ISandboxApprovalStore
                 }
             }
 
+            var flowSessions = new Dictionary<string, SandboxStoredFlowSession>(StringComparer.Ordinal);
+            if (flowSessionsElement.GetArrayLength() > MaxFlowSessions)
+                throw new InvalidDataException($"Sandbox approval store '{_path}' has too many flow sessions.");
+            foreach (var element in flowSessionsElement.EnumerateArray())
+            {
+                var (key, record) = ReadFlowSession(element);
+                if (!flowSessions.TryAdd(key, record))
+                    throw new InvalidDataException($"Sandbox approval store '{_path}' contains duplicate flow session '{key}'.");
+            }
+
             foreach (var approval in approvals.Values)
             {
                 if (approval.PlanToken is not { } planToken)
@@ -196,7 +215,7 @@ internal sealed class SandboxFileApprovalStore : ISandboxApprovalStore
                 }
             }
 
-            return new SandboxApprovalSnapshot(resources, approvals, plans, delegations);
+            return new SandboxApprovalSnapshot(resources, approvals, plans, delegations, flowSessions);
         }
     }
 
@@ -206,7 +225,8 @@ internal sealed class SandboxFileApprovalStore : ISandboxApprovalStore
         if (snapshot.Resources.Count > MaxResources
             || snapshot.Approvals.Count > MaxApprovals
             || snapshot.Plans.Count > MaxPlans
-            || snapshot.Delegations.Count > MaxDelegations)
+            || snapshot.Delegations.Count > MaxDelegations
+            || snapshot.FlowSessions.Count > MaxFlowSessions)
         {
             throw new IOException($"Sandbox approval store '{_path}' exceeds its entry bound.");
         }
@@ -235,6 +255,11 @@ internal sealed class SandboxFileApprovalStore : ISandboxApprovalStore
             writer.WriteStartArray();
             foreach (var pair in snapshot.Delegations.OrderBy(item => item.Key, StringComparer.Ordinal))
                 WriteDelegation(writer, pair.Key, pair.Value);
+            writer.WriteEndArray();
+            writer.WritePropertyName("flowSessions");
+            writer.WriteStartArray();
+            foreach (var pair in snapshot.FlowSessions.OrderBy(item => item.Key, StringComparer.Ordinal))
+                WriteFlowSession(writer, pair.Key, pair.Value);
             writer.WriteEndArray();
             writer.WriteEndObject();
         }
@@ -559,6 +584,37 @@ internal sealed class SandboxFileApprovalStore : ISandboxApprovalStore
                 expiresAt,
                 policyEpoch,
                 revokedElement.GetBoolean()));
+    }
+
+    private static void WriteFlowSession(
+        Utf8JsonWriter writer,
+        string sessionId,
+        SandboxStoredFlowSession record)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("sessionId", sessionId);
+        writer.WriteNumber("labels", (int)record.Labels);
+        writer.WriteEndObject();
+    }
+
+    private static (string Key, SandboxStoredFlowSession Record) ReadFlowSession(
+        JsonElement element)
+    {
+        if (element.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException("Sandbox approval flow session is not an object.");
+        var sessionId = RequiredField(element, "sessionId");
+        var maxField = SandboxChannelLimits.Default.MaxFieldBytes;
+        if (!SandboxFieldValidation.IsField(sessionId, maxField))
+            throw new InvalidDataException("Sandbox approval flow session id is invalid.");
+        var rawLabels = RequiredInt(element, "labels");
+        var labels = (SandboxFlowLabels)rawLabels;
+        if (!SandboxFlowPolicy.TryNormalize(labels, out var normalized)
+            || normalized != labels)
+        {
+            throw new InvalidDataException("Sandbox approval flow session labels are invalid.");
+        }
+
+        return (sessionId, new SandboxStoredFlowSession(sessionId, labels));
     }
 
     private static string RequiredField(JsonElement element, string name)

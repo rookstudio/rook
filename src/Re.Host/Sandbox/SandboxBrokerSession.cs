@@ -43,7 +43,6 @@ internal sealed class SandboxBrokerSession
     private readonly SandboxInvocationBinding _invocation;
     private readonly SandboxHandshake _handshake;
     private readonly ISandboxWorkerDispatcher _dispatcher;
-    private SandboxFlowLabels _sessionLabels = SandboxFlowLabels.Public;
     private int _active;
 
     internal SandboxBrokerSession(
@@ -190,15 +189,43 @@ internal sealed class SandboxBrokerSession
                 "channel handshake is bound to another invocation or profile");
         }
 
-        var flowDecision = SandboxFlowPolicy.Evaluate(_sessionLabels, flow);
+        var flowDecision = _broker.BeginFlowCall(_invocation.SessionId, flow);
         if (!flowDecision.Allowed)
         {
             return Refused(
                 flowDecision.RefusalReason!.Value,
                 flowDecision.Detail ?? "data-flow labels refused this call");
         }
-        _sessionLabels = flowDecision.Result;
 
+        try
+        {
+            return await ExecuteFlowAdmittedAsync(
+                    request,
+                    authority,
+                    workerOperation,
+                    now,
+                    delegation,
+                    resource,
+                    limits,
+                    ct)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            _broker.EndFlowCall(_invocation.SessionId);
+        }
+    }
+
+    private async Task<SandboxBrokerSessionResult> ExecuteFlowAdmittedAsync(
+        SandboxOperationRequest request,
+        SandboxAuthorityLayers authority,
+        string workerOperation,
+        DateTimeOffset now,
+        SandboxDelegationHandle? delegation,
+        string resource,
+        SandboxChannelLimits limits,
+        CancellationToken ct)
+    {
         var permitted = delegation is null
             ? _broker.EvaluateAuthority(
                 _invocation,

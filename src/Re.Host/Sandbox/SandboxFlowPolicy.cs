@@ -62,6 +62,11 @@ internal sealed record SandboxFlowDecision(
 /// union; a later call can never clear sensitivity; secret data never crosses a guest boundary;
 /// and private or secret results never reach a non-host-view sink. Missing, empty or unknown
 /// labels deny.</summary>
+internal static class SandboxFlowLimits
+{
+    internal const int MaxSessions = 4096;
+}
+
 internal static class SandboxFlowPolicy
 {
     private const SandboxFlowLabels KnownLabels =

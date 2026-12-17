@@ -18,6 +18,8 @@ internal sealed class SandboxBroker
     private readonly Dictionary<string, ApprovalRecord> _approvals = new(StringComparer.Ordinal);
     private readonly Dictionary<string, PlanRecord> _plans = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SandboxDelegationRecord> _delegations = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, SandboxStoredFlowSession> _flowSessions = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _activeFlowSessions = new(StringComparer.Ordinal);
     private bool _approvalsChanged;
     private long _policyEpoch;
 
@@ -1101,6 +1103,80 @@ internal sealed class SandboxBroker
                 invocation.Principal,
                 StringComparison.Ordinal));
 
+    /// <summary>Host-serialized data-flow admission for one session call. The session taint
+    /// defaults to public for the first host-admitted call and is persisted with the approval
+    /// snapshot before the call may dispatch. A second call for the same live session id is
+    /// refused while the first is in flight; no host lock is held across guest execution.
+    /// Denials never update or persist taint.</summary>
+    internal SandboxFlowDecision BeginFlowCall(
+        string? sessionId,
+        SandboxFlowRequest? request)
+    {
+        var maxField = SandboxChannelLimits.Default.MaxFieldBytes;
+        if (!SandboxFieldValidation.IsField(sessionId, maxField))
+        {
+            return SandboxFlowDecision.Deny(
+                SandboxBrokerRefusalReason.FlowLabelMissing,
+                "session flow identity is missing or invalid");
+        }
+
+        lock (_gate)
+        {
+            if (_activeFlowSessions.Contains(sessionId!))
+            {
+                return SandboxFlowDecision.Deny(
+                    SandboxBrokerRefusalReason.FlowDenied,
+                    "session already has an active invocation; conflicting calls are refused");
+            }
+
+            var decision = WithPolicyLock(() =>
+            {
+                var hasExisting = _flowSessions.TryGetValue(sessionId!, out var stored);
+                var current = hasExisting ? stored!.Labels : SandboxFlowLabels.Public;
+                var evaluated = SandboxFlowPolicy.Evaluate(current, request);
+                if (!evaluated.Allowed)
+                    return evaluated;
+                if (!hasExisting)
+                {
+                    if (_flowSessions.Count >= SandboxFlowLimits.MaxSessions)
+                    {
+                        return SandboxFlowDecision.Deny(
+                            SandboxBrokerRefusalReason.FlowDenied,
+                            "flow session table is full");
+                    }
+                    _flowSessions[sessionId!] = new SandboxStoredFlowSession(
+                        sessionId!,
+                        evaluated.Result);
+                    _approvalsChanged = true;
+                }
+                else if (stored!.Labels != evaluated.Result)
+                {
+                    _flowSessions[sessionId!] = new SandboxStoredFlowSession(
+                        sessionId!,
+                        evaluated.Result);
+                    _approvalsChanged = true;
+                }
+
+                return evaluated;
+            });
+            if (decision.Allowed)
+                _activeFlowSessions.Add(sessionId!);
+            return decision;
+        }
+    }
+
+    /// <summary>Releases the in-flight session marker after the synchronous dispatch section or
+    /// terminal completion. The durable taint remains in the approval snapshot.</summary>
+    internal void EndFlowCall(string? sessionId)
+    {
+        if (sessionId is null)
+            return;
+        lock (_gate)
+        {
+            _activeFlowSessions.Remove(sessionId);
+        }
+    }
+
     private SandboxBrokerResult<SandboxEffectiveScope> EvaluateAuthorityLocked(
         SandboxInvocationBinding? invocation,
         SandboxAuthorityLayers layers,
@@ -1313,6 +1389,7 @@ internal sealed class SandboxBroker
         _approvals.Clear();
         _plans.Clear();
         _delegations.Clear();
+        _flowSessions.Clear();
         foreach (var pair in snapshot.Resources)
         {
             var record = pair.Value;
@@ -1386,6 +1463,9 @@ internal sealed class SandboxBroker
                 Revoked = record.Revoked,
             };
         }
+
+        foreach (var pair in snapshot.FlowSessions)
+            _flowSessions[pair.Key] = pair.Value;
 
         _approvalsChanged = false;
     }
@@ -1464,7 +1544,15 @@ internal sealed class SandboxBroker
                 record.Revoked);
         }
 
-        _approvalStore.Write(new SandboxApprovalSnapshot(resources, approvals, plans, delegations));
+        var flowSessions = new Dictionary<string, SandboxStoredFlowSession>(StringComparer.Ordinal);
+        foreach (var pair in _flowSessions)
+            flowSessions[pair.Key] = pair.Value;
+        _approvalStore.Write(new SandboxApprovalSnapshot(
+            resources,
+            approvals,
+            plans,
+            delegations,
+            flowSessions));
     }
 
     private static DateTimeOffset? Earliest(DateTimeOffset? left, DateTimeOffset? right)

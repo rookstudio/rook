@@ -449,12 +449,13 @@ capability layers, not mechanically by module:
   sandbox tests: 58, including 5 flow tests). One-edge delegated authority handles are
   parent-budget/deadline-bound, restricted to one selected operation/resource, intersected with
   child grants, reject cycles/depth and reuse, and are fenced by expiry, budget, explicit
-  revocation, ancestor revocation and policy epoch (host sandbox tests: 64). Managed launch
-  planning now rejects symlink components and `/proc`, `/sys`, `/dev`, `/run`, `/var/run`
-  descendants alongside the native helper (Cargo tests: 26 passed; planner tests: 10 passed;
-  delegated qualification: `qualified`, 29 checks). Persisting session labels and delegation
-  records with durable checkpoints/journals and binding flow labels into resource handles remain
-  for the coordinated seam.
+  revocation, ancestor revocation and policy epoch (host sandbox tests: 65). Delegation handles,
+  budgets and revocation persist in approval snapshot schema 2 and reload under the policy lock.
+  Managed launch planning now rejects symlink components and `/proc`, `/sys`, `/dev`, `/run`,
+  `/var/run` descendants alongside the native helper (Cargo tests: 26 passed; planner tests: 10
+  passed; delegated qualification: `qualified`, 29 checks). Persisting session labels with
+  durable checkpoints/journals and binding flow labels into resource handles remain for the
+  coordinated seam.
 - **Next cut (Cut 1h/2g/3d):** execute the coordinated Stage 3 breaking cut (contract 5,
   manifest schema 5, exact package/signature 6, registry format 2, SDK/testing split, legacy
   surface removal) across all managed repositories; keep `--help` optimization deferred to the

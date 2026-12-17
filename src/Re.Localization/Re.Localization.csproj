@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Description>Data-only localization core: canonical catalog JSON v1, a bounded ICU MessageFormat subset, overlay validation and deterministic locale fallback over BCL types only.</Description>
+  </PropertyGroup>
+</Project>

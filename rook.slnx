@@ -36,6 +36,7 @@
     <Project Path="samples/Re.Sample.Game/Re.Sample.Game.csproj" />
     <Project Path="src/Re.GameKit/Re.GameKit.csproj" />
     <Project Path="src/Re.Cli.App/Re.Cli.App.csproj" />
+    <Project Path="src/Re.Localization/Re.Localization.csproj" />
   </Folder>
   <Folder Name="/Tools/">
     <Project Path="tools/Re.Cli.Completion/Re.Cli.Completion.csproj" />
@@ -64,5 +65,6 @@
     <Project Path="tests/Re.Module.Testing.Tests/Re.Module.Testing.Tests.csproj" />
     <Project Path="tests/Re.Sample.Game.Tests/Re.Sample.Game.Tests.csproj" />
     <Project Path="tests/Re.ContractGen.Tests/Re.ContractGen.Tests.csproj" />
+    <Project Path="tests/Re.Localization.Tests/Re.Localization.Tests.csproj" />
   </Folder>
 </Solution>

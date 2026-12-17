@@ -61,13 +61,54 @@ internal sealed class SandboxBrokerSession
     internal SandboxInvocationBinding Invocation => _invocation;
     internal SandboxHandshake Handshake => _handshake;
 
-    internal async Task<SandboxBrokerSessionResult> ExecuteAsync(
+    internal Task<SandboxBrokerSessionResult> ExecuteAsync(
         SandboxOperationRequest request,
         SandboxAuthorityLayers authority,
         string workerOperation,
         DateTimeOffset now,
         CancellationToken ct = default,
-        SandboxFlowRequest? flow = null)
+        SandboxFlowRequest? flow = null) =>
+        RunAsync(
+            request,
+            authority,
+            workerOperation,
+            now,
+            delegation: null,
+            flow,
+            ct);
+
+    /// <summary>Executes one child session call through a host-issued one-edge delegation
+    /// handle. The delegation, child scope intersection, budget and expiry are evaluated under
+    /// the broker policy lock before any ticket is consumed or transport is called.</summary>
+    internal Task<SandboxBrokerSessionResult> ExecuteDelegatedAsync(
+        SandboxDelegationHandle? delegation,
+        SandboxOperationRequest request,
+        SandboxAuthorityLayers childLayers,
+        string workerOperation,
+        DateTimeOffset now,
+        CancellationToken ct = default,
+        SandboxFlowRequest? flow = null) =>
+        delegation is null
+            ? Task.FromResult(Refused(
+                SandboxBrokerRefusalReason.DelegationInvalid,
+                "delegation handle is missing"))
+            : RunAsync(
+                request,
+                childLayers,
+                workerOperation,
+                now,
+                delegation,
+                flow,
+                ct);
+
+    private async Task<SandboxBrokerSessionResult> RunAsync(
+        SandboxOperationRequest request,
+        SandboxAuthorityLayers authority,
+        string workerOperation,
+        DateTimeOffset now,
+        SandboxDelegationHandle? delegation,
+        SandboxFlowRequest? flow,
+        CancellationToken ct)
     {
         if (Interlocked.CompareExchange(ref _active, 1, 0) != 0)
         {
@@ -78,7 +119,14 @@ internal sealed class SandboxBrokerSession
 
         try
         {
-            return await ExecuteCoreAsync(request, authority, workerOperation, now, flow, ct)
+            return await ExecuteCoreAsync(
+                    request,
+                    authority,
+                    workerOperation,
+                    now,
+                    delegation,
+                    flow,
+                    ct)
                 .ConfigureAwait(false);
         }
         finally
@@ -92,6 +140,7 @@ internal sealed class SandboxBrokerSession
         SandboxAuthorityLayers authority,
         string workerOperation,
         DateTimeOffset now,
+        SandboxDelegationHandle? delegation,
         SandboxFlowRequest? flow,
         CancellationToken ct)
     {
@@ -141,19 +190,6 @@ internal sealed class SandboxBrokerSession
                 "channel handshake is bound to another invocation or profile");
         }
 
-        var permitted = _broker.EvaluateAuthority(
-            _invocation,
-            authority,
-            request.Operation,
-            resource,
-            now);
-        if (!permitted.Succeeded)
-        {
-            return new SandboxBrokerSessionResult(
-                SandboxBrokerSessionStatus.Refused,
-                Refusal: permitted.Refusal);
-        }
-
         var flowDecision = SandboxFlowPolicy.Evaluate(_sessionLabels, flow);
         if (!flowDecision.Allowed)
         {
@@ -162,6 +198,27 @@ internal sealed class SandboxBrokerSession
                 flowDecision.Detail ?? "data-flow labels refused this call");
         }
         _sessionLabels = flowDecision.Result;
+
+        var permitted = delegation is null
+            ? _broker.EvaluateAuthority(
+                _invocation,
+                authority,
+                request.Operation,
+                resource,
+                now)
+            : _broker.EvaluateDelegatedAuthority(
+                _invocation,
+                delegation,
+                authority,
+                request.Operation,
+                resource,
+                now);
+        if (!permitted.Succeeded)
+        {
+            return new SandboxBrokerSessionResult(
+                SandboxBrokerSessionStatus.Refused,
+                Refusal: permitted.Refusal);
+        }
 
         var dispatch = new SandboxWorkerDispatchRequest(
             _handshake.ProfileId,

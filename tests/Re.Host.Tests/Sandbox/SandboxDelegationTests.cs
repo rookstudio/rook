@@ -378,6 +378,82 @@ public sealed class SandboxDelegationTests
         Assert.Equal(SandboxRefusalCodes.PolicyEpoch, staleHandle.Refusal!.Code);
     }
 
+    [Fact]
+    public async Task DelegatedSessionDispatchesUnderHandleAndFencesAfterRevocation()
+    {
+        var broker = new SandboxBroker();
+        var parent = ParentInvocation(broker);
+        var request = new SandboxDelegationRequest(
+            "inv-child-session",
+            "ses-child-session",
+            "profile-a/package-b@1",
+            "linux-x64-managed",
+            "read",
+            "selected",
+            MaxCalls: 2,
+            ExpiresAt: Now.AddSeconds(60));
+        var issued = broker.IssueDelegation(
+            parent,
+            Scope("read", "selected", maxCalls: 4, Now.AddSeconds(120)),
+            request,
+            Now);
+        Assert.True(issued.Succeeded, issued.Refusal?.Code);
+        var child = ChildInvocation(broker, request);
+        var handshake = new SandboxHandshake(
+            "linux-x64-managed",
+            1,
+            new string('d', 64),
+            child.InvocationId,
+            child.SessionId);
+        var dispatcher = new RecordingDispatcher();
+        var session = new SandboxBrokerSession(broker, child, handshake, dispatcher);
+        var plan = new string('a', 64);
+        var ticket = broker.IssueApprovalTicket(child, plan, Now, TimeSpan.FromSeconds(60));
+        Assert.True(ticket.Succeeded, ticket.Refusal?.Code);
+        var operation = new SandboxOperationRequest(
+            "read",
+            "step-1",
+            new string('b', 64),
+            plan,
+            ticket.Value)
+        {
+            Resource = "selected",
+        };
+        var childLayers = Scope("read", "selected", maxCalls: 4, Now.AddSeconds(120));
+        var flow = new SandboxFlowRequest(
+            SandboxFlowLabels.Public,
+            SandboxFlowLabels.Public,
+            SandboxFlowMode.Pure,
+            SandboxFlowSink.HostView);
+
+        var result = await session.ExecuteDelegatedAsync(
+            issued.Value!,
+            operation,
+            childLayers,
+            "worker.read@1",
+            Now,
+            flow: flow);
+        Assert.Equal(SandboxBrokerSessionStatus.Completed, result.Status);
+        Assert.Equal(1, dispatcher.Calls);
+        Assert.True(broker.TryGetLedgerEntry("read", "step-1", out var entry));
+        Assert.Equal(SandboxLedgerState.Success, entry.State);
+
+        Assert.True(broker.RevokeDelegation(issued.Value!));
+        var secondTicket = broker.IssueApprovalTicket(child, plan, Now, TimeSpan.FromSeconds(60));
+        Assert.True(secondTicket.Succeeded, secondTicket.Refusal?.Code);
+        var second = await session.ExecuteDelegatedAsync(
+            issued.Value!,
+            operation with { Step = "step-2", Ticket = secondTicket.Value },
+            childLayers,
+            "worker.read@1",
+            Now,
+            flow: flow);
+        Assert.Equal(SandboxBrokerSessionStatus.Refused, second.Status);
+        Assert.Equal(SandboxRefusalCodes.DelegationRevoked, second.Refusal!.Code);
+        Assert.Equal(1, dispatcher.Calls);
+        Assert.False(broker.TryGetLedgerEntry("read", "step-2", out _));
+    }
+
     private static SandboxInvocationBinding ParentInvocation(SandboxBroker broker) => new(
         "inv-parent",
         "ses-parent",
@@ -409,5 +485,18 @@ public sealed class SandboxDelegationTests
     {
         var scope = SandboxScope.Allowed(operations, resources, maxCalls, expiresAt);
         return new SandboxAuthorityLayers(scope, scope, scope, scope);
+    }
+
+    private sealed class RecordingDispatcher : ISandboxWorkerDispatcher
+    {
+        internal int Calls { get; private set; }
+
+        public Task<SandboxWorkerDispatchResult> InvokeAsync(
+            SandboxWorkerDispatchRequest request,
+            CancellationToken ct)
+        {
+            Calls++;
+            return Task.FromResult(SandboxWorkerDispatchResult.Success("ok"));
+        }
     }
 }

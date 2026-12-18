@@ -32,7 +32,6 @@ public sealed class ApplicationRuntimeTests
         return new ApplicationStateCoordinator(
             fixture.Runtime.Api,
             control: null,
-            resync: null,
             options: new ApplicationStateCoordinatorOptions
             {
                 ReconnectBaseDelay = TimeSpan.FromMilliseconds(1),
@@ -84,7 +83,6 @@ public sealed class ApplicationRuntimeTests
         await using var state = new ApplicationStateCoordinator(
             api,
             control: null,
-            resync: null,
             options: new ApplicationStateCoordinatorOptions
             {
                 ReconnectBaseDelay = TimeSpan.FromMilliseconds(1),

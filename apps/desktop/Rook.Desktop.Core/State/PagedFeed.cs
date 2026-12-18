@@ -74,6 +74,7 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
             state.DomainInvalidated += OnDomainInvalidated;
             state.CatalogChanged += OnFullReset;
             state.ResyncRequired += OnFullReset;
+            state.StampChanged += OnStampChanged;
         }
     }
 
@@ -232,6 +233,7 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
             _state.DomainInvalidated -= OnDomainInvalidated;
             _state.CatalogChanged -= OnFullReset;
             _state.ResyncRequired -= OnFullReset;
+            _state.StampChanged -= OnStampChanged;
         }
         return ValueTask.CompletedTask;
     }
@@ -530,20 +532,40 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
     private void OnDomainInvalidated(DomainChangedEvent change)
     {
         if (_descriptor is not null && _descriptor.Matches(change))
-            InvalidateFromState();
+            InvalidateFromState(dedupeReset: false);
     }
 
-    private void OnFullReset(CatalogChangedEvent _) => InvalidateFromState();
+    private void OnFullReset(CatalogChangedEvent _) => InvalidateFromState(dedupeReset: true);
 
-    private void OnFullReset(ResyncRequiredEvent _) => InvalidateFromState();
+    private void OnFullReset(ResyncRequiredEvent _) => InvalidateFromState(dedupeReset: true);
 
-    private void InvalidateFromState()
+    private void OnStampChanged(StateStamp stamp)
+    {
+        var invalidate = false;
+        lock (_gate)
+        {
+            if (_disposed || _state is null)
+                return;
+            invalidate = _stamp is { } loaded
+                && (!loaded.SameEpoch(stamp) || _resetVersion != _state.ResetVersion);
+        }
+        if (invalidate)
+            InvalidateFromState(dedupeReset: true);
+    }
+
+    private void InvalidateFromState(bool dedupeReset)
     {
         bool hadLoaded;
         lock (_gate)
         {
             if (_disposed)
                 return;
+            if (dedupeReset && _state is not null)
+            {
+                var resetVersion = _state.ResetVersion;
+                if (_resetVersion == resetVersion)
+                    return;
+            }
             hadLoaded = ClearForInvalidationLocked();
         }
         RaiseInvalidated();

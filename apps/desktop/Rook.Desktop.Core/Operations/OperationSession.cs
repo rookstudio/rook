@@ -101,6 +101,10 @@ public sealed class OperationSession : ObservableObject, IAsyncDisposable
     /// <summary>Prompts still requiring an answer.</summary>
     public IReadOnlyList<OperationPrompt> PendingPrompts => State.PendingPrompts;
 
+    /// <summary>Whether the last host summary's pending prompt descriptors were truncated by the
+    /// host bounds. Typed hosts also attach a warning diagnostic while this is true.</summary>
+    public bool PendingPromptsTruncated => State.PendingPromptsTruncated;
+
     /// <summary>Bounded informational prompts.</summary>
     public IReadOnlyList<OperationPrompt> InformationalPrompts => State.InformationalPrompts;
 
@@ -158,6 +162,23 @@ public sealed class OperationSession : ObservableObject, IAsyncDisposable
     /// including the post-terminal typed outcome read attempt.</summary>
     public Task<OperationViewState> WaitForTerminalAsync(CancellationToken ct = default) =>
         _terminalTcs.Task.WaitAsync(ct);
+
+    internal bool ReconcileSummaryPrompts(OperationSummary summary)
+    {
+        ArgumentNullException.ThrowIfNull(summary);
+        bool stateChanged;
+        lock (_gate)
+        {
+            var next = OperationEventReducer.ApplyPendingPrompts(_state, summary, _options.Limits);
+            stateChanged = !ReferenceEquals(next, _state);
+            if (stateChanged)
+                _state = next;
+        }
+        var queueChanged = SyncPromptQueue(summary.LastSequence);
+        if (stateChanged || queueChanged)
+            RaiseChanged();
+        return stateChanged || queueChanged;
+    }
 
     internal void Start()
     {
@@ -319,8 +340,33 @@ public sealed class OperationSession : ObservableObject, IAsyncDisposable
             if (pendingPrompt is not null)
             {
                 var pending = new PendingPrompt(OperationId, Title, pendingPrompt, evt.Sequence);
-                if (_board.PromptQueue.Enqueue(pending))
-                    _board.NotifyPromptAvailable(this, pending);
+                PendingPrompt? queued = null;
+                foreach (var item in _board.PromptQueue.Items)
+                {
+                    if (string.Equals(item.OperationId, OperationId, StringComparison.Ordinal)
+                        && string.Equals(
+                            item.Prompt.PromptId,
+                            pendingPrompt.PromptId,
+                            StringComparison.Ordinal))
+                    {
+                        queued = item;
+                        break;
+                    }
+                }
+                if (queued is null)
+                {
+                    if (_board.PromptQueue.Enqueue(pending))
+                        _board.NotifyPromptAvailable(this, pending);
+                }
+                else if (queued.Prompt != pendingPrompt
+                    || !string.Equals(queued.OperationTitle, Title, StringComparison.Ordinal))
+                {
+                    _board.PromptQueue.Update(queued with
+                    {
+                        OperationTitle = Title,
+                        Prompt = pendingPrompt,
+                    });
+                }
             }
         }
         if (evt is OperationFinishedEvent)
@@ -377,6 +423,7 @@ public sealed class OperationSession : ObservableObject, IAsyncDisposable
         CancellationToken ct)
     {
         bool terminal;
+        bool stateChanged;
         lock (_gate)
         {
             var next = OperationEventReducer.ApplySummary(
@@ -385,10 +432,13 @@ public sealed class OperationSession : ObservableObject, IAsyncDisposable
                 historyTruncated,
                 diagnostic,
                 _options.Limits);
+            stateChanged = !ReferenceEquals(next, _state);
             _state = next;
             terminal = next.Finished;
         }
-        RaiseChanged();
+        var queueChanged = SyncPromptQueue(summary.LastSequence);
+        if (stateChanged || queueChanged)
+            RaiseChanged();
         if (terminal)
             await FinishTerminalAsync(ct).ConfigureAwait(false);
     }
@@ -519,6 +569,8 @@ public sealed class OperationSession : ObservableObject, IAsyncDisposable
         var result = await _api.CancelOperationAsync(OperationId, ct).ConfigureAwait(false);
         lock (_gate)
             _lastCancelResult = result;
+        if (result.Accepted)
+            ClearPendingPromptsAfterCancel();
         RaiseChanged();
         if (!result.Accepted
             && string.Equals(result.Code, ApiErrorCodes.OperationFinished, StringComparison.Ordinal))
@@ -539,6 +591,13 @@ public sealed class OperationSession : ObservableObject, IAsyncDisposable
                     .ConfigureAwait(false);
         }
         return result;
+    }
+
+    private void ClearPendingPromptsAfterCancel()
+    {
+        lock (_gate)
+            _state = OperationEventReducer.ClearPendingPrompts(_state);
+        SyncPromptQueue(0);
     }
 
     private async Task RemovePromptAsync(string promptId, bool refreshSummary, CancellationToken ct)
@@ -575,6 +634,64 @@ public sealed class OperationSession : ObservableObject, IAsyncDisposable
                 .ConfigureAwait(false);
     }
 
+    private bool SyncPromptQueue(long sequenceFallback)
+    {
+        OperationPrompt[] desired;
+        string title;
+        lock (_gate)
+        {
+            desired = _state.PendingPrompts.ToArray();
+            title = _title;
+        }
+        var desiredIds = new HashSet<string>(
+            desired.Select(item => item.PromptId),
+            StringComparer.Ordinal);
+        var changed = false;
+        foreach (var existing in _board.PromptQueue.Items)
+        {
+            if (!string.Equals(existing.OperationId, OperationId, StringComparison.Ordinal))
+                continue;
+            if (!desiredIds.Contains(existing.Prompt.PromptId)
+                && _board.PromptQueue.Remove(OperationId, existing.Prompt.PromptId))
+            {
+                _board.NotifyPromptResolved(OperationId, existing.Prompt.PromptId);
+                changed = true;
+            }
+        }
+        foreach (var prompt in desired)
+        {
+            PendingPrompt? queued = null;
+            foreach (var item in _board.PromptQueue.Items)
+            {
+                if (string.Equals(item.OperationId, OperationId, StringComparison.Ordinal)
+                    && string.Equals(item.Prompt.PromptId, prompt.PromptId, StringComparison.Ordinal))
+                {
+                    queued = item;
+                    break;
+                }
+            }
+            if (queued is not null)
+            {
+                if (_board.PromptQueue.Update(queued with
+                {
+                    OperationTitle = title,
+                    Prompt = prompt,
+                }))
+                {
+                    changed = true;
+                }
+                continue;
+            }
+            var pending = new PendingPrompt(OperationId, title, prompt, sequenceFallback);
+            if (_board.PromptQueue.Enqueue(pending))
+            {
+                _board.NotifyPromptAvailable(this, pending);
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
     private void Fault(ApiError error)
     {
         lock (_gate)
@@ -584,7 +701,7 @@ public sealed class OperationSession : ObservableObject, IAsyncDisposable
             _faulted = true;
             _faultError = ApiRedaction.Redact(error);
             _state = OperationEventReducer.AddDiagnostic(
-                _state,
+                OperationEventReducer.ClearPendingPrompts(_state),
                 new ApiDiagnostic(
                     _faultError.Code,
                     ApiSeverity.Error,

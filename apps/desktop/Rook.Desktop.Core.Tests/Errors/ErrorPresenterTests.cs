@@ -4,6 +4,7 @@ using Re.Application;
 using Re.Daemon.Protocol;
 using Re.Product;
 using Re.Product.Api;
+using Rook.Desktop.Core.Common;
 using Rook.Desktop.Core.Errors;
 using Rook.Desktop.Core.Session;
 
@@ -33,11 +34,26 @@ public sealed class ErrorPresenterTests
     [InlineData(ModuleErrorCodes.RegistryUnavailable, new[] { PresentedActionKinds.Retry })]
     [InlineData(ModuleErrorCodes.NotFound, new[] { PresentedActionKinds.RefreshState })]
     [InlineData(ModuleErrorCodes.DuplicateId, new[] { PresentedActionKinds.RefreshState })]
+    [InlineData(DesktopErrorCodes.OperationPendingPromptsTruncated, new[] { PresentedActionKinds.RefreshState })]
+    [InlineData(DesktopErrorCodes.ResyncAcknowledgementFailed, new[] { PresentedActionKinds.Retry })]
     public void Code_table_maps_suggested_actions_without_message_text(string code, string[] expected)
     {
         var presented = ErrorPresenter.Present(new ApiError(code, "opaque message"));
         presented.Code.Should().Be(code);
         presented.SuggestedActions.Select(action => action.Kind).Should().Equal(expected);
+    }
+
+    [Theory]
+    [InlineData(DesktopErrorCodes.OperationPendingPromptsTruncated, PresentedActionKinds.RefreshState)]
+    [InlineData(DesktopErrorCodes.ResyncAcknowledgementFailed, PresentedActionKinds.Retry)]
+    public void Continuity_error_codes_present_warning_severity_and_expected_action(
+        string code,
+        string expectedAction)
+    {
+        var presented = ErrorPresenter.Present(new ApiError(code, "opaque message"));
+
+        presented.Severity.Should().Be(ApiSeverity.Warning);
+        presented.SuggestedActions.Select(action => action.Kind).Should().Equal(expectedAction);
     }
 
     [Fact]

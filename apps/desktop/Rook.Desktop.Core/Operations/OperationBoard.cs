@@ -177,7 +177,26 @@ public sealed class OperationBoard : IAsyncDisposable
             ct);
     }
 
-    private Task<OperationSession> AttachExistingCoreAsync(
+    /// <summary>Reattaches every operation summary from one query page. Tracked operations have
+    /// their pending prompt projection reconciled in place; new operations attach a watch and
+    /// restore pending prompts into the board and global queue without duplicates.</summary>
+    public async Task<IReadOnlyList<OperationSession>> AttachExistingAsync(
+        Page<OperationSummary> page,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ct.ThrowIfCancellationRequested();
+        var sessions = new List<OperationSession>(page.Items.Count);
+        foreach (var summary in page.Items)
+        {
+            sessions.Add(
+                await AttachExistingCoreAsync(summary, typedOutcomeReader: null, ct)
+                    .ConfigureAwait(false));
+        }
+        return sessions;
+    }
+
+    private async Task<OperationSession> AttachExistingCoreAsync(
         OperationSummary summary,
         Func<CancellationToken, Task<object?>>? typedOutcomeReader,
         CancellationToken ct)
@@ -185,28 +204,37 @@ public sealed class OperationBoard : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(summary);
         ct.ThrowIfCancellationRequested();
         OperationSession session;
+        var created = false;
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_sessions.TryGetValue(summary.OperationId, out var existing))
-                return Task.FromResult(existing);
-            if (_sessions.Values.Count(item => item.IsLive) + _pendingStarts >= _options.MaxLiveSessions)
-                throw TrackLimitLocked();
-            session = new OperationSession(
-                _api,
-                this,
-                summary.OperationId,
-                summary.Title,
-                summary.Kind,
-                alreadyRunning: true,
-                idempotencyKey: summary.IdempotencyKey,
-                typedOutcomeReader,
-                _options);
-            _sessions[summary.OperationId] = session;
-            TrimRetainedLocked();
+            {
+                session = existing;
+            }
+            else
+            {
+                if (_sessions.Values.Count(item => item.IsLive) + _pendingStarts >= _options.MaxLiveSessions)
+                    throw TrackLimitLocked();
+                session = new OperationSession(
+                    _api,
+                    this,
+                    summary.OperationId,
+                    summary.Title,
+                    summary.Kind,
+                    alreadyRunning: true,
+                    idempotencyKey: summary.IdempotencyKey,
+                    typedOutcomeReader,
+                    _options);
+                _sessions[summary.OperationId] = session;
+                TrimRetainedLocked();
+                created = true;
+            }
         }
-        session.Start();
-        return Task.FromResult(session);
+        session.ReconcileSummaryPrompts(summary);
+        if (created)
+            session.Start();
+        return session;
     }
 
     /// <summary>Returns the tracked session for an operation id, or null.</summary>
@@ -292,25 +320,35 @@ public sealed class OperationBoard : IAsyncDisposable
 
         var summary = await TryReadSummaryAsync(handle.OperationId, ct).ConfigureAwait(false);
         OperationSession session;
+        var created = false;
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_sessions.TryGetValue(handle.OperationId, out var existing))
-                return existing;
-            session = new OperationSession(
-                _api,
-                this,
-                handle.OperationId,
-                summary?.Title ?? handle.OperationId,
-                summary?.Kind ?? string.Empty,
-                handle.AlreadyRunning,
-                idempotencyKey,
-                token => ReadTypedOutcomeAsync<TResult>(handle.OperationId, token),
-                _options);
-            _sessions[handle.OperationId] = session;
-            TrimRetainedLocked();
+            {
+                session = existing;
+            }
+            else
+            {
+                session = new OperationSession(
+                    _api,
+                    this,
+                    handle.OperationId,
+                    summary?.Title ?? handle.OperationId,
+                    summary?.Kind ?? string.Empty,
+                    handle.AlreadyRunning,
+                    idempotencyKey,
+                    token => ReadTypedOutcomeAsync<TResult>(handle.OperationId, token),
+                    _options);
+                _sessions[handle.OperationId] = session;
+                TrimRetainedLocked();
+                created = true;
+            }
         }
-        session.Start();
+        if (summary is not null)
+            session.ReconcileSummaryPrompts(summary);
+        if (created)
+            session.Start();
         return session;
     }
 

@@ -34,7 +34,7 @@ public sealed class DaemonSessionCoordinatorTests
                 epoch: "epoch-9", generation: "gen-9", revision: 3)),
         };
         await using var state = new ApplicationStateCoordinator(
-            api, control, resync: null, FastStateOptions());
+            api, control, FastStateOptions());
         var session = new DaemonSessionCoordinator(api, control, state: state);
         var transitions = new List<DaemonConnectionState>();
         session.StateChanged += stateChange => transitions.Add(stateChange);
@@ -225,7 +225,7 @@ public sealed class DaemonSessionCoordinatorTests
             GetStatus = _ => Task.FromResult(TestStatus.Running(epoch: epoch, revision: 0)),
         };
         await using var state = new ApplicationStateCoordinator(
-            api, control, resync: null, FastStateOptions());
+            api, control, FastStateOptions());
         var session = new DaemonSessionCoordinator(api, control, state: state);
 
         (await session.ProbeAsync()).Should().Be(DaemonConnectionState.Ready);

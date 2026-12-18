@@ -67,6 +67,33 @@ public sealed class PromptQueueViewModel : ObservableObject
         return added;
     }
 
+    /// <summary>Replaces the queued prompt with the same operation/prompt id in place, preserving
+    /// queue priority. Returns true when the queued title or descriptor changed.</summary>
+    public bool Update(PendingPrompt prompt)
+    {
+        ArgumentNullException.ThrowIfNull(prompt);
+        var changed = false;
+        lock (_gate)
+        {
+            var index = _items.FindIndex(item =>
+                string.Equals(item.OperationId, prompt.OperationId, StringComparison.Ordinal)
+                && string.Equals(
+                    item.Prompt.PromptId,
+                    prompt.Prompt.PromptId,
+                    StringComparison.Ordinal));
+            if (index < 0)
+                return false;
+            if (_items[index] != prompt)
+            {
+                _items[index] = prompt;
+                changed = true;
+            }
+        }
+        if (changed)
+            RaiseChanged();
+        return changed;
+    }
+
     /// <summary>Removes one prompt after it was answered, rejected as stale or the operation ended.</summary>
     public bool Remove(string operationId, string promptId)
     {

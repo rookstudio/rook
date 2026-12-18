@@ -8,6 +8,9 @@ namespace Rook.Desktop.Core.Tests.Support;
 
 internal sealed class FakeDaemonControl : IDaemonControl
 {
+    private readonly object _gate = new();
+    private readonly List<StateCursor> _acknowledged = [];
+
     public Func<CancellationToken, Task<DaemonClientStatus>>? GetStatus { get; set; }
     public Func<CancellationToken, Task<DaemonLifecycle>>? Start { get; set; }
     public Func<CancellationToken, Task<DaemonLifecycle>>? EnsureRunning { get; set; }
@@ -15,9 +18,19 @@ internal sealed class FakeDaemonControl : IDaemonControl
     public Func<TimeSpan, CancellationToken, Task<bool>>? Drain { get; set; }
     public Func<CancellationToken, Task>? CancelDrain { get; set; }
     public Func<CancellationToken, Task<ReloadReply>>? Reload { get; set; }
+    public Func<StateCursor, CancellationToken, Task<AcknowledgeResyncReply>>? Acknowledge { get; set; }
+    public bool RequiresResync { get; set; }
     public int StatusCalls { get; private set; }
     public int StartCalls { get; private set; }
     public int EnsureCalls { get; private set; }
+    public int AcknowledgeCalls
+    {
+        get { lock (_gate) return _acknowledged.Count; }
+    }
+    public IReadOnlyList<StateCursor> AcknowledgedCursors
+    {
+        get { lock (_gate) return _acknowledged.ToArray(); }
+    }
 
     public Task<DaemonClientStatus> GetStatusAsync(CancellationToken ct = default)
     {
@@ -49,18 +62,25 @@ internal sealed class FakeDaemonControl : IDaemonControl
 
     public Task<ReloadReply> ReloadAsync(CancellationToken ct = default) =>
         Reload?.Invoke(ct) ?? throw new NotSupportedException();
-}
 
-internal sealed class FakeResyncControl : IDesktopResyncControl
-{
-    public bool RequiresResync { get; set; }
-    public int Acknowledged { get; private set; }
-
-    public void AcknowledgeResync()
+    public async Task<AcknowledgeResyncReply> AcknowledgeResyncAsync(
+        StateCursor cursor, CancellationToken ct = default)
     {
-        Acknowledged++;
+        ArgumentNullException.ThrowIfNull(cursor);
+        lock (_gate)
+            _acknowledged.Add(cursor);
+        if (Acknowledge is not null)
+        {
+            var reply = await Acknowledge(cursor, ct).ConfigureAwait(false);
+            RequiresResync = false;
+            return reply;
+        }
         RequiresResync = false;
+        return new AcknowledgeResyncReply(cursor);
     }
+
+    public Task<AcknowledgeResyncReply> AcknowledgeResyncAsync(CancellationToken ct = default) =>
+        throw new InvalidOperationException("The cursor overload must be used for resync acknowledgement.");
 }
 
 internal static class TestStatus

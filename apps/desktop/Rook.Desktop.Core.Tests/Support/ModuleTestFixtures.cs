@@ -95,7 +95,8 @@ internal static class ModuleTestData
         string trustMode = "permissive",
         ModuleAuditSummary? audit = null,
         IReadOnlyList<string>? warnings = null,
-        bool healthAvailable = true) =>
+        bool healthAvailable = true,
+        string daemonEpoch = "epoch-1") =>
         new(
             module,
             trustMode,
@@ -103,7 +104,10 @@ internal static class ModuleTestData
             warnings ?? ["Modules run as trusted code."],
             healthAvailable,
             generation,
-            revision);
+            revision)
+        {
+            DaemonEpoch = daemonEpoch,
+        };
 
     public static ModuleOffer Offer(
         string id,

@@ -60,7 +60,6 @@ public sealed class PagedFeedTests
         await using var coordinator = new ApplicationStateCoordinator(
             api,
             control: null,
-            resync: null,
             options: new ApplicationStateCoordinatorOptions
             {
                 ReconnectBaseDelay = TimeSpan.FromMilliseconds(1),
@@ -111,7 +110,6 @@ public sealed class PagedFeedTests
         await using var coordinator = new ApplicationStateCoordinator(
             api,
             control: null,
-            resync: null,
             options: new ApplicationStateCoordinatorOptions
             {
                 ReconnectBaseDelay = TimeSpan.FromMilliseconds(1),

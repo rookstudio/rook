@@ -26,7 +26,6 @@ public sealed class PlanConsentCoordinatorTests
             var coordinator = new ApplicationStateCoordinator(
                 api,
                 control: null,
-                resync: null,
                 options: new ApplicationStateCoordinatorOptions
                 {
                     ReconnectBaseDelay = TimeSpan.FromMilliseconds(1),

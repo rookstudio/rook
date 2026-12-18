@@ -154,7 +154,11 @@ public static class ErrorPresenter
                 break;
             case ModuleErrorCodes.NotFound:
             case ModuleErrorCodes.DuplicateId:
+            case Common.DesktopErrorCodes.OperationPendingPromptsTruncated:
                 actions.Add(new PresentedAction(PresentedActionKinds.RefreshState));
+                break;
+            case Common.DesktopErrorCodes.ResyncAcknowledgementFailed:
+                actions.Add(new PresentedAction(PresentedActionKinds.Retry));
                 break;
             default:
                 break;
@@ -197,6 +201,8 @@ public static class ErrorPresenter
             or ApiErrorCodes.CapabilityUnavailable
             or DaemonErrorCodes.ReloadRequired
             or Common.DesktopErrorCodes.PlanStale
+            or Common.DesktopErrorCodes.OperationPendingPromptsTruncated
+            or Common.DesktopErrorCodes.ResyncAcknowledgementFailed
             => ApiSeverity.Warning,
         DaemonErrorCodes.Cancelled => ApiSeverity.Warning,
         _ => ApiSeverity.Error,

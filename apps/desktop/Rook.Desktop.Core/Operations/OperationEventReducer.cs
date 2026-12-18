@@ -71,6 +71,15 @@ public sealed record OperationViewState
     /// <summary>Bounded informational prompts that require no answer.</summary>
     public IReadOnlyList<OperationPrompt> InformationalPrompts { get; init; } = [];
 
+    /// <summary>Whether the last host summary's pending prompt projection was clipped or omitted
+    /// by host bounds. It is true until a complete summary or terminal state replaces the list.</summary>
+    public bool PendingPromptsTruncated { get; init; }
+
+    /// <summary>Highest host summary sequence whose pending prompt projection was complete and
+    /// authoritative. Replay of prompt events at or below this sequence only reconciles already
+    /// queued prompts and never resurrects answered prompts.</summary>
+    public long? PendingPromptsCompleteThrough { get; init; }
+
     /// <summary>Bounded structured diagnostics.</summary>
     public IReadOnlyList<ApiDiagnostic> Diagnostics { get; init; } = [];
 
@@ -174,15 +183,29 @@ public static class OperationEventReducer
                     && prompt.Kind is not (PromptKind.Show or PromptKind.OpenUrl);
                 if (requiresAnswer)
                 {
-                    var pending = state.PendingPrompts
-                        .Where(item => !string.Equals(item.PromptId, prompt.PromptId, StringComparison.Ordinal))
-                        .Append(prompt)
-                        .ToArray();
-                    next = state with
+                    var alreadyPending = state.PendingPrompts.Any(item =>
+                        string.Equals(item.PromptId, prompt.PromptId, StringComparison.Ordinal));
+                    if (!alreadyPending
+                        && state.PendingPromptsCompleteThrough is { } completeThrough
+                        && evt.Sequence <= completeThrough)
                     {
-                        LastSequence = evt.Sequence,
-                        PendingPrompts = pending,
-                    };
+                        next = state with
+                        {
+                            LastSequence = evt.Sequence,
+                        };
+                    }
+                    else
+                    {
+                        var pending = state.PendingPrompts
+                            .Where(item => !string.Equals(item.PromptId, prompt.PromptId, StringComparison.Ordinal))
+                            .Append(prompt)
+                            .ToArray();
+                        next = state with
+                        {
+                            LastSequence = evt.Sequence,
+                            PendingPrompts = pending,
+                        };
+                    }
                 }
                 else
                 {
@@ -211,6 +234,7 @@ public static class OperationEventReducer
                     state.Diagnostics
                         .Concat((finished.Diagnostics ?? []).Select(ApiRedaction.Redact)),
                     limits);
+                diagnostics = RemoveTruncationDiagnostic(diagnostics);
                 next = state with
                 {
                     LastSequence = evt.Sequence,
@@ -224,6 +248,7 @@ public static class OperationEventReducer
                     Diagnostics = diagnostics,
                     ResultContract = finished.ResultContract,
                     PendingPrompts = [],
+                    PendingPromptsTruncated = false,
                 };
                 break;
             }
@@ -282,7 +307,7 @@ public static class OperationEventReducer
         if (diagnostic is not null)
             mergedDiagnostics.Add(ApiRedaction.Redact(diagnostic));
         var error = summary.Error is null ? null : ApiRedaction.Redact(summary.Error);
-        return state with
+        var next = state with
         {
             LastSequence = Math.Max(state.LastSequence, summary.LastSequence),
             Status = summary.Status,
@@ -293,8 +318,181 @@ public static class OperationEventReducer
             Finished = terminal,
             HistoryTruncated = state.HistoryTruncated || historyTruncated,
             ResultContract = summary.ResultContract ?? state.ResultContract,
-            PendingPrompts = terminal ? [] : state.PendingPrompts,
         };
+        if (!terminal && summary.LastSequence < PromptProjectionSequence(state))
+            return state;
+        next = AdvanceCompletePendingBaseline(next, summary);
+        return WithSummaryPendingPrompts(
+            next,
+            summary.PendingPrompts,
+            summary.PendingPromptsTruncated,
+            terminal,
+            limits);
+    }
+
+    /// <summary>Reconciles only the pending prompt projection and truncation status from a host
+    /// summary into a state without changing status, sequence or log replay position. Used when
+    /// attaching or reattaching an operation so the global queue sees restored prompts without
+    /// skipping event replay.</summary>
+    public static OperationViewState ApplyPendingPrompts(
+        OperationViewState state,
+        OperationSummary summary,
+        OperationLimits? limits = null)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(summary);
+        limits ??= OperationLimits.Default;
+        ValidateLimits(limits);
+        if (!string.Equals(summary.OperationId, state.OperationId, StringComparison.Ordinal))
+        {
+            throw new ArgumentException(
+                "The summary belongs to a different operation.",
+                nameof(summary));
+        }
+        var terminal = state.Finished || IsTerminal(summary.Status);
+        if (!terminal && summary.LastSequence < PromptProjectionSequence(state))
+            return state;
+        var next = AdvanceCompletePendingBaseline(state, summary);
+        return WithSummaryPendingPrompts(
+            next,
+            summary.PendingPrompts,
+            summary.PendingPromptsTruncated,
+            terminal,
+            limits);
+    }
+
+    private static long PromptProjectionSequence(OperationViewState state) =>
+        state.PendingPromptsCompleteThrough is { } completeThrough
+            ? Math.Max(state.LastSequence, completeThrough)
+            : state.LastSequence;
+
+    private static OperationViewState AdvanceCompletePendingBaseline(
+        OperationViewState state,
+        OperationSummary summary)
+    {
+        if (summary.PendingPrompts is null || summary.PendingPromptsTruncated)
+            return state;
+        var baseline = state.PendingPromptsCompleteThrough is { } existing
+            ? Math.Max(existing, summary.LastSequence)
+            : summary.LastSequence;
+        return baseline == state.PendingPromptsCompleteThrough
+            ? state
+            : state with { PendingPromptsCompleteThrough = baseline };
+    }
+
+    private static OperationViewState WithSummaryPendingPrompts(
+        OperationViewState state,
+        IReadOnlyList<OperationPrompt>? pendingPrompts,
+        bool truncated,
+        bool terminal,
+        OperationLimits limits)
+    {
+        if (terminal)
+        {
+            if (state.PendingPrompts.Count == 0
+                && !state.PendingPromptsTruncated
+                && !HasTruncationDiagnostic(state.Diagnostics))
+            {
+                return state;
+            }
+            return state with
+            {
+                PendingPrompts = [],
+                PendingPromptsTruncated = false,
+                Diagnostics = RemoveTruncationDiagnostic(state.Diagnostics),
+            };
+        }
+        if (pendingPrompts is null && !truncated)
+            return state;
+
+        var incomingPending = new List<OperationPrompt>();
+        var incomingInformational = new List<OperationPrompt>();
+        if (pendingPrompts is not null)
+        {
+            foreach (var raw in pendingPrompts)
+            {
+                if (raw is null)
+                    continue;
+                var prompt = SanitizePrompt(ApiRedaction.Redact(raw));
+                if (prompt.RequiresAnswer)
+                    UpsertPrompt(incomingPending, prompt);
+                else
+                    UpsertPrompt(incomingInformational, prompt);
+            }
+        }
+
+        IReadOnlyList<OperationPrompt> pending;
+        if (truncated)
+        {
+            var merged = new List<OperationPrompt>(state.PendingPrompts);
+            foreach (var prompt in incomingPending)
+                UpsertPrompt(merged, prompt);
+            pending = merged.ToArray();
+        }
+        else
+        {
+            pending = incomingPending.ToArray();
+        }
+
+        var informational = state.InformationalPrompts.ToList();
+        foreach (var prompt in incomingInformational)
+            UpsertPrompt(informational, prompt);
+        if (informational.Count > limits.MaxInformationalPrompts)
+            informational.RemoveRange(0, informational.Count - limits.MaxInformationalPrompts);
+
+        var diagnostics = RemoveTruncationDiagnostic(state.Diagnostics);
+        if (truncated)
+        {
+            diagnostics = BoundDiagnostics(
+                diagnostics.Append(new ApiDiagnostic(
+                    DesktopErrorCodes.OperationPendingPromptsTruncated,
+                    ApiSeverity.Warning,
+                    "Pending prompt descriptors were truncated by the host; some prompts may not be shown.",
+                    Hint: "Re-read the operation summary for the current pending prompt list.",
+                    Details: new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["operationId"] = state.OperationId,
+                    })),
+                limits);
+        }
+
+        return state with
+        {
+            PendingPrompts = pending,
+            InformationalPrompts = informational,
+            PendingPromptsTruncated = truncated,
+            Diagnostics = diagnostics,
+        };
+    }
+
+    private static void UpsertPrompt(List<OperationPrompt> prompts, OperationPrompt prompt)
+    {
+        var index = prompts.FindIndex(item =>
+            string.Equals(item.PromptId, prompt.PromptId, StringComparison.Ordinal));
+        if (index >= 0)
+            prompts[index] = prompt;
+        else
+            prompts.Add(prompt);
+    }
+
+    private static bool HasTruncationDiagnostic(IReadOnlyList<ApiDiagnostic> diagnostics) =>
+        diagnostics.Any(item =>
+            string.Equals(
+                item.Code,
+                DesktopErrorCodes.OperationPendingPromptsTruncated,
+                StringComparison.Ordinal));
+
+    private static IReadOnlyList<ApiDiagnostic> RemoveTruncationDiagnostic(
+        IReadOnlyList<ApiDiagnostic> diagnostics)
+    {
+        if (!HasTruncationDiagnostic(diagnostics))
+            return diagnostics;
+        return diagnostics
+            .Where(item => !string.Equals(
+                item.Code,
+                DesktopErrorCodes.OperationPendingPromptsTruncated,
+                StringComparison.Ordinal))
+            .ToArray();
     }
 
     /// <summary>Appends one redacted diagnostic to a bounded list.</summary>
@@ -314,8 +512,22 @@ public static class OperationEventReducer
     }
 
     /// <summary>Replaces or removes a prompt notification without changing sequence tracking.</summary>
-    public static OperationViewState ClearPendingPrompts(OperationViewState state) =>
-        state.PendingPrompts.Count == 0 ? state : state with { PendingPrompts = [] };
+    public static OperationViewState ClearPendingPrompts(OperationViewState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        if (state.PendingPrompts.Count == 0
+            && !state.PendingPromptsTruncated
+            && !HasTruncationDiagnostic(state.Diagnostics))
+        {
+            return state;
+        }
+        return state with
+        {
+            PendingPrompts = [],
+            PendingPromptsTruncated = false,
+            Diagnostics = RemoveTruncationDiagnostic(state.Diagnostics),
+        };
+    }
 
     private static OperationPrompt SanitizePrompt(OperationPrompt prompt)
     {

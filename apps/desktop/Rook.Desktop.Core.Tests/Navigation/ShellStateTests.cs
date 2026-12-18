@@ -97,7 +97,6 @@ public sealed class ShellStateTests
         await using var state = new ApplicationStateCoordinator(
             api,
             control: null,
-            resync: null,
             options: new ApplicationStateCoordinatorOptions
             {
                 ReconnectBaseDelay = TimeSpan.FromMilliseconds(1),

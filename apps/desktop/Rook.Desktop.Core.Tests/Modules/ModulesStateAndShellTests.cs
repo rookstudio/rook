@@ -48,7 +48,6 @@ public sealed class ModulesStateAndShellTests
         var state = new ApplicationStateCoordinator(
             api,
             control: null,
-            resync: null,
             options: new ApplicationStateCoordinatorOptions
             {
                 ReconnectBaseDelay = TimeSpan.FromMilliseconds(1),
@@ -74,7 +73,6 @@ public sealed class ModulesStateAndShellTests
         var state = new ApplicationStateCoordinator(
             runtime.Api,
             control: null,
-            resync: null,
             options: new ApplicationStateCoordinatorOptions
             {
                 ReconnectBaseDelay = TimeSpan.FromMilliseconds(1),
@@ -149,7 +147,8 @@ public sealed class ModulesStateAndShellTests
                 stamp.CatalogGeneration,
                 stamp.Revision,
                 trustMode: stamp.CatalogGeneration == "gen-1" ? "permissive" : "pinned",
-                audit: ModuleTestData.Audit(revocation: $"rev-{stamp.Revision}")));
+                audit: ModuleTestData.Audit(revocation: $"rev-{stamp.Revision}"),
+                daemonEpoch: stamp.DaemonEpoch));
         };
         using var modules = new ModulesViewModel(rig.Api, rig.State, pageSize: 10);
 

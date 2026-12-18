@@ -1,4 +1,4 @@
-Rook.Desktop.Core.Tests=123+0
+Rook.Desktop.Core.Tests=156+0
 Re.Localization.Tests=319+0
 Re.Acceptance.Tests=5+0
 Re.Application.Tests=410+0

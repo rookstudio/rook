@@ -18,7 +18,6 @@ public sealed class ModulesViewModelTests
         var state = new ApplicationStateCoordinator(
             runtime.Api,
             control: null,
-            resync: null,
             options: new ApplicationStateCoordinatorOptions
             {
                 ReconnectBaseDelay = TimeSpan.FromMilliseconds(1),

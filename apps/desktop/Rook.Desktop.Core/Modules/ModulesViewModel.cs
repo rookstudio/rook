@@ -69,6 +69,7 @@ public sealed class ModulesViewModel : ObservableObject, IDisposable
     private PresentedError? _detailError;
     private bool _isLoadingDetail;
     private long _detailGeneration;
+    private long _lastDetailResetVersion;
     private CancellationTokenSource? _detailCts;
     private bool _disposed;
 
@@ -85,6 +86,7 @@ public sealed class ModulesViewModel : ObservableObject, IDisposable
             throw new ArgumentOutOfRangeException(nameof(pageSize));
         _api = api;
         _state = state;
+        _lastDetailResetVersion = state?.ResetVersion ?? -1;
         if (state is not null)
             _cache = new QueryCache(state);
         _installedFeed = new PagedFeed<ModuleInfo>(
@@ -111,6 +113,7 @@ public sealed class ModulesViewModel : ObservableObject, IDisposable
             state.CatalogChanged += OnDetailCatalogChanged;
             state.ResyncRequired += OnDetailResyncRequired;
             state.DomainInvalidated += OnDetailDomainInvalidated;
+            state.StampChanged += OnDetailStampChanged;
         }
     }
 
@@ -321,8 +324,8 @@ public sealed class ModulesViewModel : ObservableObject, IDisposable
     /// <summary>State revision carried by the selected module detail.</summary>
     public long? SelectedModuleStateRevision => SelectedModule?.StateRevision;
 
-    /// <summary>Stamp bound to the selected module detail: its generation and revision from the
-    /// typed record combined with the daemon epoch observed when it loaded.</summary>
+    /// <summary>Stamp bound to the selected module detail: its generation, revision and daemon
+    /// epoch from the typed record.</summary>
     public StateStamp? SelectedModuleStamp
     {
         get { lock (_gate) return _detailStamp; }
@@ -539,6 +542,7 @@ public sealed class ModulesViewModel : ObservableObject, IDisposable
             _state.CatalogChanged -= OnDetailCatalogChanged;
             _state.ResyncRequired -= OnDetailResyncRequired;
             _state.DomainInvalidated -= OnDetailDomainInvalidated;
+            _state.StampChanged -= OnDetailStampChanged;
         }
         _installedFeed.DisposeAsync().AsTask().GetAwaiter().GetResult();
         _registryFeed.DisposeAsync().AsTask().GetAwaiter().GetResult();
@@ -646,8 +650,30 @@ public sealed class ModulesViewModel : ObservableObject, IDisposable
             return cached;
         return await _cache.GetOrLoadAsync(
             descriptor,
-            token => _api.GetModuleAsync(moduleId, token),
+            async token =>
+            {
+                var detail = await _api.GetModuleAsync(moduleId, token).ConfigureAwait(false);
+                if (IsDetailStale(detail))
+                {
+                    throw new ApiException(new ApiError(
+                        ApiErrorCodes.StaleCursor,
+                        "The module detail belongs to a stale daemon epoch or catalog generation; retry the request.",
+                        new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["daemonEpoch"] = _state?.CurrentStamp?.DaemonEpoch ?? string.Empty,
+                        }));
+                }
+                return detail;
+            },
             ct).ConfigureAwait(false);
+    }
+
+    private bool IsDetailStale(ModuleDetail detail)
+    {
+        if (_state?.CurrentStamp is not { } current)
+            return false;
+        return !string.Equals(detail.DaemonEpoch, current.DaemonEpoch, StringComparison.Ordinal)
+            || !string.Equals(detail.CatalogGeneration, current.CatalogGeneration, StringComparison.Ordinal);
     }
 
     private async Task LoadDetailResultAsync(
@@ -660,6 +686,7 @@ public sealed class ModulesViewModel : ObservableObject, IDisposable
             var detail = await LoadDetailAsync(moduleId, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             var changed = false;
+            var stale = false;
             lock (_gate)
             {
                 if (_disposed
@@ -669,15 +696,36 @@ public sealed class ModulesViewModel : ObservableObject, IDisposable
                     return;
                 }
                 token.ThrowIfCancellationRequested();
-                _detail = detail;
-                _detailStamp = BuildDetailStamp(detail);
-                _detailError = null;
-                _isLoadingDetail = false;
-                CompleteDetailLocked();
-                changed = true;
+                if (IsDetailStale(detail))
+                {
+                    ApplyDetailErrorLocked(generation, ErrorPresenter.Present(new ApiError(
+                        DesktopErrorCodes.StateStale,
+                        "The module detail was superseded by a daemon epoch or catalog change; retry the request.",
+                        new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["moduleId"] = moduleId,
+                        })));
+                    stale = true;
+                }
+                else
+                {
+                    _detail = detail;
+                    _detailStamp = BuildDetailStamp(detail);
+                    _detailError = null;
+                    _isLoadingDetail = false;
+                    CompleteDetailLocked();
+                    changed = true;
+                }
             }
-            if (changed)
+            if (stale)
+            {
+                _cache?.Invalidate(new QueryKey("module-detail", moduleId));
                 RaiseChanged();
+            }
+            else if (changed)
+            {
+                RaiseChanged();
+            }
         }
         catch (OperationCanceledException)
         {
@@ -693,6 +741,18 @@ public sealed class ModulesViewModel : ObservableObject, IDisposable
             if (current)
                 RaiseChanged();
             throw;
+        }
+        catch (ApiException exception) when (
+            exception.Error.Code == ApiErrorCodes.StaleCursor)
+        {
+            _cache?.Invalidate(new QueryKey("module-detail", moduleId));
+            ApplyDetailError(generation, ErrorPresenter.Present(new ApiError(
+                DesktopErrorCodes.StateStale,
+                "The module detail was superseded by a daemon epoch or catalog change; retry the request.",
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["moduleId"] = moduleId,
+                })));
         }
         catch (ApiException exception)
         {
@@ -733,12 +793,13 @@ public sealed class ModulesViewModel : ObservableObject, IDisposable
         await LoadDetailResultAsync(moduleId, generation, token).ConfigureAwait(false);
     }
 
-    private StateStamp? BuildDetailStamp(ModuleDetail detail)
-    {
-        if (_state?.CurrentStamp is not { } current)
-            return null;
-        return new StateStamp(detail.CatalogGeneration, detail.StateRevision, current.DaemonEpoch);
-    }
+    private static StateStamp? BuildDetailStamp(ModuleDetail detail) =>
+        detail is null
+            ? null
+            : new StateStamp(
+                detail.CatalogGeneration,
+                detail.StateRevision,
+                detail.DaemonEpoch);
 
     private void ApplyDetailError(long generation, PresentedError error)
     {
@@ -747,13 +808,20 @@ public sealed class ModulesViewModel : ObservableObject, IDisposable
         {
             if (_disposed || generation != _detailGeneration)
                 return;
-            _detailError = error;
-            _isLoadingDetail = false;
-            CompleteDetailLocked();
+            ApplyDetailErrorLocked(generation, error);
             changed = true;
         }
         if (changed)
             RaiseChanged();
+    }
+
+    private void ApplyDetailErrorLocked(long generation, PresentedError error)
+    {
+        if (_disposed || generation != _detailGeneration)
+            return;
+        _detailError = error;
+        _isLoadingDetail = false;
+        CompleteDetailLocked();
     }
 
     private void OnInstalledChanged()
@@ -843,17 +911,32 @@ public sealed class ModulesViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void OnDetailCatalogChanged(CatalogChangedEvent _) => InvalidateSelectedModule();
+    private void OnDetailCatalogChanged(CatalogChangedEvent _) =>
+        InvalidateSelectedModule(dedupeReset: true);
 
-    private void OnDetailResyncRequired(ResyncRequiredEvent _) => InvalidateSelectedModule();
+    private void OnDetailResyncRequired(ResyncRequiredEvent _) =>
+        InvalidateSelectedModule(dedupeReset: true);
+
+    private void OnDetailStampChanged(StateStamp stamp)
+    {
+        var invalidate = false;
+        lock (_gate)
+        {
+            if (_disposed || _selectedModuleId is null)
+                return;
+            invalidate = _detailStamp is { } detailStamp && !detailStamp.SameEpoch(stamp);
+        }
+        if (invalidate)
+            InvalidateSelectedModule(dedupeReset: false);
+    }
 
     private void OnDetailDomainInvalidated(DomainChangedEvent change)
     {
         if (string.Equals(change.Domain, "modules", StringComparison.Ordinal))
-            InvalidateSelectedModule();
+            InvalidateSelectedModule(dedupeReset: false);
     }
 
-    private void InvalidateSelectedModule()
+    private void InvalidateSelectedModule(bool dedupeReset)
     {
         string? moduleId;
         long generation;
@@ -861,6 +944,13 @@ public sealed class ModulesViewModel : ObservableObject, IDisposable
         {
             if (_disposed || _selectedModuleId is null)
                 return;
+            if (dedupeReset && _state is not null)
+            {
+                var resetVersion = _state.ResetVersion;
+                if (_lastDetailResetVersion == resetVersion)
+                    return;
+                _lastDetailResetVersion = resetVersion;
+            }
             moduleId = _selectedModuleId;
             _detail = null;
             _detailStamp = null;

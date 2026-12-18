@@ -27,7 +27,6 @@ public sealed class StateCoordinatorTests
             GetStatus = _ => Task.FromResult(TestStatus.Running(
                 epoch: "epoch-a", generation: "gen-a", revision: 7)),
         };
-        var resync = new FakeResyncControl();
         var observedCursor = new TaskCompletionSource<StateCursor>(TaskCreationOptions.RunContinuationsAsynchronously);
         api.WatchState = (cursor, _, ct) =>
         {
@@ -35,7 +34,7 @@ public sealed class StateCoordinatorTests
             return feed.Watch(ct);
         };
         await using var coordinator = new ApplicationStateCoordinator(
-            api, control, resync, FastOptions(), filter: null);
+            api, control, FastOptions(), filter: null);
         var stamps = System.Threading.Channels.Channel.CreateUnbounded<StateStamp>();
         coordinator.StampChanged += stamp => stamps.Writer.TryWrite(stamp);
         var domainEvents = System.Threading.Channels.Channel.CreateUnbounded<DomainChangedEvent>();
@@ -66,7 +65,8 @@ public sealed class StateCoordinatorTests
         (await catalogEvents.Reader.ReadAsync().AsTask().TimeoutAsync())
             .CatalogGeneration.Should().Be("gen-b");
         coordinator.ResetVersion.Should().Be(1);
-        resync.Acknowledged.Should().Be(0);
+        control.AcknowledgeCalls.Should().Be(0);
+        control.RequiresResync = true;
 
         feed.Emit(Stamps.Resync(
             10, StateResyncReasons.ExternalWrite, generation: "gen-b", epoch: "epoch-a"));
@@ -75,9 +75,13 @@ public sealed class StateCoordinatorTests
         (await resyncEvents.Reader.ReadAsync().AsTask().TimeoutAsync())
             .Reason.Should().Be(StateResyncReasons.ExternalWrite);
         coordinator.ResetVersion.Should().Be(2);
-        await AsyncWait.UntilAsync(() => resync.Acknowledged == 1);
-        resync.Acknowledged.Should().Be(1);
+        await AsyncWait.UntilAsync(() =>
+            control.AcknowledgeCalls == 1
+            && !control.RequiresResync
+            && !coordinator.ResyncAcknowledgementPending);
+        control.AcknowledgedCursors.Should().Equal(new StateCursor(10, "gen-b", "epoch-a"));
         coordinator.Cursor.Should().Be(new StateCursor(10, "gen-b", "epoch-a"));
+        coordinator.ResyncAcknowledgementError.Should().BeNull();
     }
 
     [Fact]
@@ -100,7 +104,6 @@ public sealed class StateCoordinatorTests
         await using var coordinator = new ApplicationStateCoordinator(
             api,
             control: null,
-            resync: null,
             FastOptions(maxAttempts: 3),
             initialCursor: new StateCursor(4, "gen-1", "epoch-1"));
         var statuses = System.Threading.Channels.Channel.CreateUnbounded<StateWatchStatus>();
@@ -138,7 +141,6 @@ public sealed class StateCoordinatorTests
         await using var coordinator = new ApplicationStateCoordinator(
             api,
             control: null,
-            resync: null,
             FastOptions(maxAttempts: 1),
             initialCursor: new StateCursor(0, "gen-1", "epoch-1"));
         var statuses = new List<StateWatchStatus>();
@@ -188,7 +190,6 @@ public sealed class StateCoordinatorTests
         await using var coordinator = new ApplicationStateCoordinator(
             api,
             control,
-            resync: null,
             options: FastOptions(),
             initialCursor: null);
 
@@ -218,7 +219,6 @@ public sealed class StateCoordinatorTests
         await using var coordinator = new ApplicationStateCoordinator(
             api,
             control: null,
-            resync: null,
             FastOptions(maxAttempts: 0),
             initialCursor: new StateCursor(0, "gen-1", "epoch-1"));
         var faulted = new TaskCompletionSource<ApiError>(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -18,6 +18,14 @@ public static class DesktopErrorCodes
     /// and prompts could not be replayed.</summary>
     public const string OperationHistoryTruncated = "operation.history-truncated";
 
+    /// <summary>Host summary bounds clipped or omitted pending prompt descriptors; the current
+    /// prompt list is incomplete until a complete summary is read.</summary>
+    public const string OperationPendingPromptsTruncated = "operation.pending-prompts-truncated";
+
+    /// <summary>The daemon did not accept a resync acknowledgement; cached state remains resynced
+    /// and the acknowledgement stays retryable.</summary>
+    public const string ResyncAcknowledgementFailed = "resync.acknowledgement-failed";
+
     /// <summary>A completed operation's typed outcome could not be read; the terminal status and
     /// error from the stream remain authoritative.</summary>
     public const string OperationOutcomeUnavailable = "operation.outcome-unavailable";

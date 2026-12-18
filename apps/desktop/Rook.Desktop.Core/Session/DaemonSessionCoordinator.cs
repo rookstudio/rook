@@ -59,7 +59,6 @@ public sealed class DaemonSessionCoordinator
     public DaemonSessionCoordinator(
         IApplicationApi api,
         IDaemonControl control,
-        IDesktopResyncControl? resync = null,
         ApplicationStateCoordinator? state = null,
         DaemonSessionOptions? options = null)
     {
@@ -67,7 +66,6 @@ public sealed class DaemonSessionCoordinator
         ArgumentNullException.ThrowIfNull(control);
         Api = api;
         _control = control;
-        Resync = resync;
         _state = state;
         _options = options ?? new DaemonSessionOptions();
     }
@@ -77,9 +75,6 @@ public sealed class DaemonSessionCoordinator
 
     /// <summary>The daemon control surface peer registered with this session.</summary>
     public IDaemonControl Control => _control;
-
-    /// <summary>The optional resync acknowledgement seam.</summary>
-    public IDesktopResyncControl? Resync { get; }
 
     /// <summary>Current explicit connection state.</summary>
     public DaemonConnectionState State
@@ -112,18 +107,17 @@ public sealed class DaemonSessionCoordinator
     public event Action<DaemonConnectionState>? StateChanged;
 
     /// <summary>Reads daemon status, maps it to an explicit state and syncs the state subscription.
-    /// No daemon is spawned by this method.</summary>
+    /// No daemon is spawned by this method. The Connecting transition is emitted only after the
+    /// status is accepted, so a late stale snapshot cannot leave a false Connecting state.</summary>
     public async Task<DaemonConnectionState> ProbeAsync(CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
         var current = State;
-        if (current is DaemonConnectionState.Stopped
+        var enterConnecting = current is DaemonConnectionState.Stopped
             or DaemonConnectionState.Unavailable
-            or DaemonConnectionState.RestartRequired)
-        {
-            SetState(DaemonConnectionState.Connecting);
-        }
-        return await ProbeCoreAsync(ct).ConfigureAwait(false);
+            or DaemonConnectionState.RestartRequired;
+        var result = await ProbeCoreAsync(enterConnecting, ct).ConfigureAwait(false);
+        return result.State;
     }
 
     /// <summary>Connects to the daemon and, only when <see cref="DaemonSessionOptions.AutoStart"/> is
@@ -131,11 +125,14 @@ public sealed class DaemonSessionCoordinator
     public async Task<DaemonConnectionState> ConnectAsync(CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        SetState(DaemonConnectionState.Connecting);
-        var state = await ProbeCoreAsync(ct).ConfigureAwait(false);
-        if (_options.AutoStart && state == DaemonConnectionState.Unavailable)
+        var result = await ProbeCoreAsync(enterConnecting: true, ct).ConfigureAwait(false);
+        if (!result.StaleRejected
+            && _options.AutoStart
+            && result.State == DaemonConnectionState.Unavailable)
+        {
             return await EnsureRunningAsync(ct).ConfigureAwait(false);
-        return state;
+        }
+        return result.State;
     }
 
     /// <summary>Explicitly starts the daemon through the control surface, then re-probes status.
@@ -154,7 +151,7 @@ public sealed class DaemonSessionCoordinator
         CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        SetState(DaemonConnectionState.Connecting);
+        var previousOutcome = CaptureOutcome();
         DaemonLifecycle lifecycle;
         try
         {
@@ -166,6 +163,7 @@ public sealed class DaemonSessionCoordinator
         }
         catch (ApiException exception)
         {
+            SetState(DaemonConnectionState.Connecting);
             var next = IsRestartCode(exception.Error.Code)
                 ? DaemonConnectionState.RestartRequired
                 : DaemonConnectionState.Unavailable;
@@ -174,6 +172,7 @@ public sealed class DaemonSessionCoordinator
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
+            SetState(DaemonConnectionState.Connecting);
             var details = new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["reason"] = ApiRedaction.RedactText(exception.Message),
@@ -188,11 +187,20 @@ public sealed class DaemonSessionCoordinator
             return DaemonConnectionState.Unavailable;
         }
 
+        if (lifecycle is DaemonLifecycle.Started or DaemonLifecycle.AlreadyRunning)
+        {
+            var probe = await ProbeCoreAsync(enterConnecting: true, ct).ConfigureAwait(false);
+            if (probe.StaleRejected)
+            {
+                RestoreOutcome(previousOutcome);
+                return previousOutcome.State;
+            }
+            return probe.State;
+        }
+
+        SetState(DaemonConnectionState.Connecting);
         switch (lifecycle)
         {
-            case DaemonLifecycle.Started:
-            case DaemonLifecycle.AlreadyRunning:
-                return await ProbeCoreAsync(ct).ConfigureAwait(false);
             case DaemonLifecycle.RestartRequired:
                 ApplyOutcome(
                     DaemonConnectionState.RestartRequired,
@@ -240,7 +248,9 @@ public sealed class DaemonSessionCoordinator
         }
     }
 
-    private async Task<DaemonConnectionState> ProbeCoreAsync(CancellationToken ct)
+    private async Task<(DaemonConnectionState State, bool StaleRejected)> ProbeCoreAsync(
+        bool enterConnecting,
+        CancellationToken ct)
     {
         DaemonConnectionState target;
         DaemonClientStatus? status = null;
@@ -273,9 +283,9 @@ public sealed class DaemonSessionCoordinator
                         }));
                 }
             }
-            else if (status.Running && status.Snapshot is { } snapshot)
+            else if (status.Running && status.Snapshot is { } runningSnapshot)
             {
-                target = snapshot.Draining
+                target = runningSnapshot.Draining
                     ? DaemonConnectionState.Draining
                     : DaemonConnectionState.Ready;
                 error = null;
@@ -320,27 +330,68 @@ public sealed class DaemonSessionCoordinator
                 }));
         }
 
+        if (target is DaemonConnectionState.Ready or DaemonConnectionState.Draining
+            && status?.Snapshot is { } candidateSnapshot
+            && _state is not null
+            && _state.IsStaleSnapshot(new StateCursor(
+                candidateSnapshot.StateRevision,
+                candidateSnapshot.CatalogGeneration,
+                candidateSnapshot.DaemonEpoch)))
+        {
+            return (State, true);
+        }
+
+        if (enterConnecting)
+            SetState(DaemonConnectionState.Connecting);
         var previousState = State;
         var previousEpoch = Status?.Snapshot?.DaemonEpoch;
         ApplyOutcome(target, status, error);
         if (target is not (DaemonConnectionState.Ready or DaemonConnectionState.Draining)
-            || _state is null)
+            || _state is null
+            || status?.Snapshot is not { } statusSnapshot)
         {
-            return target;
+            return (target, false);
         }
 
-        var epoch = status?.Snapshot?.DaemonEpoch;
-        var shouldSync = _state.Status == StateWatchStatus.Stopped
+        var epoch = statusSnapshot.DaemonEpoch;
+        var stateStamp = _state.CurrentStamp;
+        var epochDiffersFromState = stateStamp is { } currentStamp
+            && !string.Equals(currentStamp.DaemonEpoch, epoch, StringComparison.Ordinal);
+        var generationDiffersFromState = stateStamp is { } existingStamp
+            && !string.Equals(
+                existingStamp.CatalogGeneration,
+                statusSnapshot.CatalogGeneration,
+                StringComparison.Ordinal);
+        var shouldSync = _state.Status is StateWatchStatus.Stopped or StateWatchStatus.Faulted
             || previousState is not (DaemonConnectionState.Ready or DaemonConnectionState.Draining)
-            || !string.Equals(previousEpoch, epoch, StringComparison.Ordinal);
+            || !string.Equals(previousEpoch, epoch, StringComparison.Ordinal)
+            || epochDiffersFromState
+            || generationDiffersFromState;
         if (shouldSync)
         {
             try
             {
-                if (_state.Status == StateWatchStatus.Stopped)
+                if (_state.Status == StateWatchStatus.Stopped && stateStamp is null)
+                {
                     await _state.StartAsync(ct).ConfigureAwait(false);
+                }
+                else if (epochDiffersFromState || generationDiffersFromState)
+                {
+                    await _state.RestartAsync(
+                        new StateCursor(
+                            statusSnapshot.StateRevision,
+                            statusSnapshot.CatalogGeneration,
+                            statusSnapshot.DaemonEpoch),
+                        ct).ConfigureAwait(false);
+                }
+                else if (_state.Status == StateWatchStatus.Stopped)
+                {
+                    await _state.StartAsync(ct).ConfigureAwait(false);
+                }
                 else
+                {
                     await _state.RestartAsync(ct).ConfigureAwait(false);
+                }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -352,10 +403,10 @@ public sealed class DaemonSessionCoordinator
                     ? DaemonConnectionState.RestartRequired
                     : DaemonConnectionState.Unavailable;
                 ApplyOutcome(failed, status, ErrorPresenter.Present(exception));
-                return failed;
+                return (failed, false);
             }
         }
-        return target;
+        return (target, false);
     }
 
     private void SetState(DaemonConnectionState state) =>
@@ -380,6 +431,41 @@ public sealed class DaemonSessionCoordinator
         Changed?.Invoke();
         return previous;
     }
+
+    private ConnectionOutcome CaptureOutcome()
+    {
+        lock (_gate)
+            return new ConnectionOutcome(_connection, _lastStatus, _error, _observedAt);
+    }
+
+    private void RestoreOutcome(ConnectionOutcome outcome)
+    {
+        DaemonConnectionState previous;
+        lock (_gate)
+        {
+            if (_connection == outcome.State
+                && ReferenceEquals(_lastStatus, outcome.Status)
+                && ReferenceEquals(_error, outcome.Error)
+                && _observedAt == outcome.ObservedAt)
+            {
+                return;
+            }
+            previous = _connection;
+            _connection = outcome.State;
+            _lastStatus = outcome.Status;
+            _error = outcome.Error;
+            _observedAt = outcome.ObservedAt;
+        }
+        if (previous != outcome.State)
+            StateChanged?.Invoke(outcome.State);
+        Changed?.Invoke();
+    }
+
+    private readonly record struct ConnectionOutcome(
+        DaemonConnectionState State,
+        DaemonClientStatus? Status,
+        PresentedError? Error,
+        DateTimeOffset ObservedAt);
 
     private static bool IsRestartCode(string code) => code is
         DaemonErrorCodes.RestartRequired

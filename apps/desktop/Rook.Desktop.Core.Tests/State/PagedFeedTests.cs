@@ -152,6 +152,61 @@ public sealed class PagedFeedTests
     }
 
     [Fact]
+    public async Task Committed_tag_is_published_only_when_its_page_commits()
+    {
+        var firstPageCalls = 0;
+        var loadMoreStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var loadMoreGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var refreshStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var refreshGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task<PagedPage<string>> Load(PageRequest request, CancellationToken ct)
+        {
+            if (request.Cursor is null && Interlocked.Increment(ref firstPageCalls) == 1)
+            {
+                await Task.Yield();
+                return new PagedPage<string>(
+                    new Page<string>(["initial"], "c1", "gen-1", 0, "epoch-1"),
+                    "initial-tag");
+            }
+            if (request.Cursor == "c1")
+            {
+                loadMoreStarted.TrySetResult();
+                await loadMoreGate.Task;
+                return new PagedPage<string>(
+                    new Page<string>(["discarded"], null, "gen-1", 0, "epoch-1"),
+                    "discarded-tag");
+            }
+            refreshStarted.TrySetResult();
+            await refreshGate.Task;
+            return new PagedPage<string>(
+                new Page<string>(["fresh"], null, "gen-1", 1, "epoch-1"),
+                "fresh-tag");
+        }
+        await using var feed = new PagedFeed<string>(Load, pageSize: 1);
+        var observedTags = new List<object?>();
+        feed.Changed += () => observedTags.Add(feed.CommittedTag);
+
+        await feed.LoadFirstAsync();
+        feed.CommittedTag.Should().Be("initial-tag");
+        feed.Items.Should().Equal("initial");
+
+        var loadMore = feed.LoadMoreAsync();
+        await loadMoreStarted.Task.TimeoutAsync();
+        var refresh = feed.LoadFirstAsync();
+        await refreshStarted.Task.TimeoutAsync();
+        refreshGate.TrySetResult();
+        await refresh.TimeoutAsync();
+        loadMoreGate.TrySetResult();
+        await loadMore.TimeoutAsync();
+
+        feed.Items.Should().Equal("fresh");
+        feed.CommittedTag.Should().Be("fresh-tag");
+        feed.Stamp.Should().Be(new StateStamp("gen-1", 1, "epoch-1"));
+        observedTags.Should().NotContain("discarded-tag");
+        observedTags.Should().Contain("fresh-tag");
+    }
+
+    [Fact]
     public async Task New_first_load_cancels_previous_load()
     {
         var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

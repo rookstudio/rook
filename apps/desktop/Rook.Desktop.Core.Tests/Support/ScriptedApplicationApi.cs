@@ -18,6 +18,9 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
     public Func<string, PromptAnswer, CancellationToken, Task<PromptAnswerResult>>? AnswerPrompt { get; set; }
     public Func<string, CancellationToken, Task<CancelResult>>? CancelOperation { get; set; }
     public Func<string, CancellationToken, Task<object?>>? GetOutcome { get; set; }
+    public Func<ModulesQuery, CancellationToken, Task<ModulesPage>>? QueryModules { get; set; }
+    public Func<string, CancellationToken, Task<ModuleDetail>>? GetModule { get; set; }
+    public Func<ModuleRegistryQuery, CancellationToken, Task<ModuleRegistryPage>>? QueryModuleRegistry { get; set; }
 
     public IAsyncEnumerable<StateEvent> WatchStateAsync(
         StateCursor cursor, StateQuery? filter = null, CancellationToken ct = default) =>
@@ -249,4 +252,18 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
 
     public Task<LocalIdentity> RenameLocalIdentityAsync(string displayName, CancellationToken ct = default) =>
         throw new NotSupportedException();
+
+    public Task<ModulesPage> QueryModulesAsync(
+        ModulesQuery? query = null, CancellationToken ct = default) =>
+        QueryModules?.Invoke(query ?? new ModulesQuery(), ct)
+        ?? throw new NotSupportedException("QueryModulesAsync is not configured.");
+
+    public Task<ModuleDetail> GetModuleAsync(string moduleId, CancellationToken ct = default) =>
+        GetModule?.Invoke(moduleId, ct)
+        ?? throw new NotSupportedException("GetModuleAsync is not configured.");
+
+    public Task<ModuleRegistryPage> QueryModuleRegistryAsync(
+        ModuleRegistryQuery? query = null, CancellationToken ct = default) =>
+        QueryModuleRegistry?.Invoke(query ?? new ModuleRegistryQuery(), ct)
+        ?? throw new NotSupportedException("QueryModuleRegistryAsync is not configured.");
 }

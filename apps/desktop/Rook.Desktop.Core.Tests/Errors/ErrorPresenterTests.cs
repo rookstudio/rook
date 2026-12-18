@@ -29,6 +29,10 @@ public sealed class ErrorPresenterTests
     [InlineData(ApiErrorCodes.OperationFinished, new[] { PresentedActionKinds.RefreshState })]
     [InlineData(ApiErrorCodes.CapabilityUnavailable, new[] { PresentedActionKinds.OpenDiagnostics })]
     [InlineData(ApiErrorCodes.DaemonBusy, new[] { PresentedActionKinds.WaitForOperations })]
+    [InlineData(ModuleErrorCodes.CatalogUnavailable, new[] { PresentedActionKinds.Retry })]
+    [InlineData(ModuleErrorCodes.RegistryUnavailable, new[] { PresentedActionKinds.Retry })]
+    [InlineData(ModuleErrorCodes.NotFound, new[] { PresentedActionKinds.RefreshState })]
+    [InlineData(ModuleErrorCodes.DuplicateId, new[] { PresentedActionKinds.RefreshState })]
     public void Code_table_maps_suggested_actions_without_message_text(string code, string[] expected)
     {
         var presented = ErrorPresenter.Present(new ApiError(code, "opaque message"));

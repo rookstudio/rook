@@ -4,12 +4,17 @@ using Rook.Desktop.Core.Errors;
 
 namespace Rook.Desktop.Core.State;
 
+/// <summary>One page returned by a paged feed loader with an opaque caller tag. The tag is
+/// exposed through <see cref="PagedFeed{T}.CommittedTag"/> only when this exact page commits;
+/// a rejected, invalidated or superseded load never publishes its tag.</summary>
+public sealed record PagedPage<T>(Page<T> Page, object? Tag = null);
+
 /// <summary>Bounded paged feed over a host list query. It tracks the stamp of the loaded page,
 /// reloads from the first page when its cursor is invalidated (state event or stale cursor),
 /// deduplicates items by key and cancels the previous load when a new load starts.</summary>
 public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
 {
-    private readonly Func<PageRequest, CancellationToken, Task<Page<T>>> _loadPage;
+    private readonly Func<PageRequest, CancellationToken, Task<PagedPage<T>>> _loadPage;
     private readonly Func<T, string>? _keySelector;
     private readonly int _pageSize;
     private readonly ApplicationStateCoordinator? _state;
@@ -20,6 +25,7 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
     private int _generation;
     private string? _nextCursor;
     private StateStamp? _stamp;
+    private object? _committedTag;
     private long _resetVersion;
     private PresentedError? _error;
     private bool _isLoading;
@@ -33,6 +39,23 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
     /// operation lists deliberately leave them null and rely on stale-cursor handling.</summary>
     public PagedFeed(
         Func<PageRequest, CancellationToken, Task<Page<T>>> loadPage,
+        Func<T, string>? keySelector = null,
+        int pageSize = 50,
+        ApplicationStateCoordinator? state = null,
+        QueryDescriptor? descriptor = null)
+        : this(
+            Wrap(loadPage),
+            keySelector,
+            pageSize,
+            state,
+            descriptor)
+    {
+    }
+
+    /// <summary>Creates a paged feed whose loader attaches an opaque tag to each loaded page. The
+    /// tag becomes visible through <see cref="CommittedTag"/> only when that exact page commits.</summary>
+    public PagedFeed(
+        Func<PageRequest, CancellationToken, Task<PagedPage<T>>> loadPage,
         Func<T, string>? keySelector = null,
         int pageSize = 50,
         ApplicationStateCoordinator? state = null,
@@ -76,6 +99,13 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
     public StateStamp? Stamp
     {
         get { lock (_gate) return _stamp; }
+    }
+
+    /// <summary>Opaque tag attached to the page that most recently committed, or null before a
+    /// commit or after invalidation. Rejected, canceled or superseded pages never publish a tag.</summary>
+    public object? CommittedTag
+    {
+        get { lock (_gate) return _committedTag; }
     }
 
     /// <summary>The last presented load error, cleared by a new load.</summary>
@@ -194,6 +224,7 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
             if (_disposed)
                 return ValueTask.CompletedTask;
             _disposed = true;
+            _committedTag = null;
             CancelLoadLocked();
         }
         if (_state is not null && _descriptor is not null)
@@ -216,10 +247,10 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
                 beforeStamp = _state?.CurrentStamp;
                 beforeReset = _state?.ResetVersion ?? 0;
             }
-            Page<T> page;
+            PagedPage<T> loaded;
             try
             {
-                page = await _loadPage(new PageRequest(_pageSize, null), token).ConfigureAwait(false);
+                loaded = await _loadPage(new PageRequest(_pageSize, null), token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -233,6 +264,7 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
                 return;
             }
 
+            var page = loaded.Page;
             var pageStamp = StateStamp.From(page);
             var committed = false;
             var retry = false;
@@ -258,6 +290,7 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
                     AppendDeduplicatedLocked(page.Items);
                     _nextCursor = page.NextCursor;
                     _stamp = pageStamp;
+                    _committedTag = loaded.Tag;
                     _resetVersion = currentStamp is not null ? currentReset : beforeReset;
                     _isLoading = false;
                     _isLoadingMore = false;
@@ -286,7 +319,7 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
 
     private async Task LoadMoreCoreAsync(int generation, string cursor, CancellationToken token)
     {
-        Page<T> page;
+        PagedPage<T> loaded;
         try
         {
             lock (_gate)
@@ -294,7 +327,7 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
                 if (generation != _generation || _disposed)
                     return;
             }
-            page = await _loadPage(new PageRequest(_pageSize, cursor), token).ConfigureAwait(false);
+            loaded = await _loadPage(new PageRequest(_pageSize, cursor), token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -315,6 +348,7 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
                         _items.Clear();
                         _nextCursor = null;
                         _stamp = null;
+                        _committedTag = null;
                         _invalidated = true;
                         reload = true;
                     }
@@ -327,6 +361,7 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
             return;
         }
 
+        var page = loaded.Page;
         var pageStamp = StateStamp.From(page);
         var reloadFirst = false;
         var committed = false;
@@ -346,6 +381,7 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
                 _items.Clear();
                 _nextCursor = null;
                 _stamp = null;
+                _committedTag = null;
                 _invalidated = true;
                 reloadFirst = true;
             }
@@ -354,6 +390,7 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
                 AppendDeduplicatedLocked(page.Items);
                 _nextCursor = page.NextCursor;
                 _stamp = pageStamp;
+                _committedTag = loaded.Tag;
                 _isLoadingMore = false;
                 _error = null;
                 committed = true;
@@ -457,6 +494,7 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
         _items.Clear();
         _nextCursor = null;
         _stamp = null;
+        _committedTag = null;
         _resetVersion = _state?.ResetVersion ?? 0;
         _error = null;
         _isLoading = false;
@@ -527,4 +565,12 @@ public sealed class PagedFeed<T> : ObservableObject, IAsyncDisposable
 
     private static bool IsStaleCursor(string code) =>
         code is ApiErrorCodes.StaleCursor or ApiErrorCodes.InvalidCursor;
+
+    private static Func<PageRequest, CancellationToken, Task<PagedPage<T>>> Wrap(
+        Func<PageRequest, CancellationToken, Task<Page<T>>> loadPage)
+    {
+        ArgumentNullException.ThrowIfNull(loadPage);
+        return async (request, ct) =>
+            new PagedPage<T>(await loadPage(request, ct).ConfigureAwait(false));
+    }
 }

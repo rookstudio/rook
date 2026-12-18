@@ -2,6 +2,7 @@ using Re.Product.Api;
 using Rook.Desktop.Core.Common;
 using Rook.Desktop.Core.Consent;
 using Rook.Desktop.Core.Errors;
+using Rook.Desktop.Core.Modules;
 using Rook.Desktop.Core.Operations;
 using Rook.Desktop.Core.Session;
 using Rook.Desktop.Core.State;
@@ -17,6 +18,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     private readonly ApplicationStateCoordinator? _state;
     private readonly object _gate = new();
     private PresentedError? _errorBanner;
+    private Task _lastModulesActivation = Task.CompletedTask;
     private bool _disposed;
 
     /// <summary>Composes the shell over already-created coordinators and the shared operation board.</summary>
@@ -37,9 +39,12 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         _consent = consent;
         _state = state;
         Diagnostics = new DiagnosticsViewModel();
+        Modules = new ModulesViewModel(session.Api, state);
         session.Changed += OnSessionChanged;
         navigation.Changed += OnNavigationChanged;
         navigation.DiagnosticRaised += OnNavigationDiagnostic;
+        if (navigation.CurrentRoute is ModulesRoute)
+            StartModulesActivation();
     }
 
     /// <summary>Daemon session coordinator.</summary>
@@ -63,8 +68,20 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     /// <summary>Grouped diagnostics surface.</summary>
     public DiagnosticsViewModel Diagnostics { get; }
 
+    /// <summary>Read-only installed modules, selected detail and registry surface.</summary>
+    public ModulesViewModel Modules { get; }
+
     /// <summary>Current semantic route.</summary>
     public ShellRoute CurrentRoute => Navigation.CurrentRoute;
+
+    /// <summary>Whether the modules surface is the current route.</summary>
+    public bool IsModulesRouteActive => CurrentRoute is ModulesRoute;
+
+    /// <summary>Latest background load started when the modules route became active.</summary>
+    public Task LastModulesActivation
+    {
+        get { lock (_gate) return _lastModulesActivation; }
+    }
 
     /// <summary>Current explicit daemon connection state.</summary>
     public DaemonConnectionState ConnectionState => Session.State;
@@ -125,6 +142,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         Session.Changed -= OnSessionChanged;
         Navigation.Changed -= OnNavigationChanged;
         Navigation.DiagnosticRaised -= OnNavigationDiagnostic;
+        Modules.Dispose();
     }
 
     private void OnSessionChanged()
@@ -136,6 +154,44 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     private void OnNavigationChanged()
     {
         OnPropertyChanged(nameof(CurrentRoute));
+        OnPropertyChanged(nameof(IsModulesRouteActive));
+        if (CurrentRoute is ModulesRoute)
+            StartModulesActivation();
+    }
+
+    private void StartModulesActivation()
+    {
+        var task = ActivateModulesAsync();
+        lock (_gate)
+        {
+            if (_disposed)
+                return;
+            _lastModulesActivation = task;
+        }
+        _ = task;
+    }
+
+    private async Task ActivateModulesAsync()
+    {
+        try
+        {
+            await Modules.EnsureLoadedAsync().ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (Exception exception)
+        {
+            lock (_gate)
+            {
+                if (_disposed)
+                    return;
+            }
+            ShowError(ErrorPresenter.Present(exception));
+        }
     }
 
     private void OnNavigationDiagnostic(PresentedError error)

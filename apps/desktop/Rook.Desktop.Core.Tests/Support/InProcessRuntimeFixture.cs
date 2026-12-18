@@ -26,7 +26,7 @@ internal sealed class InProcessRuntimeFixture
 
     public PromptAccountProvider Provider { get; }
 
-    public static InProcessRuntimeFixture Create()
+    public static InProcessRuntimeFixture Create(IModuleCatalogSource? modules = null)
     {
         var games = new GameStatusRegistry();
         games.Add(new SwitchableGame());
@@ -49,6 +49,7 @@ internal sealed class InProcessRuntimeFixture
             CatalogDigest = "digest-1",
             TrustMode = "permissive",
             ModuleContractVersion = "4",
+            Modules = modules,
         });
         return new InProcessRuntimeFixture(runtime, provider);
     }

@@ -148,6 +148,14 @@ public static class ErrorPresenter
             case ApiErrorCodes.CapabilityUnavailable:
                 actions.Add(new PresentedAction(PresentedActionKinds.OpenDiagnostics));
                 break;
+            case ModuleErrorCodes.CatalogUnavailable:
+            case ModuleErrorCodes.RegistryUnavailable:
+                actions.Add(new PresentedAction(PresentedActionKinds.Retry));
+                break;
+            case ModuleErrorCodes.NotFound:
+            case ModuleErrorCodes.DuplicateId:
+                actions.Add(new PresentedAction(PresentedActionKinds.RefreshState));
+                break;
             default:
                 break;
         }

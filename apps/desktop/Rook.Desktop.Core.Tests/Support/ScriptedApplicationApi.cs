@@ -21,6 +21,14 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
     public Func<ModulesQuery, CancellationToken, Task<ModulesPage>>? QueryModules { get; set; }
     public Func<string, CancellationToken, Task<ModuleDetail>>? GetModule { get; set; }
     public Func<ModuleRegistryQuery, CancellationToken, Task<ModuleRegistryPage>>? QueryModuleRegistry { get; set; }
+    public Func<OverviewQuery?, CancellationToken, Task<OverviewSnapshot>>? GetOverview { get; set; }
+    public Func<string, CancellationToken, Task<GameCard>>? GetGame { get; set; }
+    public Func<TargetsQuery, CancellationToken, Task<Page<GameTarget>>>? QueryTargets { get; set; }
+    public Func<CheckpointQuery, CancellationToken, Task<Page<GameTargetCheckpoint>>>? QueryCheckpoints { get; set; }
+    public Func<ContentProfilesQuery, CancellationToken, Task<Page<ContentProfile>>>? QueryContentProfiles { get; set; }
+    public Func<DeploymentQuery, CancellationToken, Task<ContentDeploymentState>>? GetDeploymentState { get; set; }
+    public Func<ContentUpdatesQuery, CancellationToken, Task<Page<ContentUpdateStatus>>>? QueryContentUpdates { get; set; }
+    public Func<LaunchCommand, CancellationToken, Task<LaunchPlanView>>? PreviewLaunch { get; set; }
 
     public IAsyncEnumerable<StateEvent> WatchStateAsync(
         StateCursor cursor, StateQuery? filter = null, CancellationToken ct = default) =>
@@ -62,16 +70,19 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
     }
 
     public Task<OverviewSnapshot> GetOverviewAsync(OverviewQuery? query = null, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        GetOverview?.Invoke(query, ct)
+        ?? throw new NotSupportedException("GetOverviewAsync is not configured.");
 
     public Task<GameCard> GetGameAsync(string gameId, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        GetGame?.Invoke(gameId, ct)
+        ?? throw new NotSupportedException("GetGameAsync is not configured.");
 
     public Task<DoctorReport> GetDoctorReportAsync(CancellationToken ct = default) =>
         throw new NotSupportedException();
 
     public Task<Page<GameTarget>> QueryTargetsAsync(TargetsQuery query, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        QueryTargets?.Invoke(query, ct)
+        ?? throw new NotSupportedException("QueryTargetsAsync is not configured.");
 
     public Task<GameTarget> GetTargetAsync(string gameId, string targetId, CancellationToken ct = default) =>
         throw new NotSupportedException();
@@ -93,7 +104,8 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
 
     public Task<Page<GameTargetCheckpoint>> QueryCheckpointsAsync(
         CheckpointQuery query, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        QueryCheckpoints?.Invoke(query, ct)
+        ?? throw new NotSupportedException("QueryCheckpointsAsync is not configured.");
 
     public Task<OperationHandle<GameTargetCheckpoint>> CreateCheckpointAsync(
         CheckpointCreateCommand command, string? idempotencyKey = null, CancellationToken ct = default) =>
@@ -104,7 +116,8 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
         throw new NotSupportedException();
 
     public Task<LaunchPlanView> PreviewLaunchAsync(LaunchCommand command, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        PreviewLaunch?.Invoke(command, ct)
+        ?? throw new NotSupportedException("PreviewLaunchAsync is not configured.");
 
     public Task<OperationHandle<LaunchOutcome>> LaunchAsync(
         LaunchCommand command, ConsentGrant consent, string? idempotencyKey = null, CancellationToken ct = default) =>
@@ -112,7 +125,8 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
 
     public Task<Page<ContentProfile>> QueryContentProfilesAsync(
         ContentProfilesQuery query, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        QueryContentProfiles?.Invoke(query, ct)
+        ?? throw new NotSupportedException("QueryContentProfilesAsync is not configured.");
 
     public Task<ContentProfile> GetContentProfileAsync(
         string gameId, string instanceId, CancellationToken ct = default) =>
@@ -141,7 +155,8 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
 
     public Task<ContentDeploymentState> GetDeploymentStateAsync(
         DeploymentQuery query, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        GetDeploymentState?.Invoke(query, ct)
+        ?? throw new NotSupportedException("GetDeploymentStateAsync is not configured.");
 
     public Task<ContentDeploymentPlanView> PlanDeploymentAsync(
         DeploymentQuery query, CancellationToken ct = default) =>
@@ -194,7 +209,8 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
 
     public Task<Page<ContentUpdateStatus>> QueryContentUpdatesAsync(
         ContentUpdatesQuery query, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        QueryContentUpdates?.Invoke(query, ct)
+        ?? throw new NotSupportedException("QueryContentUpdatesAsync is not configured.");
 
     public Task<EffectPlanView> PlanContentUpdateCheckAsync(
         ContentUpdateCheckQuery query, CancellationToken ct = default) =>

@@ -44,4 +44,7 @@ public static class DesktopErrorCodes
 
     /// <summary>A persisted route token could not be understood and was replaced by Overview.</summary>
     public const string RouteInvalid = "route.invalid";
+
+    /// <summary>A launch preview was requested without an active target selection.</summary>
+    public const string LaunchTargetRequired = "launch.target-required";
 }

@@ -182,6 +182,30 @@ public sealed class NavigationCoordinator : ObservableObject, IDisposable
         StartPersist(token);
     }
 
+    /// <summary>Resets the current route to Overview with a diagnostic when it references the
+    /// supplied game, for example after a workspace card or overview read proved the game is gone.
+    /// Returns false when another route is active. The fallback Overview route is persisted.</summary>
+    public bool ReportGameUnavailable(string gameId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(gameId);
+        string token;
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (!RouteReferencesGame(_current, gameId))
+                return false;
+            _current = new OverviewRoute();
+            _back.Clear();
+            _forward.Clear();
+            token = ShellRouteCodec.ToToken(_current);
+        }
+        OnPropertyChanged(string.Empty);
+        Changed?.Invoke();
+        RaiseDiagnostic(MissingGameError(gameId));
+        StartPersist(token);
+        return true;
+    }
+
     /// <summary>Revalidates the current game route against the current catalog. Returns false when
     /// the game vanished and the route was reset to Overview with a diagnostic.</summary>
     public async Task<bool> ValidateAsync(CancellationToken ct = default)
@@ -288,9 +312,16 @@ public sealed class NavigationCoordinator : ObservableObject, IDisposable
     {
         if (_preferences is null)
             return;
-        var task = PersistRouteAsync(token);
+        Task task;
         lock (_gate)
+        {
+            if (_disposed)
+                return;
+            if (!string.Equals(ShellRouteCodec.ToToken(_current), token, StringComparison.Ordinal))
+                return;
+            task = PersistRouteAsync(token);
             _lastPersistence = task;
+        }
         _ = task;
     }
 
@@ -336,6 +367,10 @@ public sealed class NavigationCoordinator : ObservableObject, IDisposable
                 return false;
         }
     }
+
+    private static bool RouteReferencesGame(ShellRoute route, string gameId) =>
+        TryGetGameId(route, out var current)
+        && string.Equals(current, gameId, StringComparison.Ordinal);
 
     private static void ValidateRoute(ShellRoute route)
     {

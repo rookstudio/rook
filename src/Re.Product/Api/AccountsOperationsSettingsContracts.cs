@@ -20,6 +20,9 @@ public sealed record AccountsState(
 
     /// <summary>The state revision this snapshot was read from.</summary>
     public long StateRevision { get; init; }
+
+    /// <summary>The daemon boot epoch this snapshot was read from.</summary>
+    public string DaemonEpoch { get; init; } = string.Empty;
 }
 
 /// <summary>Input for an interactive or local account sign-in.</summary>
@@ -92,7 +95,23 @@ public sealed record OperationSummary(
     string? CatalogGeneration = null,
     string? ErrorCode = null,
     ApiError? Error = null,
-    IReadOnlyList<ApiDiagnostic>? Diagnostics = null);
+    IReadOnlyList<ApiDiagnostic>? Diagnostics = null)
+{
+    /// <summary>Redacted, bounded descriptors of prompts that currently require an answer on
+    /// this operation. The live coordinator ledger is authoritative, so this list survives event
+    /// history trimming and clears as soon as a prompt is answered, the operation cancels or ends,
+    /// or a restart seals an interrupted operation. Secret prompt defaults are never included and
+    /// secret answers already supplied are redacted from every descriptor. Fields and the list
+    /// are bounded by JSON-encoded byte budgets shared across query pages; when bounds clip or
+    /// omit descriptors, <see cref="PendingPromptsTruncated"/> is true.</summary>
+    public IReadOnlyList<OperationPrompt>? PendingPrompts { get; init; }
+
+    /// <summary>True when pending prompt descriptors were clipped, shortened or omitted by the
+    /// count or JSON-encoded byte bounds, including a shared query-page budget. The caller can
+    /// re-read a single operation for the bounded single-summary projection.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PendingPromptsTruncated { get; init; }
+}
 
 /// <summary>Query the host's hosted operations.</summary>
 public sealed record OperationsQuery(
@@ -289,7 +308,11 @@ public sealed record SettingView(
 public sealed record SettingsSnapshot(
     IReadOnlyList<SettingView> Settings,
     string CatalogGeneration,
-    long StateRevision);
+    long StateRevision)
+{
+    /// <summary>The daemon boot epoch this snapshot was read from.</summary>
+    public string DaemonEpoch { get; init; } = string.Empty;
+}
 
 /// <summary>Settings, local identity and launcher update operations.</summary>
 public interface ISettingsApi

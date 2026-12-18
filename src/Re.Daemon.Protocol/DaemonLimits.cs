@@ -63,6 +63,18 @@ public static class DaemonLimits
     /// <summary>Maximum queued bytes for one connection writer.</summary>
     public const int MaxConnectionWriteQueueBytes = 8 * 1024 * 1024;
 
+    /// <summary>Maximum length of an epoch, catalog generation or trust token accepted in a
+    /// resync acknowledgement cursor. Keeps validation and error echoes bounded.</summary>
+    public const int MaxResyncCursorTokenChars = 256;
+
+    /// <summary>Maximum accepted resync acknowledgements per connection within
+    /// <see cref="ResyncAcknowledgementWindow"/>; excess attempts are refused as
+    /// <c>daemon.overloaded</c> without closing the connection.</summary>
+    public const int MaxResyncAcknowledgementsPerWindow = 64;
+
+    /// <summary>Fixed rate-limit window for resync acknowledgements on one connection.</summary>
+    public static readonly TimeSpan ResyncAcknowledgementWindow = TimeSpan.FromSeconds(10);
+
     /// <summary>Deadline for the first hello frame on a new connection.</summary>
     public static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(10);
 

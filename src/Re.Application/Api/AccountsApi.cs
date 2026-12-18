@@ -44,6 +44,7 @@ public sealed partial class ApplicationApi
             {
                 CatalogGeneration = snapshot.CatalogGeneration,
                 StateRevision = snapshot.Revision,
+                DaemonEpoch = snapshot.DaemonEpoch,
             };
         }, ct);
     }

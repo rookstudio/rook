@@ -61,6 +61,64 @@ if (decodedCall is not QueryModulesCall { Query.IncludeHealth: false })
     return 1;
 }
 
+var ackCursor = new StateCursor(3, "catalog-1", "epoch-1");
+var ackCall = new AcknowledgeResyncCall(ackCursor);
+var ackCallBytes = JsonSerializer.SerializeToUtf8Bytes(
+    ackCall, DaemonProtocolJsonContext.Default.DaemonCall);
+var decodedAckCall = JsonSerializer.Deserialize(
+    ackCallBytes, DaemonProtocolJsonContext.Default.DaemonCall);
+if (decodedAckCall is not AcknowledgeResyncCall { Cursor: var decodedAckCursor }
+    || decodedAckCursor != ackCursor)
+{
+    Console.Error.WriteLine("daemon-aot-probe: resync acknowledgement call round-trip failed");
+    return 1;
+}
+var ackReply = new AcknowledgeResyncReply(ackCursor, "digest-1", "permissive");
+var ackReplyBytes = JsonSerializer.SerializeToUtf8Bytes(
+    ackReply, DaemonProtocolJsonContext.Default.DaemonReply);
+var decodedAckReply = JsonSerializer.Deserialize(
+    ackReplyBytes, DaemonProtocolJsonContext.Default.DaemonReply);
+if (decodedAckReply is not AcknowledgeResyncReply
+    {
+        Cursor: var decodedReplyCursor,
+        CatalogDigest: "digest-1",
+        TrustMode: "permissive",
+    }
+    || decodedReplyCursor != ackCursor)
+{
+    Console.Error.WriteLine("daemon-aot-probe: resync acknowledgement reply round-trip failed");
+    return 1;
+}
+var pendingSummary = new OperationSummary(
+    "op-aot",
+    "AOT operation",
+    "test.aot",
+    Re.Application.OperationStatus.Running,
+    0.5,
+    "Waiting",
+    DateTimeOffset.UnixEpoch,
+    null,
+    2)
+{
+    PendingPrompts =
+    [
+        new OperationPrompt(
+            "op-aot:p1", PromptKind.Confirm, "Proceed?", RequiresAnswer: true),
+    ],
+    PendingPromptsTruncated = true,
+};
+var summaryBytes = JsonSerializer.SerializeToUtf8Bytes(
+    pendingSummary, DaemonProtocolJsonContext.Default.OperationSummary);
+var decodedSummary = JsonSerializer.Deserialize(
+    summaryBytes, DaemonProtocolJsonContext.Default.OperationSummary);
+if (decodedSummary?.PendingPrompts is not { Count: 1 } prompts
+    || prompts[0].PromptId != "op-aot:p1"
+    || !decodedSummary.PendingPromptsTruncated)
+{
+    Console.Error.WriteLine("daemon-aot-probe: operation pending prompt round-trip failed");
+    return 1;
+}
+
 var audit = new ModuleAuditSummary(
     true, [], [], "not-configured", "absent", "/modules/.trust/modules.json", 0);
 var module = new ModuleInfo(

@@ -16,7 +16,7 @@ public sealed class DtoRoundTripTests
     [Fact]
     public async Task Every_daemon_call_roundtrips_with_its_stable_discriminator()
     {
-        ProtocolTestData.Calls.Should().HaveCount(68, "63 API calls plus 5 control calls");
+        ProtocolTestData.Calls.Should().HaveCount(69, "63 API calls plus 6 control calls");
         ProtocolTestData.Calls.Select(entry => entry.Type).Should().OnlyHaveUniqueItems();
         ProtocolTestData.Calls.Select(entry => entry.Call.GetType()).Should().OnlyHaveUniqueItems();
 
@@ -35,7 +35,7 @@ public sealed class DtoRoundTripTests
     [Fact]
     public async Task Every_daemon_reply_roundtrips_with_its_stable_discriminator()
     {
-        ProtocolTestData.Replies.Should().HaveCount(40);
+        ProtocolTestData.Replies.Should().HaveCount(41);
         ProtocolTestData.Replies.Select(entry => entry.Type).Should().OnlyHaveUniqueItems();
         ProtocolTestData.Replies.Select(entry => entry.Reply.GetType()).Should().OnlyHaveUniqueItems();
 

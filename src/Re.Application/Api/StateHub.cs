@@ -34,6 +34,7 @@ public sealed class StateHub
     private long _durableRevision;
     private bool _durableObserved;
     private bool _externalProbeFaulted;
+    private long _lastExternalWriteRevision;
     private string _catalogGeneration;
     private string _catalogDigest;
     private string _trustMode;
@@ -100,6 +101,35 @@ public sealed class StateHub
             return new StateSnapshot(_catalogGeneration, _revision, DaemonEpoch, _catalogDigest);
     }
 
+    /// <summary>Validates a client resume cursor against the live epoch, catalog generation,
+    /// revision window and retained history using the same rules as <see cref="WatchAsync"/>.
+    /// A durable external mutation is observed first so an acknowledgement can never accept a
+    /// cursor that predates an external write.</summary>
+    internal bool TryValidateResumeCursor(
+        StateCursor cursor,
+        out string? resyncReason,
+        out StateSnapshot snapshot,
+        out string trustMode)
+    {
+        ArgumentNullException.ThrowIfNull(cursor);
+        ObserveExternalMutation();
+        lock (_gate)
+        {
+            snapshot = new StateSnapshot(
+                _catalogGeneration, _revision, DaemonEpoch, _catalogDigest);
+            trustMode = _trustMode;
+            resyncReason = ResyncReasonLocked(cursor);
+            if (_lastExternalWriteRevision > 0
+                && cursor.Revision < _lastExternalWriteRevision
+                && (resyncReason is null
+                    || resyncReason == StateResyncReasons.HistoryTrimmed))
+            {
+                resyncReason = StateResyncReasons.ExternalWrite;
+            }
+            return resyncReason is null;
+        }
+    }
+
     /// <summary>Installs the very first generation identity before any watcher or snapshot is served.
     /// Startup recovery needs a core before the generation is loaded; this replaces that provisional
     /// bootstrap identity without emitting a catalog event or bumping the initial revision.</summary>
@@ -122,6 +152,7 @@ public sealed class StateHub
             _trustMode = trustMode;
             _moduleContractVersion = moduleContractVersion;
             _durableObserved = false;
+            _lastExternalWriteRevision = 0;
         }
     }
 
@@ -181,6 +212,7 @@ public sealed class StateHub
     private void PublishExternalWriteResyncLocked()
     {
         var revision = ++_revision;
+        _lastExternalWriteRevision = revision;
         var evt = new ResyncRequiredEvent(
             revision,
             _time.GetUtcNow(),
@@ -295,7 +327,7 @@ public sealed class StateHub
         lock (_gate)
         {
             var now = _time.GetUtcNow();
-            var resync = ResyncReason(cursor);
+            var resync = ResyncReasonLocked(cursor);
             if (resync is not null)
             {
                 replay.Add(new ResyncRequiredEvent(_revision, now, resync)
@@ -414,7 +446,7 @@ public sealed class StateHub
             throw new OperationCanceledException(ct);
     }
 
-    private string? ResyncReason(StateCursor cursor)
+    private string? ResyncReasonLocked(StateCursor cursor)
     {
         if (!string.Equals(cursor.DaemonEpoch, DaemonEpoch, StringComparison.Ordinal))
             return StateResyncReasons.EpochChanged;

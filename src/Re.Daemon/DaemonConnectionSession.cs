@@ -42,6 +42,10 @@ internal sealed class DaemonConnectionSession
     private int _shuttingDown;
     private int _beginShutdown;
     private int _closedReported;
+    private DateTimeOffset _resyncAckWindowStart;
+    private int _resyncAckWindowCount;
+    private StateCursor? _lastResyncAcknowledgement;
+    private long _resyncAccepted;
 
     internal DaemonConnectionSession(
         DaemonProcess server, Socket socket, DaemonProcessOptions options)
@@ -74,6 +78,19 @@ internal sealed class DaemonConnectionSession
     }
 
     internal Task Completion => _completion.Task;
+
+    /// <summary>The most recent accepted resync acknowledgement on this connection, if any.</summary>
+    internal StateCursor? LastResyncAcknowledgement
+    {
+        get
+        {
+            lock (_gate)
+                return _lastResyncAcknowledgement;
+        }
+    }
+
+    /// <summary>Number of accepted resync acknowledgements on this connection.</summary>
+    internal long ResyncAcknowledgementsAccepted => Interlocked.Read(ref _resyncAccepted);
 
     internal async Task RunAsync()
     {
@@ -490,6 +507,22 @@ internal sealed class DaemonConnectionSession
                     "The daemon is shutting down; new calls are refused."));
             return;
         }
+        if (call is AcknowledgeResyncCall && !TryAdmitResyncAcknowledgement(out var retryAfterMs))
+        {
+            EnqueueErrorFrame(
+                header.CorrelationId,
+                new ApiError(
+                    DaemonErrorCodes.Overloaded,
+                    "Too many resync acknowledgements on this connection.",
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["maxAcknowledgementsPerWindow"] =
+                            Math.Max(1, _options.MaxResyncAcknowledgementsPerWindow)
+                                .ToString(CultureInfo.InvariantCulture),
+                        ["retryAfterMs"] = retryAfterMs.ToString(CultureInfo.InvariantCulture),
+                    }));
+            return;
+        }
         PendingCall? pending = null;
         var overloaded = false;
         var duplicate = false;
@@ -571,6 +604,11 @@ internal sealed class DaemonConnectionSession
             switch (result)
             {
                 case DaemonReplyResult reply:
+                    if (call is AcknowledgeResyncCall
+                        && reply.Reply is AcknowledgeResyncReply acknowledged)
+                    {
+                        ObserveResyncAcknowledgement(acknowledged.Cursor);
+                    }
                     SendReply(pending, reply.Reply);
                     break;
                 case DaemonOperationStreamResult stream:
@@ -601,6 +639,41 @@ internal sealed class DaemonConnectionSession
             }
             pending.Dispose();
         }
+    }
+
+    private bool TryAdmitResyncAcknowledgement(out long retryAfterMs)
+    {
+        retryAfterMs = 0;
+        var now = (_options.TimeProvider ?? TimeProvider.System).GetUtcNow();
+        var window = _options.ResyncAcknowledgementWindow > TimeSpan.Zero
+            ? _options.ResyncAcknowledgementWindow
+            : DaemonLimits.ResyncAcknowledgementWindow;
+        var limit = Math.Max(1, _options.MaxResyncAcknowledgementsPerWindow);
+        lock (_gate)
+        {
+            if (_resyncAckWindowStart == default
+                || now - _resyncAckWindowStart >= window)
+            {
+                _resyncAckWindowStart = now;
+                _resyncAckWindowCount = 0;
+            }
+            if (_resyncAckWindowCount >= limit)
+            {
+                var remaining = window - (now - _resyncAckWindowStart);
+                retryAfterMs = Math.Max(
+                    1, (long)Math.Ceiling(Math.Max(0, remaining.TotalMilliseconds)));
+                return false;
+            }
+            _resyncAckWindowCount++;
+            return true;
+        }
+    }
+
+    private void ObserveResyncAcknowledgement(StateCursor cursor)
+    {
+        lock (_gate)
+            _lastResyncAcknowledgement = cursor;
+        Interlocked.Increment(ref _resyncAccepted);
     }
 
     private void SendReply(PendingCall pending, DaemonReply reply)

@@ -859,7 +859,10 @@ internal static class ClientTestData
             ["Modules run as trusted code."],
             HealthAvailable: true,
             catalogGeneration,
-            stateRevision);
+            stateRevision)
+        {
+            DaemonEpoch = "epoch-1",
+        };
 
     internal static ModuleRegistryPage ModuleRegistryPage(
         string catalogGeneration = "catalog-1",

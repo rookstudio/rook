@@ -19,7 +19,10 @@ public sealed partial class ApplicationApi
                 return new SettingsSnapshot(
                     list.Settings.Select(MapSetting).ToArray(),
                     snapshot.CatalogGeneration,
-                    snapshot.Revision);
+                    snapshot.Revision)
+                {
+                    DaemonEpoch = snapshot.DaemonEpoch,
+                };
             }
             finally
             {

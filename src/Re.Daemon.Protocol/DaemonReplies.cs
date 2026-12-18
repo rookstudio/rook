@@ -49,6 +49,7 @@ namespace Re.Daemon.Protocol;
 [JsonDerivedType(typeof(OperationOutcomeReply), "operation-outcome")]
 [JsonDerivedType(typeof(StreamOpenedReply), "stream-opened")]
 // Daemon control replies (see DaemonControl.cs).
+[JsonDerivedType(typeof(AcknowledgeResyncReply), "acknowledge-resync")]
 [JsonDerivedType(typeof(StatusReply), "status")]
 [JsonDerivedType(typeof(StopReply), "stop")]
 [JsonDerivedType(typeof(DrainReply), "drain")]

@@ -115,6 +115,7 @@ public sealed class ModulesApiTests
         detail.HealthAvailable.Should().BeTrue();
         detail.CatalogGeneration.Should().Be("gen-1");
         detail.StateRevision.Should().Be(runtime.State.Snapshot().Revision);
+        detail.DaemonEpoch.Should().Be(runtime.State.Snapshot().DaemonEpoch);
         source.LastIncludeHealth.Should().BeTrue();
 
         var missing = () => runtime.Api.GetModuleAsync("missing");

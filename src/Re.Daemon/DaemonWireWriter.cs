@@ -131,10 +131,12 @@ internal static class DaemonWireWriter
     }
 
     private static bool IsControlCall(DaemonCall call) =>
-        call is StatusCall or StopCall or DrainCall or CancelDrainCall or ReloadCall;
+        call is AcknowledgeResyncCall or StatusCall or StopCall or DrainCall or CancelDrainCall
+            or ReloadCall;
 
     private static bool IsControlReply(DaemonReply reply) =>
-        reply is StatusReply or StopReply or DrainReply or ControlOkReply or ReloadReply;
+        reply is AcknowledgeResyncReply or StatusReply or StopReply or DrainReply
+            or ControlOkReply or ReloadReply;
 
     private static ArgumentException Invalid(DaemonFrameKind kind, object payload) =>
         new(

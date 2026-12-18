@@ -132,7 +132,10 @@ internal sealed class OperationEntry
     public TaskCompletionSource<OperationCompletion>? Completion { get; set; }
 }
 
-internal sealed record PendingPrompt(OperationPrompt Prompt, TaskCompletionSource<PromptAnswer> Answer);
+internal sealed record PendingPrompt(
+    OperationPrompt Prompt,
+    TaskCompletionSource<PromptAnswer> Answer,
+    long Sequence);
 
 internal sealed record OperationCompletion(
     OperationStatus Status,
@@ -149,6 +152,27 @@ public sealed class OperationCoordinator : IOperationsApi
 {
     /// <summary>Maximum UTF-8 bytes of one redacted operation log line.</summary>
     internal const int MaxLogLineUtf8Bytes = 16 * 1024;
+
+    /// <summary>Maximum pending prompt descriptors included in one operation summary.</summary>
+    internal const int MaxPendingPromptsInSummary = 16;
+
+    /// <summary>Maximum JSON-encoded bytes of pending prompt descriptors in one single-operation
+    /// summary (including the get, summary and operation-start replies).</summary>
+    internal const int MaxPendingPromptSummaryJsonBytes = 32 * 1024;
+
+    /// <summary>Maximum JSON-encoded bytes of pending prompt descriptors shared across all
+    /// summaries in one operations page reply, keeping the complete page well inside the daemon
+    /// call-frame budget even at the maximum page size.</summary>
+    internal const int MaxOperationsPagePendingPromptJsonBytes = 256 * 1024;
+
+    internal const int MaxPendingPromptIdUtf8Bytes = 256;
+    internal const int MaxPendingPromptLabelUtf8Bytes = 1024;
+    internal const int MaxPendingPromptDefaultTextUtf8Bytes = 4096;
+    internal const int MaxPendingPromptLines = 16;
+    internal const int MaxPendingPromptLineUtf8Bytes = 1024;
+    internal const int MaxPendingPromptOptions = 32;
+    internal const int MaxPendingPromptOptionValueUtf8Bytes = 256;
+    internal const int MaxPendingPromptOptionLabelUtf8Bytes = 512;
 
     private const int DefaultRetention = 64;
     private readonly object _gate = new();
@@ -1027,7 +1051,8 @@ public sealed class OperationCoordinator : IOperationsApi
             {
                 pending = new TaskCompletionSource<PromptAnswer>(
                     TaskCreationOptions.RunContinuationsAsynchronously);
-                entry.PendingPrompts[promptId] = new PendingPrompt(sanitized, pending);
+                entry.PendingPrompts[promptId] = new PendingPrompt(
+                    sanitized, pending, entry.PromptSequence);
             }
             else
             {
@@ -1115,6 +1140,7 @@ public sealed class OperationCoordinator : IOperationsApi
         lock (_gate)
         {
             mutation = _mutation;
+            var entries = new List<OperationEntry>();
             foreach (var entry in _entries.Values)
             {
                 if (!query.IncludeFinished && entry.Finished)
@@ -1131,14 +1157,32 @@ public sealed class OperationCoordinator : IOperationsApi
                 {
                     continue;
                 }
-                rows.Add(Summary(entry));
+                entries.Add(entry);
+            }
+            entries.Sort((left, right) =>
+            {
+                var time = right.StartedAt.CompareTo(left.StartedAt);
+                return time != 0
+                    ? time
+                    : StringComparer.Ordinal.Compare(left.OperationId, right.OperationId);
+            });
+            var pendingEntries = entries.Count(entry => entry.PendingPrompts.Count > 0);
+            var remaining = MaxOperationsPagePendingPromptJsonBytes;
+            foreach (var entry in entries)
+            {
+                var budget = 0;
+                if (entry.PendingPrompts.Count > 0 && pendingEntries > 0)
+                {
+                    budget = Math.Min(
+                        MaxPendingPromptSummaryJsonBytes, remaining / pendingEntries);
+                    pendingEntries--;
+                }
+                var summary = Summary(entry, budget, out var used);
+                if (entry.PendingPrompts.Count > 0)
+                    remaining = Math.Max(0, remaining - used);
+                rows.Add(summary);
             }
         }
-        rows.Sort((left, right) =>
-        {
-            var time = right.StartedAt.CompareTo(left.StartedAt);
-            return time != 0 ? time : StringComparer.Ordinal.Compare(left.OperationId, right.OperationId);
-        });
         var key = EffectPlanner.Fingerprint(
             "operations",
             query.Status?.ToString(),
@@ -1158,7 +1202,7 @@ public sealed class OperationCoordinator : IOperationsApi
         ct.ThrowIfCancellationRequested();
         lock (_gate)
             return Task.FromResult(_entries.TryGetValue(operationId, out var entry)
-                ? Summary(entry)
+                ? Summary(entry, MaxPendingPromptSummaryJsonBytes, out _)
                 : null);
     }
 
@@ -1262,6 +1306,7 @@ public sealed class OperationCoordinator : IOperationsApi
         ArgumentException.ThrowIfNullOrWhiteSpace(operationId);
         ct.ThrowIfCancellationRequested();
         CancellationTokenSource cancellation;
+        List<TaskCompletionSource<PromptAnswer>>? pending = null;
         lock (_gate)
         {
             if (!_entries.TryGetValue(operationId, out var entry))
@@ -1278,9 +1323,21 @@ public sealed class OperationCoordinator : IOperationsApi
                     "The operation already reached a terminal state."));
             }
             cancellation = entry.Cancellation;
+            if (entry.PendingPrompts.Count > 0)
+            {
+                pending = entry.PendingPrompts.Values
+                    .Select(item => item.Answer)
+                    .ToList();
+                entry.PendingPrompts.Clear();
+            }
             _mutation++;
         }
         BeginCancel(cancellation);
+        if (pending is not null)
+        {
+            foreach (var item in pending)
+                item.TrySetCanceled();
+        }
         return Task.FromResult(new CancelResult(true));
     }
 
@@ -1677,30 +1734,239 @@ public sealed class OperationCoordinator : IOperationsApi
             Lines = prompt.Lines?.Select(line => RedactSecretsText(secrets, line)).ToArray(),
             Options = prompt.Options?.Select(option => option with
             {
+                Value = RedactSecretsText(secrets, option.Value),
                 Label = RedactSecretsText(secrets, option.Label),
             }).ToArray(),
         };
     }
 
-    private static OperationSummary Summary(OperationEntry entry) => new(
-        entry.OperationId,
-        entry.Title,
-        entry.Kind,
-        entry.Status,
-        entry.Fraction,
-        entry.Stage,
-        entry.StartedAt,
-        entry.CompletedAt,
-        entry.LastSequence,
-        entry.GameId,
-        entry.TargetId,
-        entry.ModuleId,
-        entry.ResultContract,
-        entry.IdempotencyKey,
-        entry.CatalogGeneration,
-        entry.Error?.Code,
-        entry.Error,
-        entry.Diagnostics);
+    private OperationSummary Summary(
+        OperationEntry entry, int pendingPromptJsonBytes, out int pendingPromptBytesUsed)
+    {
+        var pendingPrompts = PendingPromptsForSummary(
+            entry,
+            pendingPromptJsonBytes,
+            out var truncated,
+            out pendingPromptBytesUsed);
+        return new OperationSummary(
+            entry.OperationId,
+            entry.Title,
+            entry.Kind,
+            entry.Status,
+            entry.Fraction,
+            entry.Stage,
+            entry.StartedAt,
+            entry.CompletedAt,
+            entry.LastSequence,
+            entry.GameId,
+            entry.TargetId,
+            entry.ModuleId,
+            entry.ResultContract,
+            entry.IdempotencyKey,
+            entry.CatalogGeneration,
+            entry.Error?.Code,
+            entry.Error,
+            entry.Diagnostics)
+        {
+            PendingPrompts = pendingPrompts,
+            PendingPromptsTruncated = truncated,
+        };
+    }
+
+    private IReadOnlyList<OperationPrompt> PendingPromptsForSummary(
+        OperationEntry entry,
+        int maxJsonBytes,
+        out bool truncated,
+        out int usedBytes)
+    {
+        truncated = false;
+        usedBytes = 0;
+        if (entry.PendingPrompts.Count == 0)
+            return [];
+        if (maxJsonBytes <= 0)
+        {
+            truncated = true;
+            return [];
+        }
+        var secrets = SecretTokens(entry.SecretAnswers);
+        var prompts = new List<OperationPrompt>(
+            Math.Min(entry.PendingPrompts.Count, MaxPendingPromptsInSummary));
+        var remaining = maxJsonBytes;
+        foreach (var pending in entry.PendingPrompts.Values.OrderBy(item => item.Sequence))
+        {
+            if (prompts.Count >= MaxPendingPromptsInSummary)
+            {
+                truncated = true;
+                break;
+            }
+            var redacted = RedactPromptSecrets(secrets, ApiRedaction.Redact(pending.Prompt));
+            var bounded = BoundPendingPrompt(redacted, out var fieldTruncated);
+            if (remaining <= 0)
+            {
+                truncated = true;
+                break;
+            }
+            var fitted = FitPendingPromptJson(bounded, remaining, out var fitTruncated);
+            if (fitted is null)
+            {
+                truncated = true;
+                break;
+            }
+            var bytes = JsonPromptBytes(fitted);
+            if (bytes > remaining)
+            {
+                truncated = true;
+                break;
+            }
+            prompts.Add(fitted);
+            usedBytes += bytes;
+            remaining -= bytes;
+            if (fieldTruncated || fitTruncated)
+                truncated = true;
+        }
+        if (!truncated && prompts.Count < entry.PendingPrompts.Count)
+            truncated = true;
+        return prompts;
+    }
+
+    private static OperationPrompt BoundPendingPrompt(OperationPrompt prompt, out bool truncated)
+    {
+        truncated = false;
+        var promptId = prompt.PromptId ?? string.Empty;
+        var boundedPromptId = BoundUtf8(promptId, MaxPendingPromptIdUtf8Bytes);
+        if (!string.Equals(boundedPromptId, promptId, StringComparison.Ordinal))
+            truncated = true;
+        var label = prompt.Label ?? string.Empty;
+        var boundedLabel = BoundUtf8(label, MaxPendingPromptLabelUtf8Bytes);
+        if (!string.Equals(boundedLabel, label, StringComparison.Ordinal))
+            truncated = true;
+        var options = prompt.Options is null
+            ? null
+            : BoundOptions(prompt.Options, ref truncated);
+        var defaultIndex = prompt.DefaultIndex;
+        if (defaultIndex is { } index
+            && (options is null || index < 0 || index >= options.Length))
+        {
+            defaultIndex = null;
+            truncated = true;
+        }
+        var lines = prompt.Lines is null
+            ? null
+            : BoundLines(prompt.Lines, ref truncated);
+        string? defaultText = null;
+        if (prompt.Kind != PromptKind.Secret && prompt.DefaultText is not null)
+        {
+            defaultText = BoundUtf8(
+                prompt.DefaultText, MaxPendingPromptDefaultTextUtf8Bytes);
+            if (!string.Equals(defaultText, prompt.DefaultText, StringComparison.Ordinal))
+                truncated = true;
+        }
+        return prompt with
+        {
+            PromptId = boundedPromptId,
+            Label = boundedLabel,
+            DefaultText = defaultText,
+            Options = options,
+            DefaultIndex = defaultIndex,
+            Lines = lines,
+            RequiresAnswer = prompt.RequiresAnswer
+                && prompt.Kind is not (PromptKind.Show or PromptKind.OpenUrl),
+        };
+    }
+
+    private static PromptOption[] BoundOptions(
+        IReadOnlyList<PromptOption> options, ref bool truncated)
+    {
+        if (options.Count > MaxPendingPromptOptions)
+            truncated = true;
+        var bounded = new List<PromptOption>(
+            Math.Min(options.Count, MaxPendingPromptOptions));
+        foreach (var option in options.Take(MaxPendingPromptOptions))
+        {
+            if (option is null)
+            {
+                truncated = true;
+                continue;
+            }
+            var value = option.Value ?? string.Empty;
+            var boundedValue = BoundUtf8(value, MaxPendingPromptOptionValueUtf8Bytes);
+            if (!string.Equals(boundedValue, value, StringComparison.Ordinal))
+                truncated = true;
+            var label = option.Label ?? string.Empty;
+            var boundedLabel = BoundUtf8(label, MaxPendingPromptOptionLabelUtf8Bytes);
+            if (!string.Equals(boundedLabel, label, StringComparison.Ordinal))
+                truncated = true;
+            bounded.Add(new PromptOption(boundedValue, boundedLabel));
+        }
+        return bounded.ToArray();
+    }
+
+    private static string[] BoundLines(
+        IReadOnlyList<string> lines, ref bool truncated)
+    {
+        if (lines.Count > MaxPendingPromptLines)
+            truncated = true;
+        var bounded = new List<string>(Math.Min(lines.Count, MaxPendingPromptLines));
+        foreach (var line in lines.Take(MaxPendingPromptLines))
+        {
+            var text = line ?? string.Empty;
+            var boundedLine = BoundUtf8(text, MaxPendingPromptLineUtf8Bytes);
+            if (!string.Equals(boundedLine, text, StringComparison.Ordinal))
+                truncated = true;
+            bounded.Add(boundedLine);
+        }
+        return bounded.ToArray();
+    }
+
+    private static OperationPrompt? FitPendingPromptJson(
+        OperationPrompt prompt, int maxJsonBytes, out bool truncated)
+    {
+        truncated = false;
+        if (maxJsonBytes <= 0)
+            return null;
+        if (JsonPromptBytes(prompt) <= maxJsonBytes)
+            return prompt;
+        truncated = true;
+        var reduced = prompt with { Lines = null, Options = null, DefaultIndex = null };
+        if (JsonPromptBytes(reduced) <= maxJsonBytes)
+            return reduced;
+        if (reduced.DefaultText is not null)
+        {
+            reduced = reduced with { DefaultText = null };
+            if (JsonPromptBytes(reduced) <= maxJsonBytes)
+                return reduced;
+        }
+        var emptyLabel = reduced with { Label = string.Empty };
+        if (JsonPromptBytes(emptyLabel) > maxJsonBytes)
+            return null;
+        var label = reduced.Label ?? string.Empty;
+        var boundaries = new List<int> { 0 };
+        for (var index = 0; index < label.Length; index++)
+        {
+            if (char.IsHighSurrogate(label[index])
+                && index + 1 < label.Length
+                && char.IsLowSurrogate(label[index + 1]))
+            {
+                index++;
+            }
+            boundaries.Add(index + 1);
+        }
+        var low = 0;
+        var high = boundaries.Count - 1;
+        while (low < high)
+        {
+            var mid = low + (high - low + 1) / 2;
+            var candidate = reduced with { Label = label[..boundaries[mid]] };
+            if (JsonPromptBytes(candidate) <= maxJsonBytes)
+                low = mid;
+            else
+                high = mid - 1;
+        }
+        return reduced with { Label = label[..boundaries[low]] };
+    }
+
+    private static int JsonPromptBytes(OperationPrompt prompt) =>
+        OperationPromptJsonBounds.EncodedBytes(prompt);
 
     private Task EnqueuePersist(Func<Task> action)
     {

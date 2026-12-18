@@ -299,6 +299,19 @@ public sealed class ReconnectReplayResyncTests
             evt.Message == "durable line");
         replayed[^1].Should().BeOfType<OperationFinishedEvent>();
         replayed[^1].StatusCode().Should().Be(OperationStatus.Succeeded);
+
+        var staleAck = await ClientTestData.CaptureApiExceptionAsync(
+            () => client.AcknowledgeResyncAsync(oldCursor));
+        staleAck.Error.Code.Should().Be(DaemonErrorCodes.ReloadRequired);
+        staleAck.Error.Details!["reason"].Should().Be(StateResyncReasons.EpochChanged);
+        staleAck.Error.Details!["actualDaemonEpoch"].Should().Be(newSnapshot.DaemonEpoch);
+        var freshAck = await client.AcknowledgeResyncAsync(
+            new StateCursor(
+                newSnapshot.StateRevision,
+                newSnapshot.CatalogGeneration,
+                newSnapshot.DaemonEpoch)).WaitAsync(Timeout);
+        freshAck.Cursor.DaemonEpoch.Should().Be(newSnapshot.DaemonEpoch);
+        client.RequiresResync.Should().BeFalse();
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition, TimeSpan timeout)

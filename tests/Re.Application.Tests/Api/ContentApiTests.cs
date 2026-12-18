@@ -418,6 +418,8 @@ public sealed class ContentApiTests
         var checkedOutcome = await checkHandle.WaitAsync();
         checkedOutcome.IsSuccess.Should().BeTrue(checkedOutcome.Error?.Message);
         checkedOutcome.Value!.Updates.Should().ContainSingle(row => row.Available);
+        checkedOutcome.Value.DaemonEpoch.Should().Be(
+            runtime.State.Snapshot().DaemonEpoch);
         game.UpdateCheckCalls.Should().Be(1);
         settings.WriteCalls.Should().BeGreaterThan(writesBefore);
 

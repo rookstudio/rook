@@ -13,8 +13,10 @@ public static class ApplicationApiVersion
     public const int Major = 1;
 
     /// <summary>Minor contract version understood by this assembly. Minor 1 adds the read-only
-    /// module inventory, audit and registry queries.</summary>
-    public const int Minor = 1;
+    /// module inventory, audit and registry queries. Minor 2 adds the daemon epoch stamp to
+    /// snapshots, pending prompt descriptors to operation summaries, and the typed resync
+    /// acknowledgement control call.</summary>
+    public const int Minor = 2;
 
     /// <summary>The stable contract id a daemon handshake carries.</summary>
     public const string Contract = "re.application";
@@ -355,7 +357,11 @@ public static class ApiRedaction
             DefaultText = prompt.DefaultText is null ? null : RedactText(prompt.DefaultText),
             Lines = prompt.Lines?.Select(RedactText).ToArray(),
             Options = prompt.Options?
-                .Select(option => option with { Label = RedactText(option.Label) })
+                .Select(option => option with
+                {
+                    Value = RedactText(option.Value),
+                    Label = RedactText(option.Label),
+                })
                 .ToArray(),
         };
     }

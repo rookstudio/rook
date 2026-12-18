@@ -1,4 +1,5 @@
 using Re.Daemon.Protocol;
+using Re.Product.Api;
 
 namespace Re.Daemon.Client;
 
@@ -37,4 +38,27 @@ public interface IDaemonControl
     /// <summary>Reloads the daemon catalog generation; a <c>catalog.reload-failed</c> refusal is
     /// thrown as an <c>ApiException</c> and leaves the old generation current.</summary>
     Task<ReloadReply> ReloadAsync(CancellationToken ct = default);
+
+    /// <summary>Acknowledges a resync/resume point to the daemon. The daemon validates that the
+    /// supplied cursor matches the live daemon epoch, catalog generation, revision and retained
+    /// state history; a stale point fails with a typed <c>daemon.reload-required</c> refusal and
+    /// leaves the client resync guard in place. On success the client clears its resync guard and
+    /// adopts the returned authoritative cursor and catalog identity. Cancellation abandons only
+    /// the wait and never acknowledges locally.</summary>
+    Task<AcknowledgeResyncReply> AcknowledgeResyncAsync(
+        StateCursor cursor, CancellationToken ct = default) =>
+        throw Unavailable();
+
+    /// <summary>Acknowledges the client's current known resume point (or the handshake cursor
+    /// when none was observed yet) through the same server-validated control path.</summary>
+    Task<AcknowledgeResyncReply> AcknowledgeResyncAsync(CancellationToken ct = default) =>
+        throw Unavailable();
+
+    private static ApiException Unavailable() => new(new ApiError(
+        ApiErrorCodes.CapabilityUnavailable,
+        "This daemon control implementation does not provide resync acknowledgement.",
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["capability"] = "resync-acknowledgement",
+        }));
 }

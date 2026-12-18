@@ -37,6 +37,7 @@ public sealed class SettingsContractsAndGuardsTests
         var snapshot = await runtime.Api.GetSettingsAsync();
         snapshot.CatalogGeneration.Should().Be("gen-1");
         snapshot.StateRevision.Should().Be(0);
+        snapshot.DaemonEpoch.Should().Be(runtime.State.Snapshot().DaemonEpoch);
         snapshot.Settings.Should().Contain(item => item.Key == ProductSettingKeys.TrustMode
             && item.ValueKind == "enum");
         snapshot.Settings.Should().Contain(item => item.Key == ProductSettingKeys.UpdateChannel);

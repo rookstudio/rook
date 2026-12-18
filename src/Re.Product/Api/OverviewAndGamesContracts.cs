@@ -58,9 +58,14 @@ public sealed record GameCard(
 
     /// <summary>The state revision this card was read from.</summary>
     public long StateRevision { get; init; }
+
+    /// <summary>The daemon boot epoch this card was read from; a change invalidates cursors and
+    /// cached state even when the generation and revision happen to match.</summary>
+    public string DaemonEpoch { get; init; } = string.Empty;
 }
 
-/// <summary>The typed home snapshot with the generation and revision it was read from.</summary>
+/// <summary>The typed home snapshot with the generation, revision and daemon epoch it was read
+/// from.</summary>
 public sealed record OverviewSnapshot(
     IReadOnlyList<GameCard> Games,
     IReadOnlyList<AccountSummary>? Accounts,
@@ -68,7 +73,11 @@ public sealed record OverviewSnapshot(
     string CatalogGeneration,
     long StateRevision,
     DateTimeOffset ObservedAt,
-    IReadOnlyList<ApiDiagnostic> Diagnostics);
+    IReadOnlyList<ApiDiagnostic> Diagnostics)
+{
+    /// <summary>The daemon boot epoch this snapshot was read from.</summary>
+    public string DaemonEpoch { get; init; } = string.Empty;
+}
 
 /// <summary>Read-only overview, single-game and doctor queries.</summary>
 public interface IOverviewApi

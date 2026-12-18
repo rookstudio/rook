@@ -100,6 +100,14 @@ public sealed class HandshakeAndCodesTests
         DaemonHandshake.MatchesExpectedCatalog(
                 request with { ExpectedTrustMode = "pinned" }, response)
             .Should().BeFalse();
+
+        DaemonHandshake.MatchesResumeEpoch(request, response).Should().BeTrue();
+        DaemonHandshake.MatchesResumeEpoch(
+            request with { ResumeDaemonEpoch = "epoch-old" }, response)
+            .Should().BeFalse();
+        DaemonHandshake.MatchesResumeEpoch(
+            request with { ResumeDaemonEpoch = null }, response)
+            .Should().BeTrue("an omitted resume epoch never requests a stale check");
     }
 
     [Fact]
@@ -177,6 +185,9 @@ public sealed class HandshakeAndCodesTests
         DaemonLimits.MaxStreamQueueBytes.Should().Be(4 * 1024 * 1024);
         DaemonLimits.MaxConnectionWriteQueueFrames.Should().Be(512);
         DaemonLimits.MaxConnectionWriteQueueBytes.Should().Be(8 * 1024 * 1024);
+        DaemonLimits.MaxResyncCursorTokenChars.Should().Be(256);
+        DaemonLimits.MaxResyncAcknowledgementsPerWindow.Should().Be(64);
+        DaemonLimits.ResyncAcknowledgementWindow.Should().Be(TimeSpan.FromSeconds(10));
         DaemonLimits.HandshakeTimeout.Should().Be(TimeSpan.FromSeconds(10));
         DaemonLimits.PingInterval.Should().Be(TimeSpan.FromSeconds(30));
         DaemonLimits.WriteTimeout.Should().Be(TimeSpan.FromSeconds(10));

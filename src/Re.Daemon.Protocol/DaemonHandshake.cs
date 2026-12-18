@@ -109,6 +109,20 @@ public static class DaemonHandshake
         DaemonCapabilities required) =>
         required & ~server;
 
+    /// <summary>Whether the daemon boot epoch matches the resume epoch the client supplied. A
+    /// mismatch is a resync signal even when the catalog identity happens to match. An omitted
+    /// resume epoch never requests a stale-epoch check.</summary>
+    public static bool MatchesResumeEpoch(HelloRequest request, HelloResponse response)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(response);
+        return request.ResumeDaemonEpoch is null
+            || string.Equals(
+                request.ResumeDaemonEpoch,
+                response.DaemonEpoch,
+                StringComparison.Ordinal);
+    }
+
     /// <summary>Whether the response's catalog identity matches every expectation the request
     /// supplied. A mismatch is a client resync signal, never a handshake refusal.</summary>
     public static bool MatchesExpectedCatalog(HelloRequest request, HelloResponse response)

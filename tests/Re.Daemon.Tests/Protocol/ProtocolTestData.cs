@@ -157,6 +157,8 @@ internal static class ProtocolTestData
             (new GetOperationOutcomeCall("op-1", OperationResultContracts.For(typeof(string))), "get-operation-outcome"),
             (new WatchOperationCall("op-1", 42), "watch-operation"),
             (new WatchStateCall(new StateCursor(17, "catalog-1", "epoch-1"), new StateQuery(["targets"], "game", "instance")), "watch-state"),
+            (new AcknowledgeResyncCall(
+                new StateCursor(17, "catalog-1", "epoch-1")), "acknowledge-resync"),
             (new StatusCall(), "status"),
             (new StopCall(10, true), "stop"),
             (new DrainCall(15), "drain"),
@@ -201,11 +203,15 @@ internal static class ProtocolTestData
         var settings = new SettingsSnapshot(
             [new SettingView("theme", "dark", "profile", "light", "Theme", ["light", "dark"], "choice")],
             "catalog-1",
-            17);
+            17)
+        {
+            DaemonEpoch = "epoch-1",
+        };
         var accountsState = new AccountsState([accountSummary], [new LauncherAccountProvider("offline", "Offline")], "account", [accountBinding])
         {
             CatalogGeneration = "catalog-1",
             StateRevision = 17,
+            DaemonEpoch = "epoch-1",
         };
         var operation = OperationSummary();
         var error = new ApiError(
@@ -251,6 +257,10 @@ internal static class ProtocolTestData
             (new OperationStartedReply("op-1", true, operation), "operation-started"),
             (new OperationOutcomeReply(true, "op-1", OperationStatus.Succeeded, OperationResultContracts.For(typeof(string)), new StringValue("result"), null, [Diagnostic()]), "operation-outcome"),
             (new StreamOpenedReply(9), "stream-opened"),
+            (new AcknowledgeResyncReply(
+                new StateCursor(17, "catalog-1", "epoch-1"),
+                "digest-1",
+                "permissive"), "acknowledge-resync"),
             (new StatusReply(StatusSnapshot()), "status"),
             (new StopReply(true), "stop"),
             (new DrainReply(false), "drain"),
@@ -270,7 +280,10 @@ internal static class ProtocolTestData
         (new ContentDeploymentIngestResultValue(new ContentDeploymentIngestResult(true, "op-1", "rev", 1, 2, [])), "content-deployment-ingest-result"),
         (new ContentPackResultValue(new ContentPackResult(true, "game", "instance", "pack", "1.0.0", "1.1.0", "moved", ["changed"])), "content-pack-result"),
         (new ContentUpdateResultValue(new ContentUpdateResult("game", "instance", true, "1.0.0", "1.1.0", 2, "updated", ["changed"])), "content-update-result"),
-        (new ContentUpdateCheckOutcomeValue(new ContentUpdateCheckOutcome([new ContentUpdateStatus("game", "instance", "manual", "1.0", "1.1", true, true, "due")], "catalog-1", 17)), "content-update-check-outcome"),
+        (new ContentUpdateCheckOutcomeValue(new ContentUpdateCheckOutcome([new ContentUpdateStatus("game", "instance", "manual", "1.0", "1.1", true, true, "due")], "catalog-1", 17)
+        {
+            DaemonEpoch = "epoch-1",
+        }), "content-update-check-outcome"),
         (new AccountLoginOutcomeValue(new AccountLoginOutcome(AccountSummary(), true)), "account-login-outcome"),
         (new AccountRefreshOutcomeValue(new AccountRefreshOutcome(AccountSummary(), true, false)), "account-refresh-outcome"),
         (new AccountRemoveOutcomeValue(new AccountRemoveOutcome("account", true)), "account-remove-outcome"),
@@ -429,7 +442,14 @@ internal static class ProtocolTestData
             "catalog-1",
             null,
             null,
-            [Diagnostic()]);
+            [Diagnostic()])
+        {
+            PendingPrompts =
+            [
+                new OperationPrompt(
+                    "op-1:p1", PromptKind.Confirm, "Proceed?", RequiresAnswer: true),
+            ],
+        };
 
     private static OverviewSnapshot Overview() =>
         new(
@@ -439,7 +459,10 @@ internal static class ProtocolTestData
             "catalog-1",
             17,
             At,
-            [Diagnostic()]);
+            [Diagnostic()])
+        {
+            DaemonEpoch = "epoch-1",
+        };
 
     private static GameCard GameCard() =>
         new(
@@ -479,5 +502,6 @@ internal static class ProtocolTestData
         {
             CatalogGeneration = "catalog-1",
             StateRevision = 17,
+            DaemonEpoch = "epoch-1",
         };
 }

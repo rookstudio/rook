@@ -106,6 +106,7 @@ type Re.Product.Api.AccountsState
   property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherAccountProvider> Providers
   property System.Int64 StateRevision
   property System.String CatalogGeneration
+  property System.String DaemonEpoch
   property System.String SelectedAccountId
 type Re.Product.Api.ApiDiagnostic
   ctor(System.String, Re.Product.Api.ApiSeverity, System.String, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, System.Collections.Generic.IReadOnlyList<Re.Product.Api.NextAction>, System.String)
@@ -383,6 +384,7 @@ type Re.Product.Api.ApplicationApiJsonContext
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.Api.ModuleOfferDependency>> IReadOnlyListModuleOfferDependency
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.Api.ModuleRegistrySourceInfo>> IReadOnlyListModuleRegistrySourceInfo
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.Api.NextAction>> IReadOnlyListNextAction
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.Api.OperationPrompt>> IReadOnlyListOperationPrompt
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.Api.OperationSummary>> IReadOnlyListOperationSummary
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.Api.PromptOption>> IReadOnlyListPromptOption
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<Re.Product.Api.SettingView>> IReadOnlyListSettingView
@@ -419,7 +421,7 @@ type Re.Product.Api.ApplicationApiJsonContext
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.UInt16> UInt16
 type Re.Product.Api.ApplicationApiVersion
   field System.Int32 Major = 1
-  field System.Int32 Minor = 1
+  field System.Int32 Minor = 2
   field System.String Contract = re.application
 type Re.Product.Api.CancelResult
   ctor(System.Boolean, System.String, System.String)
@@ -694,6 +696,7 @@ type Re.Product.Api.ContentUpdateCheckOutcome
   property System.Collections.Generic.IReadOnlyList<Re.Product.ContentUpdateStatus> Updates
   property System.Int64 StateRevision
   property System.String CatalogGeneration
+  property System.String DaemonEpoch
 type Re.Product.Api.ContentUpdateCheckQuery
   ctor(System.String, System.String)
   method Re.Product.Api.ContentUpdateCheckQuery <Clone>$()
@@ -891,6 +894,7 @@ type Re.Product.Api.GameCard
   property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherInstanceView> Instances
   property System.Int64 StateRevision
   property System.String CatalogGeneration
+  property System.String DaemonEpoch
   property System.String DisplayName
   property System.String GameId
   property System.String InstallDetail
@@ -1116,6 +1120,7 @@ type Re.Product.Api.ModuleDetail
   property System.Collections.Generic.IReadOnlyList<System.String> Warnings
   property System.Int64 StateRevision
   property System.String CatalogGeneration
+  property System.String DaemonEpoch
   property System.String TrustMode
 type Re.Product.Api.ModuleErrorCodes
   field System.String CatalogUnavailable = module.catalog-unavailable
@@ -1440,7 +1445,9 @@ type Re.Product.Api.OperationSummary
   property Re.Application.OperationStatus Status
   property Re.Product.Api.ApiError Error
   property Re.Product.Api.OperationResultContract ResultContract
+  property System.Boolean PendingPromptsTruncated
   property System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic> Diagnostics
+  property System.Collections.Generic.IReadOnlyList<Re.Product.Api.OperationPrompt> PendingPrompts
   property System.DateTimeOffset StartedAt
   property System.Double Fraction
   property System.Int64 LastSequence
@@ -1498,6 +1505,7 @@ type Re.Product.Api.OverviewSnapshot
   property System.DateTimeOffset ObservedAt
   property System.Int64 StateRevision
   property System.String CatalogGeneration
+  property System.String DaemonEpoch
   property System.String SelectedAccountId
 type Re.Product.Api.PackApplyCommand
   ctor(System.String, System.String, System.String, Re.Product.Api.ConsentGrant, System.String, System.Boolean)
@@ -1715,6 +1723,7 @@ type Re.Product.Api.SettingsSnapshot
   property System.Collections.Generic.IReadOnlyList<Re.Product.Api.SettingView> Settings
   property System.Int64 StateRevision
   property System.String CatalogGeneration
+  property System.String DaemonEpoch
 type Re.Product.Api.StateCursor
   ctor(System.Int64, System.String, System.String)
   method Re.Product.Api.StateCursor <Clone>$()

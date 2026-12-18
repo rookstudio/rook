@@ -20,6 +20,7 @@ internal sealed class DaemonConnectionManager : IAsyncDisposable
     private string? _knownCatalogGeneration;
     private string? _knownCatalogDigest;
     private string? _knownTrustMode;
+    private long _knownStateRevision;
     private int _needsResync;
     private IReadOnlyDictionary<string, string>? _resyncDetails;
     private int _autoStartAttempted;
@@ -75,7 +76,22 @@ internal sealed class DaemonConnectionManager : IAsyncDisposable
                 _knownCatalogGeneration = generation;
             }
             if (evt.DaemonEpoch is { } epoch)
+            {
+                if (_knownEpoch is null
+                    || !string.Equals(_knownEpoch, epoch, StringComparison.Ordinal))
+                {
+                    _knownStateRevision = evt.Revision;
+                }
+                else if (evt.Revision > _knownStateRevision)
+                {
+                    _knownStateRevision = evt.Revision;
+                }
                 _knownEpoch = epoch;
+            }
+            else if (evt.Revision > _knownStateRevision)
+            {
+                _knownStateRevision = evt.Revision;
+            }
         }
     }
 
@@ -324,33 +340,112 @@ internal sealed class DaemonConnectionManager : IAsyncDisposable
             throw exception.Error;
         }
         Volatile.Write(ref _connection, opened.Connection);
-        ApplyHello(opened.Request, opened.Response, opened.CatalogMismatch);
+        ApplyHello(
+            opened.Request, opened.Response, opened.CatalogMismatch, opened.EpochMismatch);
         return opened.Connection;
     }
 
     private void ApplyHello(
-        HelloRequest request, HelloResponse response, bool catalogMismatch)
+        HelloRequest request,
+        HelloResponse response,
+        bool catalogMismatch,
+        bool epochMismatch)
     {
         List<Action<ResyncRequiredEvent>>? watchers = null;
         ResyncRequiredEvent? resyncEvent = null;
         lock (_gate)
         {
-            if (catalogMismatch)
+            if (catalogMismatch || epochMismatch)
             {
                 _needsResync = 1;
                 _resyncDetails = BuildResyncDetails(request, response);
-                resyncEvent = BuildMismatchResync(request, response);
+                resyncEvent = BuildMismatchResync(request, response, epochMismatch);
                 watchers = new List<Action<ResyncRequiredEvent>>(_stateWatchers);
             }
             _knownEpoch = response.DaemonEpoch;
             _knownCatalogGeneration = response.CatalogGeneration;
             _knownCatalogDigest = response.CatalogDigest;
             _knownTrustMode = response.TrustMode;
+            _knownStateRevision = response.StateRevision;
         }
         if (watchers is null || resyncEvent is null)
             return;
         foreach (var watcher in watchers)
             watcher(resyncEvent);
+    }
+
+    internal async Task<AcknowledgeResyncReply> AcknowledgeResyncAsync(
+        StateCursor? cursor, CancellationToken ct)
+    {
+        ThrowIfDisposed();
+        ct.ThrowIfCancellationRequested();
+        StateCursor target;
+        if (cursor is null)
+        {
+            var connection = await EnsureConnectedAsync(ct).ConfigureAwait(false);
+            StateCursor? known;
+            lock (_gate)
+            {
+                known = !string.IsNullOrWhiteSpace(_knownEpoch)
+                    && !string.IsNullOrWhiteSpace(_knownCatalogGeneration)
+                    ? new StateCursor(
+                        _knownStateRevision, _knownCatalogGeneration, _knownEpoch)
+                    : null;
+            }
+            target = known ?? new StateCursor(
+                connection.Hello.StateRevision,
+                connection.Hello.CatalogGeneration,
+                connection.Hello.DaemonEpoch);
+        }
+        else
+        {
+            target = cursor;
+        }
+        DaemonReply raw;
+        try
+        {
+            raw = await CallAsync(
+                new AcknowledgeResyncCall(target),
+                retryable: true,
+                _options.CallTimeout,
+                ct).ConfigureAwait(false);
+        }
+        catch (ApiException exception) when (
+            exception.Error.Code == DaemonErrorCodes.ReloadRequired)
+        {
+            lock (_gate)
+            {
+                _needsResync = 1;
+                _resyncDetails = exception.Error.Details;
+            }
+            throw;
+        }
+        if (raw is not AcknowledgeResyncReply reply)
+        {
+            throw DaemonErrors.ProtocolMismatch(
+                "The daemon replied to a resync acknowledgement with an unexpected reply type.");
+        }
+        lock (_gate)
+        {
+            var generationChanged = !string.Equals(
+                reply.Cursor.CatalogGeneration,
+                target.CatalogGeneration,
+                StringComparison.Ordinal);
+            _knownEpoch = reply.Cursor.DaemonEpoch;
+            _knownCatalogGeneration = reply.Cursor.CatalogGeneration;
+            _knownStateRevision = reply.Cursor.Revision;
+            if (reply.CatalogDigest is not null)
+                _knownCatalogDigest = reply.CatalogDigest;
+            else if (generationChanged)
+                _knownCatalogDigest = null;
+            if (reply.TrustMode is not null)
+                _knownTrustMode = reply.TrustMode;
+            else if (generationChanged)
+                _knownTrustMode = null;
+            _needsResync = 0;
+            _resyncDetails = null;
+        }
+        return reply;
     }
 
     private HelloRequest BuildHelloRequest(bool includeExpectations)
@@ -385,10 +480,11 @@ internal sealed class DaemonConnectionManager : IAsyncDisposable
     }
 
     private static ResyncRequiredEvent BuildMismatchResync(
-        HelloRequest request, HelloResponse response)
+        HelloRequest request, HelloResponse response, bool epochMismatch)
     {
-        var epochChanged = request.ResumeDaemonEpoch is { } expectedEpoch
-            && !string.Equals(expectedEpoch, response.DaemonEpoch, StringComparison.Ordinal);
+        var epochChanged = epochMismatch
+            || (request.ResumeDaemonEpoch is { } expectedEpoch
+                && !string.Equals(expectedEpoch, response.DaemonEpoch, StringComparison.Ordinal));
         return new ResyncRequiredEvent(
             response.StateRevision,
             DateTimeOffset.UtcNow,
@@ -535,8 +631,8 @@ internal static class DaemonCallClassification
                 or GetSettingsCall or GetSettingCall or GetLocalIdentityCall
                 or GetOperationOutcomeCall or WatchOperationCall or WatchStateCall
                 or QueryModulesCall or GetModuleCall or QueryModuleRegistryCall
-                or StatusCall or StopCall or DrainCall or CancelDrainCall
-                or ReloadCall => false,
+                or AcknowledgeResyncCall or StatusCall or StopCall or DrainCall
+                or CancelDrainCall or ReloadCall => false,
             _ => throw new InvalidOperationException(
                 $"Daemon call '{call.GetType().Name}' is not classified as mutating or read-only."),
         };

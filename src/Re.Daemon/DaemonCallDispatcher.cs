@@ -87,6 +87,8 @@ internal sealed class DaemonCallDispatcher
                         answer.OperationId, answer.Answer, ct).ConfigureAwait(false)));
 
             // ---- Daemon control ----
+            case AcknowledgeResyncCall acknowledge:
+                return Reply(AcknowledgeResync(acknowledge, core));
             case StatusCall:
                 return Reply(new StatusReply(_server.BuildStatusSnapshot()));
             case StopCall stop:
@@ -105,6 +107,47 @@ internal sealed class DaemonCallDispatcher
             default:
                 return await DispatchGenerationAsync(call, ct).ConfigureAwait(false);
         }
+    }
+
+    private static AcknowledgeResyncReply AcknowledgeResync(
+        AcknowledgeResyncCall call, ApplicationCore core)
+    {
+        var cursor = call.Cursor;
+        if (cursor is null)
+            throw InvalidArgument("A resync acknowledgement requires a state cursor.");
+        if (string.IsNullOrWhiteSpace(cursor.CatalogGeneration))
+            throw InvalidArgument("The resync cursor requires a catalog generation.");
+        if (string.IsNullOrWhiteSpace(cursor.DaemonEpoch))
+            throw InvalidArgument("The resync cursor requires a daemon epoch.");
+        if (cursor.CatalogGeneration.Length > DaemonLimits.MaxResyncCursorTokenChars)
+            throw InvalidArgument("The resync cursor catalog generation exceeds its bound.");
+        if (cursor.DaemonEpoch.Length > DaemonLimits.MaxResyncCursorTokenChars)
+            throw InvalidArgument("The resync cursor daemon epoch exceeds its bound.");
+        if (cursor.Revision < 0)
+            throw InvalidArgument("The resync cursor revision must not be negative.");
+        if (!core.State.TryValidateResumeCursor(
+                cursor, out var reason, out var snapshot, out var trustMode))
+        {
+            var details = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["reason"] = reason ?? StateResyncReasons.CursorOutOfRange,
+                ["expectedDaemonEpoch"] = cursor.DaemonEpoch ?? string.Empty,
+                ["actualDaemonEpoch"] = snapshot.DaemonEpoch,
+                ["expectedCatalogGeneration"] = cursor.CatalogGeneration ?? string.Empty,
+                ["actualCatalogGeneration"] = snapshot.CatalogGeneration,
+                ["expectedRevision"] = cursor.Revision.ToString(CultureInfo.InvariantCulture),
+                ["actualRevision"] = snapshot.Revision.ToString(CultureInfo.InvariantCulture),
+            };
+            throw new ApiException(DaemonServerErrors.Bound(new ApiError(
+                DaemonErrorCodes.ReloadRequired,
+                "The resync cursor does not match the current daemon state; refresh snapshots "
+                + "before acknowledging.",
+                details)));
+        }
+        return new AcknowledgeResyncReply(
+            new StateCursor(snapshot.Revision, snapshot.CatalogGeneration, snapshot.DaemonEpoch),
+            snapshot.CatalogDigest,
+            trustMode);
     }
 
     private async Task<DaemonDispatchResult> DispatchGenerationAsync(
@@ -361,7 +404,10 @@ internal sealed class DaemonCallDispatcher
                 null,
                 _launcher.Time.GetUtcNow(),
                 null,
-                0);
+                0)
+            {
+                PendingPrompts = [],
+            };
         return Reply(new OperationStartedReply(
             handle.OperationId, handle.AlreadyRunning, summary));
     }

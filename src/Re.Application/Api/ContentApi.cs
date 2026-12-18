@@ -1380,7 +1380,10 @@ public sealed partial class ApplicationApi
                         operationId: context.OperationId);
                     return OperationRunResult<ContentUpdateCheckOutcome>.Success(
                         new ContentUpdateCheckOutcome(
-                            rows, snapshot.CatalogGeneration, snapshot.Revision));
+                            rows, snapshot.CatalogGeneration, snapshot.Revision)
+                        {
+                            DaemonEpoch = snapshot.DaemonEpoch,
+                        });
                 }, token).ConfigureAwait(false);
             },
             gameId: gameId);

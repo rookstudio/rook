@@ -82,7 +82,10 @@ public sealed partial class ApplicationApi
                 observation.Warnings,
                 observation.HealthAvailable,
                 state.CatalogGeneration,
-                state.Revision);
+                state.Revision)
+            {
+                DaemonEpoch = state.DaemonEpoch,
+            };
         }, ct);
     }
 

@@ -79,7 +79,11 @@ public sealed record ModuleDetail(
     IReadOnlyList<string> Warnings,
     bool HealthAvailable,
     string CatalogGeneration,
-    long StateRevision);
+    long StateRevision)
+{
+    /// <summary>The daemon boot epoch this detail was read from.</summary>
+    public string DaemonEpoch { get; init; } = string.Empty;
+}
 
 /// <summary>Query for the signed module registry offers.</summary>
 /// <param name="Refresh">When true, ignores a fresh cached registry document and fetches the

@@ -78,6 +78,7 @@ public sealed class AccountsApiTests
         state.SelectedAccountId.Should().Be("offline:player");
         state.Providers.Should().ContainSingle(entry => entry.Id == provider.Id);
         state.Bindings.Should().ContainSingle(binding => binding.AccountId == "offline:player");
+        state.DaemonEpoch.Should().Be(rig.Runtime.State.Snapshot().DaemonEpoch);
         var json = JsonSerializer.Serialize(state, ApplicationApiJsonContext.Default.AccountsState);
         json.Should().NotContain("vault-handle-must-not-leak")
             .And.NotContain("credentialHandle")

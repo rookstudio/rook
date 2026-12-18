@@ -94,6 +94,7 @@ internal static class DaemonCallFrameReader
             "watch-operation",
             "watch-state",
             // Daemon control.
+            "acknowledge-resync",
             "status",
             "stop",
             "drain",
@@ -274,7 +275,8 @@ internal static class DaemonCallFrameReader
     }
 
     private static bool IsControlCall(DaemonCall call) =>
-        call is StatusCall or StopCall or DrainCall or CancelDrainCall or ReloadCall;
+        call is AcknowledgeResyncCall or StatusCall or StopCall or DrainCall or CancelDrainCall
+            or ReloadCall;
 
     private static string BoundReason(string? reason)
     {

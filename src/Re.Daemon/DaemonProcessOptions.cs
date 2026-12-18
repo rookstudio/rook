@@ -44,6 +44,15 @@ internal sealed record DaemonProcessOptions
     internal int MaxConnectionWriteQueueBytes { get; init; } =
         DaemonLimits.MaxConnectionWriteQueueBytes;
 
+    /// <summary>Maximum accepted resync acknowledgements per connection within
+    /// <see cref="ResyncAcknowledgementWindow"/>.</summary>
+    internal int MaxResyncAcknowledgementsPerWindow { get; init; } =
+        DaemonLimits.MaxResyncAcknowledgementsPerWindow;
+
+    /// <summary>Fixed rate-limit window for resync acknowledgements on one connection.</summary>
+    internal TimeSpan ResyncAcknowledgementWindow { get; init; } =
+        DaemonLimits.ResyncAcknowledgementWindow;
+
     /// <summary>Upper bound for graceful generation shutdown after a stop or drain deadline.</summary>
     internal TimeSpan ShutdownGrace { get; init; } = TimeSpan.FromSeconds(5);
 

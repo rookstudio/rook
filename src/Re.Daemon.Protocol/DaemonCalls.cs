@@ -74,6 +74,7 @@ namespace Re.Daemon.Protocol;
 [JsonDerivedType(typeof(WatchOperationCall), "watch-operation")]
 [JsonDerivedType(typeof(WatchStateCall), "watch-state")]
 // Daemon control calls (see DaemonControl.cs).
+[JsonDerivedType(typeof(AcknowledgeResyncCall), "acknowledge-resync")]
 [JsonDerivedType(typeof(StatusCall), "status")]
 [JsonDerivedType(typeof(StopCall), "stop")]
 [JsonDerivedType(typeof(DrainCall), "drain")]

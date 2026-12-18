@@ -1,10 +1,10 @@
 Rook.Desktop.Core.Tests=123+0
 Re.Localization.Tests=319+0
 Re.Acceptance.Tests=5+0
-Re.Application.Tests=401+0
+Re.Application.Tests=410+0
 Re.Cli.Tests=844+0
 Re.ContractGen.Tests=87+0
-Re.Daemon.Tests=191+0
+Re.Daemon.Tests=203+0
 Re.GameKit.Tests=417+0
 Re.Host.Tests=143+0
 Re.Kernel.Tests=298+0

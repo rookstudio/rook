@@ -34,11 +34,33 @@ public sealed partial class DaemonClient : IApplicationApi, IDaemonControl, IAsy
     /// <summary>The endpoint path this client connects to.</summary>
     public string Endpoint => _options.Paths.Endpoint;
 
-    /// <summary>Whether a catalog mismatch requires the consumer to refresh state before mutating.</summary>
+    /// <summary>Whether a catalog/epoch mismatch requires the consumer to refresh state before
+    /// mutating.</summary>
     public bool RequiresResync => _manager.RequiresResync;
 
-    /// <summary>Clears the catalog-mismatch resync guard after the consumer refreshed snapshots.</summary>
+    /// <summary>Clears the catalog-mismatch resync guard after the consumer refreshed snapshots.
+    /// This local compatibility method performs no daemon roundtrip; new callers should use
+    /// <see cref="AcknowledgeResyncAsync(StateCursor, CancellationToken)"/> so the daemon validates
+    /// the resume point.</summary>
     public void AcknowledgeResync() => _manager.AcknowledgeResync();
+
+    /// <inheritdoc />
+    public Task<AcknowledgeResyncReply> AcknowledgeResyncAsync(
+        StateCursor cursor, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(cursor);
+        ThrowIfDisposed();
+        ct.ThrowIfCancellationRequested();
+        return _manager.AcknowledgeResyncAsync(cursor, ct);
+    }
+
+    /// <inheritdoc />
+    public Task<AcknowledgeResyncReply> AcknowledgeResyncAsync(CancellationToken ct = default)
+    {
+        ThrowIfDisposed();
+        ct.ThrowIfCancellationRequested();
+        return _manager.AcknowledgeResyncAsync(null, ct);
+    }
 
     /// <summary>Closes the connection and fails pending calls and streams.</summary>
     public async ValueTask DisposeAsync()

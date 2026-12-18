@@ -207,7 +207,11 @@ public sealed record ContentUpdateCheckCommand(
 public sealed record ContentUpdateCheckOutcome(
     IReadOnlyList<ContentUpdateStatus> Updates,
     string CatalogGeneration,
-    long StateRevision);
+    long StateRevision)
+{
+    /// <summary>The daemon boot epoch the check was read under.</summary>
+    public string DaemonEpoch { get; init; } = string.Empty;
+}
 
 /// <summary>Set one game's durable content-update policy.</summary>
 public sealed record ContentUpdatePolicyCommand(

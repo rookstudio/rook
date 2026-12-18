@@ -53,7 +53,10 @@ public sealed partial class ApplicationApi
             snapshot.CatalogGeneration,
             snapshot.Revision,
             _time.GetUtcNow(),
-            ApiRedaction.RedactDiagnostics(diagnostics));
+            ApiRedaction.RedactDiagnostics(diagnostics))
+        {
+            DaemonEpoch = snapshot.DaemonEpoch,
+        };
     }
 
     /// <inheritdoc />
@@ -202,6 +205,7 @@ public sealed partial class ApplicationApi
         {
             CatalogGeneration = snapshot.CatalogGeneration,
             StateRevision = snapshot.Revision,
+            DaemonEpoch = snapshot.DaemonEpoch,
         };
         return ApiRedaction.Redact(card);
     }

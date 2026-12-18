@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using FluentAssertions;
 using Re.Accounts;
 using Re.Application.Api;
@@ -124,6 +125,141 @@ public sealed class StateEpochAndExternalMutationTests
         var error = (await stale.Should().ThrowAsync<ApiException>()).Which.Error;
         error.Code.Should().Be(ApiErrorCodes.StaleCursor);
         error.Details!["daemonEpoch"].Should().Be(initial.DaemonEpoch);
+    }
+
+    [Fact]
+    public async Task Snapshot_queries_stamp_the_live_daemon_epoch()
+    {
+        var runtime = ApplicationRuntime.Create(Deps());
+        var epoch = runtime.State.Snapshot().DaemonEpoch;
+
+        var overview = await runtime.Api.GetOverviewAsync();
+        overview.DaemonEpoch.Should().Be(epoch);
+        overview.Games.Should().OnlyContain(card => card.DaemonEpoch == epoch);
+        (await runtime.Api.GetGameAsync("eco:test")).DaemonEpoch.Should().Be(epoch);
+        (await runtime.Api.GetSettingsAsync()).DaemonEpoch.Should().Be(epoch);
+
+        runtime.NotifyCatalogChanged("gen-2", "digest-2", "permissive", "4");
+        var changedOverview = await runtime.Api.GetOverviewAsync();
+        changedOverview.CatalogGeneration.Should().Be("gen-2");
+        changedOverview.DaemonEpoch.Should().Be(epoch);
+        changedOverview.Games.Should().OnlyContain(card => card.DaemonEpoch == epoch);
+        var changedSettings = await runtime.Api.GetSettingsAsync();
+        changedSettings.CatalogGeneration.Should().Be("gen-2");
+        changedSettings.DaemonEpoch.Should().Be(epoch);
+    }
+
+    [Fact]
+    public async Task Resume_validation_rejects_external_write_and_stale_trimmed_cursors()
+    {
+        long durableRevision = 1;
+        var hub = new StateHub(
+            "gen-1", "digest-1", "permissive", "4",
+            daemonEpoch: "epoch-1",
+            externalRevision: () => durableRevision);
+        var initial = hub.Snapshot();
+        var initialCursor = new StateCursor(
+            initial.Revision, initial.CatalogGeneration, initial.DaemonEpoch);
+        hub.TryValidateResumeCursor(
+                initialCursor, out var reason, out var validated, out var trustMode)
+            .Should().BeTrue();
+        reason.Should().BeNull();
+        validated.DaemonEpoch.Should().Be("epoch-1");
+        trustMode.Should().Be("permissive");
+
+        hub.PublishDomain("content");
+        var retainedCursor = new StateCursor(
+            initialCursor.Revision, initialCursor.CatalogGeneration, initialCursor.DaemonEpoch);
+        hub.TryValidateResumeCursor(
+                retainedCursor, out reason, out validated, out trustMode)
+            .Should().BeTrue("a retained cursor behind a normal event remains a valid resume point");
+        reason.Should().BeNull();
+        validated.Revision.Should().Be(1);
+
+        durableRevision = 2;
+        hub.TryValidateResumeCursor(
+                retainedCursor, out reason, out validated, out trustMode)
+            .Should().BeFalse("an observed external write invalidates every older cached cursor");
+        reason.Should().Be(StateResyncReasons.ExternalWrite);
+        validated.Revision.Should().Be(2);
+        trustMode.Should().Be("permissive");
+
+        var currentCursor = new StateCursor(
+            validated.Revision, validated.CatalogGeneration, validated.DaemonEpoch);
+        hub.TryValidateResumeCursor(
+                currentCursor, out reason, out var current, out var currentTrust)
+            .Should().BeTrue();
+        reason.Should().BeNull();
+        current.Should().Be(validated);
+        currentTrust.Should().Be("permissive");
+
+        var trimmed = new StateHub("gen-1", "digest-1", "permissive", "4", historyLimit: 2);
+        trimmed.PublishDomain("content");
+        trimmed.PublishDomain("content");
+        trimmed.PublishDomain("content");
+        trimmed.TryValidateResumeCursor(
+                new StateCursor(0, "gen-1", trimmed.DaemonEpoch),
+                out reason,
+                out _,
+                out _)
+            .Should().BeFalse();
+        reason.Should().Be(StateResyncReasons.HistoryTrimmed);
+    }
+
+    [Fact]
+    public async Task Resume_validation_returns_snapshot_and_trust_atomically_under_catalog_churn()
+    {
+        var hub = new StateHub("gen-0", "digest-0", "permissive", "4", daemonEpoch: "epoch-1");
+        var started = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var failures = new ConcurrentQueue<string>();
+        var writer = Task.Run(() =>
+        {
+            for (var index = 1; index <= 2000; index++)
+            {
+                var trust = index % 2 == 0 ? "permissive" : "pinned";
+                hub.PublishCatalog(
+                    $"gen-{index}", $"digest-{index}", trust, "4");
+                started.TrySetResult();
+            }
+        });
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        for (var iteration = 0; iteration < 2000; iteration++)
+        {
+            var snapshot = hub.Snapshot();
+            hub.TryValidateResumeCursor(
+                new StateCursor(
+                    snapshot.Revision, snapshot.CatalogGeneration, snapshot.DaemonEpoch),
+                out _,
+                out var validated,
+                out var trustMode);
+            var prefix = "gen-";
+            if (!validated.CatalogGeneration.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                failures.Enqueue($"unexpected generation {validated.CatalogGeneration}");
+                continue;
+            }
+            var suffix = validated.CatalogGeneration[prefix.Length..];
+            if (!int.TryParse(
+                    suffix,
+                    System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out var index))
+            {
+                failures.Enqueue($"invalid generation {validated.CatalogGeneration}");
+                continue;
+            }
+            var expectedDigest = $"digest-{index}";
+            var expectedTrust = index % 2 == 0 ? "permissive" : "pinned";
+            if (!string.Equals(validated.CatalogDigest, expectedDigest, StringComparison.Ordinal)
+                || !string.Equals(trustMode, expectedTrust, StringComparison.Ordinal))
+            {
+                failures.Enqueue(
+                    $"mismatched identity {validated.CatalogGeneration}/{validated.CatalogDigest}/{trustMode}");
+            }
+        }
+        await writer.WaitAsync(TimeSpan.FromSeconds(5));
+        failures.Should().BeEmpty();
     }
 
     [Fact]

@@ -25,6 +25,7 @@ public sealed class OverviewAndGamesApiTests
 
         snapshot.CatalogGeneration.Should().Be("gen-1");
         snapshot.StateRevision.Should().Be(0);
+        snapshot.DaemonEpoch.Should().Be(runtime.State.Snapshot().DaemonEpoch);
         snapshot.Games.Should().ContainSingle();
         var card = snapshot.Games[0];
         card.GameId.Should().Be("eco:test");
@@ -32,6 +33,7 @@ public sealed class OverviewAndGamesApiTests
         card.NextAction!.Kind.Should().Be("game.launch");
         card.CatalogGeneration.Should().Be("gen-1");
         card.StateRevision.Should().Be(snapshot.StateRevision);
+        card.DaemonEpoch.Should().Be(snapshot.DaemonEpoch);
         card.Steps.Should().ContainSingle().Which.Done.Should().BeTrue();
         card.Instances.Should().ContainSingle(instance => instance.Id == "main");
         card.Stats.Should().BeNull();

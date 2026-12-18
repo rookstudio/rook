@@ -1,6 +1,13 @@
 using System.Text.Json.Serialization;
+using Re.Product.Api;
 
 namespace Re.Daemon.Protocol;
+
+/// <summary>Client acknowledgement of a resync/resume point after refreshing state snapshots.
+/// The daemon validates the supplied cursor against the live epoch, catalog generation, revision
+/// and retained state history before accepting it.</summary>
+public sealed record AcknowledgeResyncCall(
+    [property: JsonRequired] StateCursor Cursor) : DaemonCall;
 
 /// <summary>Reads the daemon status snapshot.</summary>
 public sealed record StatusCall() : DaemonCall;
@@ -30,6 +37,14 @@ public sealed record ControlOkReply() : DaemonReply;
 
 /// <summary>Requests a catalog generation reload on the open daemon.</summary>
 public sealed record ReloadCall() : DaemonCall;
+
+/// <summary>Authoritative state identity confirmed for an accepted resync acknowledgement. The
+/// cursor is the daemon's current resume point; digest and trust mode update reconnect handshake
+/// expectations without a stale catalog resync.</summary>
+public sealed record AcknowledgeResyncReply(
+    [property: JsonRequired] StateCursor Cursor,
+    string? CatalogDigest = null,
+    string? TrustMode = null) : DaemonReply;
 
 /// <summary>Identity of the catalog generation after a successful reload.</summary>
 public sealed record ReloadReply(

@@ -29,7 +29,8 @@ internal sealed record DaemonConnectionOpenResult(
     DaemonConnection Connection,
     HelloRequest Request,
     HelloResponse Response,
-    bool CatalogMismatch);
+    bool CatalogMismatch,
+    bool EpochMismatch);
 
 /// <summary>Result of a temporary probe connection attempt; <see cref="Connection"/> is null when
 /// the endpoint could not be opened and <see cref="Failure"/> explains why.</summary>
@@ -142,11 +143,13 @@ internal sealed class DaemonConnection : IAsyncDisposable
             }
 
             ValidateHello(request, response);
-            var mismatch = !DaemonHandshake.MatchesExpectedCatalog(request, response);
+            var catalogMismatch = !DaemonHandshake.MatchesExpectedCatalog(request, response);
+            var epochMismatch = !DaemonHandshake.MatchesResumeEpoch(request, response);
             var connection = new DaemonConnection(stream, response);
             stream = null;
             connection.Start();
-            return new DaemonConnectionOpenResult(connection, request, response, mismatch);
+            return new DaemonConnectionOpenResult(
+                connection, request, response, catalogMismatch, epochMismatch);
         }
         catch (DaemonConnectionException)
         {
@@ -730,7 +733,8 @@ internal sealed class DaemonConnection : IAsyncDisposable
     }
 
     private static int EstimateFrameBytes(DaemonCall call) =>
-        call is StatusCall or StopCall or DrainCall or CancelDrainCall or ReloadCall
+        call is AcknowledgeResyncCall or StatusCall or StopCall or DrainCall or CancelDrainCall
+            or ReloadCall
             ? 1024
             : 16 * 1024;
 

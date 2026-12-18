@@ -12,8 +12,8 @@ internal static class CliAppPayloadJson
     [ModuleInitializer]
     internal static void Initialize()
     {
-        PayloadJson.Register(CliAppJsonContext.Default);
-        PayloadJson.Register(ModulesJsonContext.Default);
-        PayloadJson.Register(LauncherHostJsonContext.Default);
+        PayloadMetadata.Register(CliAppJsonContext.Default);
+        PayloadMetadata.Register(ModulesJsonContext.Default);
+        PayloadMetadata.Register(LauncherHostJsonContext.Default);
     }
 }

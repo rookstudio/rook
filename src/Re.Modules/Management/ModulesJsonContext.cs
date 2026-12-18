@@ -4,7 +4,7 @@ using Re.Product;
 namespace Re.Modules.Management;
 
 /// <summary>Source-generated JSON metadata for the machine payloads this assembly
-/// returns. Registered once with <see cref="PayloadJson"/> when the assembly loads.</summary>
+/// returns. Registered once with <see cref="PayloadMetadata"/> when the assembly loads.</summary>
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     UseStringEnumConverter = true)]

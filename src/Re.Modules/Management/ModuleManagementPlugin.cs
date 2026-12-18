@@ -32,7 +32,7 @@ public sealed class ModuleManagementPlugin(
     /// <summary>Registers the module list, install, verify and remove commands.</summary>
     public void Configure(IPluginBuilder builder)
     {
-        PayloadJson.Register(ModulesJsonContext.Default);
+        PayloadMetadata.Register(ModulesJsonContext.Default);
         var operations = new ModuleManagementOperations(deployment, services, startupRevocations, readOnly);
 
         // The command constructors resolve this export from the plugin's own container, so every

@@ -6,5 +6,5 @@ namespace Re.LauncherHost;
 /// is serialized.</summary>
 internal static class LauncherHostPayloadJson
 {
-    internal static void Register() => PayloadJson.Register(LauncherHostJsonContext.Default);
+    internal static void Register() => PayloadMetadata.Register(LauncherHostJsonContext.Default);
 }

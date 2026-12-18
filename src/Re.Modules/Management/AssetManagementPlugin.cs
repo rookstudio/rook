@@ -17,7 +17,7 @@ public sealed class AssetManagementPlugin(ModuleDeployment deployment) : IPlugin
     /// <inheritdoc />
     public void Configure(IPluginBuilder builder)
     {
-        PayloadJson.Register(ModulesJsonContext.Default);
+        PayloadMetadata.Register(ModulesJsonContext.Default);
         var installer = new AssetPackageInstaller(deployment.AssetRoot);
         builder.Export<AssetPackageInstaller>(_ => installer);
         builder.AddCommand<AssetListCommand, AssetListInput, ProductCommandResult>();

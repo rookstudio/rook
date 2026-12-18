@@ -43,11 +43,11 @@ internal static class CliExitCodes
 }
 
 /// <summary>One serializer for machine payloads and diagnostic details. Payload metadata comes
-/// from source-generated contexts registered with <see cref="PayloadJson"/>; the envelope shape is
+/// from source-generated contexts registered with <see cref="PayloadMetadata"/>; the envelope shape is
 /// camelCase members and enum names as strings.</summary>
 internal static class CliJson
 {
-    static CliJson() => PayloadJson.Register(ReCliJsonContext.Default);
+    static CliJson() => PayloadMetadata.Register(ReCliJsonContext.Default);
 
     /// <summary>Serializes the typed payload boundary for the envelope's <c>data</c> member.</summary>
     public static JsonNode? ToNode(ICliResult result) =>

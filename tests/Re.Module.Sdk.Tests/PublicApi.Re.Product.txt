@@ -3129,6 +3129,12 @@ type Re.Product.ModuleRegistryObservation
   property System.String Name
   property System.String Source
   property System.String Warning
+type Re.Product.PayloadMetadata
+  method Re.Product.PayloadMetadataRegistration Register(System.Text.Json.Serialization.JsonSerializerContext)
+type Re.Product.PayloadMetadataRegistration
+  field Re.Product.PayloadMetadataRegistration AlreadyRegistered = 1
+  field Re.Product.PayloadMetadataRegistration Registered = 0
+  field System.Int32 value__
 type Re.Product.PrefixToolResult
   ctor(System.String, System.String, System.String, System.String, System.String, System.String, System.Boolean, System.String, System.Nullable<System.Int32>, System.String, System.String, System.String)
   method Re.Product.PrefixToolResult <Clone>$()

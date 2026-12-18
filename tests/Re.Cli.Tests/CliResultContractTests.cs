@@ -483,11 +483,11 @@ public sealed class CliResultContractTests
     [Fact]
     public void InRepoPayloadTypesUseRegisteredSourceGeneratedMetadata()
     {
-        PayloadJson.Register(ReCliJsonContext.Default);
-        PayloadJson.Register(CliAppJsonContext.Default);
-        PayloadJson.Register(Re.Modules.Management.ModulesJsonContext.Default);
-        PayloadJson.Register(Re.LauncherHost.LauncherHostJsonContext.Default);
-        PayloadJson.Register(Re.Module.Accounts.AccountJsonContext.Default);
+        PayloadMetadata.Register(ReCliJsonContext.Default);
+        PayloadMetadata.Register(CliAppJsonContext.Default);
+        PayloadMetadata.Register(Re.Modules.Management.ModulesJsonContext.Default);
+        PayloadMetadata.Register(Re.LauncherHost.LauncherHostJsonContext.Default);
+        PayloadMetadata.Register(Re.Module.Accounts.AccountJsonContext.Default);
 
         var payloadTypes = new HashSet<Type>
         {

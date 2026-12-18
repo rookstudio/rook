@@ -390,6 +390,9 @@ public sealed class MalformedFrameTests
             "{\"type\":\"stop\",\"graceSeconds\":10}",
             "{\"type\":\"stop\",\"graceSeconds\":10,\"cancelActive\":null}",
             "{\"type\":\"get-operation-outcome\",\"operationId\":\"op-1\"}",
+            "{\"type\":\"get-module\"}",
+            "{\"type\":\"get-module\",\"moduleId\":null}",
+            "{\"type\":\"query-modules\",\"query\":{\"includeHealth\":null}}",
         };
         foreach (var body in callCases)
         {
@@ -413,6 +416,9 @@ public sealed class MalformedFrameTests
             "{\"type\":\"stream-opened\",\"streamId\":null}",
             "{\"type\":\"reload\"}",
             "{\"type\":\"overview\"}",
+            "{\"type\":\"modules\"}",
+            "{\"type\":\"module-detail\",\"value\":null}",
+            "{\"type\":\"module-registry\"}",
         };
         foreach (var body in replyCases)
         {

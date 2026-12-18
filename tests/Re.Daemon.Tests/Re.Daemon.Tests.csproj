@@ -13,6 +13,7 @@
     <ProjectReference Include="..\..\src\Re.Daemon\Re.Daemon.csproj" />
     <ProjectReference Include="..\..\src\Re.Daemon.Client\Re.Daemon.Client.csproj" />
     <ProjectReference Include="..\..\src\Re.Product\Re.Product.csproj" />
+    <ProjectReference Include="..\..\samples\Re.Sample.ExternalModule\Re.Sample.ExternalModule.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="xunit" />

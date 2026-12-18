@@ -73,6 +73,11 @@ public sealed class ModuleHealthRegistry
                     continue;
                 var entry = Get(moduleId);
                 var state = descriptor.State.ToString().ToLowerInvariant();
+                // A module plugin the host refused was never installed. A host-owned plugin with
+                // the same id may be active, but it is not the module's rejected instance.
+                if (entry.Plugins.TryGetValue(descriptor.Id.Value, out var observed)
+                    && observed == "rejected")
+                    continue;
                 entry.Plugins[descriptor.Id.Value] = state;
                 if (state is "failed" or "quarantined")
                     entry.State = state;

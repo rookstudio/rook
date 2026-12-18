@@ -48,6 +48,10 @@ public sealed record ApplicationApiDependencies
     /// <summary>The shared supervised launch workflow.</summary>
     public LaunchWorkflow? Launch { get; set; }
 
+    /// <summary>Read-only installed module inventory, trust audit and signed registry offers.
+    /// Missing fails closed with <c>api.capability-unavailable</c>.</summary>
+    public IModuleCatalogSource? Modules { get; set; }
+
     /// <summary>The managed content-update workflow.</summary>
     public Re.Application.ContentUpdates.ContentUpdateWorkflow? ContentUpdates { get; set; }
 

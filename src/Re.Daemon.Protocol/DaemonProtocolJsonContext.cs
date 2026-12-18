@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using Re.Accounts;
 using Re.Application;
 using Re.Application.Doctor;
+using Re.Module.Sdk;
 using Re.Product;
 using Re.Product.Api;
 
@@ -64,6 +65,9 @@ namespace Re.Daemon.Protocol;
 [JsonSerializable(typeof(SetSettingCall))]
 [JsonSerializable(typeof(GetLocalIdentityCall))]
 [JsonSerializable(typeof(RenameLocalIdentityCall))]
+[JsonSerializable(typeof(QueryModulesCall))]
+[JsonSerializable(typeof(GetModuleCall))]
+[JsonSerializable(typeof(QueryModuleRegistryCall))]
 [JsonSerializable(typeof(SelectTargetCall))]
 [JsonSerializable(typeof(CreateTargetCall))]
 [JsonSerializable(typeof(DeleteTargetCall))]
@@ -121,6 +125,9 @@ namespace Re.Daemon.Protocol;
 [JsonSerializable(typeof(SettingsReply))]
 [JsonSerializable(typeof(SettingReply))]
 [JsonSerializable(typeof(LocalIdentityReply))]
+[JsonSerializable(typeof(ModulesReply))]
+[JsonSerializable(typeof(ModuleDetailReply))]
+[JsonSerializable(typeof(ModuleRegistryReply))]
 [JsonSerializable(typeof(OperationStartedReply))]
 [JsonSerializable(typeof(OperationOutcomeReply))]
 [JsonSerializable(typeof(StreamOpenedReply))]
@@ -271,4 +278,16 @@ namespace Re.Daemon.Protocol;
 [JsonSerializable(typeof(DoctorDiagnostic))]
 [JsonSerializable(typeof(OperationStatus))]
 [JsonSerializable(typeof(OperationProgress))]
+[JsonSerializable(typeof(ModulesQuery))]
+[JsonSerializable(typeof(ModulesPage))]
+[JsonSerializable(typeof(ModuleInfo))]
+[JsonSerializable(typeof(ModuleHealthState))]
+[JsonSerializable(typeof(ModuleAuditSummary))]
+[JsonSerializable(typeof(ModuleDetail))]
+[JsonSerializable(typeof(ModuleRegistryQuery))]
+[JsonSerializable(typeof(ModuleRegistryPage))]
+[JsonSerializable(typeof(ModuleOffer))]
+[JsonSerializable(typeof(ModuleOfferDependency))]
+[JsonSerializable(typeof(ModuleRegistrySourceInfo))]
+[JsonSerializable(typeof(ModuleGameContribution))]
 public sealed partial class DaemonProtocolJsonContext : JsonSerializerContext;

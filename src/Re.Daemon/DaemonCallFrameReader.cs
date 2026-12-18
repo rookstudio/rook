@@ -67,6 +67,9 @@ internal static class DaemonCallFrameReader
             "set-setting",
             "get-local-identity",
             "rename-local-identity",
+            "query-modules",
+            "get-module",
+            "query-module-registry",
             // Operation starts.
             "select-target",
             "create-target",

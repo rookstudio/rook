@@ -36,6 +36,36 @@ public sealed class ExternalModule : ILauncherModule
     }
 }
 
+/// <summary>Test-only module shape whose plugin id collides with the daemon's host platform plugin,
+/// so generation preparation exercises the plugin rejection health path.</summary>
+public sealed class ConflictingPluginModule : ILauncherModule
+{
+    /// <inheritdoc />
+    public string Id => "external-conflict";
+
+    /// <inheritdoc />
+    public IReadOnlyList<ModuleCommandGroup> Groups =>
+    [
+        new("conflict", "Conflict fixture", 401),
+    ];
+
+    /// <inheritdoc />
+    public void Register(IModuleBuilder builder) =>
+        builder.AddPlugin(new PluginId("re.platform.playstats"), new ConflictingPlugin());
+}
+
+internal sealed class ConflictingPlugin : IPlugin
+{
+    public void Configure(IPluginBuilder builder)
+    {
+    }
+
+    public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
+        Task.CompletedTask;
+
+    public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+}
+
 internal sealed class ExternalPlugin : IPlugin
 {
     public void Configure(IPluginBuilder builder)

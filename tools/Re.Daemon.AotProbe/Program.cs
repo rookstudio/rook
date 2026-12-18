@@ -1,7 +1,9 @@
 using System.Text.Json;
 using Re.Daemon.Client;
 using Re.Daemon.Protocol;
+using Re.Module.Sdk;
 using Re.Product;
+using Re.Product.Api;
 
 // Native AOT probe for the daemon protocol and typed client. gate.sh publishes this project with
 // PublishAot=true: a trim or reflection dependency hidden by the JIT build fails here. Running the
@@ -45,6 +47,121 @@ var frame = await DaemonFrameCodec.ReadFrameAsync(
 if (frame is null || frame.Payload.Nonce != 7)
 {
     Console.Error.WriteLine("daemon-aot-probe: framed ping round-trip failed");
+    return 1;
+}
+
+var queryCall = new QueryModulesCall(new ModulesQuery(IncludeHealth: false));
+var queryBytes = JsonSerializer.SerializeToUtf8Bytes(
+    queryCall, DaemonProtocolJsonContext.Default.DaemonCall);
+var decodedCall = JsonSerializer.Deserialize(
+    queryBytes, DaemonProtocolJsonContext.Default.DaemonCall);
+if (decodedCall is not QueryModulesCall { Query.IncludeHealth: false })
+{
+    Console.Error.WriteLine("daemon-aot-probe: module query round-trip failed");
+    return 1;
+}
+
+var audit = new ModuleAuditSummary(
+    true, [], [], "not-configured", "absent", "/modules/.trust/modules.json", 0);
+var module = new ModuleInfo(
+    "external-sample",
+    "1.0.0",
+    ModuleKinds.Extension,
+    "bundled",
+    "in-process",
+    "user",
+    "/modules",
+    "/modules/external-sample",
+    "External.Entry",
+    "External.dll",
+    Signed: false,
+    Verification: "unsigned",
+    Permissions: [],
+    Settings: [],
+    Capabilities: [],
+    Games: [new ModuleGameContribution("eco:probe", "Probe Game")],
+    Health: new ModuleHealthState(
+        "external-sample",
+        "loaded",
+        [],
+        new Dictionary<string, string>(StringComparer.Ordinal) { ["probe"] = "active" }));
+var modulesSnapshot = new ModulesPage(
+    [module],
+    NextCursor: null,
+    Generation: "catalog-1",
+    StateRevision: 0,
+    DaemonEpoch: "epoch-1",
+    TrustMode: "permissive",
+    Root: "/modules",
+    BundledRoots: [],
+    Audit: audit,
+    Warnings: [],
+    DuplicateIds: [],
+    HealthAvailable: true,
+    ObservedAt: DateTimeOffset.UnixEpoch);
+var detail = new ModuleDetail(
+    module, "permissive", audit, [], HealthAvailable: true, "catalog-1", 0);
+var registry = new ModuleRegistryPage(
+    Items:
+    [
+        new ModuleOffer(
+            "external-sample",
+            "2.0.0",
+            ModuleKinds.Extension,
+            "External Sample",
+            "Probe offer.",
+            Optional: false,
+            Default: false,
+            Group: null,
+            Tags: [],
+            Platforms: [],
+            Dependencies: [new ModuleOfferDependency("re.base", "*")],
+            PackageUrl: "https://example.invalid/external-sample-2.0.0.tar.gz",
+            Sha256: new string('a', 64),
+            License: null,
+            Homepage: null,
+            Source: null,
+            Installed: true,
+            InstalledVersion: "1.0.0",
+            UpdateAvailable: true),
+    ],
+    NextCursor: null,
+    Generation: "catalog-1",
+    StateRevision: 0,
+    DaemonEpoch: "epoch-1",
+    Source: "https://example.invalid/registry.json",
+    Name: "Probe Registry",
+    IssuedAt: DateTimeOffset.UnixEpoch,
+    ExpiresAt: DateTimeOffset.UnixEpoch.AddDays(1),
+    Stale: false,
+    Warning: null,
+    Sources: [new ModuleRegistrySourceInfo("Probe Registry", "https://example.invalid/registry.json", false, null)],
+    HiddenForPlatform: 0);
+
+ModuleRegistryPage? decodedRegistry = null;
+foreach (var reply in new DaemonReply[]
+         {
+             new ModulesReply(modulesSnapshot),
+             new ModuleDetailReply(detail),
+             new ModuleRegistryReply(registry),
+         })
+{
+    var replyBytes = JsonSerializer.SerializeToUtf8Bytes(
+        reply, DaemonProtocolJsonContext.Default.DaemonReply);
+    var decodedReply = JsonSerializer.Deserialize(
+        replyBytes, DaemonProtocolJsonContext.Default.DaemonReply);
+    if (decodedReply is null || decodedReply.GetType() != reply.GetType())
+    {
+        Console.Error.WriteLine("daemon-aot-probe: module reply round-trip failed");
+        return 1;
+    }
+    if (decodedReply is ModuleRegistryReply decodedModuleRegistry)
+        decodedRegistry = decodedModuleRegistry.Value;
+}
+if (decodedRegistry?.Items.SingleOrDefault()?.Dependencies.SingleOrDefault()
+    != new ModuleOfferDependency("re.base", "*"))
+{
+    Console.Error.WriteLine("daemon-aot-probe: module offer round-trip failed");
     return 1;
 }
 

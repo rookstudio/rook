@@ -228,6 +228,16 @@ internal sealed class DaemonCallDispatcher
                     await api.RenameLocalIdentityAsync(rename.DisplayName, ct)
                         .ConfigureAwait(false)));
 
+            case QueryModulesCall modules:
+                return Reply(new ModulesReply(
+                    await api.QueryModulesAsync(modules.Query, ct).ConfigureAwait(false)));
+            case GetModuleCall module:
+                return Reply(new ModuleDetailReply(
+                    await api.GetModuleAsync(module.ModuleId, ct).ConfigureAwait(false)));
+            case QueryModuleRegistryCall registry:
+                return Reply(new ModuleRegistryReply(
+                    await api.QueryModuleRegistryAsync(registry.Query, ct).ConfigureAwait(false)));
+
             // ---- Operation starts: client-supplied idempotency key, typed handle ----
             case SelectTargetCall start:
                 return await StartedAsync(

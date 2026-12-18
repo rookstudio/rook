@@ -319,7 +319,8 @@ public interface IApplicationApi :
     IContentApi,
     IAccountsApi,
     IOperationsApi,
-    ISettingsApi
+    ISettingsApi,
+    IModulesApi
 {
     /// <summary>Streams state events after a cursor and updates the caller when a resync is needed.</summary>
     IAsyncEnumerable<StateEvent> WatchStateAsync(

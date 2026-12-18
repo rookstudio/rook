@@ -2,6 +2,7 @@ using Re.Accounts;
 using Re.Application;
 using Re.Application.Doctor;
 using Re.Daemon.Protocol;
+using Re.Daemon.Tests.Client;
 using Re.Product;
 using Re.Product.Api;
 using Re.Vocab.Core;
@@ -132,6 +133,9 @@ internal static class ProtocolTestData
             (new SetSettingCall("theme", "dark"), "set-setting"),
             (new GetLocalIdentityCall(), "get-local-identity"),
             (new RenameLocalIdentityCall("Player One"), "rename-local-identity"),
+            (new QueryModulesCall(new ModulesQuery(true, page)), "query-modules"),
+            (new GetModuleCall("external-sample"), "get-module"),
+            (new QueryModuleRegistryCall(new ModuleRegistryQuery(false, page)), "query-module-registry"),
             (new SelectTargetCall(new TargetSelectCommand("game", "target", consent), idempotency), "select-target"),
             (new CreateTargetCall(new GameTargetCreateCommand("game", "name", GameTargetKind.Profile, new Dictionary<string, string> { ["k"] = "v" }, consent), idempotency), "create-target"),
             (new DeleteTargetCall(new GameTargetDeleteCommand("game", "target", consent), idempotency), "delete-target"),
@@ -241,6 +245,9 @@ internal static class ProtocolTestData
             (new SettingsReply(settings), "settings"),
             (new SettingReply(settings.Settings[0]), "setting"),
             (new LocalIdentityReply(identity), "local-identity"),
+            (new ModulesReply(ClientTestData.ModulesPage()), "modules"),
+            (new ModuleDetailReply(ClientTestData.ModuleDetail()), "module-detail"),
+            (new ModuleRegistryReply(ClientTestData.ModuleRegistryPage()), "module-registry"),
             (new OperationStartedReply("op-1", true, operation), "operation-started"),
             (new OperationOutcomeReply(true, "op-1", OperationStatus.Succeeded, OperationResultContracts.For(typeof(string)), new StringValue("result"), null, [Diagnostic()]), "operation-outcome"),
             (new StreamOpenedReply(9), "stream-opened"),

@@ -1,5 +1,8 @@
 using System.Globalization;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using Re.Abi;
 using Re.Application;
 using Re.Application.ContentUpdates;
@@ -49,6 +52,8 @@ internal sealed class ServerFixture : IAsyncDisposable
     internal DaemonEndpointPathInfo EndpointPaths =>
         Server?.EndpointPaths ?? Paths.DaemonEndpointInfo;
 
+    internal IReadOnlyList<string> RegistryCachePaths => RegistryCachePathsFor(Paths);
+
     internal ServerFixtureGame Game { get; }
 
     internal DaemonProcess? Server { get; private set; }
@@ -57,18 +62,35 @@ internal sealed class ServerFixture : IAsyncDisposable
 
     internal int GenerationLoads => Volatile.Read(ref _generationLoads);
 
-    internal static async Task<ServerFixture> CreateAsync()
+    internal static async Task<ServerFixture> CreateAsync(
+        bool seedModule = false,
+        bool seedConflictPlugin = false,
+        bool seedDuplicateRoot = false,
+        int registryOffers = 1)
     {
         var root = Directory.CreateTempSubdirectory("rook-daemon-server-").FullName;
         var paths = ProductPaths.FromProfileRoot(root);
         Directory.CreateDirectory(paths.UserModules);
+        SeedRegistryCache(paths, registryOffers);
+        string? bundledRoot = null;
+        if (seedModule || seedDuplicateRoot)
+            SeedExampleModule(paths);
+        if (seedConflictPlugin)
+            SeedConflictPluginModule(paths);
+        if (seedDuplicateRoot)
+        {
+            bundledRoot = Path.Combine(root, "bundled-modules");
+            Directory.CreateDirectory(bundledRoot);
+            SeedExampleModule(bundledRoot);
+        }
         var creation = await HostRuntime.CreateAsync(
             ["--profile", root, "--no-color", "daemon", "run"],
             paths,
             new KernelWorkspace(paths.KernelWorkspace),
             new SqliteAppStore(paths.Store),
             new LauncherHostOptions(),
-            configurePlatformPlugins: null).ConfigureAwait(false);
+            configurePlatformPlugins: null,
+            bundledRoots: bundledRoot is null ? null : [bundledRoot]).ConfigureAwait(false);
         if (creation.RecoveryError is not null)
             throw new InvalidOperationException(creation.RecoveryError);
         var runtime = creation.Runtime
@@ -192,6 +214,110 @@ internal sealed class ServerFixture : IAsyncDisposable
         {
         }
         await Task.CompletedTask.ConfigureAwait(false);
+    }
+
+    private static readonly string[] DefaultRegistrySources =
+    [
+        "https://raw.githubusercontent.com/rookstudio/rook-registry/registry/index.json",
+        "https://cdn.jsdelivr.net/gh/rookstudio/rook-registry@registry/index.json",
+    ];
+
+    private static IReadOnlyList<string> RegistryCachePathsFor(ProductPaths paths)
+    {
+        var directory = Path.Combine(paths.Cache, "registry");
+        return DefaultRegistrySources
+            .Select(source => Path.Combine(
+                directory,
+                Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(source)))
+                    + ".json"))
+            .ToArray();
+    }
+
+    private static void SeedRegistryCache(ProductPaths paths, int offerCount = 1)
+    {
+        var cacheRoot = Path.Combine(paths.Cache, "registry");
+        Directory.CreateDirectory(cacheRoot);
+        var now = DateTimeOffset.UtcNow;
+        var count = Math.Max(1, offerCount);
+        var modules = Enumerable.Range(0, count)
+            .Select(index => index == 0
+                ? new ModuleRegistryEntry(
+                    "external-sample",
+                    "2.0.0",
+                    ModuleKinds.Extension,
+                    "External Sample",
+                    "Fixture registry offer.",
+                    new ModuleRegistryPackage(
+                        "https://example.invalid/packages/external-sample-2.0.0.tar.gz",
+                        new string('a', 64)))
+                : new ModuleRegistryEntry(
+                    $"extra-sample-{index:D2}",
+                    "1.0.0",
+                    ModuleKinds.Extension,
+                    $"Extra Sample {index}",
+                    "Fixture registry offer.",
+                    new ModuleRegistryPackage(
+                        $"https://example.invalid/packages/extra-sample-{index:D2}-1.0.0.tar.gz",
+                        new string('b', 64))))
+            .ToArray();
+        var document = new ModuleRegistryDocument(
+            SchemaVersion: 1,
+            Kind: ModuleRegistry.Kind,
+            Name: "Fixture Registry",
+            IssuedAt: now.AddHours(-1),
+            ExpiresAt: now.AddDays(1),
+            Modules: modules);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(
+            document, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        foreach (var path in RegistryCachePathsFor(paths))
+            File.WriteAllBytes(path, bytes);
+    }
+
+    private static void SeedExampleModule(ProductPaths paths) =>
+        SeedExampleModule(paths.UserModules);
+
+    private static void SeedExampleModule(string moduleRoot)
+    {
+        var assembly = typeof(Re.Sample.ExternalModule.ExternalModule).Assembly.Location;
+        var sourceDirectory = Path.GetDirectoryName(assembly)!;
+        var directory = Path.Combine(moduleRoot, "external-sample");
+        Directory.CreateDirectory(directory);
+        File.Copy(assembly, Path.Combine(directory, Path.GetFileName(assembly)), overwrite: true);
+        File.Copy(
+            Path.Combine(sourceDirectory, "module.json"),
+            Path.Combine(directory, "module.json"),
+            overwrite: true);
+        var deps = Path.Combine(
+            sourceDirectory,
+            Path.GetFileNameWithoutExtension(assembly) + ".deps.json");
+        if (File.Exists(deps))
+            File.Copy(deps, Path.Combine(directory, Path.GetFileName(deps)), overwrite: true);
+    }
+
+    private static void SeedConflictPluginModule(ProductPaths paths)
+    {
+        var assembly = typeof(Re.Sample.ExternalModule.ExternalModule).Assembly.Location;
+        var sourceDirectory = Path.GetDirectoryName(assembly)!;
+        var directory = Path.Combine(paths.UserModules, "external-conflict");
+        Directory.CreateDirectory(directory);
+        File.Copy(assembly, Path.Combine(directory, Path.GetFileName(assembly)), overwrite: true);
+        var deps = Path.Combine(
+            sourceDirectory,
+            Path.GetFileNameWithoutExtension(assembly) + ".deps.json");
+        if (File.Exists(deps))
+            File.Copy(deps, Path.Combine(directory, Path.GetFileName(deps)), overwrite: true);
+        File.WriteAllText(
+            Path.Combine(directory, "module.json"),
+            """
+            {
+              "schemaVersion": 1,
+              "id": "external-conflict",
+              "version": "1.0.0",
+              "assembly": "Re.Sample.ExternalModule.dll",
+              "minHostApi": 4,
+              "entry": "Re.Sample.ExternalModule.ConflictingPluginModule"
+            }
+            """);
     }
 }
 

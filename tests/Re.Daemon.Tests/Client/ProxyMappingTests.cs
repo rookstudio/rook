@@ -508,6 +508,40 @@ public sealed class ProxyMappingTests
                 client => client.RenameLocalIdentityAsync("New Name"),
                 identity);
         }
+
+        // Modules.
+        {
+            var query = new ModulesQuery(IncludeHealth: false, Page: new PageRequest(25, "cursor-1"));
+            var page = ClientTestData.ModulesPage(includeHealth: false, nextCursor: "cursor-2");
+            await ReplyCaseAsync<ModulesReply, ModulesPage>(
+                covered,
+                nameof(DaemonClient.QueryModulesAsync),
+                new QueryModulesCall(query),
+                new ModulesReply(page),
+                client => client.QueryModulesAsync(query),
+                page);
+        }
+        {
+            var detail = ClientTestData.ModuleDetail();
+            await ReplyCaseAsync<ModuleDetailReply, ModuleDetail>(
+                covered,
+                nameof(DaemonClient.GetModuleAsync),
+                new GetModuleCall("external-sample"),
+                new ModuleDetailReply(detail),
+                client => client.GetModuleAsync("external-sample"),
+                detail);
+        }
+        {
+            var query = new ModuleRegistryQuery(Refresh: true, Page: new PageRequest(25, "cursor-1"));
+            var page = ClientTestData.ModuleRegistryPage(nextCursor: "cursor-2");
+            await ReplyCaseAsync<ModuleRegistryReply, ModuleRegistryPage>(
+                covered,
+                nameof(DaemonClient.QueryModuleRegistryAsync),
+                new QueryModuleRegistryCall(query),
+                new ModuleRegistryReply(page),
+                client => client.QueryModuleRegistryAsync(query),
+                page);
+        }
     }
 
     private static async Task RunStartMappingsAsync(List<string> covered)

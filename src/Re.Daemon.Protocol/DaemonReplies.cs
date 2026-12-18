@@ -41,6 +41,9 @@ namespace Re.Daemon.Protocol;
 [JsonDerivedType(typeof(SettingsReply), "settings")]
 [JsonDerivedType(typeof(SettingReply), "setting")]
 [JsonDerivedType(typeof(LocalIdentityReply), "local-identity")]
+[JsonDerivedType(typeof(ModulesReply), "modules")]
+[JsonDerivedType(typeof(ModuleDetailReply), "module-detail")]
+[JsonDerivedType(typeof(ModuleRegistryReply), "module-registry")]
 // Operation start, outcome and stream-open replies.
 [JsonDerivedType(typeof(OperationStartedReply), "operation-started")]
 [JsonDerivedType(typeof(OperationOutcomeReply), "operation-outcome")]
@@ -150,6 +153,16 @@ public sealed record SettingReply([property: JsonRequired] SettingView Value) : 
 
 /// <summary>Local identity, or null before first use.</summary>
 public sealed record LocalIdentityReply(LocalIdentity? Value) : DaemonReply;
+
+/// <summary>One bounded page of the installed module inventory, audit and optional health observation.</summary>
+public sealed record ModulesReply([property: JsonRequired] ModulesPage Value) : DaemonReply;
+
+/// <summary>One installed module's detail and audit observation.</summary>
+public sealed record ModuleDetailReply([property: JsonRequired] ModuleDetail Value) : DaemonReply;
+
+/// <summary>One bounded page of verified signed module registry offers and install/update comparison.</summary>
+public sealed record ModuleRegistryReply(
+    [property: JsonRequired] ModuleRegistryPage Value) : DaemonReply;
 
 /// <summary>Acknowledgement of an operation start; <c>AlreadyRunning</c> is true when an existing
 /// operation matched the idempotency key and fingerprint.</summary>

@@ -47,6 +47,9 @@ namespace Re.Daemon.Protocol;
 [JsonDerivedType(typeof(SetSettingCall), "set-setting")]
 [JsonDerivedType(typeof(GetLocalIdentityCall), "get-local-identity")]
 [JsonDerivedType(typeof(RenameLocalIdentityCall), "rename-local-identity")]
+[JsonDerivedType(typeof(QueryModulesCall), "query-modules")]
+[JsonDerivedType(typeof(GetModuleCall), "get-module")]
+[JsonDerivedType(typeof(QueryModuleRegistryCall), "query-module-registry")]
 // Operation starts, each carrying a client-supplied idempotency key.
 [JsonDerivedType(typeof(SelectTargetCall), "select-target")]
 [JsonDerivedType(typeof(CreateTargetCall), "create-target")]
@@ -317,3 +320,12 @@ public sealed record WatchOperationCall(
 public sealed record WatchStateCall(
     [property: JsonRequired] StateCursor Cursor,
     StateQuery? Filter) : DaemonCall;
+
+/// <summary>Reads the installed module inventory and trust/health observation.</summary>
+public sealed record QueryModulesCall(ModulesQuery? Query) : DaemonCall;
+
+/// <summary>Reads one installed module's detail by id.</summary>
+public sealed record GetModuleCall([property: JsonRequired] string ModuleId) : DaemonCall;
+
+/// <summary>Reads and verifies signed module registry offers without installing.</summary>
+public sealed record QueryModuleRegistryCall(ModuleRegistryQuery? Query) : DaemonCall;

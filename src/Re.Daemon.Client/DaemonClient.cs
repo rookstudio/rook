@@ -690,6 +690,37 @@ public sealed partial class DaemonClient : IApplicationApi, IDaemonControl, IAsy
     }
 
     /// <inheritdoc />
+    public async Task<ModulesPage> QueryModulesAsync(
+        ModulesQuery? query = null, CancellationToken ct = default)
+    {
+        var reply = await CallAsync<ModulesReply>(
+            new QueryModulesCall(query), retryable: true, _options.CallTimeout, ct)
+            .ConfigureAwait(false);
+        return reply.Value;
+    }
+
+    /// <inheritdoc />
+    public async Task<ModuleDetail> GetModuleAsync(
+        string moduleId, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(moduleId);
+        var reply = await CallAsync<ModuleDetailReply>(
+            new GetModuleCall(moduleId), retryable: true, _options.CallTimeout, ct)
+            .ConfigureAwait(false);
+        return reply.Value;
+    }
+
+    /// <inheritdoc />
+    public async Task<ModuleRegistryPage> QueryModuleRegistryAsync(
+        ModuleRegistryQuery? query = null, CancellationToken ct = default)
+    {
+        var reply = await CallAsync<ModuleRegistryReply>(
+            new QueryModuleRegistryCall(query), retryable: true, _options.CallTimeout, ct)
+            .ConfigureAwait(false);
+        return reply.Value;
+    }
+
+    /// <inheritdoc />
     public async IAsyncEnumerable<StateEvent> WatchStateAsync(
         StateCursor cursor,
         StateQuery? filter = null,

@@ -4,6 +4,7 @@ using Re.Accounts;
 using Re.Application;
 using Re.Daemon.Client;
 using Re.Daemon.Protocol;
+using Re.Module.Sdk;
 using Re.Product;
 using Re.Product.Api;
 
@@ -763,6 +764,150 @@ internal static class ClientTestData
 
     internal static GameTargetCheckpointRestore CheckpointRestore(string id = "checkpoint-1") =>
         new(id, 1, 10, [], []);
+
+    internal static ModuleInfo ModuleInfo(
+        string id = "external-sample",
+        string version = "1.0.0",
+        ModuleHealthState? health = null) =>
+        new(
+            id,
+            version,
+            ModuleKinds.Extension,
+            "bundled",
+            "in-process",
+            "user",
+            "/modules",
+            "/modules/" + id,
+            "Re.Sample.ExternalModule.ExternalModule",
+            "Re.Sample.ExternalModule.dll",
+            Signed: false,
+            Verification: "unsigned",
+            Permissions: ["filesystem:read"],
+            Settings: ["sample-setting"],
+            Capabilities: ["example:hello"],
+            Games:
+            [
+                new ModuleGameContribution(
+                    "eco:fixture",
+                    "Fixture Game",
+                    new Dictionary<string, string>(StringComparer.Ordinal) { ["local"] = "fixture" },
+                    "game.exe",
+                    ["fixture"],
+                    ["java"]),
+            ],
+            Health: health ?? new ModuleHealthState(
+                id,
+                "loaded",
+                [],
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["re.sample.external"] = "active",
+                }));
+
+    internal static ModuleAuditSummary ModuleAudit() =>
+        new(
+            Healthy: true,
+            Errors: [],
+            Notes: ["trust store note"],
+            Revocation: "not-configured",
+            TrustStore: "absent",
+            TrustStorePath: "/modules/.trust/modules.json",
+            TrustRecords: 0);
+
+    internal static ModulesPage ModulesPage(
+        string id = "external-sample",
+        string catalogGeneration = "catalog-1",
+        long stateRevision = 17,
+        bool includeHealth = true,
+        string? nextCursor = null) =>
+        new(
+            [
+                ModuleInfo(
+                    id,
+                    health: includeHealth
+                        ? new ModuleHealthState(
+                            id,
+                            "loaded",
+                            [],
+                            new Dictionary<string, string>(StringComparer.Ordinal)
+                            {
+                                ["re.sample.external"] = "active",
+                            })
+                        : null),
+            ],
+            NextCursor: nextCursor,
+            Generation: catalogGeneration,
+            StateRevision: stateRevision,
+            DaemonEpoch: "epoch-1",
+            TrustMode: "permissive",
+            Root: "/modules",
+            BundledRoots: ["/bundle/modules"],
+            Audit: ModuleAudit(),
+            Warnings: ["Modules run as trusted code."],
+            DuplicateIds: [],
+            HealthAvailable: includeHealth,
+            ObservedAt: At);
+
+    internal static ModuleDetail ModuleDetail(
+        string id = "external-sample",
+        string catalogGeneration = "catalog-1",
+        long stateRevision = 17) =>
+        new(
+            ModuleInfo(id),
+            "permissive",
+            ModuleAudit(),
+            ["Modules run as trusted code."],
+            HealthAvailable: true,
+            catalogGeneration,
+            stateRevision);
+
+    internal static ModuleRegistryPage ModuleRegistryPage(
+        string catalogGeneration = "catalog-1",
+        long stateRevision = 17,
+        string? nextCursor = null) =>
+        new(
+            Items:
+            [
+                new ModuleOffer(
+                    "external-sample",
+                    "2.0.0",
+                    ModuleKinds.Extension,
+                    "External Sample",
+                    "A fixture registry offer.",
+                    Optional: false,
+                    Default: true,
+                    Group: "Samples",
+                    Tags: ["sample"],
+                    Platforms: ["linux"],
+                    Dependencies: [new ModuleOfferDependency("re.base", "^1.0.0")],
+                    PackageUrl: "https://example.invalid/packages/external-sample-2.0.0.tar.gz",
+                    Sha256: new string('a', 64),
+                    License: "MIT",
+                    Homepage: "https://example.invalid/external-sample",
+                    Source: "registry",
+                    Installed: true,
+                    InstalledVersion: "1.0.0",
+                    UpdateAvailable: true),
+            ],
+            NextCursor: nextCursor,
+            Generation: catalogGeneration,
+            StateRevision: stateRevision,
+            DaemonEpoch: "epoch-1",
+            Source: "https://example.invalid/registry.json",
+            Name: "Test Registry",
+            IssuedAt: At,
+            ExpiresAt: At.AddDays(30),
+            Stale: false,
+            Warning: "unsigned registry accepted under permissive trust",
+            Sources:
+            [
+                new ModuleRegistrySourceInfo(
+                    "Test Registry",
+                    "https://example.invalid/registry.json",
+                    Stale: false,
+                    Warning: null),
+            ],
+            HiddenForPlatform: 1);
 
     internal static LaunchOutcome Launch() =>
         new(true, true, true, 0, null, "consent", null, [], null, false, [], "session-1", false);

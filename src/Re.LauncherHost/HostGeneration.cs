@@ -760,6 +760,19 @@ internal sealed class HostGeneration : IAsyncDisposable
             string displayName, CancellationToken ct = default) =>
             Call(inner => inner.RenameLocalIdentityAsync(displayName, ct));
 
+        // ---- IModulesApi ----
+        public Task<ModulesPage> QueryModulesAsync(
+            ModulesQuery? query = null, CancellationToken ct = default) =>
+            Call(inner => inner.QueryModulesAsync(query, ct));
+
+        public Task<ModuleDetail> GetModuleAsync(
+            string moduleId, CancellationToken ct = default) =>
+            Call(inner => inner.GetModuleAsync(moduleId, ct));
+
+        public Task<ModuleRegistryPage> QueryModuleRegistryAsync(
+            ModuleRegistryQuery? query = null, CancellationToken ct = default) =>
+            Call(inner => inner.QueryModuleRegistryAsync(query, ct));
+
         // ---- IApplicationApi (process-scoped StateHub stream; no generation lease) ----
         public IAsyncEnumerable<StateEvent> WatchStateAsync(
             StateCursor cursor, StateQuery? filter = null, CancellationToken ct = default) =>

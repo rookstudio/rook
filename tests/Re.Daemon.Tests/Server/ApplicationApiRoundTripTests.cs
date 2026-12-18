@@ -1,6 +1,7 @@
 using System.Globalization;
 using FluentAssertions;
 using Re.Application;
+using Re.Daemon;
 using Re.Daemon.Client;
 using Re.Daemon.Protocol;
 using Re.Daemon.Tests.Client;
@@ -194,6 +195,119 @@ public sealed class ApplicationApiRoundTripTests
     }
 
     [Fact]
+    public async Task Daemon_client_roundtrips_read_only_module_inventory_detail_and_registry()
+    {
+        await using var fixture = await ServerFixture.CreateAsync(seedModule: true);
+        await fixture.StartServerAsync();
+        await using var client = fixture.CreateClient();
+
+        var overview = await client.GetOverviewAsync().WaitAsync(Timeout);
+        var generation = overview.CatalogGeneration;
+
+        var modules = await client.QueryModulesAsync().WaitAsync(Timeout);
+        modules.Generation.Should().Be(generation);
+        modules.StateRevision.Should().Be(overview.StateRevision);
+        modules.TrustMode.Should().Be("permissive");
+        modules.HealthAvailable.Should().BeTrue();
+        modules.Audit.Healthy.Should().BeTrue();
+        modules.Warnings.Should().NotBeEmpty();
+        var module = modules.Items.Should().ContainSingle(
+            item => item.Id == "external-sample").Subject;
+        module.Version.Should().Be("1.0.0");
+        module.Kind.Should().Be("extension");
+        module.Distribution.Should().Be("bundled");
+        module.Execution.Should().Be("in-process");
+        module.Origin.Should().Be("user");
+        module.Verification.Should().Be("unsigned");
+        module.Signed.Should().BeFalse();
+        module.Root.Should().Be(
+            Path.TrimEndingDirectorySeparator(Path.GetFullPath(fixture.Paths.UserModules)));
+        module.Directory.Should().Be(
+            Path.Combine(fixture.Paths.UserModules, "external-sample"));
+        module.Health.Should().NotBeNull();
+        module.Health!.State.Should().Be("loaded");
+        module.Health.Plugins.Should().ContainKey("re.sample.external")
+            .WhoseValue.Should().Be("active");
+
+        var withoutHealth = await client.QueryModulesAsync(
+            new ModulesQuery(IncludeHealth: false)).WaitAsync(Timeout);
+        withoutHealth.HealthAvailable.Should().BeFalse();
+        withoutHealth.Items.Should().OnlyContain(item => item.Health == null);
+
+        var detail = await client.GetModuleAsync("external-sample").WaitAsync(Timeout);
+        detail.Module.Id.Should().Be("external-sample");
+        detail.Module.Health!.State.Should().Be("loaded");
+        detail.TrustMode.Should().Be("permissive");
+        detail.Audit.Healthy.Should().BeTrue();
+        detail.HealthAvailable.Should().BeTrue();
+        detail.CatalogGeneration.Should().Be(generation);
+        detail.StateRevision.Should().Be(overview.StateRevision);
+
+        var missing = await ClientTestData.CaptureApiExceptionAsync(
+            () => client.GetModuleAsync("missing").WaitAsync(Timeout));
+        missing.Error.Code.Should().Be(ModuleErrorCodes.NotFound);
+
+        var registry = await client.QueryModuleRegistryAsync().WaitAsync(Timeout);
+        registry.Generation.Should().Be(generation);
+        registry.StateRevision.Should().Be(overview.StateRevision);
+        registry.Name.Should().Be("Fixture Registry");
+        var offer = registry.Items.Should().ContainSingle(
+            item => item.Id == "external-sample").Subject;
+        offer.Version.Should().Be("2.0.0");
+        offer.Kind.Should().Be("extension");
+        offer.Installed.Should().BeTrue();
+        offer.InstalledVersion.Should().Be("1.0.0");
+        offer.UpdateAvailable.Should().BeTrue();
+        offer.Dependencies.Should().BeEmpty();
+        registry.Sources.Should().ContainSingle(
+            source => source.Name == "Fixture Registry");
+    }
+
+    [Fact]
+    public async Task Daemon_maps_an_unloadable_registry_to_typed_registry_unavailable()
+    {
+        await using var fixture = await ServerFixture.CreateAsync();
+        foreach (var path in fixture.RegistryCachePaths)
+        {
+            File.WriteAllText(
+                path,
+                "{\"kind\":\"re.module-registry\",\"schemaVersion\":999}");
+        }
+        await fixture.StartServerAsync();
+        await using var client = fixture.CreateClient();
+
+        var error = await ClientTestData.CaptureApiExceptionAsync(
+            () => client.QueryModuleRegistryAsync().WaitAsync(Timeout));
+        error.Error.Code.Should().Be(ModuleErrorCodes.RegistryUnavailable);
+        error.Error.Details.Should().ContainKey("reason");
+        error.Error.Details!["reason"].Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public async Task Daemon_rejects_invalid_module_ids_and_defaults_null_module_queries()
+    {
+        await using var fixture = await ServerFixture.CreateAsync();
+        await fixture.StartServerAsync();
+        await using var raw = await RawDaemonClient.ConnectAsync(fixture.EndpointPaths);
+        raw.Hello.Should().NotBeNull();
+
+        var defaults = await raw.CallAsync(101, new QueryModulesCall(null)).WaitAsync(Timeout);
+        var snapshot = defaults.Should().BeOfType<ModulesReply>().Which.Value;
+        snapshot.HealthAvailable.Should().BeTrue();
+        snapshot.Items.Should().BeEmpty();
+
+        var invalid = await ClientTestData.CaptureApiExceptionAsync(
+            () => raw.CallAsync(102, new GetModuleCall("  ")).WaitAsync(Timeout));
+        invalid.Error.Code.Should().Be(ApiErrorCodes.ArgumentInvalid);
+
+        var registry = await raw.CallAsync(
+            103, new QueryModuleRegistryCall(null)).WaitAsync(Timeout);
+        registry.Should().BeOfType<ModuleRegistryReply>()
+            .Which.Value.Items.Should().ContainSingle(
+                offer => offer.Id == "external-sample");
+    }
+
+    [Fact]
     public async Task Outcome_union_roundtrips_registered_scalar_and_product_results()
     {
         await using var fixture = await ServerFixture.CreateAsync();
@@ -233,5 +347,137 @@ public sealed class ApplicationApiRoundTripTests
             .WaitAsync(Timeout))!;
         mismatch.IsSuccess.Should().BeFalse();
         mismatch.Error!.Code.Should().Be(ApiErrorCodes.OperationResultUnsupported);
+    }
+
+    [Fact]
+    public async Task Module_queries_follow_trust_policy_reloads()
+    {
+        await using var fixture = await ServerFixture.CreateAsync(seedModule: true);
+        await fixture.StartServerAsync();
+        await using var client = fixture.CreateClient();
+
+        var permissive = await client.QueryModulesAsync().WaitAsync(Timeout);
+        permissive.TrustMode.Should().Be("permissive");
+        permissive.Items.Should().Contain(module => module.Id == "external-sample");
+        permissive.Audit.Healthy.Should().BeTrue();
+        var permissiveRegistry = await client.QueryModuleRegistryAsync().WaitAsync(Timeout);
+        permissiveRegistry.Items.Should().Contain(offer => offer.Id == "external-sample");
+
+        var updated = await client.SetSettingAsync(ProductSettingKeys.TrustMode, "pinned")
+            .WaitAsync(Timeout);
+        updated.Value.Should().Be("pinned");
+        var pinned = await client.QueryModulesAsync().WaitAsync(Timeout);
+        pinned.TrustMode.Should().Be("pinned");
+        pinned.Items.Should().NotContain(module => module.Id == "external-sample");
+        pinned.Audit.Healthy.Should().BeFalse();
+        pinned.Audit.Errors.Should().NotBeEmpty();
+        var pinnedRegistry = await ClientTestData.CaptureApiExceptionAsync(
+            () => client.QueryModuleRegistryAsync().WaitAsync(Timeout));
+        pinnedRegistry.Error.Code.Should().Be(ModuleErrorCodes.RegistryUnavailable);
+
+        var restoredSetting = await client.SetSettingAsync(
+            ProductSettingKeys.TrustMode, "permissive").WaitAsync(Timeout);
+        restoredSetting.Value.Should().Be("permissive");
+        var restored = await client.QueryModulesAsync().WaitAsync(Timeout);
+        restored.TrustMode.Should().Be("permissive");
+        restored.Items.Should().Contain(module => module.Id == "external-sample");
+        restored.Audit.Healthy.Should().BeTrue();
+        var restoredRegistry = await client.QueryModuleRegistryAsync().WaitAsync(Timeout);
+        restoredRegistry.Items.Should().Contain(offer => offer.Id == "external-sample");
+    }
+
+    [Fact]
+    public async Task Daemon_reports_a_rejected_module_plugin_as_degraded_health()
+    {
+        await using var fixture = await ServerFixture.CreateAsync(seedConflictPlugin: true);
+        await fixture.StartServerAsync();
+        await using var client = fixture.CreateClient();
+
+        var page = await client.QueryModulesAsync().WaitAsync(Timeout);
+        var module = page.Items.Should().ContainSingle(
+            item => item.Id == "external-conflict").Subject;
+        module.Health.Should().NotBeNull();
+        module.Health!.State.Should().Be("degraded");
+        module.Health.Plugins.Should().ContainKey("re.platform.playstats")
+            .WhoseValue.Should().Be("rejected");
+        module.Health.Errors.Should().Contain(
+            error => error.Contains("already registered", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Daemon_reports_duplicate_root_module_ids_and_refuses_detail_lookup()
+    {
+        await using var fixture = await ServerFixture.CreateAsync(seedDuplicateRoot: true);
+        await fixture.StartServerAsync();
+        await using var client = fixture.CreateClient();
+
+        var page = await client.QueryModulesAsync().WaitAsync(Timeout);
+        page.DuplicateIds.Should().Contain("external-sample");
+        page.Items.Should().ContainSingle(item => item.Id == "external-sample");
+        page.Audit.Healthy.Should().BeFalse();
+        page.Audit.Errors.Should().Contain(
+            error => error.Contains("installed twice", StringComparison.Ordinal));
+
+        var detail = await ClientTestData.CaptureApiExceptionAsync(
+            () => client.GetModuleAsync("external-sample").WaitAsync(Timeout));
+        detail.Error.Code.Should().Be(ModuleErrorCodes.DuplicateId);
+    }
+
+    [Fact]
+    public async Task Daemon_pages_module_registry_and_rejects_a_stale_cursor()
+    {
+        await using var fixture = await ServerFixture.CreateAsync(
+            seedModule: true, registryOffers: 3);
+        await fixture.StartServerAsync();
+        await using var client = fixture.CreateClient();
+        var overview = await client.GetOverviewAsync().WaitAsync(Timeout);
+
+        var first = await client.QueryModuleRegistryAsync(
+            new ModuleRegistryQuery(Page: new PageRequest(2))).WaitAsync(Timeout);
+        first.Items.Should().HaveCount(2);
+        first.NextCursor.Should().NotBeNullOrWhiteSpace();
+        first.Generation.Should().Be(overview.CatalogGeneration);
+        first.StateRevision.Should().Be(overview.StateRevision);
+
+        var second = await client.QueryModuleRegistryAsync(
+            new ModuleRegistryQuery(Page: new PageRequest(2, first.NextCursor))).WaitAsync(Timeout);
+        second.Items.Should().ContainSingle();
+        second.NextCursor.Should().BeNull();
+
+        var staleFirst = await client.QueryModuleRegistryAsync(
+            new ModuleRegistryQuery(Page: new PageRequest(2))).WaitAsync(Timeout);
+        var updated = await client.SetSettingAsync(ProductSettingKeys.UpdateChannel, "beta")
+            .WaitAsync(Timeout);
+        updated.Value.Should().Be("beta");
+        var stale = await ClientTestData.CaptureApiExceptionAsync(
+            () => client.QueryModuleRegistryAsync(
+                new ModuleRegistryQuery(Page: new PageRequest(2, staleFirst.NextCursor)))
+                .WaitAsync(Timeout));
+        stale.Error.Code.Should().Be(ApiErrorCodes.StaleCursor);
+    }
+
+    [Fact]
+    public void Bounded_module_page_reply_fits_the_ordinary_frame_limit()
+    {
+        var page = new ModulesPage(
+            Enumerable.Range(0, 50)
+                .Select(index => ClientTestData.ModuleInfo($"module-{index:D2}"))
+                .ToArray(),
+            NextCursor: "next-cursor",
+            Generation: "catalog-1",
+            StateRevision: 17,
+            DaemonEpoch: "epoch-1",
+            TrustMode: "permissive",
+            Root: "/modules",
+            BundledRoots: ["/bundle/modules"],
+            Audit: ClientTestData.ModuleAudit(),
+            Warnings: ["Modules run as trusted code."],
+            DuplicateIds: [],
+            HealthAvailable: true,
+            ObservedAt: ProtocolTestData.At);
+
+        var frame = DaemonWireWriter.Prepare(DaemonFrameKind.Reply, 1, new ModulesReply(page));
+
+        frame.Body.Length.Should().BeLessThanOrEqualTo(DaemonLimits.MaxCallFrameBytes);
     }
 }

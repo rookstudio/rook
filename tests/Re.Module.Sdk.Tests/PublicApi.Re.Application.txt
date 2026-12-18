@@ -15,6 +15,9 @@ type Re.Application.Api.ApplicationApi
   method System.Threading.Tasks.Task<Re.Product.Api.EffectPlanView> PlanTargetSwitchAsync(System.String, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.GameCard> GetGameAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.LaunchPlanView> PreviewLaunchAsync(Re.Product.Api.LaunchCommand, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.ModuleDetail> GetModuleAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.ModuleRegistryPage> QueryModuleRegistryAsync(Re.Product.Api.ModuleRegistryQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.ModulesPage> QueryModulesAsync(Re.Product.Api.ModulesQuery, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.Api.AccountLoginOutcome>> StartLoginAsync(Re.Product.Api.AccountLoginCommand, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.Api.AccountRefreshOutcome>> RefreshAccountAsync(System.String, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.Api.AccountRemoveOutcome>> RemoveAccountAsync(System.String, Re.Product.Api.ConsentGrant, System.String, System.Threading.CancellationToken)
@@ -80,6 +83,7 @@ type Re.Application.Api.ApplicationApiDependencies
   property Re.Product.IGameTargetCheckpoints Checkpoints
   property Re.Product.IGameTargetRegistry Targets
   property Re.Product.ILocalIdentities LocalIdentities
+  property Re.Product.IModuleCatalogSource Modules
   property Re.Product.IPlayStats Stats
   property Re.Product.ISettingsService Settings
   property System.Action<System.Exception> ExternalStateProbeError

@@ -12,8 +12,9 @@ public static class ApplicationApiVersion
     /// <summary>Major contract version understood by this assembly.</summary>
     public const int Major = 1;
 
-    /// <summary>Minor contract version understood by this assembly.</summary>
-    public const int Minor = 0;
+    /// <summary>Minor contract version understood by this assembly. Minor 1 adds the read-only
+    /// module inventory, audit and registry queries.</summary>
+    public const int Minor = 1;
 
     /// <summary>The stable contract id a daemon handshake carries.</summary>
     public const string Contract = "re.application";

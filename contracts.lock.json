@@ -3,14 +3,14 @@
   "contracts": {
     "Re.Module.Contracts": {
       "state": "unstable",
-      "version": 26,
+      "version": 27,
       "file": "tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Contracts.txt",
-      "sha256": "a74b227ef4adb5493a87e87fbefc7177881401c7972a5a097073d0c79cd61dd5",
+      "sha256": "afc785338aed3f4a1d066ff30ec64796f42ae8e1dd814540956966d700fac0b3",
       "lastDecision": {
-        "date": "2026-12-15",
-        "reason": "Add launch extension and store integration seams; remove provider-specific external identity vocabulary; rename generic store icon",
+        "date": "2026-12-18",
+        "reason": "Record the typed CLI/module-contract surface changes from 6fc5c20",
         "adr": "",
-        "version": 26
+        "version": 27
       }
     }
   }

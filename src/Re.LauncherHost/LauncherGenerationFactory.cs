@@ -148,6 +148,10 @@ internal static class LauncherGenerationFactory
                 generationTrust,
                 revocations: revocations,
                 snapshotCacheRoot: Path.Combine(paths.Cache, "module-snapshots"));
+            // Publish the load observation before diagnostics, contribution application and plugin
+            // registration can add rejection/error state. Observing afterwards would overwrite a
+            // plugin rejection's degraded state with a fresh loaded/resolved view.
+            services.Require<ModuleHealthRegistry>().Observe(loaded);
             HostRuntime.ReportModuleDiagnostics(loaded, moduleWorker: false);
             HostRuntime.ApplyModuleContributions(services, loaded);
             HostRuntime.ApplyLaunchExtensions(services, loaded);
@@ -216,8 +220,9 @@ internal static class LauncherGenerationFactory
             await moduleHost.BuildAsync(ct).ConfigureAwait(false);
             afterActivation?.Invoke(moduleHost);
             RequireGenerationComponents(moduleHost);
-            services.Require<ModuleHealthRegistry>().ObserveHost(moduleHost, loaded);
-            services.Require<ModuleHealthRegistry>().ObserveDiagnostics(moduleHost, loaded);
+            var health = services.Require<ModuleHealthRegistry>();
+            health.ObserveHost(moduleHost, loaded);
+            health.ObserveDiagnostics(moduleHost, loaded);
 
             var descriptors = ModuleCatalogProjection.Descriptors(loaded);
             var catalog = CreateCatalogSnapshot(descriptors, NewCatalogGenerationId(), time.GetUtcNow());
@@ -301,6 +306,14 @@ internal static class LauncherGenerationFactory
             Launch = services.Find<LaunchWorkflow>(),
             ContentUpdates = services.Find<ContentUpdateWorkflow>(),
             ContentPacks = services.Find<ContentPackWorkflow>(),
+            Modules = new GenerationModuleCatalogSource(
+                launcher.Runtime.Paths,
+                launcher.Runtime.ModuleDeployment with { TrustPolicy = generation.TrustPolicy },
+                generation.Services,
+                generation.Modules,
+                generation.CatalogSnapshot,
+                generation.Revocations,
+                generation.RevocationError),
             CatalogGeneration = generation.CatalogSnapshot.Generation,
             CatalogDigest = generation.CatalogSnapshot.Digest,
             TrustMode = generation.TrustMode,

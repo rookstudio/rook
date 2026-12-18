@@ -85,7 +85,8 @@ internal sealed class HostRuntime : IDisposable
         KernelWorkspace workspace,
         SqliteAppStore store,
         LauncherHostOptions options,
-        Action<LauncherComposition>? configurePlatformPlugins)
+        Action<LauncherComposition>? configurePlatformPlugins,
+        IReadOnlyList<string>? bundledRoots = null)
     {
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(paths);
@@ -202,7 +203,7 @@ internal sealed class HostRuntime : IDisposable
         var moduleDeployment = new ModuleDeployment(
             moduleRoot,
             moduleTrust,
-            hasConfiguredModuleRoot ? [] : [bundledModuleRoot],
+            hasConfiguredModuleRoot ? [] : bundledRoots ?? [bundledModuleRoot],
             string.IsNullOrWhiteSpace(registrySource) ? null : registrySource)
         {
             RegistryTrustKeyPem = OfficialTrust.RegistryPublicKeyPem,

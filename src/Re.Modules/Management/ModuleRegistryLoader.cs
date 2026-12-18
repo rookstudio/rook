@@ -89,6 +89,7 @@ internal sealed class ModuleRegistryLoader
         bool refresh,
         CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         var configured = FirstNonEmpty(
             explicitSource,
             deployment.RegistrySource,
@@ -113,7 +114,9 @@ internal sealed class ModuleRegistryLoader
         bool refresh,
         CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         var read = await ReadDocumentAsync(source, refresh, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
         if (read.Json is null)
             return new ModuleRegistryLoad(null, source, null, read.Error);
 
@@ -435,6 +438,7 @@ internal sealed class ModuleRegistryLoader
         bool refresh,
         CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         var sourceUri = TryAbsoluteUri(source);
         if (sourceUri?.Scheme == Uri.UriSchemeHttp)
         {
@@ -479,6 +483,7 @@ internal sealed class ModuleRegistryLoader
             return new DocumentRead(fresh, null, false);
 
         var fetched = await FetchAsync(source, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
         if (fetched.Error is not null)
         {
             return TryReadText(cacheFile) is { } fallback
@@ -576,8 +581,12 @@ internal sealed class ModuleRegistryLoader
                 return (json, null);
             }
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception exception) when (exception is HttpRequestException
-            or TaskCanceledException
+            or OperationCanceledException
             or IOException
             or InvalidOperationException)
         {

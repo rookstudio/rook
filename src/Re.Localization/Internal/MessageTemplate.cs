@@ -37,16 +37,36 @@ internal sealed class PluralCountNode : MessageNode
 
 internal sealed class PluralNode(
     string name,
+    bool isOrdinal,
     IReadOnlyDictionary<long, IReadOnlyList<MessageNode>> exactBranches,
     IReadOnlyDictionary<string, IReadOnlyList<MessageNode>> keywordBranches) : MessageNode
 {
     internal string Name { get; } = name;
+
+    internal bool IsOrdinal { get; } = isOrdinal;
 
     internal IReadOnlyDictionary<long, IReadOnlyList<MessageNode>> ExactBranches { get; } = exactBranches;
 
     internal IReadOnlyDictionary<string, IReadOnlyList<MessageNode>> KeywordBranches { get; } = keywordBranches;
 
     internal IReadOnlyList<MessageNode> OtherBranch => KeywordBranches["other"];
+}
+
+internal enum ArgumentFormatKind
+{
+    Number,
+    Date,
+    Time,
+    List,
+}
+
+internal sealed class FormatNode(string name, ArgumentFormatKind kind, string style) : MessageNode
+{
+    internal string Name { get; } = name;
+
+    internal ArgumentFormatKind Kind { get; } = kind;
+
+    internal string Style { get; } = style;
 }
 
 internal sealed class SelectNode(
@@ -66,11 +86,31 @@ internal sealed class ArgumentSignature
 
     internal bool HasPlural { get; init; }
 
+    internal bool HasSelectOrdinal { get; init; }
+
     internal bool HasSelect { get; init; }
+
+    internal bool HasNumber { get; init; }
+
+    internal bool HasDate { get; init; }
+
+    internal bool HasTime { get; init; }
+
+    internal bool HasList { get; init; }
 
     internal long[] ExplicitPluralSelectors { get; init; } = [];
 
+    internal long[] ExplicitOrdinalSelectors { get; init; } = [];
+
     internal string[] SelectOptions { get; init; } = [];
+
+    internal string[] NumberStyles { get; init; } = [];
+
+    internal string[] DateStyles { get; init; } = [];
+
+    internal string[] TimeStyles { get; init; } = [];
+
+    internal string[] ListStyles { get; init; } = [];
 }
 
 internal sealed class MessageSignature
@@ -104,10 +144,21 @@ internal sealed class MessageSignature
                         break;
                     case PluralNode plural:
                         var pluralBuilder = Get(plural.Name);
-                        pluralBuilder.HasPlural = true;
+                        var selectors = plural.IsOrdinal
+                            ? pluralBuilder.ExplicitOrdinalSelectors
+                            : pluralBuilder.ExplicitSelectors;
+                        if (plural.IsOrdinal)
+                        {
+                            pluralBuilder.HasSelectOrdinal = true;
+                        }
+                        else
+                        {
+                            pluralBuilder.HasPlural = true;
+                        }
+
                         foreach (var selector in plural.ExactBranches.Keys)
                         {
-                            pluralBuilder.ExplicitSelectors.Add(selector);
+                            selectors.Add(selector);
                         }
 
                         foreach (var branch in plural.ExactBranches.Values)
@@ -131,6 +182,29 @@ internal sealed class MessageSignature
                         }
 
                         break;
+                    case FormatNode format:
+                        var formatBuilder = Get(format.Name);
+                        switch (format.Kind)
+                        {
+                            case ArgumentFormatKind.Number:
+                                formatBuilder.HasNumber = true;
+                                formatBuilder.NumberStyles.Add(format.Style);
+                                break;
+                            case ArgumentFormatKind.Date:
+                                formatBuilder.HasDate = true;
+                                formatBuilder.DateStyles.Add(format.Style);
+                                break;
+                            case ArgumentFormatKind.Time:
+                                formatBuilder.HasTime = true;
+                                formatBuilder.TimeStyles.Add(format.Style);
+                                break;
+                            case ArgumentFormatKind.List:
+                                formatBuilder.HasList = true;
+                                formatBuilder.ListStyles.Add(format.Style);
+                                break;
+                        }
+
+                        break;
                 }
             }
         }
@@ -144,9 +218,19 @@ internal sealed class MessageSignature
                 {
                     HasSimple = pair.Value.HasSimple,
                     HasPlural = pair.Value.HasPlural,
+                    HasSelectOrdinal = pair.Value.HasSelectOrdinal,
                     HasSelect = pair.Value.HasSelect,
+                    HasNumber = pair.Value.HasNumber,
+                    HasDate = pair.Value.HasDate,
+                    HasTime = pair.Value.HasTime,
+                    HasList = pair.Value.HasList,
                     ExplicitPluralSelectors = [.. pair.Value.ExplicitSelectors],
+                    ExplicitOrdinalSelectors = [.. pair.Value.ExplicitOrdinalSelectors],
                     SelectOptions = [.. pair.Value.SelectOptions],
+                    NumberStyles = [.. pair.Value.NumberStyles],
+                    DateStyles = [.. pair.Value.DateStyles],
+                    TimeStyles = [.. pair.Value.TimeStyles],
+                    ListStyles = [.. pair.Value.ListStyles],
                 };
             }
 
@@ -171,10 +255,30 @@ internal sealed class MessageSignature
 
         internal bool HasPlural { get; set; }
 
+        internal bool HasSelectOrdinal { get; set; }
+
         internal bool HasSelect { get; set; }
+
+        internal bool HasNumber { get; set; }
+
+        internal bool HasDate { get; set; }
+
+        internal bool HasTime { get; set; }
+
+        internal bool HasList { get; set; }
 
         internal SortedSet<long> ExplicitSelectors { get; } = [];
 
+        internal SortedSet<long> ExplicitOrdinalSelectors { get; } = [];
+
         internal SortedSet<string> SelectOptions { get; } = new(StringComparer.Ordinal);
+
+        internal SortedSet<string> NumberStyles { get; } = new(StringComparer.Ordinal);
+
+        internal SortedSet<string> DateStyles { get; } = new(StringComparer.Ordinal);
+
+        internal SortedSet<string> TimeStyles { get; } = new(StringComparer.Ordinal);
+
+        internal SortedSet<string> ListStyles { get; } = new(StringComparer.Ordinal);
     }
 }

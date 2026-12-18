@@ -30,11 +30,13 @@ public interface ILocalizationProvider
 {
     /// <summary>Resolves and renders <paramref name="key"/> using the provider's preferred locale
     /// chain. Placeholders without a supplied argument render best-effort text and report a
-    /// <see cref="LocalizationDiagnosticCode.MissingArgument"/> diagnostic. Plural category
-    /// selection follows the selected catalog's locale and the CLDR support policy documented on
-    /// <see cref="MessageFormatter"/>; when <paramref name="culture"/> is null, formatting also
-    /// uses the catalog locale, falling back to invariant formatting for tags unknown to the
-    /// platform.</summary>
+    /// <see cref="LocalizationDiagnosticCode.MissingArgument"/> diagnostic. Cardinal and ordinal
+    /// plural category selection follows the selected catalog's locale and the CLDR support
+    /// policy documented on <see cref="MessageFormatter"/>; when <paramref name="culture"/> is
+    /// null, number, date, time and list formatting also use the catalog locale, falling back to
+    /// invariant formatting for tags unknown to the platform. Interpolated arguments are bidi
+    /// protected against the selected catalog locale's base direction as documented on
+    /// <see cref="MessageFormatter"/>.</summary>
     LocalizedText Resolve(
         string key,
         IReadOnlyDictionary<string, object?>? arguments = null,

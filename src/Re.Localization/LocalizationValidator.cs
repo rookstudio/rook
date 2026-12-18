@@ -46,9 +46,9 @@ public static class LocalizationValidator
     /// <summary>Validates a translated catalog against its canonical source catalog: source
     /// locale relation, provenance and source hash for non-source locales, key coverage (full
     /// coverage by default; subset only with <see cref="LocalizationOverlayOptions.AllowSubset"/>),
-    /// argument names, argument kinds, select option sets and explicit plural <c>=N</c> branches.
-    /// Locale-specific plural category differences are accepted because plural categories vary by
-    /// language.</summary>
+    /// argument names, argument kinds, formatting styles, select option sets and explicit plural
+    /// and selectordinal <c>=N</c> branches. Locale-specific plural and ordinal category
+    /// differences are accepted because categories vary by language.</summary>
     public static LocalizationValidationResult ValidateOverlay(
         LocalizationCatalog source,
         LocalizationCatalog translation,
@@ -224,11 +224,16 @@ public static class LocalizationValidator
             var sourceArgument = pair.Value;
             if (sourceArgument.HasSimple != translatedArgument.HasSimple
                 || sourceArgument.HasPlural != translatedArgument.HasPlural
-                || sourceArgument.HasSelect != translatedArgument.HasSelect)
+                || sourceArgument.HasSelectOrdinal != translatedArgument.HasSelectOrdinal
+                || sourceArgument.HasSelect != translatedArgument.HasSelect
+                || sourceArgument.HasNumber != translatedArgument.HasNumber
+                || sourceArgument.HasDate != translatedArgument.HasDate
+                || sourceArgument.HasTime != translatedArgument.HasTime
+                || sourceArgument.HasList != translatedArgument.HasList)
             {
                 diagnostics.Add(new LocalizationDiagnostic(
                     LocalizationDiagnosticCode.ArgumentKindMismatch,
-                    $"Argument '{name}' in key '{key}' has a different placeholder/plural/select kind than the source.",
+                    $"Argument '{name}' in key '{key}' has a different placeholder/plural/selectordinal/select/format kind than the source.",
                     Key: key,
                     Argument: name,
                     Locale: locale));
@@ -257,6 +262,46 @@ public static class LocalizationValidator
                     Argument: name,
                     Locale: locale));
             }
+
+            if (sourceArgument.HasSelectOrdinal
+                && translatedArgument.HasSelectOrdinal
+                && !sourceArgument.ExplicitOrdinalSelectors.AsSpan().SequenceEqual(translatedArgument.ExplicitOrdinalSelectors))
+            {
+                diagnostics.Add(new LocalizationDiagnostic(
+                    LocalizationDiagnosticCode.PluralOptionMismatch,
+                    $"Argument '{name}' in key '{key}' does not define the same explicit selectordinal '=N' branches as the source.",
+                    Key: key,
+                    Argument: name,
+                    Locale: locale));
+            }
+
+            if (sourceArgument.HasNumber
+                && translatedArgument.HasNumber
+                && !sourceArgument.NumberStyles.AsSpan().SequenceEqual(translatedArgument.NumberStyles))
+            {
+                ReportStyleMismatch(name, key, locale, "number", diagnostics);
+            }
+
+            if (sourceArgument.HasDate
+                && translatedArgument.HasDate
+                && !sourceArgument.DateStyles.AsSpan().SequenceEqual(translatedArgument.DateStyles))
+            {
+                ReportStyleMismatch(name, key, locale, "date", diagnostics);
+            }
+
+            if (sourceArgument.HasTime
+                && translatedArgument.HasTime
+                && !sourceArgument.TimeStyles.AsSpan().SequenceEqual(translatedArgument.TimeStyles))
+            {
+                ReportStyleMismatch(name, key, locale, "time", diagnostics);
+            }
+
+            if (sourceArgument.HasList
+                && translatedArgument.HasList
+                && !sourceArgument.ListStyles.AsSpan().SequenceEqual(translatedArgument.ListStyles))
+            {
+                ReportStyleMismatch(name, key, locale, "list", diagnostics);
+            }
         }
 
         foreach (var name in translation.Arguments.Keys)
@@ -271,5 +316,20 @@ public static class LocalizationValidator
                     Locale: locale));
             }
         }
+    }
+
+    private static void ReportStyleMismatch(
+        string name,
+        string key,
+        string locale,
+        string formatKind,
+        List<LocalizationDiagnostic> diagnostics)
+    {
+        diagnostics.Add(new LocalizationDiagnostic(
+            LocalizationDiagnosticCode.ArgumentStyleMismatch,
+            $"Argument '{name}' in key '{key}' does not use the same {formatKind} formatting styles as the source.",
+            Key: key,
+            Argument: name,
+            Locale: locale));
     }
 }

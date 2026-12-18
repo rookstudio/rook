@@ -103,10 +103,7 @@ internal static class MessageParser
         return true;
     }
 
-    private static bool IsBidiControl(char character) =>
-        character is '\u200e' or '\u200f' or '\u061c'
-        || character is >= '\u202a' and <= '\u202e'
-        || character is >= '\u2066' and <= '\u2069';
+    private static bool IsBidiControl(char character) => BidiSafety.IsBidiControl(character);
 
     private sealed class MessageParseException : Exception;
 
@@ -244,27 +241,109 @@ internal static class MessageParser
                 Fail(LocalizationDiagnosticCode.MalformedMessage, $"Argument '{name}' is missing a type.");
             }
 
-            if (type is not ("plural" or "select"))
+            if (type is "plural" or "selectordinal" or "select")
+            {
+                SkipSyntaxWhitespace();
+                if (_position >= text.Length || text[_position] != ',')
+                {
+                    Fail(
+                        LocalizationDiagnosticCode.MalformedMessage,
+                        $"Expected ',' after argument type '{type}'.");
+                }
+
+                _position++;
+                return ParseBranches(
+                    name,
+                    isPluralLike: type is "plural" or "selectordinal",
+                    isOrdinal: type == "selectordinal",
+                    depth,
+                    inPlural);
+            }
+
+            if (type == "number")
+            {
+                return ParseFormatArgument(name, ArgumentFormatKind.Number);
+            }
+
+            if (type == "date")
+            {
+                return ParseFormatArgument(name, ArgumentFormatKind.Date);
+            }
+
+            if (type == "time")
+            {
+                return ParseFormatArgument(name, ArgumentFormatKind.Time);
+            }
+
+            if (type == "list")
+            {
+                return ParseFormatArgument(name, ArgumentFormatKind.List);
+            }
+
+            Fail(
+                LocalizationDiagnosticCode.UnsupportedArgumentType,
+                $"Argument '{name}' uses unsupported ICU type '{type}'; supported types are 'plural', 'selectordinal', 'select', 'number', 'date', 'time' and 'list'.",
+                name);
+            return null!;
+        }
+
+        private MessageNode ParseFormatArgument(string name, ArgumentFormatKind kind)
+        {
+            SkipSyntaxWhitespace();
+            if (_position >= text.Length)
+            {
+                Fail(LocalizationDiagnosticCode.MalformedMessage, $"Argument '{name}' is not closed.");
+            }
+
+            if (text[_position] == '}')
+            {
+                _position++;
+                return new FormatNode(name, kind, FormatStyles.GetDefault(kind));
+            }
+
+            if (text[_position] != ',')
             {
                 Fail(
-                    LocalizationDiagnosticCode.UnsupportedArgumentType,
-                    $"Argument '{name}' uses unsupported ICU type '{type}'; only 'plural' and 'select' are supported.",
+                    LocalizationDiagnosticCode.MalformedMessage,
+                    $"Expected ',' or '}}' after argument type for '{name}'.");
+            }
+
+            _position++;
+            SkipSyntaxWhitespace();
+            var style = ReadToken();
+            if (style.Length == 0)
+            {
+                Fail(
+                    LocalizationDiagnosticCode.MalformedMessage,
+                    $"Formatting argument '{name}' is missing a style name.");
+            }
+
+            if (!FormatStyles.IsSupported(kind, style))
+            {
+                Fail(
+                    LocalizationDiagnosticCode.UnsupportedArgumentStyle,
+                    $"Style '{style}' is not supported for argument '{name}'; allowed named styles are {FormatStyles.DescribeAllowed(kind)}.",
                     name);
             }
 
             SkipSyntaxWhitespace();
-            if (_position >= text.Length || text[_position] != ',')
+            if (_position >= text.Length || text[_position] != '}')
             {
                 Fail(
                     LocalizationDiagnosticCode.MalformedMessage,
-                    $"Expected ',' after argument type '{type}'.");
+                    $"Formatting argument '{name}' accepts only the single named style '{style}', not patterns, skeletons or markup.");
             }
 
             _position++;
-            return ParseBranches(name, type == "plural", depth, inPlural);
+            return new FormatNode(name, kind, style);
         }
 
-        private MessageNode ParseBranches(string name, bool isPlural, int depth, bool inPlural)
+        private MessageNode ParseBranches(
+            string name,
+            bool isPluralLike,
+            bool isOrdinal,
+            int depth,
+            bool inPlural)
         {
             var exact = new Dictionary<long, IReadOnlyList<MessageNode>>();
             var keywords = new Dictionary<string, IReadOnlyList<MessageNode>>(StringComparer.Ordinal);
@@ -280,7 +359,7 @@ internal static class MessageParser
                 {
                     Fail(
                         LocalizationDiagnosticCode.MalformedMessage,
-                        $"{(isPlural ? "Plural" : "Select")} expression for argument '{name}' is not closed.");
+                        $"{(isPluralLike ? (isOrdinal ? "Selectordinal" : "Plural") : "Select")} expression for argument '{name}' is not closed.");
                 }
 
                 if (text[_position] == '}')
@@ -322,7 +401,7 @@ internal static class MessageParser
                         $"Message exceeds the nesting depth limit of {limits.MaxNestingDepth}.");
                 }
 
-                var body = ParseNodes(stopAtClosingBrace: true, childDepth, inPlural: inPlural || isPlural);
+                var body = ParseNodes(stopAtClosingBrace: true, childDepth, inPlural: inPlural || isPluralLike);
                 if (_position >= text.Length || text[_position] != '}')
                 {
                     Fail(
@@ -332,7 +411,7 @@ internal static class MessageParser
 
                 _position++;
 
-                if (isPlural)
+                if (isPluralLike)
                 {
                     if (selector.StartsWith('='))
                     {
@@ -340,7 +419,7 @@ internal static class MessageParser
                         {
                             Fail(
                                 LocalizationDiagnosticCode.InvalidPluralOption,
-                                $"Plural selector '{selector}' is not a valid '=N' form.",
+                                $"{(isOrdinal ? "Selectordinal" : "Plural")} selector '{selector}' is not a valid '=N' form.",
                                 name);
                         }
 
@@ -361,7 +440,7 @@ internal static class MessageParser
                         {
                             Fail(
                                 LocalizationDiagnosticCode.InvalidPluralOption,
-                                $"'{selector}' is not a supported plural category.",
+                                $"'{selector}' is not a supported {(isOrdinal ? "selectordinal" : "plural")} category.",
                                 name);
                         }
 
@@ -416,8 +495,8 @@ internal static class MessageParser
                     name);
             }
 
-            return isPlural
-                ? new PluralNode(name, exact, keywords)
+            return isPluralLike
+                ? new PluralNode(name, isOrdinal, exact, keywords)
                 : new SelectNode(name, branches);
         }
 

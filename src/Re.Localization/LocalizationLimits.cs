@@ -38,6 +38,10 @@ public sealed record LocalizationLimits
     /// <summary>Maximum number of branches in one plural or select argument.</summary>
     public int MaxBranchesPerArgument { get; init; } = 32;
 
-    /// <summary>Maximum nesting depth of plural/select branches.</summary>
+    /// <summary>Maximum nesting depth of plural/select/selectordinal branches.</summary>
     public int MaxNestingDepth { get; init; } = 8;
+
+    /// <summary>Maximum number of items enumerated from a list formatting argument. Longer
+    /// sequences are truncated to this many leading items and reported.</summary>
+    public int MaxListItems { get; init; } = 64;
 }

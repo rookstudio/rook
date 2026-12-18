@@ -149,22 +149,41 @@ public sealed class MessageFormatterTests
     }
 
     [Theory]
-    [InlineData("gu-IN")]
-    [InlineData("zu-ZA")]
-    public void UnknownLanguagesFallBackToOtherInsteadOfEnglishRules(string cultureName)
+    [InlineData("gu-IN", 1, "one")]
+    [InlineData("zu-ZA", 1, "one")]
+    [InlineData("ga-IE", 2, "two")]
+    [InlineData("ga-IE", 3, "few")]
+    [InlineData("ga-IE", 10, "many")]
+    [InlineData("mt-MT", 0, "few")]
+    [InlineData("mt-MT", 11, "many")]
+    [InlineData("kw-GB", 1, "one")]
+    [InlineData("kw-GB", 21, "many")]
+    [InlineData("lt-LT", 2, "few")]
+    [InlineData("lv-LV", 0, "zero")]
+    public void UsesFullCldrRulesForAdditionalLanguages(
+        string cultureName,
+        int count,
+        string expectedCategory)
     {
-        const string Template = "{count, plural, one {one} other {other}}";
+        const string Template = "{count, plural, zero {zero} one {one} two {two} few {few} many {many} other {other}}";
 
-        RenderPlural(Template, 1, CultureInfo.GetCultureInfo(cultureName))
-            .Should().Be("other");
+        RenderPlural(Template, count, CultureInfo.GetCultureInfo(cultureName))
+            .Should().Be(expectedCategory);
     }
 
     [Fact]
-    public void InvariantCultureFallsBackToOtherPluralCategory()
+    public void InvariantCultureFallsBackToOtherPluralCategoryWithDiagnostic()
     {
         const string Template = "{count, plural, one {one} other {other}}";
 
-        RenderPlural(Template, 1, CultureInfo.InvariantCulture).Should().Be("other");
+        var result = MessageFormatter.Render(
+            Template,
+            new Dictionary<string, object?> { ["count"] = 1 },
+            CultureInfo.InvariantCulture);
+
+        result.Text.Should().Be("other");
+        result.Diagnostics.Should().ContainSingle(diagnostic =>
+            diagnostic.Code == LocalizationDiagnosticCode.UnsupportedLocale);
     }
 
     [Fact]
@@ -361,7 +380,7 @@ public sealed class MessageFormatterTests
     [InlineData("Hello }", LocalizationDiagnosticCode.MalformedMessage)]
     [InlineData("{}", LocalizationDiagnosticCode.InvalidArgumentName)]
     [InlineData("{1bad}", LocalizationDiagnosticCode.InvalidArgumentName)]
-    [InlineData("{name, number}", LocalizationDiagnosticCode.UnsupportedArgumentType)]
+    [InlineData("{name, spellout}", LocalizationDiagnosticCode.UnsupportedArgumentType)]
     [InlineData("{count, plural, one {x}}", LocalizationDiagnosticCode.MissingOtherBranch)]
     [InlineData("{count, plural, other {x} other {y}}", LocalizationDiagnosticCode.DuplicateBranch)]
     [InlineData("{count, plural, lot {x} other {y}}", LocalizationDiagnosticCode.InvalidPluralOption)]

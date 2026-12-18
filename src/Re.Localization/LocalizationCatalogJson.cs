@@ -15,7 +15,10 @@ namespace Re.Localization;
 /// object of key to ICU text), <c>locale</c> (optional, defaults to <c>sourceLocale</c>),
 /// <c>sourceLocale</c> (optional, defaults to <c>en</c>) and <c>provenance</c> (optional object
 /// with required <c>kind</c> and optional <c>provider</c>, <c>model</c>, <c>version</c> and
-/// <c>sourceHash</c>).</summary>
+/// <c>sourceHash</c>). Compact canonical output (<see cref="SerializeUtf8"/>) is used for hashing
+/// and signing; deterministic pretty output (<see cref="SerializePrettyUtf8"/>,
+/// <see cref="WritePrettyFile"/>) is intended for human-edited files and parses to the same
+/// content and <see cref="LocalizationCatalog.ContentHash"/>.</summary>
 public static class LocalizationCatalogJson
 {
     private const int MaxJsonDepth = 16;
@@ -121,31 +124,63 @@ public static class LocalizationCatalogJson
     }
 
     /// <summary>Writes a catalog as canonical JSON: fixed property order, entries sorted by key
-    /// in ordinal order, no insignificant whitespace and deterministic string escaping.</summary>
+    /// in ordinal order, no insignificant whitespace and deterministic string escaping. This is
+    /// the compact form used for hashing and signing.</summary>
     public static string Serialize(LocalizationCatalog catalog)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         return Encoding.UTF8.GetString(SerializeUtf8(catalog));
     }
 
-    /// <summary>Writes a catalog as canonical UTF-8 JSON bytes.</summary>
+    /// <summary>Writes a catalog as canonical UTF-8 JSON bytes: fixed property order, entries
+    /// sorted by key in ordinal order, no insignificant whitespace and no trailing newline.</summary>
     public static byte[] SerializeUtf8(LocalizationCatalog catalog)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         var buffer = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(buffer, CreateWriterOptions()))
         {
-            writer.WriteStartObject();
-            WriteContentProperties(writer, catalog.Locale, catalog.SourceLocale, catalog.Messages);
-            if (catalog.Provenance is not null)
-            {
-                WriteProvenance(writer, catalog.Provenance);
-            }
-
-            writer.WriteEndObject();
+            WriteCatalog(writer, catalog);
         }
 
         return buffer.WrittenSpan.ToArray();
+    }
+
+    /// <summary>Writes a catalog as deterministic pretty-printed JSON for human-edited files:
+    /// fixed property order, entries sorted by key in ordinal order, two-space indentation, LF
+    /// line endings and one trailing LF. Pretty and compact forms parse to the same content and
+    /// <see cref="LocalizationCatalog.ContentHash"/>; hashing and signing should keep using
+    /// <see cref="SerializeUtf8"/>.</summary>
+    public static string SerializePretty(LocalizationCatalog catalog)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        return Encoding.UTF8.GetString(SerializePrettyUtf8(catalog));
+    }
+
+    /// <summary>Writes a catalog as deterministic pretty-printed UTF-8 JSON bytes for files:
+    /// fixed property order, sorted entries, two-space indentation, LF line endings, no BOM and
+    /// one trailing LF.</summary>
+    public static byte[] SerializePrettyUtf8(LocalizationCatalog catalog)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer, CreatePrettyWriterOptions()))
+        {
+            WriteCatalog(writer, catalog);
+        }
+
+        buffer.Write("\n"u8);
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    /// <summary>Writes a catalog as a deterministic pretty-printed UTF-8 file without a BOM and
+    /// with LF line endings and one trailing LF. The file parses back to the same content and
+    /// <see cref="LocalizationCatalog.ContentHash"/> as the compact canonical form.</summary>
+    public static void WritePrettyFile(string path, LocalizationCatalog catalog)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        ArgumentNullException.ThrowIfNull(catalog);
+        File.WriteAllBytes(path, SerializePrettyUtf8(catalog));
     }
 
     internal static string ComputeContentHash(
@@ -550,6 +585,18 @@ public static class LocalizationCatalogJson
         return true;
     }
 
+    private static void WriteCatalog(Utf8JsonWriter writer, LocalizationCatalog catalog)
+    {
+        writer.WriteStartObject();
+        WriteContentProperties(writer, catalog.Locale, catalog.SourceLocale, catalog.Messages);
+        if (catalog.Provenance is not null)
+        {
+            WriteProvenance(writer, catalog.Provenance);
+        }
+
+        writer.WriteEndObject();
+    }
+
     private static void WriteContentProperties(
         Utf8JsonWriter writer,
         string locale,
@@ -607,6 +654,15 @@ public static class LocalizationCatalogJson
     private static JsonWriterOptions CreateWriterOptions() => new()
     {
         Indented = false,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    private static JsonWriterOptions CreatePrettyWriterOptions() => new()
+    {
+        Indented = true,
+        IndentCharacter = ' ',
+        IndentSize = 2,
+        NewLine = "\n",
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 

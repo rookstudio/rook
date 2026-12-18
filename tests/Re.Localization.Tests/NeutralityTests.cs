@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using FluentAssertions;
 
 namespace Re.Localization.Tests;
@@ -44,5 +45,62 @@ public sealed class NeutralityTests
         normalized.Should().Be("en-US");
         LocalizationLocale.TryNormalize("zh-hans-cn", out var chinese).Should().BeTrue();
         chinese.Should().Be("zh-Hans-CN");
+    }
+
+    [Fact]
+    public void LocalizationSourcesAreAotSafeAndUseNoReflectionOrDynamicSerialization()
+    {
+        var sourceRoot = FindLibrarySourceRoot();
+        Directory.Exists(sourceRoot).Should().BeTrue($"library source root '{sourceRoot}' must exist");
+
+        var files = Directory.EnumerateFiles(sourceRoot, "*.cs", SearchOption.AllDirectories)
+            .Where(path => !IsBuildOutput(sourceRoot, path))
+            .ToList();
+        files.Should().NotBeEmpty();
+
+        var forbidden = new[]
+        {
+            "System.Reflection",
+            "System.Linq.Expressions",
+            "JsonSerializer",
+            "JsonSerializerOptions",
+            "Activator.",
+            ".GetProperties(",
+            ".GetMethods(",
+            ".GetCustomAttributes",
+            ".MakeGenericType(",
+            ".MakeGenericMethod(",
+            "DynamicMethod",
+            "Assembly.Load",
+            "Type.GetType(",
+        };
+
+        foreach (var file in files)
+        {
+            var text = File.ReadAllText(file);
+            foreach (var token in forbidden)
+            {
+                text.Should().NotContain(
+                    token,
+                    $"AOT-safe localization source '{Path.GetRelativePath(sourceRoot, file)}' must not use reflection/dynamic serialization");
+            }
+        }
+
+        var project = File.ReadAllText(Path.Combine(sourceRoot, "Re.Localization.csproj"));
+        project.Should().Contain("<IsAotCompatible>true</IsAotCompatible>");
+    }
+
+    private static string FindLibrarySourceRoot([CallerFilePath] string testSourcePath = "")
+    {
+        var testDirectory = Path.GetDirectoryName(testSourcePath)!;
+        return Path.GetFullPath(Path.Combine(testDirectory, "..", "..", "src", "Re.Localization"));
+    }
+
+    private static bool IsBuildOutput(string root, string path)
+    {
+        var relative = Path.GetRelativePath(root, path);
+        var segments = relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]);
+        return segments.Contains("bin", StringComparer.Ordinal)
+            || segments.Contains("obj", StringComparer.Ordinal);
     }
 }

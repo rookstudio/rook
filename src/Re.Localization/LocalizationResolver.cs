@@ -6,11 +6,13 @@ namespace Re.Localization;
 /// locale it tries the exact normalized tag and then progressively shorter parent tags
 /// (<c>lang-region</c> -> <c>lang</c>), then the source locale chain, looking up the key per
 /// catalog so subset translations fall back per key. Rendering uses the selected catalog's
-/// locale for plural category selection and, when no culture is supplied, for number and
-/// argument formatting; unknown platform locale tags fall back to parent cultures or invariant
-/// formatting. Plural rules follow the CLDR support policy documented on
-/// <see cref="MessageFormatter"/>, with unsupported languages selecting <c>other</c>. Resolution
-/// never throws for missing keys or arguments.</summary>
+/// locale for cardinal/ordinal plural category selection and message base direction, and, when
+/// no culture is supplied, for number, date, time and list formatting; unknown platform locale
+/// tags fall back to parent cultures or invariant formatting. Plural rules follow the CLDR
+/// support policy documented on <see cref="MessageFormatter"/>, with unsupported languages
+/// selecting <c>other</c> and reporting a diagnostic. Interpolated argument text is bidi
+/// protected against the selected catalog locale's base direction as documented on
+/// <see cref="MessageFormatter"/>. Resolution never throws for missing keys or arguments.</summary>
 public sealed class LocalizationResolver : ILocalizationProvider
 {
     private readonly Dictionary<string, LocalizationCatalog> _catalogsByLocale;

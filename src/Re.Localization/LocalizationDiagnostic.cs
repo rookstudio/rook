@@ -41,31 +41,36 @@ public enum LocalizationDiagnosticCode
     /// <summary>A message template has malformed or unbalanced ICU syntax.</summary>
     MalformedMessage,
 
-    /// <summary>A plural/select expression nests deeper than the configured limit.</summary>
+    /// <summary>A plural/selectordinal/select expression nests deeper than the configured limit.</summary>
     NestingTooDeep,
 
     /// <summary>A message contains more argument expressions than the configured limit.</summary>
     TooManyArguments,
 
-    /// <summary>A plural/select expression has more branches than the configured limit.</summary>
+    /// <summary>A plural/selectordinal/select expression has more branches than the configured limit.</summary>
     TooManyBranches,
 
     /// <summary>An ICU argument name is empty, too long or outside the identifier subset.</summary>
     InvalidArgumentName,
 
-    /// <summary>An argument uses an ICU type other than <c>plural</c> or <c>select</c>.</summary>
+    /// <summary>An argument uses an ICU type outside the bounded subset (<c>plural</c>,
+    /// <c>selectordinal</c>, <c>select</c>, <c>number</c>, <c>date</c>, <c>time</c> and
+    /// <c>list</c>).</summary>
     UnsupportedArgumentType,
 
-    /// <summary>A plural branch selector is not a supported keyword or <c>=N</c> form.</summary>
+    /// <summary>A plural or selectordinal branch selector is not a supported keyword or
+    /// <c>=N</c> form.</summary>
     InvalidPluralOption,
 
     /// <summary>A select branch selector is not a valid option name.</summary>
     InvalidSelectOption,
 
-    /// <summary>A plural or select expression does not define the required <c>other</c> branch.</summary>
+    /// <summary>A plural, selectordinal or select expression does not define the required
+    /// <c>other</c> branch.</summary>
     MissingOtherBranch,
 
-    /// <summary>A plural or select expression defines the same branch selector twice.</summary>
+    /// <summary>A plural, selectordinal or select expression defines the same branch selector
+    /// twice.</summary>
     DuplicateBranch,
 
     /// <summary>Provenance metadata is malformed or lacks fields required by its kind.</summary>
@@ -98,7 +103,7 @@ public enum LocalizationDiagnosticCode
     /// <summary>Select branches do not define the same option set as the source.</summary>
     SelectOptionMismatch,
 
-    /// <summary>Plural explicit <c>=N</c> branches do not match the source.</summary>
+    /// <summary>Plural or selectordinal explicit <c>=N</c> branches do not match the source.</summary>
     PluralOptionMismatch,
 
     /// <summary>A requested message key is absent from every candidate catalog.</summary>
@@ -112,6 +117,21 @@ public enum LocalizationDiagnosticCode
 
     /// <summary>A key resolved through a fallback locale instead of the requested locale.</summary>
     FallbackUsed,
+
+    /// <summary>A formatting style is outside the supported named-style whitelist for its argument
+    /// type; patterns, skeletons, code and markup are never accepted.</summary>
+    UnsupportedArgumentStyle,
+
+    /// <summary>A translation uses a different formatting style than the source for the same
+    /// argument.</summary>
+    ArgumentStyleMismatch,
+
+    /// <summary>A locale has no bundled CLDR data for the requested plural, ordinal or list
+    /// operation; a safe fallback was used instead.</summary>
+    UnsupportedLocale,
+
+    /// <summary>A list formatting argument produced more items than the configured limit.</summary>
+    TooManyListItems,
 }
 
 /// <summary>One structured, non-throwing finding from parsing, validation or rendering.</summary>

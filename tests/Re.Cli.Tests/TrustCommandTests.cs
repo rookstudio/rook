@@ -36,6 +36,17 @@ public sealed class TrustCommandTests : IDisposable
             .And.Contain("RL_UPDATE_PREVIOUS_TRUST_KEY")
             .And.Contain("Consent");
         Directory.Exists(output).Should().BeFalse("a preview writes nothing");
+
+        var json = await harness.RunAsync(
+            ["--json", "trust", "rotate", current, next, "--role", "update", "--out", output]);
+        json.Exit.Should().Be(0);
+        using var document = System.Text.Json.JsonDocument.Parse(json.Written.Trim());
+        var data = document.RootElement.GetProperty("data");
+        data.GetProperty("role").GetString().Should().Be("update");
+        data.GetProperty("currentFingerprint").GetString().Should().NotBeNullOrWhiteSpace();
+        data.GetProperty("nextFingerprint").GetString().Should().NotBeNullOrWhiteSpace();
+        data.GetProperty("window").GetString().Should().Contain("RL_UPDATE_TRUST_KEY");
+        data.GetProperty("consent").GetString().Should().NotBeNullOrWhiteSpace();
     }
 
     [Fact]
@@ -58,6 +69,16 @@ public sealed class TrustCommandTests : IDisposable
         var environment = File.ReadAllText(Path.Combine(output, "rotation.env"));
         environment.Should().Contain($"RL_REVOCATION_TRUST_KEY={nextPath}")
             .And.Contain($"RL_REVOCATION_PREVIOUS_TRUST_KEY={currentPath}");
+
+        var json = await harness.RunAsync(
+            ["--json", "trust", "rotate", current, next, "--role", "revocation", "--out", output, "--yes"]);
+        json.Exit.Should().Be(0);
+        using var document = System.Text.Json.JsonDocument.Parse(json.Written.Trim());
+        var data = document.RootElement.GetProperty("data");
+        data.GetProperty("currentAnchor").GetString().Should().Be(currentPath);
+        data.GetProperty("nextAnchor").GetString().Should().Be(nextPath);
+        data.GetProperty("environment").GetString().Should().Be(
+            Path.Combine(output, "rotation.env"));
     }
 
     [Fact]

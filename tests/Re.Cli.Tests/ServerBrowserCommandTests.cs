@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -38,7 +39,34 @@ public sealed class ServerBrowserCommandTests
             CancellationToken.None);
 
         result.Succeeded.Should().BeFalse();
+        result.Error!.Code.Should().Be("servers.unavailable");
+        result.Payload.Should().BeOfType<LauncherServerBrowserList>();
         result.Fields.Should().Contain(field => field.Label == "Error");
+    }
+
+    [Fact]
+    public async Task JsonForwardsMultiWarningChildrenDeduplicatedWithNextFallback()
+    {
+        var registry = new ServerBrowserRegistry();
+        registry.Add(new MultiWarningBrowser());
+        var harness = await SurfaceFixture.BuildCliAsync(
+            SurfaceFixture.ConfigDir(),
+            (ServerBrowserProductPlugin.Id,
+                new ServerBrowserProductPlugin(registry),
+                TrustLevel.Trusted));
+
+        var run = await harness.RunAsync("--json", "servers");
+
+        run.Exit.Should().Be(0, run.Written + run.Error);
+        using var document = JsonDocument.Parse(run.Written.Trim());
+        var data = document.RootElement.GetProperty("data");
+        var warnings = data.GetProperty("warnings").EnumerateArray()
+            .Select(item => item.GetString())
+            .ToArray();
+        warnings.Should().Equal(
+            "first child warning",
+            "second child warning",
+            "legacy next fallback");
     }
 
     [Fact]
@@ -56,6 +84,7 @@ public sealed class ServerBrowserCommandTests
         result.Succeeded.Should().BeTrue();
         var payload = result.Payload.Should().BeOfType<LauncherServerBrowserList>().Subject;
         payload.Servers.Should().ContainSingle().Which.Id.Should().Be("good");
+        payload.Warnings.Should().ContainSingle().Which.Should().Contain("null server entry");
         result.Fields.Should().Contain(field => field.Label == "Warning");
     }
 
@@ -183,7 +212,7 @@ public sealed class ServerBrowserCommandTests
         var registry = new ServerBrowserRegistry();
         registry.Add(new JoinCapableBrowser("eco:refuse", "Refuse")
         {
-            Failure = new JoinRefusalException(ServerBrowserErrorCodes.JoinUnknown, "no such server"),
+            Failure = new ServerBrowserException(ServerBrowserErrorCodes.JoinUnknown, "no such server"),
         });
         var command = new ServerBrowserJoinCommand(new ServerBrowserSource(registry));
 
@@ -230,9 +259,24 @@ public sealed class ServerBrowserCommandTests
         }
     }
 
-    private sealed class JoinRefusalException(string code, string message) : Exception(message)
+    private sealed class MultiWarningBrowser : IServerBrowser
     {
-        public string Code { get; } = code;
+        public string GameId => "eco:multi";
+
+        public Task<LauncherServerBrowserList> ListAsync(
+            ServerBrowserQuery query, CancellationToken ct = default) =>
+            Task.FromResult(new LauncherServerBrowserList(
+                [new LauncherServerBrowserView("s1", "Multi", "tcp://multi", GameId)],
+                Next: "legacy next fallback")
+            {
+                Warnings =
+                [
+                    "first child warning",
+                    "second child warning",
+                    "first child warning",
+                    "   ",
+                ],
+            });
     }
 
     private sealed class NullBrowser : IServerBrowser

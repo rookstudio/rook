@@ -58,9 +58,12 @@ internal static class ModuleInventoryPresentation
             fields.Add(new ResultField("Warning", diagnostic));
 
         var healthFields = new List<ResultField>();
+        string? healthUnavailable = null;
         if (health)
-            healthFields.Add(new ResultField(
-                "Health", "unavailable in this passive snapshot; run an active command to refresh"));
+        {
+            healthUnavailable = "unavailable in this passive snapshot; run an active command to refresh";
+            healthFields.Add(new ResultField("Health", healthUnavailable));
+        }
         fields.AddRange(healthFields);
 
         var sections = new List<PresentationSection>();
@@ -135,6 +138,9 @@ internal static class ModuleInventoryPresentation
                 snapshot.Warning)
             {
                 BundledRoots = snapshot.BundledRoots,
+                Health = health ? [] : null,
+                Conflicts = health ? [] : null,
+                HealthUnavailable = healthUnavailable,
             });
     }
 
@@ -281,6 +287,10 @@ internal static class ModuleInventoryPresentation
                 Title = $"Findings ({errors.Length})",
             });
         }
+        var auditNotes = audit.Notes.ToArray();
+        var auditWarnings = new List<string>();
+        if (!string.IsNullOrWhiteSpace(snapshot.Warning))
+            auditWarnings.Add(snapshot.Warning);
         var notes = new List<PresentedField>(audit.Notes.Select(note =>
             PresentedField.Of("Warning", note)));
         notes.Add(PresentedField.Of("Warning", snapshot.Warning));
@@ -316,7 +326,7 @@ internal static class ModuleInventoryPresentation
                 Title = "Access by module",
             });
         }
-        return new RichProductResult(
+        var response = new RichProductResult(
             healthy,
             fields,
             new PresentationView(sections),
@@ -332,7 +342,17 @@ internal static class ModuleInventoryPresentation
                 snapshot.Warning)
             {
                 BundledRoots = snapshot.BundledRoots,
+                Warnings = auditWarnings,
+                Notes = auditNotes,
             });
+        return healthy
+            ? response
+            : response with
+            {
+                Error = new ProductError(
+                    "module.audit-failed",
+                    "The module audit reported findings: " + string.Join("; ", errors)),
+            };
     }
 
     private static ModuleListEntry ToListEntry(ModuleInventoryModule module) => new(

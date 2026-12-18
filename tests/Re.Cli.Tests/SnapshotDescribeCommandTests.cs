@@ -42,13 +42,11 @@ public sealed class SnapshotDescribeCommandTests
         var output = await new SnapshotDescribeCommand(new SnapshotWorkflow(host)).HandleAsync(
             new SnapshotDescribeInput("subject"), new NoContext(), CancellationToken.None);
 
-        var fields = output.Describe();
-        fields.Should().Contain(field => field.Label == "Covers" && field.Value == "subject/saves");
-        fields.Should().Contain(field => field.Label == "Covers" && field.Value == "subject/config");
-        fields.Should().Contain(field => field.Label == "Excluded"
-            && field.Value == "subject/mods — publisher-managed content");
-        fields.Should().Contain(field => field.Label == "Restorable"
-            && field.Value == "yes (byte-exact)");
+        var rendered = PresenterTestSupport.Render(new SnapshotDescribePresenter(), output).Text;
+        rendered.Should().Contain("subject/saves")
+            .And.Contain("subject/config")
+            .And.Contain("subject/mods — publisher-managed content")
+            .And.Contain("yes (byte-exact)");
     }
 
     [Fact]

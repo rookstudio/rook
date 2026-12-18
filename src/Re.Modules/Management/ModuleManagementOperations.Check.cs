@@ -1,6 +1,6 @@
 using System.Globalization;
-using Re.Modules;
 using Re.Module.Sdk;
+using Re.Modules;
 using Re.Product;
 using Re.Vocab.Core;
 
@@ -110,7 +110,10 @@ internal sealed partial class ModuleManagementOperations
                 new ResultField("Next", $"rl module pack \"{moduleDirectory}\""),
                 new ResultField("Warning", TrustWarning),
             ],
-            new ModuleCheckView(project, manifest.Id, assembly, abi.ActualText, input.Tests, input.Load));
+            new ModuleCheckView(project, manifest.Id, assembly, abi.ActualText, input.Tests, input.Load)
+            {
+                Warnings = [TrustWarning],
+            });
     }
 
     private static string? FindTestProject(string moduleDirectory)
@@ -131,4 +134,7 @@ internal sealed record ModuleCheckView(
     string Assembly,
     string Abi,
     bool Tests,
-    bool Loaded);
+    bool Loaded)
+{
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+}

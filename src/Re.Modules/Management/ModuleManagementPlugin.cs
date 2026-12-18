@@ -1,13 +1,14 @@
 using System.Formats.Tar;
 using System.Globalization;
 using System.IO.Compression;
+using System.Text.Json.Serialization;
 using Re.Abi;
 using Re.Contracts.Commands;
-using Re.Modules;
 using Re.Module.Sdk;
+using Re.Modules;
 using Re.Platform.Local;
-using Re.Vocab.Core;
 using Re.Product;
+using Re.Vocab.Core;
 
 namespace Re.Modules.Management;
 
@@ -31,6 +32,7 @@ public sealed class ModuleManagementPlugin(
     /// <summary>Registers the module list, install, verify and remove commands.</summary>
     public void Configure(IPluginBuilder builder)
     {
+        PayloadJson.Register(ModulesJsonContext.Default);
         var operations = new ModuleManagementOperations(deployment, services, startupRevocations, readOnly);
 
         // The command constructors resolve this export from the plugin's own container, so every
@@ -197,6 +199,7 @@ internal sealed record ModuleSchemaInput(
     string? Output = null);
 
 /// <summary>Installs a module package from a directory after data-only inspection.</summary>
+[Payload(typeof(ModuleInstallView))]
 [Command("re.modules/module.install", Summary = "Install a module package",
     Execution = CommandExecution.LongRunning,
     Description =
@@ -252,6 +255,7 @@ internal sealed record ModuleUpdateInput(
     string Source);
 
 /// <summary>Restores the most recent retained module directory.</summary>
+[Payload(typeof(ModuleRollbackView))]
 [Command("re.modules/module.rollback", Summary = "Roll back an installed module",
     Execution = CommandExecution.LongRunning,
     Description =
@@ -268,6 +272,7 @@ internal sealed record ModuleRollbackInput(
     [property: Argument("id", help: "The installed module id to roll back.")] string Id);
 
 /// <summary>Validates a module package without installing it.</summary>
+[Payload(typeof(ModuleVerifyView))]
 [Command("re.modules/module.verify", Summary = "Validate a module package without installing it",
     Execution = CommandExecution.ReadOnly,
     Description =
@@ -392,6 +397,7 @@ internal sealed record ModuleIndexVerifyInput(
     [property: Argument("index", help: "Signed module index JSON.")] string Index);
 
 /// <summary>Installs one package and its signed-index dependencies.</summary>
+[Payload(typeof(ModuleIndexInstallView))]
 [Command("re.modules/module.index.install", Summary = "Install a module from a signed index",
     Execution = CommandExecution.LongRunning,
     Description =
@@ -563,6 +569,7 @@ internal sealed record ModuleRegistryUpdateInput(
     bool Refresh = false);
 
 /// <summary>Writes the current receipt set to the writable root's lockfile.</summary>
+[Payload(typeof(ModuleLockView))]
 [Command("re.modules/module.lock", Summary = "Write the installed module lockfile",
     Execution = CommandExecution.LongRunning,
     Description =
@@ -602,6 +609,7 @@ internal sealed record ModuleRestoreInput(
 
 /// <summary>Explicitly accepts the current signer for installed module digests after a key
 /// rotation. This changes trust history only; it cannot make an invalid signature load.</summary>
+[Payload(typeof(ModuleTrustAcceptView))]
 [Command("re.modules/module.trust.accept", Summary = "Accept the current signer after a key rotation",
     Execution = CommandExecution.LongRunning,
     Description =
@@ -619,6 +627,7 @@ internal sealed record ModuleTrustAcceptInput(
     bool Yes = false);
 
 /// <summary>Prunes rebuildable registry downloads without touching installed modules.</summary>
+[Payload(typeof(ModuleCachePruneView))]
 [Command("re.modules/module.cache.prune", Summary = "Prune cached module downloads",
     Execution = CommandExecution.LongRunning,
     Description =
@@ -646,6 +655,7 @@ internal sealed record ModuleCachePruneInput(
     bool Yes = false);
 
 /// <summary>Removes an installed module after explicit confirmation.</summary>
+[Payload(typeof(ModuleRemoveView))]
 [Command("re.modules/module.remove", Summary = "Remove an installed module",
     Execution = CommandExecution.LongRunning,
     Description =
@@ -700,6 +710,22 @@ internal sealed record ModuleListEntry(
     public string Execution { get; init; } = ModuleExecution.InProcess;
 }
 
+/// <summary>One module's observed process health, as <c>module list --health</c> reads it.</summary>
+internal sealed record ModuleHealthView(
+    string ModuleId,
+    string State,
+    IReadOnlyList<string> Errors,
+    IReadOnlyDictionary<string, string> Plugins);
+
+/// <summary>One provider or game-card ownership conflict observed while listing health.</summary>
+internal sealed record ModuleConflictView(
+    string Source,
+    string Key,
+    string? Policy,
+    string? ExistingOwner,
+    string? IncomingOwner,
+    string? Reason);
+
 /// <summary>The typed payload of <c>module list</c>. <c>verification</c> is the evidence the
 /// non-executing manifest audit actually established; <c>diagnostics</c> carries manifests the
 /// audit skipped or rejected.</summary>
@@ -712,6 +738,19 @@ internal sealed record ModuleListView(
 {
     /// <summary>Read-only roots that ship with the launcher.</summary>
     public IReadOnlyList<string> BundledRoots { get; init; } = [];
+
+    /// <summary>Observed module/plugin health when <c>--health</c> asked for it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ModuleHealthView>? Health { get; init; }
+
+    /// <summary>Provider and game-card ownership conflicts observed for the health snapshot.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ModuleConflictView>? Conflicts { get; init; }
+
+    /// <summary>Why health could not be observed, when no live registry exists or the snapshot
+    /// is passive/empty; null when health entries were observed.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? HealthUnavailable { get; init; }
 }
 
 /// <summary>The typed payload of <c>module show</c>. The catalog comes from the manifest audit;
@@ -754,4 +793,10 @@ internal sealed record ModuleAuditView(
 {
     /// <summary>Read-only roots that ship with the launcher.</summary>
     public IReadOnlyList<string> BundledRoots { get; init; } = [];
+
+    /// <summary>All audit warnings, including the trust warning and feed/revocation warnings.</summary>
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+
+    /// <summary>Non-error receipt and lock observations the audit inspected.</summary>
+    public IReadOnlyList<string> Notes { get; init; } = [];
 }

@@ -17,6 +17,7 @@ internal sealed class AccountProductPlugin(
     /// <inheritdoc />
     public void Configure(IPluginBuilder builder)
     {
+        PayloadJson.Register(AccountJsonContext.Default);
         builder.Export<IAccountOperations>(_ => new AccountOperationsAdapter(
             accounts,
             service,

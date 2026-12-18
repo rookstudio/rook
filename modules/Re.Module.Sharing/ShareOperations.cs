@@ -550,8 +550,9 @@ internal sealed class ShareOperations(
                 new("Remote revision", check.Remote?.Revision.ToString(CultureInfo.InvariantCulture) ?? "—"),
                 new("Detail", check.Detail ?? "—"),
             };
-            return new RichProductResult(
-                CheckCompleted(check.Status),
+            var completed = CheckCompleted(check.Status);
+            var checkResult = new RichProductResult(
+                completed,
                 checkFields,
                 ProductPresentation.Panel(check.Record.Name, checkFields),
                 new LauncherShareCheckView(
@@ -559,6 +560,14 @@ internal sealed class ShareOperations(
                     check.Status,
                     check.Remote?.Revision ?? check.Record.Document.Revision,
                     check.Detail));
+            return completed
+                ? checkResult
+                : checkResult with
+                {
+                    Error = new ProductError(
+                        "share.check-failed",
+                        check.Detail ?? $"Share profile '{check.Record.Name}' check failed."),
+                };
         }
 
         var sync = await manager.SyncAsync(
@@ -629,7 +638,7 @@ internal sealed class ShareOperations(
             input.Check
                 ? succeeded ? "checked" : "check failed"
                 : result.Succeeded ? "current" : "attention needed"));
-        return new RichProductResult(
+        var response = new RichProductResult(
             succeeded,
             fields,
             ProductPresentation.Table(
@@ -655,6 +664,16 @@ internal sealed class ShareOperations(
                     item.Status,
                     item.Revision,
                     item.Detail)).ToArray()));
+        return succeeded
+            ? response
+            : response with
+            {
+                Error = new ProductError(
+                    "share.sync-failed",
+                    input.Check
+                        ? "One or more shared profile feeds could not be read."
+                        : "One or more shared profiles need attention."),
+            };
     }
 
     private async Task<ProductCommandResult> PolicyAsync(
@@ -860,6 +879,7 @@ internal sealed class ShareOperations(
             record.PublishedRevisionId)
         {
             AutoApply = record.AutoApply,
+            CaptureWarning = record.CaptureWarning,
             History = record.History
                 .Select(entry => new LauncherShareRevisionView(
                     entry.Revision,

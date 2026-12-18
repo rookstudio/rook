@@ -109,8 +109,7 @@ public sealed class DynamicCommandTests
 
         captured.Exit.Should().Be(0);
         captured.Written.Should().Contain("\"message\":\"hi\"");
-        captured.Written.Should().Contain("\"payloadType\":\"DynHello\"");
-        captured.Written.Should().Contain("\"schemaVersion\"");
+        captured.Written.Should().NotContain("payloadType").And.NotContain("schemaVersion");
 
         var catalog = await app.Registry.GetCatalogAsync();
         catalog.TryGetRoot("hello", out var hello).Should().BeTrue();
@@ -140,6 +139,29 @@ public sealed class DynamicCommandTests
 
         captured.Exit.Should().Be(0);
         captured.Written.Should().Contain("hi");
+    }
+
+    [Fact]
+    public async Task DynamicCollectionResultRendersAsItemsAndMachineArray()
+    {
+        var source = Source();
+        source.ResultFactory = _ => new[] { new EchoResult("a"), new EchoResult("b") };
+        var (app, output, error) = await AppAsync(source);
+
+        var human = await RunAsync(app, output, error, "hello", "x");
+
+        human.Exit.Should().Be(0);
+        human.Written.Should().Contain("Message").And.Contain("a").And.Contain("b");
+        human.Written.Should().NotContain("[{\"message\"");
+
+        var machine = await RunAsync(app, output, error, "--json", "hello", "x");
+
+        machine.Exit.Should().Be(0);
+        using var document = System.Text.Json.JsonDocument.Parse(machine.Written.Trim());
+        var data = document.RootElement.GetProperty("data");
+        data.ValueKind.Should().Be(System.Text.Json.JsonValueKind.Array);
+        data.EnumerateArray().Select(item => item.GetProperty("message").GetString())
+            .Should().Equal("a", "b");
     }
 
     [Fact]
@@ -323,6 +345,7 @@ public sealed class DynamicCommandTests
         public required IReadOnlyList<CommandDeclaration> Commands { get; init; }
         public Exception? ListFailure { get; init; }
         public Task<IReadOnlyList<CommandDeclaration>>? Pending { get; init; }
+        public Func<DynamicCommandInvocation, object?>? ResultFactory { get; set; }
 
         public DynamicCommandInvocation? LastInvocation { get; private set; }
         public DynamicCompletionRequest? LastCompletion { get; private set; }
@@ -343,6 +366,8 @@ public sealed class DynamicCommandTests
             DynamicCommandInvocation invocation, CancellationToken ct = default)
         {
             LastInvocation = invocation;
+            if (ResultFactory is not null)
+                return ValueTask.FromResult(ResultFactory(invocation));
             return ValueTask.FromResult<object?>(new EchoResult(
                 invocation.Values.TryGetValue("name", out var name) && name is string text
                     ? text

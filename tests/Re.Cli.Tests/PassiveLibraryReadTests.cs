@@ -265,9 +265,7 @@ public sealed class PassiveLibraryReadTests
         all.Error.Should().BeEmpty();
         using (var document = JsonDocument.Parse(all.Output.Trim()))
         {
-            var data = document.RootElement.GetProperty("data");
-            data.GetProperty("payloadType").GetString().Should().Be("LibraryEntryList");
-            var payload = data.GetProperty("payload");
+            var payload = document.RootElement.GetProperty("data");
             payload.GetProperty("total").GetInt32().Should().Be(2);
             var games = payload.GetProperty("games").EnumerateArray().ToArray();
             games.Should().HaveCount(2);
@@ -287,12 +285,6 @@ public sealed class PassiveLibraryReadTests
             {
                 row.TryGetProperty(field, out _).Should().BeTrue($"active library JSON has '{field}'");
             }
-            var fields = data.GetProperty("fields").EnumerateArray()
-                .Select(item => (
-                    item.GetProperty("label").GetString(),
-                    item.GetProperty("value").GetString()))
-                .ToArray();
-            fields.Should().Contain(("Games", "2")).And.Contain(("Total", "2"));
         }
 
         var hidden = await RunPassiveAsync(layout.Paths, now, "--json", "library", "list",
@@ -300,7 +292,7 @@ public sealed class PassiveLibraryReadTests
         hidden.Exit.Should().Be(0, hidden.Error);
         using (var document = JsonDocument.Parse(hidden.Output.Trim()))
         {
-            var payload = document.RootElement.GetProperty("data").GetProperty("payload");
+            var payload = document.RootElement.GetProperty("data");
             payload.GetProperty("total").GetInt32().Should().Be(3);
             payload.GetProperty("games").EnumerateArray().Select(game => game.GetProperty("id").GetString())
                 .Should().Equal("eco:alpha", "eco:beta", "demo");
@@ -311,7 +303,7 @@ public sealed class PassiveLibraryReadTests
         filtered.Exit.Should().Be(0, filtered.Error);
         using (var document = JsonDocument.Parse(filtered.Output.Trim()))
         {
-            var payload = document.RootElement.GetProperty("data").GetProperty("payload");
+            var payload = document.RootElement.GetProperty("data");
             payload.GetProperty("total").GetInt32().Should().Be(1);
             payload.GetProperty("games").EnumerateArray().Single()
                 .GetProperty("id").GetString().Should().Be("eco:alpha");
@@ -343,19 +335,12 @@ public sealed class PassiveLibraryReadTests
         using (var document = JsonDocument.Parse(show.Output.Trim()))
         {
             var data = document.RootElement.GetProperty("data");
-            data.GetProperty("payloadType").GetString().Should().Be("LibraryEntryDetail");
-            var entry = data.GetProperty("payload").GetProperty("entry");
+            var entry = data.GetProperty("entry");
             entry.GetProperty("id").GetString().Should().Be("eco:forest");
             entry.GetProperty("owningStore").GetString().Should().Be("steam");
             entry.GetProperty("externalIdentity").GetProperty("value").GetString().Should().Be("100");
             entry.GetProperty("targets").EnumerateArray().Single()
                 .GetProperty("activity").GetProperty("sessionId").GetString().Should().Be("s1");
-            var fields = data.GetProperty("fields").EnumerateArray()
-                .Select(item => (
-                    item.GetProperty("label").GetString(),
-                    item.GetProperty("value").GetString()))
-                .ToArray();
-            fields.Should().Contain(("Id", "eco:forest")).And.Contain(("Ready", "yes"));
         }
 
         var shortId = await RunPassiveAsync(layout.Paths, now, "--json", "library", "show", "demo");
@@ -390,17 +375,15 @@ public sealed class PassiveLibraryReadTests
         using (var document = JsonDocument.Parse(staleList.Output.Trim()))
         {
             var data = document.RootElement.GetProperty("data");
-            var fields = data.GetProperty("fields").EnumerateArray()
-                .Select(item => (
-                    item.GetProperty("label").GetString(),
-                    item.GetProperty("value").GetString()))
-                .ToArray();
-            fields.Should().Contain(("Status", "stale"));
-            fields.Should().Contain(field => field.Item1 == "Age"
-                && field.Item2!.EndsWith("ago", StringComparison.Ordinal));
-            data.GetProperty("payload").GetProperty("games").EnumerateArray().Single()
+            data.GetProperty("status").GetString().Should().Be("stale");
+            data.GetProperty("age").GetString().Should().NotBeNullOrWhiteSpace();
+            data.GetProperty("observed").GetString().Should().NotBeNullOrWhiteSpace();
+            data.GetProperty("games").EnumerateArray().Single()
                 .GetProperty("stale").GetBoolean().Should().BeTrue();
         }
+        var staleListText = await RunPassiveAsync(layout.Paths, now, "library", "list");
+        staleListText.Exit.Should().Be(0, staleListText.Error);
+        staleListText.Output.Should().Contain("stale").And.MatchRegex(@"\d+m ago");
         File.ReadAllBytes(store.SnapshotPath).Should().Equal(before);
         var staleShow = await RunPassiveAsync(layout.Paths, now, "--json", "library", "show",
             "eco:forest");
@@ -408,13 +391,11 @@ public sealed class PassiveLibraryReadTests
         using (var document = JsonDocument.Parse(staleShow.Output.Trim()))
         {
             var data = document.RootElement.GetProperty("data");
-            data.GetProperty("payload").GetProperty("entry").GetProperty("stale")
+            data.GetProperty("entry").GetProperty("stale")
                 .GetBoolean().Should().BeTrue();
-            data.GetProperty("fields").EnumerateArray()
-                .Select(item => (
-                    item.GetProperty("label").GetString(),
-                    item.GetProperty("value").GetString()))
-                .Should().Contain(("Status", "stale"));
+            data.GetProperty("status").GetString().Should().Be("stale");
+            data.GetProperty("age").GetString().Should().NotBeNullOrWhiteSpace();
+            data.GetProperty("observed").GetString().Should().NotBeNullOrWhiteSpace();
         }
 
         File.WriteAllText(store.SnapshotPath, "{ corrupt");
@@ -423,24 +404,28 @@ public sealed class PassiveLibraryReadTests
         using (var document = JsonDocument.Parse(corrupt.Output.Trim()))
         {
             var data = document.RootElement.GetProperty("data");
-            var fields = data.GetProperty("fields").EnumerateArray()
-                .Select(item => (
-                    item.GetProperty("label").GetString(),
-                    item.GetProperty("value").GetString()))
-                .ToArray();
-            fields.Should().Contain(("Status", "unknown"));
-            fields.Should().Contain(("Age", "unknown"));
-            fields.Should().Contain(field => field.Item1 == "Reason"
-                && field.Item2!.Contains("corrupt", StringComparison.Ordinal));
-            data.GetProperty("payload").GetProperty("games").GetArrayLength().Should().Be(0);
-            data.GetProperty("payload").GetProperty("total").GetInt32().Should().Be(0);
+            data.GetProperty("games").GetArrayLength().Should().Be(0);
+            data.GetProperty("total").GetInt32().Should().Be(0);
+            data.GetProperty("status").GetString().Should().Be("unknown");
+            data.GetProperty("reason").GetString().Should().Contain("corrupt");
         }
+        var corruptText = await RunPassiveAsync(layout.Paths, now, "library", "list");
+        corruptText.Output.Should().Contain("unknown").And.Contain("corrupt");
 
         using var fresh = new Layout();
-        var missing = await RunPassiveAsync(fresh.Paths, now, "--json", "library", "list");
+        var missing = await RunPassiveAsync(fresh.Paths, now, "library", "list");
         missing.Exit.Should().Be(0, missing.Error);
         missing.Output.Should().Contain("unknown");
         missing.Output.Should().Contain("No library snapshot");
+        var missingJson = await RunPassiveAsync(fresh.Paths, now, "--json", "library", "list");
+        missingJson.Exit.Should().Be(0, missingJson.Error);
+        using (var document = JsonDocument.Parse(missingJson.Output.Trim()))
+        {
+            var data = document.RootElement.GetProperty("data");
+            data.GetProperty("games").GetArrayLength().Should().Be(0);
+            data.GetProperty("status").GetString().Should().Be("unknown");
+            data.GetProperty("reason").GetString().Should().Contain("No library snapshot");
+        }
         Directory.Exists(fresh.Paths.Data).Should().BeFalse(
             "a passive read must not create the data or catalog store");
         Directory.Exists(fresh.Paths.Config).Should().BeFalse();

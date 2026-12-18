@@ -27,7 +27,20 @@ internal sealed class TrustProductPlugin : IPlugin
     public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
 }
 
+/// <summary>Typed machine payload of <c>trust rotate</c>.</summary>
+internal sealed record TrustRotationPayload(
+    string Role,
+    string CurrentFingerprint,
+    string NextFingerprint,
+    string? Window = null,
+    string? Consent = null,
+    string? CurrentAnchor = null,
+    string? NextAnchor = null,
+    string? Environment = null,
+    string? Next = null);
+
 /// <summary>Validates and materializes a rotation-window bundle after a preview.</summary>
+[Payload(typeof(TrustRotationPayload))]
 [Command("re.product/trust.rotate", Summary = "Stage a trust-anchor rotation window",
     Execution = CommandExecution.Standard,
     Description =
@@ -78,16 +91,23 @@ internal sealed class TrustRotateCommand : ICommand<TrustRotateInput, ProductCom
             };
         if (!input.Yes)
         {
+            var window = string.Join(Environment.NewLine, variables);
+            const string consent = "Re-run with --out DIR --yes to write the anchors and rotation.env.";
             return new ProductCommandResult(
                 true,
                 [
                     new ResultField("Role", plan.Role),
                     new ResultField("Current fingerprint", plan.CurrentFingerprint),
                     new ResultField("Next fingerprint", plan.NextFingerprint),
-                    new ResultField("Window", string.Join(Environment.NewLine, variables)),
-                    new ResultField(
-                        "Consent", "Re-run with --out DIR --yes to write the anchors and rotation.env."),
-                ]);
+                    new ResultField("Window", window),
+                    new ResultField("Consent", consent),
+                ],
+                new TrustRotationPayload(
+                    plan.Role,
+                    plan.CurrentFingerprint,
+                    plan.NextFingerprint,
+                    Window: window,
+                    Consent: consent));
         }
 
         if (string.IsNullOrWhiteSpace(input.Out))
@@ -143,6 +163,11 @@ internal sealed class TrustRotateCommand : ICommand<TrustRotateInput, ProductCom
                 "trust.write", $"Could not write the rotation window: {exception.Message}");
         }
 
+        const string next =
+            "Commit the next anchor to OfficialTrust and scripts/install.sh, "
+            + "then publish a transition release with the new key as "
+            + "UPDATE_SIGNING_KEY and the old key as UPDATE_PREVIOUS_SIGNING_KEY; remove "
+            + "the previous key after the rollout.";
         return new ProductCommandResult(
             true,
             [
@@ -152,12 +177,16 @@ internal sealed class TrustRotateCommand : ICommand<TrustRotateInput, ProductCom
                 new ResultField("Current anchor", currentPath),
                 new ResultField("Next anchor", nextPath),
                 new ResultField("Environment", environmentPath),
-                new ResultField(
-                    "Next", "Commit the next anchor to OfficialTrust and scripts/install.sh, "
-                    + "then publish a transition release with the new key as "
-                    + "UPDATE_SIGNING_KEY and the old key as UPDATE_PREVIOUS_SIGNING_KEY; remove "
-                    + "the previous key after the rollout."),
-            ]);
+                new ResultField("Next", next),
+            ],
+            new TrustRotationPayload(
+                plan.Role,
+                plan.CurrentFingerprint,
+                plan.NextFingerprint,
+                CurrentAnchor: currentPath,
+                NextAnchor: nextPath,
+                Environment: environmentPath,
+                Next: next));
     }
 
     private static bool TryRead(

@@ -1,13 +1,8 @@
 using System.Collections.Immutable;
-using System.Reflection;
-using System.Text.Json;
-using System.Text.Json.Nodes;
-using System.Text.Json.Serialization;
 using Re.Abi;
 using Re.Cli.UiKit;
-using Re.Product;
-using Re.Vocab.Core;
 using Re.Contracts.Commands;
+using Re.Product.Api;
 using Re.Host;
 using Respect.CommandLine;
 using Spectre.Console;
@@ -22,15 +17,6 @@ namespace Re.Cli;
 /// contributions, commands become handlers, completers become providers.</summary>
 internal static class RespectAdapter
 {
-    /// <summary>Machine-readable shape: camelCase members and enum names as strings — the
-    /// output contract since the first release; reflection-based because the result type is
-    /// known only at run time.</summary>
-    private static readonly JsonSerializerOptions MachineJson = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        Converters = { new JsonStringEnumConverter() },
-    };
-
     public static IReadOnlyList<CommandContribution> ToContributions(
         PluginId pluginId, IReadOnlyList<CommandDeclaration> declarations)
     {
@@ -305,121 +291,141 @@ internal static class RespectAdapter
         };
     }
 
-    /// <summary>Machine-readable stdout is the envelope: the result is handed over as data and
-    /// nothing is drawn there. The declaration's payload type is part of that data, so a surface
-    /// never has to infer which shape it received from the command it happened to run.</summary>
-    private static CommandResult RenderMachineResult(
-        CommandContext context, ApplicationOptions options, CommandDeclaration declaration, object result)
+    /// <summary>The single result output path: resolve the presenter for the handler's result,
+    /// turn it into the typed CLI boundary, and either write the machine envelope or draw one
+    /// terminal page. There is no separate machine renderer and no field-label inspection.</summary>
+    internal static Task<CommandResult> RenderResultAsync(
+        CommandContext context,
+        ApplicationOptions options,
+        CommandDeclaration declaration,
+        object result,
+        CliPresenterRegistry presenters,
+        NextActionResolver nextActions,
+        CancellationToken ct)
     {
-        var node = JsonSerializer.SerializeToNode(result, result.GetType(), MachineJson);
-        if (node is JsonObject obj && declaration.PayloadType is { Length: > 0 } payloadType)
-        {
-            obj["payloadType"] = payloadType;
-            if (!obj.ContainsKey("schemaVersion"))
-                obj["schemaVersion"] = LauncherContract.Version;
-        }
-        WriteMachineFailure(result, context.Output);
-        return CompleteResult(result, options.Name).WithData(node);
-    }
+        // Dispatch lookup by result type only: the presenter owns payload serialization and
+        // terminal drawing, so this runtime type check is neither reflection binding nor scraping.
+        var presenter = presenters.Resolve(result.GetType());
+        var presented = presenter.ToResult(result);
+        var exitCode = CliExitCodes.Map(presented);
+        var resolvedNext = nextActions.ResolveAll(presented.NextActions);
 
-    internal static async Task<CommandResult> RenderResultAsync(CommandContext context, ApplicationOptions options,
-        CommandDeclaration declaration, object result, CancellationToken ct)
-    {
         if (context.Output.IsMachineReadable)
-            return RenderMachineResult(context, options, declaration, result);
+        {
+            var outcome = new CommandResult
+            {
+                ExitCode = exitCode,
+                NextCommands = [.. resolvedNext],
+                Diagnostics = BuildDiagnostics(presented, nextActions),
+            };
+            if (presented.Data is not null)
+                outcome = outcome.WithData(CliJson.ToNode(presented));
+            WriteMachineFailure(presented, context.Output);
+            return Task.FromResult(outcome);
+        }
 
         using var writer = new StringWriter();
         var console = PageChrome.ConsoleFor(writer, context.Output.Width, context.Output.SupportsColor);
         var path = string.Join(' ', new[] { options.Name }.Concat(context.CommandPath));
-        var succeeded = result is not ICommandOutcome { Succeeded: false };
+        var succeeded = presented.Outcome == CliOutcome.Success;
         ResultLayout.Write(console, new Rows(PageChrome.Route(console, path, failed: !succeeded), Text.Empty));
-        switch (result)
-        {
-            case IFetchPresentable fetch:
-                FetchRenderer.Render(console, fetch.Fetch());
-                break;
-            case ProductCommandResult { Succeeded: true, Payload: LauncherCommandCatalog catalog }:
-                CommandManual.Catalog(console, catalog, options.Name);
-                break;
-            case IRichlyPresentable rich:
-                RichRenderer.Render(console, rich.Present());
-                break;
-            case IPresentableResult presentable:
-                var fields = presentable.Describe().Select(f => (f.Label, f.Value)).ToArray();
-                var title = fields.Any(f => f.Label == "Consent") ? "Preview" : declaration.Summary;
-                Fallback.RenderFields(console, fields, succeeded, title);
-                if (!succeeded && !fields.Any(f => f.Label is "Next" or "Advice"))
-                {
-                    var next = (result as ProductCommandResult)?.Error?.Next;
-                    if (string.IsNullOrWhiteSpace(next) && !fields.Any(f => f.Value?.Contains("rl ", StringComparison.Ordinal) == true))
-                        next = path + " --help";
-                    if (!string.IsNullOrWhiteSpace(next))
-                        ResultLayout.Write(console, new Rows(Text.Empty, PageChrome.Next(next, console.Profile.Width)));
-                }
-                break;
-            default:
-                await Fallback.RenderAsync(console, result, ct);
-                break;
-        }
+        presenter.Render(
+            console,
+            result,
+            presented,
+            new CliRenderContext(options.Name, path, declaration.Summary, resolvedNext));
 
         // The renderer writes one complete page; sending it through IOutput keeps a worker
         // process independent of the host's stdout and preserves --json/redirection semantics.
         context.Output.Write(writer.ToString());
-        return CompleteResult(result, options.Name);
+        return Task.FromResult(CommandResult.FromExitCode(exitCode));
     }
 
-    private static CommandResult CompleteResult(object result, string applicationName)
+    /// <summary>Maps the typed boundary to Respect diagnostics: a structured refusal is one
+    /// diagnostic with its evidence in <see cref="Diagnostic.Details"/>, and its typed actions
+    /// resolve to structured continuations through the admitted command declarations.</summary>
+    private static ImmutableArray<Diagnostic> BuildDiagnostics(
+        ICliResult presented, NextActionResolver nextActions)
     {
-        var outcome = result is ICommandOutcome { Succeeded: false }
-            ? CommandResult.FromExitCode(ExitCodes.Failure)
-            : CommandResult.Success;
-        if (result is ProductCommandResult { Error.Next: { Length: > 0 } next }
-            && TryNextCommand(next, applicationName, out var continuation))
-            outcome = outcome.WithNext(continuation);
-        return outcome;
-    }
-
-    /// <summary>Turns a product error's <c>Next</c> command line into Respect's structured
-    /// continuation hint only when it is an invocation of this program; prose advice stays in the
-    /// result fields instead of being guessed into argv.</summary>
-    private static bool TryNextCommand(string text, string applicationName, out NextCommand command)
-    {
-        command = null!;
-        var trimmed = text.Trim();
-        if (!trimmed.StartsWith(applicationName + " ", StringComparison.Ordinal)
-            && !trimmed.StartsWith("rl ", StringComparison.Ordinal))
-            return false;
-        var tokenized = CommandLineTokenizer.Tokenize(trimmed);
-        if (tokenized.HasErrors)
-            return false;
-        var tokens = tokenized.Tokens;
-        if (tokens.Length < 2
-            || (!string.Equals(tokens[0], applicationName, StringComparison.Ordinal)
-                && !string.Equals(tokens[0], "rl", StringComparison.Ordinal)))
-            return false;
-        command = new NextCommand
+        if (presented.Error is { } error)
         {
-            Command = tokens[1],
-            Arguments = [.. tokens.Skip(2)],
+            var primary = new ApiDiagnostic(
+                error.Code,
+                ApiSeverity.Error,
+                error.Message,
+                Details: error.Details);
+            var all = new List<ApiDiagnostic> { primary };
+            if (error.Diagnostics is { Count: > 0 } nested)
+            {
+                foreach (var diagnostic in nested)
+                {
+                    if (string.Equals(diagnostic.Code, primary.Code, StringComparison.Ordinal)
+                        && string.Equals(diagnostic.Message, primary.Message, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+                    all.Add(diagnostic);
+                }
+            }
+            return [.. all.Select(diagnostic => ToDiagnostic(diagnostic, nextActions))];
+        }
+
+        if (presented.Diagnostics.Count > 0)
+            return [.. presented.Diagnostics.Select(diagnostic => ToDiagnostic(diagnostic, nextActions))];
+
+        return presented.Outcome == CliOutcome.Failure
+            ? [Diagnostic.Error("command.failed", "The command did not succeed.")]
+            : [];
+    }
+
+    private static Diagnostic ToDiagnostic(ApiDiagnostic diagnostic, NextActionResolver nextActions)
+    {
+        NextCommand? next = null;
+        if (diagnostic.Actions is { Count: > 0 } actions)
+        {
+            foreach (var action in actions)
+            {
+                if (nextActions.Resolve(action) is { } resolved)
+                {
+                    next = resolved;
+                    break;
+                }
+            }
+        }
+
+        return new Diagnostic
+        {
+            Code = diagnostic.Code,
+            Severity = diagnostic.Severity switch
+            {
+                ApiSeverity.Error => DiagnosticSeverity.Error,
+                ApiSeverity.Warning => DiagnosticSeverity.Warning,
+                _ => DiagnosticSeverity.Info,
+            },
+            Message = diagnostic.Message,
+            Target = diagnostic.Path,
+            Remedy = diagnostic.Hint,
+            NextCommand = next,
+            Details = CliJson.ToElement(diagnostic.Details),
         };
-        return true;
     }
 
     /// <summary>Machine-readable stdout is the envelope; a failed outcome still needs one
     /// actionable line on stderr so a script that ignores the envelope is not silent. The message
-    /// comes from the result's own fields, never from a second source that could disagree with
-    /// the JSON.</summary>
-    private static void WriteMachineFailure(object result, IOutput output)
+    /// comes from the typed refusal or first error diagnostic, never from a label bag.</summary>
+    private static void WriteMachineFailure(ICliResult presented, IOutput output)
     {
-        if (result is not ICommandOutcome { Succeeded: false })
+        if (presented.Outcome != CliOutcome.Failure)
             return;
 
-        var message = result is IPresentableResult presentable
-            ? presentable.Describe()
-                .FirstOrDefault(field => field.Label is "Error" or "Finding" or "Refusal"
-                    or "Reason")
-                .Value
-            : null;
+        var message = presented.Error?.Message;
+        if (string.IsNullOrWhiteSpace(message) && presented.Diagnostics.Count > 0)
+        {
+            message = presented.Diagnostics
+                .FirstOrDefault(diagnostic => diagnostic.Severity == ApiSeverity.Error)?.Message
+                ?? presented.Diagnostics[0].Message;
+        }
+
         output.WriteErrorLine(
             "rl: error: "
             + (string.IsNullOrWhiteSpace(message)
@@ -435,34 +441,35 @@ internal static class RespectAdapter
         private readonly IDynamicCommandSource _source;
         private readonly CommandDeclaration _declaration;
         private readonly ApplicationOptions _options;
+        private readonly CliPresenterRegistry _presenters;
+        private readonly NextActionResolver _nextActions;
 
         public DynamicCommandHandler(
-            IDynamicCommandSource source, CommandDeclaration declaration, ApplicationOptions options)
+            IDynamicCommandSource source,
+            CommandDeclaration declaration,
+            ApplicationOptions options,
+            CliPresenterRegistry presenters,
+            NextActionResolver nextActions)
         {
             _source = source;
             _declaration = declaration;
             _options = options;
+            _presenters = presenters;
+            _nextActions = nextActions;
         }
 
         public async ValueTask<CommandResult> ExecuteAsync(
             CommandContext context, CancellationToken cancellationToken)
         {
-            DynamicCommandInvocation invocation;
-            try
-            {
-                invocation = BuildInvocation(context.Values, context.Output.IsMachineReadable);
-            }
-            catch (InvalidValueException ex)
-            {
-                // Something the user typed, not a fault inside the source: exit 2, not exit 1.
-                return CommandResult.Failure(
-                    Diagnostic.Error(DiagnosticCodes.InvalidValue, ex.Message), ExitCodes.UsageError);
-            }
+            var invocation = BuildInvocation(context.Values, context.Output.IsMachineReadable);
 
             var result = await _source.ExecuteAsync(invocation, cancellationToken);
 
             if (result is not null)
-                return await RenderResultAsync(context, _options, _declaration, result, cancellationToken);
+            {
+                return await RenderResultAsync(
+                    context, _options, _declaration, result, _presenters, _nextActions, cancellationToken);
+            }
 
             return CommandResult.Success;
         }
@@ -502,19 +509,29 @@ internal static class RespectAdapter
         private readonly PluginId _pluginId;
         private readonly AbiCommandId _commandId;
         private readonly CommandDeclaration _declaration;
-        private readonly Type _tIn;
+        private readonly PluginInputBinder _inputBinder;
         private readonly ApplicationOptions _options;
+        private readonly CliPresenterRegistry _presenters;
+        private readonly NextActionResolver _nextActions;
 
         public PluginHandler(
-            PluginHost host, PluginId pluginId, AbiCommandId commandId,
-            CommandDeclaration declaration, Type tIn, ApplicationOptions options)
+            PluginHost host,
+            PluginId pluginId,
+            AbiCommandId commandId,
+            CommandDeclaration declaration,
+            PluginInputBinder inputBinder,
+            ApplicationOptions options,
+            CliPresenterRegistry presenters,
+            NextActionResolver nextActions)
         {
             _host = host;
             _pluginId = pluginId;
             _commandId = commandId;
             _declaration = declaration;
-            _tIn = tIn;
+            _inputBinder = inputBinder;
             _options = options;
+            _presenters = presenters;
+            _nextActions = nextActions;
         }
 
         public async ValueTask<CommandResult> ExecuteAsync(
@@ -523,9 +540,9 @@ internal static class RespectAdapter
             object input;
             try
             {
-                input = BuildInput(context.Values);
+                input = _inputBinder.Bind(context.Values);
             }
-            catch (InvalidValueException ex)
+            catch (CliInvalidValueException ex)
             {
                 // Something the user typed, not a fault inside the command: exit 2, not exit 1.
                 return CommandResult.Failure(
@@ -538,121 +555,16 @@ internal static class RespectAdapter
                 _pluginId, _commandId, input, cancellationToken);
 
             if (result is not null)
-                return await RenderResultAsync(context, _options, _declaration, result, cancellationToken);
+            {
+                return await RenderResultAsync(
+                    context, _options, _declaration, result, _presenters, _nextActions, cancellationToken);
+            }
 
             // A result that does not claim an outcome succeeded: read-only commands cannot fail
             // without throwing, and nothing should have to opt in to being fine.
             return CommandResult.Success;
         }
-
-        /// <summary>Builds <c>TIn</c> from parsed values: each constructor parameter pairs with
-        /// the same-named property, whose binding attribute supplies the wire name.</summary>
-        /// <exception cref="InvalidValueException">A command-line value cannot become the
-        /// parameter's type.</exception>
-        /// <exception cref="InvalidOperationException">The input record is malformed — a
-        /// registration-time fault that reached the runtime.</exception>
-        private object BuildInput(IParsedValues values)
-        {
-            var ctor = _tIn.GetConstructors(BindingFlags.Public | BindingFlags.Instance).Single();
-            var parameters = ctor.GetParameters();
-            var args = new object?[parameters.Length];
-
-            for (var i = 0; i < parameters.Length; i++)
-            {
-                var parameter = parameters[i];
-                var property = _tIn.GetProperty(
-                    parameter.Name!, BindingFlags.Public | BindingFlags.Instance)
-                    ?? throw new InvalidOperationException(
-                        $"command '{_commandId.Value}': constructor parameter '{parameter.Name}' " +
-                        $"of {_tIn.Name} has no matching property, so its wire name is unknown.");
-
-                args[i] = property.GetCustomAttribute<PassthroughAttribute>() is not null
-                    ? values.UnparsedTokens.ToArray()
-                    : Resolve(values, parameter, WireName(property));
-            }
-
-            return ctor.Invoke(args);
-        }
-
-        /// <summary>The wire name of one input property: an argument's name verbatim, an option's
-        /// or flag's long name without its dashes.</summary>
-        private static string WireName(PropertyInfo property)
-        {
-            if (property.GetCustomAttribute<ArgumentAttribute>() is { } argument)
-                return argument.Name;
-            if (property.GetCustomAttribute<OptionAttribute>() is { } option)
-                return option.LongName.TrimStart('-');
-            if (property.GetCustomAttribute<FlagAttribute>() is { } flag)
-                return flag.LongName.TrimStart('-');
-
-            throw new InvalidOperationException(
-                $"command input property '{property.Name}' carries no binding attribute.");
-        }
-
-        private object? Resolve(IParsedValues values, ParameterInfo parameter, string wireName)
-        {
-            if (!values.TryGetRawValue(wireName, out var raw) || raw is null)
-            {
-                return parameter.HasDefaultValue
-                    ? parameter.DefaultValue
-                    : parameter.ParameterType.IsValueType
-                        ? Activator.CreateInstance(parameter.ParameterType) : null;
-            }
-
-            // Respect already converted the token to the descriptor's value type; enums and
-            // id-types were declared as plain strings, so they are built here.
-            var declared = _declaration.Params.FirstOrDefault(p => p.Name == wireName);
-            return declared?.WireType switch
-            {
-                WireType.Enum => ToEnum(parameter.ParameterType, raw, wireName),
-                WireType.Id => ToId(declared, raw, wireName),
-                _ => raw,
-            };
-        }
-
-        /// <summary>Case-insensitive; a numeric string outside the enum is refused, not cast. An
-        /// optional enum is spelled <c>Loader?</c>, so the nullable wrapper is unwrapped to the
-        /// underlying enum before parsing.</summary>
-        private static object ToEnum(Type target, object raw, string wireName)
-        {
-            target = Nullable.GetUnderlyingType(target) ?? target;
-            var text = raw as string ?? raw.ToString()!;
-            if (Enum.TryParse(target, text, ignoreCase: true, out var value)
-                && value is not null && Enum.IsDefined(target, value))
-            {
-                return value;
-            }
-
-            throw new InvalidValueException(
-                $"'{text}' is not a valid value for '{wireName}'. " +
-                $"Expected one of: {string.Join(", ", Enum.GetNames(target).Select(n => n.ToLowerInvariant()))}.");
-        }
-
-        private static object ToId(ParamDeclaration declared, object raw, string wireName)
-        {
-            var idType = declared.IdTypeName is { Length: > 0 } name
-                ? Type.GetType(name, throwOnError: false)
-                : null;
-            if (idType is null)
-                throw new InvalidOperationException(
-                    $"parameter '{wireName}' declares id type '{declared.IdTypeName}', which this " +
-                    "process cannot load.");
-
-            var text = raw as string ?? raw.ToString()!;
-            try
-            {
-                return Activator.CreateInstance(idType, text)!;
-            }
-            catch (TargetInvocationException ex) when (ex.InnerException is ArgumentException inner)
-            {
-                // An id type that validates its own text makes a bad value a usage error.
-                throw new InvalidValueException($"'{text}' is not a valid {idType.Name}: {inner.Message}");
-            }
-        }
     }
-
-    /// <summary>A command-line value that cannot become its bound type; answers exit 2, not 1.</summary>
-    private sealed class InvalidValueException(string message) : Exception(message);
 
     /// <summary>Serves one parameter's completions by asking the host; the host stays the one
     /// place a plugin's code is resolved and run.</summary>

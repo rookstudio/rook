@@ -87,9 +87,16 @@ internal sealed class DaemonOperationsAdapter(
             new("Daemon", message),
             new("Socket", status.Endpoint),
         };
-        if (succeeded && status.Pid is { } pid)
+        var payloadPid = succeeded ? status.Pid : null;
+        if (payloadPid is { } pid)
             fields.Add(new ResultField("Pid", pid.ToString(CultureInfo.InvariantCulture)));
-        return new ProductCommandResult(succeeded, fields);
+        var result = new ProductCommandResult(
+            succeeded,
+            fields,
+            new DaemonLifecyclePayload(message, status.Endpoint, payloadPid));
+        return succeeded
+            ? result
+            : result with { Error = new ProductError("daemon.start-failed", message) };
     }
 
     private async Task<ProductCommandResult> StopAsync(CancellationToken ct)
@@ -116,7 +123,10 @@ internal sealed class DaemonOperationsAdapter(
         };
         return message is null
             ? ProductCommandResult.Failure($"The daemon stop returned '{lifecycle}'.")
-            : ProductCommandResult.Success("Daemon", message);
+            : new ProductCommandResult(
+                true,
+                [new ResultField("Daemon", message)],
+                new DaemonLifecyclePayload(message));
     }
 
     private async Task<ProductCommandResult> StatusAsync(CancellationToken ct)
@@ -137,17 +147,17 @@ internal sealed class DaemonOperationsAdapter(
                     : $"{pid} (stale)"));
         }
         string? skew = null;
+        string? version = null;
+        string? protocol = null;
         if (status.Listening)
         {
             var snapshot = status.Snapshot;
-            fields.Add(new ResultField(
-                "Version",
-                snapshot?.DaemonVersion ?? "unknown (incompatible daemon)"));
-            fields.Add(new ResultField(
-                "Protocol",
-                snapshot is { } reported
-                    ? reported.WireVersion.ToString(CultureInfo.InvariantCulture)
-                    : "unknown"));
+            version = snapshot?.DaemonVersion ?? "unknown (incompatible daemon)";
+            protocol = snapshot is { } reported
+                ? reported.WireVersion.ToString(CultureInfo.InvariantCulture)
+                : "unknown";
+            fields.Add(new ResultField("Version", version));
+            fields.Add(new ResultField("Protocol", protocol));
             if (status.IncompatibleReason is { } reason)
                 skew = IncompatibleMessage(reason);
             else if (snapshot is null)
@@ -177,7 +187,12 @@ internal sealed class DaemonOperationsAdapter(
                 status.Listening,
                 status.Endpoint,
                 status.Pid,
-                status.PidAlive));
+                status.PidAlive)
+            {
+                Version = version,
+                Protocol = protocol,
+                Skew = skew,
+            });
     }
 
     private static string? SkewReason(DaemonStatusSnapshot snapshot)
@@ -222,8 +237,13 @@ internal sealed class DaemonOperationsAdapter(
             var result = await api.CancelOperationAsync(operation, ct);
             if (result.Accepted)
             {
-                return ProductCommandResult.Success(
-                    "Operation", $"{operation}: cancellation requested");
+                return new ProductCommandResult(
+                    true,
+                    [
+                        new ResultField("Operation", operation),
+                        new ResultField("Status", "cancellation requested"),
+                    ],
+                    new DaemonOperationPayload(operation, "cancellation-requested"));
             }
             if (string.Equals(result.Code, ApiErrorCodes.OperationFinished, StringComparison.Ordinal))
             {
@@ -264,7 +284,7 @@ internal sealed class DaemonOperationsAdapter(
                 : [
                     PresentedField.Of("", "The daemon is stopped. No operations are active."),
                     PresentedField.Of("Next", "rl daemon start"),
-                ]), new LauncherOperationListView([]));
+                ]), new LauncherOperationListView([], false));
 
     private async Task<ProductCommandResult> ListAsync(CancellationToken ct)
     {
@@ -339,7 +359,8 @@ internal sealed class DaemonOperationsAdapter(
                 op.Fraction,
                 op.Stage,
                 op.StartedAt.ToString("O"),
-                op.CompletedAt?.ToString("O"))).ToArray());
+                op.CompletedAt?.ToString("O"))).ToArray(),
+            truncated);
         return new RichProductResult(true, fields, view, payload);
     }
 
@@ -467,12 +488,26 @@ internal sealed class DaemonOperationsAdapter(
         }
         var value = finalStatus ?? last?.Status ?? OperationStatus.Succeeded;
         var succeeded = finalStatus is null or OperationStatus.Succeeded;
-        return new ProductCommandResult(
+        var result = new ProductCommandResult(
             succeeded,
             [
                 new ResultField("Operation", operationId),
                 new ResultField("Status", StatusToken(value)),
-            ]);
+            ],
+            new DaemonOperationPayload(
+                operationId,
+                StatusToken(value),
+                last?.Stage,
+                Title: null,
+                Fraction: last?.Fraction));
+        return succeeded
+            ? result
+            : result with
+            {
+                Error = new ProductError(
+                    "daemon.operation.failed",
+                    $"Operation '{operationId}' ended with status {StatusToken(value)}."),
+            };
     }
 
     private async Task<ProductCommandResult> AttachSnapshotAsync(
@@ -518,7 +553,23 @@ internal sealed class DaemonOperationsAdapter(
             fields.Add(new ResultField("Stage", stage));
         var succeeded = summary.Status is not (
             OperationStatus.Failed or OperationStatus.Canceled or OperationStatus.RecoveryRequired);
-        return new ProductCommandResult(succeeded, fields);
+        var result = new ProductCommandResult(
+            succeeded,
+            fields,
+            new DaemonOperationPayload(
+                operationId,
+                StatusToken(summary.Status),
+                summary.Stage,
+                summary.Title,
+                summary.Fraction));
+        return succeeded
+            ? result
+            : result with
+            {
+                Error = new ProductError(
+                    "daemon.operation.failed",
+                    $"Operation '{operationId}' ended with status {StatusToken(summary.Status)}."),
+            };
     }
 
     private static string IncompatibleMessage(DaemonClientStatus status) =>

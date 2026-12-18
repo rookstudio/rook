@@ -37,7 +37,7 @@ internal sealed class PlatformStatusPlugin : IPlugin
         builder.Export(_ => _snapshotPublisher is null
             ? new PlatformStatusSource(_games, _stats)
             : PlatformStatusReadCapture.CreateSource(_games, _stats, _snapshotPublisher));
-        builder.AddCommand<PlatformStatusCommand, PlatformStatusInput, ProductCommandResult>();
+        builder.AddCommand<PlatformStatusCommand, PlatformStatusInput, PlatformStatusOutput>();
     }
 
     public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>

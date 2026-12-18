@@ -10,7 +10,7 @@ namespace Re.Cli.Tests;
 /// a fields block, a table and a card gallery each render their labels and values, an emphasized
 /// value survives to the output, and a card whose image is missing degrades to text without
 /// throwing.</summary>
-public class RichRendererTests
+public class RichViewRendererTests
 {
     [Fact]
     public void FieldsSection_RendersLabelsAndValues()
@@ -24,7 +24,7 @@ public class RichRendererTests
             { Title = "Instance" },
         ]);
 
-        var written = Capture(() => RichRenderer.Render(view));
+        var written = Capture(() => RichViewRenderer.Render(view));
 
         written.Should().Contain("Instance")
             .And.Contain("Name").And.Contain("Main")
@@ -45,7 +45,7 @@ public class RichRendererTests
             { Title = "Mods" },
         ]);
 
-        var written = Capture(() => RichRenderer.Render(view));
+        var written = Capture(() => RichViewRenderer.Render(view));
 
         written.Should().Contain("Mods")
             .And.Contain("Id").And.Contain("Version")
@@ -69,7 +69,7 @@ public class RichRendererTests
             { Title = "Accounts" },
         ]);
 
-        var written = Capture(() => RichRenderer.Render(view));
+        var written = Capture(() => RichViewRenderer.Render(view));
 
         written.Should().Contain("Accounts")
             .And.Contain("HoSHIZA")
@@ -88,7 +88,7 @@ public class RichRendererTests
             ]),
         ]);
 
-        var written = Capture(() => RichRenderer.Render(view));
+        var written = Capture(() => RichViewRenderer.Render(view));
 
         // A synthesized avatar draws canvas half-blocks; the card is illustrated, not text-only.
         written.Should().Contain("Offline").And.Contain("▀");
@@ -110,7 +110,7 @@ public class RichRendererTests
             ]),
         ]);
 
-        var written = Capture(() => RichRenderer.Render(view));
+        var written = Capture(() => RichViewRenderer.Render(view));
 
         written.Should().Contain("Skin").And.Contain("Account: Offline")
             .And.Contain("Provider").And.Contain("offline").And.Contain("▀");
@@ -129,7 +129,7 @@ public class RichRendererTests
             { Title = "Instances" },
         ]);
 
-        var written = Capture(() => RichRenderer.Render(view));
+        var written = Capture(() => RichViewRenderer.Render(view));
 
         // An icon role with no source but a seed draws a procedural block icon, so an instance card
         // is illustrated offline the same way an account card is.
@@ -158,7 +158,7 @@ public class RichRendererTests
             { Title = "Accounts" },
         ]);
 
-        var written = Capture(() => RichRenderer.Render(view));
+        var written = Capture(() => RichViewRenderer.Render(view));
 
         // The skin column draws a synthesized head (canvas half-blocks) while the text columns stay
         // themselves, so an account row reads as a picture beside its name and provider.
@@ -175,7 +175,7 @@ public class RichRendererTests
                 [new("Other"), new("Offline")],
             ]) { Title = "Profiles [local]" },
         ]);
-        var output = Capture(() => RichRenderer.Render(view), width: 26, color: false);
+        var output = Capture(() => RichViewRenderer.Render(view), width: 26, color: false);
         output.Should().Contain("Profiles [local]").And.Contain("rl demo play").And.Contain("—");
         output.Split("Profile ").Length.Should().Be(3);
         output.Split('\n').Should().OnlyContain(line => line.GetCellWidth() <= 26);
@@ -190,7 +190,7 @@ public class RichRendererTests
                 [new("The blue profile"), new("The local install is missing"), new(command)],
             ]) { Title = "Profiles" },
         ]);
-        var output = Capture(() => RichRenderer.Render(view), width: 76, color: false);
+        var output = Capture(() => RichViewRenderer.Render(view), width: 76, color: false);
         output.Should().Contain(command);
         output.Split('\n').Should().OnlyContain(line => line.GetCellWidth() <= 76);
     }
@@ -247,7 +247,7 @@ public class RichRendererTests
                 [new("rl shelf get"), new("Look up an entry")],
             ]),
         ]);
-        var output = Capture(() => RichRenderer.Render(view), width: 48, color: false);
+        var output = Capture(() => RichViewRenderer.Render(view), width: 48, color: false);
         output.Should().Contain("rl shelf show").And.Contain("rl shelf get").And.Contain("current status");
         output.Split("Description").Length.Should().Be(2);
         output.Split('\n').Should().OnlyContain(line => line.GetCellWidth() <= 48);
@@ -256,7 +256,7 @@ public class RichRendererTests
     [Fact]
     public void DoctorPutsActionsBeforeInformationWithoutChangingTheReport()
     {
-        var report = new DoctorResult(false, false, true, [
+        var result = new DoctorResult(false, true, [
             new(DoctorArea.EffectJournal, "journal", "journal-ok", DoctorSeverity.Information,
                 null, DoctorRepairDisposition.None),
             new(DoctorArea.Ecosystem, "sample", "check-failed", DoctorSeverity.Error,
@@ -264,12 +264,18 @@ public class RichRendererTests
             new(DoctorArea.ProductState, "state", "unreadable", DoctorSeverity.Warning,
                 "inspect-state", DoctorRepairDisposition.None),
         ]);
-        var text = Capture(() => RichRenderer.Render(report.Present()), width: 44, color: false);
+        var presenter = new DoctorPresenter();
+        var presented = presenter.ToResult(result);
+        var text = Capture(
+            () => presenter.Render(AnsiConsole.Console, result, presented,
+                new CliRenderContext("rl", "doctor", null, Array.Empty<Respect.CommandLine.NextCommand>())),
+            width: 44,
+            color: false);
         text.Should().Contain("Errors (1)").And.Contain("Warnings (1)").And.Contain("Information (1)")
             .And.Contain("explicit-recovery").And.Contain("Check [local] data.").And.Contain("Truncated")
             .And.Contain("rl sample check").And.Contain("inspect-state").And.Contain("journal-ok");
         text.IndexOf("check-failed", StringComparison.Ordinal).Should().BeLessThan(text.IndexOf("journal-ok", StringComparison.Ordinal));
-        report.Diagnostics[0].Code.Should().Be("journal-ok");
+        result.Diagnostics[0].Code.Should().Be("journal-ok");
     }
 
     private static string RenderField(string label, string value, int width)
@@ -277,7 +283,7 @@ public class RichRendererTests
         var view = new PresentationView([
             new FieldsSection([PresentedField.Of(label, value)]),
         ]);
-        return Capture(() => RichRenderer.Render(view), width: width, color: false);
+        return Capture(() => RichViewRenderer.Render(view), width: width, color: false);
     }
 
     private static string Capture(Action write, int width = 200, bool color = true)

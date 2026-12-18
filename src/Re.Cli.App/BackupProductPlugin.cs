@@ -52,6 +52,9 @@ internal sealed record BackupListEntry(
     long Bytes,
     DateTimeOffset CreatedAt);
 
+/// <summary>Typed machine payload of <c>backup list</c>.</summary>
+internal sealed record BackupListPayload(IReadOnlyList<BackupListEntry> Backups);
+
 internal sealed class ProductBackupService(ProductPaths paths, IGameStatusRegistry games)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -401,6 +404,7 @@ internal sealed class ProductBackupService(ProductPaths paths, IGameStatusRegist
     }
 }
 
+[Payload(typeof(BackupCreateView))]
 [Command("re.platform/backup.create", Summary = "Create a launcher data backup",
     Execution = CommandExecution.Standard,
     Description =
@@ -500,7 +504,7 @@ internal sealed class BackupCreateCommand(ProductBackupService service)
             notes.Insert(0, PresentedField.Of("Omissions", view.OmissionCount.ToString(), Emphasis.Warning));
         if (notes.Count > 0)
             sections.Add(new FieldsSection(notes));
-        return new RichProductResult(true, fields, new PresentationView(sections));
+        return new RichProductResult(true, fields, new PresentationView(sections), view);
     }
 }
 
@@ -556,7 +560,7 @@ internal sealed class BackupRestoreCommand(ProductBackupService service)
                     (result.Warnings.Count - 10).ToString(CultureInfo.InvariantCulture)));
             fields.Add(new ResultField(
                 "Next", "Restart the launcher to adopt the restored database and modules."));
-            return new ProductCommandResult(true, fields);
+            return new ProductCommandResult(true, fields, result);
         }
         catch (ProductUpdateException exception)
         {
@@ -595,10 +599,11 @@ internal sealed class BackupRestoreCommand(ProductBackupService service)
             fields.Add(new ResultField(
                 "MoreWarnings",
                 (preview.Warnings.Count - 10).ToString(CultureInfo.InvariantCulture)));
-        return new RichProductResult(true, fields, ProductPresentation.Panel("Restore preview", fields));
+        return new RichProductResult(true, fields, ProductPresentation.Panel("Restore preview", fields), preview);
     }
 }
 
+[Payload(typeof(BackupListPayload))]
 [Command("re.platform/backup.list", Summary = "List launcher data backups",
     Execution = CommandExecution.ReadOnly,
     Description = "Lists tar.gz backups in the default or explicit output directory, newest first.",
@@ -630,7 +635,8 @@ internal sealed class BackupListCommand(ProductBackupService service)
                     new(StorageText.Bytes(entry.Bytes)),
                     new($"{entry.CreatedAt:u}", Emphasis.Muted),
                 }));
-        return Task.FromResult<ProductCommandResult>(new RichProductResult(true, fields, view));
+        return Task.FromResult<ProductCommandResult>(
+            new RichProductResult(true, fields, view, new BackupListPayload(entries)));
     }
 }
 

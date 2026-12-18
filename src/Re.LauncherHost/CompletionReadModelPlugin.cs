@@ -16,6 +16,7 @@ internal sealed class CompletionReadModelPlugin(CompletionReadModel cache) : IPl
 
     public void Configure(IPluginBuilder builder)
     {
+        LauncherHostPayloadJson.Register();
         builder.Export<CompletionReadModel>(_ => cache);
         builder.AddCommand<CompletionStatusCommand, CompletionStatusInput, ProductCommandResult>();
         builder.AddCommand<CompletionRefreshCommand, CompletionRefreshInput, ProductCommandResult>();
@@ -107,7 +108,7 @@ internal static class CompletionDisplay
             details.Add(PresentedField.Of("Next", "rl cache refresh"));
         else if (!status.FrontendOnPath)
             details.Add(PresentedField.Of("Next", "rl completion --help"));
-        return new RichProductResult(succeeded, [
+        var result = new RichProductResult(succeeded, [
             new("Frontend", frontend),
             new("Snapshot", status.SnapshotPath),
             new("State", status.State),
@@ -115,6 +116,14 @@ internal static class CompletionDisplay
             new("Modified", status.ModifiedText),
             new("Revision", status.Revision ?? "none"),
         ], PresentationView.Detail("Shell completion", details), status);
+        return succeeded
+            ? result
+            : result with
+            {
+                Error = new ProductError(
+                    "completion.refresh-failed",
+                    "The completion snapshot could not be refreshed."),
+            };
     }
 }
 

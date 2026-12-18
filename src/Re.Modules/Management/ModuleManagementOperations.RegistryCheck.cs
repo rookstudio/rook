@@ -100,7 +100,18 @@ internal sealed partial class ModuleManagementOperations
                     module.Valid,
                     module.Error))
                 .ToArray(),
-            result.Error);
-        return new ProductCommandResult(result.Valid, fields, view);
+            result.Error)
+        {
+            Warnings = [TrustWarning],
+        };
+        var response = new ProductCommandResult(result.Valid, fields, view);
+        return result.Valid
+            ? response
+            : response with
+            {
+                Error = new ProductError(
+                    "module.registry.check-failed",
+                    result.Error ?? "The module registry check reported invalid packages."),
+            };
     }
 }

@@ -23,6 +23,8 @@ namespace Re.LauncherHost;
 /// incompatible snapshot falls through to the active composition.</summary>
 internal static class PassiveHost
 {
+    static PassiveHost() => LauncherHostPayloadJson.Register();
+
     internal static bool Matches(IReadOnlyList<string> remaining)
     {
         if (remaining.Count == 0 || PassiveArguments.HasEarlyHelpOrVersion(remaining))
@@ -244,7 +246,7 @@ internal static class PassiveHost
                 new PassiveCommand(
                     Declaration<CompletionStatusCommand, CompletionStatusInput>(),
                     string.Empty,
-                    (_, ct) => new CompletionStatusCommand(cache).HandleAsync(
+                    async (_, ct) => (object?)await new CompletionStatusCommand(cache).HandleAsync(
                         new CompletionStatusInput(), PassiveExecutionContext.Instance, ct)))
                 .ConfigureAwait(false);
         }
@@ -256,7 +258,7 @@ internal static class PassiveHost
                 new PassiveCommand(
                     LibraryDeclaration(paths, "re.product/library.list", LibraryListDeclaration),
                     "library",
-                    (context, _) => Task.FromResult(PassiveLibraryRead.ExecuteList(
+                    (context, _) => Task.FromResult<object?>(PassiveLibraryRead.ExecuteList(
                         BindLibraryList(context),
                         PassiveLibraryRead.ReadSource(paths, now ?? DateTimeOffset.UtcNow).State))))
                 .ConfigureAwait(false);
@@ -269,7 +271,7 @@ internal static class PassiveHost
                 new PassiveCommand(
                     LibraryDeclaration(paths, "re.product/library.show", LibraryShowDeclaration),
                     "library",
-                    (context, _) => Task.FromResult(PassiveLibraryRead.ExecuteShow(
+                    (context, _) => Task.FromResult<object?>(PassiveLibraryRead.ExecuteShow(
                         new LibraryShowInput(RequiredString(context, "id")),
                         PassiveLibraryRead.ReadSource(paths, now ?? DateTimeOffset.UtcNow).State))))
                 .ConfigureAwait(false);
@@ -336,12 +338,12 @@ internal static class PassiveHost
                         {
                             var message = error
                                 ?? "No module catalog observation is available for this profile.";
-                            return Task.FromResult(ProductCommandResult.Refusal(
+                            return Task.FromResult<object?>(ProductCommandResult.Refusal(
                                 "module.catalog-unavailable",
                                 message
                                 + " Run an active command such as `rl status --refresh` to publish one."));
                         }
-                        return Task.FromResult(
+                        return Task.FromResult<object?>(
                             ModuleInventoryPresentation.List(snapshot, details, health));
                     });
                 return await RunAppAsync(args, version, command).ConfigureAwait(false);
@@ -358,12 +360,12 @@ internal static class PassiveHost
                         {
                             var message = error
                                 ?? "No module catalog observation is available for this profile.";
-                            return Task.FromResult(ProductCommandResult.Refusal(
+                            return Task.FromResult<object?>(ProductCommandResult.Refusal(
                                 "module.catalog-unavailable",
                                 message
                                 + " Run an active command such as `rl status --refresh` to publish one."));
                         }
-                        return Task.FromResult(
+                        return Task.FromResult<object?>(
                             ModuleInventoryPresentation.Show(snapshot, RequiredString(context, "id")));
                     });
                 return await RunAppAsync(args, version, command).ConfigureAwait(false);
@@ -380,12 +382,12 @@ internal static class PassiveHost
                         {
                             var message = error
                                 ?? "No module catalog observation is available for this profile.";
-                            return Task.FromResult(ProductCommandResult.Refusal(
+                            return Task.FromResult<object?>(ProductCommandResult.Refusal(
                                 "module.catalog-unavailable",
                                 message
                                 + " Run an active command such as `rl status --refresh` to publish one."));
                         }
-                        return Task.FromResult(ModuleInventoryPresentation.Audit(snapshot));
+                        return Task.FromResult<object?>(ModuleInventoryPresentation.Audit(snapshot));
                     });
                 return await RunAppAsync(args, version, command).ConfigureAwait(false);
             }
@@ -394,39 +396,26 @@ internal static class PassiveHost
                 var command = new PassiveCommand(
                     Declaration<ModuleSchemaCommand, ModuleSchemaInput>(),
                     "module",
-                    (context, _) => Task.FromResult(
+                    (context, _) => Task.FromResult<object?>(
                         ModuleManagementOperations.ExecuteSchema(OptionalString(context, "output"))));
                 return await RunAppAsync(args, version, command).ConfigureAwait(false);
             }
         }
     }
 
-    private static ProductCommandResult UnknownStatus(PlatformStatusSnapshotState state)
+    private static PlatformStatusOutput UnknownStatus(PlatformStatusSnapshotState state)
     {
         var reason = string.IsNullOrWhiteSpace(state.Reason)
             ? "No status snapshot has been published."
             : state.Reason!;
-        var fields = new List<ResultField>
-        {
-            new("Status", "unknown"),
-            new("Reason", reason),
-        };
-        var presented = new List<PresentedField>
-        {
-            PresentedField.Of("Status", "unknown", Emphasis.Warning),
-            PresentedField.Of("Reason", reason, Emphasis.Muted),
-        };
-        return new RichProductResult(
-            true,
-            fields,
-            new PresentationView([
-                new FieldsSection(presented) { Title = "Game library" },
-            ]),
-            new LauncherGameList([]));
+        return new PlatformStatusOutput(
+            new LauncherGameList([]),
+            Status: "unknown",
+            Detail: reason);
     }
 
-    private static ProductCommandResult StaleStatus(
-        ProductCommandResult rendered,
+    private static PlatformStatusOutput StaleStatus(
+        PlatformStatusOutput rendered,
         PlatformStatusSnapshotState state)
     {
         var snapshot = state.Snapshot
@@ -436,39 +425,12 @@ internal static class PassiveHost
         var observed = snapshot.ObservedAt
             .ToLocalTime()
             .ToString("u", CultureInfo.InvariantCulture);
-        var fields = new List<ResultField>(rendered.Fields.Count + 3)
+        return rendered with
         {
-            new("Status", "stale"),
-            new("Age", age),
-            new("Observed", observed),
+            Status = "stale",
+            Age = age,
+            Observed = observed,
         };
-        fields.AddRange(rendered.Fields);
-        var presented = new List<PresentedField>
-        {
-            PresentedField.Of("Status", "stale", Emphasis.Warning),
-            PresentedField.Of("Age", age, Emphasis.Warning),
-            PresentedField.Of("Observed", observed, Emphasis.Muted),
-        };
-
-        if (rendered is RichProductResult rich)
-        {
-            var sections = new List<PresentationSection>(rich.Present().Sections.Count + 1)
-            {
-                new FieldsSection(presented) { Title = "Status snapshot" },
-            };
-            sections.AddRange(rich.Present().Sections);
-            return new RichProductResult(
-                rendered.Succeeded,
-                fields,
-                new PresentationView(sections),
-                rendered.Payload)
-            {
-                SchemaVersion = rendered.SchemaVersion,
-                Error = rendered.Error,
-            };
-        }
-
-        return rendered with { Fields = fields };
     }
 
     private static bool TryReadModuleInventory(
@@ -647,9 +609,11 @@ internal static class PassiveHost
         {
             app.Registry.Register(group);
         }
+        var presenters = CliPresenterRegistry.CreateDefault();
+        var nextActions = NextActionResolver.ForDeclaration(command.Declaration, route.Id, route.Path);
         app.Handlers.Add(
             route.Id,
-            new PassiveCommandHandler(command, options));
+            new PassiveCommandHandler(command, options, presenters, nextActions));
         return await app.RunAsync(args).AsTask().ConfigureAwait(false);
     }
 
@@ -713,18 +677,27 @@ internal static class PassiveHost
     private sealed record PassiveCommand(
         CommandDeclaration Declaration,
         string ParentRoot,
-        Func<CommandContext, CancellationToken, Task<ProductCommandResult>> Execute);
+        Func<CommandContext, CancellationToken, Task<object?>> Execute);
 
     private sealed class PassiveCommandHandler(
         PassiveCommand command,
-        ApplicationOptions options) : ICommandHandler
+        ApplicationOptions options,
+        CliPresenterRegistry presenters,
+        NextActionResolver nextActions) : ICommandHandler
     {
         public async ValueTask<CommandResult> ExecuteAsync(
             CommandContext context, CancellationToken cancellationToken)
         {
-            var result = await command.Execute(context, cancellationToken).ConfigureAwait(false);
+            var result = await command.Execute(context, cancellationToken).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("A passive command returned no result.");
             return await RespectAdapter.RenderResultAsync(
-                context, options, command.Declaration, result, cancellationToken)
+                context,
+                options,
+                command.Declaration,
+                result,
+                presenters,
+                nextActions,
+                cancellationToken)
                 .ConfigureAwait(false);
         }
     }

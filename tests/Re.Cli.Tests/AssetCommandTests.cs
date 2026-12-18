@@ -1,5 +1,6 @@
 using Re.LauncherHost;
 using System.IO.Compression;
+using System.Text.Json;
 using System.Security.Cryptography;
 using FluentAssertions;
 using Re.Abi;
@@ -64,6 +65,84 @@ public sealed class AssetCommandTests
             var removed = await Dispatch<AssetRemoveInput>(
                 host, "re.modules/asset.remove", new AssetRemoveInput("theme.night"));
             removed.Succeeded.Should().BeTrue(removed.Error?.Message);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task JsonAssetCommandsUseNamedPayloadsThroughTheCli()
+    {
+        var directory = Directory.CreateTempSubdirectory("rl-asset-json-");
+        try
+        {
+            var archive = Path.Combine(directory.FullName, "night.zip");
+            CreateZip(
+                archive,
+                ("assets.json", """
+                    {"schemaVersion":1,"id":"theme.night","version":"1.0.0","kind":"theme",
+                     "displayName":"Night","entry":"theme.json"}
+                    """),
+                ("theme.json", """{"colors":{"primary":"#7CE7A0"}}"""));
+            var deployment = new ModuleDeployment(
+                Path.Combine(directory.FullName, "user-modules"),
+                ModuleTrustPolicy.Permissive);
+            var harness = await SurfaceFixture.BuildCliAsync(
+                SurfaceFixture.ConfigDir(),
+                (AssetManagementPlugin.Id,
+                    new AssetManagementPlugin(deployment),
+                    TrustLevel.Trusted));
+            var digest = await Sha256Async(archive);
+
+            var installed = await harness.RunAsync(
+                ["--json", "asset", "install", archive, "--sha256", digest]);
+            installed.Exit.Should().Be(0, installed.Written);
+            using (var document = JsonDocument.Parse(installed.Written.Trim()))
+            {
+                var data = document.RootElement.GetProperty("data");
+                data.GetProperty("id").GetString().Should().Be("theme.night");
+                data.GetProperty("version").GetString().Should().Be("1.0.0");
+                data.GetProperty("kind").GetString().Should().Be("theme");
+                data.GetProperty("displayName").GetString().Should().Be("Night");
+                data.GetProperty("payloadJson").GetString().Should().Contain("primary");
+            }
+
+            var listed = await harness.RunAsync(["--json", "asset", "list"]);
+            listed.Exit.Should().Be(0, listed.Written);
+            using (var document = JsonDocument.Parse(listed.Written.Trim()))
+            {
+                var data = document.RootElement.GetProperty("data");
+                data.GetProperty("assets").EnumerateArray().Single()
+                    .GetProperty("id").GetString().Should().Be("theme.night");
+                data.GetProperty("current").ValueKind.Should().Be(JsonValueKind.Null);
+            }
+
+            var applied = await harness.RunAsync(["--json", "asset", "apply", "theme.night"]);
+            applied.Exit.Should().Be(0, applied.Written);
+            using (var document = JsonDocument.Parse(applied.Written.Trim()))
+            {
+                document.RootElement.GetProperty("data").GetProperty("id").GetString()
+                    .Should().Be("theme.night");
+            }
+
+            var current = await harness.RunAsync(["--json", "asset", "current"]);
+            current.Exit.Should().Be(0, current.Written);
+            using (var document = JsonDocument.Parse(current.Written.Trim()))
+            {
+                document.RootElement.GetProperty("data").GetProperty("current")
+                    .GetProperty("id").GetString().Should().Be("theme.night");
+            }
+
+            var removed = await harness.RunAsync(["--json", "asset", "remove", "theme.night"]);
+            removed.Exit.Should().Be(0, removed.Written);
+            using (var document = JsonDocument.Parse(removed.Written.Trim()))
+            {
+                var data = document.RootElement.GetProperty("data");
+                data.GetProperty("id").GetString().Should().Be("theme.night");
+                data.GetProperty("removed").GetBoolean().Should().BeTrue();
+            }
         }
         finally
         {

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Re.Abi;
 using Re.Application.Launching;
 using Re.Application.Reconciliation;
@@ -90,40 +91,7 @@ public sealed record PlanShowOutput(
     string Subject,
     IReadOnlyList<StageRow> Stages,
     bool Reflink,
-    IReadOnlyList<SourceRow> Sources) : IPresentableResult
-{
-    /// <inheritdoc />
-    public IReadOnlyList<ResultField> Describe()
-    {
-        var fields = new List<ResultField>
-        {
-            new("Kind", Kind),
-            new("Subject", Subject),
-            new("Stages", Stages.Count.ToString()),
-            new("Payload", $"{Stages.Sum(s => s.Bytes)} bytes carried in the plan"),
-            new("Deduplication", Reflink ? "real (reflink)" : "copies (no reflink here)"),
-        };
-
-        foreach (var source in Sources)
-            fields.Add(new ResultField(
-                $"Reach ({source.Kind})", $"{source.Prefix} — {source.Purpose}"));
-
-        if (Sources.Count > 0)
-            fields.Add(new ResultField(
-                "Consent",
-                "applying needs --allow-sources with the prefixes above, or 'all'; without it a " +
-                "step reaching outside is refused before a packet moves"));
-
-        foreach (var stage in Stages)
-            fields.Add(new ResultField(
-                $"Stage {stage.Stage}",
-                stage.Refusals.Count > 0
-                    ? $"REFUSED: {string.Join(", ", stage.Refusals)}"
-                    : stage.Consent));
-
-        return fields;
-    }
-}
+    IReadOnlyList<SourceRow> Sources);
 
 /// <summary>Applies a plan: propose, approve the stages the caller allowed, and converge;
 /// irreversible stages are skipped unless named explicitly.</summary>
@@ -225,47 +193,18 @@ public sealed record PlanApplyOutput(
     IReadOnlyList<string> Failed,
     IReadOnlyList<int> DeclinedStages,
     IReadOnlyList<string> Recovered,
-    IReadOnlyList<string> UnconsentedSources) : IPresentableResult, ICommandOutcome
+    IReadOnlyList<string> UnconsentedSources)
 {
-    /// <inheritdoc />
-    /// <remarks>Converged, or not, in one bit. Unapproved stages count against it although nothing
+    /// <summary>Converged, or not, in one bit. Unapproved stages count against it although nothing
     /// went wrong: the subject is not in the state that was asked for, and a caller reading
     /// "Complete" beside exit 0 would install half a game and never learn it. A declined launch is
     /// the opposite case - there the refusal is the whole command - which is why
-    /// <see cref="LaunchOutput"/> answers this differently.</remarks>
+    /// <see cref="LaunchOutput"/> answers this differently.</summary>
+    [JsonIgnore]
     public bool Succeeded =>
         Failed.Count == 0
         && DeclinedStages.Count == 0
         && string.Equals(Outcome, nameof(OutcomeKind.Complete), StringComparison.Ordinal);
-
-    /// <inheritdoc />
-    public IReadOnlyList<ResultField> Describe()
-    {
-        var fields = new List<ResultField>
-        {
-            new("Subject", $"{Subject} ({Kind})"),
-            new("Outcome", Outcome),
-            new("Applied", Applied.ToString()),
-            new("Skipped", $"{Skipped} (already satisfied)"),
-        };
-
-        if (Recovered.Count > 0)
-            fields.Add(new ResultField("Recovered", string.Join("; ", Recovered)));
-        if (DeclinedStages.Count > 0)
-            fields.Add(new ResultField(
-                "Not approved",
-                $"stage(s) {string.Join(", ", DeclinedStages)} are irreversible — " +
-                "re-run with --allow-irreversible to consent"));
-        if (UnconsentedSources.Count > 0)
-            fields.Add(new ResultField(
-                "Not consented",
-                string.Join(", ", UnconsentedSources) +
-                " — re-run with --allow-sources to let this plan read from them"));
-        if (Failed.Count > 0)
-            fields.Add(new ResultField("Failed", string.Join("; ", Failed)));
-
-        return fields;
-    }
 }
 
 /// <summary>Reads the journal: what the platform intended and what it achieved.</summary>
@@ -353,25 +292,7 @@ public sealed record KernelRecoverInput();
 /// <param name="Quarantined">Steps whose world could not be explained; non-empty means the platform
 /// will not guess.</param>
 public sealed record KernelRecoverOutput(
-    int Interrupted, int Retryable, IReadOnlyList<string> Quarantined) : IPresentableResult
-{
-    /// <inheritdoc />
-    public IReadOnlyList<ResultField> Describe()
-    {
-        var fields = new List<ResultField>
-        {
-            new("Interrupted", Interrupted.ToString()),
-            new("Retryable", Retryable.ToString()),
-        };
-
-        if (Quarantined.Count > 0)
-            fields.Add(new ResultField(
-                "Quarantined",
-                string.Join("; ", Quarantined) + " — the platform will not guess about these"));
-
-        return fields;
-    }
-}
+    int Interrupted, int Retryable, IReadOnlyList<string> Quarantined);
 
 /// <summary>Starts a subject only after an explicit irreversible-effect consent.</summary>
 [Command("re.cli/launch", Summary = "Start a subject through its ecosystem and the kernel supervisor")]
@@ -472,7 +393,7 @@ public sealed record LaunchOutput(
     IReadOnlyList<string> Recovered,
     LaunchRefusal? Refusal = null,
     string? SessionId = null,
-    bool Detached = false) : IPresentableResult, ICommandOutcome
+    bool Detached = false)
 {
     internal static LaunchOutput Declined(string kind, string subject, string consent) => new(
         kind, subject, Approved: false, Started: false, Successful: false, ExitCode: null,
@@ -486,46 +407,12 @@ public sealed record LaunchOutput(
         kind, subject, Approved: false, Started: false, Successful: false, ExitCode: null,
         Error: null, consent, Caveat: null, Recovered: Array.Empty<string>(), refusal);
 
-    /// <inheritdoc />
-    /// <remarks>A launch nobody approved is the consent gate working rather than a failure:
+    /// <summary>A launch nobody approved is the consent gate working rather than a failure:
     /// running <c>launch</c> without <c>--allow-launch</c> is how a person asks what the launch
     /// would consent to, and a two-step ritual whose first step reported failure could not be
     /// scripted. A refusal is the other thing entirely - the platform declining to act - and has to
     /// reach a script as one. Once approved the question is the game's: it has to have started, and
-    /// to have exited cleanly.</remarks>
+    /// to have exited cleanly.</summary>
+    [JsonIgnore]
     public bool Succeeded => Refusal is null && (!Approved || (Started && Successful));
-
-    /// <inheritdoc />
-    public IReadOnlyList<ResultField> Describe()
-    {
-        var fields = new List<ResultField>
-        {
-            new("Subject", $"{Subject} ({Kind})"),
-            new("Approval", Approved ? "approved" : "not approved"),
-            new("Process", !Started
-                ? "not started"
-                : Detached ? "running (detached)" : Successful ? "completed successfully" : "failed"),
-            new("Consent", Consent),
-        };
-        if (SessionId is not null)
-            fields.Add(new ResultField("Session", SessionId));
-        if (Refusal is { } refusal)
-        {
-            fields.Add(new ResultField("Refused", $"{refusal.Code}: {refusal.Message}"));
-            if (refusal.Next is not null)
-                fields.Add(new ResultField("Next", refusal.Next));
-        }
-        else if (!Approved)
-            fields.Add(new ResultField(
-                "Next", "re-run with --allow-launch to consent to the irreversible process"));
-        if (ExitCode is not null)
-            fields.Add(new ResultField("Exit code", ExitCode.Value.ToString()));
-        if (Error is not null)
-            fields.Add(new ResultField("Error", Error));
-        if (Caveat is not null)
-            fields.Add(new ResultField("Caveat", Caveat));
-        if (Recovered.Count > 0)
-            fields.Add(new ResultField("Recovered", string.Join("; ", Recovered)));
-        return fields;
-    }
 }

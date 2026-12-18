@@ -1,10 +1,8 @@
-using System.Globalization;
 using Re.Abi;
 using Re.Cli;
 using Re.Contracts.Commands;
 using Re.Host;
 using Re.Product;
-using Re.Vocab.Core;
 
 namespace Re.Cli.App;
 
@@ -20,10 +18,10 @@ namespace Re.Cli.App;
         + "examples and parameter shape. Use --json for the typed payload.",
     Examples = new[] { "rl commands", "rl --json commands" })]
 internal sealed class CommandsCommand(CommandCatalogSource source)
-    : ICommand<CommandsInput, ProductCommandResult>
+    : ICommand<CommandsInput, LauncherCommandCatalog>
 {
     /// <inheritdoc />
-    public Task<ProductCommandResult> HandleAsync(
+    public Task<LauncherCommandCatalog> HandleAsync(
         CommandsInput input, IExecutionContext context, CancellationToken ct)
     {
         // The admitted surface is the same set the terminal routes from: a malformed id, a
@@ -38,14 +36,7 @@ internal sealed class CommandsCommand(CommandCatalogSource source)
 
         commands.Sort(Compare);
 
-        var fields = new List<ResultField>
-        {
-            new("Commands", commands.Count.ToString(CultureInfo.InvariantCulture)),
-        };
-        foreach (var command in commands)
-            fields.Add(new ResultField(string.Join(' ', command.Path), command.Summary));
-
-        return Task.FromResult(new ProductCommandResult(true, fields, new LauncherCommandCatalog(commands)));
+        return Task.FromResult(new LauncherCommandCatalog(commands));
     }
 
     private static LauncherCommandView View(
@@ -129,7 +120,7 @@ internal sealed class CommandCatalogPlugin(
     public void Configure(IPluginBuilder builder)
     {
         builder.Export(_ => _source);
-        builder.AddCommand<CommandsCommand, CommandsInput, ProductCommandResult>();
+        builder.AddCommand<CommandsCommand, CommandsInput, LauncherCommandCatalog>();
     }
 
     public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>

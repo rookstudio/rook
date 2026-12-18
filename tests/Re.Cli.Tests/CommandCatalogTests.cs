@@ -22,7 +22,7 @@ public sealed class CommandCatalogTests
         var result = await new CommandsCommand(new CommandCatalogSource(host))
             .HandleAsync(new CommandsInput(), new NoContext(), CancellationToken.None);
 
-        var payload = result.Payload.Should().BeOfType<LauncherCommandCatalog>().Subject;
+        var payload = result;
 
         // Two plugins claim the same valid id and a descriptor Respect rejects; only the first
         // admitted claim is in the payload, and nothing unreachable is advertised.

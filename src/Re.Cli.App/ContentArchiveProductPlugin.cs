@@ -238,7 +238,7 @@ internal sealed class ContentArchiveOperations(ProductPaths paths) : IContentArc
                 progress: null,
                 ct)
             .ConfigureAwait(false);
-        return DeploymentResult(result.Deployment!);
+        return DeploymentResult(MergeWarnings(result.Deployment!, result.Warnings));
     }
 
     private async Task<ProductCommandResult> ApplyAsync(
@@ -264,9 +264,11 @@ internal sealed class ContentArchiveOperations(ProductPaths paths) : IContentArc
                 progress: null,
                 ct)
             .ConfigureAwait(false);
-        var deployment = result.Deployment
-            ?? throw new ContentCapabilityException(
-                ContentInstallErrorCodes.SourceMissing, "The installer returned no deployment.");
+        var deployment = MergeWarnings(
+            result.Deployment
+                ?? throw new ContentCapabilityException(
+                    ContentInstallErrorCodes.SourceMissing, "The installer returned no deployment."),
+            result.Warnings);
         var fields = new List<ResultField>
         {
             new("Installed", result.Installed.ToString()),
@@ -275,7 +277,8 @@ internal sealed class ContentArchiveOperations(ProductPaths paths) : IContentArc
             new("Linked or written", deployment.Linked.ToString()),
             new("Backed up", deployment.BackedUp.ToString()),
         };
-        fields.AddRange(result.Warnings.Select(warning => new ResultField("Warning", warning)));
+        fields.AddRange((deployment.Warnings ?? []).Select(warning =>
+            new ResultField("Warning", warning)));
         return new RichProductResult(
             true,
             fields,
@@ -364,15 +367,32 @@ internal sealed class ContentArchiveOperations(ProductPaths paths) : IContentArc
         return new ContentInstallChoices(choices);
     }
 
+    private static ContentDeploymentResult MergeWarnings(
+        ContentDeploymentResult deployment,
+        IReadOnlyList<string>? warnings)
+    {
+        if (warnings is null || warnings.Count == 0)
+            return deployment;
+        var existing = deployment.Warnings ?? [];
+        var extra = warnings
+            .Where(warning => !string.IsNullOrWhiteSpace(warning) && !existing.Contains(warning))
+            .ToArray();
+        return extra.Length == 0
+            ? deployment
+            : deployment with { Warnings = [.. existing, .. extra] };
+    }
+
     private static ProductCommandResult DeploymentResult(ContentDeploymentResult deployment)
     {
-        var fields = new[]
+        var fields = new List<ResultField>
         {
-            new ResultField("Operation", deployment.OperationId),
-            new ResultField("Revision", deployment.Revision ?? "none"),
-            new ResultField("Linked or written", deployment.Linked.ToString()),
-            new ResultField("Backed up", deployment.BackedUp.ToString()),
+            new("Operation", deployment.OperationId),
+            new("Revision", deployment.Revision ?? "none"),
+            new("Linked or written", deployment.Linked.ToString()),
+            new("Backed up", deployment.BackedUp.ToString()),
         };
+        fields.AddRange((deployment.Warnings ?? []).Select(warning =>
+            new ResultField("Warning", warning)));
         return new RichProductResult(
             true,
             fields,

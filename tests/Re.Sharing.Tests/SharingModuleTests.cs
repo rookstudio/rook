@@ -2,8 +2,8 @@ using System.Text;
 using System.Text.Json;
 using FluentAssertions;
 using Re.Abi;
-using Re.Module.Sharing;
 using Re.Module.Sdk;
+using Re.Module.Sharing;
 using Re.Module.Testing;
 using Re.Platform.Local;
 using Re.Product.Sharing;
@@ -64,7 +64,12 @@ public sealed class SharingModuleTests : IDisposable
     {
         await using var owner = await ModuleTestHost.StartAsync(
             new SharingModule(),
-            new ModuleTestHostOptions { Services = Services("owner") });
+            new ModuleTestHostOptions
+            {
+                Services = Services(
+                    "owner",
+                    new FakeShareGame { CaptureWarning = "capture warning: file list truncated" }),
+            });
         await using var follower = await ModuleTestHost.StartAsync(
             new SharingModule(),
             new ModuleTestHostOptions { Services = Services("follower") });
@@ -77,7 +82,15 @@ public sealed class SharingModuleTests : IDisposable
         var create = await owner.RunAsync(
             "--json", "share", "create", "demo", "--game", "eco:fake", "--name", "Coop");
         create.Succeeded.Should().BeTrue(create.StandardError);
-        Payload(create.StandardOutput).GetProperty("name").GetString().Should().Be("Coop");
+        var created = Payload(create.StandardOutput);
+        created.GetProperty("name").GetString().Should().Be("Coop");
+        created.GetProperty("captureWarning").GetString()
+            .Should().Be("capture warning: file list truncated");
+
+        var shown = await owner.RunAsync("--json", "share", "show", "Coop");
+        shown.Succeeded.Should().BeTrue(shown.StandardError);
+        Payload(shown.StandardOutput).GetProperty("captureWarning").GetString()
+            .Should().Be("capture warning: file list truncated");
 
         var code = await owner.RunAsync("--json", "share", "code", "Coop");
         code.Succeeded.Should().BeTrue(code.StandardError);
@@ -308,7 +321,7 @@ public sealed class SharingModuleTests : IDisposable
 
         update.ExitCode.Should().Be(1);
         using var document = JsonDocument.Parse(update.StandardOutput);
-        document.RootElement.GetProperty("data").GetProperty("error")
+        document.RootElement.GetProperty("diagnostics").EnumerateArray().First()
             .GetProperty("code").GetString().Should().Be(ShareCodes.FeedUnreachable);
     }
 
@@ -348,7 +361,7 @@ public sealed class SharingModuleTests : IDisposable
     private static JsonElement Payload(string output)
     {
         using var document = JsonDocument.Parse(output);
-        return document.RootElement.GetProperty("data").GetProperty("payload").Clone();
+        return document.RootElement.GetProperty("data").Clone();
     }
 
     private sealed class NoNetworkHandler : HttpMessageHandler

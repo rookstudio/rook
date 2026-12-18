@@ -60,6 +60,13 @@ internal sealed record StorageCommandSource(
     IReadOnlyList<string> Roots,
     IReadOnlyList<ContentStoreRootCapacity> Capacities);
 
+/// <summary>Typed machine payload of the relocation preview.</summary>
+internal sealed record StorageRelocationPreview(
+    string Source,
+    string Target,
+    long BlobCount,
+    long TotalBytes);
+
 /// <summary>Blob count, total bytes and the per-algorithm split, without creating an absent store.</summary>
 [Payload(typeof(ContentStoreUsage))]
 [Command("re.product/storage.usage", Summary = "Show content-store usage", Execution = CommandExecution.ReadOnly,
@@ -203,7 +210,6 @@ internal sealed record StorageVerifyInput(
     [property: Flag("--strays", help: "Also report files that are not blobs.")] bool Strays = false);
 
 /// <summary>Moves one configured root's blobs into another after a preview.</summary>
-[Payload(typeof(ContentStoreRelocation))]
 [Command("re.product/storage.relocate", Summary = "Move blobs between content-store roots", Execution = CommandExecution.Standard,
     Description =
         "Moves every blob from one configured content-store root into another. The source defaults "
@@ -259,7 +265,9 @@ internal sealed class StorageRelocateCommand(StorageCommandSource source)
                     new ResultField("Bytes", estimate.TotalBytes.ToString(CultureInfo.InvariantCulture)),
                     new ResultField("Size", StorageText.Bytes(estimate.TotalBytes)),
                     new ResultField("Consent", "Re-run with --yes to move the blobs."),
-                ]);
+                ],
+                new StorageRelocationPreview(
+                    sourceRoot, targetRoot, estimate.BlobCount, estimate.TotalBytes));
         }
 
         var store = ContentStore.OpenExisting(source.Roots, source.Capacities);
@@ -331,7 +339,6 @@ internal sealed class StorageRelocateCommand(StorageCommandSource source)
 }
 
 /// <summary>Drains every root above its soft target into roots with room, without naming a pair.</summary>
-[Payload(typeof(ContentStoreRebalance))]
 [Command("re.product/storage.rebalance", Summary = "Move content back under root targets", Execution = CommandExecution.Standard,
     Description =
         "Plans a rebalance from the configured per-root capacity targets and moves blobs out of "
@@ -377,7 +384,7 @@ internal sealed class StorageRebalanceCommand(StorageCommandSource source)
                 "Within targets",
                 plan.WithinTargets ? "yes" : "no; available destinations cannot hold the excess"));
             fields.Add(new ResultField("Consent", "Re-run with --yes to move the planned blobs."));
-            return new ProductCommandResult(true, fields);
+            return new ProductCommandResult(true, fields, plan);
         }
 
         var result = await store.RebalanceAsync(ct).ConfigureAwait(false);

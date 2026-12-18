@@ -274,9 +274,18 @@ internal sealed record LibraryShowInput(
 
 internal sealed record LibraryEntryList(
     IReadOnlyList<LibraryReadModelEntryView> Games,
-    int Total);
+    int Total,
+    string Status = "fresh",
+    string? Age = null,
+    string? Observed = null,
+    string? Reason = null);
 
-internal sealed record LibraryEntryDetail(LibraryReadModelEntryView? Entry);
+internal sealed record LibraryEntryDetail(
+    LibraryReadModelEntryView? Entry,
+    string Status = "fresh",
+    string? Age = null,
+    string? Observed = null,
+    string? Reason = null);
 
 internal static class PassiveLibraryPresentation
 {
@@ -465,7 +474,11 @@ internal static class PassiveLibraryPresentation
             PresentedField.Of("Age", "unknown", Emphasis.Muted),
             PresentedField.Of("Next", "rl library list --refresh", Emphasis.Accent),
         ]);
-        return new RichProductResult(true, fields, view, new LibraryEntryList([], 0));
+        return new RichProductResult(
+            true,
+            fields,
+            view,
+            new LibraryEntryList([], 0, Status: "unknown", Age: "unknown", Reason: reason));
     }
 
     internal static ProductCommandResult UnknownShow(PassiveLibraryReadState state)
@@ -484,14 +497,18 @@ internal static class PassiveLibraryPresentation
             PresentedField.Of("Age", "unknown", Emphasis.Muted),
             PresentedField.Of("Next", "rl library list --refresh", Emphasis.Accent),
         ]);
-        return new RichProductResult(true, fields, view, new LibraryEntryDetail(null));
+        return new RichProductResult(
+            true,
+            fields,
+            view,
+            new LibraryEntryDetail(null, Status: "unknown", Age: "unknown", Reason: reason));
     }
 
     internal static ProductCommandResult StaleList(
         PassiveLibraryReadState state,
         IReadOnlyList<ResultField> baseFields,
         PresentationView baseView,
-        object payload)
+        LibraryEntryList payload)
     {
         var snapshot = state.Snapshot!;
         var age = StaticReadModelStore.FormatAge(LibraryReadModelStore.Age(snapshot, state.Now));
@@ -514,14 +531,18 @@ internal static class PassiveLibraryPresentation
             statusSection,
         };
         sections.AddRange(baseView.Sections);
-        return new RichProductResult(true, fields, new PresentationView(sections), payload);
+        return new RichProductResult(
+            true,
+            fields,
+            new PresentationView(sections),
+            payload with { Status = "stale", Age = age, Observed = observed });
     }
 
     internal static ProductCommandResult StaleShow(
         PassiveLibraryReadState state,
         IReadOnlyList<ResultField> baseFields,
         FetchView baseView,
-        object payload)
+        LibraryEntryDetail payload)
     {
         var snapshot = state.Snapshot!;
         var age = StaticReadModelStore.FormatAge(LibraryReadModelStore.Age(snapshot, state.Now));
@@ -548,7 +569,11 @@ internal static class PassiveLibraryPresentation
             Emblem = baseView.Emblem,
             Art = baseView.Art,
         };
-        return new FetchProductResult(true, fields, view, payload);
+        return new FetchProductResult(
+            true,
+            fields,
+            view,
+            payload with { Status = "stale", Age = age, Observed = observed });
     }
 
     private static string EntryFlags(LibraryReadModelEntryView entry)

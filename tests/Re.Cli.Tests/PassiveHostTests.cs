@@ -1,13 +1,13 @@
-using Re.LauncherHost;
 using System.Text.Json;
 using FluentAssertions;
 using Re.Abi;
 using Re.Application.Play;
 using Re.Cli;
 using Re.Cli.App;
+using Re.LauncherHost;
+using Re.Module.Sdk;
 using Re.Modules;
 using Re.Modules.Management;
-using Re.Module.Sdk;
 using Re.Platform.Local;
 using Re.Product;
 using Re.Testing;
@@ -178,9 +178,7 @@ public sealed class PassiveHostTests
 
         using (var document = JsonDocument.Parse(passive.Output.Trim()))
         {
-            var data = document.RootElement.GetProperty("data");
-            data.GetProperty("payloadType").GetString().Should().Be(nameof(ModuleSchemaView));
-            var payload = data.GetProperty("payload");
+            var payload = document.RootElement.GetProperty("data");
             payload.GetProperty("manifestSchemaVersion").GetInt32()
                 .Should().Be(ModuleManifest.CurrentSchemaVersion);
             payload.GetProperty("minimumManifestSchemaVersion").GetInt32()
@@ -228,7 +226,7 @@ public sealed class PassiveHostTests
         File.ReadAllText(outputPath).Should().Be(ModuleManifestSchema.Text);
         using (var document = JsonDocument.Parse(passive.Output.Trim()))
         {
-            var payload = document.RootElement.GetProperty("data").GetProperty("payload");
+            var payload = document.RootElement.GetProperty("data");
             payload.GetProperty("path").GetString().Should().Be(Path.GetFullPath(outputPath));
             payload.GetProperty("schema").GetString().Should().Be(ModuleManifestSchema.Text);
         }
@@ -255,8 +253,11 @@ public sealed class PassiveHostTests
         result.Exit.Should().Be(1);
         result.Error.Should().NotContain("Unhandled exception");
         using var document = JsonDocument.Parse(result.Output.Trim());
-        document.RootElement.GetProperty("data").GetProperty("succeeded").GetBoolean()
-            .Should().BeFalse();
+        document.RootElement.GetProperty("status").GetString().Should().Be("Failure");
+        document.RootElement.GetProperty("diagnostics").EnumerateArray()
+            .Should().ContainSingle()
+            .Which.GetProperty("message").GetString().Should().NotBeNullOrWhiteSpace();
+        result.Error.Should().Contain("rl: error:");
         Directory.Exists(layout.Paths.Data).Should().BeFalse();
     }
 
@@ -303,18 +304,9 @@ public sealed class PassiveHostTests
             AssertNoProductState(layout);
             using var document = JsonDocument.Parse(json.Output.Trim());
             var data = document.RootElement.GetProperty("data");
-            data.GetProperty("succeeded").GetBoolean().Should().BeTrue();
-            data.GetProperty("payloadType").GetString().Should().Be(nameof(LauncherGameList));
-            data.GetProperty("schemaVersion").GetInt32().Should().Be(LauncherContract.Version);
-            data.GetProperty("payload").GetProperty("games").GetArrayLength().Should().Be(0);
-            var fields = data.GetProperty("fields").EnumerateArray()
-                .Select(field => (
-                    field.GetProperty("label").GetString(),
-                    field.GetProperty("value").GetString()))
-                .ToArray();
-            fields.Should().Contain(("Status", "unknown"));
-            fields.Should().Contain(field => field.Item1 == "Reason"
-                && field.Item2!.Contains("No status snapshot", StringComparison.Ordinal));
+            data.GetProperty("games").GetArrayLength().Should().Be(0);
+            data.GetProperty("status").GetString().Should().Be("unknown");
+            data.GetProperty("reason").GetString().Should().NotBeNullOrWhiteSpace();
         }
         finally
         {
@@ -366,25 +358,13 @@ public sealed class PassiveHostTests
         using (var document = JsonDocument.Parse(passiveJson.Output.Trim()))
         {
             var data = document.RootElement.GetProperty("data");
-            data.GetProperty("succeeded").GetBoolean().Should().BeTrue();
-            data.GetProperty("schemaVersion").GetInt32().Should().Be(LauncherContract.Version);
-            var games = data.GetProperty("payload").GetProperty("games").EnumerateArray().ToArray();
+            var games = data.GetProperty("games").EnumerateArray().ToArray();
             games.Should().ContainSingle();
             games[0].GetProperty("id").GetString().Should().Be("eco:forest");
             games[0].GetProperty("next").GetString().Should().Be("ready");
             games[0].GetProperty("steps").EnumerateArray().Single()
                 .GetProperty("done").GetBoolean().Should().BeTrue();
             games[0].GetProperty("stats").GetProperty("totalSeconds").GetInt64().Should().Be(5400);
-            var fields = data.GetProperty("fields").EnumerateArray()
-                .Select(field => (
-                    field.GetProperty("label").GetString(),
-                    field.GetProperty("value").GetString()))
-                .ToArray();
-            fields.Should().Contain(("Ecosystem", "Forest"));
-            fields.Should().Contain(("Ready", "ready"));
-            fields.Should().Contain(("Summary", "all set"));
-            fields.Should().Contain(("Next", "ready"));
-            fields.Should().Contain(("Playtime", "1h 30m"));
         }
 
         string[] textArgs = ["status"];
@@ -432,15 +412,10 @@ public sealed class PassiveHostTests
         json.Error.Should().BeEmpty();
         using var document = JsonDocument.Parse(json.Output.Trim());
         var data = document.RootElement.GetProperty("data");
-        var fields = data.GetProperty("fields").EnumerateArray()
-            .Select(field => (
-                field.GetProperty("label").GetString(),
-                field.GetProperty("value").GetString()))
-            .ToArray();
-        fields.Should().Contain(("Status", "stale"));
-        fields.Should().Contain(field => field.Item1 == "Age"
-            && field.Item2!.EndsWith("ago", StringComparison.Ordinal));
-        data.GetProperty("payload").GetProperty("games").EnumerateArray().Single()
+        data.GetProperty("status").GetString().Should().Be("stale");
+        data.GetProperty("age").GetString().Should().NotBeNullOrWhiteSpace();
+        data.GetProperty("observed").GetString().Should().NotBeNullOrWhiteSpace();
+        data.GetProperty("games").EnumerateArray().Single()
             .GetProperty("id").GetString().Should().Be("eco:forest");
     }
 
@@ -457,16 +432,12 @@ public sealed class PassiveHostTests
         json.Error.Should().BeEmpty();
         using var document = JsonDocument.Parse(json.Output.Trim());
         var data = document.RootElement.GetProperty("data");
-        var fields = data.GetProperty("fields").EnumerateArray()
-            .Select(field => (
-                field.GetProperty("label").GetString(),
-                field.GetProperty("value").GetString()))
-            .ToArray();
-        fields.Should().Contain(("Status", "unknown"));
-        fields.Should().Contain(field => field.Item1 == "Reason"
-            && field.Item2!.Contains("corrupt", StringComparison.Ordinal));
-        data.GetProperty("payload").GetProperty("games").GetArrayLength().Should().Be(0);
+        data.GetProperty("games").GetArrayLength().Should().Be(0);
+        data.GetProperty("status").GetString().Should().Be("unknown");
+        data.GetProperty("reason").GetString().Should().Contain("corrupt");
         File.Exists(layout.Paths.Store).Should().BeFalse();
+        var text = await RunPassiveAsync(layout.Paths, "status");
+        text.Output.Should().Contain("unknown").And.Contain("corrupt");
     }
 
     [Fact]
@@ -575,12 +546,12 @@ public sealed class PassiveHostTests
                 new ModuleInventoryAudit(
                     true,
                     [],
-                    [],
+                    ["passive trust note"],
                     "not-configured",
                     "absent",
                     Path.Combine(moduleRoot, ".trust", "modules.json"),
                     0),
-                "test warning");
+                "passive warning");
             var store = ModuleInventoryReadModelStore.ForPaths(layout.Paths);
             store.Write(snapshot);
 
@@ -592,12 +563,33 @@ public sealed class PassiveHostTests
             using (var document = JsonDocument.Parse(json.Output.Trim()))
             {
                 var data = document.RootElement.GetProperty("data");
-                data.GetProperty("payloadType").GetString().Should().Be(nameof(ModuleListView));
-                var modules = data.GetProperty("payload").GetProperty("modules")
-                    .EnumerateArray().ToArray();
+                var modules = data.GetProperty("modules").EnumerateArray().ToArray();
                 modules.Should().ContainSingle();
                 modules[0].GetProperty("id").GetString().Should().Be("snapshot-module");
                 modules[0].GetProperty("root").GetString().Should().Be(moduleRoot);
+            }
+
+            var healthJson = await RunPassiveAsync(
+                layout.Paths, "--json", "module", "list", "--health");
+            healthJson.Exit.Should().Be(0, healthJson.Error);
+            using (var healthDocument = JsonDocument.Parse(healthJson.Output.Trim()))
+            {
+                var data = healthDocument.RootElement.GetProperty("data");
+                data.GetProperty("health").GetArrayLength().Should().Be(0);
+                data.GetProperty("conflicts").GetArrayLength().Should().Be(0);
+                data.GetProperty("healthUnavailable").GetString()
+                    .Should().Contain("passive snapshot");
+            }
+
+            var auditJson = await RunPassiveAsync(layout.Paths, "--json", "module", "audit");
+            auditJson.Exit.Should().Be(0, auditJson.Error);
+            using (var auditDocument = JsonDocument.Parse(auditJson.Output.Trim()))
+            {
+                var data = auditDocument.RootElement.GetProperty("data");
+                data.GetProperty("notes").EnumerateArray().Select(item => item.GetString())
+                    .Should().Contain("passive trust note");
+                data.GetProperty("warnings").EnumerateArray().Select(item => item.GetString())
+                    .Should().Contain("passive warning");
             }
 
             store.Write(snapshot with

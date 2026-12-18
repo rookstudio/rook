@@ -452,7 +452,14 @@ internal sealed class StatsClearCommand(PlayStatsCommandSource source)
     }
 }
 
+/// <summary>Typed machine payload of <c>stats share</c>.</summary>
+internal sealed record PlayStatsSharePayload(string Card, int Games, int Sessions);
+
+/// <summary>Typed machine payload of <c>stats repair</c>.</summary>
+internal sealed record PlayStatsRepairPayload(int Reconciled);
+
 /// <summary>Prints a compact share card without uploading anything.</summary>
+[Payload(typeof(PlayStatsSharePayload))]
 [Command("re.platform/stats.share", Summary = "Copy a play-time card",
     Execution = CommandExecution.ReadOnly,
     Examples = new[] { "rl stats share" })]
@@ -475,11 +482,13 @@ internal sealed class StatsShareCommand(PlayStatsCommandSource source)
                 new ResultField("Card", card),
                 new ResultField("Games", summary.GameCount.ToString(CultureInfo.InvariantCulture)),
                 new ResultField("Sessions", summary.SessionCount.ToString(CultureInfo.InvariantCulture)),
-            ]);
+            ],
+            new PlayStatsSharePayload(card, summary.GameCount, summary.SessionCount));
     }
 }
 
 /// <summary>Finalizes sessions whose process or owner disappeared.</summary>
+[Payload(typeof(PlayStatsRepairPayload))]
 [Command("re.platform/stats.repair", Summary = "Reconcile abandoned play sessions",
     Execution = CommandExecution.Standard,
     Description =
@@ -495,7 +504,8 @@ internal sealed class StatsRepairCommand(PlayStatsCommandSource source)
         var changed = await source.Stats.ReconcileAsync(ct).ConfigureAwait(false);
         return new ProductCommandResult(
             true,
-            [new ResultField("Reconciled", changed.ToString(CultureInfo.InvariantCulture))]);
+            [new ResultField("Reconciled", changed.ToString(CultureInfo.InvariantCulture))],
+            new PlayStatsRepairPayload(changed));
     }
 }
 

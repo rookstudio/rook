@@ -1897,7 +1897,7 @@ type Re.Product.LauncherJavaRuntimeView
   property System.String InstanceId
   property System.String Mode
 type Re.Product.LauncherOperationListView
-  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.LauncherOperationSummaryView>)
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.LauncherOperationSummaryView>, System.Boolean)
   method Re.Product.LauncherOperationListView <Clone>$()
   method System.Boolean Equals(Re.Product.LauncherOperationListView)
   method System.Boolean Equals(System.Object)
@@ -1905,7 +1905,8 @@ type Re.Product.LauncherOperationListView
   method System.Boolean op_Inequality(Re.Product.LauncherOperationListView, Re.Product.LauncherOperationListView)
   method System.Int32 GetHashCode()
   method System.String ToString()
-  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherOperationSummaryView>)
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherOperationSummaryView>, ref System.Boolean)
+  property System.Boolean Truncated
   property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherOperationSummaryView> Operations
 type Re.Product.LauncherOperationSummaryView
   ctor(System.String, System.String, System.String, System.Double, System.String, System.String, System.String)
@@ -2159,6 +2160,7 @@ type Re.Product.LauncherShareProfileView
   property System.Int64 ApproximateBytes
   property System.Nullable<System.DateTimeOffset> LastCheckedAt
   property System.String Author
+  property System.String CaptureWarning
   property System.String Description
   property System.String Feed
   property System.String GameId
@@ -2374,6 +2376,7 @@ type Re.Product.LauncherUpdateApplyView
   method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Boolean)
   property System.Boolean RestartRequired
   property System.String Archive
+  property System.String Daemon
   property System.String Path
   property System.String Version
 type Re.Product.LauncherUpdateView
@@ -2392,6 +2395,7 @@ type Re.Product.LauncherUpdateView
   property System.String CurrentVersion
   property System.String LatestVersion
   property System.String Notes
+  property System.String Path
   property System.String Source
 type Re.Product.LibraryAddResult
   ctor(System.Boolean, Re.Product.LocalGame, System.String, System.String)

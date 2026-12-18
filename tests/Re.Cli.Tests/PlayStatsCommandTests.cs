@@ -34,7 +34,7 @@ public sealed class PlayStatsCommandTests
         var json = await harness.RunAsync(["--json", "stats", "summary"]);
         json.Exit.Should().Be(0);
         using var document = JsonDocument.Parse(json.Written.Trim());
-        document.RootElement.GetProperty("data").GetProperty("payload")
+        document.RootElement.GetProperty("data")
             .GetProperty("totalSeconds").GetInt64().Should().Be(5400);
     }
 

@@ -493,13 +493,17 @@ internal sealed partial class ContentOperationsAdapter(
         if (!result.Applied && checkpointId is not null)
         {
             var restore = await RestoreCheckpointAsync(checkpointId, ct).ConfigureAwait(false);
+            var detail = (result.Next ?? "The game reported no applied change.") + restore;
             return new RichProductResult(
                 false,
                 [new ResultField("Instance", profile.InstanceId)],
                 ProductPresentation.Panel(
                     "Content install did not apply",
-                    [new ResultField("Detail", result.Next ?? "The game reported no applied change."
-                        + restore)]));
+                    [new ResultField("Detail", detail)]),
+                result)
+            {
+                Error = new ProductError(ContentErrorCodes.NoApply, detail),
+            };
         }
 
         var appliedPackages = (result.Packages ?? [])

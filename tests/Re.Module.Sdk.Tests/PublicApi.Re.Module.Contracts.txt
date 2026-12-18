@@ -3183,7 +3183,10 @@ type Re.Product.LauncherDaemonStatusView
   property System.Boolean PidAlive
   property System.Boolean Running
   property System.Nullable<System.Int32> Pid
+  property System.String Protocol
+  property System.String Skew
   property System.String SocketPath
+  property System.String Version
 type Re.Product.LauncherDoctorDiagnosticView
   ctor(System.String, System.String, System.String, System.String, System.String, System.String)
   method Re.Product.LauncherDoctorDiagnosticView <Clone>$()
@@ -3356,6 +3359,7 @@ type Re.Product.LauncherGameView
   property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherStepView> Steps
   property System.String DisplayName
   property System.String Id
+  property System.String InspectionError
   property System.String InstallDetail
   property System.String InstallState
   property System.String Kind
@@ -3670,6 +3674,7 @@ type Re.Product.LauncherOverview
   method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherAccountView>, ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherGameView>)
   property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherAccountView> Accounts
   property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherGameView> Games
+  property System.String AccountsError
   property System.String SelectedAccountId
 type Re.Product.LauncherPlanStageView
   ctor(System.Int32, System.Int32, System.Int64, System.Boolean, System.String, System.Collections.Generic.IReadOnlyList<System.String>)
@@ -3751,6 +3756,7 @@ type Re.Product.LauncherServerBrowserList
   method System.String ToString()
   method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherServerBrowserView>, ref System.String)
   property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherServerBrowserView> Servers
+  property System.Collections.Generic.IReadOnlyList<System.String> Warnings
   property System.String Next
 type Re.Product.LauncherServerBrowserView
   ctor(System.String, System.String, System.String, System.String, System.Nullable<System.Int32>, System.Nullable<System.Int32>, System.Nullable<System.Int32>, System.Boolean, System.Boolean, System.String, System.String, System.String)
@@ -4321,6 +4327,9 @@ type Re.Product.ServerBrowserErrorCodes
   field System.String JoinRefused = servers.join-refused
   field System.String JoinUnavailable = servers.join-unavailable
   field System.String JoinUnknown = servers.join-unknown
+type Re.Product.ServerBrowserException
+  ctor(System.String, System.String)
+  property System.String Code
 type Re.Product.ServerBrowserJoinRequest
   ctor(System.String, System.String, System.String, System.Boolean, System.Boolean, System.Boolean)
   method Re.Product.ServerBrowserJoinRequest <Clone>$()

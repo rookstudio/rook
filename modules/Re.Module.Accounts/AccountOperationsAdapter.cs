@@ -7,6 +7,50 @@ using Re.Vocab.Core;
 
 namespace Re.Module.Accounts;
 
+/// <summary>Per-account health the account list payload carries.</summary>
+internal sealed record AccountHealthPayload(
+    string AccountId,
+    string State,
+    bool CanRefresh,
+    string? AccountNext);
+
+/// <summary>One account row with its health and next step flattened for the machine contract.</summary>
+internal sealed record AccountListEntry(
+    string Id,
+    string Provider,
+    string Username,
+    string? ProfileId,
+    bool Offline,
+    bool Selected,
+    DateTimeOffset? ExpiresAt,
+    string Health,
+    bool CanRefresh,
+    string? AccountNext);
+
+/// <summary>Typed machine payload of <c>account list</c>: accounts plus their health and next step.</summary>
+internal sealed record AccountListPayload(
+    IReadOnlyList<AccountListEntry> Accounts,
+    string? SelectedAccountId,
+    IReadOnlyList<LauncherAccountProvider>? Providers,
+    IReadOnlyList<AccountHealthPayload> Health);
+
+/// <summary>Typed machine payload of <c>account show</c> and account mutations.</summary>
+internal sealed record AccountDetailPayload(
+    string Id,
+    string Provider,
+    string Username,
+    string? ProfileId,
+    bool Offline,
+    bool Selected,
+    DateTimeOffset? ExpiresAt,
+    string Health,
+    bool CanRefresh,
+    string? AccountNext,
+    bool? CredentialCleanupPending = null);
+
+/// <summary>Typed machine payload of <c>account logout</c>.</summary>
+internal sealed record AccountLogoutPayload(string AccountId);
+
 /// <summary>Thin CLI adapter over the provider-neutral account service. Provider-specific behavior
 /// stays behind <see cref="IAccountProvider"/>; this code only names generic outcomes.</summary>
 internal sealed class AccountOperationsAdapter(
@@ -167,7 +211,8 @@ internal sealed class AccountOperationsAdapter(
         return new RichProductResult(
             true,
             fields,
-            AccountDetail(account, selected, health), View(account, selected));
+            AccountDetail(account, selected, health),
+            DetailPayload(View(account, selected), health.State, health.CanRefresh, health.Next));
     }
 
     private static Task ShowChallengeAsync(
@@ -310,7 +355,26 @@ internal sealed class AccountOperationsAdapter(
                     new(account.Selected ? "selected" : null, Emphasis.Positive),
                     new(account.Id, Emphasis.Muted),
                 ]));
-        return new RichProductResult(true, fields, view, data);
+        return new RichProductResult(
+            true,
+            fields,
+            view,
+            new AccountListPayload(
+                data.Accounts.Select(account =>
+                {
+                    var health = healthById[account.Id];
+                    return new AccountListEntry(
+                        account.Id, account.Provider, account.Username, account.ProfileId,
+                        account.Offline, account.Selected, account.ExpiresAt,
+                        health.State, health.CanRefresh, health.Next);
+                }).ToArray(),
+                data.SelectedAccountId,
+                data.Providers,
+                data.Accounts.Select(account => new AccountHealthPayload(
+                    account.Id,
+                    healthById[account.Id].State,
+                    healthById[account.Id].CanRefresh,
+                    healthById[account.Id].Next)).ToArray()));
     }
 
     private async Task<ProductCommandResult> ShowAsync(string reference, CancellationToken ct)
@@ -365,6 +429,7 @@ internal sealed class AccountOperationsAdapter(
         var refreshed = await service.RefreshAsync(account, ct);
         var selected = (await accounts.GetSelectedAsync("default", ct))?.Id
             == refreshed.Account.Id;
+        var refreshedHealth = _broker.GetHealth(refreshed.Account);
         return new ProductCommandResult(
             true,
             [
@@ -377,7 +442,12 @@ internal sealed class AccountOperationsAdapter(
                     "Credential cleanup",
                     refreshed.OldCredentialCleanupPending ? "pending" : "complete"),
             ],
-            View(refreshed.Account, selected));
+            DetailPayload(
+                View(refreshed.Account, selected),
+                refreshedHealth.State,
+                refreshedHealth.CanRefresh,
+                refreshedHealth.Next,
+                refreshed.OldCredentialCleanupPending));
     }
 
     private async Task<ProductCommandResult> LogoutAsync(
@@ -391,7 +461,8 @@ internal sealed class AccountOperationsAdapter(
         await service.LogoutAsync(account.Id, ct);
         return new ProductCommandResult(
             true,
-            [new ResultField("Logged out", account.Id)]);
+            [new ResultField("Logged out", account.Id)],
+            new AccountLogoutPayload(account.Id));
     }
 
     private async Task<ProductCommandResult> BindingsAsync(CancellationToken ct)
@@ -446,7 +517,10 @@ internal sealed class AccountOperationsAdapter(
         if (!string.IsNullOrWhiteSpace(health.Next))
             fields.Add(new ResultField("AccountNext", health.Next));
         return new RichProductResult(
-            true, fields, AccountDetail(account, selected, health), View(account, selected));
+            true,
+            fields,
+            AccountDetail(account, selected, health),
+            DetailPayload(View(account, selected), health.State, health.CanRefresh, health.Next));
     }
 
     private static PresentationView AccountDetail(
@@ -480,10 +554,32 @@ internal sealed class AccountOperationsAdapter(
     private static ProductCommandResult Missing(string reference) =>
         Failure("account.not-found", $"Account '{reference}' does not exist.");
 
+    private static AccountDetailPayload DetailPayload(
+        LauncherAccountView account,
+        string health,
+        bool canRefresh,
+        string? next,
+        bool? credentialCleanupPending = null) =>
+        new(
+            account.Id,
+            account.Provider,
+            account.Username,
+            account.ProfileId,
+            account.Offline,
+            account.Selected,
+            account.ExpiresAt,
+            health,
+            canRefresh,
+            next,
+            credentialCleanupPending);
+
     private static ProductCommandResult Failure(string code, string message) =>
         new(false,
         [
             new ResultField("Error code", code),
             new ResultField("Error", message),
-        ]);
+        ])
+        {
+            Error = new ProductError(code, message),
+        };
 }

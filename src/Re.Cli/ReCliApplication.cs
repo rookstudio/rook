@@ -138,6 +138,8 @@ public static class ReCliApplication
         var providers = new List<ICompletionProvider>();
         var routes = new List<RespectAdapter.CommandRoute>();
         var claimedIds = new HashSet<RespectCommandId>();
+        var presenters = CliPresenterRegistry.CreateDefault();
+        var nextActions = NextActionResolver.ForCommands(surface.Commands, surface.DynamicCommands);
 
         var isolatedTarget = ProcessInvocationTargets.For(IsolatedWorkerName);
         foreach (var plugin in built.Plugins)
@@ -164,8 +166,14 @@ public static class ReCliApplication
                 app.Handlers.Add(
                     route.Id,
                     new RespectAdapter.PluginHandler(
-                        host, command.PluginId, command.CommandId, command.Declaration,
-                        admission.Descriptor.TIn, app.Options));
+                        host,
+                        command.PluginId,
+                        command.CommandId,
+                        command.Declaration,
+                        admission.Binder,
+                        app.Options,
+                        presenters,
+                        nextActions));
             }
 
             routes.Add(route);
@@ -180,7 +188,11 @@ public static class ReCliApplication
             app.Handlers.Add(
                 route.Id,
                 new RespectAdapter.DynamicCommandHandler(
-                    command.Source, command.Declaration, app.Options));
+                    command.Source,
+                    command.Declaration,
+                    app.Options,
+                    presenters,
+                    nextActions));
 
             routes.Add(route);
             claimedIds.Add(route.Id);
@@ -227,6 +239,9 @@ public static class ReCliApplication
         var effectiveOptions = options ?? new ApplicationOptions();
         var commands = new List<RespectDescriptor>();
         var handlers = new CommandHandlerRegistry();
+        var presenters = CliPresenterRegistry.CreateDefault();
+        var nextActions = NextActionResolver.ForCommands(
+            built.Surface.Commands, built.Surface.DynamicCommands);
 
         foreach (var admission in built.StaticCommands)
         {
@@ -244,8 +259,10 @@ public static class ReCliApplication
                     command.PluginId,
                     command.CommandId,
                     command.Declaration,
-                    admission.Descriptor.TIn,
-                    effectiveOptions));
+                    admission.Binder,
+                    effectiveOptions,
+                    presenters,
+                    nextActions));
         }
 
         return new CommandWorker(commands, handlers);
@@ -311,6 +328,21 @@ public static class ReCliApplication
                     continue;
                 }
 
+                if (!PluginInputBinder.TryCreate(
+                        commandId,
+                        descriptor.Declaration,
+                        descriptor.TIn,
+                        out var inputBinder,
+                        out var binderError))
+                {
+                    diagnostics.Add(Diagnostic.Error(
+                        DiagnosticCodes.InvalidDescriptor,
+                        $"plugin '{plugin.Id.Value}' declares command '{commandId.Value}', whose "
+                        + $"input type '{descriptor.TIn.Name}' cannot be bound: {binderError}",
+                        commandId.Value));
+                    continue;
+                }
+
                 pluginContributions?.Add(contribution);
                 if (!claimed.Add(route.Id))
                     continue;
@@ -319,7 +351,7 @@ public static class ReCliApplication
                     plugin.Id, commandId, descriptor.Declaration, route.Path, route.Id);
                 commands.Add(command);
                 if (captureContributions)
-                    staticAdmissions.Add(new StaticAdmission(command, route, descriptor));
+                    staticAdmissions.Add(new StaticAdmission(command, route, descriptor, inputBinder));
             }
 
             if (captureContributions)
@@ -611,7 +643,8 @@ public static class ReCliApplication
     private sealed record StaticAdmission(
         ReCliCommand Command,
         RespectAdapter.CommandRoute Route,
-        Re.Host.CommandDescriptor Descriptor);
+        Re.Host.CommandDescriptor Descriptor,
+        PluginInputBinder Binder);
 
     private sealed record DynamicAdmission(
         ReCliDynamicCommand Command,

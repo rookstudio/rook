@@ -36,10 +36,9 @@ public sealed class SubjectInspectionCommandTests
         output.Subject.Should().Be("subject");
         output.Settings.Select(field => field.Name).Should()
             .Equal("maxMemoryMiB", "gameVersion");
-        output.Describe().Should().Contain(field =>
-            field.Label == "maxMemoryMiB" && field.Value!.Contains("editable"));
-        output.Describe().Should().Contain(field =>
-            field.Label == "gameVersion" && field.Value!.Contains("read-only"));
+        var rendered = PresenterTestSupport.Render(new PresentPresenter(), output).Text;
+        rendered.Should().Contain("maxMemoryMiB").And.Contain("editable")
+            .And.Contain("gameVersion").And.Contain("read-only");
         settings.Described.Should().Be(new EntityRef("eco:test/instance", "subject"));
     }
 
@@ -57,8 +56,8 @@ public sealed class SubjectInspectionCommandTests
 
         output.WritableRoots.Should().ContainSingle().Which.Target.Should().Be("subject");
         output.SealedSubtrees.Should().ContainSingle().Which.Reason.Should().Be("user-saves");
-        output.Describe().Should().Contain(field =>
-            field.Label == "Sealed" && field.Value!.Contains("user-saves"));
+        var rendered = PresenterTestSupport.Render(new ContainPresenter(), output).Text;
+        rendered.Should().Contain("Sealed").And.Contain("user-saves");
         boundaries.Described.Should().Be(new EntityRef("eco:test/instance", "subject"));
     }
 
@@ -123,7 +122,8 @@ public sealed class SubjectInspectionCommandTests
         kind.Kind.Should().Be("eco:test/instance");
         kind.Aspects.Should().Contain(new[] { Aspects.Presentable.Value, Aspects.Reconcilable.Value });
         kind.DescribesStorage.Should().BeTrue();
-        output.Describe().Single().Value.Should().Contain("storage: yes");
+        PresenterTestSupport.Render(new KindsPresenter(), output).Text
+            .Should().Contain("eco:test/instance").And.Contain("described");
     }
 
     [Fact]

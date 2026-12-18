@@ -13,7 +13,7 @@ namespace Re.Cli;
 /// "next command" line under the boxes. This is the one place a game's status page is laid out;
 /// an ecosystem supplies facts, meaning and its own real logo, so every game's status reads the
 /// same and adding one never means writing a renderer.</summary>
-internal static class FetchRenderer
+internal static class FetchPageRenderer
 {
     /// <summary>The widest a fact box grows before its values wrap; a page stays a card even on a
     /// very wide terminal instead of stretching a long path across the screen.</summary>
@@ -217,7 +217,7 @@ internal static class FetchRenderer
     /// there is none.</summary>
     private static string ValueOf(FetchFact fact) => fact.Value is null
         ? Theme.Current.Wrap(Tone.Muted, "\u2014")
-        : Theme.Current.Wrap(RichRenderer.ToneOf(fact.Emphasis), fact.Value);
+        : Theme.Current.Wrap(RichViewRenderer.ToneOf(fact.Emphasis), fact.Value);
 
     /// <summary>Wraps dynamic text in one colour, escaping it first so a value carrying brackets can
     /// never be read as markup.</summary>

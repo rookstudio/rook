@@ -6,9 +6,10 @@ using FluentAssertions;
 using Re.Abi;
 using Re.Cli.App;
 using Re.GameKit;
+using Re.Module.Sdk;
 using Re.Modules;
 using Re.Modules.Management;
-using Re.Module.Sdk;
+using Re.Product;
 
 namespace Re.Cli.Tests;
 
@@ -65,6 +66,43 @@ public sealed class ModuleManagementTests
     }
 
     [Fact]
+    public async Task ListHealthJsonCarriesObservedHealthAndProviderConflicts()
+    {
+        using var layout = new Layout();
+        var health = new ModuleHealthRegistry();
+        var moduleSet = new LauncherModuleSet();
+        moduleSet.Errors.Add("Module 'broken-sample' assembly 'Broken.dll' is missing.");
+        health.Observe(moduleSet);
+        var games = new GameStatusRegistry();
+        games.Add(new HealthTestGame("eco:duplicate"));
+        games.Add(new HealthTestGame("eco:duplicate"));
+        var rl = await HarnessAsync(
+            layout.Root,
+            configureServices: services =>
+            {
+                services.Provide(health);
+                services.Provide(games);
+            });
+
+        var json = await rl.RunAsync("--json", "module", "list", "--health");
+
+        json.Exit.Should().Be(0, Because(json));
+        using var document = JsonDocument.Parse(json.Written.Trim());
+        var data = document.RootElement.GetProperty("data");
+        data.GetProperty("health").EnumerateArray().Should().Contain(entry =>
+            entry.GetProperty("moduleId").GetString() == "broken-sample"
+            && entry.GetProperty("state").GetString() == "failed"
+            && entry.GetProperty("errors").EnumerateArray()
+                .Select(error => error.GetString())
+                .Any(error => error!.Contains("Broken.dll")));
+        data.GetProperty("conflicts").EnumerateArray().Should().Contain(entry =>
+            entry.GetProperty("source").GetString() == "Game card"
+            && entry.GetProperty("key").GetString() == "eco:duplicate"
+            && entry.GetProperty("existingOwner").GetString() == "static"
+            && entry.GetProperty("incomingOwner").GetString() == "static");
+    }
+
+    [Fact]
     public async Task Install_ReportsDaemonReloadingAfterThisCommand()
     {
         using var layout = new Layout();
@@ -74,16 +112,37 @@ public sealed class ModuleManagementTests
             layout.Root,
             configureServices: services => services.Provide<IDaemonReloadNotifier>(notifier));
 
-        var installed = await rl.RunAsync("module", "install", package, "--json");
+        var installed = await rl.RunAsync("module", "install", package);
+
+        installed.Exit.Should().Be(0, Because(installed));
+        installed.Written.Should().Contain("Daemon").And.Contain("reloading after this command");
+        notifier.Calls.Should().Be(1);
+
+        var json = await rl.RunAsync("--json", "module", "install", package, "--replace");
+        json.Exit.Should().Be(0, Because(json));
+        using var document = JsonDocument.Parse(json.Written.Trim());
+        var payload = document.RootElement.GetProperty("data");
+        payload.GetProperty("id").GetString().Should().Be(SampleId);
+        payload.GetProperty("daemon").GetString().Should().Be("reloading after this command");
+        payload.GetProperty("warnings").EnumerateArray().Select(item => item.GetString())
+            .Should().Contain(item => item!.Contains("trusted code"));
+    }
+
+    [Fact]
+    public async Task Install_ReportsLockWarningInPayloadWhenLockCannotBeRefreshed()
+    {
+        using var layout = new Layout();
+        var package = layout.CreatePackage();
+        Directory.CreateDirectory(Path.Combine(layout.Root, ModuleLockStore.FileName));
+        var rl = await HarnessAsync(layout.Root);
+
+        var installed = await rl.RunAsync("--json", "module", "install", package);
 
         installed.Exit.Should().Be(0, Because(installed));
         using var document = JsonDocument.Parse(installed.Written.Trim());
-        var fields = document.RootElement.GetProperty("data").GetProperty("fields")
-            .EnumerateArray().ToDictionary(
-                field => field.GetProperty("label").GetString()!,
-                field => field.GetProperty("value").GetString()!);
-        fields["Daemon"].Should().Be("reloading after this command");
-        notifier.Calls.Should().Be(1);
+        document.RootElement.GetProperty("data").GetProperty("warnings").EnumerateArray()
+            .Select(item => item.GetString())
+            .Should().Contain(item => item!.Contains("not refreshed"));
     }
 
     [Fact]
@@ -96,14 +155,18 @@ public sealed class ModuleManagementTests
             layout.Root,
             configureServices: services => services.Provide<IDaemonReloadNotifier>(notifier));
 
-        var installed = await rl.RunAsync("module", "install", package, "--json");
+        var installed = await rl.RunAsync("module", "install", package);
 
         installed.Exit.Should().Be(0, Because(installed));
-        using var document = JsonDocument.Parse(installed.Written.Trim());
-        var fields = document.RootElement.GetProperty("data").GetProperty("fields")
-            .EnumerateArray().Select(field => field.GetProperty("label").GetString()).ToArray();
-        fields.Should().NotContain("Daemon");
+        installed.Written.Should().NotContain("Daemon");
         notifier.Calls.Should().Be(1);
+
+        var json = await rl.RunAsync("--json", "module", "install", package, "--replace");
+        json.Exit.Should().Be(0, Because(json));
+        using var document = JsonDocument.Parse(json.Written.Trim());
+        document.RootElement.GetProperty("data").TryGetProperty("daemon", out _)
+            .Should().BeFalse("no daemon accepted the reload");
+        notifier.Calls.Should().Be(2);
     }
 
     [Fact]
@@ -117,16 +180,18 @@ public sealed class ModuleManagementTests
             layout.Root,
             configureServices: services => services.Provide<IDaemonReloadNotifier>(notifier));
 
-        var installed = await rl.RunAsync("module", "install", package, "--json");
+        var installed = await rl.RunAsync("module", "install", package);
 
         installed.Exit.Should().Be(0, Because(installed));
-        using var document = JsonDocument.Parse(installed.Written.Trim());
-        var fields = document.RootElement.GetProperty("data").GetProperty("fields")
-            .EnumerateArray().ToDictionary(
-                field => field.GetProperty("label").GetString()!,
-                field => field.GetProperty("value").GetString()!);
-        fields["Daemon"].Should().Be("reload deferred: daemon gone");
+        installed.Written.Should().Contain("Daemon").And.Contain("reload deferred: daemon gone");
         notifier.Calls.Should().Be(1);
+
+        var json = await rl.RunAsync("--json", "module", "install", package, "--replace");
+        json.Exit.Should().Be(0, Because(json));
+        using var document = JsonDocument.Parse(json.Written.Trim());
+        document.RootElement.GetProperty("data").GetProperty("daemon").GetString()
+            .Should().Be("reload deferred: daemon gone");
+        notifier.Calls.Should().Be(2);
     }
 
     [Fact]
@@ -157,9 +222,16 @@ public sealed class ModuleManagementTests
         var rl = await HarnessAsync(layout.Root);
         (await rl.RunAsync("module", "install", version1)).Exit.Should().Be(0);
 
-        var updated = await rl.RunAsync("module", "update", version2);
+        var updated = await rl.RunAsync("--json", "module", "update", version2);
 
         updated.Exit.Should().Be(0, Because(updated));
+        using (var document = JsonDocument.Parse(updated.Written.Trim()))
+        {
+            var payload = document.RootElement.GetProperty("data");
+            payload.GetProperty("version").GetString().Should().Be("2.0.0");
+            payload.GetProperty("warnings").EnumerateArray().Select(item => item.GetString())
+                .Should().Contain(item => item!.Contains("trusted code"));
+        }
         updated.Written.Should().Contain("2.0.0");
         var listed = await rl.RunAsync("module", "list");
         listed.Written.Should().Contain("2.0.0");
@@ -354,7 +426,7 @@ public sealed class ModuleManagementTests
         var json = await rl.RunAsync("--json", "module", "list");
         json.Exit.Should().Be(0, Because(json));
         using var document = JsonDocument.Parse(json.Written.Trim());
-        var payload = document.RootElement.GetProperty("data").GetProperty("payload");
+        var payload = document.RootElement.GetProperty("data");
         var module = payload.GetProperty("modules").EnumerateArray()
             .Single(item => item.GetProperty("id").GetString() == SampleId);
         module.GetProperty("verification").GetString().Should().Be("unsigned");
@@ -595,9 +667,14 @@ public sealed class ModuleManagementTests
         File.Copy(lockPath, saved);
 
         (await rl.RunAsync("module", "remove", SampleId, "--yes")).Exit.Should().Be(0);
-        var restored = await rl.RunAsync("module", "restore", "--lock", saved);
+        var restored = await rl.RunAsync("--json", "module", "restore", "--lock", saved);
 
         restored.Exit.Should().Be(0, Because(restored));
+        using (var restoredDocument = JsonDocument.Parse(restored.Written.Trim()))
+        {
+            restoredDocument.RootElement.GetProperty("data").GetProperty("lock").GetString()
+                .Should().Be(Path.GetFullPath(saved));
+        }
         File.Exists(Path.Combine(layout.Root, SampleId, "module.json")).Should().BeTrue();
     }
 
@@ -859,6 +936,27 @@ public sealed class ModuleManagementTests
     }
 
     [Fact]
+    public async Task AuditJsonCarriesDynamicNotesAndWarnings()
+    {
+        using var layout = new Layout();
+        var package = layout.CreatePackage();
+        var rl = await HarnessAsync(layout.Root);
+        (await rl.RunAsync("module", "install", package)).Exit.Should().Be(0);
+        Directory.Delete(Path.Combine(layout.Root, SampleId), recursive: true);
+        File.Delete(Path.Combine(layout.Root, ModuleLockStore.FileName));
+
+        var audited = await rl.RunAsync("--json", "module", "audit");
+
+        audited.Exit.Should().Be(0, Because(audited));
+        using var document = JsonDocument.Parse(audited.Written.Trim());
+        var data = document.RootElement.GetProperty("data");
+        data.GetProperty("notes").EnumerateArray().Select(item => item.GetString())
+            .Should().Contain(item => item!.Contains("Receipt for 'external-sample' remains"));
+        data.GetProperty("warnings").EnumerateArray().Select(item => item.GetString())
+            .Should().Contain(item => item!.Contains("trusted code"));
+    }
+
+    [Fact]
     public async Task Restore_RefusesALocalInstallWithoutAPortableArchive()
     {
         using var layout = new Layout();
@@ -1071,6 +1169,16 @@ public sealed class ModuleManagementTests
             ? string.Empty
             : $"stdout:{Environment.NewLine}{captured.Written}"
               + $"{Environment.NewLine}stderr:{Environment.NewLine}{captured.Error}";
+
+    private sealed class HealthTestGame(string id) : IGameStatus
+    {
+        public string Id => id;
+
+        public string DisplayName => id;
+
+        public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
+            Task.FromResult(new GameStatus(id, id, true, "ready", []));
+    }
 
     /// <summary>A throwaway module layout: a root plus a source package built from the external
     /// sample's real build output, so the tested package is one a module author would publish.</summary>

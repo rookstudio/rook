@@ -40,18 +40,4 @@ public sealed record EnumerateInput(
 public sealed record EnumerateOutput(
     string Kind,
     IReadOnlyList<EnumerationEntry> Entries,
-    string? NextCursor) : IPresentableResult, ICommandOutcome
-{
-    /// <summary>A listing is successful by construction.</summary>
-    public bool Succeeded => true;
-
-    /// <summary>The flat fields a terminal renders.</summary>
-    public IReadOnlyList<ResultField> Describe() =>
-    [
-        new("Kind", Kind),
-        .. Entries.Select(entry => new ResultField(
-            entry.DisplayName,
-            entry.Detail is null ? entry.Id : $"{entry.Id} — {entry.Detail}")),
-        .. NextCursor is null ? [] : new[] { new ResultField("Next", NextCursor) },
-    ];
-}
+    string? NextCursor);

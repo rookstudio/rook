@@ -113,7 +113,7 @@ internal sealed class UpdateApplyCommand(ProductUpdateService updates)
                         : [new ResultField("Daemon", daemon)],
                     new ResultField("Restart", view.RestartRequired ? "required" : "no"),
                 ],
-                view);
+                view with { Daemon = daemon });
         }
         catch (ProductUpdateException exception)
         {
@@ -203,7 +203,10 @@ internal sealed class DesktopUpdateCheckCommand(ProductUpdateService updates)
                 view.Available,
                 view.Verified,
                 view.Source,
-                view.Notes);
+                view.Notes)
+            {
+                Path = view.Path,
+            };
             return new ProductCommandResult(
                 true,
                 [

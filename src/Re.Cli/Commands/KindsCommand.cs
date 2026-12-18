@@ -53,45 +53,4 @@ public sealed record KindRow(
     bool DescribesStorage);
 
 /// <summary>Output of <see cref="KindsCommand"/>.</summary>
-public sealed record KindsOutput(IReadOnlyList<KindRow> Kinds) : IPresentableResult, IRichlyPresentable
-{
-    /// <inheritdoc />
-    public IReadOnlyList<ResultField> Describe() =>
-        Kinds.Select(kind => new ResultField(
-            kind.Kind,
-            $"{kind.DisplayName}; from {kind.Source}; verbs: "
-            + (kind.Aspects.Count == 0 ? "none" : string.Join(", ", kind.Aspects))
-            + $"; storage: {(kind.DescribesStorage ? "yes" : "no")}")).ToArray();
-
-    /// <inheritdoc />
-    public PresentationView Present()
-    {
-        var rows = Kinds.Select(kind => (IReadOnlyList<PresentedValue>)
-        [
-            new PresentedValue(kind.Kind, Emphasis.Accent),
-            new PresentedValue(
-                kind.Aspects.Count == 0 ? "none" : string.Join(", ", kind.Aspects.Select(Verb)),
-                Emphasis.Muted),
-            new PresentedValue(
-                kind.DescribesStorage ? "described" : "none",
-                kind.DescribesStorage ? Emphasis.Positive : Emphasis.Muted),
-        ]).ToList();
-        return new PresentationView(
-        [
-            new TableSection(["Kind", "Verbs", "Storage"], rows)
-            {
-                Title = "Subject kinds",
-            },
-        ]);
-    }
-
-    private static string Verb(string aspect) => aspect switch
-    {
-        "re.vocab/launchable@1" => "launch",
-        "re.vocab/reconcilable@1" => "plan",
-        "re.vocab/snapshotable@1" => "snapshot",
-        "re.vocab/presentable@1" => "settings",
-        "re.vocab/enumerable@1" => "list",
-        _ => aspect,
-    };
-}
+public sealed record KindsOutput(IReadOnlyList<KindRow> Kinds);

@@ -1,10 +1,10 @@
-using Re.LauncherHost;
 using System.Text.Json;
 using FluentAssertions;
 using Re.Abi;
 using Re.Application.Play;
 using Re.Cli.Commands;
 using Re.Host;
+using Re.LauncherHost;
 using Re.Product;
 using Re.Testing;
 using Re.Vocab.Core;
@@ -109,28 +109,12 @@ public sealed class PlatformStatusCommandTests
         run.Exit.Should().Be(0);
         using var document = JsonDocument.Parse(run.Written.Trim());
         var data = document.RootElement.GetProperty("data");
-        data.GetProperty("succeeded").GetBoolean().Should().BeTrue();
-        data.GetProperty("schemaVersion").GetInt32().Should().Be(LauncherContract.Version);
-        var payload = data.GetProperty("payload");
-        var games = payload.GetProperty("games").EnumerateArray().ToArray();
+        var games = data.GetProperty("games").EnumerateArray().ToArray();
         games.Select(game => game.GetProperty("id").GetString()).Should()
             .Equal("eco:forest", "eco:ocean");
         games[1].GetProperty("next").GetString().Should().Be("rl account login");
         games[1].GetProperty("steps").EnumerateArray().Single()
             .GetProperty("done").GetBoolean().Should().BeFalse();
-        var fields = data.GetProperty("fields").EnumerateArray()
-            .Select(field => (field.GetProperty("label").GetString(), field.GetProperty("value").GetString()))
-            .ToArray();
-
-        fields.Should().Equal(
-            ("Ecosystem", "Forest"),
-            ("Ready", "ready"),
-            ("Summary", "all set"),
-            ("Next", "rl account login"),
-            ("Ecosystem", "Ocean"),
-            ("Ready", "not ready"),
-            ("Summary", "account still missing"),
-            ("Next", "rl account login"));
     }
 
     [Fact]
@@ -152,7 +136,7 @@ public sealed class PlatformStatusCommandTests
 
         run.Exit.Should().Be(0);
         using var document = JsonDocument.Parse(run.Written.Trim());
-        var game = document.RootElement.GetProperty("data").GetProperty("payload")
+        var game = document.RootElement.GetProperty("data")
             .GetProperty("games")[0];
         game.GetProperty("stats").GetProperty("totalSeconds").GetInt64().Should().Be(5400);
         game.GetProperty("stats").GetProperty("lastPlayedAt").GetString().Should().NotBeNull();
@@ -172,7 +156,7 @@ public sealed class PlatformStatusCommandTests
         run.Exit.Should().Be(0);
         using var document = JsonDocument.Parse(run.Written.Trim());
         var game = document.RootElement.GetProperty("data")
-            .GetProperty("payload").GetProperty("games")[0];
+            .GetProperty("games")[0];
         game.GetProperty("image").GetProperty("source").GetString().Should().Be("/tmp/game.png");
         game.GetProperty("image").GetProperty("role").GetString().Should().Be("Emblem");
     }
@@ -189,7 +173,7 @@ public sealed class PlatformStatusCommandTests
         first.Exit.Should().Be(0);
         using (var document = JsonDocument.Parse(first.Written.Trim()))
         {
-            document.RootElement.GetProperty("data").GetProperty("payload")
+            document.RootElement.GetProperty("data")
                 .GetProperty("games").EnumerateArray()
                 .Select(game => game.GetProperty("id").GetString()).Should()
                 .Equal("eco:forest");
@@ -202,7 +186,7 @@ public sealed class PlatformStatusCommandTests
 
         second.Exit.Should().Be(0);
         using var updated = JsonDocument.Parse(second.Written.Trim());
-        updated.RootElement.GetProperty("data").GetProperty("payload")
+        updated.RootElement.GetProperty("data")
             .GetProperty("games").EnumerateArray()
             .Select(game => game.GetProperty("id").GetString()).Should()
             .Equal("eco:forest", "eco:ocean");
@@ -241,7 +225,7 @@ public sealed class PlatformStatusCommandTests
         run.Exit.Should().Be(0);
         using var document = JsonDocument.Parse(run.Written.Trim());
         var game = document.RootElement.GetProperty("data")
-            .GetProperty("payload").GetProperty("games")[0];
+            .GetProperty("games")[0];
         game.GetProperty("selectedInstanceId").GetString().Should().Be("inst:one");
         game.GetProperty("selectedAccountId").GetString().Should().Be("acc");
         var identity = game.GetProperty("selectedIdentity");
@@ -354,7 +338,7 @@ public sealed class PlatformStatusCommandTests
         run.Exit.Should().Be(0);
         using var document = JsonDocument.Parse(run.Written.Trim());
         var game = document.RootElement.GetProperty("data")
-            .GetProperty("payload").GetProperty("games")[0];
+            .GetProperty("games")[0];
         game.GetProperty("owningStore").GetString().Should().Be("steam");
         game.GetProperty("source").GetString().Should().Be(GameCardSources.Store);
         game.GetProperty("kind").GetString().Should().Be("store-app");
@@ -445,7 +429,7 @@ public sealed class PlatformStatusCommandTests
         run.Exit.Should().Be(0);
         using var document = JsonDocument.Parse(run.Written.Trim());
         var games = document.RootElement.GetProperty("data")
-            .GetProperty("payload").GetProperty("games").EnumerateArray().ToArray();
+            .GetProperty("games").EnumerateArray().ToArray();
         games.Should().ContainSingle();
         games[0].GetProperty("id").GetString().Should().Be("eco:app");
         games[0].GetProperty("summary").GetString().Should().Be("Module card");
@@ -476,7 +460,7 @@ public sealed class PlatformStatusCommandTests
         run.Exit.Should().Be(0);
         using var document = JsonDocument.Parse(run.Written.Trim());
         var game = document.RootElement.GetProperty("data")
-            .GetProperty("payload").GetProperty("games").EnumerateArray().Single();
+            .GetProperty("games").EnumerateArray().Single();
         game.GetProperty("id").GetString().Should().Be("steam:a");
         game.GetProperty("summary").GetString().Should().Be("Alpha");
     }
@@ -504,7 +488,7 @@ public sealed class PlatformStatusCommandTests
         run.Exit.Should().Be(0);
         using var document = JsonDocument.Parse(run.Written.Trim());
         var game = document.RootElement.GetProperty("data")
-            .GetProperty("payload").GetProperty("games").EnumerateArray().Single();
+            .GetProperty("games").EnumerateArray().Single();
         game.GetProperty("id").GetString().Should().Be("eco:same");
         game.GetProperty("summary").GetString().Should().Be("Module card");
     }
@@ -556,7 +540,7 @@ public sealed class PlatformStatusCommandTests
         stats.GetCalls.Should().Be(0);
         using var document = JsonDocument.Parse(run.Written.Trim());
         var game = document.RootElement.GetProperty("data")
-            .GetProperty("payload").GetProperty("games")[0];
+            .GetProperty("games")[0];
         var instanceActivity = game.GetProperty("instances")[0].GetProperty("activity");
         instanceActivity.GetProperty("playedSeconds").GetInt64().Should().Be(300);
         instanceActivity.GetProperty("running").GetBoolean().Should().BeTrue();
@@ -582,7 +566,7 @@ public sealed class PlatformStatusCommandTests
         stats.ListCalls.Should().Be(1);
         using var document = JsonDocument.Parse(run.Written.Trim());
         var game = document.RootElement.GetProperty("data")
-            .GetProperty("payload").GetProperty("games")[0];
+            .GetProperty("games")[0];
         game.GetProperty("id").GetString().Should().Be("eco:forest");
         game.GetProperty("stats").ValueKind.Should().Be(JsonValueKind.Null);
     }
@@ -619,6 +603,14 @@ public sealed class PlatformStatusCommandTests
             .And.Contain("inspection failed")
             .And.Contain("Forest")
             .And.Contain("rl account login");
+
+        var json = await harness.RunAsync(["--json", "status"]);
+        json.Exit.Should().Be(0);
+        using var document = JsonDocument.Parse(json.Written.Trim());
+        var broken = document.RootElement.GetProperty("data").GetProperty("games")
+            .EnumerateArray()
+            .Single(game => game.GetProperty("id").GetString() == "eco:broken");
+        broken.GetProperty("inspectionError").GetString().Should().Be("probe exploded");
     }
 
     [Fact]
@@ -764,7 +756,7 @@ public sealed class PlatformStatusCommandTests
         {
             builder.Export<IGameStatusRegistry>(_ => games);
             builder.Export(_ => new PlatformStatusSource(games, stats));
-            builder.AddCommand<PlatformStatusCommand, PlatformStatusInput, ProductCommandResult>();
+            builder.AddCommand<PlatformStatusCommand, PlatformStatusInput, PlatformStatusOutput>();
         }
 
         public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>

@@ -215,13 +215,10 @@ public sealed class OutputConfinementTests : IDisposable
 
         run.Exit.Should().Be(1);
         using var document = JsonDocument.Parse(run.Written.Trim());
-        var fields = document.RootElement.GetProperty("data").GetProperty("fields")
-            .EnumerateArray()
-            .Select(field => (
-                field.GetProperty("label").GetString(),
-                field.GetProperty("value").GetString()))
-            .ToArray();
-        fields.Should().Contain(("Error code", "trust.output"));
+        var diagnostic = document.RootElement.GetProperty("diagnostics").EnumerateArray()
+            .Should().ContainSingle().Which;
+        diagnostic.GetProperty("code").GetString().Should().Be("trust.output");
+        diagnostic.GetProperty("message").GetString().Should().Contain("symbolic link");
         run.Error.Should().Contain("symbolic link");
         Directory.EnumerateFileSystemEntries(outside).Should().BeEmpty();
         foreach (var name in new[] { "current-public.pem", "next-public.pem", "rotation.env" })

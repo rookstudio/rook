@@ -123,10 +123,16 @@ public sealed class ModuleIndexTests
             (ModuleManagementPlugin.Id, plugin, TrustLevel.Trusted));
 
         var installed = await rl.RunAsync(
-            "module", "index", "install", "external-sample",
+            "--json", "module", "index", "install", "external-sample",
             "--index", Path.Combine(fixture.Base, "index.json"));
 
         installed.Exit.Should().Be(0, installed.Written + installed.Error);
+        using (var document = JsonDocument.Parse(installed.Written.Trim()))
+        {
+            document.RootElement.GetProperty("data").GetProperty("warnings").EnumerateArray()
+                .Select(item => item.GetString())
+                .Should().Contain(item => item!.Contains("trusted code"));
+        }
         File.Exists(Path.Combine(root, "external-sample", "module.json")).Should().BeTrue();
         File.Exists(Path.Combine(root, ".trust", "modules.json")).Should().BeTrue();
     }

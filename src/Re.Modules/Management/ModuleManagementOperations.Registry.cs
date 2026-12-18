@@ -3,11 +3,11 @@ using System.Globalization;
 using System.IO.Compression;
 using Re.Abi;
 using Re.Contracts.Commands;
-using Re.Modules;
 using Re.Module.Sdk;
+using Re.Modules;
 using Re.Platform.Local;
-using Re.Vocab.Core;
 using Re.Product;
+using Re.Vocab.Core;
 
 namespace Re.Modules.Management;
 
@@ -82,24 +82,25 @@ internal sealed partial class ModuleManagementOperations
                     + "manifest declares distribution 'registry' update from the registry.");
             }
 
-            await AppendRegistryUpdateAsync(
+            var installView = await AppendRegistryUpdateAsync(
                 requested, state.Version, rows, loader, load, feed, input, ct)
                 .ConfigureAwait(false);
+            return RegistryUpdateResult(load, input, requested, rows, feed, installView);
         }
         else
         {
             return await RegistryUpdateAllAsync(loader, load, feed, input, ct)
                 .ConfigureAwait(false);
         }
-
-        return RegistryUpdateResult(load, input, requested, rows);
     }
 
     private static ProductCommandResult RegistryUpdateResult(
         ModuleRegistryLoad load,
         ModuleRegistryUpdateInput input,
         string? requested,
-        List<ModuleRegistryUpdateRow> rows)
+        List<ModuleRegistryUpdateRow> rows,
+        ModuleRevocationFeedResult feed,
+        ModuleRegistryInstallView? installView = null)
     {
         var updated = rows.Count(row => row.Status == "updated");
         var failed = rows
@@ -107,11 +108,29 @@ internal sealed partial class ModuleManagementOperations
             .Select(row => row.Id)
             .Distinct(StringComparer.Ordinal)
             .ToArray();
+        var warnings = new List<string>();
+        void AddWarning(string? warning)
+        {
+            if (!string.IsNullOrWhiteSpace(warning) && !warnings.Contains(warning))
+                warnings.Add(warning);
+        }
+
+        AddWarning(load.Warning);
+        AddWarning(feed.Warning);
+        foreach (var warning in installView?.Warnings ?? [])
+            AddWarning(warning);
+        var revocation = installView?.Revocation
+            ?? (feed.List is null ? feed.State : feed.List.Stale ? "stale" : "fresh");
         var view = new ModuleRegistryUpdateView(
             requested,
             input.All,
             load.Source,
-            rows.ToArray());
+            rows.ToArray())
+        {
+            Warnings = warnings,
+            Skipped = installView?.Skipped ?? [],
+            Revocation = revocation,
+        };
         var fields = new List<ResultField>
         {
             new("Registry", load.Registry!.Document.Name),
@@ -133,19 +152,22 @@ internal sealed partial class ModuleManagementOperations
             fields.Add(new ResultField(row.Id, $"{detail}  [{row.Status}]"));
         }
 
-        if (load.Warning is not null)
-            fields.Add(new ResultField("Warning", load.Warning));
+        foreach (var warning in warnings)
+            fields.Add(new ResultField("Warning", warning));
         fields.Add(new ResultField(
             "Next",
             updated == 0 ? "Nothing changed." : RestartAdvice));
 
         if (failed.Length > 0)
         {
-            fields.Add(new ResultField(
-                "Error",
+            var message =
                 $"registry update failed for {string.Join(", ", failed)}; the transaction was "
-                + "rolled back and no module changed."));
-            return new ProductCommandResult(false, fields, view);
+                + "rolled back and no module changed.";
+            fields.Add(new ResultField("Error", message));
+            return new ProductCommandResult(false, fields, view)
+            {
+                Error = new ProductError("module.registry.update-failed", message),
+            };
         }
 
         return new ProductCommandResult(true, fields, view);
@@ -229,9 +251,9 @@ internal sealed partial class ModuleManagementOperations
         }
 
         if (rows.Any(row => row.Status == "failed"))
-            return RegistryUpdateResult(load, input, requested: null, rows);
+            return RegistryUpdateResult(load, input, requested: null, rows, feed);
         if (roots.Count == 0)
-            return RegistryUpdateResult(load, input, requested: null, rows);
+            return RegistryUpdateResult(load, input, requested: null, rows, feed);
 
         var resolution = load.Registry!.ResolveAll(roots, provided, out var error);
         if (resolution is null)
@@ -248,7 +270,7 @@ internal sealed partial class ModuleManagementOperations
                     error));
             }
 
-            return RegistryUpdateResult(load, input, requested: null, rows);
+            return RegistryUpdateResult(load, input, requested: null, rows, feed);
         }
 
         if (TryFindDowngrade(resolution, InstalledVersions(), out var downgrade))
@@ -265,7 +287,7 @@ internal sealed partial class ModuleManagementOperations
                     downgrade));
             }
 
-            return RegistryUpdateResult(load, input, requested: null, rows);
+            return RegistryUpdateResult(load, input, requested: null, rows, feed);
         }
 
         var selectInput = new ModuleRegistryInstallInput(
@@ -292,10 +314,11 @@ internal sealed partial class ModuleManagementOperations
                     FailureText(install)));
             }
 
-            return RegistryUpdateResult(load, input, requested: null, rows);
+            return RegistryUpdateResult(load, input, requested: null, rows, feed);
         }
 
-        var packages = (install.Payload as ModuleRegistryInstallView)?.Packages ?? [];
+        var installView = install.Payload as ModuleRegistryInstallView;
+        var packages = installView?.Packages ?? [];
         var rootIds = roots.Select(root => root.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var root in roots)
         {
@@ -340,7 +363,7 @@ internal sealed partial class ModuleManagementOperations
                 "dependency"));
         }
 
-        return RegistryUpdateResult(load, input, requested: null, rows);
+        return RegistryUpdateResult(load, input, requested: null, rows, feed, installView);
     }
 
     private static bool TryFindDowngrade(
@@ -385,7 +408,7 @@ internal sealed partial class ModuleManagementOperations
     /// <summary>Resolves and installs the newest offer for one installed module, then records the
     /// outcome. Dependencies installed with it also get a row so a surface shows the whole
     /// change; an id already recorded by an earlier target is not duplicated.</summary>
-    private async Task AppendRegistryUpdateAsync(
+    private async Task<ModuleRegistryInstallView?> AppendRegistryUpdateAsync(
         string id,
         string fromVersion,
         List<ModuleRegistryUpdateRow> rows,
@@ -407,7 +430,7 @@ internal sealed partial class ModuleManagementOperations
         {
             rows.Add(new ModuleRegistryUpdateRow(
                 id, fromVersion, null, "failed", null, null, error));
-            return;
+            return null;
         }
 
         var offer = resolution.Packages.FirstOrDefault(
@@ -422,7 +445,7 @@ internal sealed partial class ModuleManagementOperations
                 null,
                 null,
                 "the signed registry has no offer for this module"));
-            return;
+            return null;
         }
 
         if (TryFindDowngrade(resolution, before, out var downgrade))
@@ -435,7 +458,7 @@ internal sealed partial class ModuleManagementOperations
                 null,
                 null,
                 downgrade));
-            return;
+            return null;
         }
 
         var rootCurrent = IsAtLeast(fromVersion, offer.Version);
@@ -449,7 +472,7 @@ internal sealed partial class ModuleManagementOperations
             {
                 rows.Add(new ModuleRegistryUpdateRow(
                     id, fromVersion, offer.Version, "up-to-date", null, null, null));
-                return;
+                return null;
             }
         }
 
@@ -470,10 +493,11 @@ internal sealed partial class ModuleManagementOperations
         {
             rows.Add(new ModuleRegistryUpdateRow(
                 id, fromVersion, offer.Version, "failed", null, null, FailureText(install)));
-            return;
+            return null;
         }
 
-        var packages = (install.Payload as ModuleRegistryInstallView)?.Packages ?? [];
+        var installView = install.Payload as ModuleRegistryInstallView;
+        var packages = installView?.Packages ?? [];
         var target = packages.FirstOrDefault(
             package => string.Equals(package.Id, id, StringComparison.Ordinal));
         if (target is null)
@@ -504,6 +528,8 @@ internal sealed partial class ModuleManagementOperations
                 package.Path,
                 "dependency"));
         }
+
+        return installView;
     }
 
 }

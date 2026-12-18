@@ -53,7 +53,7 @@ public sealed record AccountLoginCapabilityInput(
     string? Username = null);
 
 /// <summary>Lists accounts without exposing credential handles or tokens.</summary>
-[Payload(typeof(LauncherAccountList))]
+[Payload(typeof(AccountListPayload))]
 [Command("re.accounts/account.list", Summary = "List accounts",
     Examples = new[] { "rl account list" })]
 public sealed class AccountListCommand(IAccountOperations service)
@@ -63,6 +63,7 @@ public sealed class AccountListCommand(IAccountOperations service)
 public sealed record AccountListInput();
 
 /// <summary>Shows one account without exposing credential handles or tokens.</summary>
+[Payload(typeof(AccountDetailPayload))]
 [Command("re.accounts/account.show", Summary = "Show an account",
     Examples = new[] { "rl account show Steve" })]
 public sealed class AccountShowCommand(IAccountOperations service)

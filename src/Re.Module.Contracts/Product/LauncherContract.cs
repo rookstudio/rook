@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Re.Vocab.Core;
 
 namespace Re.Product;
@@ -50,6 +51,15 @@ public sealed record LauncherDaemonStatusView(
     /// <summary>The same state as <see cref="Listening"/>, named for a script that asks whether
     /// the daemon is running rather than whether a socket is listening.</summary>
     public bool Running => Listening;
+
+    /// <summary>The daemon-reported version when a status snapshot is available.</summary>
+    public string? Version { get; init; }
+
+    /// <summary>The daemon-reported wire protocol version, as text.</summary>
+    public string? Protocol { get; init; }
+
+    /// <summary>Why the daemon does not match this launcher, or null when compatible.</summary>
+    public string? Skew { get; init; }
 }
 
 /// <summary>The result of selecting an account for one consumer.</summary>
@@ -193,6 +203,11 @@ public sealed record LauncherGameView(
 
     /// <summary>Structured local evidence for the install state.</summary>
     public LauncherGameInstallEvidence? InstallEvidence { get; init; }
+
+    /// <summary>The redacted inspection failure when reading this game failed; null for a normal
+    /// read. The row's summary still carries the human-readable form.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? InspectionError { get; init; }
 
     /// <summary>The game's own local image, when its module has one.</summary>
     public ImageRef? Image { get; init; }
@@ -575,4 +590,9 @@ public sealed record GameCapabilities
 public sealed record LauncherOverview(
     IReadOnlyList<LauncherAccountView> Accounts,
     string? SelectedAccountId,
-    IReadOnlyList<LauncherGameView> Games);
+    IReadOnlyList<LauncherGameView> Games)
+{
+    /// <summary>Why the account picker could not be read, or null when accounts were read.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AccountsError { get; init; }
+}

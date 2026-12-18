@@ -29,7 +29,7 @@ public sealed class SessionCommandsTests
         output.Sessions.Should().ContainSingle(session =>
             session.SessionId == "proc-finished" && session.State == "exited"
             && session.ProcessId == 12 && session.ExitCode == 0);
-        output.Describe().Should().Contain(field => field.Label == "proc-running");
+        output.Sessions.Select(session => session.SessionId).Should().Contain("proc-running");
     }
 
     [Fact]
@@ -100,8 +100,6 @@ public sealed class SessionCommandsTests
 
         show.Session.Should().BeNull();
         show.Error.Should().Be("No process session 'proc-missing'.");
-        show.Describe().Should().ContainSingle()
-            .Which.Value.Should().Be("No process session 'proc-missing'.");
 
         var logs = await new SessionLogsCommand(sessions).HandleAsync(
             new SessionLogsInput("proc-missing"), new NoContext(), CancellationToken.None);
@@ -109,8 +107,6 @@ public sealed class SessionCommandsTests
         logs.Session.Should().BeNull();
         logs.Error.Should().Be("No process session 'proc-missing'.");
         logs.Log.Should().BeEmpty();
-        logs.Describe().Should().ContainSingle()
-            .Which.Value.Should().Be("No process session 'proc-missing'.");
     }
 
     private sealed class FakeSessions(params IProcessSession[] sessions) : IProcessSessions

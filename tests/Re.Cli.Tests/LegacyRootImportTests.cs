@@ -71,6 +71,10 @@ public sealed class LegacyRootImportTests : IDisposable
         result.Fields.Should().Contain(field => field.Label == "Database" && field.Value == "yes");
         result.Fields.Should().Contain(field => field.Label == "Backup");
         result.Fields.Should().Contain(field => field.Label == "Consent");
+        var preview = result.Payload.Should().BeOfType<ProfileImportPayload>().Subject;
+        preview.Files.Should().Be(3);
+        preview.HasDatabase.Should().BeTrue();
+        preview.Consent.Should().Contain("--yes");
         result.Fields.Where(field => field.Label == "File")
             .Should().NotContain(field => field.Value!.Contains("relauncher"));
         Directory.Exists(paths.Data).Should().BeFalse();
@@ -106,6 +110,10 @@ public sealed class LegacyRootImportTests : IDisposable
         hash.Should().HaveLength(64);
         var declared = File.ReadAllText(sidecar).Split(' ', StringSplitOptions.RemoveEmptyEntries)[0];
         declared.Should().BeEquivalentTo(hash);
+        var imported = result.Payload.Should().BeOfType<ProfileImportPayload>().Subject;
+        imported.Archive.Should().Be(archive);
+        imported.Sha256.Should().Be(hash);
+        imported.DatabaseStaged.Should().BeTrue();
 
         var manifest = LegacyRootBackup.Verify(archive, sidecar);
         manifest.Format.Should().Be(LegacyRootImporter.BackupFormat);

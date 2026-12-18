@@ -1,17 +1,18 @@
 using System.Formats.Tar;
 using System.Globalization;
 using System.IO.Compression;
+using System.Text.Json.Serialization;
 using Re.Abi;
 using Re.Accounts;
-using Re.GameKit;
 using Re.Contracts.Commands;
+using Re.GameKit;
+using Re.Module.Sdk;
 using Re.Modules;
 using Re.Modules.Assets;
-using Re.Module.Sdk;
 using Re.Platform.Local;
-using Re.Vocab.Core;
 using Re.Product;
 using Re.Product.Sharing;
+using Re.Vocab.Core;
 
 namespace Re.Modules.Management;
 /// <summary>Implements module installation operations over one deployment root.</summary>
@@ -181,8 +182,61 @@ internal sealed partial class ModuleManagementOperations(
         };
         foreach (var warning in warnings)
             fields.Add(new ResultField("Warning", warning));
-        return new ProductCommandResult(warnings.Count == 0, fields);
+        var response = new ProductCommandResult(
+            warnings.Count == 0,
+            fields,
+            new ModuleTrustAcceptView(signer, records, ModuleTrustStore.PathFor(root), warnings));
+        return warnings.Count == 0
+            ? response
+            : response with
+            {
+                Error = new ProductError(
+                    "module.trust.accept-failed",
+                    "One or more installed module digests could not be recorded: "
+                    + string.Join("; ", warnings)),
+            };
     }
+
+    private static object? WithWarning(object? payload, string warning) => payload switch
+    {
+        ModuleInstallView view => view with { Warnings = [.. view.Warnings, warning] },
+        ModuleRollbackView view => view with { Warnings = [.. view.Warnings, warning] },
+        ModuleIndexInstallView view => view with { Warnings = [.. view.Warnings, warning] },
+        ModuleRegistryInstallView view => view with { Warnings = [.. view.Warnings, warning] },
+        ModuleRegistryUpdateView view => view with { Warnings = [.. view.Warnings, warning] },
+        ModuleRemoveView view => view with { Warnings = [.. view.Warnings, warning] },
+        ModuleTrustAcceptView view => view with { Warnings = [.. view.Warnings, warning] },
+        _ => payload,
+    };
+
+    private static object? WithWarnings(object? payload, IEnumerable<string> warnings)
+    {
+        foreach (var warning in warnings)
+            payload = WithWarning(payload, warning);
+        return payload;
+    }
+
+    private static object? WithDaemon(object? payload, string message) => payload switch
+    {
+        ModuleInstallView view => view with { Daemon = message },
+        ModuleRollbackView view => view with { Daemon = message },
+        ModuleIndexInstallView view => view with { Daemon = message },
+        ModuleRegistryInstallView view => view with { Daemon = message },
+        ModuleRegistryUpdateView view => view with { Daemon = message },
+        ModuleRemoveView view => view with { Daemon = message },
+        ModuleTrustAcceptView view => view with { Daemon = message },
+        _ => payload,
+    };
+
+    private static object? WithLock(object? payload, string path) => payload switch
+    {
+        ModuleInstallView view => view with { Lock = path },
+        ModuleRollbackView view => view with { Lock = path },
+        ModuleIndexInstallView view => view with { Lock = path },
+        ModuleRegistryInstallView view => view with { Lock = path },
+        ModuleRemoveView view => view with { Lock = path },
+        _ => payload,
+    };
 
     private static bool MutatesCatalog(string operation) => operation is
         "module.install" or "module.update" or "module.rollback" or "module.remove"
@@ -205,6 +259,7 @@ internal sealed partial class ModuleManagementOperations(
             : result with
             {
                 Fields = [.. result.Fields, new ResultField("Warning", warning)],
+                Payload = WithWarning(result.Payload, warning),
             };
     }
 
@@ -217,6 +272,7 @@ internal sealed partial class ModuleManagementOperations(
         try
         {
             var path = ModuleLockStore.Write(root, receipts, DateTimeOffset.UtcNow);
+            var restorable = receipts.Count(receipt => receipt.Archive is not null);
             return new ProductCommandResult(
                 true,
                 [
@@ -226,9 +282,9 @@ internal sealed partial class ModuleManagementOperations(
                         receipts.Count.ToString(CultureInfo.InvariantCulture)),
                     new ResultField(
                         "Restorable",
-                        receipts.Count(receipt => receipt.Archive is not null)
-                            .ToString(CultureInfo.InvariantCulture)),
-                ]);
+                        restorable.ToString(CultureInfo.InvariantCulture)),
+                ],
+                new ModuleLockView(path, receipts.Count, restorable));
         }
         catch (Exception exception) when (exception is IOException
             or UnauthorizedAccessException
@@ -312,6 +368,7 @@ internal sealed partial class ModuleManagementOperations(
         return install with
         {
             Fields = [.. install.Fields, new ResultField("Lock", path)],
+            Payload = WithLock(install.Payload, path),
         };
     }
 
@@ -346,7 +403,25 @@ internal sealed partial class ModuleManagementOperations(
         };
         foreach (var error in result.Errors)
             fields.Add(new ResultField("Error", error));
-        return new ProductCommandResult(result.Errors.Count == 0, fields);
+        var response = new ProductCommandResult(
+            result.Errors.Count == 0,
+            fields,
+            new ModuleCachePruneView(
+                result.Root,
+                result.DryRun ? "dry run" : "deleted",
+                result.Deleted,
+                result.Kept,
+                result.Bytes,
+                result.Errors));
+        return result.Errors.Count == 0
+            ? response
+            : response with
+            {
+                Error = new ProductError(
+                    "module.cache.prune-failed",
+                    "One or more cached module files could not be removed: "
+                    + string.Join("; ", result.Errors)),
+            };
     }
 
     /// <summary>Asks a running daemon to swap its module generation after a module change. The
@@ -360,7 +435,7 @@ internal sealed partial class ModuleManagementOperations(
         if (!result.Succeeded || operation is not (
                 "module.install" or "module.update" or "module.rollback" or "module.remove"
                 or "module.index.install" or "module.registry.install"
-                or "module.registry.update"))
+                or "module.registry.update" or "module.restore" or "module.trust.accept"))
             return result;
 
         if (services.Find<IDaemonReloadNotifier>() is not { } daemon)
@@ -373,6 +448,7 @@ internal sealed partial class ModuleManagementOperations(
             return result with
             {
                 Fields = [.. result.Fields, new ResultField("Daemon", "reloading after this command")],
+                Payload = WithDaemon(result.Payload, "reloading after this command"),
             };
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
@@ -384,6 +460,7 @@ internal sealed partial class ModuleManagementOperations(
                 Fields = [.. result.Fields, new ResultField(
                     "Daemon",
                     $"reload deferred: {exception.Message}")],
+                Payload = WithDaemon(result.Payload, $"reload deferred: {exception.Message}"),
             };
         }
     }
@@ -454,7 +531,8 @@ internal sealed partial class ModuleManagementOperations(
             PresentedField.Of("Origin", entry.Origin),
             PresentedField.Of("Verification", entry.Verification, entry.Signed ? Emphasis.Positive : Emphasis.Warning),
             .. games.Select(game => PresentedField.Of("Game", $"{game.Name} ({game.Id})")),
-        ]) { Title = entry.Id };
+        ])
+        { Title = entry.Id };
         return new RichProductResult(true, fields, new PresentationView([
             summary, new FieldsSection(ManifestFields(entry)) { Title = "Manifest" },
             new FieldsSection([PresentedField.Of("Directory", entry.Directory)]),
@@ -522,7 +600,8 @@ internal sealed partial class ModuleManagementOperations(
         foreach (var bundledRoot in deployment.BundledRoots ?? [])
             fields.Insert(fields.Count - 1, new ResultField("Bundled", bundledRoot));
         var settingsSection = new FieldsSection(fields.Skip(1)
-            .Select(field => PresentedField.Of(field.Label, field.Value)).ToArray()) { Title = "Module settings" };
+            .Select(field => PresentedField.Of(field.Label, field.Value)).ToArray())
+        { Title = "Module settings" };
         foreach (var entry in entries)
         {
             var permissions = entry.Permissions.Count == 0
@@ -544,13 +623,17 @@ internal sealed partial class ModuleManagementOperations(
         foreach (var diagnostic in diagnostics)
             fields.Add(new ResultField("Warning", diagnostic));
 
+        var healthViews = new List<ModuleHealthView>();
+        var conflictViews = new List<ModuleConflictView>();
+        string? healthUnavailable = null;
         var healthFields = new List<ResultField>();
         if (health)
         {
             var observed = services.Find<ModuleHealthRegistry>();
             if (observed is null)
             {
-                healthFields.Add(new ResultField("Health", "unavailable in this composition"));
+                healthUnavailable = "unavailable in this composition";
+                healthFields.Add(new ResultField("Health", healthUnavailable));
             }
             else
             {
@@ -560,6 +643,11 @@ internal sealed partial class ModuleManagementOperations(
                     var plugins = module.Plugins.Count == 0
                         ? "no plugins"
                         : string.Join(", ", module.Plugins.Select(entry => $"{entry.Key}={entry.Value}"));
+                    healthViews.Add(new ModuleHealthView(
+                        module.ModuleId,
+                        module.State,
+                        module.Errors,
+                        module.Plugins));
                     healthFields.Add(new ResultField(
                         "Health " + (module.ModuleId.Length == 0 ? "(loader)" : module.ModuleId),
                         $"{module.State}; {plugins}"
@@ -568,9 +656,12 @@ internal sealed partial class ModuleManagementOperations(
                             : "; " + string.Join(" | ", module.Errors))));
                 }
                 if (snapshot.Count == 0)
-                    healthFields.Add(new ResultField("Health", "no module load state observed"));
+                {
+                    healthUnavailable = "no module load state observed";
+                    healthFields.Add(new ResultField("Health", healthUnavailable));
+                }
             }
-            AppendProviderConflicts(healthFields);
+            AppendProviderConflicts(healthFields, conflictViews);
             fields.AddRange(healthFields);
         }
 
@@ -579,17 +670,20 @@ internal sealed partial class ModuleManagementOperations(
             sections.Add(new FieldsSection([
                 PresentedField.Of("Library", "No modules installed."),
                 PresentedField.Of("Next", "rl module registry list", Emphasis.Accent),
-            ]) { Title = "Installed modules (0)" });
+            ])
+            { Title = "Installed modules (0)" });
         else
             sections.Add(new TableSection(
                 ["Module", "Version", "Origin", "Signature"],
                 entries.Select(entry => (IReadOnlyList<PresentedValue>)[
                     new(entry.Id, Emphasis.Accent), new(entry.Version), new(entry.Origin),
                     new(entry.Verification, entry.Signed ? Emphasis.Positive : Emphasis.Warning),
-                ]).ToArray()) { Title = $"Installed modules ({entries.Count})" });
+                ]).ToArray())
+            { Title = $"Installed modules ({entries.Count})" });
         if (diagnostics.Count > 0)
             sections.Add(new FieldsSection(diagnostics.Select(message =>
-                PresentedField.Of("Warning", message, Emphasis.Warning)).ToArray()) { Title = "Warnings" });
+                PresentedField.Of("Warning", message, Emphasis.Warning)).ToArray())
+            { Title = "Warnings" });
         if (healthFields.Count > 0)
             sections.Add(new FieldsSection(healthFields.Select(field =>
             {
@@ -601,7 +695,8 @@ internal sealed partial class ModuleManagementOperations(
                             ? Emphasis.Warning
                             : Emphasis.Neutral;
                 return PresentedField.Of(field.Label, value, emphasis);
-            }).ToArray()) { Title = "Module health" });
+            }).ToArray())
+            { Title = "Module health" });
         if (details)
             sections.Add(settingsSection);
         else
@@ -622,6 +717,9 @@ internal sealed partial class ModuleManagementOperations(
             new ModuleListView(entries, primary.TrustMode, root, diagnostics, TrustWarning)
             {
                 BundledRoots = deployment.BundledRoots?.ToArray() ?? [],
+                Health = health ? healthViews : null,
+                Conflicts = health ? conflictViews : null,
+                HealthUnavailable = health ? healthUnavailable : null,
             });
     }
 
@@ -747,7 +845,13 @@ internal sealed partial class ModuleManagementOperations(
         };
         if (errors.Length > 0)
             sections.Add(new FieldsSection(errors.Select(message =>
-                PresentedField.Of("", message, Emphasis.Negative)).ToArray()) { Title = $"Findings ({errors.Length})" });
+                PresentedField.Of("", message, Emphasis.Negative)).ToArray())
+            { Title = $"Findings ({errors.Length})" });
+        var auditNotes = receiptFindings.Where(item => !item.IsError).Select(item => item.Message)
+            .Concat(lockFindings.Where(item => !item.IsError).Select(item => item.Message)).ToArray();
+        var auditWarnings = new List<string> { TrustWarning };
+        if (!string.IsNullOrWhiteSpace(feed.Warning))
+            auditWarnings.Add(feed.Warning);
         var notes = receiptFindings.Where(item => !item.IsError).Select(item => PresentedField.Of("Dependency", item.Message))
             .Concat(lockFindings.Where(item => !item.IsError).Select(item => PresentedField.Of("Lock", item.Message))).ToList();
         if (feed.Warning is not null)
@@ -761,8 +865,10 @@ internal sealed partial class ModuleManagementOperations(
                 PresentedField.Of("Package", $"{module.Kind} · {module.Origin} · {module.Distribution} · {module.Execution}"),
                 PresentedField.Of("Permissions", module.Permissions.Count == 0 ? "none declared" : string.Join(", ", module.Permissions)),
                 PresentedField.Of("Declared capabilities", module.Capabilities.Count == 0 ? "none" : string.Join(", ", module.Capabilities)),
-            ]) { TitleEmphasis = Emphasis.Accent }).ToArray()) { Title = "Access by module" });
-        return new RichProductResult(
+            ])
+            { TitleEmphasis = Emphasis.Accent }).ToArray())
+            { Title = "Access by module" });
+        var auditResult = new RichProductResult(
             errors.Length == 0,
             fields,
             new PresentationView(sections),
@@ -772,7 +878,17 @@ internal sealed partial class ModuleManagementOperations(
                 primary.TrustRecords, TrustWarning)
             {
                 BundledRoots = deployment.BundledRoots?.ToArray() ?? [],
+                Warnings = auditWarnings,
+                Notes = auditNotes,
             });
+        return errors.Length == 0
+            ? auditResult
+            : auditResult with
+            {
+                Error = new ProductError(
+                    "module.audit-failed",
+                    "The module audit reported findings: " + string.Join("; ", errors)),
+            };
     }
 
     private readonly record struct AuditRoot(
@@ -928,7 +1044,14 @@ internal sealed partial class ModuleManagementOperations(
                 result.ModuleId,
                 result.EntryType,
                 result.Group,
-                result.Files));
+                result.Files)
+            {
+                Template = template.Value.ToString().ToLowerInvariant(),
+                Contract = $"{ModuleAbi.HostAssemblyVersion} (minHostApi {ModuleTemplate.MinimumHostApi})",
+                References = localProjects ? "local projects" : "packages",
+                SdkFeed = string.IsNullOrWhiteSpace(sdkFeed) ? null : sdkFeed,
+                Warnings = [TrustWarning],
+            });
     }
 
     private static string VerificationText(ModuleVerification verification) => verification switch
@@ -1001,117 +1124,117 @@ internal sealed partial class ModuleManagementOperations(
                     out var manifestError))
                 return ProductCommandResult.Failure(manifestError!);
 
-        if (!IsSafeModuleId(manifest.Id))
-        {
-            return ProductCommandResult.Failure(
-                $"Module manifest declares id '{manifest.Id}', which is not a safe module id "
-                + $"(1-{MaximumIdLength} ASCII letters, digits, '-', '_' or '.', starting with a "
-                + "letter or digit).");
-        }
-
-        if (BundledModulePath(manifest.Id) is { } bundled)
-        {
-            return ProductCommandResult.Failure(
-                $"Module '{manifest.Id}' is bundled with the launcher at '{bundled}'. "
-                + "Install a launcher update for it; the writable module root cannot shadow a "
-                + "bundled module.");
-        }
-
-        var target = Path.Combine(root, manifest.Id);
-        var hadPrevious = PathExists(target);
-        if (requireInstalled && !hadPrevious)
-        {
-            return ProductCommandResult.Failure(
-                $"Module '{manifest.Id}' is not installed at '{target}'. Use `rl module install` "
-                + "for the first installation.");
-        }
-        if (hadPrevious && !replace)
-        {
-            return ProductCommandResult.Failure(
-                $"Module '{manifest.Id}' is already installed at '{target}'. "
-                + "Re-run with --replace to overwrite it.");
-        }
-
-        Directory.CreateDirectory(root);
-        var stagingRoot = Path.Combine(
-            root,
-            StagingDirectoryName,
-            Guid.NewGuid().ToString("N"));
-        try
-        {
-            var staged = Path.Combine(stagingRoot, manifest.Id);
-            CopyPackage(packageDirectory, staged);
-
-            var validationError = ValidatePackage(
-                stagingRoot,
-                manifest.Id,
-                InstalledModuleIds().Append(manifest.Id).ToHashSet(StringComparer.Ordinal),
-                revocations);
-            if (validationError is not null)
-                return ProductCommandResult.Failure(validationError);
-
-            var audit = ModuleTrustAudit.Inspect(stagingRoot, deployment.TrustPolicy, revocations);
-            if (!audit.Healthy)
+            if (!IsSafeModuleId(manifest.Id))
             {
                 return ProductCommandResult.Failure(
-                    "The staged package changed or failed its post-validation trust audit: "
-                    + string.Join("; ", audit.Errors));
+                    $"Module manifest declares id '{manifest.Id}', which is not a safe module id "
+                    + $"(1-{MaximumIdLength} ASCII letters, digits, '-', '_' or '.', starting with a "
+                    + "letter or digit).");
             }
-            var trustEntry = audit.Modules
-                .FirstOrDefault(entry => string.Equals(entry.Id, manifest.Id, StringComparison.Ordinal));
-            var signer = ModuleTrustStore.ComputeSigner(deployment.TrustPolicy);
 
-            var backup = NextBackupPath(root, manifest.Id);
-            var receiptTarget = ModuleReceiptStore.PathFor(root, manifest.Id);
-            var receiptBackup = File.Exists(receiptTarget)
-                ? backup + ".receipt.json"
-                : null;
-            var localArchive = File.Exists(source) ? source : null;
-            var receipt = new ModuleReceipt(
-                ModuleReceipt.CurrentSchemaVersion,
-                manifest.Id,
-                manifest.Version,
-                trustEntry?.Sha256 ?? string.Empty,
-                source,
-                DateTimeOffset.UtcNow,
-                [])
+            if (BundledModulePath(manifest.Id) is { } bundled)
             {
-                Archive = localArchive,
-                ArchiveSha256 = localArchive is null
-                    ? null
-                    : ModuleTrustVerifier.ComputeSha256(localArchive),
-            };
-            var stagedReceipt = ModuleReceiptStore.Stage(stagingRoot, receipt);
-            using (var transaction = DeliveryTransaction.Begin(
-                       ModuleReceiptStore.TransactionDirectoryFor(root),
-                       "module-install"))
+                return ProductCommandResult.Failure(
+                    $"Module '{manifest.Id}' is bundled with the launcher at '{bundled}'. "
+                    + "Install a launcher update for it; the writable module root cannot shadow a "
+                    + "bundled module.");
+            }
+
+            var target = Path.Combine(root, manifest.Id);
+            var hadPrevious = PathExists(target);
+            if (requireInstalled && !hadPrevious)
             {
-                if (PathExists(target) != hadPrevious)
+                return ProductCommandResult.Failure(
+                    $"Module '{manifest.Id}' is not installed at '{target}'. Use `rl module install` "
+                    + "for the first installation.");
+            }
+            if (hadPrevious && !replace)
+            {
+                return ProductCommandResult.Failure(
+                    $"Module '{manifest.Id}' is already installed at '{target}'. "
+                    + "Re-run with --replace to overwrite it.");
+            }
+
+            Directory.CreateDirectory(root);
+            var stagingRoot = Path.Combine(
+                root,
+                StagingDirectoryName,
+                Guid.NewGuid().ToString("N"));
+            try
+            {
+                var staged = Path.Combine(stagingRoot, manifest.Id);
+                CopyPackage(packageDirectory, staged);
+
+                var validationError = ValidatePackage(
+                    stagingRoot,
+                    manifest.Id,
+                    InstalledModuleIds().Append(manifest.Id).ToHashSet(StringComparer.Ordinal),
+                    revocations);
+                if (validationError is not null)
+                    return ProductCommandResult.Failure(validationError);
+
+                var audit = ModuleTrustAudit.Inspect(stagingRoot, deployment.TrustPolicy, revocations);
+                if (!audit.Healthy)
                 {
                     return ProductCommandResult.Failure(
-                        $"Module '{manifest.Id}' changed while the package was staged; "
-                        + "nothing was installed. Retry the command.");
+                        "The staged package changed or failed its post-validation trust audit: "
+                        + string.Join("; ", audit.Errors));
                 }
-                transaction.Plan(target, staged, backup);
-                transaction.Plan(receiptTarget, stagedReceipt, receiptBackup);
-                transaction.Commit();
-            }
+                var trustEntry = audit.Modules
+                    .FirstOrDefault(entry => string.Equals(entry.Id, manifest.Id, StringComparison.Ordinal));
+                var signer = ModuleTrustStore.ComputeSigner(deployment.TrustPolicy);
 
-            PruneBackups(root, manifest.Id);
-            var trustWarning = trustEntry is null
-                ? "trust history was not updated: the installed manifest could not be audited."
-                : ModuleTrustStore.Record(
-                    root,
-                    trustEntry.Id,
-                    trustEntry.Version,
-                    trustEntry.Sha256,
-                    trustEntry.Verification,
-                    signer,
-                    source);
-            return new ProductCommandResult(
-                true,
-                [
-                    new ResultField("Module", manifest.Id),
+                var backup = NextBackupPath(root, manifest.Id);
+                var receiptTarget = ModuleReceiptStore.PathFor(root, manifest.Id);
+                var receiptBackup = File.Exists(receiptTarget)
+                    ? backup + ".receipt.json"
+                    : null;
+                var localArchive = File.Exists(source) ? source : null;
+                var receipt = new ModuleReceipt(
+                    ModuleReceipt.CurrentSchemaVersion,
+                    manifest.Id,
+                    manifest.Version,
+                    trustEntry?.Sha256 ?? string.Empty,
+                    source,
+                    DateTimeOffset.UtcNow,
+                    [])
+                {
+                    Archive = localArchive,
+                    ArchiveSha256 = localArchive is null
+                        ? null
+                        : ModuleTrustVerifier.ComputeSha256(localArchive),
+                };
+                var stagedReceipt = ModuleReceiptStore.Stage(stagingRoot, receipt);
+                using (var transaction = DeliveryTransaction.Begin(
+                           ModuleReceiptStore.TransactionDirectoryFor(root),
+                           "module-install"))
+                {
+                    if (PathExists(target) != hadPrevious)
+                    {
+                        return ProductCommandResult.Failure(
+                            $"Module '{manifest.Id}' changed while the package was staged; "
+                            + "nothing was installed. Retry the command.");
+                    }
+                    transaction.Plan(target, staged, backup);
+                    transaction.Plan(receiptTarget, stagedReceipt, receiptBackup);
+                    transaction.Commit();
+                }
+
+                PruneBackups(root, manifest.Id);
+                var trustWarning = trustEntry is null
+                    ? "trust history was not updated: the installed manifest could not be audited."
+                    : ModuleTrustStore.Record(
+                        root,
+                        trustEntry.Id,
+                        trustEntry.Version,
+                        trustEntry.Sha256,
+                        trustEntry.Verification,
+                        signer,
+                        source);
+                return new ProductCommandResult(
+                    true,
+                    [
+                        new ResultField("Module", manifest.Id),
                     new ResultField("Version", manifest.Version),
                     new ResultField("Path", target),
                     new ResultField("Replaced", hadPrevious ? "yes" : "no"),
@@ -1124,19 +1247,24 @@ internal sealed partial class ModuleManagementOperations(
                     new ResultField("Next", "rl status"),
                     new ResultField("Advice", RestartAdvice),
                     new ResultField("Warning", TrustWarning),
-                ],
-                new ModuleInstallView(
-                    manifest.Id,
-                    manifest.Version,
-                    target,
-                    hadPrevious,
-                    hadPrevious ? backup : null));
-        }
-        finally
-        {
-            TryDeleteDirectory(stagingRoot);
-            TryDeleteEmptyDirectory(Path.Combine(root, StagingDirectoryName));
-        }
+                    ],
+                    new ModuleInstallView(
+                        manifest.Id,
+                        manifest.Version,
+                        target,
+                        hadPrevious,
+                        hadPrevious ? backup : null)
+                    {
+                        Warnings = trustWarning is null
+                            ? [TrustWarning]
+                            : [trustWarning, TrustWarning],
+                    });
+            }
+            finally
+            {
+                TryDeleteDirectory(stagingRoot);
+                TryDeleteEmptyDirectory(Path.Combine(root, StagingDirectoryName));
+            }
         }
         finally
         {
@@ -1278,7 +1406,10 @@ internal sealed partial class ModuleManagementOperations(
                         : [new ResultField("TrustStore", trustWarning)],
                     new ResultField("Next", RestartAdvice),
                 ],
-                new ModuleRollbackView(input.Id, manifest.Version, target, backup, aside));
+                new ModuleRollbackView(input.Id, manifest.Version, target, backup, aside)
+                {
+                    Warnings = trustWarning is null ? [] : [trustWarning],
+                });
         }
         finally
         {
@@ -1426,10 +1557,34 @@ internal sealed partial class ModuleManagementOperations(
                         ? feed.State
                         : feed.List.Stale ? "stale" : "fresh"),
             };
+            var warnings = new List<string>();
             if (feed.Warning is not null)
+            {
                 fields.Add(new ResultField("Warning", feed.Warning));
+                warnings.Add(feed.Warning);
+            }
             fields.Add(new ResultField("Warning", TrustWarning));
-            return new ProductCommandResult(true, fields);
+            warnings.Add(TrustWarning);
+            return new ProductCommandResult(
+                true,
+                fields,
+                new ModuleVerifyView(
+                    verification.Id,
+                    verification.Version,
+                    source,
+                    abi.ActualText,
+                    VerificationText(verification.Verification),
+                    verification.TrustMode,
+                    verification.Sha256,
+                    verification.Dependencies,
+                    input.Load
+                        ? "passed (manifest, ABI, entry metadata, file tree; no assembly loaded)"
+                        : "trust-only passed (manifest, ABI, entry metadata, digest, signature, dependencies, file tree; no assembly loaded)",
+                    $"rl module install \"{source}\" to install after the data-only inspection",
+                    feed.List is null
+                        ? feed.State
+                        : feed.List.Stale ? "stale" : "fresh",
+                    warnings));
         }
         finally
         {
@@ -1492,7 +1647,10 @@ internal sealed partial class ModuleManagementOperations(
                 entries.Count,
                 index.Document.IssuedAt,
                 index.Document.ExpiresAt,
-                index.Stale));
+                index.Stale)
+            {
+                Warnings = [TrustWarning],
+            });
     }
 
     private async Task<ProductCommandResult> RegistryListAsync(
@@ -1678,11 +1836,14 @@ internal sealed partial class ModuleManagementOperations(
     /// installer; no module generation, receipt or trust audit is involved.</summary>
     private async Task<ProductCommandResult> InstallAssetResolutionAsync(
         ModuleRegistryLoader loader,
-        ModuleRegistry registry,
+        ModuleRegistryLoad load,
+        ModuleRevocationFeedResult feed,
         ModuleRegistryResolution resolution,
         ModuleRegistryInstallInput input,
         CancellationToken ct)
     {
+        var registry = load.Registry
+            ?? throw new InvalidOperationException("The registry was not loaded.");
         var installer = new AssetPackageInstaller(deployment.AssetRoot);
         var installed = new List<AssetPackageInfo>();
         foreach (var selection in resolution.Packages)
@@ -1705,6 +1866,14 @@ internal sealed partial class ModuleManagementOperations(
             }
         }
 
+        var revocation = feed.List is null
+            ? feed.State
+            : feed.List.Stale ? "stale" : "fresh";
+        var warnings = new List<string>();
+        if (!string.IsNullOrWhiteSpace(feed.Warning))
+            warnings.Add(feed.Warning);
+        if (!string.IsNullOrWhiteSpace(load.Warning))
+            warnings.Add(load.Warning);
         return new ProductCommandResult(
             true,
             [
@@ -1712,19 +1881,23 @@ internal sealed partial class ModuleManagementOperations(
                     "Installed",
                     string.Join(", ", installed.Select(package => $"{package.Id} {package.Version}"))),
                 new ResultField("Assets", installed.Count.ToString(CultureInfo.InvariantCulture)),
+                new ResultField("Revocation", revocation),
+                .. string.IsNullOrWhiteSpace(feed.Warning)
+                    ? Array.Empty<ResultField>()
+                    : [new ResultField("Warning", feed.Warning)],
+                .. string.IsNullOrWhiteSpace(load.Warning)
+                    ? Array.Empty<ResultField>()
+                    : [new ResultField("Warning", load.Warning)],
             ],
-            new
+            new ModuleRegistryInstallView(
+                input.Id,
+                load.Source,
+                resolution.Stale,
+                [])
             {
-                assets = installed.Select(package => new
-                {
-                    id = package.Id,
-                    version = package.Version,
-                    kind = package.Kind,
-                    displayName = package.DisplayName,
-                    root = package.Root,
-                    entry = package.Entry,
-                    payloadJson = package.PayloadJson,
-                }).ToArray(),
+                Assets = installed.Select(AssetPayloadView.Of).ToArray(),
+                Revocation = revocation,
+                Warnings = warnings,
             });
     }
 
@@ -1744,7 +1917,7 @@ internal sealed partial class ModuleManagementOperations(
         if (resolution.Packages.Any(selection => selection.Entry.Kind == "assets"))
         {
             return resolution.Packages.All(selection => selection.Entry.Kind == "assets")
-                ? await InstallAssetResolutionAsync(loader, registry, resolution, input, ct)
+                ? await InstallAssetResolutionAsync(loader, load, feed, resolution, input, ct)
                     .ConfigureAwait(false)
                 : ProductCommandResult.Failure(
                     "A registry resolution cannot mix data-only asset packages with executable modules.");
@@ -1971,6 +2144,9 @@ internal sealed partial class ModuleManagementOperations(
             }
         }
 
+        var revocation = feed.List is null
+            ? feed.State
+            : feed.List.Stale ? "stale" : "fresh";
         if (packages.Count == 0)
         {
             return new ProductCommandResult(
@@ -1980,11 +2156,7 @@ internal sealed partial class ModuleManagementOperations(
                     new ResultField("Requested", input.Id),
                     new ResultField("Installed", "none"),
                     .. skipped.Select(note => new ResultField("Skipped", note)),
-                    new ResultField(
-                        "Revocation",
-                        feed.List is null
-                            ? feed.State
-                            : feed.List.Stale ? "stale" : "fresh"),
+                    new ResultField("Revocation", revocation),
                     .. feed.Warning is null
                         ? Array.Empty<ResultField>()
                         : [new ResultField("Warning", feed.Warning)],
@@ -1993,7 +2165,16 @@ internal sealed partial class ModuleManagementOperations(
                         : [new ResultField("Warning", load.Warning)],
                     new ResultField("Next", RestartAdvice),
                 ],
-                new ModuleRegistryInstallView(input.Id, load.Source, resolution.Stale, []));
+                new ModuleRegistryInstallView(input.Id, load.Source, resolution.Stale, [])
+                {
+                    Skipped = skipped.ToArray(),
+                    Revocation = revocation,
+                    Warnings = [
+                        .. trustWarnings,
+                        .. feed.Warning is null ? Array.Empty<string>() : [feed.Warning],
+                        .. load.Warning is null ? Array.Empty<string>() : [load.Warning],
+                    ],
+                });
         }
 
         return new ProductCommandResult(
@@ -2009,11 +2190,7 @@ internal sealed partial class ModuleManagementOperations(
                 .. skipped.Select(note => new ResultField("Skipped", note)),
                 .. trustWarnings.Select(warning => new ResultField("TrustStore", warning)),
                 new ResultField("Freshness", resolution.Stale ? "stale-within-grace" : "fresh"),
-                new ResultField(
-                    "Revocation",
-                    feed.List is null
-                        ? feed.State
-                        : feed.List.Stale ? "stale" : "fresh"),
+                new ResultField("Revocation", revocation),
                 .. feed.Warning is null
                     ? Array.Empty<ResultField>()
                     : [new ResultField("Warning", feed.Warning)],
@@ -2022,7 +2199,16 @@ internal sealed partial class ModuleManagementOperations(
                     : [new ResultField("Warning", load.Warning)],
                 new ResultField("Next", RestartAdvice),
             ],
-            new ModuleRegistryInstallView(input.Id, load.Source, resolution.Stale, packages));
+            new ModuleRegistryInstallView(input.Id, load.Source, resolution.Stale, packages)
+            {
+                Skipped = skipped.ToArray(),
+                Revocation = revocation,
+                Warnings = [
+                    .. trustWarnings,
+                    .. feed.Warning is null ? Array.Empty<string>() : [feed.Warning],
+                    .. load.Warning is null ? Array.Empty<string>() : [load.Warning],
+                ],
+            });
     }
 
     private static bool SameVersions(
@@ -2309,7 +2495,10 @@ internal sealed partial class ModuleManagementOperations(
                 new ModuleIndexInstallView(
                     input.Id,
                     resolution.Stale,
-                    installed));
+                    installed)
+                {
+                    Warnings = [.. trustWarnings, TrustWarning],
+                });
         }
         finally
         {
@@ -2419,7 +2608,8 @@ internal sealed partial class ModuleManagementOperations(
                 new ResultField("Module", input.Id),
                 new ResultField("Removed", target),
                 new ResultField("Next", RestartAdvice),
-            ]);
+            ],
+            new ModuleRemoveView(input.Id, target, RestartAdvice));
     }
 
     /// <summary>Deletes an installed module tree. Windows refuses to delete an assembly that this
@@ -2698,7 +2888,9 @@ internal sealed partial class ModuleManagementOperations(
             "the archive must contain module.json at its root or inside one top-level directory.");
     }
 
-    private void AppendProviderConflicts(List<ResultField> fields)
+    private void AppendProviderConflicts(
+        List<ResultField> fields,
+        List<ModuleConflictView> conflicts)
     {
         AddConflicts("Account provider", services.Find<AccountProviderRegistry>()?.Conflicts);
         AddConflicts("Share adapter", services.Find<ShareGameRegistry>()?.Conflicts);
@@ -2711,18 +2903,32 @@ internal sealed partial class ModuleManagementOperations(
         {
             foreach (var conflict in games.ListConflicts())
             {
+                conflicts.Add(new ModuleConflictView(
+                    "Game card",
+                    conflict.Id,
+                    Policy: null,
+                    conflict.Winner,
+                    conflict.Loser,
+                    Reason: null));
                 fields.Add(new ResultField(
                     "Game card conflict",
                     $"{conflict.Id}: {conflict.Winner} -> {conflict.Loser}"));
             }
         }
 
-        void AddConflicts(string source, IReadOnlyList<ProviderConflict<string>>? conflicts)
+        void AddConflicts(string source, IReadOnlyList<ProviderConflict<string>>? sourceConflicts)
         {
-            if (conflicts is null)
+            if (sourceConflicts is null)
                 return;
-            foreach (var conflict in conflicts)
+            foreach (var conflict in sourceConflicts)
             {
+                conflicts.Add(new ModuleConflictView(
+                    source,
+                    conflict.Key,
+                    conflict.Policy,
+                    conflict.ExistingOwner,
+                    conflict.IncomingOwner,
+                    conflict.Reason));
                 fields.Add(new ResultField(
                     source + " conflict",
                     $"{conflict.Key}: {conflict.Policy}; "
@@ -2738,7 +2944,14 @@ internal sealed record ModuleInstallView(
     string Version,
     string Path,
     bool Replaced,
-    string? Backup);
+    string? Backup)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Daemon { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Lock { get; init; }
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+}
 
 /// <summary>The typed payload of a successful <c>module rollback</c>.</summary>
 internal sealed record ModuleRollbackView(
@@ -2746,7 +2959,14 @@ internal sealed record ModuleRollbackView(
     string Version,
     string Path,
     string RestoredFrom,
-    string Previous);
+    string Previous)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Daemon { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Lock { get; init; }
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+}
 
 /// <summary>The typed payload of a verified signed index.</summary>
 internal sealed record ModuleIndexView(
@@ -2754,7 +2974,10 @@ internal sealed record ModuleIndexView(
     int Entries,
     DateTimeOffset IssuedAt,
     DateTimeOffset ExpiresAt,
-    bool Stale);
+    bool Stale)
+{
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+}
 
 /// <summary>One package the signed index installed.</summary>
 internal sealed record ModuleIndexPackageView(
@@ -2767,7 +2990,14 @@ internal sealed record ModuleIndexPackageView(
 internal sealed record ModuleIndexInstallView(
     string Requested,
     bool Stale,
-    IReadOnlyList<ModuleIndexPackageView> Packages);
+    IReadOnlyList<ModuleIndexPackageView> Packages)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Daemon { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Lock { get; init; }
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+}
 
 /// <summary>One offer from the signed registry as a discover surface renders it.</summary>
 internal sealed record ModuleRegistryEntryView(
@@ -2824,7 +3054,25 @@ internal sealed record ModuleRegistryInstallView(
     string Requested,
     string Source,
     bool Stale,
-    IReadOnlyList<ModuleRegistryInstalledView> Packages);
+    IReadOnlyList<ModuleRegistryInstalledView> Packages)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Daemon { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Lock { get; init; }
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+
+    /// <summary>Modules already installed at the selected version and therefore not rewritten.</summary>
+    public IReadOnlyList<string> Skipped { get; init; } = [];
+
+    /// <summary>The revocation feed state consulted for this install, when one was consulted.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Revocation { get; init; }
+
+    /// <summary>Data-only asset packages when this install resolved assets instead of modules.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<AssetPackageView>? Assets { get; init; }
+}
 
 /// <summary>One module a registry update considered. <c>From</c> is the installed version,
 /// <c>To</c> the offer or written version, and <c>Status</c> is <c>updated</c>,
@@ -2844,7 +3092,69 @@ internal sealed record ModuleRegistryUpdateView(
     string? Requested,
     bool All,
     string Source,
-    IReadOnlyList<ModuleRegistryUpdateRow> Modules);
+    IReadOnlyList<ModuleRegistryUpdateRow> Modules)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Daemon { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Lock { get; init; }
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+
+    /// <summary>Child packages the resolution skipped as already current.</summary>
+    public IReadOnlyList<string> Skipped { get; init; } = [];
+
+    /// <summary>The revocation feed state consulted for this update, when one was consulted.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Revocation { get; init; }
+}
+
+/// <summary>Typed machine payload of <c>module lock</c>.</summary>
+internal sealed record ModuleLockView(string Lock, int Modules, int Restorable);
+
+/// <summary>Typed machine payload of <c>module remove</c>.</summary>
+internal sealed record ModuleRemoveView(string Module, string Removed, string? Next = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Daemon { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Lock { get; init; }
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+}
+
+/// <summary>Typed machine payload of <c>module verify</c>.</summary>
+internal sealed record ModuleVerifyView(
+    string Module,
+    string Version,
+    string Package,
+    string Abi,
+    string Verification,
+    string Trust,
+    string Sha256,
+    IReadOnlyList<string> Dependencies,
+    string Validation,
+    string? Next,
+    string Revocation,
+    IReadOnlyList<string> Warnings);
+
+/// <summary>Typed machine payload of <c>module trust accept</c>.</summary>
+internal sealed record ModuleTrustAcceptView(
+    string Signer,
+    int Records,
+    string TrustStore,
+    IReadOnlyList<string> Warnings)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Daemon { get; init; }
+}
+
+/// <summary>Typed machine payload of <c>module cache prune</c>.</summary>
+internal sealed record ModuleCachePruneView(
+    string Cache,
+    string Mode,
+    long Files,
+    long Kept,
+    long Bytes,
+    IReadOnlyList<string> Errors);
 
 /// <summary>One package the registry publication gate accepted or rejected.</summary>
 internal sealed record ModuleRegistryCheckEntryView(
@@ -2867,7 +3177,10 @@ internal sealed record ModuleRegistryCheckView(
     int Verified,
     bool Valid,
     IReadOnlyList<ModuleRegistryCheckEntryView> Modules,
-    string? Error);
+    string? Error)
+{
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+}
 
 /// <summary>The typed payload of a successful <c>module new</c>.</summary>
 internal sealed record ModuleNewView(
@@ -2877,4 +3190,12 @@ internal sealed record ModuleNewView(
     string ModuleId,
     string EntryType,
     string Group,
-    IReadOnlyList<string> Files);
+    IReadOnlyList<string> Files)
+{
+    public string? Template { get; init; }
+    public string? Contract { get; init; }
+    public string? References { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SdkFeed { get; init; }
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+}

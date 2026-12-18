@@ -1,7 +1,6 @@
 using Re.Abi;
 using Re.Contracts.Commands;
 using Re.Host;
-using Re.Vocab.Core;
 
 namespace Re.Cli.Commands;
 
@@ -50,59 +49,4 @@ public sealed record PluginRow(PluginId Id, PluginState State, TrustLevel Trust)
 /// <param name="Diagnostics">Refused point verdicts when the caller asked for them.</param>
 public sealed record PluginListOutput(
     IReadOnlyList<PluginRow> Plugins,
-    IReadOnlyList<ContributionStatus>? Diagnostics = null) : IRichlyPresentable
-{
-    /// <inheritdoc />
-    public PresentationView Present()
-    {
-        var rows = Plugins
-            .Select(plugin => (IReadOnlyList<PresentedValue>)
-            [
-                new PresentedValue(StateGlyph(plugin.State), StateEmphasis(plugin.State)),
-                new PresentedValue(plugin.Id.Value),
-                new PresentedValue(plugin.State.ToString(), StateEmphasis(plugin.State)),
-                new PresentedValue(plugin.Trust.ToString(), TrustEmphasis(plugin.Trust)),
-            ])
-            .ToList();
-        var sections = new List<PresentationSection>
-        {
-            new TableSection([" ", "Id", "State", "Trust"], rows) { Title = "Plugins" },
-        };
-        if (Diagnostics is { Count: > 0 })
-        {
-            sections.Add(new FieldsSection(
-                Diagnostics.Select(status => PresentedField.Of(
-                    $"{status.Source.Value} · {status.Point.Value}",
-                    $"{status.Verdict}: {status.ReasonCode}"
-                    + (string.IsNullOrWhiteSpace(status.Reason) ? string.Empty : $" — {status.Reason}")))
-                    .ToArray())
-            {
-                Title = "Refused contributions",
-            });
-        }
-        return new PresentationView(sections);
-    }
-
-    private static string StateGlyph(PluginState state) => state switch
-    {
-        PluginState.Active => "\u25cf",
-        PluginState.Failed or PluginState.Quarantined => "\u2716",
-        PluginState.Disabled => "\u00b7",
-        _ => "\u25cb",
-    };
-
-    private static Emphasis StateEmphasis(PluginState state) => state switch
-    {
-        PluginState.Active => Emphasis.Positive,
-        PluginState.Failed or PluginState.Quarantined => Emphasis.Negative,
-        PluginState.Disabled => Emphasis.Muted,
-        _ => Emphasis.Info,
-    };
-
-    private static Emphasis TrustEmphasis(TrustLevel trust) => trust switch
-    {
-        TrustLevel.Trusted => Emphasis.Positive,
-        TrustLevel.Signed => Emphasis.Info,
-        _ => Emphasis.Warning,
-    };
-}
+    IReadOnlyList<ContributionStatus>? Diagnostics = null);

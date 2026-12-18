@@ -9,8 +9,8 @@ using System.Text.Json.Serialization;
 using Re.Abi;
 using Re.Contracts.Commands;
 using Re.GameKit;
-using Re.Modules;
 using Re.Module.Sdk;
+using Re.Modules;
 using Re.Product;
 using Re.Vocab.Core;
 
@@ -195,7 +195,10 @@ internal sealed partial class ModuleManagementOperations
                     archiveDigest,
                     new FileInfo(archive).Length,
                     signed,
-                    abi.ActualText));
+                    abi.ActualText)
+                {
+                    Warnings = [TrustWarning],
+                });
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -479,4 +482,7 @@ internal sealed record ModulePackView(
     string Sha256,
     long Bytes,
     bool Signed,
-    string Abi);
+    string Abi)
+{
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+}

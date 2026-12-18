@@ -70,7 +70,7 @@ public sealed class TerminalPresentationTests
         var view = new FetchView("Profile [A]", [new FetchSection("Library", [
             new FetchFact(FetchIcon.Warning, "Build", "[pending]", Emphasis.Warning),
         ])]) { Art = new FetchArt([new FetchArtLine("<emblem>", "#3a8")]), Next = "rl demo setup" };
-        FetchRenderer.Render(console, view);
+        FetchPageRenderer.Render(console, view);
         var output = writer.ToString();
         output.Should().Contain("Profile [A]").And.Contain("Build").And.Contain("[pending]").And.Contain("rl demo setup");
         output.Contains("<emblem>", StringComparison.Ordinal).Should().Be(showsArt);
@@ -87,7 +87,7 @@ public sealed class TerminalPresentationTests
         var view = new PresentationView([new CardsSection([new PresentedCard("Profile [A]",
             new ImageRef(ImageRole.Avatar, string.Empty) { FallbackSeed = "avatar", Caption = "Portrait" },
             [PresentedField.Of("Next", "rl demo select long-profile"), PresentedField.Of("State", "ready")])])]);
-        RichRenderer.Render(console, view);
+        RichViewRenderer.Render(console, view);
         var output = writer.ToString();
         output.Should().Contain("Portrait").And.Contain("Profile [A]").And.Contain("rl demo select long-profile")
             .And.NotContain("▀").And.NotContain("\u001b");

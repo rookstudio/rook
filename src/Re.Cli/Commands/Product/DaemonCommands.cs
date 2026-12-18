@@ -1,4 +1,5 @@
 using Re.Abi;
+using Re.Product;
 using Re.Contracts.Commands;
 
 namespace Re.Cli.Commands.Product;
@@ -7,6 +8,7 @@ namespace Re.Cli.Commands.Product;
 public interface IDaemonOperations : IProductOperations;
 
 /// <summary>Starts the background daemon that hosts long operations beyond the CLI's lifetime.</summary>
+[Payload(typeof(DaemonLifecyclePayload))]
 [Command("re.daemon/daemon.start", Summary = "Start the background operation daemon",
     Description =
         "Launch a detached daemon that keeps long operations — and their live progress — running "
@@ -19,6 +21,7 @@ public sealed class DaemonStartCommand(IDaemonOperations service)
 public sealed record DaemonStartInput();
 
 /// <summary>Stops a running daemon.</summary>
+[Payload(typeof(DaemonLifecyclePayload))]
 [Command("re.daemon/daemon.stop", Summary = "Stop the background operation daemon",
     Description =
         "Ask a running daemon to shut down gracefully, falling back to signalling its recorded pid.",
@@ -54,6 +57,7 @@ public sealed class OpsListCommand(IDaemonOperations service)
 public sealed record OpsListInput();
 
 /// <summary>Requests cancellation of one hosted operation.</summary>
+[Payload(typeof(DaemonOperationPayload))]
 [Command("re.daemon/daemon.cancel", Summary = "Cancel a hosted operation",
     Description =
         "Ask the daemon to cancel one operation. The operation owns its cancellation token, so "
@@ -68,6 +72,7 @@ public sealed record DaemonCancelInput(
     string Operation);
 
 /// <summary>Re-attaches a live progress view to an operation the daemon is hosting.</summary>
+[Payload(typeof(DaemonOperationPayload))]
 [Command("re.daemon/attach", Summary = "Attach a live view to a running operation",
     Execution = CommandExecution.LongRunning,
     Description =

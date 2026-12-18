@@ -477,6 +477,52 @@ public sealed class ModuleRegistryTests
     }
 
     [Fact]
+    public async Task RegistryInstall_InstallsAnAssetOnlyOfferWithTypedPayload()
+    {
+        using var fixture = new RegistryFixture();
+        var source = Path.Combine(fixture.Base, "asset-source");
+        Directory.CreateDirectory(source);
+        File.WriteAllText(Path.Combine(source, "assets.json"), """
+            {"schemaVersion":1,"id":"theme-night","version":"1.0.0","kind":"theme",
+             "displayName":"Night","entry":"theme.json"}
+            """);
+        File.WriteAllText(Path.Combine(source, "theme.json"), """{"colors":{"primary":"#7CE7A0"}}""");
+        var archive = Path.Combine(fixture.Packages, "theme-night-1.0.0.tar.gz");
+        var tar = archive + ".tar";
+        TarFile.CreateFromDirectory(source, tar, includeBaseDirectory: true);
+        using (var input = File.OpenRead(tar))
+        using (var output = File.Create(archive))
+        using (var gzip = new GZipStream(output, CompressionLevel.SmallestSize))
+        {
+            input.CopyTo(gzip);
+        }
+        File.Delete(tar);
+        var path = fixture.WriteRegistry(
+            signed: false,
+            fixture.Entry("theme-night", "1.0.0", packageId: "theme-night") with { Kind = "assets" });
+        var rl = await fixture.HarnessAsync(path);
+
+        var installed = await rl.RunAsync(
+            "--json", "module", "registry", "install", "theme-night", "--registry", path);
+
+        installed.Exit.Should().Be(0, Because(installed));
+        using var document = JsonDocument.Parse(installed.Written.Trim());
+        var data = document.RootElement.GetProperty("data");
+        var asset = data.GetProperty("assets").EnumerateArray().Single();
+        asset.GetProperty("id").GetString().Should().Be("theme-night");
+        asset.GetProperty("kind").GetString().Should().Be("theme");
+        data.GetProperty("packages").GetArrayLength().Should().Be(0);
+        data.GetProperty("revocation").GetString().Should().Be("not-configured");
+        var warnings = data.GetProperty("warnings").EnumerateArray()
+            .Select(item => item.GetString())
+            .ToArray();
+        warnings.Should().Contain(item =>
+            item!.Contains("revocation feed", StringComparison.OrdinalIgnoreCase));
+        warnings.Should().Contain(item =>
+            item!.Contains("unsigned", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public async Task RegistryInstall_RefusesAPackageWhoseArchiveDigestDoesNotMatch()
     {
         using var fixture = new RegistryFixture();
@@ -659,6 +705,56 @@ public sealed class ModuleRegistryTests
     }
 
     [Fact]
+    public async Task RegistryUpdatePayloadCarriesRegistryWarningOnSuccessAndFailure()
+    {
+        using var fixture = new RegistryFixture();
+        fixture.WritePackage("external-sample", "1.0.0");
+        fixture.WritePackage("external-sample", "2.0.0");
+        var path = fixture.WriteRegistry(
+            signed: false,
+            fixture.Entry("external-sample", "1.0.0"));
+        var rl = await fixture.HarnessAsync(path);
+        (await rl.RunAsync(
+                "module", "registry", "install", "external-sample", "--registry", path))
+            .Exit.Should().Be(0);
+
+        fixture.WriteRegistry(
+            signed: false,
+            fixture.Entry("external-sample", "1.0.0"),
+            fixture.Entry("external-sample", "2.0.0", sha256Override: new string('0', 64)));
+        var failed = await rl.RunAsync(
+            "--json", "module", "registry", "update", "external-sample", "--registry", path);
+        failed.Exit.Should().Be(1);
+        using (var document = JsonDocument.Parse(failed.Written.Trim()))
+        {
+            document.RootElement.GetProperty("diagnostics").EnumerateArray().First()
+                .GetProperty("code").GetString().Should().Be("module.registry.update-failed");
+            document.RootElement.GetProperty("data").GetProperty("warnings").EnumerateArray()
+                .Select(item => item.GetString()).Should().Contain(item =>
+                    item!.Contains("unsigned", StringComparison.OrdinalIgnoreCase));
+        }
+
+        fixture.WriteRegistry(
+            signed: false,
+            fixture.Entry("external-sample", "1.0.0"),
+            fixture.Entry("external-sample", "2.0.0"));
+        var updated = await rl.RunAsync(
+            "--json", "module", "registry", "update", "external-sample", "--registry", path);
+        updated.Exit.Should().Be(0, Because(updated));
+        using (var document = JsonDocument.Parse(updated.Written.Trim()))
+        {
+            var data = document.RootElement.GetProperty("data");
+            data.GetProperty("revocation").GetString().Should().Be("not-configured");
+            var warnings = data.GetProperty("warnings").EnumerateArray()
+                .Select(item => item.GetString()).ToArray();
+            warnings.Should().Contain(item =>
+                item!.Contains("unsigned", StringComparison.OrdinalIgnoreCase));
+            warnings.Should().Contain(item =>
+                item!.Contains("revocation feed", StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    [Fact]
     public async Task RegistryUpdate_SkipsAModuleAlreadyAtTheNewestOffer()
     {
         using var fixture = new RegistryFixture();
@@ -786,6 +882,13 @@ public sealed class ModuleRegistryTests
             .And.Contain("failed")
             .And.Contain("index-app")
             .And.Contain("no module changed");
+
+        var failedJson = await rl.RunAsync(
+            "--json", "module", "registry", "update", "--all", "--registry", path);
+        failedJson.Exit.Should().Be(1);
+        using var failedDocument = JsonDocument.Parse(failedJson.Written.Trim());
+        failedDocument.RootElement.GetProperty("diagnostics").EnumerateArray().First()
+            .GetProperty("code").GetString().Should().Be("module.registry.update-failed");
     }
 
     [Fact]
@@ -881,6 +984,29 @@ public sealed class ModuleRegistryTests
 
         audited.Exit.Should().Be(1);
         audited.Written.Should().Contain("requires 'index-core'");
+    }
+
+    [Fact]
+    public async Task RegistryInstallJsonReportsAlreadyCurrentSkippedModules()
+    {
+        using var fixture = new RegistryFixture();
+        fixture.WritePackage("external-sample", "1.0.0");
+        var path = fixture.WriteRegistry(
+            signed: true,
+            fixture.Entry("external-sample", "1.0.0"));
+        var rl = await fixture.HarnessAsync(path);
+        (await rl.RunAsync("module", "registry", "install", "external-sample", "--registry", path))
+            .Exit.Should().Be(0);
+
+        var again = await rl.RunAsync(
+            "--json", "module", "registry", "install", "external-sample", "--registry", path);
+
+        again.Exit.Should().Be(0, Because(again));
+        using var document = JsonDocument.Parse(again.Written.Trim());
+        var data = document.RootElement.GetProperty("data");
+        data.GetProperty("packages").GetArrayLength().Should().Be(0);
+        data.GetProperty("skipped").EnumerateArray().Select(item => item.GetString())
+            .Should().Contain("external-sample: already installed at 1.0.0");
     }
 
     [Fact]

@@ -28,17 +28,30 @@ internal sealed class ServerBrowserCommand(ServerBrowserSource source)
             Math.Clamp(input.Limit, 1, 500));
         var servers = new List<LauncherServerBrowserView>();
         var warnings = new List<string>();
+        var seenWarnings = new HashSet<string>(StringComparer.Ordinal);
+        void AddWarning(string? warning)
+        {
+            if (string.IsNullOrWhiteSpace(warning) || !seenWarnings.Add(warning))
+                return;
+            warnings.Add(warning);
+        }
+
         var browsers = input.Game is { Length: > 0 }
             ? source.Browsers.List().Where(browser => string.Equals(
                 browser.GameId, input.Game, StringComparison.OrdinalIgnoreCase)).ToArray()
             : source.Browsers.List().ToArray();
         if (browsers.Length == 0)
         {
+            var message = input.Game is { Length: > 0 }
+                ? $"No installed game provides a server browser for '{input.Game}'."
+                : "No installed game provides a server browser.";
             return new ProductCommandResult(
                 false,
-                [new ResultField("Error", input.Game is { Length: > 0 }
-                    ? $"No installed game provides a server browser for '{input.Game}'."
-                    : "No installed game provides a server browser.")]);
+                [new ResultField("Error", message)],
+                new LauncherServerBrowserList([], message))
+            {
+                Error = new ProductError("servers.unavailable", message),
+            };
         }
 
         foreach (var browser in browsers)
@@ -48,28 +61,33 @@ internal sealed class ServerBrowserCommand(ServerBrowserSource source)
                 var result = await browser.ListAsync(query, ct).ConfigureAwait(false);
                 if (result is null)
                 {
-                    warnings.Add($"{browser.GameId}: browser returned no result");
+                    AddWarning($"{browser.GameId}: browser returned no result");
                     continue;
                 }
                 foreach (var server in result.Servers ?? [])
                 {
                     if (server is null)
                     {
-                        warnings.Add($"{browser.GameId}: browser returned a null server entry");
+                        AddWarning($"{browser.GameId}: browser returned a null server entry");
                         continue;
                     }
                     servers.Add(server with { CanJoin = browser is IServerBrowserJoin });
                 }
-                if (result.Next is { Length: > 0 })
-                    warnings.Add(result.Next);
+                foreach (var warning in result.Warnings ?? [])
+                    AddWarning(warning);
+                if (result.Next is { Length: > 0 } next)
+                    AddWarning(next);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                warnings.Add($"{browser.GameId}: {exception.Message}");
+                AddWarning($"{browser.GameId}: {exception.Message}");
             }
         }
 
-        var payload = new LauncherServerBrowserList(servers, warnings.Count == 0 ? null : warnings[0]);
+        var payload = new LauncherServerBrowserList(servers, warnings.Count == 0 ? null : warnings[0])
+        {
+            Warnings = warnings.ToArray(),
+        };
         var fields = new List<ResultField>
         {
             new("Servers", servers.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)),
@@ -151,14 +169,20 @@ internal sealed class ServerBrowserJoinCommand(ServerBrowserSource source)
         {
             throw;
         }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
+        catch (ServerBrowserException exception)
         {
-            var declared = exception.GetType().GetProperty("Code")?.GetValue(exception) as string;
-            var code = declared is { Length: > 0 }
+            var code = exception.Code is { Length: > 0 } declared
                 && declared.StartsWith("servers.", StringComparison.Ordinal)
                 ? declared
                 : ServerBrowserErrorCodes.JoinRefused;
             return Refusal(code, exception.Message, $"rl servers --game {browser.GameId}");
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return Refusal(
+                ServerBrowserErrorCodes.JoinRefused,
+                exception.Message,
+                $"rl servers --game {browser.GameId}");
         }
 
         if (plan is null)

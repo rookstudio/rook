@@ -8,10 +8,32 @@ using Re.Vocab.Core;
 
 namespace Re.Cli.App;
 
+/// <summary>Typed machine payload shared by recipe import preview and completion.</summary>
+internal sealed record ProfileImportPayload(
+    string Source,
+    int Files,
+    long Bytes,
+    bool HasDatabase,
+    int? SchemaVersion,
+    bool DatabaseNeedsUpgrade,
+    string? BackupDirectory,
+    string? ArchivePattern,
+    string? Consent,
+    IReadOnlyList<LegacyRootFile>? FileList,
+    string? Archive,
+    string? ChecksumPath,
+    string? Sha256,
+    string? Schema,
+    bool? DatabaseStaged,
+    string? PendingDatabase,
+    IReadOnlyList<string>? Warnings,
+    string? Next);
+
 /// <summary>The explicit legacy-root import surface. No startup path scans for an old root; a
 /// person names it with <c>--from</c>. Without <c>--yes</c> the command only inspects, reporting the
 /// detected files, database schema and planned backup. With <c>--yes</c> it writes and verifies a
 /// deterministic backup before changing the active target.</summary>
+[Payload(typeof(ProfileImportPayload))]
 [Command("re.platform/profile.import", Summary = "Import an older launcher root explicitly",
     Description =
         "Inspects one older launcher root and, only with --yes, takes a deterministic tar.gz backup "
@@ -61,7 +83,31 @@ internal sealed class ProfileImportCommand(LegacyRootImporter importer)
                         "MoreFiles",
                         (plan.FileList.Count - 100).ToString(CultureInfo.InvariantCulture)));
                 }
-                return new ProductCommandResult(true, fields);
+                return new ProductCommandResult(
+                    true,
+                    fields,
+                    new ProfileImportPayload(
+                        Source: plan.Source,
+                        Files: plan.Files,
+                        Bytes: plan.Bytes,
+                        HasDatabase: plan.HasDatabase,
+                        SchemaVersion: plan.SchemaVersion,
+                        DatabaseNeedsUpgrade: plan.DatabaseNeedsUpgrade,
+                        BackupDirectory: plan.BackupDirectory,
+                        ArchivePattern: plan.ArchivePattern,
+                        Consent: "Re-run with --yes to write the backup and import.",
+                        FileList: plan.FileList,
+                        Archive: null,
+                        ChecksumPath: null,
+                        Sha256: null,
+                        Schema: plan.SchemaVersion is { } schemaVersion
+                            ? schemaVersion.ToString(CultureInfo.InvariantCulture)
+                                + (plan.DatabaseNeedsUpgrade ? " (upgraded in staging)" : string.Empty)
+                            : "none",
+                        DatabaseStaged: null,
+                        PendingDatabase: null,
+                        Warnings: null,
+                        Next: null));
             }
 
             var result = await Task.Run(
@@ -86,7 +132,28 @@ internal sealed class ProfileImportCommand(LegacyRootImporter importer)
                 outcome.Add(new ResultField("Warning", warning));
             outcome.Add(new ResultField(
                 "Next", "Restart the launcher to adopt the imported database."));
-            return new ProductCommandResult(true, outcome);
+            return new ProductCommandResult(
+                true,
+                outcome,
+                new ProfileImportPayload(
+                    result.Source,
+                    result.Files,
+                    result.Bytes,
+                    result.DatabaseStaged || result.PendingDatabase is not null,
+                    SchemaVersion: null,
+                    DatabaseNeedsUpgrade: false,
+                    BackupDirectory: null,
+                    ArchivePattern: null,
+                    Consent: null,
+                    FileList: null,
+                    Archive: result.Archive,
+                    ChecksumPath: result.ChecksumPath,
+                    Sha256: result.ArchiveSha256,
+                    Schema: result.Schema ?? "none",
+                    DatabaseStaged: result.DatabaseStaged,
+                    PendingDatabase: result.PendingDatabase,
+                    Warnings: result.Warnings,
+                    Next: "Restart the launcher to adopt the imported database."));
         }
         catch (LegacyRootImportException exception)
         {

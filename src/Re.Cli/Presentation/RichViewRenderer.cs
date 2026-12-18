@@ -5,15 +5,12 @@ using Spectre.Console.Rendering;
 
 namespace Re.Cli;
 
-/// <summary>Draws an <see cref="IRichlyPresentable"/> view with Spectre, through the shared UiKit
-/// primitives and the active <see cref="Theme"/>. This is the one place the neutral presentation
-/// vocabulary meets a concrete surface: it maps a section to a detail block, list or card gallery, a
-/// semantic <see cref="Emphasis"/> to a themed colour, and an <see cref="ImageRole"/> to a pixel
-/// renderer (an avatar is head-cropped as a skin, everything else drawn whole).</summary>
-internal static class RichRenderer
+/// <summary>Draws a <see cref="PresentationView"/> with Spectre through the shared UiKit
+/// primitives and the active theme. Presenter-owned: legacy module results reach it only through
+/// <see cref="LegacyModuleResultPresenter"/>.</summary>
+internal static class RichViewRenderer
 {
-    /// <summary>Renders every section of <paramref name="view"/>, stacked top to bottom.</summary>
-    public static void Render(PresentationView view) => Render(AnsiConsole.Console, view);
+    internal static void Render(PresentationView view) => Render(AnsiConsole.Console, view);
 
     internal static void Render(IAnsiConsole console, PresentationView view)
     {

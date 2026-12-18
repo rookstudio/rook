@@ -30,7 +30,12 @@ public sealed record LauncherServerBrowserView(
 /// <summary>One browser's result, including a recovery command when it could not read a source.</summary>
 public sealed record LauncherServerBrowserList(
     IReadOnlyList<LauncherServerBrowserView> Servers,
-    string? Next = null);
+    string? Next = null)
+{
+    /// <summary>Non-fatal browser observations, such as a source that returned no result or a
+    /// null server entry. Empty when every browser answered cleanly.</summary>
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+}
 
 /// <summary>A bounded server-browser request. Empty filters match everything; a browser may
 /// ignore a field its protocol cannot express.</summary>
@@ -51,6 +56,14 @@ public static class ServerBrowserErrorCodes
 
     /// <summary>The game refused the join, for example because a policy or version check failed.</summary>
     public const string JoinRefused = "servers.join-refused";
+}
+
+/// <summary>The typed refusal a game's server-join resolver throws, carrying one of
+/// <see cref="ServerBrowserErrorCodes"/>.</summary>
+public sealed class ServerBrowserException(string code, string message) : Exception(message)
+{
+    /// <summary>The stable <see cref="ServerBrowserErrorCodes"/> token.</summary>
+    public string Code { get; } = code;
 }
 
 /// <summary>One request to resolve how a surface would join a server. <see cref="Confirmed"/>
@@ -79,7 +92,8 @@ public sealed record LauncherServerJoin(
 public interface IServerBrowserJoin
 {
     /// <summary>Resolves a join request into an exact command. An unavailable, unknown or refused
-    /// join throws an exception carrying one of <see cref="ServerBrowserErrorCodes"/>.</summary>
+    /// join throws <see cref="ServerBrowserException"/> carrying one of
+    /// <see cref="ServerBrowserErrorCodes"/>.</summary>
     Task<LauncherServerJoin> ResolveJoinAsync(
         ServerBrowserJoinRequest request,
         CancellationToken ct = default);

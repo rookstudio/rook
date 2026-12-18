@@ -3,7 +3,9 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using FluentAssertions;
 using Re.Abi;
+using Re.Cli;
 using Re.Cli.App;
+using Re.Host;
 using Re.Kernel;
 
 namespace Re.Cli.Tests;
@@ -48,7 +50,7 @@ public sealed class StorageCommandTests : IDisposable
         var json = await harness.RunAsync(["--json", "storage", "usage"]);
         json.Exit.Should().Be(0);
         using var document = JsonDocument.Parse(json.Written.Trim());
-        var payload = document.RootElement.GetProperty("data").GetProperty("payload");
+        var payload = document.RootElement.GetProperty("data");
         payload.GetProperty("blobCount").GetInt64().Should().Be(1);
         payload.GetProperty("totalBytes").GetInt64().Should().Be(12);
         payload.GetProperty("algorithms").EnumerateArray().Single()
@@ -75,7 +77,7 @@ public sealed class StorageCommandTests : IDisposable
         json.Exit.Should().Be(1);
         using var document = JsonDocument.Parse(json.Written.Trim());
         document.RootElement.GetProperty("status").GetString().Should().Be("Failure");
-        var corrupt = document.RootElement.GetProperty("data").GetProperty("payload")
+        var corrupt = document.RootElement.GetProperty("data")
             .GetProperty("corrupt").EnumerateArray().Single();
         corrupt.GetProperty("expected").GetString().Should().Be(id.ToString());
         corrupt.GetProperty("actual").GetString().Should().Be(
@@ -83,6 +85,8 @@ public sealed class StorageCommandTests : IDisposable
                 System.Security.Cryptography.SHA256.HashData("changed"u8))}");
         corrupt.GetProperty("path").GetString().Should().Be(
             Path.Combine(id.Algorithm, id.Hex[..2], id.Hex));
+        document.RootElement.GetProperty("diagnostics").EnumerateArray().First()
+            .GetProperty("code").GetString().Should().Be("storage.corrupt");
     }
 
     [Fact]
@@ -157,12 +161,12 @@ public sealed class StorageCommandTests : IDisposable
 
         var usage = await harness.RunAsync(["--json", "storage", "usage"]);
         using var usageDocument = JsonDocument.Parse(usage.Written.Trim());
-        usageDocument.RootElement.GetProperty("data").GetProperty("payload")
+        usageDocument.RootElement.GetProperty("data")
             .GetProperty("blobCount").GetInt64().Should().Be(1);
 
         var verify = await harness.RunAsync(["--json", "storage", "verify"]);
         using var verifyDocument = JsonDocument.Parse(verify.Written.Trim());
-        verifyDocument.RootElement.GetProperty("data").GetProperty("payload")
+        verifyDocument.RootElement.GetProperty("data")
             .GetProperty("checked").GetInt64().Should().Be(1);
     }
 
@@ -203,6 +207,16 @@ public sealed class StorageCommandTests : IDisposable
         Compact(run.Written).Should().Contain(Compact(target));
         File.Exists(store.PathOf(id)).Should().BeTrue("a preview moves nothing");
         Directory.Exists(target).Should().BeFalse("a preview does not create the target");
+
+        var json = await harness.RunAsync(["--json", "storage", "relocate", target]);
+        json.Exit.Should().Be(0);
+        using var document = JsonDocument.Parse(json.Written.Trim());
+        var payload = document.RootElement.GetProperty("data");
+        payload.GetProperty("source").GetString().Should().Be(Path.GetFullPath(primary));
+        payload.GetProperty("target").GetString().Should().Be(Path.GetFullPath(target));
+        payload.GetProperty("blobCount").GetInt64().Should().Be(1);
+        payload.GetProperty("totalBytes").GetInt64().Should().Be(
+            Encoding.UTF8.GetByteCount("content previewed, not moved"));
     }
 
     [Fact]
@@ -218,7 +232,7 @@ public sealed class StorageCommandTests : IDisposable
 
         run.Exit.Should().Be(0);
         using var document = JsonDocument.Parse(run.Written.Trim());
-        var payload = document.RootElement.GetProperty("data").GetProperty("payload");
+        var payload = document.RootElement.GetProperty("data");
         payload.GetProperty("moved").GetInt64().Should().Be(1);
         payload.GetProperty("skipped").GetInt64().Should().Be(0);
         payload.GetProperty("movedBytes").GetInt64().Should().Be(
@@ -298,6 +312,13 @@ public sealed class StorageCommandTests : IDisposable
             .And.Contain("Root").And.Contain("Consent");
         File.Exists(store.PathOf(id)).Should().BeTrue("a preview moves nothing");
         Directory.Exists(target).Should().BeFalse("a preview creates no destination");
+
+        var json = await harness.RunAsync(["--json", "storage", "rebalance"]);
+        json.Exit.Should().Be(0);
+        using var document = JsonDocument.Parse(json.Written.Trim());
+        var payload = document.RootElement.GetProperty("data");
+        payload.GetProperty("moveCount").GetInt64().Should().BeGreaterThan(0);
+        payload.GetProperty("roots").EnumerateArray().Should().HaveCount(2);
     }
 
     [Fact]
@@ -315,7 +336,7 @@ public sealed class StorageCommandTests : IDisposable
 
         run.Exit.Should().Be(0);
         using var document = JsonDocument.Parse(run.Written.Trim());
-        var payload = document.RootElement.GetProperty("data").GetProperty("payload");
+        var payload = document.RootElement.GetProperty("data");
         payload.GetProperty("moved").GetInt64().Should().Be(1);
         payload.GetProperty("skipped").GetInt64().Should().Be(0);
         payload.GetProperty("movedBytes").GetInt64().Should().Be(
@@ -350,8 +371,10 @@ public sealed class StorageCommandTests : IDisposable
         run.Written.Should().Contain("storage.balance.incomplete");
         using var document = JsonDocument.Parse(run.Written.Trim());
         document.RootElement.GetProperty("status").GetString().Should().Be("Failure");
-        document.RootElement.GetProperty("data").GetProperty("payload")
+        document.RootElement.GetProperty("data")
             .GetProperty("withinTargets").GetBoolean().Should().BeFalse();
+        document.RootElement.GetProperty("diagnostics").EnumerateArray().First()
+            .GetProperty("code").GetString().Should().Be("storage.balance.incomplete");
         File.Exists(store.PathOf(id)).Should().BeTrue("excess stays where it is");
     }
 
@@ -383,6 +406,32 @@ public sealed class StorageCommandTests : IDisposable
 
         run.Exit.Should().Be(0);
         run.Written.Should().Contain("Root").And.Contain("target 1.0 KiB");
+    }
+
+    [Fact]
+    public async Task CatalogDoesNotAdvertiseASinglePayloadTypeForDualShapeStorageCommands()
+    {
+        var primary = Path.Combine(_root, "store");
+        var host = SurfaceFixture.NewHost();
+        host.AddPlugin(
+            StorageProductPlugin.Id,
+            new StorageProductPlugin(primary),
+            TrustLevel.Trusted);
+        await host.BuildAsync();
+
+        var surface = ReCliApplication.Surface(host);
+
+        foreach (var id in new[]
+                 {
+                     "re.product/storage.relocate",
+                     "re.product/storage.rebalance",
+                 })
+        {
+            var command = surface.Commands.Should().ContainSingle(
+                candidate => candidate.CommandId.Value == id).Subject;
+            command.Declaration.PayloadType.Should().BeNull(
+                $"{id} returns different payload shapes for preview and applied runs");
+        }
     }
 
     private static async Task<SurfaceFixture.CliHarness> HarnessWithCapacityAsync(

@@ -1,8 +1,6 @@
 using Re.Abi;
 using Re.Contracts.Commands;
 using Re.Platform;
-using Re.Product;
-using Re.Vocab.Core;
 
 namespace Re.Cli.Commands;
 
@@ -59,40 +57,7 @@ public sealed record SessionListInput();
 
 /// <summary>Output of <see cref="SessionListCommand"/>.</summary>
 /// <param name="Sessions">Every live and retained session.</param>
-public sealed record SessionListOutput(IReadOnlyList<SessionRow> Sessions) : IPresentableResult, IRichlyPresentable
-{
-    /// <inheritdoc />
-    public PresentationView Present() => Sessions.Count == 0
-        ? PresentationView.Detail("Process sessions", [
-            PresentedField.Of("", "No running or retained process sessions."),
-        ])
-        : ProductPresentation.Table($"Process sessions ({Sessions.Count})", ["Session", "State", "PID", "Exit code"],
-            Sessions.OrderByDescending(row => row.State == "running").Select(row => new PresentedValue[]
-            {
-                new(row.SessionId, Emphasis.Accent),
-                new(row.State, row.State switch
-                {
-                    "running" => Emphasis.Positive,
-                    "failed" => Emphasis.Negative,
-                    _ => Emphasis.Muted,
-                }),
-                new(row.ProcessId?.ToString()), new(row.ExitCode?.ToString()),
-            }));
-
-
-    /// <inheritdoc />
-    public IReadOnlyList<ResultField> Describe()
-    {
-        if (Sessions.Count == 0)
-            return [new("Sessions", "none")];
-        var fields = new List<ResultField> { new("Sessions", Sessions.Count.ToString()) };
-        foreach (var session in Sessions)
-            fields.Add(new ResultField(
-                session.SessionId,
-                $"{session.State}, pid {session.ProcessId?.ToString() ?? "-"}"));
-        return fields;
-    }
-}
+public sealed record SessionListOutput(IReadOnlyList<SessionRow> Sessions);
 
 /// <summary>Shows one session's state and a bounded tail of its captured log.</summary>
 [Command("re.cli/session.show", Summary = "Show one managed process session and its log tail")]
@@ -131,37 +96,7 @@ public sealed record SessionShowInput(
 /// <param name="Session">The session, or null when the id is unknown.</param>
 /// <param name="Log">Bounded tail of the captured output.</param>
 /// <param name="Error">Why the session could not be read.</param>
-public sealed record SessionShowOutput(SessionRow? Session, string? Log, string? Error)
-    : IPresentableResult, IRichlyPresentable
-{
-    /// <inheritdoc />
-    public PresentationView Present()
-    {
-        if (Session is null)
-            return SessionDisplay.Missing(Error);
-        var details = new FieldsSection(Describe().Where(field => field.Label != "Tail")
-            .Select(field => PresentedField.Of(field.Label, field.Value)).ToArray()) { Title = "Process session" };
-        return new PresentationView([details, SessionDisplay.Tail(Log)]);
-    }
-
-    /// <inheritdoc />
-    public IReadOnlyList<ResultField> Describe()
-    {
-        if (Session is null)
-            return [new("Session", Error ?? "not found")];
-        var fields = new List<ResultField>
-        {
-            new("Session", Session.SessionId),
-            new("State", Session.State),
-            new("Pid", Session.ProcessId?.ToString() ?? "-"),
-            new("Exit code", Session.ExitCode?.ToString() ?? "-"),
-            new("Log", Session.OutputPath ?? "-"),
-        };
-        if (Log is { Length: > 0 })
-            fields.Add(new ResultField("Tail", Log));
-        return fields;
-    }
-}
+public sealed record SessionShowOutput(SessionRow? Session, string? Log, string? Error);
 
 /// <summary>Reads a bounded tail of one session's captured log.</summary>
 [Command("re.cli/session.logs", Summary = "Read a managed process session's captured output")]
@@ -200,18 +135,7 @@ public sealed record SessionLogsInput(
 /// <param name="Session">The session, or null when the id is unknown.</param>
 /// <param name="Log">Bounded captured output.</param>
 /// <param name="Error">Why the log could not be read.</param>
-public sealed record SessionLogsOutput(SessionRow? Session, string Log, string? Error)
-    : IPresentableResult, IRichlyPresentable
-{
-    /// <inheritdoc />
-    public PresentationView Present() => Session is null ? SessionDisplay.Missing(Error)
-        : new PresentationView([new FieldsSection([PresentedField.Of("Session", Session.SessionId)]), SessionDisplay.Tail(Log)]);
-
-    /// <inheritdoc />
-    public IReadOnlyList<ResultField> Describe() => Error is not null
-        ? [new("Session", Error)]
-        : [new("Session", Session?.SessionId ?? "-"), new("Log", Log.Length == 0 ? "(empty)" : Log)];
-}
+public sealed record SessionLogsOutput(SessionRow? Session, string Log, string? Error);
 
 /// <summary>Stops one managed process session and finishes the play session it was tracking.</summary>
 [Command("re.cli/session.stop", Summary = "Stop a managed process session")]
@@ -295,32 +219,4 @@ public sealed record SessionStopInput(
 /// <param name="PlaySessionFinished">Whether a matching running play session was closed.</param>
 /// <param name="Error">Why the session could not be stopped.</param>
 public sealed record SessionStopOutput(
-    SessionRow? Session, bool Stopped, bool PlaySessionFinished, string? Error)
-    : IPresentableResult
-{
-    /// <inheritdoc />
-    public IReadOnlyList<ResultField> Describe()
-    {
-        if (Session is null)
-            return [new("Session", Error ?? "not found")];
-        var fields = new List<ResultField>
-        {
-            new("Session", Session.SessionId),
-            new("Process", Stopped ? "stopped" : "not stopped"),
-            new("Play session", PlaySessionFinished ? "finished as stopped" : "unchanged"),
-        };
-        return fields;
-    }
-}
-
-internal static class SessionDisplay
-{
-    internal static PresentationView Missing(string? error) => PresentationView.Detail("Process session", [
-        PresentedField.Of("", error ?? "Session not found.", Emphasis.Warning),
-        PresentedField.Of("Next", "rl session list"),
-    ]);
-
-    internal static FieldsSection Tail(string? text) => new([
-        PresentedField.Of("", string.IsNullOrEmpty(text) ? "No output captured." : text),
-    ]) { Title = "Log tail" };
-}
+    SessionRow? Session, bool Stopped, bool PlaySessionFinished, string? Error);

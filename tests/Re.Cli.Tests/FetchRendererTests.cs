@@ -11,12 +11,12 @@ namespace Re.Cli.Tests;
 /// heading, boxed sections of glyph-labelled facts, the next command and a palette — the game's
 /// supplied logo sits beside them, the emblem degrades away on a narrow terminal instead of breaking
 /// the boxes, and a value carrying markup brackets stays literal.</summary>
-public class FetchRendererTests
+public class FetchPageRendererTests
 {
     [Fact]
     public void Render_DrawsHeadingSectionsFactsAndNext()
     {
-        var written = Capture(console => FetchRenderer.Render(console, SampleView()));
+        var written = Capture(console => FetchPageRenderer.Render(console, SampleView()));
 
         written.Should().Contain("Hoxiee @ fab")
             .And.Contain("RookEx")
@@ -29,7 +29,7 @@ public class FetchRendererTests
     public void Render_DoesNotInventBlockLettersWithoutArt()
     {
         var written = Capture(
-            console => FetchRenderer.Render(console, SampleView() with { Art = null }));
+            console => FetchPageRenderer.Render(console, SampleView() with { Art = null }));
 
         written.Should().NotContain("_ _")
             .And.NotContain("|  \\/  |")
@@ -50,7 +50,7 @@ public class FetchRendererTests
             ]),
         };
 
-        var written = Capture(console => FetchRenderer.Render(console, view));
+        var written = Capture(console => FetchPageRenderer.Render(console, view));
 
         written.Split('\n').Single(line => line.Contains("Hoxiee @ fab"))
             .Should().Contain("/\\");
@@ -70,7 +70,7 @@ public class FetchRendererTests
             Art = new FetchArt([new FetchArtLine("[red]not markup[/]", "[red]")]),
         };
 
-        var written = Capture(console => FetchRenderer.Render(console, view));
+        var written = Capture(console => FetchPageRenderer.Render(console, view));
 
         written.Should().Contain("[red]not markup[/]");
     }
@@ -79,7 +79,7 @@ public class FetchRendererTests
     public void Render_KeepsEveryLineInsideANarrowTerminal()
     {
         var written = Capture(
-            console => FetchRenderer.Render(console, SampleView()), width: 80, color: false);
+            console => FetchPageRenderer.Render(console, SampleView()), width: 80, color: false);
 
         var widest = written
             .Split('\n', StringSplitOptions.RemoveEmptyEntries)
@@ -99,7 +99,7 @@ public class FetchRendererTests
     public void Render_DropsTheEmblemWhenThereIsNoRoomForTheBoxes()
     {
         var written = Capture(
-            console => FetchRenderer.Render(console, SampleView()), width: 50, color: false);
+            console => FetchPageRenderer.Render(console, SampleView()), width: 50, color: false);
 
         written.Should().NotContain("▀")
             .And.Contain("Instances").And.Contain("Minecraft");
@@ -116,7 +116,7 @@ public class FetchRendererTests
         art.Lines.Should().OnlyContain(line => line.Runs.Sum(run => run.Text.GetCellWidth()) == 32);
 
         var written = Capture(
-            console => FetchRenderer.Render(console, SampleView() with { Art = art }),
+            console => FetchPageRenderer.Render(console, SampleView() with { Art = art }),
             width: 104, color: false);
         written.Should().Contain("▀").And.Contain("Minecraft").And.Contain("╭").And.Contain("Next");
         written.Split('\n').Should().OnlyContain(line => line.TrimEnd('\r').GetCellWidth() <= 104);
@@ -139,7 +139,7 @@ public class FetchRendererTests
                     ]),
             ]);
 
-        var written = Capture(console => FetchRenderer.Render(console, view));
+        var written = Capture(console => FetchPageRenderer.Render(console, view));
 
         written.Should().Contain("[red]not markup[/]")
             .And.NotContain("\u001b[31mnot markup");

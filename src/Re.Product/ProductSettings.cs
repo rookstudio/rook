@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Re.Product;
 
 /// <summary>The stable product settings a GUI edits without hardcoding a storage path. Values are
@@ -49,7 +51,12 @@ public sealed record LauncherUpdateView(
     bool Available,
     bool Verified,
     string Source,
-    string? Notes);
+    string? Notes)
+{
+    /// <summary>The desktop bundle path for a desktop check, or null for a CLI update check.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Path { get; init; }
+}
 
 /// <summary>A verified update staged into the CLI root. The running process keeps its old image;
 /// the next launch (and the GUI) must restart to use the new tree.</summary>
@@ -57,7 +64,13 @@ public sealed record LauncherUpdateApplyView(
     string Version,
     string Path,
     string Archive,
-    bool RestartRequired);
+    bool RestartRequired)
+{
+    /// <summary>What happened to a running daemon during the update, or null when none was
+    /// checked.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Daemon { get; init; }
+}
 
 /// <summary>Reads and writes the durable product settings. Environment variables keep precedence,
 /// so an operator can override a stored value without editing the database.</summary>

@@ -31,7 +31,10 @@ internal sealed class OverviewCommand(OverviewSource source)
         var results = await GameStatusProjection.InspectAsync(
             source.Games, source.Stats, ct).ConfigureAwait(false);
         var games = results.Select(PlatformStatusCommand.ProjectView).ToArray();
-        var payload = new LauncherOverview(accountList.Views, accountList.SelectedId, games);
+        var payload = new LauncherOverview(accountList.Views, accountList.SelectedId, games)
+        {
+            AccountsError = accountList.Error,
+        };
 
         var fields = new List<ResultField>();
         if (games.Length == 0)
@@ -116,7 +119,9 @@ internal sealed class OverviewCommand(OverviewSource source)
             sections.Add(new FieldsSection([
                 PresentedField.Of("Games", "No game modules installed."),
                 PresentedField.Of("Next", PlatformStatusCommand.BrowseGames, Emphasis.Accent),
-                PresentedField.Of("Advice", PlatformStatusCommand.PackageAdvice,
+                PresentedField.Of(
+                    "Advice",
+                    PlatformStatusCommand.PackageAdvice,
                     Emphasis.Muted),
             ]) { Title = "Games" });
         }

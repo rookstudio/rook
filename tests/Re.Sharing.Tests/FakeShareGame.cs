@@ -28,6 +28,8 @@ internal sealed class FakeShareGame : IShareGame, IShareGamePayloadContract
 
     public bool FailApply { get; set; }
 
+    public string? CaptureWarning { get; set; }
+
     public List<ShareSource> Sources { get; } =
     [
         new ShareSource("net", "https://example.invalid/", "fake downloads"),
@@ -59,7 +61,8 @@ internal sealed class FakeShareGame : IShareGame, IShareGamePayloadContract
             new ShareGamePayload("fake/v1", payload),
             [attachment],
             Sources.ToArray(),
-            ApproximateBytes: 4096)
+            ApproximateBytes: 4096,
+            Warning: CaptureWarning)
         {
             Manifest = new ShareContentManifest(
             [

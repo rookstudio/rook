@@ -160,11 +160,11 @@ public class CliAppTests
         captured.Exit.Should().Be(1);
         using var doc = ParseWholeOutput(captured);
         doc.RootElement.GetProperty("status").GetString().Should().Be("Failure");
-        var next = doc.RootElement.GetProperty("nextCommands").EnumerateArray().Should()
-            .ContainSingle().Which;
-        next.GetProperty("command").GetString().Should().Be("echo");
-        next.GetProperty("arguments").EnumerateArray().Select(value => value.GetString())
-            .Should().Equal("next");
+        doc.RootElement.GetProperty("nextCommands").EnumerateArray().Should().BeEmpty(
+            "prose Next advice is never tokenized into argv");
+        var diagnostic = Diagnostics(doc.RootElement)[0];
+        diagnostic.GetProperty("code").GetString().Should().Be("test.failed");
+        diagnostic.GetProperty("message").GetString().Should().Be("the package was revoked");
         captured.Error.Should().Contain("rl: error:")
             .And.Contain("the package was revoked");
 

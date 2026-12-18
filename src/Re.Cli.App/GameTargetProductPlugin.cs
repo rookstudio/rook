@@ -422,7 +422,7 @@ internal sealed class GameTargetCheckpointListCommand(GameTargetSource source)
     }
 }
 
-[Payload(typeof(LauncherGameTargetCheckpointView))]
+[Payload(typeof(GameTargetCheckpointRestore))]
 [Command("re.platform/targets.restore", Summary = "Restore a game target checkpoint", Execution = CommandExecution.Standard,
     Description =
         "Verifies a checkpoint, restores its files through the confined writer and asks the game "
@@ -451,12 +451,25 @@ internal sealed class GameTargetRestoreCommand(GameTargetSource source)
                 new("Failures", restored.Failures.Count.ToString(CultureInfo.InvariantCulture)),
             };
             if (restored.Failures.Count > 0)
-                return new RichProductResult(false, fields, ProductPresentation.Panel(
-                    "Checkpoint restored with failures", fields));
+            {
+                return new RichProductResult(
+                    false,
+                    fields,
+                    ProductPresentation.Panel("Checkpoint restored with failures", fields),
+                    restored)
+                {
+                    Error = new ProductError(
+                        GameTargetErrorCodes.CheckpointFailed,
+                        $"Checkpoint '{restored.CheckpointId}' restored with "
+                        + $"{restored.Failures.Count.ToString(CultureInfo.InvariantCulture)} "
+                        + "failure(s): " + string.Join("; ", restored.Failures.Take(3))),
+                };
+            }
             return new RichProductResult(
                 true,
                 fields,
-                ProductPresentation.Panel("Checkpoint restored", fields));
+                ProductPresentation.Panel("Checkpoint restored", fields),
+                restored);
         }
         catch (GameTargetException exception)
         {

@@ -315,6 +315,12 @@ internal sealed class ContentPackProductOperations(ContentPackWorkflow workflow)
             new("Summary", result.Summary),
         };
         fields.AddRange(result.Changes.Select(change => new ResultField("Change", change)));
-        return new ProductCommandResult(result.Succeeded, fields, result);
+        var response = new ProductCommandResult(result.Succeeded, fields, result);
+        return result.Succeeded
+            ? response
+            : response with
+            {
+                Error = new ProductError(ContentPackErrorCodes.ApplyFailed, result.Summary),
+            };
     }
 }

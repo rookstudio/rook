@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Re.Product.Sharing;
 
 namespace Re.Product;
@@ -33,6 +34,10 @@ public sealed record LauncherShareProfileView(
     /// <summary>The locally stored generations, newest last. Only a row with
     /// <see cref="LauncherShareRevisionView.HasSnapshot"/> can be restored offline.</summary>
     public IReadOnlyList<LauncherShareRevisionView> History { get; init; } = [];
+
+    /// <summary>A non-blocking observation reported by the game adapter during capture, or null
+    /// when the capture was clean.</summary>
+    public string? CaptureWarning { get; init; }
 }
 
 /// <summary>One generation recorded for a followed profile.</summary>
@@ -145,6 +150,7 @@ public sealed record LauncherShareSyncItemView(
 public sealed record LauncherShareSyncView(IReadOnlyList<LauncherShareSyncItemView> Items)
 {
     /// <summary>Whether every profile is current, was updated, or is deliberately pinned.</summary>
+    [JsonIgnore]
     public bool Succeeded => Items.All(item =>
         item.Status is ShareStatuses.Current or ShareStatuses.Updated
             or ShareStatuses.Pinned or ShareStatuses.CheckOnly

@@ -32,12 +32,7 @@ public sealed class DaemonStatusPayloadTests
 
         captured.Exit.Should().Be(0, "asking whether the daemon runs is a successful read either way");
         using var document = JsonDocument.Parse(captured.Written.Trim());
-        var data = document.RootElement.GetProperty("data");
-        data.GetProperty("succeeded").GetBoolean().Should().BeTrue();
-        data.GetProperty("fields").EnumerateArray().Should().Contain(field =>
-            field.GetProperty("label").GetString() == "Running"
-            && field.GetProperty("value").GetString() == "false");
-        var payload = data.GetProperty("payload");
+        var payload = document.RootElement.GetProperty("data");
         payload.GetProperty("listening").GetBoolean().Should().BeFalse();
         payload.GetProperty("running").GetBoolean().Should().BeFalse();
         payload.GetProperty("socketPath").GetString().Should().NotBeNullOrWhiteSpace();
@@ -68,27 +63,21 @@ public sealed class DaemonStatusPayloadTests
         json.Exit.Should().Be(0);
         using (var document = JsonDocument.Parse(json.Written.Trim()))
         {
-            var data = document.RootElement.GetProperty("data");
-            var fields = data.GetProperty("fields").EnumerateArray()
-                .ToDictionary(
-                    field => field.GetProperty("label").GetString()!,
-                    field => field.GetProperty("value").GetString()!);
-            fields["Running"].Should().Be("true");
-            fields["Daemon"].Should().Be("running");
-            fields["Pid"].Should().Be("4321");
-            fields["Version"].Should().Be(LauncherIdentity.Version());
-            fields["Protocol"].Should().Be(DaemonWire.WireVersion.ToString());
-            fields.Should().NotContainKey("Skew");
-            var payload = data.GetProperty("payload");
+            var payload = document.RootElement.GetProperty("data");
             payload.GetProperty("listening").GetBoolean().Should().BeTrue();
             payload.GetProperty("running").GetBoolean().Should().BeTrue();
             payload.GetProperty("pid").GetInt32().Should().Be(4321);
             payload.GetProperty("pidAlive").GetBoolean().Should().BeTrue();
+            payload.GetProperty("version").GetString().Should().Be(LauncherIdentity.Version());
+            payload.GetProperty("protocol").GetString().Should().Be(DaemonWire.WireVersion.ToString());
+            payload.GetProperty("skew").ValueKind.Should().Be(JsonValueKind.Null);
         }
 
         var human = await rl.RunAsync("daemon", "status");
         human.Exit.Should().Be(0);
-        human.Written.Should().Contain("rl ops list").And.NotContain("rl daemon start");
+        human.Written.Should().Contain("rl ops list").And.NotContain("rl daemon start")
+            .And.Contain("4321").And.Contain(LauncherIdentity.Version())
+            .And.Contain(DaemonWire.WireVersion.ToString()).And.NotContain("Skew");
     }
 
     [Fact]
@@ -103,14 +92,15 @@ public sealed class DaemonStatusPayloadTests
         using (var document = JsonDocument.Parse(json.Written.Trim()))
         {
             var data = document.RootElement.GetProperty("data");
-            data.GetProperty("fields").EnumerateArray().Should().Contain(field =>
-                field.GetProperty("label").GetString() == "Skew"
-                && field.GetProperty("value").GetString()!.Contains("incompatible"));
-            data.GetProperty("payload").GetProperty("listening").GetBoolean().Should().BeTrue();
+            data.GetProperty("listening").GetBoolean().Should().BeTrue();
+            data.GetProperty("version").GetString().Should().Be("unknown (incompatible daemon)");
+            data.GetProperty("protocol").GetString().Should().Be("unknown");
+            data.GetProperty("skew").GetString().Should().Contain("incompatible");
         }
 
         var human = await rl.RunAsync("daemon", "status");
-        human.Written.Should().Contain("Skew").And.NotContain("rl ops list");
+        human.Written.Should().Contain("Skew").And.Contain("incompatible")
+            .And.NotContain("rl ops list");
     }
 
     [Theory]
@@ -130,14 +120,18 @@ public sealed class DaemonStatusPayloadTests
             _ => throw new InvalidOperationException(),
         });
 
-        var result = await rl.RunAsync("--json", "daemon", "status");
+        var result = await rl.RunAsync("daemon", "status");
 
         result.Exit.Should().Be(0, "status still reports what it observed");
-        using var document = JsonDocument.Parse(result.Written.Trim());
-        document.RootElement.GetProperty("data").GetProperty("fields").EnumerateArray()
-            .Should().Contain(field =>
-                field.GetProperty("label").GetString() == "Skew"
-                && field.GetProperty("value").GetString()!.Contains(expected));
+        result.Written.Should().Contain("Skew").And.Contain(expected);
+
+        var json = await rl.RunAsync("--json", "daemon", "status");
+        json.Exit.Should().Be(0);
+        using var document = JsonDocument.Parse(json.Written.Trim());
+        var payload = document.RootElement.GetProperty("data");
+        payload.GetProperty("version").GetString().Should().NotBeNullOrWhiteSpace();
+        payload.GetProperty("protocol").GetString().Should().NotBeNullOrWhiteSpace();
+        payload.GetProperty("skew").GetString().Should().Contain(expected);
     }
 
     [Fact]
@@ -147,18 +141,20 @@ public sealed class DaemonStatusPayloadTests
         control.StartResult = DaemonLifecycle.Started;
         control.StatusAfterStart = DaemonTestData.RunningStatus(pid: 777);
 
-        var result = await rl.RunAsync("--json", "daemon", "start");
+        var result = await rl.RunAsync("daemon", "start");
 
         result.Exit.Should().Be(0);
-        using var document = JsonDocument.Parse(result.Written.Trim());
-        var fields = document.RootElement.GetProperty("data").GetProperty("fields").EnumerateArray()
-            .ToDictionary(
-                field => field.GetProperty("label").GetString()!,
-                field => field.GetProperty("value").GetString()!);
-        fields["Daemon"].Should().Be("started");
-        fields["Socket"].Should().Be(control.Status.Endpoint);
-        fields["Pid"].Should().Be("777");
+        result.Written.Should().Contain("started").And.Contain(control.Status.Endpoint)
+            .And.Contain("777");
         control.Calls.Should().Contain("start");
+
+        var json = await rl.RunAsync("--json", "daemon", "start");
+        json.Exit.Should().Be(0);
+        using var document = JsonDocument.Parse(json.Written.Trim());
+        var payload = document.RootElement.GetProperty("data");
+        payload.GetProperty("daemon").GetString().Should().Be("started");
+        payload.GetProperty("socket").GetString().Should().Be(control.Status.Endpoint);
+        payload.GetProperty("pid").GetInt32().Should().Be(777);
     }
 
     [Fact]
@@ -205,6 +201,12 @@ public sealed class DaemonStatusPayloadTests
         result.Exit.Should().Be(exit);
         result.Written.Should().Contain(expected);
         control.StopGraceSeconds.Should().Equal(10);
+
+        var json = await rl.RunAsync("--json", "daemon", "stop");
+        json.Exit.Should().Be(exit);
+        using var document = JsonDocument.Parse(json.Written.Trim());
+        document.RootElement.GetProperty("data").GetProperty("daemon").GetString()
+            .Should().Be(expected);
     }
 
     [Theory]
@@ -233,10 +235,8 @@ public sealed class DaemonStatusPayloadTests
         captured.Exit.Should().Be(0, "an absent daemon hosts no operations, which is an empty list");
         using var document = JsonDocument.Parse(captured.Written.Trim());
         var data = document.RootElement.GetProperty("data");
-        data.GetProperty("fields").EnumerateArray().Should().Contain(field =>
-            field.GetProperty("label").GetString() == "Running"
-            && field.GetProperty("value").GetString() == "false");
-        data.GetProperty("payload").GetProperty("operations").GetArrayLength().Should().Be(0);
+        data.GetProperty("operations").GetArrayLength().Should().Be(0);
+        data.GetProperty("truncated").GetBoolean().Should().BeFalse();
     }
 
     [Fact]
@@ -271,7 +271,7 @@ public sealed class DaemonStatusPayloadTests
         using (var document = JsonDocument.Parse(json.Written.Trim()))
         {
             var data = document.RootElement.GetProperty("data");
-            var operations = data.GetProperty("payload").GetProperty("operations")
+            var operations = data.GetProperty("operations")
                 .EnumerateArray().ToArray();
             operations.Select(item => item.GetProperty("operationId").GetString()).Should().Equal(
                 "op-new", "op-cancel", "op-recovery", "op-old");
@@ -286,11 +286,6 @@ public sealed class DaemonStatusPayloadTests
             completed.ValueKind.Should().Be(JsonValueKind.Null);
             operations[3].GetProperty("completedAt").GetString().Should().Be(
                 t0.AddMinutes(1).ToString("O"));
-            data.GetProperty("fields").EnumerateArray().Should().Contain(field =>
-                field.GetProperty("label").GetString() == "op-new"
-                && field.GetProperty("value").GetString() == "running 50% — Downloading");
-            data.GetProperty("fields").EnumerateArray().Should().NotContain(field =>
-                field.GetProperty("label").GetString() == "Truncated");
         }
         var query = api.OperationQueries.Should().ContainSingle().Subject;
         query.IncludeFinished.Should().BeTrue();
@@ -331,15 +326,14 @@ public sealed class DaemonStatusPayloadTests
         using (var document = JsonDocument.Parse(json.Written.Trim()))
         {
             var data = document.RootElement.GetProperty("data");
-            var payload = data.GetProperty("payload");
-            payload.EnumerateObject().Select(property => property.Name).Should().Equal("operations");
+            var payload = data;
+            payload.EnumerateObject().Select(property => property.Name)
+                .Should().Equal("operations", "truncated");
+            payload.GetProperty("truncated").GetBoolean().Should().BeTrue();
             var operations = payload.GetProperty("operations").EnumerateArray().ToArray();
             operations.Should().HaveCount(200);
             operations[0].GetProperty("operationId").GetString().Should().Be("op-199");
             operations[^1].GetProperty("operationId").GetString().Should().Be("op-000");
-            data.GetProperty("fields").EnumerateArray().Should().Contain(field =>
-                field.GetProperty("label").GetString() == "Truncated"
-                && field.GetProperty("value").GetString() == "yes");
         }
         api.OperationQueries.Should().ContainSingle(
             "the surface must not follow the mutation-bound cursor");
@@ -423,20 +417,18 @@ public sealed class DaemonStatusPayloadTests
         running.Exit.Should().Be(0);
         using (var document = JsonDocument.Parse(running.Written.Trim()))
         {
-            var fields = document.RootElement.GetProperty("data").GetProperty("fields")
-                .EnumerateArray().ToDictionary(
-                    field => field.GetProperty("label").GetString()!,
-                    field => field.GetProperty("value").GetString()!);
-            fields["Operation"].Should().Be("op-7");
-            fields["Status"].Should().Be("running");
-            fields["Stage"].Should().Be("Downloading");
+            document.RootElement.GetProperty("status").GetString().Should().Be("Success");
+            var payload = document.RootElement.GetProperty("data");
+            payload.GetProperty("operation").GetString().Should().Be("op-7");
+            payload.GetProperty("status").GetString().Should().Be("running");
+            payload.GetProperty("stage").GetString().Should().Be("Downloading");
         }
 
         api.Operation = DaemonTestData.Summary(
             "op-8", status: OperationStatus.Failed, fraction: 1.0, stage: null);
         var failed = await rl.RunAsync("--json", "attach", "op-8");
         failed.Exit.Should().Be(1);
-        failed.Written.Should().Contain("failed");
+        ErrorMessage(failed.Written).Should().Contain("failed");
 
         api.Operation = null;
         var missing = await rl.RunAsync("--json", "attach", "op-9");
@@ -548,12 +540,11 @@ public sealed class DaemonStatusPayloadTests
         captured.Exit.Should().Be(0);
         using (var document = JsonDocument.Parse(captured.Written.Trim()))
         {
-            var fields = document.RootElement.GetProperty("data").GetProperty("fields")
-                .EnumerateArray().ToDictionary(
-                    field => field.GetProperty("label").GetString()!,
-                    field => field.GetProperty("value").GetString()!);
-            fields["Operation"].Should().Be("op-7");
-            fields["Status"].Should().Be("succeeded");
+            document.RootElement.GetProperty("status").GetString().Should().Be("Success");
+            var payload = document.RootElement.GetProperty("data");
+            payload.GetProperty("operation").GetString().Should().Be("op-7");
+            payload.GetProperty("status").GetString().Should().Be("succeeded");
+            payload.GetProperty("stage").GetString().Should().Be("Downloading");
         }
         var frames = error.ToString()
             .Split('\n', StringSplitOptions.RemoveEmptyEntries)
@@ -675,7 +666,7 @@ public sealed class DaemonStatusPayloadTests
     private static string ErrorMessage(string json)
     {
         using var document = JsonDocument.Parse(json.Trim());
-        return document.RootElement.GetProperty("data").GetProperty("error")
+        return document.RootElement.GetProperty("diagnostics").EnumerateArray().Single()
             .GetProperty("message").GetString()!;
     }
 

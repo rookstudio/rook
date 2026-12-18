@@ -17,6 +17,7 @@ public sealed class AssetManagementPlugin(ModuleDeployment deployment) : IPlugin
     /// <inheritdoc />
     public void Configure(IPluginBuilder builder)
     {
+        PayloadJson.Register(ModulesJsonContext.Default);
         var installer = new AssetPackageInstaller(deployment.AssetRoot);
         builder.Export<AssetPackageInstaller>(_ => installer);
         builder.AddCommand<AssetListCommand, AssetListInput, ProductCommandResult>();
@@ -33,7 +34,43 @@ public sealed class AssetManagementPlugin(ModuleDeployment deployment) : IPlugin
     public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
 }
 
+/// <summary>Typed view of one installed data-only asset package.</summary>
+internal sealed record AssetPackageView(
+    string Id,
+    string Version,
+    string Kind,
+    string DisplayName,
+    string Root,
+    string Entry,
+    string PayloadJson);
+
+/// <summary>Typed machine payload of <c>asset list</c>.</summary>
+internal sealed record AssetListView(
+    IReadOnlyList<AssetPackageView> Assets,
+    AssetPackageView? Current);
+
+/// <summary>Typed machine payload of <c>asset remove</c>.</summary>
+internal sealed record AssetRemoveView(string Id, bool Removed);
+
+/// <summary>Typed machine payload of <c>asset current</c>.</summary>
+internal sealed record AssetCurrentView(AssetPackageView? Current);
+
+/// <summary>Projects an installed package into the shared machine payload shape.</summary>
+internal static class AssetPayloadView
+{
+    internal static AssetPackageView Of(AssetPackageInfo package) =>
+        new(
+            package.Id,
+            package.Version,
+            package.Kind,
+            package.DisplayName,
+            package.Root,
+            package.Entry,
+            package.PayloadJson);
+}
+
 /// <summary>Lists installed data-only packages and the selected one.</summary>
+[Payload(typeof(AssetListView))]
 [Command("re.modules/asset.list", Summary = "List installed theme and locale packages",
     Description =
         "Lists data-only packages under the product asset directory. Each package is a JSON theme "
@@ -61,26 +98,14 @@ internal sealed class AssetListCommand(AssetPackageInstaller installer)
             true,
             [new ResultField("Assets", assets.Count == 0 ? "none" : assets.Count.ToString())],
             view,
-            new
-            {
-                assets = assets.Select(AssetView).ToArray(),
-                current = current is null ? null : AssetView(current),
-            }));
+            new AssetListView(
+                assets.Select(AssetPayloadView.Of).ToArray(),
+                current is null ? null : AssetPayloadView.Of(current))));
     }
-
-    private static object AssetView(AssetPackageInfo package) => new
-    {
-        id = package.Id,
-        version = package.Version,
-        kind = package.Kind,
-        displayName = package.DisplayName,
-        root = package.Root,
-        entry = package.Entry,
-        payloadJson = package.PayloadJson,
-    };
 }
 
 /// <summary>Installs one data-only archive after its pinned SHA-256 matches.</summary>
+[Payload(typeof(AssetPackageView))]
 [Command("re.modules/asset.install", Summary = "Install a theme or locale package",
     Description =
         "Verifies the archive's SHA-256, extracts it under the product asset directory, and admits "
@@ -108,16 +133,7 @@ internal sealed class AssetInstallCommand(AssetPackageInstaller installer)
                     new ResultField("Kind", package.Kind),
                     new ResultField("Path", package.Root),
                 ],
-                new
-                {
-                    id = package.Id,
-                    version = package.Version,
-                    kind = package.Kind,
-                    displayName = package.DisplayName,
-                    root = package.Root,
-                    entry = package.Entry,
-                    payloadJson = package.PayloadJson,
-                });
+                AssetPayloadView.Of(package));
         }
         catch (AssetPackageException exception)
         {
@@ -131,6 +147,7 @@ internal sealed class AssetInstallCommand(AssetPackageInstaller installer)
 }
 
 /// <summary>Removes every installed version of one data-only package.</summary>
+[Payload(typeof(AssetRemoveView))]
 [Command("re.modules/asset.remove", Summary = "Remove a theme or locale package",
     Description = "Deletes every installed version of one data-only package id.")]
 internal sealed class AssetRemoveCommand(AssetPackageInstaller installer)
@@ -144,13 +161,14 @@ internal sealed class AssetRemoveCommand(AssetPackageInstaller installer)
             ? new ProductCommandResult(
                 true,
                 [new ResultField("Removed", input.Id)],
-                new { id = input.Id, removed = true })
+                new AssetRemoveView(input.Id, true))
             : ProductCommandResult.Refusal(
                 AssetPackageErrorCodes.NotFound, $"No installed asset package has id '{input.Id}'."));
     }
 }
 
 /// <summary>Selects an installed package for the desktop to apply on its next load.</summary>
+[Payload(typeof(AssetPackageView))]
 [Command("re.modules/asset.apply", Summary = "Apply a theme or locale package",
     Description =
         "Writes the product's current-package pointer. The desktop reads this pointer through "
@@ -170,16 +188,7 @@ internal sealed class AssetApplyCommand(AssetPackageInstaller installer)
                     new ResultField("Applied", $"{package.Id} {package.Version}"),
                     new ResultField("Kind", package.Kind),
                 ],
-                new
-                {
-                    id = package.Id,
-                    version = package.Version,
-                    kind = package.Kind,
-                    displayName = package.DisplayName,
-                    root = package.Root,
-                    entry = package.Entry,
-                    payloadJson = package.PayloadJson,
-                }));
+                AssetPayloadView.Of(package)));
         }
         catch (AssetPackageException exception)
         {
@@ -189,6 +198,7 @@ internal sealed class AssetApplyCommand(AssetPackageInstaller installer)
 }
 
 /// <summary>Returns the currently selected package, or null.</summary>
+[Payload(typeof(AssetCurrentView))]
 [Command("re.modules/asset.current", Summary = "Read the applied theme or locale package",
     Description = "Returns the package selected by 'rl asset apply', or null when none is selected.")]
 internal sealed class AssetCurrentCommand(AssetPackageInstaller installer)
@@ -202,26 +212,14 @@ internal sealed class AssetCurrentCommand(AssetPackageInstaller installer)
             ? new ProductCommandResult(
                 true,
                 [new ResultField("Current", "none")],
-                new { current = (object?)null })
+                new AssetCurrentView(null))
             : new ProductCommandResult(
                 true,
                 [
                     new ResultField("Current", $"{package.Id} {package.Version}"),
                     new ResultField("Kind", package.Kind),
                 ],
-                new
-                {
-                    current = new
-                    {
-                        id = package.Id,
-                        version = package.Version,
-                        kind = package.Kind,
-                        displayName = package.DisplayName,
-                        root = package.Root,
-                        entry = package.Entry,
-                        payloadJson = package.PayloadJson,
-                    },
-                }));
+                new AssetCurrentView(AssetPayloadView.Of(package))));
     }
 }
 

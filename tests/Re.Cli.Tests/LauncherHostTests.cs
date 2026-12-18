@@ -36,8 +36,7 @@ public sealed class LauncherHostTests
             using (var document = JsonDocument.Parse(status.Output))
             {
                 var data = document.RootElement.GetProperty("data");
-                data.GetProperty("succeeded").GetBoolean().Should().BeTrue();
-                data.GetProperty("payloadType").GetString().Should().Be("LauncherGameList");
+                data.GetProperty("games").GetArrayLength().Should().Be(0);
             }
 
             var schema = await RunAsync(

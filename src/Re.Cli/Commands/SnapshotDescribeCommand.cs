@@ -1,7 +1,6 @@
 using Re.Abi;
 using Re.Application.Snapshotting;
 using Re.Contracts.Commands;
-using Re.Vocab.Core;
 
 namespace Re.Cli.Commands;
 
@@ -66,25 +65,4 @@ public sealed record SnapshotDescribeOutput(
     IReadOnlyList<string> Targets,
     IReadOnlyList<SnapshotExclusionRow> Excluded,
     bool Restorable,
-    string? Caveat) : IPresentableResult
-{
-    /// <inheritdoc />
-    public IReadOnlyList<ResultField> Describe()
-    {
-        var fields = new List<ResultField>
-        {
-            new("Kind", Kind),
-            new("Subject", Subject),
-            new("Restorable", Restorable ? "yes (byte-exact)" : "no"),
-        };
-
-        foreach (var target in Targets)
-            fields.Add(new ResultField("Covers", target));
-        foreach (var exclusion in Excluded)
-            fields.Add(new ResultField("Excluded", $"{exclusion.Target} — {exclusion.Reason}"));
-        if (Caveat is not null)
-            fields.Add(new ResultField("Caveat", Caveat));
-
-        return fields;
-    }
-}
+    string? Caveat);

@@ -121,8 +121,6 @@ public sealed class LaunchCommandTests
         output.Detached.Should().BeTrue();
         output.SessionId.Should().Be("managed-session");
         output.ExitCode.Should().BeNull();
-        output.Describe().Should().Contain(
-            field => field.Label == "Session" && field.Value == "managed-session");
     }
 
     private sealed class RecordingManagedHost : IManagedProcessHost

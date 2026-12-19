@@ -55,7 +55,7 @@ public sealed class EmptyModule : ILauncherModule
 {
     public string Id => "consumer.empty";
     public IReadOnlyList<ModuleCommandGroup> Groups => [];
-    public void Register(IModuleBuilder builder) { }
+    public void Configure(IModuleConfiguration builder) { }
 }
 EOF
 

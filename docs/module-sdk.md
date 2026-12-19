@@ -3,27 +3,28 @@
 Status: current · Owner: rook · Read next: [game-module.md](game-module.md), [proposed guest contract](sandbox-protocol.md)
 
 `Re.Module.Contracts` is the contract assembly and package. It owns the module entry contract
-(`ILauncherModule`, `IModuleBuilder`, `ModuleCommandGroup`, `ModuleServices`, `ModuleOptions`,
+(`ILauncherModule`, `IModuleConfiguration`, `ModuleCommandGroup`, `ModuleServices`, `ModuleOptions`,
 `ModuleContract` and the assembly stamp), the conformance check, the product-command ergonomics a
 module declares, the account and share seams, and the progress/daemon submit contracts. It bundles
 only `Re.Abi`, `Re.Contracts.Commands`, `Re.Contracts.Games`, `Re.Vocab.Core` and
 `Re.Kernel.Contracts`, and declares only `Microsoft.Extensions.Logging.Abstractions` (the ABI
 exposes `ILogger` on activation and execution contexts).
 
-`Re.Module.Sdk` is the full package for a game module that opens a `KernelWorkspace`, uses local
-path services or renders terminal UI: Contracts plus `Re.Host`, `Re.Application`, `Re.Accounts`,
-`Re.Product`, `Re.Kernel`, `Re.Platform.Local`, `Re.Cli.UiKit`, `Re.GameKit` and their
-public dependencies. The Steam toolkit is provider-owned under `rook-modules/libs/Re.Steam`. Its
-`Re.Module.Sdk.dll` is a compatibility shim that forwards the old module entry names to Contracts,
-so a module built against the previous layout still resolves.
+`Re.Module.Sdk` is the thin authoring package: it contains the module entry/contract surface and
+the manifest schema, with no `Re.Host`, `Re.Kernel`, `Re.Application`, `Re.Accounts`,
+`Re.Product`, `Re.Platform.Local`, `Re.Cli.UiKit`, `Re.GameKit`, database, rendering or native
+implementation dependency. The host runtime, product workflows and test harness live in the
+launcher and in `Re.Module.Testing`, never in the SDK package. The Steam toolkit remains
+provider-owned under `rook-modules/libs/Re.Steam`.
 
-It is a **compile and shape boundary**, not a sandbox. Modules are still trusted startup code:
-registration, product contributions and plugin activation run in the host process. A module may
-declare `"execution": "isolated"`; its command handlers then run in a fresh worker process, but its
-registration still runs in-process. That is process separation for command side effects, not a
-security boundary. Signed manifests, digest verification and local distribution decide which bytes
-the host agrees to execute, not what an executing module is allowed to do. Secrets and configuration
-are attenuated per plugin; see [`security.md`](security.md).
+It is a **compile and shape boundary**, not a sandbox. Modules are trusted startup code:
+registration/configuration, product contributions and plugin activation run in the host process.
+`ModuleExecution.Isolated` and the self-hosted worker protocol were removed at contract 5; the only
+accepted execution declaration is `in-process`. Signed manifests, canonical descriptor v6,
+package format 2 and the release inventory decide which release-member bytes the host admits, not
+what an executing module is allowed to do. External executable packages are guest-only and are not
+opened as an unconfined fallback. Secrets and configuration are attenuated per plugin; see
+[`security.md`](security.md).
 
 ## Status
 
@@ -36,11 +37,11 @@ that experiments and first-party modules use the same surface. See
 
 ## Contract version
 
-`ModuleContract.Version` is **4**. It carries the contribution model: one `IGameStatus` per game,
+`ModuleContract.Version` is **5**. It carries the contribution model: one `IGameStatus` per game,
 a game-neutral `LauncherInstanceView`, typed launch refusals, a seeded platform service set and
 the declarative `contributes` catalog (`games`, `commandRoots`). A module compiled against any
-other stamp is refused and must be rebuilt against host contract 4
-(`Re.Module.Contracts` package 0.1.0-pre, assembly 4.0.0.0).
+other stamp is refused and must be rebuilt against host contract 5
+(`Re.Module.Contracts` package 0.1.0-pre, assembly 5.0.0.0).
 
 Admission happens twice, in this order:
 
@@ -52,16 +53,13 @@ Admission happens twice, in this order:
   exactly the host's version. That stamp remains the second check for an assembly that lies about
   or omits its reference.
 
-The manifest schema is separate from the assembly contract. `module.json` schema **1** carries
-identity, kind, distribution, permissions, settings and capabilities; schema **2** adds
-`afterOptional`, a list of ordering hints that never skips the module when an id is absent. Unknown
-fields are rejected. A missing `schemaVersion` means 1, so existing manifests keep their meaning.
-The optional `platforms` list (`linux`, `windows`, `macos`, `freebsd`, `android`, `ios`) is also
-validated; absent or empty means every platform. The signed registry carries the same field for
-discovery, and the loaded manifest is checked again before an assembly is loaded.
-Rebuilt modules declare `"minHostApi": 4`; a module that names `minHostApi` 4 on a host that speaks
-contract 4 loads, and one that still names 1 is accepted by the manifest check but then refused by
-the assembly check if it was built against the old contract.
+The manifest schema is separate from the assembly contract. `module.json` schema **5** is exact:
+missing or legacy schema versions are refused without a shim. Schema 5 carries identity, kind,
+distribution, permissions, settings, capabilities, `contributes` (`games`, `commandRoots`),
+`requires` and the optional `platforms` list; unknown fields are rejected and package format **2**
+and signature version **6** are exact. Rebuilt modules declare `"minHostApi": 5` and
+`"packageFormat": 2`; signature v6 binds the canonical JSON descriptor, declarations, limits,
+schema references, routes/imports and every file path, byte size and SHA-256.
 
 ## Reference
 
@@ -83,8 +81,8 @@ declarations, the module contract stamp and direct host references without addin
 changing the compile surface. See [`module-analyzers.md`](module-analyzers.md) for the rule IDs,
 the MSBuild `ROOK0001` check and suppression guidance.
 
-Pin the version you tested. The current source line is `0.1.0-pre` with assembly version `4.0.0.0` and
-host contract 4. `dotnet add package` resolves the newest published version, which may not be this
+Pin the version you tested. The current source line is `0.1.0-pre` with assembly version `5.0.0.0` and
+host contract 5. `dotnet add package` resolves the newest published version, which may not be this
 line; use an explicit version in the project file.
 
 `FetchView`, `FetchArt`, `ProductPresentation` and the `Launcher*` payloads live in
@@ -171,7 +169,7 @@ A game module passes its manifest kind so the check covers the overview contract
 var report = ModuleConformance.Inspect(new AcmeModule(), kind: ModuleKind.Game);
 ```
 
-The check runs `Register` with a capture builder and `Configure` on every contributed plugin. It
+The check runs module configuration with a capture builder and `Configure` on every contributed plugin. It
 reports:
 
 - a registration or plugin-configuration exception;
@@ -192,7 +190,9 @@ the shape check.
 
 ### Contributions
 
-`IModuleBuilder` is the complete registration seam. A module may add:
+`IModuleConfiguration` is the host-owned configuration seam passed to `ILauncherModule.Configure`.
+The legacy `IModuleBuilder` / `Register` authoring names and schema/worker shims are removed; `Configure(IModuleConfiguration)` is the current host-owned configuration entry.
+A module may add:
 
 - plugins (`AddPlugin`) that declare commands, components, exports and extension points;
 - one game status (`AddGame`) per game: setup steps, install evidence, capabilities, the account
@@ -528,7 +528,7 @@ a test project under `tests/<Name>.Tests`. The module project also carries the b
 `Re.Module.Analyzers` reference (a package normally, the sibling project with
 `--contracts-project`), so `ROOK1001`, `ROOK1002`, `ROOK1010` and `ROOK0001` fail the first build.
 
-The manifest is schema 4, claims `kind: "game"`, derives
+The manifest is schema 5, package format 2 and signature version 6, claims `kind: "game"`, derives
 the command root from the module id (so two `Vendor.Game` scaffolds do not both claim `game`), and
 declares `contributes.games` with `eco:<id>` matching `GameStatus.Id`.
 
@@ -581,13 +581,18 @@ version 4 and writes the archive; `verify` is the consumer gate.
 
 ## Manifest
 
-The minimal manifest still loads in the default permissive mode:
+Every manifest must declare exact schema 5 (the required identity fields `schemaVersion`, `id`,
+`assembly` and `entry` are mandatory); schema 1–4 documents are refused.
 
 ```json
 {
+  "schemaVersion": 5,
+  "packageFormat": 2,
   "id": "external-sample",
+  "version": "0.1.0-pre",
   "assembly": "Re.Sample.ExternalModule.dll",
-  "entry": "Re.Sample.ExternalModule.ExternalModule"
+  "entry": "Re.Sample.ExternalModule.ExternalModule",
+  "minHostApi": 5
 }
 ```
 
@@ -595,26 +600,27 @@ The extended schema is optional; `platforms` restricts the host where the module
 
 ```json
 {
-  "schemaVersion": 4,
+  "schemaVersion": 5,
+  "packageFormat": 2,
   "kind": "game",
   "distribution": "bundled",
-  "execution": "isolated",
+  "execution": "in-process",
   "id": "external-sample",
   "version": "0.1.0-pre",
   "assembly": "Re.Sample.ExternalModule.dll",
   "entry": "Re.Sample.ExternalModule.ExternalModule",
   "after": [],
-  "minHostApi": 4,
+  "minHostApi": 5,
   "permissions": ["network", "process"],
   "settings": ["RELIB_MY_CLIENT_ID"],
   "platforms": ["linux"],
   "capabilities": ["example:hello"],
   "sha256": "<64 lowercase hex chars>",
-  "signature": "<base64 ECDSA signature>",
+  "signature": "<base64 ECDSA v6 signature>",
   "signatureAlgorithm": "ecdsa-p256-sha256",
-  "signatureVersion": 4,
+  "signatureVersion": 6,
   "files": [
-    { "path": "Re.Sample.ExternalModule.dll", "sha256": "<64 lowercase hex chars>" }
+    { "path": "Re.Sample.ExternalModule.dll", "sha256": "<64 lowercase hex chars>", "bytes": 12345 }
   ]
 }
 ```
@@ -639,17 +645,10 @@ uses `share` for the sharing module and every `IShareGame` adapter, and `party` 
 module, its game adapters and the account providers needed by `party join --launch`; a
 third-party adapter must declare the matching root to be composed for that command.
 
-`execution` is `in-process` (the default) or `isolated`. In `isolated` mode the host still loads
-the module to own its command declarations, help and completion; it routes, parses and binds on the
-host, then runs only the handler in a child of the same launcher with `RL_MODULE_WORKER=1` over
-Respect's versioned stdio protocol. The worker loads modules normally and serves the isolated
-handlers without composing a second CLI surface; output events, diagnostics, structured data and
-the exit code stream back through the host's `IOutput`, so `--json` and redirection keep their
-meaning. Prompts also round-trip through the host's configured `IPrompt` over the same protocol:
-the worker's `IExecutionContext.CanPrompt` follows the host prompt's interactivity, and each
-`Prompt` intent reaches the terminal, graphical bridge, or headless refusal the host would have
-used in process. Installation and registration still execute in the host, so this is not a
-sandbox. A replaced module binary is picked up by the next command invocation. A running daemon drains command and operation sessions, loads a
+`execution` accepts only `in-process` (or absent/empty). `isolated`, `ModuleExecution.Isolated`,
+`RL_MODULE_WORKER` and the legacy self-hosted worker protocol are refused at the contract 5 cut;
+there is no process-separation label that claims to be a sandbox. A replaced module binary is
+picked up by the next command invocation. A running daemon drains command and operation sessions, loads a
 fresh module generation, activates its plugins and services, then unloads the previous collectible
 load context in the same process. The old generation and its private dependencies are therefore
 released without a process restart; the daemon pid stays stable. A one-shot CLI process simply exits.
@@ -686,7 +685,7 @@ undeclared or duplicate runtime game refuses the module. `storeIds`, `executable
 `tools` are descriptive metadata; they do not grant filesystem or process access.
 
 `settings` is an allowlist, not a declaration of intent. The loader scopes
-`ModuleOptions.Configuration` to exactly those names before calling `Register`; absent or empty
+`ModuleOptions.Configuration` to exactly those names before calling `Configure`; absent or empty
 means the module sees no deployment settings. Reading a name the manifest did not declare throws
 `InvalidOperationException` from `ModuleOptions.Setting`, so a missing declaration fails at the
 read instead of silently returning null. The module still reaches credentials only through its
@@ -696,22 +695,20 @@ not a malicious module.
 
 ## Compatibility policy
 
-- Assembly contract: the pre-load PE reference must name `Re.Module.Contracts` major 4, and the
-  post-load assembly stamp must equal `ModuleContract.Version` (4) exactly. Either mismatch is
-  refused before the module type is constructed; rebuild the module against the current Contracts
-  package. There is no binary fallback or negotiation.
-- Manifest schema: this host accepts schema 1, 2, 3 and 4. A missing `schemaVersion` means 1.
-  Schema 2 adds `afterOptional`; schema 3 adds `contributes` (`games` and `commandRoots`);
-  schema 4 adds `requires`. A future format must add a new schema version rather than silently
-  reusing this one.
+- Assembly contract: the pre-load PE reference must name `Re.Module.Contracts` major 5, and the
+  post-load assembly stamp must equal `ModuleContract.Version` (5) exactly. Either mismatch is
+  refused before the module type is constructed; rebuild against the current Contracts package.
+  There is no binary fallback or negotiation.
+- Manifest schema: this host accepts schema **5 only**. There is no missing-schema default and no
+  legacy schema loader. Package format **2** and signature version **6** are exact; pre-cut
+  packages, signatures and worker declarations are refused.
 - Dependency graph: `requires` carries an id, an optional semantic version range and an optional
-  flag. `after` and `afterOptional` remain the legacy spelling and are normalized into the same
-  list. Pinned trust requires signature version 4, which binds that normalized list; versions 1-3
-  are refused because a `requires` range could otherwise change after signing.
+  flag. `after` and `afterOptional` normalize into the same dependency list. Only canonical
+  descriptor signature v6 is accepted; versions 1–5 are refused.
 - Host API: `minHostApi` is the minimum assembly API a module needs. Values below 1 or above
-  `ModuleContract.Version` (4) are refused with a named diagnostic. Rebuilt in-tree modules declare
-  4; the scaffold writes `minHostApi: 4`, schema 4 with `contributes.games`, and package version
-  `0.1.0-pre` by default. That package version is published; see [Scaffold](#scaffold).
+  `ModuleContract.Version` (5) are refused with a named diagnostic. Rebuilt in-tree modules declare
+  5; the scaffold writes `minHostApi: 5`, schema 5 with `contributes.games`, package format 2 and
+  package version `0.1.0-pre` by default. That package version is published; see [Scaffold](#scaffold).
 - Fields: unknown manifest fields are rejected instead of ignored. Renaming or removing a field is
   a schema change, not a compatibility shim.
 - Public API baselines cover `Re.Module.Contracts` and every bundled host assembly; this page does
@@ -721,14 +718,14 @@ not a malicious module.
 
 - `Re.Module.Contracts`, `Re.Module.Sdk`, `Re.Module.Testing` and the opt-in
   `Re.Module.Analyzers` are released together at the SDK package version;
-  `ModuleContract.Version` is `4`.
+  `ModuleContract.Version` is `5`.
 - `.github/workflows/sdk-release.yml` runs the gate, packs all four packages and publishes them from an
   `sdk-vX.Y.Z` tag. It uses NuGet Trusted Publishing with the `NUGET_USER` secret and a policy for
   `rookstudio/rook` + `sdk-release.yml`; `NUGET_SOURCE` can point at a mirror or a staging feed.
-- A module built against contract 4 may run on any host that still speaks contract 4 and satisfies
-  the manifest's `minHostApi`. A module built against an older contract is refused before load and must be
-  rebuilt; the package version is not a runtime selector: the loader checks the PE reference, the
-  assembly stamp and the manifest, not the NuGet version string.
+- A module built against contract 5 may run on a host that speaks contract 5 and satisfies the
+  manifest's `minHostApi`. A module built against an older contract is refused before load and
+  must be rebuilt; the package version is not a runtime selector: the loader checks the PE
+  reference, assembly stamp, manifest schema 5, package format 2 and v6 descriptor signature.
 - A change to the module entry surface increments `ModuleContract.Version` and requires a module
   rebuild. A release that only adds host implementation behavior does not change that stamp.
 - External authors should build against the published packages and use `ModuleConformance.Inspect`
@@ -777,62 +774,40 @@ requires\t<id>\t<range>\t<0-or-1>\n (version 4 only, one per requirement, sorted
 <path>\t<sha256>\n...
 ```
 
-Version 3 covers every file and the manifest declarations the loader acts on: schema version,
-kind, distribution, assembly, entry, execution mode, contract version, `after` order, settings and
-capabilities, plus one `game` line per `contributes.games` entry (id, name, store ids sorted by
-key, executable, roots and tools) and one `commandRoot` line per `contributes.commandRoots` entry.
-Version 4 also binds the normalized dependency graph: every
-`requires`, `after` and `afterOptional` entry with its range and optional flag, sorted by id.
-Changing any of them requires re-signing. Version 4 is the signer default; a signed module that
-declares `contributes` must use version 3 or later.
+The current and only accepted signature is version **6**. It signs the domain-separated canonical
+JSON descriptor (`rook.module.descriptor.v6\n`) emitted by the shared `ModuleDescriptorCanonical`
+codec. It binds publisher, id, version, entry digest, host API, package format 2, declarations
+(schema 5, kind, distribution, assembly, entry, execution, contract version, ordering, normalized
+dependencies, settings, capabilities, platforms, games and command roots), targets, schema
+references/digests, routes, exports/imports/scopes/limits, descriptor limits and every covered file
+path, byte size and SHA-256. Every listed file path must be safe and relative, must resolve inside
+the package and must match the declared size and digest. Every regular file except `module.json`
+must be listed. Signature versions 1-5 (line-oriented text payloads), schema 1-4 manifests,
+package formats other than 2 and absent signatures under pinned trust are refused.
 
-`signatureVersion: 2`, `3` and `4` require a non-empty `files` array that includes the entry `assembly`.
-Every listed path must be relative and contain no `..`, absolute root, backslash, drive/stream
-separator or NUL; it must resolve inside the module directory, name a regular file and match the
-listed SHA-256. The manifest `sha256` stays the entry assembly's digest and must match its `files`
-entry. The loader and audit refuse a package whose listed file is missing or mismatched, and refuse
-every regular file under the module directory except `module.json` that `files` does not name;
-symlinks and other reparse points are skipped while enumerating and refused when listed.
-`signatureVersion: 1` (or absent) keeps the entry-only payload, must not declare `files`, and covers
-only `assembly`; it is accepted only outside pinned trust. Permissive trust also accepts version 2
-as whole-file integrity. A pinned host requires version 4, the only version that binds the manifest
-declarations and the normalized dependency graph the loader acts on, and refuses versions 1, 2 and
-3.
-
-Removing `files` or `signatureVersion` from a version-2, 3 or 4 manifest turns it into a
-version-1 manifest whose canonical text cannot reproduce the older signature, so verification
-fails closed. A version-2/3/4 manifest with a `files` list but no matching signature still has its
-file list checked under permissive trust, but is reported as digest-only or unsigned, never signed.
-
-The digest covers the entry assembly's file bytes. A version-2, 3 or 4 signature additionally
-covers every listed sibling: another DLL or a data file that changes no longer loads. A registry
-install also verifies the whole package archive's SHA-256 before extraction; a local directory
-install has no such archive digest, so the manifest check is the only integrity check there. The
-launcher never holds a private key. Once a module
-passes, `LoadedModule.Verification` records `Unsigned`, `DigestOnly`, `SignedEntryOnly` (a valid
-signature-version-1 signature outside pinned trust: the entry assembly only) or `Signed` (a valid
-signature-version-2, 3 or 4 signature: the whole listed directory), and `LoadedModule.Permissions`
-preserves the manifest's advisory permission names. That record is derived from verification, not
-from the manifest's claimed fields: an unsigned module is never reported as `Signed`, even if
-`module.json` contains a `signature` string. `rl module list` and `module audit` report the deployment trust mode plus each
-module's verified evidence with the stable machine strings `unsigned`, `digest-only`,
-`signed-entry-only` and `signed`, without loading module code; a manifest that merely declares a
-signature is not labelled signed until its digest and signature verify.
+Verification records `Unsigned`, `DigestOnly` or `Signed`; the legacy `SignedEntryOnly` label is
+removed. A valid v6 signature over the complete file list and declarations records `Signed`.
+`rl module list` and `module audit` report the verified evidence without loading module code; a
+manifest that merely declares a signature is not labelled signed until its digest and signature
+verify.
 
 For a distributed module set, run the deployment with `RL_MODULE_TRUST_MODE=pinned` and a pinned
-public key. The default stays permissive so existing unsigned installations keep loading, but a
-pinned launcher installs and starts only signed packages. A module is still administrator-placed
-trusted code once admitted; signatures are admission control, not a sandbox.
+public key. A pinned launcher installs and starts only signed packages with exact v6 evidence. A
+module is still administrator-placed trusted code once admitted; signatures are admission control,
+not a sandbox.
 
-A pinned deployment can point at a signed revocation list with `RL_MODULE_REVOCATIONS`. The
-document has kind `re.module-revocations`, schema 1, `issuedAt`/`expiresAt`, and entries
-`{id, version?, sha256?, reason}` signed by the configured revocation anchor, or by the module
-trust set when no separate revocation anchor is configured; the official default feed uses the
-separate revocation anchor described below. The loader matches the id/version/assembly digest
-before `LoadFromAssemblyPath`; an id-only entry revokes every version. A missing, unreadable,
-badly signed or expired-beyond-grace list refuses pinned startup
-instead of silently skipping revocation. `RL_MODULE_REVOCATION_GRACE_DAYS` defaults to 30 and bounds
-an offline cache; a list past `expiresAt + grace` is unusable.
+A pinned deployment can point at a signed schema-2 per-domain revocation document with
+`RL_MODULE_REVOCATIONS`. The canonical JSON document carries `domain`, `sequence`, `signer`,
+`issuedAt`, `expiresAt` and entries `{id, version, sha256, reason}`; the ECDSA P-256/SHA-256
+signature covers `rook.module.revocation.v2\n` plus the canonical unsigned JSON body emitted by
+`ModuleRevocationV2`. The signer fingerprint must match the configured revocation anchor (or the
+module trust set when no separate anchor is configured). Schema-1 line-oriented revocation lists
+are refused. The loader matches id/version/digest before assembly admission; an id-only entry
+revokes every version. A missing, unreadable, badly signed or expired-beyond-grace list refuses
+pinned startup instead of silently skipping revocation. `RL_MODULE_REVOCATION_GRACE_DAYS` defaults
+to 30 and bounds an offline cache; a list past `expiresAt + grace` is unusable. Per-domain
+enrollments and durable revocation watermarks use the same canonical codec and `sandbox.revocation.*`
+refusal vocabulary documented in [`module-sandbox.md`](module-sandbox.md).
 
 ### Revocation feed
 
@@ -879,10 +854,11 @@ cannot brick an otherwise valid installation.
 
 ## Publishing checklist
 
-- Build the module against `Re.Module.Sdk` contract version 4; publish the SDK package version
-  and declare `minHostApi: 4` in the manifest (the scaffold does both by default). Use schema 4
-  with `contributes.games` for a game catalog and `requires` for typed dependencies; schema 1
-  remains valid for a module with no catalog or dependencies.
+- Build the module against `Re.Module.Contracts` (the thin `Re.Module.Sdk` authoring package)
+  contract version 5; publish the package version and declare `minHostApi: 5`, `schemaVersion: 5`
+  and `packageFormat: 2` in the manifest (the scaffold does all by default). Use
+  `contributes.games` for a game catalog and `requires` for typed dependencies. Legacy schema 1–4
+  manifests are refused.
 - Run `ModuleConformance.Inspect` in CI and keep the report empty.
 - Add an acceptance journey with fake external services; do not claim an untested real platform.
 - Publish the module folder with `module.json`, its assembly and its private dependencies.
@@ -923,7 +899,7 @@ rl module restore --lock ./modules.lock.json
 
 `rl module verify` unpacks a package, reads `module.json`, checks schema and host API
 compatibility, the assembly digest, signature, revocation policy, assembly ABI, entry metadata,
-declared dependencies and the file-tree digest, and never loads the assembly or calls `Register`.
+declared dependencies and the file-tree digest, and never loads the assembly or calls module configuration.
 Pass `--load` to request the same structural entry metadata check; no assembly is loaded or module
 code executed. `install`, `update`, `rollback`, `registry install` and `registry update` stage
 packages through the same data-only inspection before committing them. No package code executes
@@ -969,7 +945,7 @@ performs the same rewrite without recording a repair entry.
 trust-history state, each module's version/entry/assembly, verified trust evidence, declared
 permissions and settings, origin (`bundled` or `user`), plus an explicit trusted-code warning.
 `module audit` verifies every installed manifest's digest/signature against the same trust policy
-without loading module code or calling `Register`; it reports the evidence (`unsigned`,
+without loading module code or calling module configuration; it reports the evidence (`unsigned`,
 `digest-only`, `signed`, `revoked`), permissions, revocation and trust-history findings, and exits
 non-zero on a finding. `install` accepts a directory or a `.zip`/`.tar`/`.tar.gz`/`.tgz` package
 containing `module.json` at its root or inside one top-level directory. It stages the package,
@@ -1089,11 +1065,9 @@ RL_MODULE_TRUST_MODE=pinned RL_MODULE_TRUST_KEY=$PWD/publisher-public.pem \
 
 The script lists every regular file below the package directory except `module.json` itself (all
 DLLs, the entry assembly, PDBs and data files; the strict list, not only `*.dll`), sorts them by
-ordinal path, computes each SHA-256, and signs the version-4 canonical text by default. Version 4
-writes `signatureVersion: 4` and `files` and also binds the manifest declarations and dependency
-graph above; version 3 writes `signatureVersion: 3` and the declarations without the graph; version
-2 writes the file list only; version 1 writes the legacy entry-assembly-only payload (no `files`,
-no `signatureVersion`). Pass `--v3`, `--v2` or `--v1` to select an older payload. Re-sign after
-changing any identity field, any listed file, the permissions, a declaration or a dependency
-range. A checked-in private key is never acceptable; the trust history records
-signer fingerprints so a key change is visible.
+ordinal path, computes each size and SHA-256, and invokes `Re.ContractGen signing-payload` to emit
+the v6 canonical JSON payload. `--v6` is the only accepted selector; `--v1` through `--v5` are
+refused. The manifest is written with `signatureVersion: 6`, `packageFormat: 2` and the complete
+`files` list. Re-sign after changing any identity field, any listed file, the permissions, a
+declaration or a dependency range. A checked-in private key is never acceptable; the trust history
+records signer fingerprints so a key change is visible.

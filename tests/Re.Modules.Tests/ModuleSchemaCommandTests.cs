@@ -44,7 +44,7 @@ public sealed class ModuleSchemaCommandTests
         root.GetProperty("additionalProperties").GetBoolean().Should().BeFalse();
         var required = root.GetProperty("required").EnumerateArray()
             .Select(entry => entry.GetString()).ToArray();
-        required.Should().BeEquivalentTo(["id", "assembly", "entry"]);
+        required.Should().BeEquivalentTo(["schemaVersion", "id", "assembly", "entry"]);
         var properties = root.GetProperty("properties").EnumerateObject()
             .Select(property => property.Name).ToArray();
         properties.Should().Contain(

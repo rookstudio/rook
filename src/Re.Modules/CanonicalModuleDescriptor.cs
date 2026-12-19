@@ -228,8 +228,8 @@ internal static class ModuleDescriptorCanonical
             || declarations.Capabilities is null || declarations.Platforms is null
             || declarations.Games is null || declarations.CommandRoots is null)
             return "declaration lists are missing.";
-        if (declarations.SchemaVersion is < 1 or > 5)
-            return $"declaration schemaVersion {declarations.SchemaVersion} is outside 1..5.";
+        if (declarations.SchemaVersion != 5)
+            return $"declaration schemaVersion {declarations.SchemaVersion} is not the required 5.";
         var normalizedKind = NormalizeVerbose(declarations.Kind);
         if (normalizedKind is not ("" or "game" or "extension"))
             return $"declaration kind '{declarations.Kind}' is unsupported.";
@@ -237,8 +237,8 @@ internal static class ModuleDescriptorCanonical
         if (normalizedDistribution is not ("" or "bundled" or "registry"))
             return $"declaration distribution '{declarations.Distribution}' is unsupported.";
         var normalizedExecution = NormalizeExecution(declarations.Execution);
-        if (normalizedExecution is not ("in-process" or "isolated"))
-            return $"declaration execution '{declarations.Execution}' is unsupported.";
+        if (normalizedExecution != "in-process")
+            return $"declaration execution '{declarations.Execution}' is unsupported; only in-process is accepted.";
         var identity = ValidateIdentity(declarations);
         if (identity is not null)
             return identity;

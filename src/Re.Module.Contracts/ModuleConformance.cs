@@ -17,19 +17,19 @@ public sealed record ModuleConformanceReport(
     IReadOnlyList<Type> Commands,
     IReadOnlyList<ModuleConformanceIssue> Issues)
 {
-    /// <summary>Account provider ids registered through <see cref="IModuleBuilder"/>.</summary>
+    /// <summary>Account provider ids registered through <see cref="IModuleConfiguration"/>.</summary>
     public IReadOnlyList<string> AccountProviders { get; init; } = [];
 
-    /// <summary>Shared-profile game ids registered through <see cref="IModuleBuilder"/>.</summary>
+    /// <summary>Shared-profile game ids registered through <see cref="IModuleConfiguration"/>.</summary>
     public IReadOnlyList<string> ShareGames { get; init; } = [];
 
-    /// <summary>Content-sort provider game ids registered through <see cref="IModuleBuilder"/>.</summary>
+    /// <summary>Content-sort provider game ids registered through <see cref="IModuleConfiguration"/>.</summary>
     public IReadOnlyList<string> ContentSortProviders { get; init; } = [];
 
-    /// <summary>Launch extension ids registered through <see cref="IModuleBuilder"/>.</summary>
+    /// <summary>Launch extension ids registered through <see cref="IModuleConfiguration"/>.</summary>
     public IReadOnlyList<string> LaunchExtensions { get; init; } = [];
 
-    /// <summary>Store integration kinds registered through <see cref="IModuleBuilder"/>.</summary>
+    /// <summary>Store integration kinds registered through <see cref="IModuleConfiguration"/>.</summary>
     public IReadOnlyList<string> StoreIntegrations { get; init; } = [];
 
     /// <summary>True when registration, plugin configuration and declaration checks all passed.</summary>
@@ -57,7 +57,7 @@ public static class ModuleConformance
         var moduleBuilder = new CapturingModuleBuilder(services ?? new ModuleServices());
         try
         {
-            module.Register(moduleBuilder);
+            module.Configure(moduleBuilder);
         }
         catch (Exception exception)
         {
@@ -295,7 +295,7 @@ public static class ModuleConformance
             ? path[0]
             : null;
 
-    private sealed class CapturingModuleBuilder(ModuleServices services) : IModuleBuilder
+    private sealed class CapturingModuleBuilder(ModuleServices services) : IModuleConfiguration
     {
         public ModuleServices Services { get; } = services;
         public List<(PluginId Id, IPlugin Plugin)> Plugins { get; } = [];

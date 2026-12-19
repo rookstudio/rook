@@ -64,7 +64,8 @@ internal sealed class LauncherGenerationFixture : IAsyncDisposable
                 new KernelWorkspace(paths.KernelWorkspace),
                 new SqliteAppStore(paths.Store),
                 new LauncherHostOptions(),
-                configurePlatformPlugins: null);
+                configurePlatformPlugins: null,
+                allowDevelopmentWithoutInventory: true);
             if (creation.RecoveryError is not null)
                 throw new InvalidOperationException(creation.RecoveryError);
             var runtime = creation.Runtime

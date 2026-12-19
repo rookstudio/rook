@@ -42,7 +42,7 @@ public sealed class LaunchExtensionWiringTests
 
         public IReadOnlyList<ModuleCommandGroup> Groups => [];
 
-        public void Register(IModuleBuilder builder)
+        public void Configure(IModuleConfiguration builder)
         {
             builder.AddLaunchExtension(extension);
             builder.AddPlugin(new PluginId("test.launch"), new ExtensionLaunchPlugin());

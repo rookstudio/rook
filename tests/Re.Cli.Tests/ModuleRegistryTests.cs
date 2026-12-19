@@ -1429,7 +1429,7 @@ public sealed class ModuleRegistryTests
                 Path.Combine(directory, "module.json"),
                 JsonSerializer.Serialize(new
                 {
-                    schemaVersion = 1,
+                    schemaVersion = 5,
                     id,
                     version,
                     distribution = "bundled",
@@ -1460,7 +1460,7 @@ public sealed class ModuleRegistryTests
                 Path.Combine(source, "module.json"),
                 JsonSerializer.Serialize(new
                 {
-                    schemaVersion = 1,
+                    schemaVersion = 5,
                     id,
                     version,
                     distribution = registryDistribution ? "registry" : "bundled",

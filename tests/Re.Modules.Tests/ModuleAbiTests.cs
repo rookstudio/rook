@@ -147,7 +147,7 @@ public sealed class ModuleAbiTests
             Path.Combine(moduleDirectory, "module.json"),
             JsonSerializer.Serialize(new
             {
-                schemaVersion = 1,
+                schemaVersion = 5,
                 id = "old-module",
                 version = "1.0.0",
                 assembly = "Old.dll",
@@ -185,7 +185,7 @@ public sealed class ModuleAbiTests
             Path.Combine(moduleDirectory, "module.json"),
             JsonSerializer.Serialize(new
             {
-                schemaVersion = 1,
+                schemaVersion = 5,
                 id = "old-module",
                 version = "1.0.0",
                 assembly = "Old.dll",

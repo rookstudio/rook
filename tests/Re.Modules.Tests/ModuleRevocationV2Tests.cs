@@ -54,6 +54,8 @@ public sealed class ModuleRevocationV2Tests
             document,
             enrollment,
             revocationKey,
+            enrollmentKey,
+            ModuleRevocationV2.ComputeFingerprint(enrollmentKey),
             Now,
             Skew,
             out var error,
@@ -445,7 +447,7 @@ public sealed class ModuleRevocationV2Tests
             Issued,
             Expires,
             [new ModuleRevocationV2Entry("unknown.domain/game", Reason: "withdrawn")]);
-        VerifyResult(unknownDomain, enrollment, revocationKey).Should().Contain("unknown domain");
+        VerifyResult(unknownDomain, enrollment, enrollmentKey, revocationKey).Should().Contain("unknown domain");
 
         var outside = SignRevocation(
             revocationKey,
@@ -454,7 +456,7 @@ public sealed class ModuleRevocationV2Tests
             Issued,
             Expires,
             [new ModuleRevocationV2Entry("acme.other/game", Reason: "withdrawn")]);
-        VerifyResult(outside, enrollment, revocationKey).Should().Contain("outside the enrolled");
+        VerifyResult(outside, enrollment, enrollmentKey, revocationKey).Should().Contain("outside the enrolled");
 
         var hyphenBoundary = SignRevocation(
             revocationKey,
@@ -463,16 +465,16 @@ public sealed class ModuleRevocationV2Tests
             Issued,
             Expires,
             [new ModuleRevocationV2Entry("acme.games-fake/game", Reason: "withdrawn")]);
-        VerifyResult(hyphenBoundary, enrollment, revocationKey)
+        VerifyResult(hyphenBoundary, enrollment, enrollmentKey, revocationKey)
             .Should().Contain("outside the enrolled");
 
         var wrongSigner = document with
         {
             Signer = ModuleRevocationV2.ComputeFingerprint(otherKey),
         };
-        VerifyResult(wrongSigner, enrollment, revocationKey).Should().Contain("does not match the enrolled");
+        VerifyResult(wrongSigner, enrollment, enrollmentKey, revocationKey).Should().Contain("does not match the enrolled");
 
-        VerifyResult(document, enrollment, otherKey).Should().Contain("does not match signer");
+        VerifyResult(document, enrollment, enrollmentKey, otherKey).Should().Contain("does not match signer");
 
         var wrongSignature = document with
         {
@@ -481,13 +483,14 @@ public sealed class ModuleRevocationV2Tests
                 HashAlgorithmName.SHA256,
                 DSASignatureFormat.IeeeP1363FixedFieldConcatenation)),
         };
-        VerifyResult(wrongSignature, enrollment, revocationKey)
+        VerifyResult(wrongSignature, enrollment, enrollmentKey, revocationKey)
             .Should().Contain("signature is invalid");
 
         var wrongDigest = new string('f', 64);
         VerifyResult(
                 document,
                 enrollment,
+                enrollmentKey,
                 revocationKey,
                 expectedDigest: wrongDigest)
             .Should().Contain("digest");
@@ -497,6 +500,8 @@ public sealed class ModuleRevocationV2Tests
                 document,
                 enrollment,
                 revocationKey,
+                enrollmentKey,
+                ModuleRevocationV2.ComputeFingerprint(enrollmentKey),
                 Now,
                 Skew,
                 out var expectedError,
@@ -533,7 +538,7 @@ public sealed class ModuleRevocationV2Tests
             Now.AddSeconds(61),
             Now.AddDays(1),
             [new ModuleRevocationV2Entry(RevokedId, Reason: "withdrawn")]);
-        VerifyResult(future, enrollment, revocationKey).Should().Contain("future");
+        VerifyResult(future, enrollment, enrollmentKey, revocationKey).Should().Contain("future");
 
         var expired = SignRevocation(
             revocationKey,
@@ -542,20 +547,22 @@ public sealed class ModuleRevocationV2Tests
             Now.AddMinutes(-1),
             Now,
             [new ModuleRevocationV2Entry(RevokedId, Reason: "withdrawn")]);
-        VerifyResult(expired, enrollment, revocationKey).Should().Contain("expired at");
+        VerifyResult(expired, enrollment, enrollmentKey, revocationKey).Should().Contain("expired at");
 
         var unexpiredEnrollment = SignEnrollment(
             enrollmentKey,
             [ownership],
             issuedAt: Now.AddMinutes(-1),
             expiresAt: Now);
-        VerifyResult(document, unexpiredEnrollment, revocationKey)
+        VerifyResult(document, unexpiredEnrollment, enrollmentKey, revocationKey)
             .Should().Contain("expired at");
 
         var deadlineRefusal = ModuleRevocationV2.Verify(
             document,
             enrollment,
             revocationKey,
+            enrollmentKey,
+            ModuleRevocationV2.ComputeFingerprint(enrollmentKey),
             Now,
             Skew,
             out var deadlineError,
@@ -690,6 +697,7 @@ public sealed class ModuleRevocationV2Tests
     private static string? VerifyResult(
         ModuleRevocationV2Document document,
         ModuleDomainEnrollmentDocument enrollment,
+        ECDsa enrollmentKey,
         ECDsa key,
         string? expectedDigest = null)
     {
@@ -697,6 +705,8 @@ public sealed class ModuleRevocationV2Tests
             document,
             enrollment,
             key,
+            enrollmentKey,
+            ModuleRevocationV2.ComputeFingerprint(enrollmentKey),
             Now,
             Skew,
             out var error,

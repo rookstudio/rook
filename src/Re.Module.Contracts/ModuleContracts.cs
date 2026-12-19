@@ -9,16 +9,16 @@ using Re.Product.Sharing;
 
 namespace Re.Module.Sdk;
 
-/// <summary>The module contract version. This is the fourth module contract; a module built
+/// <summary>The module contract version. This is the fifth module contract; a module built
 /// against another version is refused before any of its types are constructed. The SDK is a
 /// compile and registration boundary, not a sandbox: modules are trusted startup code.</summary>
 public static class ModuleContract
 {
-    /// <summary>The only contract version this host understands. Version 4 adds distinct
-    /// command roots to the contribution catalog, so lazy CLI composition is declared by field
-    /// instead of overloading capabilities. A module built against an older or newer contract is
-    /// refused before its types are constructed.</summary>
-    public const int Version = 4;
+    /// <summary>The only contract version this host understands. Version 5 is the Stage 3
+    /// cutover: manifest schema 5, exact package format 2, signature version 6, no legacy
+    /// isolated execution path and no pre-cut schema or package acceptance. A module built
+    /// against an older or newer contract is refused before its types are constructed.</summary>
+    public const int Version = 5;
 }
 
 /// <summary>What a module contributes to the launcher. A <see cref="Game"/> module must give the
@@ -176,12 +176,12 @@ public interface ILauncherModule
     IReadOnlyList<ModuleCommandGroup> Groups { get; }
 
     /// <summary>Adds plugins and platform extension handlers to the host composition.</summary>
-    void Register(IModuleBuilder builder);
+    void Configure(IModuleConfiguration builder);
 }
 
 /// <summary>The host-side seam a module uses to register its product code. Trust is assigned by the
 /// loader, never claimed by the module.</summary>
-public interface IModuleBuilder
+public interface IModuleConfiguration
 {
     /// <summary>Services shared by the core and every loaded module.</summary>
     ModuleServices Services { get; }

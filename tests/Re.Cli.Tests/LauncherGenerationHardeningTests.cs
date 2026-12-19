@@ -366,105 +366,6 @@ public sealed class LauncherGenerationHardeningTests
         }
     }
 
-    [Fact]
-    public async Task IsolatedModuleServicesRefuseOverviewAccountsDoctorProbesLocalIdentityAndTypedServices()
-    {
-        var accounts = new IsolatedAccountDirectory();
-        var settings = new IsolatedSettingsService();
-        var targets = new IsolatedTargetRegistry();
-        var identities = new IsolatedLocalIdentities();
-        var probe = new IsolatedDoctorProbe();
-        var moduleSet = new LauncherModuleSet();
-        moduleSet.Modules.Add(new LoadedModule(new IsolatedModuleMarker(), [])
-        {
-            Execution = ModuleExecution.Isolated,
-        });
-        var placement = ModulePlacementMap.FromModules(moduleSet);
-        await using var fixture = await LauncherGenerationFixture.CreateAsync(
-            (launcher, trust, ct) => Task.FromResult(LauncherGenerationTestFactory.Pending(
-                launcher,
-                trust,
-                "gen-isolated-services",
-                game: null,
-                placement: placement,
-                doctor: new ProductDoctor([probe]),
-                configureServices: services =>
-                {
-                    services.Provide<IAccountDirectory>(accounts);
-                    services.Provide<ISettingsService>(settings);
-                    services.Provide<IGameTargetRegistry>(targets);
-                    services.Provide<ILocalIdentities>(identities);
-                })));
-
-        var overview = () => fixture.Current.Api.GetOverviewAsync(
-            new OverviewQuery(IncludeAccounts: true, IncludeStats: false));
-        (await overview.Should().ThrowAsync<ApiException>())
-            .Which.Error.Code.Should().Be("sandbox.unavailable");
-        accounts.Calls.Should().Be(0, "the isolated account service never runs in-process");
-
-        var doctor = () => fixture.Current.Api.GetDoctorReportAsync();
-        (await doctor.Should().ThrowAsync<ApiException>())
-            .Which.Error.Code.Should().Be("sandbox.unavailable");
-        probe.Calls.Should().Be(0, "the isolated doctor probe never runs in-process");
-
-        var identity = () => fixture.Current.Api.GetLocalIdentityAsync();
-        (await identity.Should().ThrowAsync<ApiException>())
-            .Which.Error.Code.Should().Be("sandbox.unavailable");
-        identities.Calls.Should().Be(0);
-
-        var settingsCall = () => fixture.Current.Api.GetSettingsAsync();
-        (await settingsCall.Should().ThrowAsync<ApiException>())
-            .Which.Error.Code.Should().Be("sandbox.unavailable");
-        settings.Calls.Should().Be(0);
-
-        var targetCall = () => fixture.Current.Api.QueryTargetsAsync(
-            new TargetsQuery());
-        (await targetCall.Should().ThrowAsync<ApiException>())
-            .Which.Error.Code.Should().Be("sandbox.unavailable");
-        targets.Calls.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task IsolatedGameStatusProviderIsRefusedAcrossSurfacesWithoutInvocation()
-    {
-        var provider = new IsolatedGameStatusProvider();
-        await using var fixture = await LauncherGenerationFixture.CreateAsync(
-            (launcher, trust, ct) => Task.FromResult(LauncherGenerationTestFactory.Pending(
-                launcher,
-                trust,
-                "gen-isolated-provider",
-                game: null,
-                configureServices: services =>
-                {
-                    var registry = (GameStatusRegistry)services.Require<IGameStatusRegistry>();
-                    registry.AddProviderWithOwner(provider, "isolated.provider", isolated: true);
-                })));
-        var api = fixture.Current.Api;
-
-        async Task AssertSandboxAsync(Func<Task> action)
-        {
-            var refusal = (await action.Should().ThrowAsync<ApiException>()).Which;
-            refusal.Error.Code.Should().Be("sandbox.unavailable");
-            refusal.Error.Details!["moduleId"].Should().Be("isolated.provider");
-        }
-
-        await AssertSandboxAsync(() => api.GetOverviewAsync());
-        await AssertSandboxAsync(() => api.QueryTargetsAsync(new TargetsQuery()));
-        await AssertSandboxAsync(() => api.GetDoctorReportAsync());
-        await AssertSandboxAsync(() => api.QueryContentProfilesAsync(new ContentProfilesQuery()));
-        await AssertSandboxAsync(() => api.GetContentProfileAsync("eco:isolated", "main"));
-        await AssertSandboxAsync(() => api.PreviewLaunchAsync(
-            new LaunchCommand("eco:isolated", "main")));
-        var updates = fixture.Current.Services.Require<ContentUpdateWorkflow>();
-        await updates.SetPolicyAsync(
-            "eco:isolated", new ContentUpdatePolicy(ContentUpdateModes.Always));
-        var scheduler = new DaemonOperationScheduler(
-            fixture.Current,
-            fixture.Launcher.Core,
-            new GenerationTestClock(new DateTimeOffset(2026, 12, 17, 10, 0, 0, TimeSpan.Zero)));
-        await AssertSandboxAsync(() => scheduler.RunDueOnceAsync());
-        provider.Calls.Should().Be(0, "isolated provider code never runs in-process");
-    }
 
     [Fact]
     public async Task TrustedGameStatusProviderStillListsAndInspectsGames()
@@ -489,96 +390,7 @@ public sealed class LauncherGenerationHardeningTests
             "the placement gate and the overview read share one game snapshot");
     }
 
-    [Fact]
-    public async Task DynamicProviderReturningIsolatedGameAfterGateIsRefused()
-    {
-        var moduleSet = new LauncherModuleSet();
-        moduleSet.Modules.Add(new LoadedModule(new Re.Sample.Game.GameModule(), [])
-        {
-            Execution = ModuleExecution.Isolated,
-        });
-        var placement = ModulePlacementMap.FromModules(moduleSet);
-        var isolatedType = typeof(Re.Sample.Game.GameModule).Assembly.GetType(
-            "Re.Sample.Game.SampleGameStatus", throwOnError: true)!;
-        var isolatedGame = (IGameStatus)Activator.CreateInstance(isolatedType)!;
-        var provider = new SwitchingGameStatusProvider(new FixtureGame(), isolatedGame);
-        await using var fixture = await LauncherGenerationFixture.CreateAsync(
-            (launcher, trust, ct) => Task.FromResult(LauncherGenerationTestFactory.Pending(
-                launcher,
-                trust,
-                "gen-switching-provider",
-                game: null,
-                placement: placement,
-                configureServices: services =>
-                {
-                    var registry = (GameStatusRegistry)services.Require<IGameStatusRegistry>();
-                    registry.AddProvider(provider);
-                })));
-        var api = fixture.Current.Api;
 
-        var first = await api.GetOverviewAsync(
-            new OverviewQuery(IncludeAccounts: false, IncludeStats: false));
-        first.Games.Should().ContainSingle()
-            .Which.GameId.Should().Be(FixtureGame.GameIdValue);
-        provider.Calls.Should().Be(1,
-            "the API must use the snapshot it gated instead of re-listing games");
-
-        var second = () => api.GetOverviewAsync(
-            new OverviewQuery(IncludeAccounts: false, IncludeStats: false));
-        (await second.Should().ThrowAsync<ApiException>())
-            .Which.Error.Code.Should().Be("sandbox.unavailable");
-        provider.Calls.Should().Be(2);
-    }
-
-    [Fact]
-    public async Task IsolatedLaunchExtensionIsRefusedForPreviewAndLaunchWithoutInvocation()
-    {
-        var launch = await CreateLaunchWorkflowAsync("ext.isolated");
-        try
-        {
-            var moduleSet = new LauncherModuleSet();
-            moduleSet.Modules.Add(new LoadedModule(new Re.Sample.Game.GameModule(), [])
-            {
-                Execution = ModuleExecution.Isolated,
-            });
-            moduleSet.LaunchExtensionContributions.Add(new LaunchExtensionContribution(
-                launch.Extension, "sample-game", ModuleExecution.Isolated));
-            var placement = ModulePlacementMap.FromModules(moduleSet);
-            await using var fixture = await LauncherGenerationFixture.CreateAsync(
-                (launcher, trust, ct) => Task.FromResult(LauncherGenerationTestFactory.Pending(
-                    launcher,
-                    trust,
-                    "gen-isolated-extension",
-                    new FixtureGame(),
-                    placement: placement,
-                    configureServices: services => services.Provide(launch.Workflow),
-                    modules: moduleSet)));
-            var api = fixture.Current.Api;
-            var command = new LaunchCommand(
-                FixtureGame.GameIdValue, "alt", SubjectKind: LaunchKind);
-
-            var preview = () => api.PreviewLaunchAsync(command);
-            (await preview.Should().ThrowAsync<ApiException>())
-                .Which.Error.Code.Should().Be("sandbox.unavailable");
-            launch.Extension.ExtendCalls.Should().Be(0);
-
-            var started = () => api.LaunchAsync(
-                command,
-                new ConsentGrant("plan", "hash", [EffectKind.Write]),
-                "isolated-extension-launch");
-            (await started.Should().ThrowAsync<ApiException>())
-                .Which.Error.Code.Should().Be("sandbox.unavailable");
-            launch.Extension.ExtendCalls.Should().Be(0);
-            launch.Extension.PrepareCalls.Should().Be(0);
-            var operations = await api.QueryOperationsAsync(
-                new OperationsQuery(IncludeFinished: true));
-            operations.Items.Should().BeEmpty();
-        }
-        finally
-        {
-            TryDeleteDirectory(launch.Root);
-        }
-    }
 
     [Fact]
     public async Task TrustedLaunchExtensionStillPreviewsAndPrepares()
@@ -1299,7 +1111,7 @@ public sealed class LauncherGenerationHardeningTests
 
         public IReadOnlyList<ModuleCommandGroup> Groups => [];
 
-        public void Register(IModuleBuilder builder)
+        public void Configure(IModuleConfiguration builder)
         {
         }
     }

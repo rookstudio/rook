@@ -16,7 +16,6 @@ export XDG_DATA_HOME="$TMP/data"
 export XDG_CONFIG_HOME="$TMP/config"
 export XDG_CACHE_HOME="$TMP/cache"
 export XDG_RUNTIME_DIR="$TMP/run"
-export RL_MODULES=
 mkdir -p "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR"
 
@@ -37,10 +36,36 @@ dotnet publish "$ROOT/samples/Re.Sample.ExternalModule" \
   exit 1
 }
 
+# Stage 3 admits in-process code only from the protected release inventory. Build a throwaway
+# release image containing the launcher's base modules plus the sample entry in the protected
+# inventory, then remove the pre-staged directory so `module install` is what adds exactly the
+# inventoried bytes before the daemon reload.
+RELEASE_MODULES="$TMP/release/modules"
+mkdir -p "$RELEASE_MODULES"
+BASE_MODULES="$(dirname "$BIN")/modules"
+[ -d "$BASE_MODULES" ] || { echo "daemon hot reload check: base modules are missing at $BASE_MODULES" >&2; exit 1; }
+cp -a "$BASE_MODULES/." "$RELEASE_MODULES/"
+cp -a "$PACKAGE" "$RELEASE_MODULES/external-sample"
+inventory_tool="$ROOT/tools/Re.ReleaseInventory/bin/Release/net10.0/Re.ReleaseInventory.dll"
+[ -f "$inventory_tool" ] || inventory_tool="$ROOT/tools/Re.ReleaseInventory/bin/Debug/net10.0/Re.ReleaseInventory.dll"
+[ -f "$inventory_tool" ] || { echo "daemon hot reload check: release inventory generator is missing" >&2; exit 1; }
+RELEASE_RID="${RID:-linux-x64}"
+if [ "$RELEASE_RID" = "linux-x64" ]; then
+  RELEASE_RID="linux-$(uname -m | sed 's/x86_64/x64/; s/aarch64/arm64/')"
+fi
+dotnet "$inventory_tool" build "$RELEASE_MODULES" "daemon-hot-reload" "$RELEASE_RID" "$TMP/release-inventory.json" >/dev/null || {
+  echo "daemon hot reload check: release inventory generation failed" >&2
+  exit 1
+}
+rm -rf "$RELEASE_MODULES/external-sample"
+export RL_MODULES="$RELEASE_MODULES"
+export RL_RELEASE_ROOT="$RELEASE_MODULES"
+export RL_RELEASE_INVENTORY="$TMP/release-inventory.json"
+
 wait_for_status() {
   local deadline=$((SECONDS + 30))
   while (( SECONDS < deadline )); do
-    if "$BIN" --json daemon status 2>/dev/null | jq -e '.data.payload.listening == true' >/dev/null; then
+    if "$BIN" --json daemon status 2>/dev/null | jq -e '.data.listening == true' >/dev/null; then
       return 0
     fi
     sleep 0.1
@@ -51,7 +76,7 @@ wait_for_status() {
 
 "$BIN" daemon start >/dev/null
 wait_for_status
-PID="$("$BIN" --json daemon status | jq -r '.data.payload.pid')"
+PID="$("$BIN" --json daemon status | jq -r '.data.pid')"
 [[ -n "$PID" && "$PID" != null ]] || {
   echo "daemon hot reload check: daemon status has no pid" >&2
   exit 1
@@ -67,7 +92,7 @@ grep -q 'reloading after this command' "$TMP/install.log" || {
   exit 1
 }
 wait_for_status
-AFTER_INSTALL="$("$BIN" --json daemon status | jq -r '.data.payload.pid')"
+AFTER_INSTALL="$("$BIN" --json daemon status | jq -r '.data.pid')"
 [[ "$AFTER_INSTALL" == "$PID" ]] || {
   echo "daemon hot reload check: daemon pid changed from $PID to $AFTER_INSTALL" >&2
   exit 1
@@ -82,7 +107,7 @@ AFTER_INSTALL="$("$BIN" --json daemon status | jq -r '.data.payload.pid')"
   exit 1
 }
 wait_for_status
-AFTER_REMOVE="$("$BIN" --json daemon status | jq -r '.data.payload.pid')"
+AFTER_REMOVE="$("$BIN" --json daemon status | jq -r '.data.pid')"
 [[ "$AFTER_REMOVE" == "$PID" ]] || {
   echo "daemon hot reload check: daemon pid changed on remove" >&2
   exit 1

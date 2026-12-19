@@ -24,7 +24,7 @@ public sealed class ExternalModule : ILauncherModule
     ];
 
     /// <inheritdoc />
-    public void Register(IModuleBuilder builder)
+    public void Configure(IModuleConfiguration builder)
     {
         builder.AddPlugin(new PluginId("re.sample.external"), new ExternalPlugin());
         builder.AddDaemonHandler(
@@ -50,7 +50,7 @@ public sealed class ConflictingPluginModule : ILauncherModule
     ];
 
     /// <inheritdoc />
-    public void Register(IModuleBuilder builder) =>
+    public void Configure(IModuleConfiguration builder) =>
         builder.AddPlugin(new PluginId("re.platform.playstats"), new ConflictingPlugin());
 }
 

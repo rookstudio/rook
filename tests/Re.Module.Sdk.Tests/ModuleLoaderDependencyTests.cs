@@ -135,7 +135,8 @@ public sealed class ModuleLoaderDependencyTests
             Path.Combine(directory, "module.json"),
             $$"""
             {
-              "schemaVersion": 1,
+              "schemaVersion": 5,
+              "packageFormat": 2,
               "id": "{{id}}",
               "assembly": "{{id}}.dll",
               "entry": "Example.Module"{{afterField}}
@@ -164,7 +165,8 @@ public sealed class ModuleLoaderDependencyTests
                 Path.Combine(ModuleDirectory, "module.json"),
                 $$"""
                 {
-                  "schemaVersion": 1,
+                  "schemaVersion": 5,
+                  "packageFormat": 2,
                   "id": "external-sample",
                   "assembly": "Re.Sample.ExternalModule.dll",
                   "entry": "Re.Sample.ExternalModule.ExternalModule"{{afterField}}

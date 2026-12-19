@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Re.Module.Sdk;
@@ -222,6 +223,93 @@ public sealed class ModuleRevocationAdmissionTests : IDisposable
         loaded.Modules.Should().ContainSingle().Which.Module.Id.Should().Be("external-sample");
     }
 
+    [Fact]
+    public void LoaderPassesTheRealEntryDigestToTheRevocationGate()
+    {
+        using var tree = new TempTree();
+        var modules = tree.PathFor("modules");
+        var directory = Path.Combine(modules, "external-sample");
+        CopySampleModule(directory);
+        var manifest = ModuleManifestReader.TryRead(directory, out var parsed, out var error);
+        manifest.Should().BeTrue(error);
+        var digest = Convert.ToHexStringLower(SHA256.HashData(
+            File.ReadAllBytes(Path.Combine(directory, parsed.Assembly))));
+
+        var gateEvidence = Evidence(
+            [new ModuleRevocationV2Entry("external-sample", Sha256: digest, Reason: "bad build")],
+            namespaces: ["external-sample"]);
+        ModuleRevocationV2AdmissionGate.TryCreate(
+                [gateEvidence],
+                Skew,
+                out var gate,
+                out var gateError)
+            .Should().BeTrue(gateError);
+
+        using var refused = LauncherModuleLoader.Load(
+            modules,
+            new ModuleServices(),
+            authority: null,
+            now: Now,
+            revocationGate: gate);
+        refused.Modules.Should().BeEmpty();
+        refused.Errors.Should().ContainSingle(item =>
+            item.Contains(ModuleRevocationV2AdmissionGate.RevokedCode, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void LoaderNeverHashesAssemblyPathsOutsideTheModuleDirectory()
+    {
+        using var tree = new TempTree();
+        var modules = tree.PathFor("modules");
+        var moduleDir = Path.Combine(modules, "escape-module");
+        Directory.CreateDirectory(moduleDir);
+        var outside = Path.Combine(tree.Root, "outside.dll");
+        File.WriteAllBytes(outside, [0x4d, 0x5a, 0x01, 0x02]);
+        var gate = new RecordingGate();
+        foreach (var assembly in new[] { "../outside.dll", outside })
+        {
+            File.WriteAllText(
+                Path.Combine(moduleDir, "module.json"),
+                JsonSerializer.Serialize(new
+                {
+                    schemaVersion = 5,
+                    packageFormat = 2,
+                    id = "escape-module",
+                    version = "1.0.0",
+                    assembly,
+                    entry = "Escape.Module",
+                    minHostApi = 5,
+                }));
+
+            using var loaded = LauncherModuleLoader.Load(
+                modules,
+                new ModuleServices(),
+                authority: null,
+                now: Now,
+                revocationGate: gate);
+
+            loaded.Modules.Should().BeEmpty();
+            loaded.Errors.Should().Contain(item =>
+                item.Contains("escapes its module directory", StringComparison.Ordinal));
+            gate.Calls.Should().Be(0,
+                "a path escaping the module directory must be refused before hashing");
+        }
+    }
+
+    private sealed class RecordingGate : IModuleRevocationAdmissionGate
+    {
+        internal int Calls { get; private set; }
+
+        public ModuleRevocationAdmissionDecision Check(
+            ModuleManifest manifest,
+            string? packageDigest,
+            DateTimeOffset now)
+        {
+            Calls++;
+            return ModuleRevocationAdmissionDecision.Allow;
+        }
+    }
+
     private static ModuleVerifiedRevocationEvidence Evidence(
         IReadOnlyList<ModuleRevocationV2Entry> revoked,
         long sequence = 1,
@@ -247,6 +335,8 @@ public sealed class ModuleRevocationAdmissionTests : IDisposable
             document,
             enrollment,
             revocationKey,
+            enrollmentKey,
+            ModuleRevocationV2.ComputeFingerprint(enrollmentKey),
             Now,
             Skew,
             out var error);
@@ -350,6 +440,8 @@ public sealed class ModuleRevocationAdmissionTests : IDisposable
     private sealed class TempTree : IDisposable
     {
         private readonly string _root = Directory.CreateTempSubdirectory("rook-revocation-admission-").FullName;
+
+        internal string Root => _root;
 
         internal string PathFor(string name) =>
             Directory.CreateDirectory(Path.Combine(_root, name)).FullName;

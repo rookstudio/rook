@@ -1,12 +1,12 @@
 using Re.Product;
 using SkiaSharp;
 
-namespace Re.Module.Sdk;
+namespace Re.GameKit;
 
 /// <summary>Converts a local image into fetch-page art. The converter only reads the file; it never
 /// fetches, writes or caches artwork. A missing, malformed, oversized or fully transparent image
 /// returns null so the page keeps the generated block-letter fallback.</summary>
-internal static class ImageArt
+public static class ImageArt
 {
     private const int MaxColumns = 32;
     private const int MaxRows = 16;
@@ -19,7 +19,7 @@ internal static class ImageArt
 
     /// <summary>Reads one local image and returns half-block art, or null when the file cannot be
     /// used as art.</summary>
-    internal static FetchArt? FromFile(string? path)
+    public static FetchArt? FromFile(string? path)
     {
         if (string.IsNullOrWhiteSpace(path))
             return null;

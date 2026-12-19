@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prove the Stage 1 passive CLI surfaces execute zero module code. An admissible sentinel module
-# (contract 4, schema 4) is published into a temporary RL_MODULES root; its module initializer,
+# (contract 5, schema 5) is published into a temporary RL_MODULES root; its module initializer,
 # static constructor and Register all write a marker and exit 97. Every passive command must
 # succeed without that marker, and an explicit active command must trip it as the positive control.
 #
@@ -96,6 +96,14 @@ find "$root/data" -type f -print0 | sort -z | xargs -0 sha256sum >"$data_before"
 
 [ ! -e "$marker" ] || fail 'sentinel marker already exists before any command runs'
 
+printf '» generate protected release inventory for the sentinel fixture\n'
+inventory="$root/release-inventory.json"
+inventory_tool="$PWD/tools/Re.ReleaseInventory/bin/Release/net10.0/Re.ReleaseInventory.dll"
+[ -f "$inventory_tool" ] || inventory_tool="$PWD/tools/Re.ReleaseInventory/bin/Debug/net10.0/Re.ReleaseInventory.dll"
+[ -f "$inventory_tool" ] || fail 'release inventory generator is missing; build tools/Re.ReleaseInventory'
+dotnet "$inventory_tool" build "$module_root" "passive-sentinel-check" "$(uname -m | sed 's/x86_64/linux-x64/; s/aarch64/linux-arm64/')" "$inventory" >/dev/null || \
+    fail 'could not generate the sentinel release inventory'
+
 # Run one command in an isolated profile with no inherited RL_* variables. The caller checks
 # $last_out/$last_err afterwards.
 passive_snapshot=false
@@ -113,6 +121,8 @@ run_passive() {
         "XDG_CACHE_HOME=$root/cache"
         "XDG_RUNTIME_DIR=$root/run"
         "RL_MODULES=$module_root"
+        "RL_RELEASE_INVENTORY=$inventory"
+        "RL_RELEASE_ROOT=$module_root"
         "RL_PASSIVE_SENTINEL_MARKER=$marker"
     )
     if [ "$passive_snapshot" = true ]; then
@@ -167,14 +177,14 @@ grep -q 'unknown' "$last_out" || \
     fail 'passive status did not report the missing snapshot as unknown'
 
 run_passive 'status --json' --no-color --json status
-jq -e '.data.succeeded == true' "$last_out" >/dev/null || \
+jq -e '.status == "Success" and .exitCode == 0' "$last_out" >/dev/null || \
     fail 'passive status --json did not return a JSON envelope'
 
 run_passive 'cache status' --no-color cache status
 [ -s "$last_out" ] || fail 'passive cache status produced no output'
 
 run_passive 'cache status --json' --no-color --json cache status
-jq -e '.data.succeeded == true' "$last_out" >/dev/null || \
+jq -e '.status == "Success" and .exitCode == 0' "$last_out" >/dev/null || \
     fail 'passive cache status --json did not return a JSON envelope'
 
 run_passive 'completion bash' --no-color completion bash
@@ -207,6 +217,8 @@ env -i \
     "XDG_CACHE_HOME=$root/cache" \
     "XDG_RUNTIME_DIR=$root/run" \
     "RL_MODULES=$module_root" \
+    "RL_RELEASE_INVENTORY=$inventory" \
+    "RL_RELEASE_ROOT=$module_root" \
     "RL_PASSIVE_SENTINEL_MARKER=$marker" \
     "$rl" --no-color status --refresh >"$root/active.out" 2>"$root/active.err"
 active_code=$?

@@ -15,7 +15,7 @@ public sealed class IndexCoreModule : ILauncherModule
     public IReadOnlyList<ModuleCommandGroup> Groups => [];
 
     /// <inheritdoc />
-    public void Register(IModuleBuilder builder)
+    public void Configure(IModuleConfiguration builder)
     {
     }
 }
@@ -31,7 +31,7 @@ public sealed class IndexAppModule : ILauncherModule
     public IReadOnlyList<ModuleCommandGroup> Groups => [];
 
     /// <inheritdoc />
-    public void Register(IModuleBuilder builder)
+    public void Configure(IModuleConfiguration builder)
     {
     }
 }

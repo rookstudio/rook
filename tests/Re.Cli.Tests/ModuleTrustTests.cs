@@ -3,6 +3,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using FluentAssertions;
 using Re.Cli.App;
 using Re.Modules;
@@ -16,25 +17,57 @@ namespace Re.Cli.Tests;
 public sealed class ModuleTrustTests
 {
     [Fact]
-    public void CanonicalPayload_MatchesDocumentedFormat()
+    public void CanonicalPayload_IsV6DomainSeparatedJson()
     {
+        var digest = new string('a', 64);
         var payload = new ModuleSignaturePayload(
             "minecraft",
             "1.2.3",
-            "abc123",
-            1,
-            ["z.permission", "a.permission"]);
+            digest,
+            ModuleContract.Version,
+            ["z.permission", "a.permission"])
+        {
+            SignatureVersion = ModuleSignaturePayload.JsonDescriptorVersion,
+            Files = [new ModuleSignedFile("Fake.dll", digest, 5)],
+            Declarations = new ModuleSignatureDeclarations(
+                5,
+                Kind: null,
+                Distribution: null,
+                "Fake.dll",
+                "Fake.Module",
+                Execution: null,
+                ContractVersion: null,
+                After: [],
+                AfterOptional: [],
+                Settings: [],
+                Capabilities: []),
+        };
 
-        payload.Canonical().Should().Be(
-            "minecraft\n1.2.3\nabc123\n1\na.permission,z.permission\n");
+        var canonical = payload.Canonical();
+        canonical.Should().StartWith(ModuleSignaturePayload.JsonDescriptorDomain);
+        using var document = JsonDocument.Parse(
+            canonical[ModuleSignaturePayload.JsonDescriptorDomain.Length..]);
+        var root = document.RootElement;
+        root.GetProperty("id").GetString().Should().Be("minecraft");
+        root.GetProperty("signatureVersion").GetInt32().Should().Be(6);
+        root.GetProperty("permissions").EnumerateArray()
+            .Select(item => item.GetString()).Should().Equal("a.permission", "z.permission");
     }
 
     [Fact]
-    public void CanonicalPayload_WithoutPermissions_LeavesAnEmptyLine()
+    public void CanonicalPayload_WithoutPermissions_IsStableJson()
     {
-        var payload = new ModuleSignaturePayload("fake", "0.0.0", "abc123", 1, []);
+        var digest = new string('a', 64);
+        var payload = new ModuleSignaturePayload("fake", "0.0.0", digest, 1, [])
+        {
+            SignatureVersion = ModuleSignaturePayload.JsonDescriptorVersion,
+            Files = [new ModuleSignedFile("Fake.dll", digest, 5)],
+            Declarations = new ModuleSignatureDeclarations(
+                5, null, null, "Fake.dll", "Fake.Module", null, null, [], [], [], []),
+        };
 
-        payload.Canonical().Should().Be("fake\n0.0.0\nabc123\n1\n\n");
+        payload.Canonical().Should().StartWith(ModuleSignaturePayload.JsonDescriptorDomain);
+        payload.Canonical().Should().Contain("\"permissions\":[]");
     }
 
     [Fact]
@@ -51,7 +84,13 @@ public sealed class ModuleTrustTests
                 "1.0.0",
                 sha,
                 1,
-                ["build", "net"]);
+                ["build", "net"])
+            {
+                SignatureVersion = ModuleSignaturePayload.JsonDescriptorVersion,
+                Files = [new ModuleSignedFile("Fake.dll", sha, 5)],
+                Declarations = new ModuleSignatureDeclarations(
+                    5, null, null, "Fake.dll", "Fake.Module", null, null, [], [], [], []),
+            };
 
             using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
             var signature = Convert.ToBase64String(
@@ -100,7 +139,14 @@ public sealed class ModuleTrustTests
     public void Verifier_RejectsTamperedSignature()
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var payload = new ModuleSignaturePayload("fake", "1.0.0", "abc123", 1, []);
+        var digest = new string('a', 64);
+        var payload = new ModuleSignaturePayload("fake", "1.0.0", digest, 1, [])
+        {
+            SignatureVersion = ModuleSignaturePayload.JsonDescriptorVersion,
+            Files = [new ModuleSignedFile("Fake.dll", digest, 5)],
+            Declarations = new ModuleSignatureDeclarations(
+                5, null, null, "Fake.dll", "Fake.Module", null, null, [], [], [], []),
+        };
         var signature = key.SignData(
             payload.CanonicalBytes(),
             HashAlgorithmName.SHA256,
@@ -199,7 +245,7 @@ public sealed class ModuleTrustTests
         var root = TempDirectory();
         try
         {
-            WriteModule(root, new { id = "fake", assembly = "Fake.dll", entry = "Fake.Module" });
+            WriteModule(root, new { schemaVersion = 5, id = "fake", assembly = "Fake.dll", entry = "Fake.Module" });
 
             var loaded = LauncherModuleLoader.Load(
                 root,
@@ -295,7 +341,7 @@ public sealed class ModuleTrustTests
         var root = TempDirectory();
         try
         {
-            WriteModule(root, new { id = "fake", assembly = "Fake.dll", entry = "Fake.Module" });
+            WriteModule(root, new { schemaVersion = 5, id = "fake", assembly = "Fake.dll", entry = "Fake.Module" });
             var keyPath = Path.Combine(root, "modules.pem");
             using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
             File.WriteAllText(keyPath, key.ExportSubjectPublicKeyInfoPem());
@@ -384,6 +430,7 @@ public sealed class ModuleTrustTests
                     id = "fake",
                     assembly = "Fake.dll",
                     entry = "Fake.Module",
+                    schemaVersion = 5,
                     minHostApi = ModuleContract.Version + 1,
                 });
 
@@ -413,13 +460,13 @@ public sealed class ModuleTrustTests
                     id = "fake",
                     assembly = "Fake.dll",
                     entry = "Fake.Module",
-                    schemaVersion = 5,
+                    schemaVersion = 4,
                 });
 
             var loaded = LauncherModuleLoader.Load(root, new ModuleServices());
 
             loaded.Modules.Should().BeEmpty();
-            loaded.Errors.Should().Contain(error => error.Contains("manifest schema 5"));
+            loaded.Errors.Should().Contain(error => error.Contains("manifest schema 4"));
         }
         finally
         {
@@ -437,7 +484,7 @@ public sealed class ModuleTrustTests
                 root,
                 new
                 {
-                    schemaVersion = 1,
+                    schemaVersion = 5,
                     kind = "plugin",
                     id = "fake",
                     assembly = "Fake.dll",
@@ -465,11 +512,15 @@ public sealed class ModuleTrustTests
                 root,
                 new
                 {
-                    schemaVersion = 1,
+                    schemaVersion = 5,
                     kind = "game",
                     id = "fake",
                     assembly = "Fake.dll",
                     entry = "Fake.Module",
+                    contributes = new
+                    {
+                        games = new[] { new { id = "eco:fake", name = "Fake" } },
+                    },
                 });
 
             var audit = ModuleTrustAudit.Inspect(root, ModuleTrustPolicy.Permissive);
@@ -484,7 +535,7 @@ public sealed class ModuleTrustTests
     }
 
     [Fact]
-    public void Audit_AcceptsSchemaOneWithoutCapabilities()
+    public void Audit_AcceptsSchemaFiveWithoutCapabilities()
     {
         var root = TempDirectory();
         try
@@ -493,7 +544,7 @@ public sealed class ModuleTrustTests
                 root,
                 new
                 {
-                    schemaVersion = 1,
+                    schemaVersion = 5,
                     id = "fake",
                     assembly = "Fake.dll",
                     entry = "Fake.Module",
@@ -561,7 +612,7 @@ public sealed class ModuleTrustTests
                 root,
                 new
                 {
-                    schemaVersion = 1,
+                    schemaVersion = 5,
                     id = "fake",
                     assembly = "Fake.dll",
                     entry = "Fake.Module",
@@ -589,7 +640,7 @@ public sealed class ModuleTrustTests
                 root,
                 new
                 {
-                    schemaVersion = 1,
+                    schemaVersion = 5,
                     id = "fake",
                     assembly = "Fake.dll",
                     entry = "Fake.Module",
@@ -618,7 +669,7 @@ public sealed class ModuleTrustTests
                 root,
                 new
                 {
-                    schemaVersion = 1,
+                    schemaVersion = 5,
                     id = "fake",
                     assembly = "Fake.dll",
                     entry = "Fake.Module",
@@ -840,7 +891,7 @@ public sealed class ModuleTrustTests
             var revocationPath = WriteRevocation(
                 root,
                 key,
-                new ModuleRevocationEntry("external-sample", "0.9.0"));
+                new ModuleRevocationEntry("external-sample", "0.9.0", Reason: "withdrawn"));
 
             var loaded = LauncherModuleLoader.Load(
                 root,
@@ -952,18 +1003,12 @@ public sealed class ModuleTrustTests
                 IssuedAt: now,
                 ExpiresAt: now.AddDays(30),
                 Revoked: [new ModuleRevocationEntry("external-sample", Reason: "bad")]);
-            var signed = document with
-            {
-                Signature = Convert.ToBase64String(key.SignData(
-                    document.CanonicalBytes(),
-                    HashAlgorithmName.SHA256,
-                    DSASignatureFormat.IeeeP1363FixedFieldConcatenation)),
-            };
+            var signed = document.Sign(key);
             var path = Path.Combine(root, "revocations.json");
-            File.WriteAllText(path, JsonSerializer.Serialize(signed with
+            File.WriteAllText(path, (signed with
             {
                 Revoked = [new ModuleRevocationEntry("external-sample", Reason: "changed after signing")],
-            }));
+            }).ToSignedJson());
 
             var list = ModuleRevocationList.Load(
                 path,
@@ -1210,13 +1255,7 @@ public sealed class ModuleTrustTests
             var document = new ModuleRevocationDocument(
                 IssuedAt: now.AddHours(-1),
                 ExpiresAt: now.AddDays(30));
-            var signed = document with
-            {
-                Signature = Convert.ToBase64String(secondary.SignData(
-                    document.CanonicalBytes(),
-                    HashAlgorithmName.SHA256,
-                    DSASignatureFormat.IeeeP1363FixedFieldConcatenation)),
-            };
+            var signed = document.Sign(secondary);
 
             using var keys = ModuleTrustVerifier.LoadPolicyKeys(
                 MultiKeyPolicy(ModuleTrustMode.Pinned, primaryPath, secondaryPath),
@@ -1226,7 +1265,7 @@ public sealed class ModuleTrustTests
                 RevocationsUrl = "https://registry.test/revocations.json",
             };
             using var client = new HttpClient(
-                new StaticResponseHandler(JsonSerializer.Serialize(signed)));
+                new StaticResponseHandler(signed.ToSignedJson()));
 
             var result = await ModuleRevocationFeed.LoadWithKeysAsync(
                 policy,
@@ -1294,15 +1333,9 @@ public sealed class ModuleTrustTests
             IssuedAt: issuedAt,
             ExpiresAt: expiresAt,
             Revoked: entries);
-        var signed = document with
-        {
-            Signature = Convert.ToBase64String(key.SignData(
-                document.CanonicalBytes(),
-                HashAlgorithmName.SHA256,
-                DSASignatureFormat.IeeeP1363FixedFieldConcatenation)),
-        };
+        var signed = document.Sign(key);
         var path = Path.Combine(root, "revocations.json");
-        File.WriteAllText(path, JsonSerializer.Serialize(signed));
+        File.WriteAllText(path, signed.ToSignedJson());
         return path;
     }
 
@@ -1327,10 +1360,11 @@ public sealed class ModuleTrustTests
             .OrderBy(path => path, StringComparer.Ordinal)
             .Select(path => new ModuleSignedFile(
                 path,
-                ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, path))))
+                ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, path)),
+                new FileInfo(Path.Combine(directory, path)).Length))
             .ToArray();
         var declarations = new ModuleSignatureDeclarations(
-            SchemaVersion: 1,
+            SchemaVersion: 5,
             Kind: null,
             Distribution: null,
             Assembly: assemblyName,
@@ -1344,9 +1378,7 @@ public sealed class ModuleTrustTests
         var payload = new ModuleSignaturePayload(
             "external-sample", "1.0.0", digest, ModuleContract.Version, permissions)
         {
-            SignatureVersion = signed
-                ? ModuleSignaturePayload.DependencyGraphVersion
-                : ModuleSignaturePayload.EntryOnlyVersion,
+            SignatureVersion = ModuleSignaturePayload.JsonDescriptorVersion,
             Files = signed ? files : [],
             Declarations = signed ? declarations : null,
         };
@@ -1357,26 +1389,33 @@ public sealed class ModuleTrustTests
                     HashAlgorithmName.SHA256,
                     DSASignatureFormat.IeeeP1363FixedFieldConcatenation))
             : null;
+        var manifestJson = JsonSerializer.SerializeToNode(new
+        {
+            schemaVersion = 5,
+            packageFormat = 2,
+            id = "external-sample",
+            version = "1.0.0",
+            assembly = assemblyName,
+            entry = "Re.Sample.ExternalModule.ExternalModule",
+            minHostApi = ModuleContract.Version,
+            permissions,
+            capabilities = new[] { "example:hello" },
+            sha256 = signed ? digest : null,
+            signature,
+            signatureAlgorithm = signed ? ModuleTrustVerifier.SignatureAlgorithm : null,
+            signatureVersion = signed
+                ? (int?)ModuleSignaturePayload.JsonDescriptorVersion
+                : null,
+            files = signed ? files : null,
+        })!.AsObject();
+        if (!signed)
+        {
+            manifestJson.Remove("signatureVersion");
+            manifestJson.Remove("files");
+        }
         File.WriteAllText(
             Path.Combine(directory, "module.json"),
-            JsonSerializer.Serialize(new
-            {
-                schemaVersion = 1,
-                id = "external-sample",
-                version = "1.0.0",
-                assembly = assemblyName,
-                entry = "Re.Sample.ExternalModule.ExternalModule",
-                minHostApi = ModuleContract.Version,
-                permissions,
-                capabilities = new[] { "example:hello" },
-                sha256 = signed ? digest : null,
-                signature,
-                signatureAlgorithm = signed ? ModuleTrustVerifier.SignatureAlgorithm : null,
-                signatureVersion = signed
-                    ? ModuleSignaturePayload.DependencyGraphVersion
-                    : ModuleSignaturePayload.EntryOnlyVersion,
-                files = signed ? files : null,
-            }));
+            manifestJson.ToJsonString());
     }
 
     private static void WriteModule(string root, object manifest)

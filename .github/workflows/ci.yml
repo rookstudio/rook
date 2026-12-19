@@ -248,3 +248,9 @@ jobs:
         with:
           caller: rook
           base-sha: ${{ github.event.pull_request.base.sha || '' }}
+
+      - name: workspace registry enrollment integration
+        run: |
+          ./rook/scripts/package-cli.sh
+          cd rook
+          RookRegistryRoot="$GITHUB_WORKSPACE/rook-registry" ./scripts/check-registry-install.sh

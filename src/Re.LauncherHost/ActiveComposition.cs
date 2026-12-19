@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Re.Abi;
 using Re.Application;
 using Re.Application.Doctor;
@@ -59,13 +58,17 @@ internal static class ActiveComposition
             runtime.StartupRevocationError,
             moduleLaunchExtensions: runtime.LaunchExtensions);
         StartupTrace.Mark("pre-load");
-        using var modules = LauncherModuleLoader.Load(
-            runtime.ModuleDeployment.LoadRoots,
-            moduleServices,
-            moduleTrust,
-            revocations: runtime.StartupRevocations,
-            snapshotCacheRoot: Path.Combine(paths.Cache, "module-snapshots"),
-            activeCommandRoot: ActiveCommandRoot(args));
+        using var modules = runtime.ReleaseInventoryError is null
+            ? LauncherModuleLoader.Load(
+                runtime.ModuleDeployment.LoadRoots,
+                moduleServices,
+                authority: runtime.ReleaseAuthority,
+                trustPolicy: moduleTrust,
+                revocations: runtime.StartupRevocations,
+                revocationGate: runtime.RevocationGate,
+                snapshotCacheRoot: Path.Combine(paths.Cache, "module-snapshots"),
+                activeCommandRoot: ActiveCommandRoot(args))
+            : HostRuntime.RefusedModuleSet(runtime.ReleaseInventoryError);
         StartupTrace.Mark("modules loaded");
         // Passive readers pin the catalog generation derived only from admitted manifests. A failed
         // publication leaves the previous generation in place and never blocks CLI startup.
@@ -79,7 +82,7 @@ internal static class ActiveComposition
                 runtime.StartupRevocations,
                 runtime.StartupRevocationError));
         moduleServices.Require<ModuleHealthRegistry>().Observe(modules);
-        HostRuntime.ReportModuleDiagnostics(modules, runtime.ModuleWorker);
+        HostRuntime.ReportModuleDiagnostics(modules);
         HostRuntime.ApplyModuleContributions(moduleServices, modules);
         HostRuntime.ApplyLaunchExtensions(moduleServices, modules);
         HostRuntime.ApplyStoreIntegrations(moduleServices, modules);
@@ -94,25 +97,8 @@ internal static class ActiveComposition
                 (contribution, operation) =>
                     activeDispatcher.AuthorizeContribution(contribution, operation));
         }
-        var activeExtensionOwners =
-            new Dictionary<ILaunchExtension, LaunchExtensionContribution>(
-                ReferenceEqualityComparer.Instance);
-        foreach (var contribution in modules.LaunchExtensionContributions)
-            activeExtensionOwners.TryAdd(contribution.Extension, contribution);
         runtime.Launch.ConfigureExtensionAuthorization((extension, operation) =>
-        {
-            if (activeExtensionOwners.TryGetValue(extension, out var contribution)
-                && string.Equals(
-                    contribution.Execution,
-                    ModuleExecution.Isolated,
-                    StringComparison.Ordinal))
-            {
-                activeDispatcher.AuthorizeContribution(
-                    extension, operation, contribution.ModuleId);
-                return;
-            }
-            activeDispatcher.AuthorizeContribution(extension, operation);
-        });
+            activeDispatcher.AuthorizeContribution(extension, operation));
         var deferredModulePlugins =
             new List<(PluginId Id, IPlugin Plugin, TrustLevel Trust, ModuleOrigin? Origin)>();
         foreach (var (id, plugin) in modules.Plugins)
@@ -232,38 +218,22 @@ internal static class ActiveComposition
         // CLI; an ungranted or mutated source stays invisible.
         IReadOnlyList<IDynamicCommandSource>? dynamicSources =
             modules.AdmittedDynamicSources is { Count: > 0 } admitted ? admitted : null;
-        // The worker serves the same isolated commands the host routes. It uses Respect's stdio
-        // protocol, so the worker executes handlers only instead of composing a second CLI surface.
-        var isolatedPluginIds = modules.Modules
-            .Where(module => string.Equals(
-                module.Execution, ModuleExecution.Isolated, StringComparison.Ordinal))
-            .SelectMany(module => module.Plugins.Select(plugin => plugin.Id.Value))
-            .ToHashSet(StringComparer.Ordinal);
         var appOptions = LauncherApplicationOptions.Create(
             LauncherIdentity.Version(),
             modules.GameCommandRoots.ToHashSet(StringComparer.Ordinal),
             modules.Modules.Count);
-        if (runtime.ModuleWorker)
-        {
-            var worker = ReCliApplication.CreateIsolatedWorker(
-                runtime.Host, isolatedPluginIds, appOptions);
-            return await worker.RunAsync();
-        }
 
         // Platform groups come first: the surface keeps the first summary and rank for a duplicate
         // name, so a module cannot relabel a host root by declaring the same group.
         var groups = PlatformSurfaceMetadata.Groups()
             .Concat(modules.Groups.Select(group => new ReCliGroup(group.Name, group.Summary, group.Rank)))
             .ToArray();
-        var isolatedInvoker = isolatedPluginIds.Count == 0 ? null : CreateIsolatedInvoker(runtime);
 
         var app = ReCliApplication.CreateWithSurface(
             runtime.Host,
             out var admittedSurface,
             appOptions,
             groups,
-            isolatedPluginIds,
-            isolatedInvoker,
             dynamicSources);
         composition.NotifySurfaceBuilt(admittedSurface);
         runtime.Completion.Attach(app);
@@ -310,59 +280,5 @@ internal static class ActiveComposition
             return PlatformSurfaceMetadata.IsPlatformRoot(argument) ? null : argument;
         }
         return null;
-    }
-
-    // The daemon re-enters itself for every command, exactly as the CLI invocation a person would type.
-    // ROOK_RL wins so a development build can point at a published binary; otherwise the running
-    // executable is the launcher core, except under `dotnet run`, where it is the host and not `rl`.
-    // A worker is the same binary or, under `dotnet run`, the driver plus this entry assembly.
-    private static ICommandInvoker CreateIsolatedInvoker(HostRuntime runtime)
-    {
-        var paths = runtime.Paths;
-        var rootArguments = paths.ProfileRoot is { } rootProfile
-            ? new[] { "--profile", rootProfile }
-            : paths.PortableRoot is { } portableRoot
-                ? new[] { "--root", portableRoot }
-                : Array.Empty<string>();
-        ProcessStartInfo WorkerStart(string executable, IReadOnlyList<string> arguments)
-        {
-            var start = new ProcessStartInfo(executable)
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-            foreach (var argument in arguments)
-                start.ArgumentList.Add(argument);
-            start.Environment["RL_MODULE_WORKER"] = "1";
-            start.Environment[WorkerPromptProtocol.InteractiveEnvironment] =
-                runtime.Prompt.IsInteractive ? "1" : "0";
-            return start;
-        }
-
-        ProcessInvoker CreateWorkerInvoker(string executable, IReadOnlyList<string> arguments)
-            => new(ReCliApplication.IsolatedWorkerName, WorkerStart(executable, arguments))
-            {
-                HostCallHandler = (method, payload, ct) =>
-                    WorkerPromptProtocol.HandleAsync(runtime.Prompt, method, payload, ct),
-            };
-
-        var configured = Environment.GetEnvironmentVariable("ROOK_RL");
-        if (!string.IsNullOrWhiteSpace(configured))
-            return CreateWorkerInvoker(configured!, rootArguments);
-
-        var process = Environment.ProcessPath;
-        if (process is not null
-            && string.Equals(
-                Path.GetFileNameWithoutExtension(process), "dotnet", StringComparison.OrdinalIgnoreCase)
-            && System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name is { Length: > 0 } entry)
-        {
-            // Assembly.Location is empty in a single-file app; this branch is only the dotnet driver,
-            // where the entry assembly sits beside the app's base directory.
-            var entryPath = Path.Combine(AppContext.BaseDirectory, entry + ".dll");
-            if (File.Exists(entryPath))
-                return CreateWorkerInvoker(process, [entryPath, .. rootArguments]);
-        }
-
-        return CreateWorkerInvoker(process ?? "rl", rootArguments);
     }
 }

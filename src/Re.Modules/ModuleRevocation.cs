@@ -16,44 +16,75 @@ public sealed record ModuleRevocationEntry(
     string? Sha256 = null,
     string? Reason = null);
 
-/// <summary>The on-disk signed revocation list. The signature covers the canonical text of the
-/// schema, timestamps and every entry; the JSON framing is not trusted.</summary>
+/// <summary>The on-disk signed per-domain revocation document. The canonical unsigned JSON body
+/// matches <see cref="ModuleRevocationV2"/> and the ECDSA signature covers the
+/// <c>rook.module.revocation.v2\n</c> domain prefix plus that body. Schema-1 line text is refused.</summary>
 public sealed record ModuleRevocationDocument(
-    int SchemaVersion = 1,
+    int SchemaVersion = ModuleRevocationList.CurrentSchemaVersion,
     string Kind = ModuleRevocationList.Kind,
     DateTimeOffset IssuedAt = default,
     DateTimeOffset ExpiresAt = default,
     IReadOnlyList<ModuleRevocationEntry>? Revoked = null,
     string SignatureAlgorithm = ModuleTrustVerifier.SignatureAlgorithm,
-    string? Signature = null)
+    string? Signature = null,
+    string Domain = "rook",
+    long Sequence = 1,
+    string Signer = "")
 {
-    /// <summary>The exact text a revocation signature covers.</summary>
-    public string Canonical()
-    {
-        var builder = new StringBuilder();
-        builder.Append(Kind).Append('\n')
-            .Append(SchemaVersion.ToString(CultureInfo.InvariantCulture)).Append('\n')
-            .Append(IssuedAt.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture))
-            .Append('\n')
-            .Append(ExpiresAt.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture))
-            .Append('\n');
-        foreach (var entry in (Revoked ?? [])
-                     .OrderBy(entry => entry.Id, StringComparer.Ordinal)
-                     .ThenBy(entry => entry.Version ?? string.Empty, StringComparer.Ordinal)
-                     .ThenBy(entry => entry.Sha256 ?? string.Empty, StringComparer.Ordinal)
-                     .ThenBy(entry => entry.Reason ?? string.Empty, StringComparer.Ordinal))
-        {
-            builder.Append(entry.Id).Append('\t')
-                .Append(entry.Version ?? string.Empty).Append('\t')
-                .Append(entry.Sha256 ?? string.Empty).Append('\t')
-                .Append(entry.Reason ?? string.Empty).Append('\n');
-        }
+    /// <summary>The exact unsigned canonical schema-2 JSON body the signature covers after the
+    /// domain prefix.</summary>
+    public string Canonical() =>
+        Encoding.UTF8.GetString(ModuleRevocationV2.CanonicalUnsignedBytes(ToV2Document()));
 
-        return builder.ToString();
+    /// <summary>The canonical UTF-8 unsigned body bytes.</summary>
+    public byte[] CanonicalBytes() => ModuleRevocationV2.CanonicalUnsignedBytes(ToV2Document());
+
+    /// <summary>Returns a copy carrying this document's canonical signed bytes.</summary>
+    public byte[] SignedBytes() => ModuleRevocationV2.CanonicalDocumentBytes(ToV2Document());
+
+    /// <summary>The exact canonical signed JSON text on disk.</summary>
+    public string ToSignedJson() => Encoding.UTF8.GetString(SignedBytes());
+
+    /// <summary>Computes the signer fingerprint and signature over the canonical v6-style
+    /// domain-separated revocation body. A schema-2 revocation document is always signed.</summary>
+    public ModuleRevocationDocument Sign(ECDsa key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        var signed = this with { Signer = ModuleTrustVerifier.ComputeSignerHash(key) };
+        var document = signed.ToV2Document();
+        var input = ModuleRevocationV2.SignatureInputBytes(
+            ModuleRevocationV2.CanonicalUnsignedBytes(document));
+        return signed with
+        {
+            Signature = Convert.ToBase64String(
+                key.SignData(
+                    input,
+                    HashAlgorithmName.SHA256,
+                    DSASignatureFormat.IeeeP1363FixedFieldConcatenation)),
+        };
     }
 
-    /// <summary>The canonical UTF-8 bytes.</summary>
-    public byte[] CanonicalBytes() => Encoding.UTF8.GetBytes(Canonical());
+    internal ModuleRevocationV2Document ToV2Document() => new(
+        ModuleRevocationV2.RevocationSchemaVersion,
+        Kind,
+        Domain,
+        Sequence,
+        IssuedAt,
+        ExpiresAt,
+        Signer,
+        (Revoked ?? [])
+            .Select(entry => new ModuleRevocationV2Entry(
+                entry.Id,
+                entry.Version,
+                entry.Sha256,
+                entry.Reason))
+            .OrderBy(entry => entry.Id, StringComparer.Ordinal)
+            .ThenBy(entry => entry.Version ?? string.Empty, StringComparer.Ordinal)
+            .ThenBy(entry => entry.Sha256 ?? string.Empty, StringComparer.Ordinal)
+            .ThenBy(entry => entry.Reason ?? string.Empty, StringComparer.Ordinal)
+            .ToArray(),
+        SignatureAlgorithm,
+        Signature);
 }
 
 /// <summary>A loaded revocation list and the freshness evidence the audit and loader report.</summary>
@@ -66,8 +97,9 @@ public sealed record ModuleRevocationList(
     /// signed document.</summary>
     public const string Kind = "re.module-revocations";
 
-    /// <summary>The newest schema this host understands.</summary>
-    public const int CurrentSchemaVersion = 1;
+    /// <summary>The newest schema this host understands. The Stage 3 cut accepts exact schema 2;
+    /// schema-1 line-oriented lists are refused without a migration shim.</summary>
+    public const int CurrentSchemaVersion = ModuleRevocationV2.RevocationSchemaVersion;
 
     /// <summary>Reads and verifies a revocation document from disk. A configured path is required
     /// to exist: a missing or unreadable revocation file is a configuration failure, not "nothing
@@ -199,58 +231,49 @@ public sealed record ModuleRevocationList(
         out string? error)
     {
         error = null;
-        ModuleRevocationDocument? document;
-        try
-        {
-            document = JsonSerializer.Deserialize<ModuleRevocationDocument>(
-                json,
-                new JsonSerializerOptions
-                {
-                    PropertyNameCaseInsensitive = true,
-                    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-                });
-        }
-        catch (Exception exception) when (exception is IOException or JsonException)
-        {
-            error = $"Module revocation list '{source}' could not be read: {exception.Message}";
-            return null;
-        }
-
-        if (document is null)
+        if (string.IsNullOrWhiteSpace(json))
         {
             error = $"Module revocation list '{source}' is empty.";
             return null;
         }
 
-        if (!string.Equals(document.Kind, Kind, StringComparison.Ordinal)
-            || document.SchemaVersion != CurrentSchemaVersion)
+        int? schemaVersion = null;
+        try
         {
-            error = $"Module revocation list '{source}' declares kind '{document.Kind}' schema "
-                + $"{document.SchemaVersion}; this host speaks '{Kind}' schema "
-                + $"{CurrentSchemaVersion}.";
+            using var probe = JsonDocument.Parse(json);
+            if (probe.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                error = $"Module revocation list '{source}' root must be a JSON object.";
+                return null;
+            }
+            if (probe.RootElement.TryGetProperty("schemaVersion", out var schemaElement)
+                && schemaElement.TryGetInt32(out var parsedSchema))
+            {
+                schemaVersion = parsedSchema;
+            }
+            if (probe.RootElement.TryGetProperty("SchemaVersion", out schemaElement)
+                && schemaElement.TryGetInt32(out parsedSchema))
+            {
+                schemaVersion = parsedSchema;
+            }
+        }
+        catch (JsonException exception)
+        {
+            error = $"Module revocation list '{source}' could not be read: {exception.Message}";
             return null;
         }
 
-        if (document.IssuedAt == default || document.ExpiresAt == default)
+        if (schemaVersion != CurrentSchemaVersion)
         {
-            error = $"Module revocation list '{source}' must carry issuedAt and expiresAt.";
+            error = $"Module revocation list '{source}' declares schema {schemaVersion?.ToString() ?? "missing"}; "
+                + $"this host requires schema {CurrentSchemaVersion} exactly (legacy revocation lists are refused).";
             return null;
         }
 
-        if (document.ExpiresAt <= document.IssuedAt)
+        var v2 = ModuleRevocationV2.LoadDocument(json, out var parseError);
+        if (v2 is null)
         {
-            error = $"Module revocation list '{source}' expires before it was issued.";
-            return null;
-        }
-
-        if (!string.Equals(
-                document.SignatureAlgorithm,
-                ModuleTrustVerifier.SignatureAlgorithm,
-                StringComparison.OrdinalIgnoreCase))
-        {
-            error = $"Module revocation list '{source}' uses signature algorithm "
-                + $"'{document.SignatureAlgorithm}'; this host speaks "
-                + $"'{ModuleTrustVerifier.SignatureAlgorithm}'.";
+            error = $"Module revocation list '{source}' is invalid: {parseError}";
             return null;
         }
 
@@ -261,14 +284,24 @@ public sealed record ModuleRevocationList(
             return null;
         }
 
-        var canonical = document.CanonicalBytes();
+        var canonical = ModuleRevocationV2.CanonicalUnsignedBytes(v2);
+        var signatureInput = ModuleRevocationV2.SignatureInputBytes(canonical);
         string? signatureError = null;
         foreach (var (_, key) in keys)
         {
+            if (!string.Equals(
+                    ModuleTrustVerifier.ComputeSignerHash(key),
+                    v2.Signer,
+                    StringComparison.Ordinal))
+            {
+                signatureError = $"signer '{v2.Signer}' does not match the configured public key";
+                continue;
+            }
+
             signatureError = ModuleTrustVerifier.VerifySignature(
                 key,
-                canonical,
-                document.Signature);
+                signatureInput,
+                v2.Signature);
             if (signatureError is null)
                 break;
         }
@@ -282,24 +315,24 @@ public sealed record ModuleRevocationList(
             return null;
         }
 
-        var entries = document.Revoked ?? [];
-        for (var index = 0; index < entries.Count; index++)
-        {
-            var entry = entries[index];
-            if (string.IsNullOrWhiteSpace(entry.Id))
-            {
-                error = $"Module revocation list '{source}' entry {index} needs an id.";
-                return null;
-            }
-
-            if (!string.IsNullOrWhiteSpace(entry.Sha256)
-                && (entry.Sha256.Length != 64
-                    || !entry.Sha256.All(char.IsAsciiHexDigit)))
-            {
-                error = $"Module revocation list '{source}' entry {index} has an invalid sha256.";
-                return null;
-            }
-        }
+        var entries = v2.Revoked
+            .Select(entry => new ModuleRevocationEntry(
+                entry.Id,
+                entry.Version,
+                entry.Sha256,
+                entry.Reason))
+            .ToArray();
+        var document = new ModuleRevocationDocument(
+            SchemaVersion: CurrentSchemaVersion,
+            Kind: v2.Kind,
+            IssuedAt: v2.IssuedAt,
+            ExpiresAt: v2.ExpiresAt,
+            Revoked: entries,
+            SignatureAlgorithm: v2.SignatureAlgorithm,
+            Signature: v2.Signature,
+            Domain: v2.Domain,
+            Sequence: v2.Sequence,
+            Signer: v2.Signer);
 
         if (offlineGrace < TimeSpan.Zero)
         {
@@ -504,12 +537,58 @@ public static class ModuleRevocationFeed
                     now,
                     out loadError);
 
+        var cacheFile = Path.Combine(cacheRoot, CacheFileName);
+        var watermarkFile = Path.Combine(cacheRoot, WatermarkFileName);
+        if (!ModuleRevocationWatermark.TryRead(watermarkFile, out var watermark, out var watermarkError))
+        {
+            return new ModuleRevocationFeedResult(
+                null,
+                "unusable",
+                false,
+                watermarkError,
+                watermarkError);
+        }
+
         if (!string.IsNullOrWhiteSpace(policy.RevocationPath))
         {
             var local = LoadLocal(policy.RevocationPath, out var localError);
-            return local is null
-                ? new ModuleRevocationFeedResult(null, "unusable", false, null, localError)
-                : Accept(local, fromCache: false, warning: null, policy.OfflineGraceDays);
+            if (local is null)
+            {
+                return new ModuleRevocationFeedResult(
+                    null,
+                    "unusable",
+                    false,
+                    localError,
+                    localError);
+            }
+            var localWatermark = ModuleRevocationWatermark.FromDocument(local.Document);
+            if (!ModuleRevocationWatermark.TryAdvance(
+                    localWatermark,
+                    watermark,
+                    out _,
+                    out var localOrderError))
+            {
+                return new ModuleRevocationFeedResult(
+                    null,
+                    "unusable",
+                    false,
+                    localOrderError,
+                    localOrderError);
+            }
+            if (!ModuleRevocationWatermark.Matches(watermark, localWatermark)
+                && !ModuleRevocationWatermark.TryWrite(
+                    watermarkFile,
+                    localWatermark,
+                    out var localWatermarkError))
+            {
+                return new ModuleRevocationFeedResult(
+                    null,
+                    "unusable",
+                    false,
+                    localWatermarkError,
+                    localWatermarkError);
+            }
+            return Accept(local, fromCache: false, warning: null, policy.OfflineGraceDays);
         }
 
         var explicitUrl = policy.RevocationsUrl?.Trim();
@@ -552,30 +631,47 @@ public static class ModuleRevocationFeed
                 : new ModuleRevocationFeedResult(null, "not-configured", false, message, null);
         }
 
-        var cacheFile = Path.Combine(cacheRoot, CacheFileName);
-        var watermarkFile = Path.Combine(cacheRoot, WatermarkFileName);
-        var watermark = TryReadWatermark(watermarkFile);
         var cachedJson = TryReadCache(cacheFile);
         ModuleRevocationList? cachedVerified = null;
         string? cacheRejection = null;
         if (cachedJson is not null)
         {
             var loaded = LoadDocument(cachedJson, cacheFile, out _);
-            if (loaded is not null && watermark is { } floor
-                && loaded.Document.IssuedAt < floor)
+            if (loaded is not null)
             {
-                cacheRejection =
-                    $"Cached revocation list '{cacheFile}' predates the recorded revocation "
-                    + $"watermark {floor.ToUniversalTime():O}; refusing the rolled-back cache.";
-            }
-            else if (loaded is not null)
-            {
-                cachedVerified = loaded;
+                var candidate = ModuleRevocationWatermark.FromDocument(loaded.Document);
+                if (!ModuleRevocationWatermark.TryAdvance(
+                        candidate,
+                        watermark,
+                        out _,
+                        out var cacheOrderError))
+                {
+                    cacheRejection =
+                        $"Cached revocation list '{cacheFile}' is refused by the recorded revocation "
+                        + $"watermark: {cacheOrderError}";
+                }
+                else
+                {
+                    cachedVerified = loaded;
+                }
             }
         }
         if (cachedVerified is not null && CacheIsFresh(cacheFile, now))
         {
-            TryWriteWatermark(watermarkFile, cachedVerified.Document.IssuedAt);
+            var cachedWatermark = ModuleRevocationWatermark.FromDocument(cachedVerified.Document);
+            if (!ModuleRevocationWatermark.Matches(watermark, cachedWatermark)
+                && !ModuleRevocationWatermark.TryWrite(
+                    watermarkFile,
+                    cachedWatermark,
+                    out var cachedWatermarkError))
+            {
+                return new ModuleRevocationFeedResult(
+                    null,
+                    "unusable",
+                    false,
+                    cachedWatermarkError,
+                    cachedWatermarkError);
+            }
             return Accept(cachedVerified, fromCache: true, warning: null, policy.OfflineGraceDays);
         }
 
@@ -608,15 +704,36 @@ public static class ModuleRevocationFeed
                     permissive ? null : verificationError);
             }
 
-            var acceptedFloor = watermark ?? cachedVerified?.Document.IssuedAt;
-            if (acceptedFloor is { } high && verified.Document.IssuedAt < high)
+            var acceptedFloor = watermark
+                ?? (cachedVerified is null
+                    ? null
+                    : ModuleRevocationWatermark.FromDocument(cachedVerified.Document));
+            var fetchedWatermark = ModuleRevocationWatermark.FromDocument(verified.Document);
+            if (!ModuleRevocationWatermark.TryAdvance(
+                    fetchedWatermark,
+                    acceptedFloor,
+                    out var conflict,
+                    out var orderError))
             {
-                if (cachedVerified is not null)
+                if (!conflict && cachedVerified is not null)
                 {
-                    TryWriteWatermark(watermarkFile, cachedVerified.Document.IssuedAt);
+                    var cachedWatermark = ModuleRevocationWatermark.FromDocument(cachedVerified.Document);
+                    if (!ModuleRevocationWatermark.Matches(watermark, cachedWatermark)
+                        && !ModuleRevocationWatermark.TryWrite(
+                            watermarkFile,
+                            cachedWatermark,
+                            out var cachedWatermarkError))
+                    {
+                        return new ModuleRevocationFeedResult(
+                            null,
+                            "unusable",
+                            false,
+                            cachedWatermarkError,
+                            cachedWatermarkError);
+                    }
                     var staleWarning =
                         $"Module revocation feed '{url}' is older than the newest verified list "
-                        + $"{high.ToUniversalTime():O}; keeping the cached list.";
+                        + $"({orderError}); keeping the cached list.";
                     return Accept(
                         cachedVerified,
                         fromCache: true,
@@ -625,10 +742,9 @@ public static class ModuleRevocationFeed
                 }
 
                 var rollback =
-                    $"Module revocation feed '{url}' was issued {verified.Document.IssuedAt:O}, "
-                    + $"older than the recorded watermark {high.ToUniversalTime():O}; refusing "
-                    + "the replayed list.";
-                var permissive = policy.Mode == ModuleTrustMode.Permissive;
+                    $"Module revocation feed '{url}' was refused by the recorded revocation "
+                    + $"watermark: {orderError}";
+                var permissive = policy.Mode == ModuleTrustMode.Permissive && !conflict;
                 return new ModuleRevocationFeedResult(
                     null,
                     "unusable",
@@ -637,8 +753,30 @@ public static class ModuleRevocationFeed
                     permissive ? null : rollback);
             }
 
-            TryWriteCache(cacheFile, json);
-            TryWriteWatermark(watermarkFile, verified.Document.IssuedAt);
+            if (!TryWriteCache(cacheFile, json, out var cacheWriteError))
+            {
+                // Persist the cache before advancing the watermark. A failed cache write leaves
+                // the existing cache/watermark pair consistent; the verified list is still usable
+                // for this call but no durable replay floor moves ahead of the cache.
+                return Accept(
+                    verified,
+                    fromCache: false,
+                    warning: $"Revocation cache could not be persisted: {cacheWriteError}",
+                    policy.OfflineGraceDays);
+            }
+            if (!ModuleRevocationWatermark.Matches(watermark, fetchedWatermark)
+                && !ModuleRevocationWatermark.TryWrite(
+                    watermarkFile,
+                    fetchedWatermark,
+                    out var watermarkWriteError))
+            {
+                return new ModuleRevocationFeedResult(
+                    null,
+                    "unusable",
+                    false,
+                    watermarkWriteError,
+                    watermarkWriteError);
+            }
             return Accept(verified, fromCache: false, warning: null, policy.OfflineGraceDays);
         }
 
@@ -646,7 +784,20 @@ public static class ModuleRevocationFeed
         {
             var warning = string.Join(" ", failures)
                 + " Using the cached revocation list.";
-            TryWriteWatermark(watermarkFile, cachedVerified.Document.IssuedAt);
+            var offlineWatermark = ModuleRevocationWatermark.FromDocument(cachedVerified.Document);
+            if (!ModuleRevocationWatermark.Matches(watermark, offlineWatermark)
+                && !ModuleRevocationWatermark.TryWrite(
+                    watermarkFile,
+                    offlineWatermark,
+                    out var cachedWatermarkError))
+            {
+                return new ModuleRevocationFeedResult(
+                    null,
+                    "unusable",
+                    false,
+                    cachedWatermarkError,
+                    cachedWatermarkError);
+            }
             return Accept(cachedVerified, fromCache: true, warning, policy.OfflineGraceDays);
         }
         if (cacheRejection is not null)
@@ -822,64 +973,32 @@ public static class ModuleRevocationFeed
         }
     }
 
-    private static void TryWriteCache(string path, string json)
+    internal static bool TryWriteCache(string path, string json, out string? error)
     {
+        error = null;
+        string? temporary = null;
         try
         {
             var directory = Path.GetDirectoryName(path)!;
             Directory.CreateDirectory(directory);
-            var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             File.WriteAllText(temporary, json);
             File.Move(temporary, path, overwrite: true);
+            return true;
         }
         catch (Exception exception) when (exception is IOException
             or UnauthorizedAccessException
             or ArgumentException)
         {
-            // A cache write must not turn a verified online list into a failure.
+            error = $"{path}: {exception.Message}";
+            try
+            {
+                if (temporary is not null && File.Exists(temporary))
+                    File.Delete(temporary);
+            }
+            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
+            {
+            }
+            return false;
         }
-    }
-
-    private static DateTimeOffset? TryReadWatermark(string path)
-    {
-        try
-        {
-            if (!File.Exists(path) || new FileInfo(path).Length > 1024)
-                return null;
-            var text = File.ReadAllText(path).Trim();
-            return DateTimeOffset.TryParse(
-                text,
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.RoundtripKind,
-                out var value)
-                ? value.ToUniversalTime()
-                : null;
-        }
-        catch (Exception exception) when (exception is IOException
-            or UnauthorizedAccessException)
-        {
-            return null;
-        }
-    }
-
-    private static void TryWriteWatermark(string path, DateTimeOffset issuedAt)
-    {
-        try
-        {
-            var directory = Path.GetDirectoryName(path)!;
-            Directory.CreateDirectory(directory);
-            AtomicFile.Write(
-                path,
-                Encoding.UTF8.GetBytes(
-                    issuedAt.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture)));
-        }
-        catch (Exception exception) when (exception is IOException
-            or UnauthorizedAccessException
-            or ArgumentException
-            or PathSafetyException)
-        {
-            // A watermark write failure is not allowed to discard a verified list; the authenticated
-            // cache still carries the newest document it could persist.
-        }
-    }
-}
+    }}

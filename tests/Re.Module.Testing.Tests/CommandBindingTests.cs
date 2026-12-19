@@ -41,7 +41,7 @@ public sealed class CommandBindingTests
         public string Id => "test.echo.module";
         public IReadOnlyList<ModuleCommandGroup> Groups => [new("test", "Test commands")];
 
-        public void Register(IModuleBuilder builder) =>
+        public void Configure(IModuleConfiguration builder) =>
             builder.AddPlugin(new PluginId("test.echo.plugin"), new EchoPlugin());
     }
 
@@ -96,7 +96,7 @@ public sealed class ConsentBindingTests
         public string Id => "test.consent.module";
         public IReadOnlyList<ModuleCommandGroup> Groups => [new("test", "Test commands")];
 
-        public void Register(IModuleBuilder builder) =>
+        public void Configure(IModuleConfiguration builder) =>
             builder.AddPlugin(new PluginId("test.consent.plugin"), new ConsentPlugin());
     }
 

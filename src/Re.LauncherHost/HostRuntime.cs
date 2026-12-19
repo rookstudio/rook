@@ -72,12 +72,21 @@ internal sealed class HostRuntime : IDisposable
     internal required string RevocationCache { get; init; }
     internal required CompletionReadModel Completion { get; init; }
     internal required ModuleDeployment ModuleDeployment { get; init; }
+    internal ModuleReleaseAuthority? ReleaseAuthority { get; init; }
+    internal string? ReleaseInventoryError { get; init; }
     internal ModuleRevocationList? StartupRevocations { get; init; }
+    internal IModuleRevocationAdmissionGate? RevocationGate { get; init; }
     internal string? StartupRevocationError { get; init; }
     internal bool MachineReadable { get; init; }
     internal IProgress<OperationProgress>? OperationProgress { get; init; }
-    internal bool ModuleWorker { get; init; }
     internal required Func<PluginId, TrustLevel, TrustLevel> ClampTrust { get; init; }
+
+    internal static LauncherModuleSet RefusedModuleSet(string error)
+    {
+        var set = new LauncherModuleSet();
+        set.Errors.Add(error);
+        return set;
+    }
 
     internal static async Task<HostRuntimeCreation> CreateAsync(
         string[] args,
@@ -86,7 +95,8 @@ internal sealed class HostRuntime : IDisposable
         SqliteAppStore store,
         LauncherHostOptions options,
         Action<LauncherComposition>? configurePlatformPlugins,
-        IReadOnlyList<string>? bundledRoots = null)
+        IReadOnlyList<string>? bundledRoots = null,
+        bool allowDevelopmentWithoutInventory = false)
     {
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(paths);
@@ -95,7 +105,6 @@ internal sealed class HostRuntime : IDisposable
         ArgumentNullException.ThrowIfNull(options);
 
         var environment = HostRuntimeEnvironmentFactory.For(args);
-        var moduleWorker = environment.ModuleWorker;
         var jobs = new LocalJobs();
         StartupTrace.Mark("store/jobs");
         var secrets = new SecretServiceVault();
@@ -182,13 +191,22 @@ internal sealed class HostRuntime : IDisposable
             {
                 RevocationPublicKeyPem = OfficialTrust.RevocationPublicKeyPem,
             };
+        if (moduleTrust.EnrollmentPublicKeyPath is null
+            && string.IsNullOrWhiteSpace(moduleTrust.EnrollmentPublicKeyPem))
+        {
+            moduleTrust = moduleTrust with
+            {
+                EnrollmentPublicKeyPem = OfficialTrust.EnrollmentPublicKeyPem,
+            };
+        }
         var registrySource = Setting(ProductSettingKeys.RegistryUrl);
         // Revocation is an admission gate at startup and at every daemon generation reload, not only an
         // audit command. Use the last verified document from the cache; never fetch on the hot path. Once
         // a cache exists, a missing, stale or unreadable list refuses modules rather than silently running
         // a withdrawn one.
         var revocationCache = Path.Combine(paths.Cache, ModuleRevocationFeed.CacheFileName);
-        var (startupRevocations, startupRevocationError) = ReadRevocations(moduleTrust, revocationCache);
+        var (startupRevocations, startupRevocationGate, startupRevocationError) =
+            ReadRevocationAdmission(moduleTrust, revocationCache);
         if (File.Exists(revocationCache) || moduleTrust.Mode == ModuleTrustMode.Pinned)
             moduleTrust = moduleTrust with { RequireRevocation = true };
         if (startupRevocationError is not null)
@@ -208,6 +226,49 @@ internal sealed class HostRuntime : IDisposable
         {
             RegistryTrustKeyPem = OfficialTrust.RegistryPublicKeyPem,
         };
+
+        // Production admission binds in-process release members to the protected inventory shipped
+        // beside the launcher image. A configured inventory that cannot be verified fails closed; a
+        // source-tree debug layout without an inventory keeps the explicit test/development path.
+        ModuleReleaseAuthority? releaseAuthority = null;
+        string? releaseInventoryError = null;
+        var releaseInventorySetting = Environment.GetEnvironmentVariable("RL_RELEASE_INVENTORY");
+        var releaseRootSetting = Environment.GetEnvironmentVariable("RL_RELEASE_ROOT");
+        var releaseInventoryPath = !string.IsNullOrWhiteSpace(releaseInventorySetting)
+            ? Path.GetFullPath(releaseInventorySetting!)
+            : Path.Combine(AppContext.BaseDirectory, ModuleReleaseInventory.FileName);
+        var releaseRoot = !string.IsNullOrWhiteSpace(releaseRootSetting)
+            ? Path.GetFullPath(releaseRootSetting!)
+            : Path.Combine(AppContext.BaseDirectory, "modules");
+        var developmentOptIn = allowDevelopmentWithoutInventory
+            || string.Equals(
+                Environment.GetEnvironmentVariable("RL_DEVELOPMENT_ALLOW_MISSING_RELEASE_INVENTORY"),
+                "1",
+                StringComparison.Ordinal);
+        if (File.Exists(releaseInventoryPath))
+        {
+            if (!ModuleReleaseAuthority.TryLoad(
+                    releaseInventoryPath,
+                    releaseRoot,
+                    out releaseAuthority,
+                    out releaseInventoryError))
+            {
+                releaseAuthority = null;
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(releaseInventorySetting))
+        {
+            releaseInventoryError =
+                $"Configured release inventory '{releaseInventoryPath}' is missing.";
+        }
+        else if (!developmentOptIn)
+        {
+            releaseInventoryError =
+                $"Protected release inventory '{releaseInventoryPath}' is missing; "
+                + "the launcher refuses modules instead of falling back to an authority-free path. "
+                + "Set RL_DEVELOPMENT_ALLOW_MISSING_RELEASE_INVENTORY=1 only for an explicit "
+                + "development/test run.";
+        }
 
         var runtime = new HostRuntime
         {
@@ -242,11 +303,13 @@ internal sealed class HostRuntime : IDisposable
             RevocationCache = revocationCache,
             Completion = completionReadModel,
             ModuleDeployment = moduleDeployment,
+            ReleaseAuthority = releaseAuthority,
+            ReleaseInventoryError = releaseInventoryError,
             StartupRevocations = startupRevocations,
+            RevocationGate = startupRevocationGate,
             StartupRevocationError = startupRevocationError,
             MachineReadable = machineReadable,
             OperationProgress = operationProgress,
-            ModuleWorker = moduleWorker,
             ClampTrust = environment.ClampTrust,
         };
 
@@ -293,37 +356,79 @@ internal sealed class HostRuntime : IDisposable
     private static bool HasFlag(string[] arguments, string flag) =>
         arguments.TakeWhile(arg => arg != "--").Contains(flag, StringComparer.Ordinal);
 
-    private static (ModuleRevocationList? List, string? Error) ReadRevocations(
-        ModuleTrustPolicy moduleTrust,
-        string revocationCache)
+    private static (ModuleRevocationList? List, IModuleRevocationAdmissionGate? Gate, string? Error)
+        ReadRevocationAdmission(ModuleTrustPolicy moduleTrust, string revocationCache)
     {
-        if (!File.Exists(revocationCache))
-            return (null, null);
-
-        ModuleTrustKeySet keys;
-        string? keyError;
-        if (moduleTrust.HasSeparateRevocationAnchor)
-            keys = ModuleTrustVerifier.LoadRevocationKeys(moduleTrust, out keyError);
-        else
-            keys = ModuleTrustVerifier.LoadPolicyKeys(moduleTrust, out keyError);
-        using (keys)
+        var configured = moduleTrust.RevocationPath;
+        var source = !string.IsNullOrWhiteSpace(configured)
+            ? configured!
+            : File.Exists(revocationCache) ? revocationCache : null;
+        if (source is null)
         {
-            var list = ModuleRevocationList.LoadWithKeys(
-                revocationCache,
-                keys.Keys,
-                keys.Error ?? keyError,
-                TimeSpan.FromDays(moduleTrust.OfflineGraceDays),
-                DateTimeOffset.UtcNow,
-                out var error);
-            return (list, error);
+            if (!string.IsNullOrWhiteSpace(moduleTrust.EnrollmentPath))
+            {
+                const string orphan =
+                    "A module enrollment document is configured without a revocation document.";
+                return (null, new ModuleRevocationDeniedGate(orphan), orphan);
+            }
+            return (null, null, null);
         }
+
+        if (!File.Exists(source))
+        {
+            var missing = $"Module revocation document '{source}' is missing.";
+            return (null, new ModuleRevocationDeniedGate(missing), missing);
+        }
+
+        var cacheDirectory = Path.GetDirectoryName(revocationCache)!;
+        var watermarkPath = Path.Combine(cacheDirectory, ModuleRevocationFeed.WatermarkFileName);
+        var enrollmentPath = !string.IsNullOrWhiteSpace(moduleTrust.EnrollmentPath)
+            ? moduleTrust.EnrollmentPath
+            : ResolveDefaultEnrollment(source, cacheDirectory);
+        if (!ModuleRevocationStartupLoad.TryLoad(
+                source,
+                enrollmentPath,
+                moduleTrust,
+                watermarkPath,
+                DateTimeOffset.UtcNow,
+                out var list,
+                out var gate,
+                out var error))
+        {
+            var detail = error ?? "Module revocation admission evidence could not be built.";
+            return (null, new ModuleRevocationDeniedGate(detail), detail);
+        }
+
+        return (list, gate, null);
+    }
+
+    private static string? ResolveDefaultEnrollment(string revocationSource, string cacheDirectory)
+    {
+        foreach (var candidate in new[]
+                 {
+                     Path.Combine(Path.GetDirectoryName(revocationSource) ?? string.Empty, OfficialTrust.EnrollmentFileName),
+                     Path.Combine(cacheDirectory, OfficialTrust.EnrollmentFileName),
+                     Path.Combine(AppContext.BaseDirectory, OfficialTrust.EnrollmentFileName),
+                 })
+        {
+            if (!string.IsNullOrWhiteSpace(candidate) && File.Exists(candidate))
+                return candidate;
+        }
+        return null;
     }
 
     internal (ModuleRevocationList? List, string? Error) ReadRevocations() =>
-        ReadRevocations(ModuleTrust, RevocationCache);
+        ReadRevocations(ModuleTrust);
 
-    internal (ModuleRevocationList? List, string? Error) ReadRevocations(ModuleTrustPolicy trust) =>
-        ReadRevocations(trust, RevocationCache);
+    internal (ModuleRevocationList? List, string? Error) ReadRevocations(ModuleTrustPolicy trust)
+    {
+        var (list, _, error) = ReadRevocationAdmission(trust, RevocationCache);
+        return (list, error);
+    }
+
+    internal (ModuleRevocationList? List, IModuleRevocationAdmissionGate? Gate, string? Error)
+        ReadRevocationAdmission(ModuleTrustPolicy trust) =>
+        ReadRevocationAdmission(trust, RevocationCache);
 
     /// <summary>Registers and builds the process-scoped host plugins the typed daemon needs: the
     /// durable operation-store components (typed operation rows, idempotency index and scheduled
@@ -535,10 +640,8 @@ internal sealed class HostRuntime : IDisposable
         }
     }
 
-    internal static void ReportModuleDiagnostics(LauncherModuleSet set, bool moduleWorker)
+    internal static void ReportModuleDiagnostics(LauncherModuleSet set)
     {
-        if (moduleWorker)
-            return;
         foreach (var error in set.Errors)
             Console.Error.WriteLine($"module: {error}");
         foreach (var warning in set.Warnings)

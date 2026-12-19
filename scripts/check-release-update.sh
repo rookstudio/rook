@@ -35,7 +35,8 @@ tar -xzf "$archive" -C "$tmp/update/tree"
 # and its external native libraries, so the smoke version binding and later update commands run
 # against the actual binary shape.
 version=$(run rl --version | awk '{print $2}')
-tar -C "$tmp/update/tree" -czf "$tmp/update/$name" rl libSkiaSharp.so libe_sqlite3.so modules
+mapfile -t update_entries < <(ls -A "$tmp/update/tree")
+tar -C "$tmp/update/tree" -czf "$tmp/update/$name" "${update_entries[@]}"
 digest=$(sha256sum "$tmp/update/$name" | awk '{print $1}')
 
 # A synthetic desktop bundle exercises the same signed manifest, journaled swap and rollback
@@ -82,7 +83,7 @@ update_env=(
 # --repair reinstalls the same signed version, so `available` is false here but verification must
 # still succeed before the archive is trusted.
 run env "${update_env[@]}" rl --json update check |
-    jq -e '.data.payload.verified == true and .data.payload.available == false' >/dev/null
+    jq -e '.data.verified == true and .data.available == false' >/dev/null
 run env "${update_env[@]}" rl update apply --repair >/dev/null
 [ -f "$tmp/data/rook/cli/modules/release-update-marker" ] || {
     printf 'signed update did not replace the CLI tree\n' >&2

@@ -7,12 +7,12 @@
     <PackageId>Re.Module.Testing</PackageId>
     <Version>0.1.0-pre</Version>
     <PackageLicenseExpression>MPL-2.0 AND Apache-2.0</PackageLicenseExpression>
-    <PackageDescription>Test host for Rook game modules: a real host and command runner over in-memory store, jobs, events, secrets, prompt and progress, plus module declaration capture. The package carries the CLI and test-host assemblies needed to run a module's real command surface without a source checkout.</PackageDescription>
+    <PackageDescription>Deterministic test host for Rook modules over an in-memory store, jobs, events, secrets, prompt and progress, plus generated contract dispatcher and test broker support. It carries the real host, CLI and test assemblies but never publishes them as authoring dependencies.</PackageDescription>
     <NoWarn>$(NoWarn);NU5128</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\rook-core\src\Re.Testing\Re.Testing.csproj" PrivateAssets="all" />
-    <ProjectReference Include="..\Re.Module.Sdk\Re.Module.Sdk.csproj" />
+    <ProjectReference Include="..\Re.Module.Contracts\Re.Module.Contracts.csproj" />
     <ProjectReference Include="..\Re.Accounts\Re.Accounts.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\Re.Host\Re.Host.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\Re.Application\Re.Application.csproj" PrivateAssets="all" />
@@ -24,17 +24,30 @@
     <ProjectReference Include="..\Re.GameKit\Re.GameKit.csproj" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
     <PackageReference Include="Respect.CommandLine.Abstractions" />
     <PackageReference Include="Respect.CommandLine" />
     <PackageReference Include="Respect.CommandLine.Completion" />
     <PackageReference Include="Respect.CommandLine.Process" />
+    <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" />
     <PackageReference Include="Spectre.Console" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Re.Cli and Re.Testing are not standalone packages. Include the exact assemblies the test
-         host compiled against; the SDK package supplies the shared host/product assemblies and the
-         Respect packages are ordinary NuGet dependencies. -->
+    <!-- The host, application and CLI assemblies are private implementation details of this test
+         package; the thin Re.Module.Sdk authoring package never carries them. -->
+    <None Include="$(OutputPath)Re.Accounts.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Re.Application.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Re.Host.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Re.Kernel.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Re.Platform.Local.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
     <None Include="$(OutputPath)Re.Cli.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Re.Cli.UiKit.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Re.Product.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Re.GameKit.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
     <None Include="$(OutputPath)Re.Testing.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
   </ItemGroup>
 </Project>

@@ -253,7 +253,7 @@ public sealed class ModuleTestHostTests
 
         public IReadOnlyList<ModuleCommandGroup> Groups => [];
 
-        public void Register(IModuleBuilder builder) =>
+        public void Configure(IModuleConfiguration builder) =>
             builder.Services.Provide(new Marker("provided"));
     }
 
@@ -265,7 +265,7 @@ public sealed class ModuleTestHostTests
 
         public Marker? Seen { get; private set; }
 
-        public void Register(IModuleBuilder builder) =>
+        public void Configure(IModuleConfiguration builder) =>
             Seen = builder.Services.Find<Marker>();
     }
 
@@ -275,7 +275,7 @@ public sealed class ModuleTestHostTests
 
         public IReadOnlyList<ModuleCommandGroup> Groups => [];
 
-        public void Register(IModuleBuilder builder)
+        public void Configure(IModuleConfiguration builder)
         {
             builder.AddAccountProvider(new TestProvider());
             builder.AddShareGame(new TestShareGame());
@@ -288,7 +288,7 @@ public sealed class ModuleTestHostTests
 
         public IReadOnlyList<ModuleCommandGroup> Groups => [];
 
-        public void Register(IModuleBuilder builder) =>
+        public void Configure(IModuleConfiguration builder) =>
             builder.AddContentSortProvider(new TestSortProvider());
     }
 
@@ -346,7 +346,7 @@ public sealed class ModuleTestHostTests
             new("test", "Test module commands", 900),
         ];
 
-        public void Register(IModuleBuilder builder)
+        public void Configure(IModuleConfiguration builder)
         {
             builder.AddGame(new TestGameStatus());
             builder.AddPlugin(new PluginId("re.test"), new TestPlugin());
@@ -406,7 +406,7 @@ public sealed class ModuleTestHostTests
 
         public IReadOnlyList<ModuleCommandGroup> Groups => [];
 
-        public void Register(IModuleBuilder builder) =>
+        public void Configure(IModuleConfiguration builder) =>
             builder.AddPlugin(pluginId, new VocabularyPlugin());
     }
 

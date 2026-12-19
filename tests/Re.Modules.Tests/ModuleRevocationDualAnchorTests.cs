@@ -264,7 +264,7 @@ public sealed class ModuleRevocationDualAnchorTests
         Directory.CreateDirectory(module);
         File.WriteAllText(
             Path.Combine(module, "module.json"),
-            """{"schemaVersion":1,"id":"sample","version":"1.0.0","assembly":"sample.dll","entry":"Sample","minHostApi":2}""");
+            """{"schemaVersion":5,"packageFormat":2,"id":"sample","version":"1.0.0","assembly":"sample.dll","entry":"Sample","minHostApi":5}""");
         File.WriteAllBytes(Path.Combine(module, "sample.dll"), [0x4d, 0x5a]);
         var policy = new ModuleTrustPolicy(ModuleTrustMode.Permissive, keyPath)
         {
@@ -315,7 +315,8 @@ public sealed class ModuleRevocationDualAnchorTests
             .OrderBy(path => path, StringComparer.Ordinal)
             .Select(path => new ModuleSignedFile(
                 path,
-                ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, path))))
+                ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, path)),
+                new FileInfo(Path.Combine(directory, path)).Length))
             .ToArray();
         var payload = new ModuleSignaturePayload(
             "external-sample",
@@ -324,10 +325,10 @@ public sealed class ModuleRevocationDualAnchorTests
             ModuleContract.Version,
             [])
         {
-            SignatureVersion = ModuleSignaturePayload.DependencyGraphVersion,
+            SignatureVersion = ModuleSignaturePayload.JsonDescriptorVersion,
             Files = files,
             Declarations = new ModuleSignatureDeclarations(
-                1,
+                5,
                 Kind: null,
                 Distribution: null,
                 assembly,
@@ -348,7 +349,8 @@ public sealed class ModuleRevocationDualAnchorTests
             Path.Combine(directory, "module.json"),
             JsonSerializer.Serialize(new
             {
-                schemaVersion = 1,
+                schemaVersion = 5,
+                packageFormat = 2,
                 id = "external-sample",
                 version = "1.0.0",
                 assembly,
@@ -358,7 +360,7 @@ public sealed class ModuleRevocationDualAnchorTests
                 sha256 = digest,
                 signature,
                 signatureAlgorithm = ModuleTrustVerifier.SignatureAlgorithm,
-                signatureVersion = ModuleSignaturePayload.DependencyGraphVersion,
+                signatureVersion = ModuleSignaturePayload.JsonDescriptorVersion,
                 files,
             }));
     }
@@ -378,15 +380,9 @@ public sealed class ModuleRevocationDualAnchorTests
             IssuedAt: now.AddHours(-1),
             ExpiresAt: now.AddDays(30),
             Revoked: [new ModuleRevocationEntry("external-sample", Reason: "withdrawn")]);
-        var signed = document with
-        {
-            Signature = Convert.ToBase64String(signer.SignData(
-                document.CanonicalBytes(),
-                HashAlgorithmName.SHA256,
-                DSASignatureFormat.IeeeP1363FixedFieldConcatenation)),
-        };
+        var signed = document.Sign(signer);
         var path = tree.PathFor("revocations.json");
-        File.WriteAllText(path, JsonSerializer.Serialize(signed));
+        File.WriteAllText(path, signed.ToSignedJson());
         return path;
     }
 }

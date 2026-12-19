@@ -82,7 +82,6 @@ public sealed class ModuleReleaseAuthorityLoaderTests : IDisposable
             edit: manifest =>
             {
                 manifest["distribution"] = "bundled";
-                manifest["schemaVersion"] = 3;
                 manifest["contributes"] = JsonNode.Parse(
                     "{\"commandRoots\":[\"spoof-root\"]}");
             });

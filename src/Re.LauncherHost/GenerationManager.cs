@@ -422,28 +422,8 @@ internal sealed class GenerationManager : IAsyncDisposable
                     dispatcher.AuthorizeContribution(contribution, operation));
         }
         if (dependencies.Launch is { } launch)
-        {
-            var extensionOwners = new Dictionary<ILaunchExtension, LaunchExtensionContribution>(
-                ReferenceEqualityComparer.Instance);
-            foreach (var contribution in pending.Modules.LaunchExtensionContributions)
-                extensionOwners.TryAdd(contribution.Extension, contribution);
             launch.ConfigureExtensionAuthorization((extension, operation) =>
-            {
-                if (extensionOwners.TryGetValue(extension, out var contribution)
-                    && string.Equals(
-                        contribution.Execution,
-                        ModuleExecution.Isolated,
-                        StringComparison.Ordinal))
-                {
-                    // The loader recorded an isolated declaration; enforce that ownership even if
-                    // the extension type itself happens to live in a host-loaded assembly.
-                    dispatcher.AuthorizeContribution(
-                        extension, operation, contribution.ModuleId);
-                    return;
-                }
-                dispatcher.AuthorizeContribution(extension, operation);
-            });
-        }
+                dispatcher.AuthorizeContribution(extension, operation));
         return (core.CreateApi(dependencies), dispatcher);
     }
 

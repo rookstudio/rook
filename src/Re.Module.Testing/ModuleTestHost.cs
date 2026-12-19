@@ -889,7 +889,7 @@ public sealed class ModuleTestHost : IAsyncDisposable
             var builder = new TestModuleBuilder(staged);
             var sourcesBefore = dynamicRegistry?.Sources.ToHashSet<IDynamicCommandSource>(
                 ReferenceEqualityComparer.Instance);
-            module.Register(builder);
+            module.Configure(builder);
             if (dynamicRegistry is not null)
                 AdmitDynamicSources(module, dynamicRegistry, sourcesBefore);
             // Production absorbs only after a module registered successfully; a later module's
@@ -1095,7 +1095,7 @@ public sealed class ModuleTestHost : IAsyncDisposable
         return names;
     }
 
-    private sealed class TestModuleBuilder(ModuleServices services) : IModuleBuilder
+    private sealed class TestModuleBuilder(ModuleServices services) : IModuleConfiguration
     {
         public ModuleServices Services { get; } = services;
         public List<(PluginId Id, IPlugin Plugin)> Plugins { get; } = [];

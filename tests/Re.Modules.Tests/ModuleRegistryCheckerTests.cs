@@ -143,18 +143,29 @@ public sealed class ModuleRegistryCheckerTests
         Directory.CreateDirectory(module);
 
         var assembly = Path.Combine(module, "Acme.Extension.dll");
-        TinyAssembly.Write(assembly, new Version(contractVersion, 0, 0, 0));
+        var entry = "Acme.Extension.Entry";
+        if (contractVersion == ModuleContract.Version)
+        {
+            var sample = typeof(Re.Sample.ExternalModule.ExternalModule).Assembly.Location;
+            File.Copy(sample, assembly, overwrite: true);
+            entry = typeof(Re.Sample.ExternalModule.ExternalModule).FullName!;
+        }
+        else
+        {
+            TinyAssembly.Write(assembly, new Version(contractVersion, 0, 0, 0));
+        }
         File.WriteAllText(
             Path.Combine(module, "module.json"),
             JsonSerializer.Serialize(new
             {
-                schemaVersion = 3,
+                schemaVersion = 5,
+                packageFormat = 2,
                 id,
                 version = "1.0.0",
                 kind = "extension",
                 distribution = "registry",
                 assembly = Path.GetFileName(assembly),
-                entry = "Acme.Extension.Entry",
+                entry,
                 minHostApi = ModuleContract.Version,
                 after,
                 sha256 = ModuleTrustVerifier.ComputeSha256(assembly),

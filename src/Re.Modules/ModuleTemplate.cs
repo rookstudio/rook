@@ -44,7 +44,7 @@ public sealed record ModuleTemplateResult(
 public static partial class ModuleTemplate
 {
     /// <summary>The host API the generated manifest requires.</summary>
-    public const int MinimumHostApi = 4;
+    public const int MinimumHostApi = 5;
 
     /// <summary>The default contracts package version written when no project reference is supplied.</summary>
     public const string DefaultContractsVersion = "0.1.0-pre";
@@ -277,7 +277,7 @@ public static partial class ModuleTemplate
           account persistence, content deployment or game UI inside this module.
         - Do not add a game name to shared platform code, `rook/`, `rook-core/` or
           `Re.Module.Sdk`. A base change is a separate reviewed change.
-        - Keep `distribution: "registry"`, schema 4 and `minHostApi: {{MinimumHostApi}}`.
+        - Keep `distribution: "registry"`, schema 5 and `minHostApi: {{MinimumHostApi}}`.
         - Register commands only under `{{group}}`; do not claim another module's root.
         - A test must prove the conformance surface and at least one host journey. A refusal path
           is part of the behavior, not an afterthought.
@@ -522,6 +522,7 @@ public static partial class ModuleTemplate
         $$"""
         {
           "schemaVersion": {{ModuleManifest.CurrentSchemaVersion}},
+          "packageFormat": {{ModuleManifest.CurrentPackageFormat}},
           "kind": "game",
           "distribution": "registry",
           "execution": "in-process",
@@ -546,6 +547,7 @@ public static partial class ModuleTemplate
         $$"""
         {
           "schemaVersion": {{ModuleManifest.CurrentSchemaVersion}},
+          "packageFormat": {{ModuleManifest.CurrentPackageFormat}},
           "kind": "extension",
           "distribution": "registry",
           "execution": "in-process",
@@ -589,7 +591,7 @@ public static partial class ModuleTemplate
             ];
 
             /// <inheritdoc />
-            public void Register(IModuleBuilder builder)
+            public void Configure(IModuleConfiguration builder)
             {
                 builder.AddGame(new {{stem}}GameStatus());
                 builder.AddPlugin(new PluginId("{{pluginId}}"), new {{stem}}Plugin());
@@ -669,7 +671,7 @@ public static partial class ModuleTemplate
         namespace {{name}};
 
         /// <summary>A generated external extension. It contributes one command and no game card;
-        /// add providers, daemon handlers or other shared capabilities in Register.</summary>
+        /// add providers, daemon handlers or other shared capabilities in Configure.</summary>
         public sealed class {{className}} : ILauncherModule
         {
             /// <inheritdoc />
@@ -682,7 +684,7 @@ public static partial class ModuleTemplate
             ];
 
             /// <inheritdoc />
-            public void Register(IModuleBuilder builder)
+            public void Configure(IModuleConfiguration builder)
             {
                 builder.AddPlugin(new PluginId("{{pluginId}}"), new {{stem}}Plugin());
             }
@@ -735,7 +737,7 @@ public static partial class ModuleTemplate
 
         Generated external module for Rook. The module id is `{{id}}` and the command root is
         `{{group}}`. It implements `ILauncherModule`, contributes game status and one example product
-        command, and has no reference to the launcher app or GUI. The manifest uses schema 4 and
+        command, and has no reference to the launcher app or GUI. The manifest uses schema 5 (package format 2, signature version 6) and
         declares the game catalog entry `eco:{{id}}`; keep those aligned with `GameStatus.Id`.
 
         ## Build and test
@@ -765,10 +767,10 @@ public static partial class ModuleTemplate
         ```
 
         The next `rl` invocation loads the module; a running daemon reloads after the current
-        command session. Set `"execution": "isolated"` in `module.json` to run the module's command
-        handlers in a worker process; registration still runs in the host. The manifest is unsigned
-        by default. To distribute it under pinned trust, add a digest and ECDSA signature as
-        described in `docs/module-sdk.md`.
+        command session. Contract 5 accepts only `in-process` execution and admits in-process code
+        from the protected release inventory; external executable packages are guest-only. The
+        manifest is unsigned by default. To distribute it under pinned trust, add the canonical v6
+        descriptor signature and files as described in `docs/module-sdk.md`.
 
         ## Next steps
 
@@ -786,7 +788,7 @@ public static partial class ModuleTemplate
 
         Generated external extension for Rook. The module id is `{{id}}` and the command root is
         `{{group}}`. It implements `ILauncherModule`, contributes one example product command and
-        no game card, and has no reference to the launcher app or GUI. The manifest uses schema 4,
+        no game card, and has no reference to the launcher app or GUI. The manifest uses schema 5 (package format 2, signature version 6),
         `kind: "extension"` and no `contributes.games` block.
 
         ## Build and test

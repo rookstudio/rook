@@ -2,15 +2,40 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/rookstudio/rook/main/protocol/module.schema.json",
   "title": "Rook module manifest",
-  "description": "The module.json a Rook launcher reads before it loads a module assembly. It mirrors src/Re.Modules/ModuleManifest.cs for manifest schema versions 1 through 4: schema-1 manifests need only id, assembly and entry; later fields are optional and keep the documented defaults. The host reader additionally refuses duplicate ids, self-dependencies, unknown platforms, unknown kinds, unknown execution modes and any schemaVersion outside 1..4; a schema validation is a necessary pre-flight, not a substitute for the host loader.",
+  "description": "The module.json a Rook launcher reads before it loads a module assembly. It mirrors src/Re.Modules/ModuleManifest.cs for manifest schema 5 exactly: schema 5 requires id, assembly, entry and explicit schemaVersion 5, package format 2 and (when signed) signature version 6. The host reader additionally refuses duplicate JSON properties, duplicate ids, self-dependencies, unknown platforms, unknown kinds, execution values other than in-process, any schemaVersion other than 5 and any explicit signatureVersion other than 6; a schema validation is a necessary pre-flight, not a substitute for the host loader.",
   "type": "object",
   "additionalProperties": false,
   "required": [
+    "schemaVersion",
     "id",
     "assembly",
     "entry"
   ],
   "allOf": [
+    {
+      "if": {
+        "required": [
+          "signature"
+        ],
+        "properties": {
+          "signature": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "signatureVersion",
+          "files"
+        ],
+        "properties": {
+          "signatureVersion": {
+            "const": 6
+          }
+        }
+      }
+    },
     {
       "if": {
         "required": [
@@ -102,7 +127,7 @@
       "items": {
         "$ref": "#/$defs/requirement"
       },
-      "description": "Optional, schema 4 and later. Typed dependencies with an optional version range. Each id is unique across requires, after and afterOptional; a null or empty range means '*'. Required dependencies must be installed at a version inside the range; optional dependencies order a present module but never skip the dependent when absent."
+      "description": "Optional, schema 5. Typed dependencies with an optional version range. Each id is unique across requires, after and afterOptional; a null or empty range means '*'. Required dependencies must be installed at a version inside the range; optional dependencies order a present module but never skip the dependent when absent."
     },
     "packageFormat": {
       "type": "integer",
@@ -112,14 +137,8 @@
     },
     "schemaVersion": {
       "type": "integer",
-      "enum": [
-        1,
-        2,
-        3,
-        4
-      ],
-      "default": 1,
-      "description": "Optional. Manifest schema version this file follows. The host supports 1 through 4 and refuses anything outside that range. Missing means 1. Schema 2 introduced optional ordering; schema 3 introduced 'contributes'; schema 4 introduced 'requires'."
+      "const": 5,
+      "description": "Required. Manifest schema version; the Stage 3 host requires exactly 5 and refuses every other or missing value."
     },
     "kind": {
       "type": [
@@ -131,7 +150,7 @@
         "extension",
         null
       ],
-      "description": "Optional. What the module is for: 'game' for a playable ecosystem, 'extension' or absent for account providers, tools and shared services. The host compares case-insensitively and refuses any other value. A schema-3 or later game must declare contributes.games."
+      "description": "Optional. What the module is for: 'game' for a playable ecosystem, 'extension' or absent for account providers, tools and shared services. The host compares case-insensitively and refuses any other value. A schema-5 game must declare contributes.games."
     },
     "distribution": {
       "type": [
@@ -152,11 +171,10 @@
       ],
       "enum": [
         "in-process",
-        "isolated",
         "",
         null
       ],
-      "description": "Optional. Where the module's commands run: 'in-process' (absent or empty also means in-process) inside the host, or 'isolated' in a worker process. The host trims and lower-cases the value and refuses an unknown mode before any assembly is loaded."
+      "description": "Optional. Only 'in-process' (absent or empty also means in-process) is accepted. The legacy 'isolated' worker mode was removed at the contract-5 cut and is refused before any assembly is loaded."
     },
     "version": {
       "type": "string",
@@ -269,7 +287,7 @@
           "description": "Optional. CLI command roots this module participates in for lazy composition. At most 32 roots of at most 64 characters; each starts with an ASCII letter or digit and uses letters, digits, \"-\", \"_\", \".\", or \":\". A duplicate or a root also listed in contributes.games[].roots is refused. One admitted module must register the root as a command group."
         }
       },
-      "description": "Optional, schema 3 and later. Declarative catalog contributions: game catalog entries and lazy command-root participation. A manifest that declares contributes must use schema 3, and under pinned trust it must also carry signature version 4 (version 5 when platforms are declared). A schema-3-or-later module with kind 'game' must declare at least one contributes.games entry."
+      "description": "Optional, schema 5. Declarative catalog contributions: game catalog entries and lazy command-root participation. A manifest that declares contributes must use schema 5 and signature version 6 when signed. A module with kind 'game' must declare at least one contributes.games entry."
     },
     "sha256": {
       "type": [
@@ -296,16 +314,8 @@
     },
     "signatureVersion": {
       "type": "integer",
-      "enum": [
-        1,
-        2,
-        3,
-        4,
-        5,
-        6
-      ],
-      "default": 1,
-      "description": "Optional. Which canonical text the signature covers: 1 (or absent) signs the identity and entry assembly digest only; 2 additionally signs every file named in files; 3 also signs the loader-relevant manifest declarations; 4 also signs the normalized requires dependency graph; 5 also signs the declared operating-system platforms; 6 signs the domain-separated canonical JSON descriptor (rook.module.descriptor.v6) binding the static declarations, dependency graph, schema/routes/exports/limits, package format 2 and every file size and digest. The host refuses any other value. Pinned trust requires version 4, requires version 5 when platforms are declared, and admits version 6 for descriptors."
+      "const": 6,
+      "description": "Optional for unsigned packages; when present it must be exactly 6, the Stage 3 domain-separated canonical JSON descriptor (rook.module.descriptor.v6) binding the static declarations, dependency graph, schema/routes/exports/limits, package format 2 and every file size and digest. Versions 1 through 5 are refused."
     },
     "files": {
       "type": [
@@ -315,7 +325,7 @@
       "items": {
         "$ref": "#/$defs/signedFile"
       },
-      "description": "Optional. Every file a signature-version-2 through 6 signature covers, with its declared SHA-256. Required and non-empty for those versions and must name the entry assembly; absent for version 1, where a present files list is refused. Paths are unique, relative and free of '..', a leading root, a backslash or NUL. Signature version 6 also requires each entry's byte size."
+      "description": "Optional for unsigned packages; required and non-empty whenever signatureVersion 6 or a signature is present and must name the entry assembly. Every path is unique, relative and free of '..', a leading root, a backslash or NUL; every entry declares its byte size and SHA-256."
     }
   },
   "$defs": {
@@ -349,7 +359,7 @@
           "description": "Optional. When true, a present dependency is ordered before this module but an absent or incompatible one does not skip it."
         }
       },
-      "description": "One typed dependency introduced by schema 4. The id is unique across requires, after and afterOptional."
+      "description": "One typed dependency in schema 5. The id is unique across requires, after and afterOptional."
     },
     "settingName": {
       "type": "string",

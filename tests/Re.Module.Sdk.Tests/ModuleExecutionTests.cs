@@ -5,22 +5,24 @@ using Re.Sample.ExternalModule;
 
 namespace Re.Module.Sdk.Tests;
 
-/// <summary>Execution mode is manifest metadata: the loader keeps loading and registering the
-/// module in-process, but an unknown value must be refused before assembly load and the declared
-/// mode must reach <see cref="LoadedModule"/>.</summary>
+/// <summary>Contract 5 accepts only in-process execution. The removed isolated worker mode is
+/// refused as manifest metadata before any assembly is loaded or probed.</summary>
 public sealed class ModuleExecutionTests
 {
-    [Fact]
-    public void UnknownExecutionIsRejectedBeforeAssemblyLoad()
+    [Theory]
+    [InlineData("sandbox")]
+    [InlineData("isolated")]
+    [InlineData("Isolated")]
+    public void RemovedOrUnknownExecutionIsRejectedBeforeAssemblyLoad(string execution)
     {
-        using var module = new TemporaryModule("\"execution\": \"sandbox\"");
+        using var module = new TemporaryModule($"\"execution\": \"{execution}\"");
 
         var loaded = LauncherModuleLoader.Load(module.Root, new ModuleServices());
 
         loaded.Modules.Should().BeEmpty();
         loaded.Errors.Should().Contain(error =>
-            error.Contains("execution 'sandbox'", StringComparison.Ordinal)
-            && error.Contains($"'{ModuleExecution.Isolated}'", StringComparison.Ordinal));
+            error.Contains("manifest schema", StringComparison.Ordinal)
+            || error.Contains($"execution '{execution}'", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -35,22 +37,11 @@ public sealed class ModuleExecutionTests
             .Which.Execution.Should().Be(ModuleExecution.InProcess);
     }
 
-    [Fact]
-    public void IsolatedManifestLoadsAndExposesItsExecutionMode()
-    {
-        using var module = new TemporaryModule("\"execution\": \"Isolated\"");
-
-        var loaded = LauncherModuleLoader.Load(module.Root, new ModuleServices());
-
-        loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
-        loaded.Modules.Should().ContainSingle()
-            .Which.Execution.Should().Be(ModuleExecution.Isolated);
-    }
-
     [Theory]
     [InlineData(null, ModuleExecution.InProcess)]
     [InlineData("", ModuleExecution.InProcess)]
-    [InlineData(" isolated ", ModuleExecution.Isolated)]
+    [InlineData(" in-process ", ModuleExecution.InProcess)]
+    [InlineData("isolated", "isolated")]
     [InlineData("sandbox", "sandbox")]
     public void TokensNormalizeWithoutCoercingUnknownValues(string? value, string expected) =>
         ModuleExecution.Normalize(value).Should().Be(expected);
@@ -58,9 +49,10 @@ public sealed class ModuleExecutionTests
     [Theory]
     [InlineData(null, true)]
     [InlineData("In-Process", true)]
-    [InlineData("ISOLATED", true)]
+    [InlineData("ISOLATED", false)]
+    [InlineData("isolated", false)]
     [InlineData("sandbox", false)]
-    public void SupportedTokensAreKnown(string? value, bool expected) =>
+    public void OnlyInProcessIsKnown(string? value, bool expected) =>
         ModuleExecution.IsKnown(value).Should().Be(expected);
 
     private sealed class TemporaryModule : IDisposable
@@ -84,7 +76,8 @@ public sealed class ModuleExecutionTests
                 Path.Combine(moduleDirectory, "module.json"),
                 $$"""
                 {
-                  "schemaVersion": 1,
+                  "schemaVersion": 5,
+                  "packageFormat": 2,
                   "id": "external-sample",
                   "assembly": "Re.Sample.ExternalModule.dll",
                   "entry": "Re.Sample.ExternalModule.ExternalModule"{{field}}

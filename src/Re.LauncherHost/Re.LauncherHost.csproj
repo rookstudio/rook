@@ -26,7 +26,6 @@
     <ProjectReference Include="..\Re.Host\Re.Host.csproj" />
     <ProjectReference Include="..\Re.Kernel\Re.Kernel.csproj" />
     <ProjectReference Include="..\Re.Module.Contracts\Re.Module.Contracts.csproj" />
-    <ProjectReference Include="..\Re.Module.Sdk\Re.Module.Sdk.csproj" />
     <ProjectReference Include="..\Re.Modules\Re.Modules.csproj" />
     <ProjectReference Include="..\Re.Platform.Local\Re.Platform.Local.csproj" />
     <ProjectReference Include="..\Re.Product\Re.Product.csproj" />
@@ -38,5 +37,12 @@
     <PackageReference Include="Respect.CommandLine" />
     <PackageReference Include="Respect.CommandLine.Completion" />
     <PackageReference Include="Respect.CommandLine.Process" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="../../protocol/official-enrollment.json">
+      <Link>enrollment.json</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
   </ItemGroup>
 </Project>

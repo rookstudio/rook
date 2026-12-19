@@ -162,6 +162,6 @@ public sealed class ModuleHealthTests
     {
         public string Id => id;
         public IReadOnlyList<ModuleCommandGroup> Groups => [];
-        public void Register(IModuleBuilder builder) { }
+        public void Configure(IModuleConfiguration builder) { }
     }
 }

@@ -28,7 +28,7 @@ public sealed class LauncherModuleLoaderTests
         var origin = loaded.Modules[0].Origin;
         origin.ModuleId.Should().Be("external-sample");
         origin.ManifestVersion.Should().Be("1.0.0");
-        origin.SchemaVersion.Should().Be(1);
+        origin.SchemaVersion.Should().Be(5);
         origin.GenerationId.Should().Be(loaded.GenerationId);
         origin.SnapshotPath.Should().Be(moduleDirectory);
         origin.Verification.Should().Be(nameof(ModuleVerification.Unsigned));
@@ -49,9 +49,7 @@ public sealed class LauncherModuleLoaderTests
 
         loaded.Games.Should().BeEmpty();
         loaded.Errors.Should().Contain(error =>
-            error.Contains("AddGame", StringComparison.Ordinal)
-            && !error.Contains("AddReadiness", StringComparison.Ordinal)
-            && !error.Contains("AddLauncherGame", StringComparison.Ordinal));
+            error.Contains("declares kind 'game' without contributes.games", StringComparison.Ordinal));
     }
 
 
@@ -63,7 +61,7 @@ public sealed class LauncherModuleLoaderTests
         CopySample(moduleDirectory);
         var manifestPath = Path.Combine(moduleDirectory, "module.json");
         var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(manifestPath))!.AsObject();
-        manifest["schemaVersion"] = 3;
+        manifest["schemaVersion"] = 5;
         manifest["contributes"] = System.Text.Json.Nodes.JsonNode.Parse(
             "{\"games\":[{\"id\":\"eco:external\",\"name\":\"External\"}]}");
         File.WriteAllText(manifestPath, manifest.ToJsonString());
@@ -502,7 +500,7 @@ public sealed class LauncherModuleLoaderTests
         var activeManifestPath = Path.Combine(active, "module.json");
         var activeManifest = System.Text.Json.Nodes.JsonNode.Parse(
             File.ReadAllText(activeManifestPath))!.AsObject();
-        activeManifest["schemaVersion"] = 3;
+        activeManifest["schemaVersion"] = 5;
         activeManifest["contributes"] = System.Text.Json.Nodes.JsonNode.Parse(
             "{\"commandRoots\":[\"external\"]}");
         File.WriteAllText(activeManifestPath, activeManifest.ToJsonString());
@@ -511,7 +509,7 @@ public sealed class LauncherModuleLoaderTests
         Directory.CreateDirectory(inactive);
         File.WriteAllText(
             Path.Combine(inactive, "module.json"),
-            """{"schemaVersion":1,"id":"inactive","assembly":"missing.dll","entry":"Missing","minHostApi":2}""");
+            """{"schemaVersion":5,"packageFormat":2,"id":"inactive","assembly":"missing.dll","entry":"Missing","minHostApi":5}""");
         File.WriteAllBytes(Path.Combine(inactive, "Re.UnknownInactive.dll"), [0x4d, 0x5a]);
 
         using var loaded = LauncherModuleLoader.Load(

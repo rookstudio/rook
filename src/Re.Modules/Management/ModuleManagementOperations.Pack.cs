@@ -146,7 +146,7 @@ internal sealed partial class ModuleManagementOperations
                 {
                     Sha256 = null,
                     Signature = null,
-                    SignatureVersion = ModuleSignaturePayload.EntryOnlyVersion,
+                    SignatureVersion = null,
                     Files = null,
                 };
             }

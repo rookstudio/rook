@@ -24,12 +24,13 @@ public sealed class ModuleShowTests
             await File.WriteAllTextAsync(Path.Combine(module, "Catalog.dll"), "not an assembly");
             await File.WriteAllTextAsync(Path.Combine(module, "module.json"), """
                 {
-                  "schemaVersion": 3,
+                  "schemaVersion": 5,
+                  "packageFormat": 2,
                   "kind": "game",
                   "id": "catalog",
                   "assembly": "Catalog.dll",
                   "entry": "Catalog.Module",
-                  "minHostApi": 3,
+                  "minHostApi": 5,
                   "contributes": {
                     "games": [
                       { "id": "eco:catalog", "name": "Catalog Game" }
@@ -72,17 +73,18 @@ public sealed class ModuleShowTests
             await File.WriteAllTextAsync(Path.Combine(module, "Catalog.dll"), "not an assembly");
             await File.WriteAllTextAsync(Path.Combine(module, "module.json"), $$"""
                 {
-                  "schemaVersion": 3,
+                  "schemaVersion": 5,
+                  "packageFormat": 2,
                   "kind": "game",
                   "id": "catalog",
                   "assembly": "Catalog.dll",
                   "entry": "Catalog.Module",
-                  "minHostApi": 3,
+                  "minHostApi": 5,
                   "sha256": "{{digest}}",
                   "signature": "AAAA",
                   "signatureAlgorithm": "ecdsa-p256-sha256",
-                  "signatureVersion": 3,
-                  "files": [{ "path": "Catalog.dll", "sha256": "{{digest}}" }],
+                  "signatureVersion": 6,
+                  "files": [{ "path": "Catalog.dll", "sha256": "{{digest}}", "bytes": 1 }],
                   "contributes": {
                     "games": [{ "id": "eco:catalog", "name": "Catalog Game" }]
                   }

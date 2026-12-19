@@ -23,7 +23,9 @@ public sealed class ModuleTrustMultiKeyTests
         var primaryPath = WriteKey(tree, "primary", primary);
         var secondaryPath = WriteKey(tree, "secondary", secondary);
         var digest = ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, "Entry.dll"));
-        var signature = Sign(secondary, "multi", digest);
+        var files = new[] { new ModuleSignedFile("Entry.dll", digest, 3) };
+        var declarations = Declarations("Entry.dll");
+        var signature = Sign(secondary, "multi", digest, files, declarations);
 
         var policy = new ModuleTrustPolicy(ModuleTrustMode.Permissive)
         {
@@ -41,15 +43,18 @@ public sealed class ModuleTrustMultiKeyTests
             digest,
             signature,
             ModuleTrustVerifier.SignatureAlgorithm,
-            1,
+            ModuleContract.Version,
             Permissions,
             directory,
             policy,
             null,
-            null);
+            null,
+            signatureVersion: ModuleSignaturePayload.JsonDescriptorVersion,
+            files: files,
+            declarations: declarations);
 
         check.Error.Should().BeNull();
-        check.Verification.Should().Be(ModuleVerification.SignedEntryOnly);
+        check.Verification.Should().Be(ModuleVerification.Signed);
         check.SignerId.Should().Be("secondary");
         check.SignerSha256.Should().Be(ModuleTrustVerifier.ComputeSignerHash(secondary));
     }
@@ -66,6 +71,8 @@ public sealed class ModuleTrustMultiKeyTests
         using var secondary = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         using var foreign = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var digest = ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, "Entry.dll"));
+        var files = new[] { new ModuleSignedFile("Entry.dll", digest, 3) };
+        var declarations = Declarations("Entry.dll");
         var policy = new ModuleTrustPolicy(ModuleTrustMode.Permissive)
         {
             Keys =
@@ -80,14 +87,17 @@ public sealed class ModuleTrustMultiKeyTests
             "1.0.0",
             "Entry.dll",
             digest,
-            Sign(foreign, "foreign", digest),
+            Sign(foreign, "foreign", digest, files, declarations),
             ModuleTrustVerifier.SignatureAlgorithm,
-            1,
+            ModuleContract.Version,
             Permissions,
             directory,
             policy,
             null,
-            null);
+            null,
+            signatureVersion: ModuleSignaturePayload.JsonDescriptorVersion,
+            files: files,
+            declarations: declarations);
 
         check.Verification.Should().Be(ModuleVerification.Unsigned);
         check.Error.Should().Contain("signature")
@@ -239,6 +249,19 @@ public sealed class ModuleTrustMultiKeyTests
         File.Copy(source, Path.Combine(directory, Path.GetFileName(source)), overwrite: true);
     }
 
+    private static ModuleSignatureDeclarations Declarations(string assembly) => new(
+        5,
+        Kind: null,
+        Distribution: null,
+        assembly,
+        assembly == "Entry.dll" ? "Entry.Module" : "Re.Sample.ExternalModule.ExternalModule",
+        Execution: null,
+        ContractVersion: null,
+        After: [],
+        AfterOptional: [],
+        Settings: [],
+        Capabilities: []);
+
     private static void WriteSignedManifest(string directory, ECDsa key)
     {
         const string assembly = "Re.Sample.ExternalModule.dll";
@@ -250,8 +273,10 @@ public sealed class ModuleTrustMultiKeyTests
             .OrderBy(path => path, StringComparer.Ordinal)
             .Select(path => new ModuleSignedFile(
                 path,
-                ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, path))))
+                ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, path)),
+                new FileInfo(Path.Combine(directory, path)).Length))
             .ToArray();
+        var declarations = Declarations(assembly);
         var payload = new ModuleSignaturePayload(
             "external-sample",
             "1.0.0",
@@ -259,20 +284,9 @@ public sealed class ModuleTrustMultiKeyTests
             ModuleContract.Version,
             [])
         {
-            SignatureVersion = ModuleSignaturePayload.DependencyGraphVersion,
+            SignatureVersion = ModuleSignaturePayload.JsonDescriptorVersion,
             Files = files,
-            Declarations = new ModuleSignatureDeclarations(
-                1,
-                Kind: null,
-                Distribution: null,
-                assembly,
-                "Re.Sample.ExternalModule.ExternalModule",
-                Execution: null,
-                ContractVersion: null,
-                After: [],
-                AfterOptional: [],
-                Settings: [],
-                Capabilities: []),
+            Declarations = declarations,
         };
         var signature = Convert.ToBase64String(
             key.SignData(
@@ -283,7 +297,8 @@ public sealed class ModuleTrustMultiKeyTests
             Path.Combine(directory, "module.json"),
             System.Text.Json.JsonSerializer.Serialize(new
             {
-                schemaVersion = 1,
+                schemaVersion = 5,
+                packageFormat = 2,
                 id = "external-sample",
                 version = "1.0.0",
                 assembly,
@@ -293,7 +308,7 @@ public sealed class ModuleTrustMultiKeyTests
                 sha256 = digest,
                 signature,
                 signatureAlgorithm = ModuleTrustVerifier.SignatureAlgorithm,
-                signatureVersion = ModuleSignaturePayload.DependencyGraphVersion,
+                signatureVersion = ModuleSignaturePayload.JsonDescriptorVersion,
                 files,
             }));
     }
@@ -312,21 +327,25 @@ public sealed class ModuleTrustMultiKeyTests
         var document = new ModuleRevocationDocument(
             IssuedAt: now.AddHours(-1),
             ExpiresAt: now.AddDays(30));
-        var signed = document with
-        {
-            Signature = Convert.ToBase64String(signer.SignData(
-                document.CanonicalBytes(),
-                HashAlgorithmName.SHA256,
-                DSASignatureFormat.IeeeP1363FixedFieldConcatenation)),
-        };
+        var signed = document.Sign(signer);
         var path = tree.PathFor("revocations.json");
-        File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(signed));
+        File.WriteAllText(path, signed.ToSignedJson());
         return path;
     }
 
-    private static string Sign(ECDsa key, string id, string digest)
+    private static string Sign(
+        ECDsa key,
+        string id,
+        string digest,
+        IReadOnlyList<ModuleSignedFile> files,
+        ModuleSignatureDeclarations declarations)
     {
-        var payload = new ModuleSignaturePayload(id, "1.0.0", digest, 1, Permissions);
+        var payload = new ModuleSignaturePayload(id, "1.0.0", digest, ModuleContract.Version, Permissions)
+        {
+            SignatureVersion = ModuleSignaturePayload.JsonDescriptorVersion,
+            Files = files,
+            Declarations = declarations,
+        };
         return Convert.ToBase64String(
             key.SignData(
                 payload.CanonicalBytes(),

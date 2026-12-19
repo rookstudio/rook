@@ -204,7 +204,7 @@ public interface INetplayGame
 ```
 
 `NetplayGameRegistry` is seeded in every `ModuleServices`, so a game module and the provider may
-load in either order. A game module registers its adapter during `Register`; the base launcher
+load in either order. A game module registers its adapter during `Configure`; the base launcher
 still knows nothing about specific games. `Find` prefers an exact game id and then accepts the
 `eco:`-qualified alias (and its inverse short form), so an invite naming `eco:minecraft` finds the
 Minecraft adapter without changing adapter ids or the wire format. The official netplay module

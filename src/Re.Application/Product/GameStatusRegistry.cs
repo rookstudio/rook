@@ -9,7 +9,6 @@ namespace Re.Product;
 public sealed class GameStatusRegistry : IGameStatusRegistry
 {
     private const string GamesListOperation = "games.list";
-    private const string SandboxUnavailable = "sandbox.unavailable";
     private readonly Lock _gate = new();
     private readonly ProviderRegistry<string, IGameStatus> _games =
         new(StringComparer.Ordinal, ProviderConflictPolicy.FirstWins);
@@ -21,7 +20,7 @@ public sealed class GameStatusRegistry : IGameStatusRegistry
     private IReadOnlyList<GameStatusConflict> _conflicts = [];
     private long _revision;
 
-    private readonly record struct ProviderOwnership(string ModuleId, bool Isolated);
+    private readonly record struct ProviderOwnership(string ModuleId);
 
     private readonly record struct ProviderSnapshot(
         IGameStatusProvider Provider,
@@ -73,15 +72,12 @@ public sealed class GameStatusRegistry : IGameStatusRegistry
     public void AddProvider(IGameStatusProvider provider) =>
         AddProviderCore(provider, ownership: null);
 
-    /// <summary>Registers a provider together with the module ownership and execution mode the
-    /// loader recorded for it. Isolated providers are refused before their code runs.</summary>
-    internal void AddProviderWithOwner(
-        IGameStatusProvider provider,
-        string moduleId,
-        bool isolated)
+    /// <summary>Registers a provider together with the module ownership the loader recorded for
+    /// it so contribution authorization can attribute it without reflection.</summary>
+    internal void AddProviderWithOwner(IGameStatusProvider provider, string moduleId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(moduleId);
-        AddProviderCore(provider, new ProviderOwnership(moduleId, isolated));
+        AddProviderCore(provider, new ProviderOwnership(moduleId));
     }
 
     private void AddProviderCore(IGameStatusProvider provider, ProviderOwnership? ownership)
@@ -247,32 +243,9 @@ public sealed class GameStatusRegistry : IGameStatusRegistry
         ProviderSnapshot provider,
         Action<object, string>? authorizer)
     {
-        if (provider.Ownership is { Isolated: true } isolated)
-        {
-            throw Refusal(
-                SandboxUnavailable,
-                $"Module '{isolated.ModuleId}' contribution "
-                + $"'{provider.Provider.GetType().FullName}' requires the sandbox for operation "
-                + $"'{GamesListOperation}'; sandbox worker admission is closed in this build.",
-                isolated.ModuleId,
-                GamesListOperation);
-        }
+        _ = provider;
         authorizer?.Invoke(provider.Provider, GamesListOperation);
     }
-
-    private static ApiException Refusal(
-        string code,
-        string message,
-        string moduleId,
-        string operation) =>
-        new(new ApiError(
-            code,
-            message,
-            new Dictionary<string, string>(StringComparer.Ordinal)
-            {
-                ["moduleId"] = moduleId,
-                ["operation"] = operation,
-            }));
 
     /// <inheritdoc />
     public IReadOnlyCollection<string> StaticIds

@@ -47,6 +47,7 @@ manifest = source("src/Re.Modules/ModuleManifest.cs")
 template = source("src/Re.Modules/ModuleTemplate.cs")
 trust = source("src/Re.Modules/ModuleTrust.cs")
 abi = source("src/Re.Modules/ModuleAbi.cs")
+descriptor = source("src/Re.Modules/CanonicalModuleDescriptor.cs")
 
 
 def trust_modes(text: str) -> str | None:
@@ -86,27 +87,14 @@ expected: dict[str, str | None] = {
     "sdk.package-line": constant(
         template, r'public const string DefaultContractsVersion = "([^"]+)";',
         "ModuleTemplate.DefaultContractsVersion"),
-    "signature.entry-only": constant(
-        trust, r"public const int EntryOnlyVersion = (\d+);",
-        "ModuleSignaturePayload.EntryOnlyVersion"),
-    "signature.all-files": constant(
-        trust, r"public const int AllFilesVersion = (\d+);",
-        "ModuleSignaturePayload.AllFilesVersion"),
-    "signature.manifest-and-files": constant(
-        trust, r"public const int ManifestAndFilesVersion = (\d+);",
-        "ModuleSignaturePayload.ManifestAndFilesVersion"),
-    "signature.dependency-graph": constant(
-        trust, r"public const int DependencyGraphVersion = (\d+);",
-        "ModuleSignaturePayload.DependencyGraphVersion"),
-    "signature.platforms": constant(
-        trust, r"public const int PlatformsVersion = (\d+);",
-        "ModuleSignaturePayload.PlatformsVersion"),
-    "execution.modes": ",".join(filter(None, [
-        constant(manifest, r'public const string InProcess = "([^"]+)";',
-                 "ModuleExecution.InProcess"),
-        constant(manifest, r'public const string Isolated = "([^"]+)";',
-                 "ModuleExecution.Isolated"),
-    ])) or None,
+    "package.format": constant(
+        descriptor, r"internal const int CurrentPackageFormat = (\d+);",
+        "ModuleDescriptorCanonical.CurrentPackageFormat"),
+    "signature.version": constant(
+        descriptor, r"internal const int CurrentSignatureVersion = (\d+);",
+        "ModuleDescriptorCanonical.CurrentSignatureVersion"),
+    "execution.modes": constant(manifest, r'public const string InProcess = "([^"]+)";',
+        "ModuleExecution.InProcess") or None,
     "distribution.values": ",".join(filter(None, [
         constant(manifest, r'public const string Bundled = "([^"]+)";',
                  "ModuleDistributions.Bundled"),
@@ -201,15 +189,10 @@ if all(expected[key] is not None for key in
        ("manifest.schema.minimum", "manifest.schema.current")):
     if int(expected["manifest.schema.minimum"]) > int(expected["manifest.schema.current"]):
         fail("source: ModuleManifest.MinimumSchemaVersion exceeds CurrentSchemaVersion")
-signature_numbers = [
-    int(expected[key]) for key in
-    ("signature.entry-only", "signature.all-files", "signature.manifest-and-files",
-     "signature.dependency-graph", "signature.platforms")
-    if expected[key] is not None]
-if len(signature_numbers) == 5 and (
-        signature_numbers != sorted(signature_numbers)
-        or len(set(signature_numbers)) != 5):
-    fail(f"source: signature versions are not five increasing values: {signature_numbers}")
+if expected.get("signature.version") != "6":
+    fail(f"source: signature.version must be 6, got {expected.get('signature.version')!r}")
+if expected.get("package.format") != "2":
+    fail(f"source: package.format must be 2, got {expected.get('package.format')!r}")
 
 # The "what a module must declare" table must cover every host API from 1 through the generated
 # module default, so a contract bump cannot leave a stale row set behind.
@@ -239,12 +222,8 @@ platform_tokens = set(normalize("platform.tokens", expected["platform.tokens"] o
 kind_tokens = set(normalize("kind.tokens", expected["kind.tokens"] or ""))
 distribution_tokens = set(normalize("distribution.values", expected["distribution.values"] or ""))
 execution_tokens = set(normalize("execution.modes", expected["execution.modes"] or ""))
-signature_tokens = {
-    int(expected[key]) for key in
-    ("signature.entry-only", "signature.all-files", "signature.manifest-and-files",
-     "signature.dependency-graph", "signature.platforms")
-    if expected[key]
-}
+signature_tokens = {int(expected["signature.version"])} if expected.get("signature.version") else set()
+package_format = int(expected["package.format"]) if expected.get("package.format") else 2
 
 for path in manifest_paths:
     label = str(path.relative_to(root))
@@ -254,11 +233,16 @@ for path in manifest_paths:
         fail(f"{label}: not valid JSON: {error}")
         continue
 
-    schema = data.get("schemaVersion", minimum_schema)
-    if isinstance(schema, bool) or not isinstance(schema, int) \
-            or not minimum_schema <= schema <= maximum_schema:
-        fail(f"{label}: schemaVersion {schema!r} is outside "
-             f"{minimum_schema}..{maximum_schema}")
+    if "schemaVersion" not in data:
+        fail(f"{label}: schemaVersion is required (exact schema {maximum_schema})")
+        schema = None
+    else:
+        schema = data.get("schemaVersion")
+        if isinstance(schema, bool) or not isinstance(schema, int) \
+                or schema != maximum_schema or minimum_schema != maximum_schema:
+            fail(f"{label}: schemaVersion {schema!r} must equal exact schema {maximum_schema}")
+    if data.get("packageFormat", package_format) != package_format:
+        fail(f"{label}: packageFormat {data.get('packageFormat')!r} must equal {package_format}")
 
     min_host_api = data.get("minHostApi", 1)
     if isinstance(min_host_api, bool) or not isinstance(min_host_api, int) \
@@ -296,19 +280,10 @@ for path in manifest_paths:
     if signature is not None and (isinstance(signature, bool) or signature not in signature_tokens):
         fail(f"{label}: signatureVersion {signature!r} is not one of {sorted(signature_tokens)}")
 
-    if "afterOptional" in data and isinstance(schema, int) and schema < 2:
-        fail(f"{label}: afterOptional requires schemaVersion 2 or newer")
-
-    if data.get("contributes") is not None and isinstance(schema, int) and schema < 3:
-        fail(f"{label}: contributes requires schemaVersion 3")
-
-    if data.get("requires") is not None and isinstance(schema, int) and schema < 4:
-        fail(f"{label}: requires requires schemaVersion 4")
-
-    if str(kind).lower() == "game" and isinstance(schema, int) and schema >= 3:
+    if str(kind).lower() == "game":
         games = (data.get("contributes") or {}).get("games") or []
         if not games:
-            fail(f"{label}: a schema-3+ game must declare contributes.games")
+            fail(f"{label}: a game manifest must declare contributes.games")
 
 # The negative probe mutates only temporary copies; the checked-in documents are never written.
 if not failures:

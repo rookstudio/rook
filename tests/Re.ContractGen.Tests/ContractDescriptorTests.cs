@@ -33,7 +33,7 @@ public sealed class ContractDescriptorTests
         schema.Digest.Should().Be(
             "878a65c2738240d606403e10a4dce868b7c6d2831c5e78ce898927161bc3a0ea");
         ContractDescriptorGenerator.Digest(schema)
-            .Should().Be("4eb2578676488af3b1786e3770c6b226eabde3e46f1a307440fc79fc352d0aa8");
+            .Should().Be("99d1063816d90d70e6664456648a60cf6f8d51ead1ef5dd3eda6be30f0d37868");
 
         var document = ContractDescriptorGenerator.BuildDocument(schema);
         ModuleDescriptorCanonical.Validate(document).Should().BeNull();
@@ -54,7 +54,7 @@ public sealed class ContractDescriptorTests
         root.GetProperty("publisher").GetString().Should().Be("org.example");
         root.GetProperty("id").GetString().Should().Be("fixture-catalog");
         root.GetProperty("version").GetString().Should().Be("1.2.3");
-        root.GetProperty("minHostApi").GetInt32().Should().Be(4);
+        root.GetProperty("minHostApi").GetInt32().Should().Be(5);
         root.GetProperty("packageFormat").GetInt32().Should().Be(2);
         root.GetProperty("signatureVersion").GetInt32().Should().Be(6);
         root.GetProperty("permissions").EnumerateArray().Select(item => item.GetString())
@@ -63,7 +63,7 @@ public sealed class ContractDescriptorTests
             "9a4a8d8621b98d9675e5b5b805fc5673ae0fbbc2b71452b93ea19be3bb36570d");
 
         var declarations = root.GetProperty("declarations");
-        declarations.GetProperty("schemaVersion").GetInt32().Should().Be(4);
+        declarations.GetProperty("schemaVersion").GetInt32().Should().Be(5);
         declarations.GetProperty("assembly").GetString().Should().Be("Fixture.Module.dll");
         declarations.GetProperty("entry").GetString().Should().Be("Fixture.Module.Entry");
         declarations.GetProperty("after").EnumerateArray().Select(item => item.GetString())

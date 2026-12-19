@@ -36,11 +36,11 @@ manifest="$root/output/$module/module.json"
     exit 1
 }
 id=$(jq -r '.id' "$manifest")
-jq -e '.schemaVersion == 4
-    and .minHostApi == 4
+jq -e '.schemaVersion == 5
+    and .minHostApi == 5
     and (.contributes.games | length) == 1
     and .contributes.games[0].id == ("eco:" + .id)' "$manifest" >/dev/null || {
-    printf 'module new did not produce a schema-4 game catalog\n' >&2
+    printf 'module new did not produce a schema-5 game catalog\n' >&2
     cat "$manifest" >&2
     exit 1
 }
@@ -99,7 +99,27 @@ env -u RL_MODULES \
     cat "$root/install.log" >&2
     exit 1
 }
+# Stage 3 admits only exact protected release-inventory members for in-process execution. Place
+# the generated fixture in a throwaway release image and bind it with the generated inventory
+# instead of bypassing production admission.
+release_root="$root/release/modules"
+mkdir -p "$release_root"
+cp -R "$publish" "$release_root/$id"
+inventory="$root/release/release-inventory.json"
+inventory_tool="$PWD/tools/Re.ReleaseInventory/bin/Release/net10.0/Re.ReleaseInventory.dll"
+[ -f "$inventory_tool" ] || inventory_tool="$PWD/tools/Re.ReleaseInventory/bin/Debug/net10.0/Re.ReleaseInventory.dll"
+[ -f "$inventory_tool" ] || {
+    printf 'module template check: release inventory generator is missing\n' >&2
+    exit 1
+}
+dotnet "$inventory_tool" build "$release_root" "template-$id" "$rid" "$inventory" >/dev/null || {
+    printf 'module template check: could not generate the fixture release inventory\n' >&2
+    exit 1
+}
 env -u RL_MODULES \
+    "RL_RELEASE_INVENTORY=$inventory" \
+    "RL_RELEASE_ROOT=$release_root" \
+    "RL_MODULES=$release_root" \
     HOME="$root/home" \
     DOTNET_CLI_HOME="$root/dotnet" \
     XDG_STATE_HOME="$root/state" \

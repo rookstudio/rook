@@ -10,6 +10,7 @@
     <PackageReference Include="BouncyCastle.Cryptography" />
     <PackageReference Include="SharpCompress" />
     <PackageReference Include="System.IO.Hashing" />
+    <PackageReference Include="SkiaSharp" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" />

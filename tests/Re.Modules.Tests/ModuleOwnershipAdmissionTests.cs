@@ -77,10 +77,10 @@ public sealed class ModuleOwnershipAdmissionTests
             Path.Combine(directory, "module.json"),
             new JsonObject
             {
-                ["schemaVersion"] = 1,
+                ["schemaVersion"] = 5,
                 ["id"] = moduleId,
                 ["assembly"] = Path.GetFileName(assembly.Location),
-                ["minHostApi"] = 3,
+                ["minHostApi"] = 5,
                 ["entry"] = typeof(T).FullName,
             }.ToJsonString());
         return LauncherModuleLoader.Load(tree.PathFor("modules"), new ModuleServices());
@@ -93,7 +93,7 @@ public sealed class UndeclaredOwnerFixtureModule : ILauncherModule
 
     public IReadOnlyList<ModuleCommandGroup> Groups => [];
 
-    public void Register(IModuleBuilder builder)
+    public void Configure(IModuleConfiguration builder)
     {
         builder.AddPlugin(new PluginId("re.ownership.fixture"), new FixturePlugin());
         builder.AddGame(new FixtureGame("eco:ownership"), new PluginId("re.ownership.missing"));
@@ -106,7 +106,7 @@ public sealed class UndeclaredAttachmentFixtureModule : ILauncherModule
 
     public IReadOnlyList<ModuleCommandGroup> Groups => [];
 
-    public void Register(IModuleBuilder builder)
+    public void Configure(IModuleConfiguration builder)
     {
         builder.AddPlugin(new PluginId("re.ownership.fixture"), new FixturePlugin());
         builder.Attach(new PluginId("re.ownership.missing"), new FixtureAttachment());
@@ -119,7 +119,7 @@ public sealed class ValidOwnerFixtureModule : ILauncherModule
 
     public IReadOnlyList<ModuleCommandGroup> Groups => [];
 
-    public void Register(IModuleBuilder builder)
+    public void Configure(IModuleConfiguration builder)
     {
         builder.AddPlugin(new PluginId("re.ownership.fixture"), new FixturePlugin());
         builder.AddGame(new FixtureGame("eco:ownership"), new PluginId("re.ownership.fixture"));

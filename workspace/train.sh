@@ -92,6 +92,15 @@ for repo in "${order[@]}"; do
     '. + [{repo: $repo, commit: $commit, gate: $gate}]' <<< "$results")
 done
 
+if [ -x "$workspace_root/rook/artifacts/rl-publish/rl" ] && \
+   [ -f "$workspace_root/rook-registry/scripts/build-revocations.sh" ]; then
+  ws_step 'workspace registry enrollment integration'
+  (cd "$workspace_root/rook" && \
+    RookRegistryRoot="$workspace_root/rook-registry" \
+    bash scripts/check-registry-install.sh) || \
+    ws_fail 'workspace registry enrollment integration failed'
+fi
+
 out=$workspace_root/rook/artifacts/workspace
 mkdir -p "$out"
 jq -n --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson gates "$results" \

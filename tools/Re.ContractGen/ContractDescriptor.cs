@@ -251,7 +251,7 @@ internal static class ContractDescriptorParser
     {
         const string basePath = "schema.descriptor.declarations";
         var root = ReadObject(element, basePath, DeclarationFields);
-        var schemaVersion = OptionalInt(root, basePath, "schemaVersion", 1, 1, 5);
+        var schemaVersion = OptionalInt(root, basePath, "schemaVersion", 0, 5, 5);
         var kind = OptionalString(root, basePath, "kind", 32);
         var distribution = OptionalString(root, basePath, "distribution", 32);
         var assembly = StringValue(

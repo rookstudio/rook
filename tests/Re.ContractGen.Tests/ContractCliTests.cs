@@ -40,6 +40,10 @@ public sealed class ContractCliTests
                 .Should().BeTrue();
             File.Exists(Path.Combine(outputDirectory, ContractCodeGenerator.HandlersFileName))
                 .Should().BeTrue();
+            File.Exists(Path.Combine(outputDirectory, ContractCodeGenerator.ClientsFileName))
+                .Should().BeTrue();
+            File.Exists(Path.Combine(outputDirectory, ContractCodeGenerator.TestBrokerFileName))
+                .Should().BeTrue();
 
             var witOutput = new StringWriter();
             var witError = new StringWriter();

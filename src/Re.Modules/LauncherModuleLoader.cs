@@ -264,12 +264,8 @@ public sealed class LauncherModuleSet : IDisposable
         Modules.FirstOrDefault(module => module.Plugins.Any(plugin => plugin.Id == pluginId))?.Origin;
 
     /// <summary>Maps a contributed plugin to the trust tier the composition should claim:
-    /// <see cref="TrustLevel.Signed"/> only when the module's signature covered every listed file.
-    /// A version-1 signature covers the entry assembly alone and is therefore reported as
-    /// <see cref="TrustLevel.Unsigned"/>: its evidence stays available through
-    /// <see cref="VerificationOf"/> as <see cref="ModuleVerification.SignedEntryOnly"/>, but it is
-    /// not a claim about the bytes the loader executes. Digest-only is not a publisher identity
-    /// either.</summary>
+    /// <see cref="TrustLevel.Signed"/> only when the module's version-6 signature covered every
+    /// listed file and declaration. Digest-only is not a publisher identity.</summary>
     public TrustLevel TrustLevelOf(PluginId pluginId) =>
         VerificationOf(pluginId) is ModuleVerification.Signed
             ? TrustLevel.Signed
@@ -713,9 +709,35 @@ public static class LauncherModuleLoader
             var admittedManifests = new List<ModuleManifest>(manifests.Count);
             foreach (var manifest in manifests)
             {
+                var packageDigest = manifest.Sha256;
+                if (string.IsNullOrWhiteSpace(packageDigest))
+                {
+                    var assemblyPath = ModulePackageInspector.ResolveAssemblyPath(
+                        manifest.Directory,
+                        manifest.Assembly);
+                    if (assemblyPath is null)
+                    {
+                        result.Errors.Add(
+                            $"Module '{manifest.Id}' assembly '{manifest.Assembly}' escapes its "
+                            + "module directory; refusing before revocation digest hashing.");
+                        continue;
+                    }
+                    try
+                    {
+                        packageDigest = ModuleTrustVerifier.ComputeSha256(assemblyPath);
+                    }
+                    catch (Exception exception) when (exception is IOException
+                        or UnauthorizedAccessException)
+                    {
+                        result.Errors.Add(
+                            $"Module '{manifest.Id}' package digest could not be computed for "
+                            + $"revocation admission: {exception.Message}");
+                        continue;
+                    }
+                }
                 var decision = revocationGate.Check(
                     manifest,
-                    packageDigest: null,
+                    packageDigest,
                     now ?? DateTimeOffset.UtcNow);
                 if (!decision.Admitted)
                 {
@@ -1136,7 +1158,7 @@ public static class LauncherModuleLoader
                 var liveGames = staged.Find<IGameStatusRegistry>();
                 var stagedGames = liveGames is null
                     ? null
-                    : new StagedGameStatusRegistry(liveGames, manifest.Id, execution);
+                    : new StagedGameStatusRegistry(liveGames, manifest.Id);
                 if (stagedGames is not null)
                     staged.ReplaceForHost<IGameStatusRegistry>(stagedGames);
                 var sourcesBefore = dynamicSources?.Sources;
@@ -1156,7 +1178,7 @@ public static class LauncherModuleLoader
                         staged.ReplaceForHost(sharedOptions.WithSettings(manifest.Settings));
                     try
                     {
-                        module.Register(builder);
+                        module.Configure(builder);
                     }
                     catch (Exception exception) when (exception is not OperationCanceledException)
                     {
@@ -2775,7 +2797,7 @@ public static class LauncherModuleLoader
         return manifest.Contributes?.CommandRoots?.Contains(root, StringComparer.Ordinal) == true;
     }
 
-    private sealed class ModuleBuilder(ModuleServices services) : IModuleBuilder
+    private sealed class ModuleBuilder(ModuleServices services) : IModuleConfiguration
     {
         public ModuleServices Services { get; } = services;
 

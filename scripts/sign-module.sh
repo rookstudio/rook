@@ -2,15 +2,10 @@
 # Sign one module.json with an ECDSA P-256 key. The private key never enters the
 # launcher; this script is a publisher-side helper.
 #
-# Default is signature version 5: the signature covers every file below the
-# package directory except module.json, the manifest declarations the loader acts on
-# (entry point, kind, distribution, execution, settings, capabilities, games, command
-# roots and requires graph), and the declared operating-system platforms. Version 4
-# binds the graph and command roots but not platforms; version 3 binds the declarations
-# but not the graph; version 2 covers files only; version 1 covers the entry assembly
-# digest only. --v6 emits domain-separated canonical JSON over the static descriptor,
-# package format 2, declarations, dependency graph, routes/schemas/exports/imports/scopes/limits
-# and sorted file sizes and digests. Pass --v4, --v3, --v2 or --v1 to emit an older payload.
+# Contract 5 accepts only signature version 6: the domain-separated canonical JSON
+# descriptor over package format 2, the manifest declarations, dependency graph,
+# routes/schemas/exports/imports/scopes/limits and every covered file's path, byte size
+# and SHA-256. Earlier line-oriented versions are refused by the signer and launcher.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -18,28 +13,31 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$root/scripts/lib/contract-gen.sh"
 
 usage() {
-  printf 'Usage: %s <package-directory> <ec-private-key.pem> [--v1|--v2|--v3|--v4|--v6]\n' "$0" >&2
+  printf 'Usage: %s <package-directory> <ec-private-key.pem> [--v6]\n' "$0" >&2
 }
 
-signature_version=5
 positional=()
 for argument in "$@"; do
   case "$argument" in
-    --v1) signature_version=1 ;;
-    --v2) signature_version=2 ;;
-    --v3) signature_version=3 ;;
-    --v4) signature_version=4 ;;
-    --v6) signature_version=6 ;;
+    --v6) ;;
+    --v1|--v2|--v3|--v4|--v5)
+      printf 'sign-module: legacy signature payload %s is refused; contract 5 accepts only --v6\n' \
+        "$argument" >&2
+      exit 2
+      ;;
     --help|-h) usage; exit 0 ;;
+    -*) printf 'sign-module: unknown option %s\n' "$argument" >&2; usage; exit 2 ;;
     *) positional+=("$argument") ;;
   esac
 done
 package="${positional[0]:-}"
 key="${positional[1]:-}"
-[ -d "$package" ] && [ -f "$package/module.json" ] && [ -f "$key" ] || {
+[ "${#positional[@]}" -eq 2 ] && [ -d "$package" ] && [ -f "$package/module.json" ] \
+  && [ -f "$key" ] || {
   usage
   exit 1
 }
+
 # An official module key is release-environment material. Refuse it from a developer shell
 # unless the operator explicitly acknowledges a manual release; generated drill keys are allowed.
 official_module=4d441e2f5f99e67aac00bc0c2cc6d7c5573899c7ac80a1c6434cac9a93ee5dca
@@ -52,184 +50,54 @@ fi
 
 id=$(jq -r '.id' "$package/module.json")
 version=$(jq -r '.version // "0.0.0"' "$package/module.json")
-minimum=$(jq -r '.minHostApi // 1' "$package/module.json")
 assembly=$(jq -r '.assembly' "$package/module.json")
 [ -f "$package/$assembly" ] || {
   printf 'Assembly %s is missing from %s\n' "$assembly" "$package" >&2
   exit 1
 }
 sha=$(sha256sum "$package/$assembly" | cut -d' ' -f1)
-permissions=$(jq -r '(.permissions // []) | sort | join(",")' "$package/module.json")
 
 payload=$(mktemp)
 trap 'rm -f "$payload" "${payload}.sig" "${payload}.files" "${payload}.files.json"' EXIT
 
-if [ "$signature_version" -eq 1 ]; then
-  # Version 1 canonical text: identity, entry digest and sorted permissions only.
-  printf '%s\n%s\n%s\n%s\n%s\n' "$id" "$version" "$sha" "$minimum" "$permissions" >"$payload"
-elif [ "$signature_version" -eq 6 ]; then
-  # Version 6 canonical JSON is emitted by the shared Re.ContractGen descriptor emitter: a
-  # UTF-8 domain prefix followed by one deterministic descriptor document binding the
-  # declarations, dependency graph, games, command roots, package format, routes, schemas,
-  # exports/imports/scopes/limits and every covered file size and digest. Shell signing and the
-  # launcher verifier share the same code; no jq copy of the canonical shape exists.
-  files_tsv="${payload}.files"
-  : >"$files_tsv"
-  (
-    cd "$package"
-    find . -type f ! -name module.json -printf '%P\n'
-  ) | LC_ALL=C sort | while IFS= read -r relative; do
-    [ -n "$relative" ] || continue
-    digest=$(sha256sum "$package/$relative" | cut -d' ' -f1)
-    bytes=$(wc -c <"$package/$relative" | tr -d '[:space:]')
-    printf '%s\t%s\t%s\n' "$relative" "$digest" "$bytes" >>"$files_tsv"
-  done
-  [ -s "$files_tsv" ] || {
-    printf 'No files to sign in %s\n' "$package" >&2
-    exit 1
-  }
-  grep -qxF "$assembly"$'\t'"$sha"$'\t'"$(wc -c <"$package/$assembly" | tr -d '[:space:]')" "$files_tsv" || {
-    printf 'Entry assembly %s is not in the generated file list\n' "$assembly" >&2
-    exit 1
-  }
-  jq -R -s '
-    split("\n")
-    | map(select(length > 0) | split("\t") | {path: .[0], sha256: .[1], bytes: (.[2] | tonumber)})
-  ' "$files_tsv" >"${payload}.files.json"
-  rook_contract_gen signing-payload \
-    "$package/module.json" "${payload}.files.json" \
-    --signature-version 6 --output "$payload"
-else
-  # Version 2, 3 and 4 cover every file except module.json itself. Paths are relative
-  # to the package directory, use forward slashes and are sorted by ordinal path.
-  files_tsv="${payload}.files"
-  : >"$files_tsv"
-  (
-    cd "$package"
-    find . -type f ! -name module.json -printf '%P\n'
-  ) | LC_ALL=C sort | while IFS= read -r relative; do
-    [ -n "$relative" ] || continue
-    digest=$(sha256sum "$package/$relative" | cut -d' ' -f1)
-    printf '%s\t%s\n' "$relative" "$digest" >>"$files_tsv"
-  done
-  [ -s "$files_tsv" ] || {
-    printf 'No files to sign in %s\n' "$package" >&2
-    exit 1
-  }
-  grep -qxF "$assembly"$'\t'"$sha" "$files_tsv" || {
-    printf 'Entry assembly %s is not in the generated file list\n' "$assembly" >&2
-    exit 1
-  }
-
-  # id, version, entry sha256, minHostApi, sorted permissions, signatureVersion,
-  # then for version 3 the declaration lines, then one `path<TAB>sha256` line per
-  # file in ordinal path order.
-  printf '%s\n%s\n%s\n%s\n%s\n%s\n' \
-    "$id" "$version" "$sha" "$minimum" "$permissions" "$signature_version" >"$payload"
-  if [ "$signature_version" -ge 3 ]; then
-    schema=$(jq -r '.schemaVersion // 1' "$package/module.json")
-    # Match ModuleTrust.Normalize: surrounding whitespace is not part of the signed value,
-    # and the module reader treats a whitespace-only kind/distribution as absent.
-    kind=$(jq -r '(.kind // "") | gsub("^\\s+|\\s+$"; "") | ascii_downcase' "$package/module.json")
-    distribution=$(jq -r '(.distribution // "") | gsub("^\\s+|\\s+$"; "") | ascii_downcase' "$package/module.json")
-    entry=$(jq -r '.entry' "$package/module.json")
-    execution=$(jq -r '(.execution // "in-process") | gsub("^\\s+|\\s+$"; "") | ascii_downcase' "$package/module.json")
-    contract=$(jq -r '.contractVersion // ""' "$package/module.json")
-    after=$(jq -r '(.after // []) | join(",")' "$package/module.json")
-    after_optional=$(jq -r '(.afterOptional // []) | join(",")' "$package/module.json")
-    settings=$(jq -r '(.settings // []) | sort | join(",")' "$package/module.json")
-    capabilities=$(jq -r '(.capabilities // []) | sort | join(",")' "$package/module.json")
-    printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' \
-      "$schema" "$kind" "$distribution" "$assembly" "$entry" "$execution" \
-      "$contract" "$after" "$after_optional" "$settings" "$capabilities" >>"$payload"
-    # One `game<TAB>id<TAB>name<TAB>store=id,...<TAB>executable<TAB>roots<TAB>tools` line per
-    # contributed game, sorted by id. This matches ModuleSignaturePayload.Canonical exactly.
-    jq -r '
-      (.contributes.games // [])
-      | sort_by(.id)[]
-      | [
-          "game",
-          .id,
-          .name,
-          ((.storeIds // {}) | to_entries | sort_by(.key)
-            | map("\(.key)=\(.value)") | join(",")),
-          (.executable // ""),
-          ((.roots // []) | join(",")),
-          ((.tools // []) | join(","))
-        ]
-      | join("\t")
-    ' "$package/module.json" >>"$payload"
-    # One `commandRoot<TAB>root` line per contributed CLI root, distinct and sorted ordinal.
-    command_roots=$(jq -r '
-      (.contributes.commandRoots // [])
-      | unique
-      | .[]
-      | "commandRoot\t" + .
-    ' "$package/module.json")
-    if [ -n "$command_roots" ]; then
-      printf '%s\n' "$command_roots" >>"$payload"
-    fi
-    if [ "$signature_version" -ge 4 ]; then
-      requires=$(jq -r '
-        (
-          [(.requires // [])[]
-            | {
-                id: .id,
-                range: ((.range // "*") | gsub("^\\s+|\\s+$"; "")
-                  | if . == "" then "*" else . end),
-                optional: (.optional // false)
-              }]
-          + [(.after // [])[] | {id: ., range: "*", optional: false}]
-          + (if (.schemaVersion // 1) >= 2
-             then [(.afterOptional // [])[] | {id: ., range: "*", optional: true}]
-             else [] end)
-        )
-        | sort_by(.id)[]
-        | ["requires", .id, .range, (if .optional then "1" else "0" end)]
-        | join("\t")
-      ' "$package/module.json")
-      if [ -n "$requires" ]; then
-        printf '%s\n' "$requires" >>"$payload"
-      fi
-    fi
-    if [ "$signature_version" -ge 5 ]; then
-      platforms=$(jq -r '(.platforms // []) | sort | join(",")' "$package/module.json")
-      printf 'platforms\t%s\n' "$platforms" >>"$payload"
-    fi
-  fi
-  while IFS=$'\t' read -r relative digest; do
-    printf '%s\t%s\n' "$relative" "$digest" >>"$payload"
-  done <"$files_tsv"
-fi
+files_tsv="${payload}.files"
+: >"$files_tsv"
+(
+  cd "$package"
+  find . -type f ! -name module.json -printf '%P\n'
+) | LC_ALL=C sort | while IFS= read -r relative; do
+  [ -n "$relative" ] || continue
+  digest=$(sha256sum "$package/$relative" | cut -d' ' -f1)
+  bytes=$(wc -c <"$package/$relative" | tr -d '[:space:]')
+  printf '%s\t%s\t%s\n' "$relative" "$digest" "$bytes" >>"$files_tsv"
+done
+[ -s "$files_tsv" ] || {
+  printf 'No files to sign in %s\n' "$package" >&2
+  exit 1
+}
+grep -qxF "$assembly"$'\t'"$sha"$'\t'"$(wc -c <"$package/$assembly" | tr -d '[:space:]')" "$files_tsv" || {
+  printf 'Entry assembly %s is not in the generated file list\n' "$assembly" >&2
+  exit 1
+}
+jq -R -s '
+  split("\n")
+  | map(select(length > 0) | split("\t") | {path: .[0], sha256: .[1], bytes: (.[2] | tonumber)})
+' "$files_tsv" >"${payload}.files.json"
+rook_contract_gen signing-payload \
+  "$package/module.json" "${payload}.files.json" \
+  --signature-version 6 --output "$payload"
 
 openssl dgst -sha256 -sign "$key" -out "${payload}.sig" "$payload"
 signature=$(base64 -w0 "${payload}.sig")
 
-if [ "$signature_version" -eq 1 ]; then
-  jq --arg sha "$sha" --arg signature "$signature" \
-    'del(.files, .signatureVersion)
-     | .sha256 = $sha
-     | .signature = $signature
-     | .signatureAlgorithm = "ecdsa-p256-sha256"' \
-    "$package/module.json" >"$package/module.json.new"
-else
-  files_json="${payload}.files.json"
-  if [ "$signature_version" -ne 6 ]; then
-    jq -R -s '
-      split("\n")
-      | map(select(length > 0) | split("\t") | {path: .[0], sha256: .[1]})
-    ' "${payload}.files" >"$files_json"
-  fi
-  jq --arg sha "$sha" --arg signature "$signature" \
-    --argjson files "$(cat "$files_json")" --argjson version "$signature_version" \
-    '.sha256 = $sha
-     | .signature = $signature
-     | .signatureAlgorithm = "ecdsa-p256-sha256"
-     | .signatureVersion = $version
-     | if $version == 6 then .packageFormat = 2 else . end
-     | .files = $files' \
-    "$package/module.json" >"$package/module.json.new"
-fi
+jq --arg sha "$sha" --arg signature "$signature" \
+  --argjson files "$(cat "${payload}.files.json")" \
+  '.sha256 = $sha
+   | .signature = $signature
+   | .signatureAlgorithm = "ecdsa-p256-sha256"
+   | .signatureVersion = 6
+   | .packageFormat = 2
+   | .files = $files' \
+  "$package/module.json" >"$package/module.json.new"
 mv "$package/module.json.new" "$package/module.json"
-printf 'Signed %s %s (%s, signature version %s)\n' \
-  "$id" "$version" "$sha" "$signature_version"
+printf 'Signed %s %s (%s, signature version 6)\n' "$id" "$version" "$sha"

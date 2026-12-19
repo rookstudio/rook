@@ -120,6 +120,6 @@ internal sealed class FixtureModule(string id) : ILauncherModule
 {
     public string Id { get; } = id;
     public IReadOnlyList<ModuleCommandGroup> Groups => [];
-    public void Register(IModuleBuilder builder) =>
+    public void Configure(IModuleConfiguration builder) =>
         throw new InvalidOperationException("passive fixture must not register module code");
 }

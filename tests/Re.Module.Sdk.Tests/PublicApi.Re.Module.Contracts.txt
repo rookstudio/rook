@@ -546,10 +546,10 @@ type Re.Module.Sdk.CommandRegistrationExtensions
   method System.Int32 AddCommandsFromAssembly(Re.Abi.IPluginBuilder, System.Reflection.Assembly)
   method System.Int32 AddCommandsFromAssembly(Re.Abi.IPluginBuilder, System.Reflection.Assembly, System.Type)
 type Re.Module.Sdk.ILauncherModule
-  method System.Void Register(Re.Module.Sdk.IModuleBuilder)
+  method System.Void Configure(Re.Module.Sdk.IModuleConfiguration)
   property System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.ModuleCommandGroup> Groups
   property System.String Id
-type Re.Module.Sdk.IModuleBuilder
+type Re.Module.Sdk.IModuleConfiguration
   method System.Void AddAccountProvider(Re.Accounts.IAccountProvider)
   method System.Void AddContentSortProvider(Re.Product.IContentSortProvider)
   method System.Void AddDaemonHandler(System.String, System.Func<Re.Application.Operations.DaemonRequest, System.Threading.CancellationToken, System.Threading.Tasks.Task<Re.Application.Operations.SubmitResolution>>)
@@ -616,7 +616,7 @@ type Re.Module.Sdk.ModuleConformanceReport
   property System.Collections.Generic.IReadOnlyList<System.Type> Commands
   property System.String ModuleId
 type Re.Module.Sdk.ModuleContract
-  field System.Int32 Version = 4
+  field System.Int32 Version = 5
 type Re.Module.Sdk.ModuleContributions
   ctor(System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.ModuleGameContribution>, System.Collections.Generic.IReadOnlyList<System.String>)
   method Re.Module.Sdk.ModuleContributions <Clone>$()

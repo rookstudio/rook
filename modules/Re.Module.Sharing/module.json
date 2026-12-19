@@ -1,13 +1,16 @@
 {
-  "schemaVersion": 3,
+  "schemaVersion": 5,
   "kind": "extension",
   "distribution": "bundled",
   "version": "0.1.0-pre",
   "id": "sharing",
   "assembly": "Re.Module.Sharing.dll",
   "entry": "Re.Module.Sharing.SharingModule",
-  "minHostApi": 4,
+  "minHostApi": 5,
   "contributes": {
-    "commandRoots": ["share"]
-  }
+    "commandRoots": [
+      "share"
+    ]
+  },
+  "packageFormat": 2
 }

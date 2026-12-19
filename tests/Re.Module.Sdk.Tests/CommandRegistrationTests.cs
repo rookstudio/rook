@@ -26,7 +26,7 @@ public sealed class CommandRegistrationTests
 
         public IReadOnlyList<ModuleCommandGroup> Groups => [new("scan", "Scanned commands")];
 
-        public void Register(IModuleBuilder builder) =>
+        public void Configure(IModuleConfiguration builder) =>
             builder.AddPlugin(new PluginId("scanned"), new ScannedPlugin());
     }
 

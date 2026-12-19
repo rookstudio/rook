@@ -412,7 +412,9 @@ public sealed class ModuleManagementTests
         var manifest = File.ReadAllText(manifestPath).TrimEnd();
         manifest = manifest[..^1]
             + ",\n  \"sha256\": \"" + new string('0', 64)
-            + "\",\n  \"signature\": \"AAAA\"\n}\n";
+            + "\",\n  \"signature\": \"AAAA\",\n  \"signatureAlgorithm\": \"ecdsa-p256-sha256\","
+            + "\n  \"signatureVersion\": 6,\n  \"files\": [{\"path\": \"Re.Sample.ExternalModule.dll\", \"sha256\": \""
+            + new string('0', 64) + "\", \"bytes\": 1}]\n}\n";
         File.WriteAllText(manifestPath, manifest);
 
         var listed = await rl.RunAsync("module", "list");
@@ -1152,15 +1154,9 @@ public sealed class ModuleManagementTests
             IssuedAt: now,
             ExpiresAt: now.AddDays(30),
             Revoked: entries);
-        document = document with
-        {
-            Signature = Convert.ToBase64String(key.SignData(
-                document.CanonicalBytes(),
-                HashAlgorithmName.SHA256,
-                DSASignatureFormat.IeeeP1363FixedFieldConcatenation)),
-        };
+        document = document.Sign(key);
         var path = Path.Combine(directory, name);
-        File.WriteAllText(path, JsonSerializer.Serialize(document));
+        File.WriteAllText(path, document.ToSignedJson());
         return path;
     }
 
@@ -1212,8 +1208,8 @@ public sealed class ModuleManagementTests
             if (version is not null)
             {
                 manifest = manifest.Replace(
-                    "\"schemaVersion\": 1,",
-                    "\"schemaVersion\": 1,\n  \"version\": \"" + version + "\",");
+                    "\"schemaVersion\": 5,",
+                    "\"schemaVersion\": 5,\n  \"version\": \"" + version + "\",");
             }
             if (entry is not null)
             {
@@ -1224,8 +1220,8 @@ public sealed class ModuleManagementTests
             if (after is not null)
             {
                 manifest = manifest.Replace(
-                    "\"schemaVersion\": 1,",
-                    "\"schemaVersion\": 1,\n  \"after\": ["
+                    "\"schemaVersion\": 5,",
+                    "\"schemaVersion\": 5,\n  \"after\": ["
                     + string.Join(",", after.Select(item => "\"" + item + "\""))
                     + "],");
             }

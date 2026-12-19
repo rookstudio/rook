@@ -17,7 +17,6 @@ internal sealed record HostRuntimeEnvironment(
     IProgress<OperationProgress>? OperationProgress,
     bool PromptBridge,
     bool MachineReadable,
-    bool ModuleWorker,
     Func<PluginId, TrustLevel, TrustLevel> ClampTrust);
 
 internal static class HostRuntimeEnvironmentFactory
@@ -25,31 +24,22 @@ internal static class HostRuntimeEnvironmentFactory
     internal static HostRuntimeEnvironment For(string[] args) =>
         DaemonInvocation.IsRun(args) ? Daemon(args) : ActiveCli(args);
 
-    private static HostRuntimeEnvironment Daemon(string[] args)
-    {
-        var moduleWorker = string.Equals(
-            Environment.GetEnvironmentVariable("RL_MODULE_WORKER"), "1", StringComparison.Ordinal);
-        return new HostRuntimeEnvironment(
+    private static HostRuntimeEnvironment Daemon(string[] args) =>
+        new(
             HeadlessPrompt.Instance,
             ConflictDemand: null,
             OperationProgress: null,
             PromptBridge: false,
             MachineReadable: HasFlag(args, "--json"),
-            ModuleWorker: moduleWorker,
             LauncherHostTrust.Clamp);
-    }
 
     private static HostRuntimeEnvironment ActiveCli(string[] args)
     {
-        var moduleWorker = string.Equals(
-            Environment.GetEnvironmentVariable("RL_MODULE_WORKER"), "1", StringComparison.Ordinal);
         var promptBridge = HasFlag(args, "--json")
             && Environment.GetEnvironmentVariable("RL_PROMPT_STREAM") == "1";
-        var prompt = moduleWorker
-            ? (IPrompt)new WorkerPrompt(WorkerPromptProtocol.IsInteractiveFromEnvironment())
-            : promptBridge
-                ? new JsonPrompt(Console.In, Console.Error)
-                : TerminalPrompt.OnStandardError(args.TakeWhile(arg => arg != "--").Contains("--no-color"));
+        var prompt = promptBridge
+            ? (IPrompt)new JsonPrompt(Console.In, Console.Error)
+            : TerminalPrompt.OnStandardError(args.TakeWhile(arg => arg != "--").Contains("--no-color"));
         var machineReadable = HasFlag(args, "--json");
         // Machine progress goes to stderr. A pipeline (`rl --json ... | jq`) keeps stderr on the
         // terminal, so silence there is a hang; emit by default when stdout is redirected, let
@@ -66,7 +56,6 @@ internal static class HostRuntimeEnvironmentFactory
             operationProgress,
             promptBridge,
             machineReadable,
-            moduleWorker,
             PlatformTrust.Clamp);
     }
 

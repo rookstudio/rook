@@ -28,7 +28,7 @@ public sealed record ModuleRegistryIndexEntry(
 /// <summary>The signed root document. It is intentionally small and stable: adding a game means
 /// publishing its own registry and adding one line here, not rebuilding the launcher.</summary>
 public sealed record ModuleRegistryIndexDocument(
-    int SchemaVersion = 1,
+    int SchemaVersion = ModuleRegistryIndex.CurrentSchemaVersion,
     string Kind = ModuleRegistryIndex.Kind,
     string Name = "",
     DateTimeOffset IssuedAt = default,
@@ -75,7 +75,7 @@ public sealed record ModuleRegistryIndexDocument(
 public sealed class ModuleRegistryIndex
 {
     public const string Kind = "re.module-registry-index";
-    public const int CurrentSchemaVersion = 1;
+    public const int CurrentSchemaVersion = 2;
     public const string OfficialTier = "official";
     public const string CommunityTier = "community";
 
@@ -151,6 +151,26 @@ public sealed class ModuleRegistryIndex
         out string? error)
     {
         error = null;
+        if (!StrictJson.TryParseObject(
+                json,
+                $"Module registry index '{source}'",
+                out var shape,
+                out var shapeError))
+        {
+            error = shapeError;
+            return null;
+        }
+        using (shape)
+        {
+            var schemaProperties = StrictJson.CountProperty(shape!.RootElement, "schemaVersion");
+            if (schemaProperties != 1)
+            {
+                error = schemaProperties == 0
+                    ? $"Module registry index '{source}' is missing schemaVersion."
+                    : $"Module registry index '{source}' contains duplicate schemaVersion properties.";
+                return null;
+            }
+        }
         ModuleRegistryIndexDocument? document;
         try
         {
@@ -362,8 +382,8 @@ public sealed class ModuleRegistryIndex
             || !SafeText(registry.Url, 2048)
             || !IsRegistryUrl(registry.Url))
             return $"registry '{registry.Id}' needs a usable http(s), file or relative URL.";
-        if (registry.Sha256 is not null && !IsSha256(registry.Sha256))
-            return $"registry '{registry.Id}' has an invalid sha256.";
+        if (!IsSha256(registry.Sha256))
+            return $"registry '{registry.Id}' requires a 64-character sha256 digest in schema 2.";
         if (registry.Tags is { Count: > 16 })
             return $"registry '{registry.Id}' declares more than 16 tags.";
         foreach (var tag in registry.Tags ?? [])

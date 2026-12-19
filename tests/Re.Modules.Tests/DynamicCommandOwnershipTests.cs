@@ -231,7 +231,7 @@ public sealed class DynamicCommandOwnershipTests
             Path.Combine(moduleDirectory, "module.json"),
             $$"""
             {
-              "schemaVersion": 1,
+              "schemaVersion": 5,
               "id": "{{id}}",
               "assembly": "Re.Sample.DynamicModule.dll",
               "entry": "{{entry.FullName}}"{{settingsJson}}

@@ -93,7 +93,21 @@ public sealed class DaemonProcessLauncher : IDaemonProcessLauncher
         var log = string.IsNullOrWhiteSpace(logPath) ? "/dev/null" : Path.GetFullPath(logPath);
         var logDirectory = log == "/dev/null" ? null : Path.GetDirectoryName(log);
         if (logDirectory is not null)
-            Directory.CreateDirectory(logDirectory);
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                Directory.CreateDirectory(logDirectory);
+            }
+            else
+            {
+                var created = !Directory.Exists(logDirectory);
+                Directory.CreateDirectory(logDirectory);
+                if (created)
+                    File.SetUnixFileMode(
+                        logDirectory,
+                        UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+        }
 
         var start = new ProcessStartInfo("/bin/sh")
         {

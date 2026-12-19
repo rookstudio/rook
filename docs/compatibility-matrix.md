@@ -15,30 +15,28 @@ machine-read copy; edit the constant and this row in the same change.
 
 | Surface | Current value |
 |---|---|
-| Host module API (`ModuleContract.Version`) | `4` <!-- check: module.contract=4 --> |
+| Host module API (`ModuleContract.Version`) | `5` <!-- check: module.contract=5 --> |
 | Contract assembly (`ModuleAbi.ContractAssembly`) | `Re.Module.Contracts` <!-- check: module.contract-assembly=Re.Module.Contracts --> |
 | Assembly contract stamp (`LauncherModuleContractAttribute`) | `LauncherModuleContract` <!-- check: module.contract-stamp=LauncherModuleContract --> |
 | Manifest file (`ModuleManifest.FileName`) | `module.json` <!-- check: manifest.file=module.json --> |
-| Manifest schema, current (`ModuleManifest.CurrentSchemaVersion`) | `4` <!-- check: manifest.schema.current=4 --> |
-| Manifest schema, minimum accepted (`ModuleManifest.MinimumSchemaVersion`) | `1` <!-- check: manifest.schema.minimum=1 --> |
+| Manifest schema, current (`ModuleManifest.CurrentSchemaVersion`) | `5` <!-- check: manifest.schema.current=5 --> |
+| Manifest schema, minimum accepted (`ModuleManifest.MinimumSchemaVersion`) | `5` <!-- check: manifest.schema.minimum=5 --> |
 | `minHostApi` default (`ModuleManifest.MinHostApi`) | `1` <!-- check: manifest.minhostapi.default=1 --> |
-| Generated module `minHostApi` (`ModuleTemplate.MinimumHostApi`) | `4` <!-- check: template.minimum-host-api=4 --> |
+| Generated module `minHostApi` (`ModuleTemplate.MinimumHostApi`) | `5` <!-- check: template.minimum-host-api=5 --> |
 | SDK package line (`ModuleTemplate.DefaultContractsVersion`) | `0.1.0-pre` <!-- check: sdk.package-line=0.1.0-pre --> |
-| Signature version, entry assembly only (`ModuleSignaturePayload.EntryOnlyVersion`) | `1` <!-- check: signature.entry-only=1 --> |
-| Signature version, all files (`ModuleSignaturePayload.AllFilesVersion`) | `2` <!-- check: signature.all-files=2 --> |
-| Signature version, manifest and files (`ModuleSignaturePayload.ManifestAndFilesVersion`) | `3` <!-- check: signature.manifest-and-files=3 --> |
-| Signature version, dependency graph (`ModuleSignaturePayload.DependencyGraphVersion`) | `4` <!-- check: signature.dependency-graph=4 --> |
-| Signature version, platforms (`ModuleSignaturePayload.PlatformsVersion`) | `5` <!-- check: signature.platforms=5 --> |
-| Execution modes (`ModuleExecution`) | `in-process`, `isolated` <!-- check: execution.modes=in-process,isolated --> |
+| Package format (`ModuleDescriptorCanonical.CurrentPackageFormat`) | `2` <!-- check: package.format=2 --> |
+| Signature version (`ModuleDescriptorCanonical.CurrentSignatureVersion`) | `6` <!-- check: signature.version=6 --> |
+| Execution modes (`ModuleExecution`) | `in-process` <!-- check: execution.modes=in-process --> |
 | Distributions (`ModuleDistributions`) | `bundled`, `registry` <!-- check: distribution.values=bundled,registry --> |
 | Module kinds (`ModuleKinds`) | `game`, `extension` <!-- check: kind.tokens=game,extension --> |
 | Platform tokens (`ModulePlatforms`) | `linux`, `windows`, `macos`, `freebsd`, `android`, `ios` <!-- check: platform.tokens=linux,windows,macos,freebsd,android,ios --> |
 | Trust modes (`ModuleTrustMode`) | `permissive`, `pinned` <!-- check: trust.modes=permissive,pinned --> |
 
-An absent `minHostApi` reads as the default in the table; an absent `schemaVersion` reads as the
-minimum schema; an absent `kind` reads as an extension; an absent `distribution` reads as bundled;
-an absent `execution` reads as in-process. The host accepts `1 <= minHostApi <= ModuleContract.Version`
-and manifest schemas `ModuleManifest.MinimumSchemaVersion` through `ModuleManifest.CurrentSchemaVersion`.
+Manifest schema `5`, package format `2` and signature version `6` are exact. There is no legacy
+schema fallback: a manifest that omits `schemaVersion` or declares another schema/package format is
+refused. An absent `minHostApi` reads as the default in the table; an absent `kind` reads as an
+extension; an absent `distribution` reads as bundled; an absent `execution` reads as in-process.
+The host accepts `1 <= minHostApi <= ModuleContract.Version`.
 
 ## What a module must declare per host API
 
@@ -49,14 +47,16 @@ against another contract is refused before any of its types run.
 
 | Declared `minHostApi` | What the module declares | Admission |
 |---|---|---|
-| 1 | `minHostApi` may be omitted (the default in the table above); any supported schema; no catalog entry is required | The PE reference and stamp still require the current contract |
-| 2 | `"minHostApi": 2`; `afterOptional` requires schema 2 or newer | The PE reference and stamp still require the current contract |
-| 3 | `"minHostApi": 3`; schema 4 for a game, with `contributes.games`; typed `requires`; signature version 4 under pinned trust | The PE reference and stamp still require the current contract |
-| 4 | `"minHostApi": 4` (generated default); schema 4 for a game, with `contributes.games`; `contributes.commandRoots` for lazy command participation; typed `requires`; signature version 4 under pinned trust | The PE reference and stamp still require the current contract |
+| 1 | `minHostApi` may be omitted (the default above); schema 5 is still required | The PE reference and stamp still require contract 5 |
+| 2 | `"minHostApi": 2`; schema 5 declarations | The PE reference and stamp still require contract 5 |
+| 3 | `"minHostApi": 3`; schema 5 game declarations with `contributes.games`; typed `requires` | The PE reference and stamp still require contract 5 |
+| 4 | `"minHostApi": 4`; schema 5 game declarations with `contributes.games`; `contributes.commandRoots` for lazy command participation; typed `requires` | The PE reference and stamp still require contract 5 |
+| 5 | `"minHostApi": 5` (generated default); schema 5 declarations; signature version 6; package format 2; data-only manifest and descriptor validation | The PE reference and stamp require contract 5; only an exact v6 descriptor signature is accepted under pinned trust |
 
 ## Checked manifests
 
 `scripts/check-compatibility-matrix.sh` validates every checked-in manifest below `samples/*/` and
-`modules/*/` against this page: schema inside the accepted range, `minHostApi` at or below the host
-contract, an optional `contractVersion` equal to it, and only the documented kind, distribution,
-execution and platform tokens. Build artifacts are not checked; they are outputs, not declarations.
+`modules/*/` against this page: exact schema 5, package format 2, `minHostApi` at or below the host
+contract, an optional `contractVersion` equal to it, an accepted signature version if present, and
+only the documented kind, distribution, execution and platform tokens. Build artifacts are not
+checked; they are outputs, not declarations.

@@ -26,11 +26,11 @@ public sealed class ModuleConformanceTests
     public void ModuleContractTypesLiveInTheContractsAssembly()
     {
         typeof(ILauncherModule).Assembly.GetName().Name.Should().Be("Re.Module.Contracts");
-        typeof(IModuleBuilder).Assembly.GetName().Name.Should().Be("Re.Module.Contracts");
+        typeof(IModuleConfiguration).Assembly.GetName().Name.Should().Be("Re.Module.Contracts");
         typeof(ModuleCommandGroup).Assembly.GetName().Name.Should().Be("Re.Module.Contracts");
         typeof(ModuleServices).Assembly.GetName().Name.Should().Be("Re.Module.Contracts");
         typeof(LauncherModuleContractAttribute).Assembly.GetName().Name.Should().Be("Re.Module.Contracts");
-        ModuleContract.Version.Should().Be(4);
+        ModuleContract.Version.Should().Be(5);
     }
 
     [Fact]
@@ -144,8 +144,8 @@ public sealed class ModuleConformanceTests
             File.WriteAllText(
                 manifestPath,
                 File.ReadAllText(manifestPath).Replace(
-                    "\"schemaVersion\": 1,",
-                    "\"schemaVersion\": 1,\n  \"kind\": \"game\","));
+                    "\"schemaVersion\": 5,",
+                    "\"schemaVersion\": 5,\n  \"kind\": \"game\","));
 
             var loaded = LauncherModuleLoader.Load(root, new ModuleServices());
 
@@ -205,7 +205,7 @@ public sealed class ModuleConformanceTests
 
         public IReadOnlyList<ModuleCommandGroup> Groups => [];
 
-        public void Register(IModuleBuilder builder)
+        public void Configure(IModuleConfiguration builder)
         {
             builder.AddPlugin(new PluginId("re.sample.owner"), new NoopPlugin());
             builder.AddGame(new FakeGameStatus("eco:conformance"), new PluginId("re.sample.missing"));
@@ -218,7 +218,7 @@ public sealed class ModuleConformanceTests
 
         public IReadOnlyList<ModuleCommandGroup> Groups => [];
 
-        public void Register(IModuleBuilder builder)
+        public void Configure(IModuleConfiguration builder)
         {
             builder.AddPlugin(new PluginId("re.sample.owner"), new NoopPlugin());
             builder.Attach(new PluginId("re.sample.missing"), new FakeAttachment());
@@ -231,7 +231,7 @@ public sealed class ModuleConformanceTests
 
         public IReadOnlyList<ModuleCommandGroup> Groups => [];
 
-        public void Register(IModuleBuilder builder)
+        public void Configure(IModuleConfiguration builder)
         {
             builder.AddPlugin(new PluginId("re.sample.owner"), new NoopPlugin());
             builder.AddGame(new FakeGameStatus("eco:conformance"), new PluginId("re.sample.owner"));
@@ -276,7 +276,7 @@ public sealed class ModuleConformanceTests
 
         public IReadOnlyList<ModuleCommandGroup> Groups => [];
 
-        public void Register(IModuleBuilder builder)
+        public void Configure(IModuleConfiguration builder)
         {
             builder.AddAccountProvider(new FakeAccountProvider());
             builder.AddAccountProvider(new FakeAccountProvider());
@@ -346,7 +346,7 @@ public sealed class ModuleConformanceTests
 
         public IReadOnlyList<ModuleCommandGroup> Groups => [];
 
-        public void Register(IModuleBuilder builder) =>
+        public void Configure(IModuleConfiguration builder) =>
             builder.AddShareGame(new NoContractShareGame());
     }
 
@@ -386,7 +386,7 @@ public sealed class ModuleConformanceTests
 
         public IReadOnlyList<ModuleCommandGroup> Groups => [];
 
-        public void Register(IModuleBuilder builder)
+        public void Configure(IModuleConfiguration builder)
         {
             builder.AddGame(new SortingNoProviderGame());
             builder.AddGame(new ContentGameWithoutMap());
@@ -444,7 +444,7 @@ public sealed class ModuleConformanceTests
 
         public IReadOnlyList<ModuleCommandGroup> Groups => [];
 
-        public void Register(IModuleBuilder builder)
+        public void Configure(IModuleConfiguration builder)
         {
             builder.AddContentSortProvider(new FakeSortProvider());
             builder.AddContentSortProvider(new FakeSortProvider());
@@ -467,7 +467,7 @@ public sealed class ModuleConformanceTests
 
         public IReadOnlyList<ModuleCommandGroup> Groups => [new("payload", "Payload root")];
 
-        public void Register(IModuleBuilder builder) =>
+        public void Configure(IModuleConfiguration builder) =>
             builder.AddPlugin(new PluginId("re.sample.payload"), new TypedPayloadPlugin());
     }
 
@@ -499,7 +499,7 @@ public sealed class ModuleConformanceTests
 
         public IReadOnlyList<ModuleCommandGroup> Groups => [new("payload", "Payload root")];
 
-        public void Register(IModuleBuilder builder) =>
+        public void Configure(IModuleConfiguration builder) =>
             builder.AddPlugin(new PluginId("re.sample.bad-payload"), new BadPayloadPlugin());
     }
 
@@ -533,7 +533,7 @@ public sealed class ModuleConformanceTests
 
         public IReadOnlyList<ModuleCommandGroup> Groups => [];
 
-        public void Register(IModuleBuilder builder)
+        public void Configure(IModuleConfiguration builder)
         {
         }
     }
@@ -544,7 +544,7 @@ public sealed class ModuleConformanceTests
 
         public IReadOnlyList<ModuleCommandGroup> Groups => [new("good", "declared root")];
 
-        public void Register(IModuleBuilder builder)
+        public void Configure(IModuleConfiguration builder)
         {
             var id = new PluginId("re.sample.bad");
             builder.AddPlugin(id, new BadPlugin());

@@ -36,11 +36,12 @@ Add `module.json` next to the project and copy it to the output:
 
 ```json
 {
-  "schemaVersion": 4,
+  "schemaVersion": 5,
+  "packageFormat": 2,
   "kind": "game",
   "id": "terraria",
   "version": "0.1.0-pre",
-  "minHostApi": 4,
+  "minHostApi": 5,
   "distribution": "registry",
   "assembly": "Re.Module.Terraria.dll",
   "entry": "Re.Module.Terraria.TerrariaModule",
@@ -54,13 +55,14 @@ Add `module.json` next to the project and copy it to the output:
 ```
 
 `id` is the stable module identity; `assembly` is relative to the module directory; `entry` is the
-`ILauncherModule` type; `after` is a required topological dependency list, and schema 2
-`afterOptional` is an ordering hint that is ignored when the named module is absent. `kind` is `game` for a
-playable ecosystem and `extension` (or absent) for account providers, tools and shared services. A
-`game` module must contribute one `IGameStatus` with `AddGame(...)`: the loader refuses a
-`kind: "game"` manifest that contributes none, and `ModuleConformance.Inspect(module, kind:
-ModuleKind.Game)` fails with `game.no-presence`. That is what keeps a game from loading as commands
-no GUI lists. Schema 3 `contributes.games` is the catalog surface: `rl module show` and the desktop
+`ILauncherModule` type; `after` is a required topological dependency list, and the
+`afterOptional` / `requires` declarations are ordering hints that respect the dependency graph.
+`kind` is `game` for a playable ecosystem and `extension` (or absent) for account providers,
+tools and shared services. A `game` module must contribute one `IGameStatus` with `AddGame(...)`:
+the loader refuses a `kind: "game"` manifest that contributes none, and
+`ModuleConformance.Inspect(module, kind: ModuleKind.Game)` fails with `game.no-presence`. That is
+what keeps a game from loading as commands no GUI lists. Schema 5 `contributes.games` is the
+catalog surface: `rl module show` and the desktop
 can name the game without loading the assembly, and the loader checks that the declared ids match
 the `AddGame` calls exactly.
 The loader refuses a manifest that escapes its directory, a mismatched entry type, a
@@ -75,7 +77,7 @@ using Re.Module.Sdk;
 [assembly: LauncherModuleContract(ModuleContract.Version)]
 ```
 
-Contract version 3 is the current module contract. Before the assembly is loaded the host reads
+Contract version 5 is the current module contract. Before the assembly is loaded the host reads
 its `Re.Module.Contracts` PE reference and refuses a different major with
 `MODULE_ABI_MISMATCH`; after load it also checks the `LauncherModuleContract` stamp exactly. A
 binary built against another stamp is refused before its types are constructed.
@@ -92,7 +94,7 @@ public sealed class TerrariaModule : ILauncherModule
         new("terraria", "Manage Terraria instances and worlds", 30),
     ];
 
-    public void Register(IModuleBuilder builder)
+    public void Configure(IModuleConfiguration builder)
     {
         var services = builder.Services;
         var store = services.Require<IStore>();
@@ -117,7 +119,7 @@ public sealed class TerrariaModule : ILauncherModule
 }
 ```
 
-`Register` runs before the plugin host is built. Required shared services are seeded by
+`Configure` runs before the plugin host is built. Required shared services are seeded by
 `Re.Cli.App` (`IStore`, `IJobs`, `KernelWorkspace`, `ReconciliationWorkflow`, `LaunchWorkflow`,
 `HttpClient`, account contracts, `ModuleOptions`, and the platform seams
 `TimeProvider`, `IPlatformEnvironment`, `IHostInfo`, `IProcessQuery` and `IJavaRuntimeProbe`).
@@ -150,7 +152,7 @@ rl module new Acme.Game --output ~/src
 ```
 
 The generated tree has the project, `module.json`, a game-status contribution, one example product
-command and `tests/Acme.Game.Tests`. The manifest is schema 4 with `contributes.games`, and the
+command and `tests/Acme.Game.Tests`. The manifest is schema 5 with `packageFormat: 2`, `minHostApi: 5` and `contributes.games`, and the
 command root defaults to the module id so two game scaffolds do not collide. The default test
 project runs `ModuleConformance.Inspect`; `--testing-version` adds the packaged
 `Re.Module.Testing` suite through load, command listing, game status and a command run, while
@@ -684,7 +686,7 @@ public sealed class SteamCards(SteamDiscoveryOptions options) : IGameStatusProvi
             .ToArray();
 }
 
-public void Register(IModuleBuilder builder)
+public void Configure(IModuleConfiguration builder)
 {
     builder.Services.Require<IGameStatusRegistry>()
         .AddProvider(new SteamCards(options));
@@ -700,7 +702,7 @@ at runtime changes the next read without a module reload. `Remove(id)` drops a s
 change: the wire carries no push notification.
 
 A game with a server list registers an `IServerBrowser` in the seeded
-`ServerBrowserRegistry` during `Register`; the platform command `rl servers` aggregates every
+`ServerBrowserRegistry` during `Configure`; the platform command `rl servers` aggregates every
 registered browser into the neutral `LauncherServerBrowserList` payload. The browser is read-only
 and must not install or launch anything. The game id must be the same `IGameStatus.Id`. A browser
 that can map a saved server to a launch route also implements `IServerBrowserJoin`; the platform
@@ -763,7 +765,7 @@ draw it, and a missing or unreadable file must degrade to the surface's normal p
 ## 7. Shared profiles
 
 A game becomes exportable by implementing `IShareGame` from `Re.Product.Sharing` and adding it in
-`Register`:
+`Configure`:
 
 ```csharp
 builder.AddShareGame(new AcmeShareGame(/* module services */));

@@ -46,10 +46,6 @@ public static class ReCliApplication
     /// about one does not blame a plugin.</summary>
     private const string GroupSourceId = "re.cli.groups";
 
-    /// <summary>The worker name for isolated module commands. The host invoker and the worker's
-    /// <see cref="CommandWorker"/> share this name through Respect's process target.</summary>
-    public const string IsolatedWorkerName = "rl-isolated";
-
     /// <summary>Separates path words in a set key; a control character, so it cannot collide with a
     /// command name.</summary>
     private const char PathKeySeparator = '\u001f';
@@ -62,12 +58,6 @@ public static class ReCliApplication
     /// for the caller.</param>
     /// <param name="groups">Root help groups declared by the composition that owns the commands;
     /// omitted groups fall back to a mechanical summary and first-seen order.</param>
-    /// <param name="isolatedPluginIds">Plugins whose commands are declared here but executed by
-    /// another process. Their handlers are deliberately not registered locally; the caller must
-    /// supply an invoker for <see cref="ProcessInvocationTargets.For"/> using
-    /// <see cref="IsolatedWorkerName"/>.</param>
-    /// <param name="isolatedInvoker">The invoker that executes those commands, or null when no
-    /// isolated plugins are present.</param>
     /// <param name="dynamicSources">Live command sources queried once while the surface is built;
     /// their admitted declarations join the same tree as the plugins' static commands.</param>
     /// <remarks>One module's malformed id or rejected descriptor is a diagnostic, never an
@@ -76,16 +66,12 @@ public static class ReCliApplication
         PluginHost host,
         ApplicationOptions? options = null,
         IEnumerable<ReCliGroup>? groups = null,
-        IReadOnlySet<string>? isolatedPluginIds = null,
-        ICommandInvoker? isolatedInvoker = null,
         IReadOnlyList<IDynamicCommandSource>? dynamicSources = null) =>
         CreateWithSurface(
             host,
             out _,
             options,
             groups,
-            isolatedPluginIds,
-            isolatedInvoker,
             dynamicSources);
 
     /// <summary>Creates the application and exposes the admitted surface it was built from so a
@@ -95,8 +81,6 @@ public static class ReCliApplication
         out ReCliSurface admittedSurface,
         ApplicationOptions? options = null,
         IEnumerable<ReCliGroup>? groups = null,
-        IReadOnlySet<string>? isolatedPluginIds = null,
-        ICommandInvoker? isolatedInvoker = null,
         IReadOnlyList<IDynamicCommandSource>? dynamicSources = null)
     {
         ArgumentNullException.ThrowIfNull(host);
@@ -133,24 +117,17 @@ public static class ReCliApplication
         }
 
         var app = new CommandLineApplication(new CommandRegistry(), effectiveOptions);
-        if (isolatedInvoker is not null)
-            app.AddInvoker(isolatedInvoker);
         var providers = new List<ICompletionProvider>();
         var routes = new List<RespectAdapter.CommandRoute>();
         var claimedIds = new HashSet<RespectCommandId>();
         var presenters = CliPresenterRegistry.CreateDefault();
         var nextActions = NextActionResolver.ForCommands(surface.Commands, surface.DynamicCommands);
 
-        var isolatedTarget = ProcessInvocationTargets.For(IsolatedWorkerName);
         foreach (var plugin in built.Plugins)
         {
             built.Contributions.TryGetValue(plugin.Id, out var contributions);
             if (contributions is null || contributions.Count == 0)
                 continue;
-
-            if (isolatedPluginIds?.Contains(plugin.Id.Value) == true)
-                contributions = [.. contributions.Select(contribution => contribution with
-                    { InvocationTarget = isolatedTarget })];
 
             // The surface already validated each descriptor and holds the snapshot in memory;
             // registering it directly avoids a provider that re-copies target strings per build.
@@ -161,20 +138,17 @@ public static class ReCliApplication
         {
             var command = admission.Command;
             var route = admission.Route;
-            if (isolatedPluginIds?.Contains(command.PluginId.Value) != true)
-            {
-                app.Handlers.Add(
-                    route.Id,
-                    new RespectAdapter.PluginHandler(
-                        host,
-                        command.PluginId,
-                        command.CommandId,
-                        command.Declaration,
-                        admission.Binder,
-                        app.Options,
-                        presenters,
-                        nextActions));
-            }
+            app.Handlers.Add(
+                route.Id,
+                new RespectAdapter.PluginHandler(
+                    host,
+                    command.PluginId,
+                    command.CommandId,
+                    command.Declaration,
+                    admission.Binder,
+                    app.Options,
+                    presenters,
+                    nextActions));
 
             routes.Add(route);
             claimedIds.Add(route.Id);
@@ -214,58 +188,6 @@ public static class ReCliApplication
         // Shell completion: bash/zsh/fish/powershell via `<name> completion <shell>`.
         app.AddCompletion(providers);
         return app;
-    }
-
-    /// <summary>
-    /// Builds the worker side of <see cref="IsolatedWorkerName"/>: the same admitted descriptors
-    /// the host routes, with handlers that execute the isolated plugins locally.
-    /// </summary>
-    /// <param name="host">The built host whose isolated plugin commands the worker serves.</param>
-    /// <param name="isolatedPluginIds">Plugin ids whose commands execute in this worker.</param>
-    /// <param name="options">Options used when rendering a handler result, or <see langword="null"/> for defaults.</param>
-    /// <param name="dynamicSources">Live command sources, or <see langword="null"/> when none are admitted.</param>
-    /// <returns>A worker that speaks Respect's stdio protocol for the isolated commands.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="host"/> or <paramref name="isolatedPluginIds"/> is <see langword="null"/>.</exception>
-    public static CommandWorker CreateIsolatedWorker(
-        PluginHost host,
-        IReadOnlySet<string> isolatedPluginIds,
-        ApplicationOptions? options = null,
-        IReadOnlyList<IDynamicCommandSource>? dynamicSources = null)
-    {
-        ArgumentNullException.ThrowIfNull(host);
-        ArgumentNullException.ThrowIfNull(isolatedPluginIds);
-
-        var built = BuildSurface(host, dynamicSources, captureContributions: true);
-        var effectiveOptions = options ?? new ApplicationOptions();
-        var commands = new List<RespectDescriptor>();
-        var handlers = new CommandHandlerRegistry();
-        var presenters = CliPresenterRegistry.CreateDefault();
-        var nextActions = NextActionResolver.ForCommands(
-            built.Surface.Commands, built.Surface.DynamicCommands);
-
-        foreach (var admission in built.StaticCommands)
-        {
-            var command = admission.Command;
-            if (!isolatedPluginIds.Contains(command.PluginId.Value))
-                continue;
-
-            var contribution = RespectAdapter.ToContribution(
-                command.PluginId, command.Declaration, admission.Route);
-            commands.Add(contribution.Descriptor);
-            handlers.Add(
-                admission.Route.Id,
-                new RespectAdapter.PluginHandler(
-                    host,
-                    command.PluginId,
-                    command.CommandId,
-                    command.Declaration,
-                    admission.Binder,
-                    effectiveOptions,
-                    presenters,
-                    nextActions));
-        }
-
-        return new CommandWorker(commands, handlers);
     }
 
     /// <summary>Admits commands from the host's installed plugins: an id that does not route, a

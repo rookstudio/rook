@@ -32,7 +32,7 @@ The gate needs the .NET 10 SDK, `jq`, `bc`, `strings` (binutils), `tar`, `sha256
 and, on a first run, network access for the SDK package consumer check.
 
 `rl --version` prints the launcher version, the module contract version (`ModuleContract.Version`,
-currently `4`) and the bundled `Re.Module.Contracts` assembly version (`4.0.0.0`), so a deployed
+currently `5`) and the bundled `Re.Module.Contracts` assembly version (`5.0.0.0`), so a deployed
 binary states both sides of the module compatibility boundary without loading a module.
 
 Official game packages are built by the sibling
@@ -52,8 +52,8 @@ published under the `library` child registry. It publishes each module with the
 manifest's `version` passed as `-p:ModuleVersion`, so the module assembly and the manifest describe the
 same release; an explicit `AssemblyVersion` on a shared contract assembly is not overridden by the
 publish command. Every packaged module on this release line
-is built against host contract 4 (`Re.Module.Contracts` package 0.1.0-pre, assembly 4.0.0.0) and
-declares `minHostApi: 4`; a module built against another
+is built against host contract 5 (`Re.Module.Contracts` package 0.1.0-pre, assembly 5.0.0.0) and
+declares `minHostApi: 5`; a module built against another
 contract major is refused before its assembly is loaded, so packaging a stale binary is not a
 working shortcut.
 

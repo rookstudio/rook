@@ -13,19 +13,21 @@ internal sealed record ModuleManifest
     /// <summary>The manifest file name below one module directory.</summary>
     public const string FileName = "module.json";
 
-    /// <summary>The newest manifest schema this host understands. Schema 3 adds
-    /// <see cref="Contributes"/>, the declarative catalog a surface reads without loading the
-    /// assembly; schema 4 adds typed, versioned <see cref="Requires"/> dependencies.</summary>
-    public const int CurrentSchemaVersion = 4;
+    /// <summary>The newest and only manifest schema this host understands. Schema 5 is the
+    /// Stage 3 cutover: exact schema, exact package format 2 and exact signature version 6.
+    /// Pre-cut manifests are refused without migration shims.</summary>
+    public const int CurrentSchemaVersion = 5;
 
-    /// <summary>The oldest manifest schema this host still understands.</summary>
-    public const int MinimumSchemaVersion = 1;
+    /// <summary>The oldest manifest schema this host understands. The cut is exact: only
+    /// <see cref="CurrentSchemaVersion"/> parses.</summary>
+    public const int MinimumSchemaVersion = 5;
 
-    /// <summary>The schema that introduced optional ordering.</summary>
+    /// <summary>The schema that introduced optional ordering (historical; refused at cut).</summary>
     public const int OptionalOrderingSchemaVersion = 2;
 
-    /// <summary>The manifest schema that introduced typed, versioned requirements.</summary>
-    public const int RequirementsSchemaVersion = 4;
+    /// <summary>The schema that introduced typed, versioned requirements (historical; retained
+    /// in schema 5).</summary>
+    public const int RequirementsSchemaVersion = 5;
 
     /// <summary>The current package envelope format. Format 2 binds the canonical descriptor
     /// signature payload and is the only format emitted by updated packers; the constant lives
@@ -45,16 +47,16 @@ internal sealed record ModuleManifest
 
     public IReadOnlyList<string>? After { get; init; }
 
-    /// <summary>Ordering hints, not dependencies. Schema 2 only: each id that is present is ordered
+    /// <summary>Ordering hints, not dependencies. Ordering hints: each id that is present is ordered
     /// before this module, while an absent id is ignored and never skips this module.</summary>
     public IReadOnlyList<string>? AfterOptional { get; init; }
 
-    /// <summary>Typed dependencies introduced by schema 4. <see cref="After"/> and
+    /// <summary>Typed dependencies introduced by schema 5. <see cref="After"/> and
     /// <see cref="AfterOptional"/> remain the legacy spelling; the loader normalizes all three
     /// through <see cref="Requirements"/>.</summary>
     public IReadOnlyList<ModuleRequirement>? Requires { get; init; }
 
-    public int SchemaVersion { get; init; } = MinimumSchemaVersion;
+    public int SchemaVersion { get; init; }
 
     /// <summary>What the module is for: <c>"game"</c> for a playable ecosystem, <c>"extension"</c>
     /// or absent for account providers, tools and shared services. A game module must contribute a
@@ -76,18 +78,9 @@ internal sealed record ModuleManifest
     public bool IsRegistryOnly => string.Equals(
         Distribution, ModuleDistributions.Registry, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Where the module's commands run: <c>in-process</c> (absent or empty) inside the
-    /// host, or <c>isolated</c> in a worker process. An unknown value is refused by
-    /// <see cref="ModuleCompatibility"/> before any assembly is loaded.</summary>
+    /// <summary>Where the module's commands run. Only <c>in-process</c> (or absent/empty) is
+    /// accepted at contract 5; <c>isolated</c> and every other value are refused before load.</summary>
     public string? Execution { get; init; }
-
-    /// <summary>True when the manifest asks for out-of-process command execution.</summary>
-    [JsonIgnore]
-    public bool IsIsolated =>
-        string.Equals(
-            ModuleExecution.Normalize(Execution),
-            ModuleExecution.Isolated,
-            StringComparison.Ordinal);
 
     public string Version { get; init; } = "1.0.0";
 
@@ -125,18 +118,15 @@ internal sealed record ModuleManifest
 
     public string SignatureAlgorithm { get; init; } = ModuleTrustVerifier.SignatureAlgorithm;
 
-    /// <summary>Which canonical text the signature covers: 1 (or absent) signs the identity and the
-    /// entry assembly digest only; 2 additionally signs every file named in <see cref="Files"/>; 3
-    /// also signs the manifest declarations the loader acts on; 4 also signs the normalized
-    /// dependency graph; 5 also signs the declared operating-system platforms; 6 signs the
-    /// domain-separated canonical JSON descriptor shared with <c>Re.ContractGen</c>. Pinned trust
-    /// admits version 4 and later and requires version 5 when platforms are declared; the pre-cut
-    /// host accepts versions 1 through 6 until the coordinated Stage 3 cut.</summary>
-    public int SignatureVersion { get; init; } = ModuleSignaturePayload.EntryOnlyVersion;
+    /// <summary>The only canonical text the host accepts: 6 signs the domain-separated canonical
+    /// JSON descriptor shared with <c>Re.ContractGen</c>. Absent (null) means no signature is
+    /// declared (an unsigned package allowed only under permissive trust); an explicit 0 or every
+    /// other value is refused.
+    /// </summary>
+    public int? SignatureVersion { get; init; }
 
-    /// <summary>Every file a signature-version-2 through 6 signature covers, with its declared
-    /// SHA-256 and, for version 6, its declared byte size. Absent or empty for signature version
-    /// 1. Sorted by ordinal path when the publisher writes it.</summary>
+    /// <summary>Every file a signature-version-6 signature covers, with its declared SHA-256 and
+    /// byte size. Required whenever a signature is present in the Stage 3 cut.</summary>
     public IReadOnlyList<ModuleSignedFile>? Files { get; init; }
 
     /// <summary>The directory the manifest was read from. Never accepted from the manifest file.</summary>
@@ -214,9 +204,31 @@ internal static class ModuleManifestReader
         var path = Path.Combine(directory, ModuleManifest.FileName);
         try
         {
-            var parsed = JsonSerializer.Deserialize<ModuleManifest>(
-                RegularFile.ReadAllText(path),
-                Json);
+            var text = RegularFile.ReadAllText(path);
+            if (!StrictJson.TryParseObject(
+                    text,
+                    $"Module manifest '{path}'",
+                    out var document,
+                    out var jsonError))
+            {
+                manifest = new ModuleManifest();
+                error = jsonError!;
+                return false;
+            }
+            using (document)
+            {
+                var schemaProperties = StrictJson.CountProperty(document!.RootElement, "schemaVersion");
+                if (schemaProperties != 1)
+                {
+                    manifest = new ModuleManifest();
+                    error = schemaProperties == 0
+                        ? $"Module manifest '{path}' is missing manifest schema 5 (schemaVersion)."
+                        : $"Module manifest '{path}' contains duplicate schemaVersion properties.";
+                    return false;
+                }
+            }
+
+            var parsed = JsonSerializer.Deserialize<ModuleManifest>(text, Json);
             if (parsed is null
                 || string.IsNullOrWhiteSpace(parsed.Id)
                 || string.IsNullOrWhiteSpace(parsed.Assembly)
@@ -257,15 +269,12 @@ internal static class ModuleDistributions
     public const string Registry = "registry";
 }
 
-/// <summary>The execution modes a manifest can declare. Missing or empty means in-process, so
-/// every manifest written before the field existed keeps its current behavior.</summary>
+/// <summary>The execution modes a contract-5 manifest can declare. Only in-process is a valid
+/// declaration; <c>isolated</c> was removed from the public contract and is refused before load.</summary>
 public static class ModuleExecution
 {
-    /// <summary>Commands run inside the host process; the default when the field is absent.</summary>
+    /// <summary>Commands run inside the host process; the only supported mode.</summary>
     public const string InProcess = "in-process";
-
-    /// <summary>Commands are intended to run in a separate worker process.</summary>
-    public const string Isolated = "isolated";
 
     /// <summary>Canonicalizes a declared mode: trimmed and lowercased, with absent or empty
     /// collapsed to <see cref="InProcess"/>. An unknown value is returned unchanged rather than
@@ -275,8 +284,7 @@ public static class ModuleExecution
 
     /// <summary>True when the declared mode is supported; absent or empty counts as
     /// <see cref="InProcess"/>.</summary>
-    public static bool IsKnown(string? value) =>
-        Normalize(value) is InProcess or Isolated;
+    public static bool IsKnown(string? value) => Normalize(value) is InProcess;
 }
 
 /// <summary>The operating-system vocabulary shared by manifests and signed registry offers.</summary>
@@ -341,29 +349,43 @@ internal static class ModuleCompatibility
     /// <summary>Returns a named reason when this host cannot run the manifest, otherwise null.</summary>
     public static string? Check(ModuleManifest manifest)
     {
-        if (manifest.SchemaVersion is < ModuleManifest.MinimumSchemaVersion
-            or > ModuleManifest.CurrentSchemaVersion)
+        if (manifest.SchemaVersion != ModuleManifest.CurrentSchemaVersion)
         {
             return $"Module '{manifest.Id}' declares manifest schema {manifest.SchemaVersion}; "
-                + $"this host supports schemas {ModuleManifest.MinimumSchemaVersion} through "
-                + $"{ModuleManifest.CurrentSchemaVersion}.";
+                + $"this host requires manifest schema {ModuleManifest.CurrentSchemaVersion} exactly.";
         }
 
         if (manifest.PackageFormat != ModuleManifest.CurrentPackageFormat)
         {
             return $"Module '{manifest.Id}' declares package format {manifest.PackageFormat}; "
-                + $"this host supports package format {ModuleManifest.CurrentPackageFormat}.";
+                + $"this host requires package format {ModuleManifest.CurrentPackageFormat} exactly.";
         }
 
-        if (manifest.SignatureVersion is < ModuleSignaturePayload.EntryOnlyVersion
-            or > ModuleSignaturePayload.JsonDescriptorVersion)
+        var hasSignature = !string.IsNullOrWhiteSpace(manifest.Signature);
+        if (manifest.SignatureVersion is { } declaredSignatureVersion
+            && declaredSignatureVersion != ModuleSignaturePayload.JsonDescriptorVersion)
         {
-            return $"Module '{manifest.Id}' declares signature version {manifest.SignatureVersion}; "
-                + $"supported versions are {ModuleSignaturePayload.EntryOnlyVersion} through "
+            return $"Module '{manifest.Id}' declares signature version {declaredSignatureVersion}; "
+                + $"this host accepts only signature version "
                 + $"{ModuleSignaturePayload.JsonDescriptorVersion}.";
         }
 
-        if (ModuleSignaturePayload.CoversFiles(manifest.SignatureVersion))
+        if (hasSignature
+            && manifest.SignatureVersion != ModuleSignaturePayload.JsonDescriptorVersion)
+        {
+            return $"Module '{manifest.Id}' declares a signature but not signature version "
+                + $"{ModuleSignaturePayload.JsonDescriptorVersion}.";
+        }
+
+        if (manifest.Files is not null
+            && manifest.SignatureVersion != ModuleSignaturePayload.JsonDescriptorVersion)
+        {
+            return $"Module '{manifest.Id}' declares a files list without signature version "
+                + $"{ModuleSignaturePayload.JsonDescriptorVersion}.";
+        }
+
+        if (manifest.SignatureVersion == ModuleSignaturePayload.JsonDescriptorVersion
+            || manifest.Files is not null)
         {
             if (manifest.Files is null || manifest.Files.Count == 0)
             {
@@ -390,8 +412,7 @@ internal static class ModuleCompatibility
                     return $"Module '{manifest.Id}' files list contains an empty, control-bearing "
                         + $"or duplicate path '{file?.Path}'.";
                 }
-                if (manifest.SignatureVersion >= ModuleSignaturePayload.JsonDescriptorVersion
-                    && file.Bytes is null)
+                if (file.Bytes is null)
                 {
                     return $"Module '{manifest.Id}' declares signature version "
                         + $"{manifest.SignatureVersion} but file '{file.Path}' has no byte size; "
@@ -402,11 +423,6 @@ internal static class ModuleCompatibility
                     return $"Module '{manifest.Id}' file '{file.Path}' declares a negative byte size.";
                 }
             }
-        }
-        else if (manifest.Files is not null)
-        {
-            return $"Module '{manifest.Id}' declares a files list but signature version "
-                + $"{ModuleSignaturePayload.EntryOnlyVersion} signs only the entry assembly.";
         }
 
         if (manifest.MinHostApi < 1)
@@ -445,37 +461,15 @@ internal static class ModuleCompatibility
         if (dependencyError is not null)
             return dependencyError;
 
-        if (manifest.Contributes is not null
-            && !string.IsNullOrWhiteSpace(manifest.Signature)
-            && manifest.SignatureVersion < ModuleSignaturePayload.ManifestAndFilesVersion)
-        {
-            return $"Module '{manifest.Id}' declares contributes under signature version "
-                + $"{manifest.SignatureVersion}; the catalog requires signature version "
-                + $"{ModuleSignaturePayload.ManifestAndFilesVersion}.";
-        }
-
-        if (manifest.Requires is not null && manifest.SchemaVersion < ModuleManifest.RequirementsSchemaVersion)
-        {
-            return $"Module '{manifest.Id}' declares requires but uses schema "
-                + $"{manifest.SchemaVersion}; requires requires schema "
-                + $"{ModuleManifest.RequirementsSchemaVersion}.";
-        }
-
-        if (manifest.Contributes is not null && manifest.SchemaVersion < 3)
-        {
-            return $"Module '{manifest.Id}' declares contributes but uses schema "
-                + $"{manifest.SchemaVersion}; contributes requires schema 3.";
-        }
-
         var contributionError = ValidateContributions(manifest);
         if (contributionError is not null)
             return contributionError;
 
-        if (manifest.IsGame && manifest.SchemaVersion >= 3
+        if (manifest.IsGame
             && (manifest.Contributes?.Games is not { Count: > 0 }))
         {
-            return $"Game module '{manifest.Id}' uses schema 3 or later without contributes.games; "
-                + "a schema-3+ game must declare its catalog entry.";
+            return $"Game module '{manifest.Id}' declares kind 'game' without contributes.games; "
+                + "a game must declare its catalog entry.";
         }
 
         if (!string.IsNullOrWhiteSpace(manifest.Distribution)
@@ -489,7 +483,7 @@ internal static class ModuleCompatibility
         if (!ModuleExecution.IsKnown(manifest.Execution))
         {
             return $"Module '{manifest.Id}' declares execution '{manifest.Execution}'; supported "
-                + $"values are '{ModuleExecution.InProcess}' and '{ModuleExecution.Isolated}'.";
+                + $"value is '{ModuleExecution.InProcess}' only.";
         }
 
         return ValidateCapabilities(manifest);

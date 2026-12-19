@@ -17,7 +17,7 @@ public sealed class ContractSigningPayloadTests
 
     private const string ManifestJson = """
         {
-          "schemaVersion": 4,
+          "schemaVersion": 5,
           "id": "fixture-catalog",
           "version": "1.2.3",
           "kind": "Extension",
@@ -25,8 +25,8 @@ public sealed class ContractSigningPayloadTests
           "assembly": "Fixture.Module.dll",
           "entry": "Fixture.Module.Entry",
           "execution": "in-process",
-          "contractVersion": 4,
-          "minHostApi": 4,
+          "contractVersion": 5,
+          "minHostApi": 5,
           "packageFormat": 2,
           "permissions": ["network", "filesystem"],
           "requires": [{ "id": "base", "range": "^1.0.0" }],
@@ -72,13 +72,13 @@ public sealed class ContractSigningPayloadTests
             var expected = ModuleDescriptorCanonical.EmitSignedBytes(document);
 
             var declarations = new ModuleSignatureDeclarations(
-                SchemaVersion: 4,
+                SchemaVersion: 5,
                 Kind: "Extension",
                 Distribution: "Registry",
                 Assembly: "Fixture.Module.dll",
                 Entry: "Fixture.Module.Entry",
                 Execution: "in-process",
-                ContractVersion: 4,
+                ContractVersion: 5,
                 After: ["legacy"],
                 AfterOptional: ["extra"],
                 Settings: ["RL_FIXTURE"],
@@ -107,7 +107,7 @@ public sealed class ContractSigningPayloadTests
                 "fixture-catalog",
                 "1.2.3",
                 EntryDigest,
-                4,
+                5,
                 ["network", "filesystem"])
             {
                 SignatureVersion = ModuleSignaturePayload.JsonDescriptorVersion,
@@ -232,8 +232,8 @@ public sealed class ContractSigningPayloadTests
             File.WriteAllText(
                 extraManifest,
                 ManifestJson.Replace(
-                    "\"minHostApi\": 4,",
-                    "\"minHostApi\": 4, \"unknown\": true,"),
+                    "\"minHostApi\": 5,",
+                    "\"minHostApi\": 5, \"unknown\": true,"),
                 new UTF8Encoding(false));
             Action unknown = () => ContractSigningPayload.Build(
                 extraManifest, filesPath, string.Empty);
@@ -304,8 +304,8 @@ public sealed class ContractSigningPayloadTests
             File.WriteAllText(
                 uppercaseManifest,
                 ManifestJson.Replace(
-                    "\"minHostApi\": 4,",
-                    $"\"minHostApi\": 4, \"sha256\": \"{uppercaseDigest}\","),
+                    "\"minHostApi\": 5,",
+                    $"\"minHostApi\": 5, \"sha256\": \"{uppercaseDigest}\","),
                 new UTF8Encoding(false));
 
             var document = ContractSigningPayload.Build(
@@ -320,13 +320,13 @@ public sealed class ContractSigningPayloadTests
             }
 
             var declarations = new ModuleSignatureDeclarations(
-                SchemaVersion: 4,
+                SchemaVersion: 5,
                 Kind: "Extension",
                 Distribution: "Registry",
                 Assembly: "Fixture.Module.dll",
                 Entry: "Fixture.Module.Entry",
                 Execution: "in-process",
-                ContractVersion: 4,
+                ContractVersion: 5,
                 After: ["legacy"],
                 AfterOptional: ["extra"],
                 Settings: ["RL_FIXTURE"],
@@ -355,7 +355,7 @@ public sealed class ContractSigningPayloadTests
                 "fixture-catalog",
                 "1.2.3",
                 EntryDigest,
-                4,
+                5,
                 ["network", "filesystem"])
             {
                 SignatureVersion = ModuleSignaturePayload.JsonDescriptorVersion,
@@ -378,6 +378,37 @@ public sealed class ContractSigningPayloadTests
                     DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
             ModuleTrustVerifier.VerifySignature(key, signedManifestPayload, signature)
                 .Should().BeNull();
+        }
+        finally
+        {
+            TestDirectory.Delete(root);
+        }
+    }
+
+    [Fact]
+    public void ExplicitFilesWinOverManifestFilesAfterAFileChange()
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            Directory.CreateDirectory(root);
+            var changedFiles = Path.Combine(root, "files.json");
+            File.WriteAllText(
+                changedFiles,
+                FilesJson.Replace(DataDigest, new string('c', 64), StringComparison.Ordinal),
+                new UTF8Encoding(false));
+            var signedManifest = ManifestJson.Replace(
+                "\"packageFormat\": 2,",
+                "\"packageFormat\": 2,\n  \"files\": [{ \"path\": \"Fixture.Module.dll\", \"sha256\": \""
+                + EntryDigest + "\", \"bytes\": 21 }],",
+                StringComparison.Ordinal);
+            var manifestPath = Path.Combine(root, "module.json");
+            File.WriteAllText(manifestPath, signedManifest, new UTF8Encoding(false));
+
+            var document = ContractSigningPayload.Build(manifestPath, changedFiles, string.Empty);
+
+            document.Files.Should().Contain(file =>
+                file.Path == "notes.txt" && file.Sha256 == new string('c', 64));
         }
         finally
         {

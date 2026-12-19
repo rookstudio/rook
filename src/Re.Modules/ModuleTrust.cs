@@ -20,15 +20,9 @@ public enum ModuleVerification
     /// <summary>A declared assembly digest matched, but no signature was declared.</summary>
     DigestOnly,
 
-    /// <summary>A declared digest matched and the manifest signature verified against a trusted key
-    /// over a signature-version-2, 3 or 4 payload, so every listed file matched too. Pinned trust
-    /// admits only version 4; permissive trust also accepts version 2 as file integrity without a
-    /// declaration binding.</summary>
+    /// <summary>A declared digest matched and a signature-version-6 canonical descriptor
+    /// verified against a trusted key, covering every listed file and declaration.</summary>
     Signed,
-
-    /// <summary>A declared digest matched and a signature-version-1 signature verified against the
-    /// pinned key. Only the entry assembly bytes were covered; sibling files were not.</summary>
-    SignedEntryOnly,
 
     /// <summary>The manifest matched a signed revocation entry; the loader refuses it even when
     /// its digest and signature are otherwise valid.</summary>
@@ -44,8 +38,8 @@ public enum ModuleTrustMode
     /// tampered or unverifiable claim fails closed.</summary>
     Permissive,
 
-    /// <summary>Every module must carry a matching assembly digest and a signature version 4 from
-    /// the configured public key. An unsigned module is refused, and so is a version-3 signature:
+    /// <summary>Every module must carry a matching assembly digest and a signature version 6 from
+    /// the configured public key. An unsigned module is refused, and so is a version-1-5 signature:
     /// it binds the declarations but not the normalized dependency graph, so an entry point, kind,
     /// execution mode, settings, capability, game or requires range could be changed after
     /// signing.</summary>
@@ -195,6 +189,34 @@ public sealed record ModuleTrustPolicy(
         return keys;
     }
 
+    /// <summary>Optional signed schema-1 domain enrollment document path. Startup revocation
+    /// admission requires this statement together with a verified schema-2 revocation document;
+    /// a configured but missing or invalid enrollment fails closed.</summary>
+    public string? EnrollmentPath { get; init; }
+
+    /// <summary>An optional enrollment-authority public key path. When absent the embedded
+    /// <see cref="EnrollmentPublicKeyPem"/> is used; no enrollment key is trusted implicitly.</summary>
+    public string? EnrollmentPublicKeyPath { get; init; }
+
+    /// <summary>An embedded enrollment-authority public key PEM.</summary>
+    public string? EnrollmentPublicKeyPem { get; init; }
+
+    /// <summary>True when an enrollment authority key is configured.</summary>
+    public bool HasEnrollmentKey =>
+        !string.IsNullOrWhiteSpace(EnrollmentPublicKeyPath)
+        || !string.IsNullOrWhiteSpace(EnrollmentPublicKeyPem);
+
+    /// <summary>The configured enrollment authority keys in verification order.</summary>
+    public IReadOnlyList<ModuleTrustKey> EffectiveEnrollmentKeys()
+    {
+        var keys = new List<ModuleTrustKey>(2);
+        if (!string.IsNullOrWhiteSpace(EnrollmentPublicKeyPath))
+            keys.Add(ModuleTrustKey.FromPath("enrollment", EnrollmentPublicKeyPath.Trim()));
+        if (!string.IsNullOrWhiteSpace(EnrollmentPublicKeyPem))
+            keys.Add(ModuleTrustKey.FromPem("enrollment-embedded", EnrollmentPublicKeyPem));
+        return keys;
+    }
+
     /// <summary>Optional absolute URL for the signed revocation feed. Absent means the official
     /// primary and mirror are used; a local <see cref="RevocationPath"/> still wins. The feed is
     /// fetched only by audit, verify and registry install, never during module load.</summary>
@@ -247,6 +269,14 @@ public sealed record ModuleTrustPolicy(
         revocationPath = string.IsNullOrWhiteSpace(revocationPath)
             ? null
             : revocationPath.Trim();
+        var enrollmentPath = read("RL_MODULE_ENROLLMENT");
+        enrollmentPath = string.IsNullOrWhiteSpace(enrollmentPath)
+            ? null
+            : enrollmentPath.Trim();
+        var enrollmentKeyPath = read("RL_ENROLLMENT_TRUST_KEY");
+        enrollmentKeyPath = string.IsNullOrWhiteSpace(enrollmentKeyPath)
+            ? null
+            : enrollmentKeyPath.Trim();
         var revocationKeyPath = read("RL_REVOCATION_TRUST_KEY");
         revocationKeyPath = string.IsNullOrWhiteSpace(revocationKeyPath)
             ? null
@@ -278,6 +308,8 @@ public sealed record ModuleTrustPolicy(
             Keys = keys,
             ConfigurationError = error,
             RevocationPath = revocationPath,
+            EnrollmentPath = enrollmentPath,
+            EnrollmentPublicKeyPath = enrollmentKeyPath,
             RevocationsUrl = revocationsUrl,
             OfflineGraceDays = graceDays,
         };
@@ -410,13 +442,10 @@ public sealed record ModuleSignatureDeclarations(
     public IReadOnlyList<ModuleRequirement> Requires { get; init; } = [];
 }
 
-/// <summary>The exact text a module signature covers. Versions 1 through 5 are the line-oriented
-/// manifest identity, host metadata and covered files/declarations/dependencies; version 6 is the
-/// domain-separated canonical JSON descriptor emitted by
-/// <see cref="ModuleDescriptorCanonical"/>. Never the assembly bytes: the digests bind the bytes to
-/// the signed text. Pinned trust admits version 4 and later, so a pinned signature always binds
-/// the declarations and the dependency graph the loader acts on; the pre-cut host accepts earlier
-/// versions until the coordinated Stage 3 cut refuses them.</summary>
+/// <summary>The exact text a module signature covers. Contract 5 accepts only signature version 6:
+/// domain-separated canonical JSON emitted by <see cref="ModuleDescriptorCanonical"/>. Never the
+/// assembly bytes: the digests bind the bytes to the signed text. Earlier line-oriented versions
+/// are refused without compatibility shims.</summary>
 public sealed record ModuleSignaturePayload(
     string Id,
     string Version,
@@ -424,48 +453,38 @@ public sealed record ModuleSignaturePayload(
     int MinHostApi,
     IReadOnlyList<string> Permissions)
 {
-    /// <summary>The signature version that covers only the entry assembly digest.</summary>
+    /// <summary>Historical signature version constants retained as numeric evidence of the
+    /// versions this host refuses. Only <see cref="JsonDescriptorVersion"/> is accepted.</summary>
     public const int EntryOnlyVersion = 1;
 
-    /// <summary>The signature version that covers every file in <see cref="Files"/> but not the
-    /// manifest declarations. Permissive trust accepts it as file integrity; pinned trust refuses
-    /// it and requires <see cref="DependencyGraphVersion"/>.</summary>
+    /// <summary>Historical version 2 (all files, no declarations); refused.</summary>
     public const int AllFilesVersion = 2;
 
-    /// <summary>The signature version that covers every file and the manifest declarations in
-    /// <see cref="Declarations"/>, so changing the entry point, kind, execution mode or settings
-    /// without re-signing is refused.</summary>
+    /// <summary>Historical version 3 (manifest declarations and files); refused.</summary>
     public const int ManifestAndFilesVersion = 3;
 
-    /// <summary>The signature version that also covers the normalized dependency graph
-    /// (<see cref="ModuleSignatureDeclarations.Requires"/>). Pinned trust admits this version for
-    /// manifests without platform restrictions.</summary>
+    /// <summary>Historical version 4 (declarations and dependency graph); refused.</summary>
     public const int DependencyGraphVersion = 4;
 
-    /// <summary>The signature version that also covers declared operating-system platforms
-    /// (<see cref="ModuleSignatureDeclarations.Platforms"/>). Pinned trust requires this version
-    /// when a manifest declares platforms.</summary>
+    /// <summary>Historical version 5 (declarations, graph and platforms); refused.</summary>
     public const int PlatformsVersion = 5;
 
-    /// <summary>The Stage 3 signature version. It signs domain-separated canonical JSON of the
-    /// static descriptor, declarations, dependency graph, limits, package format and every file
-    /// digest instead of the line-oriented text formats used through version 5. It aliases the
-    /// shared canonical descriptor emitter constant.</summary>
+    /// <summary>The only accepted signature version. It signs domain-separated canonical JSON
+    /// of the static descriptor, declarations, dependency graph, limits, package format and
+    /// every file digest. It aliases the shared canonical descriptor emitter constant.</summary>
     public const int JsonDescriptorVersion = ModuleDescriptorCanonical.CurrentSignatureVersion;
 
     /// <summary>The domain-separation prefix for a version-6 canonical descriptor payload.</summary>
     public const string JsonDescriptorDomain = ModuleDescriptorCanonical.SignatureDomain;
 
-    /// <summary>Which canonical text this payload signs. Defaults to the entry-only version so
-    /// callers that predate whole-directory signing keep their exact bytes.</summary>
-    public int SignatureVersion { get; init; } = EntryOnlyVersion;
+    /// <summary>Which canonical text this payload signs. Only version 6 is accepted.</summary>
+    public int SignatureVersion { get; init; } = JsonDescriptorVersion;
 
-    /// <summary>The covered files for <see cref="AllFilesVersion"/> and above. Empty for version
-    /// 1.</summary>
+    /// <summary>The covered files bound by the v6 descriptor. Every entry requires its byte
+    /// size and digest.</summary>
     public IReadOnlyList<ModuleSignedFile> Files { get; init; } = [];
 
-    /// <summary>The covered declarations for <see cref="ManifestAndFilesVersion"/> and later.
-    /// Null for versions 1 and 2.</summary>
+    /// <summary>The covered declarations bound by the v6 descriptor.</summary>
     public ModuleSignatureDeclarations? Declarations { get; init; }
 
     /// <summary>The publisher namespace bound by the canonical descriptor. Empty when the
@@ -492,118 +511,25 @@ public sealed record ModuleSignaturePayload(
     /// <summary>Descriptor resource limits. Null uses the host's standard bounds.</summary>
     internal ModuleDescriptorLimits? Limits { get; init; }
 
-    /// <summary>True when the version binds every file in the module directory.</summary>
-    public static bool CoversFiles(int version) => version >= AllFilesVersion;
+    /// <summary>True only for the accepted version that binds every file in the module
+    /// directory.</summary>
+    public static bool CoversFiles(int version) => version == JsonDescriptorVersion;
 
-    /// <summary>The canonical UTF-8 text. Version 1 is
-    /// <c>id\nversion\nsha256\nminHostApi\nsorted permissions\n</c>. Version 2 is that same text
-    /// with a <c>2\n</c> line appended, then one <c>path\tsha256\n</c> line per file in ordinal path
-    /// order. Version 3 appends the declaration lines before the file lines:
-    /// schemaVersion, normalized kind, normalized distribution, assembly, entry, normalized
-    /// execution, contractVersion (or empty), declared-after order, declared-optional order, sorted
-    /// settings and sorted capabilities, then one `game` line per contributed game (id, name,
-    /// sorted store ids, executable, roots, tools), then one `commandRoot` line per contributed
-    /// command root in ordinal order. Version 4 adds one `requires` line per
-    /// normalized dependency (id, range, optional flag) in ordinal id order. Version 5 adds a
-    /// `platforms` line with the sorted declared operating systems joined by commas. Version 6 is
-    /// the domain-separated canonical JSON descriptor emitted by
-    /// <see cref="ModuleDescriptorCanonical"/> and binds the full static descriptor, declarations,
+    /// <summary>The canonical UTF-8 signed bytes. Only signature version 6 is accepted: the
+    /// domain-separated canonical JSON descriptor emitted by
+    /// <see cref="ModuleDescriptorCanonical"/>, binding the full static descriptor, declarations,
     /// targets, schemas, routes, exports/imports/scopes/limits, package format, and file byte
-    /// sizes and digests. Permissions, capability and store lists are sorted ordinally and joined
-    /// with commas; an empty set leaves an empty line.</summary>
+    /// sizes and digests.</summary>
     public string Canonical()
     {
-        if (SignatureVersion >= JsonDescriptorVersion)
-            return ModuleDescriptorCanonical.EmitSigned(ToDocument());
-
-        var permissions = JoinSorted(Permissions);
-        var identity = string.Create(
-            CultureInfo.InvariantCulture,
-            $"{Id}\n{Version}\n{Sha256}\n{MinHostApi}\n{permissions}\n");
-        if (!CoversFiles(SignatureVersion))
-            return identity;
-
-        var builder = new StringBuilder(identity);
-        builder.Append(CultureInfo.InvariantCulture, $"{SignatureVersion}\n");
-        if (SignatureVersion >= ManifestAndFilesVersion)
+        if (SignatureVersion != JsonDescriptorVersion)
         {
-            var declarations = Declarations
-                ?? throw new InvalidOperationException(
-                    $"A signature-version-{SignatureVersion} payload requires its manifest declarations.");
-            builder.Append(CultureInfo.InvariantCulture, $"{declarations.SchemaVersion}\n")
-                .Append(Normalize(declarations.Kind)).Append('\n')
-                .Append(Normalize(declarations.Distribution)).Append('\n')
-                .Append(declarations.Assembly).Append('\n')
-                .Append(declarations.Entry).Append('\n')
-                .Append(Normalize(declarations.Execution ?? ModuleExecution.InProcess))
-                .Append('\n')
-                .Append(declarations.ContractVersion?.ToString(CultureInfo.InvariantCulture)
-                    ?? string.Empty)
-                .Append('\n')
-                .Append(string.Join(",", declarations.After ?? []))
-                .Append('\n')
-                .Append(string.Join(",", declarations.AfterOptional ?? []))
-                .Append('\n')
-                .Append(JoinSorted(declarations.Settings))
-                .Append('\n')
-                .Append(JoinSorted(declarations.Capabilities))
-                .Append('\n');
-            foreach (var game in (declarations.Games ?? [])
-                         .OrderBy(game => game.Id, StringComparer.Ordinal))
-            {
-                var stores = string.Join(
-                    ",",
-                    (game.StoreIds ?? new Dictionary<string, string>())
-                        .OrderBy(entry => entry.Key, StringComparer.Ordinal)
-                        .Select(entry => entry.Key + "=" + entry.Value));
-                builder.Append("game\t")
-                    .Append(game.Id).Append('\t')
-                    .Append(game.Name).Append('\t')
-                    .Append(stores).Append('\t')
-                    .Append(game.Executable ?? string.Empty).Append('\t')
-                    .Append(string.Join(",", game.Roots ?? [])).Append('\t')
-                    .Append(string.Join(",", game.Tools ?? [])).Append('\n');
-            }
-            foreach (var root in (declarations.CommandRoots ?? [])
-                         .Distinct(StringComparer.Ordinal)
-                         .OrderBy(root => root, StringComparer.Ordinal))
-            {
-                builder.Append("commandRoot\t").Append(root).Append('\n');
-            }
-
-            if (SignatureVersion >= DependencyGraphVersion)
-            {
-                foreach (var requirement in (declarations.Requires ?? [])
-                             .OrderBy(requirement => requirement.Id, StringComparer.Ordinal))
-                {
-                    builder.Append("requires\t")
-                        .Append(requirement.Id).Append('\t')
-                        .Append(string.IsNullOrWhiteSpace(requirement.Range)
-                            ? "*"
-                            : requirement.Range.Trim())
-                        .Append('\t')
-                        .Append(requirement.Optional ? "1" : "0")
-                        .Append('\n');
-                }
-            }
-
-            if (SignatureVersion >= PlatformsVersion)
-            {
-                builder.Append("platforms\t")
-                    .Append(JoinSorted(declarations.Platforms))
-                    .Append('\n');
-            }
+            throw new InvalidOperationException(
+                $"Signature version {SignatureVersion} is not accepted; this host requires "
+                + $"signature version {JsonDescriptorVersion}.");
         }
 
-        foreach (var file in (Files ?? []).OrderBy(file => file.Path, StringComparer.Ordinal))
-        {
-            builder.Append(file.Path)
-                .Append('\t')
-                .Append(file.Sha256)
-                .Append('\n');
-        }
-
-        return builder.ToString();
+        return ModuleDescriptorCanonical.EmitSigned(ToDocument());
     }
 
     internal ModuleDescriptorDocument ToDocument()
@@ -695,11 +621,6 @@ public sealed record ModuleSignaturePayload(
 
     private static string Normalize(string? value) =>
         string.IsNullOrWhiteSpace(value) ? string.Empty : value.Trim().ToLowerInvariant();
-
-    private static string JoinSorted(IReadOnlyList<string>? values) =>
-        string.Join(
-            ",",
-            (values ?? []).OrderBy(value => value, StringComparer.Ordinal));
 }
 
 /// <summary>The trust evidence or the refusal reason for one manifest. When a signature matched,
@@ -799,6 +720,39 @@ public static class ModuleTrustVerifier
             if (loaded is null)
             {
                 errors.Add($"trust key '{key.Id}': {keyError}");
+                continue;
+            }
+
+            materials.Add(new ModuleTrustKeyMaterial(
+                key.Id,
+                loaded,
+                ComputeSignerHash(loaded)));
+        }
+
+        error = errors.Count == 0 ? null : string.Join(" ", errors);
+        return new ModuleTrustKeySet(materials, error);
+    }
+
+    /// <summary>Loads the configured enrollment authority anchors. No enrollment key is trusted
+    /// implicitly; a missing or malformed key fails closed before an enrollment is accepted.</summary>
+    public static ModuleTrustKeySet LoadEnrollmentKeys(ModuleTrustPolicy policy, out string? error)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        var configured = policy.EffectiveEnrollmentKeys();
+        if (configured.Count == 0)
+        {
+            error = "No module enrollment trust key is configured (set RL_ENROLLMENT_TRUST_KEY).";
+            return ModuleTrustKeySet.Empty;
+        }
+
+        var materials = new List<ModuleTrustKeyMaterial>(configured.Count);
+        var errors = new List<string>();
+        foreach (var key in configured)
+        {
+            var loaded = LoadKey(key, out var keyError);
+            if (loaded is null)
+            {
+                errors.Add($"enrollment key '{key.Id}': {keyError}");
                 continue;
             }
 
@@ -1010,10 +964,9 @@ public static class ModuleTrustVerifier
     /// <summary>Applies the deployment trust policy to one manifest without loading its assembly.
     /// The loader and the installed-module audit share this check so a signature cannot pass one
     /// surface and fail the other. <paramref name="moduleDirectory"/> is the module's own directory:
-    /// signature version 2 verifies every listed file and refuses any unlisted regular file there.
-    /// Pinned trust admits only signature version 4, which additionally binds
-    /// <paramref name="declarations"/> and their normalized dependency graph; a version-3
-    /// signature under pinned trust is refused even when its files and declarations are intact.</summary>
+    /// signature version 6 verifies every listed file with its declared byte size and digest,
+    /// refuses any unlisted regular file, and binds the canonical descriptor declarations through
+    /// <paramref name="declarations"/>. Any other signature version is refused.</summary>
     public static ModuleTrustCheck VerifyManifest(
         string id,
         string version,
@@ -1027,7 +980,7 @@ public static class ModuleTrustVerifier
         ModuleTrustPolicy policy,
         ECDsa? key,
         string? keyError,
-        int signatureVersion = ModuleSignaturePayload.EntryOnlyVersion,
+        int? signatureVersion = null,
         IReadOnlyList<ModuleSignedFile>? files = null,
         ModuleRevocationList? revocations = null,
         IReadOnlyList<ModuleTrustKeyMaterial>? keys = null,
@@ -1036,12 +989,34 @@ public static class ModuleTrustVerifier
     {
         string? signerId = null;
         string? signerSha256 = null;
-        if (signatureVersion is < ModuleSignaturePayload.EntryOnlyVersion
-            or > ModuleSignaturePayload.JsonDescriptorVersion)
+        if (signatureVersion is { } declaredSignatureVersion
+            && declaredSignatureVersion != ModuleSignaturePayload.JsonDescriptorVersion)
         {
             return new ModuleTrustCheck(
-                $"Module '{id}' declares signature version {signatureVersion}; supported versions are "
-                + $"{ModuleSignaturePayload.EntryOnlyVersion} through "
+                $"Module '{id}' declares signature version {declaredSignatureVersion}; this host accepts "
+                + $"only signature version {ModuleSignaturePayload.JsonDescriptorVersion}.",
+                ModuleVerification.Unsigned);
+        }
+
+        var digest = sha256?.Trim();
+        var signatureText = signature?.Trim();
+        var hasDigest = !string.IsNullOrEmpty(digest);
+        var hasSignature = !string.IsNullOrEmpty(signatureText);
+        var signedFiles = files ?? [];
+        if (hasSignature
+            && signatureVersion != ModuleSignaturePayload.JsonDescriptorVersion)
+        {
+            return new ModuleTrustCheck(
+                $"Module '{id}' declares a signature but not signature version "
+                + $"{ModuleSignaturePayload.JsonDescriptorVersion}.",
+                ModuleVerification.Unsigned);
+        }
+
+        if (files is not null
+            && signatureVersion != ModuleSignaturePayload.JsonDescriptorVersion)
+        {
+            return new ModuleTrustCheck(
+                $"Module '{id}' declares a files list without signature version "
                 + $"{ModuleSignaturePayload.JsonDescriptorVersion}.",
                 ModuleVerification.Unsigned);
         }
@@ -1053,16 +1028,9 @@ public static class ModuleTrustVerifier
                 + "its own bytes rather than an inode shared with another path.",
                 ModuleVerification.Unsigned);
 
-        var allFiles = ModuleSignaturePayload.CoversFiles(signatureVersion);
-        var signedFiles = files ?? [];
-        if (!allFiles && files is not null)
-        {
-            return new ModuleTrustCheck(
-                $"Module '{id}' declares a files list but signature version "
-                + $"{ModuleSignaturePayload.EntryOnlyVersion} signs only the entry assembly.",
-                ModuleVerification.Unsigned);
-        }
-
+        var allFiles = ModuleSignaturePayload.CoversFiles(signatureVersion ?? 0)
+            || hasSignature
+            || files is not null;
         if (allFiles && signedFiles.Count == 0)
         {
             return new ModuleTrustCheck(
@@ -1071,8 +1039,7 @@ public static class ModuleTrustVerifier
                 ModuleVerification.Unsigned);
         }
 
-        if (signatureVersion >= ModuleSignaturePayload.JsonDescriptorVersion
-            && signedFiles.Any(file => file is null || file.Bytes is null))
+        if (allFiles && signedFiles.Any(file => file is null || file.Bytes is null))
         {
             return new ModuleTrustCheck(
                 $"Module '{id}' declares signature version {signatureVersion} but a file does not "
@@ -1080,8 +1047,7 @@ public static class ModuleTrustVerifier
                 ModuleVerification.Unsigned);
         }
 
-        if (signatureVersion >= ModuleSignaturePayload.ManifestAndFilesVersion
-            && declarations is null)
+        if (hasSignature && declarations is null)
         {
             return new ModuleTrustCheck(
                 $"Module '{id}' declares signature version {signatureVersion} but no manifest "
@@ -1096,11 +1062,6 @@ public static class ModuleTrustVerifier
                 ModuleVerification.Unsigned);
         }
 
-        var digest = sha256?.Trim();
-        var signatureText = signature?.Trim();
-        var hasDigest = !string.IsNullOrEmpty(digest);
-        var hasSignature = !string.IsNullOrEmpty(signatureText);
-
         if (policy.Mode == ModuleTrustMode.Pinned && (!hasDigest || !hasSignature))
             return new ModuleTrustCheck(
                 $"Module '{id}' is not signed; pinned trust requires sha256 and signature.",
@@ -1110,42 +1071,6 @@ public static class ModuleTrustVerifier
             return new ModuleTrustCheck(
                 $"Module '{id}' carries a signature but no sha256 digest.",
                 ModuleVerification.Unsigned);
-
-        if (policy.Mode == ModuleTrustMode.Pinned
-            && signatureVersion < ModuleSignaturePayload.DependencyGraphVersion)
-        {
-            var missingBinding = signatureVersion == ModuleSignaturePayload.EntryOnlyVersion
-                ? $"version {ModuleSignaturePayload.EntryOnlyVersion} signs only the entry assembly "
-                    + "and cannot bind sibling files."
-                : signatureVersion == ModuleSignaturePayload.AllFilesVersion
-                    ? $"version {ModuleSignaturePayload.AllFilesVersion} signs every file but not the "
-                        + "manifest declarations or dependency graph the loader acts on (entry, kind, "
-                        + "distribution, execution, settings, capabilities, dependencies and "
-                        + "contributed games), so those declarations could be edited without "
-                        + "invalidating the signature."
-                    : $"version {ModuleSignaturePayload.ManifestAndFilesVersion} binds the declarations "
-                        + "but not the normalized dependency graph, so a requires range could be "
-                        + "edited without invalidating the signature.";
-            return new ModuleTrustCheck(
-                $"Module '{id}' declares signature version {signatureVersion}; pinned trust requires "
-                + $"signature version {ModuleSignaturePayload.DependencyGraphVersion}. "
-                + missingBinding
-                + $" Re-sign the manifest with signatureVersion "
-                + $"{ModuleSignaturePayload.DependencyGraphVersion}.",
-                ModuleVerification.Unsigned);
-        }
-
-        if (policy.Mode == ModuleTrustMode.Pinned
-            && signatureVersion < ModuleSignaturePayload.PlatformsVersion
-            && declarations?.Platforms is { Count: > 0 })
-        {
-            return new ModuleTrustCheck(
-                $"Module '{id}' declares platform restrictions but signature version "
-                + $"{signatureVersion} does not bind them; pinned trust requires signature version "
-                + $"{ModuleSignaturePayload.PlatformsVersion}. Re-sign the manifest with "
-                + $"signatureVersion {ModuleSignaturePayload.PlatformsVersion}.",
-                ModuleVerification.Unsigned);
-        }
 
         if (hasSignature)
         {
@@ -1172,12 +1097,10 @@ public static class ModuleTrustVerifier
             var payload = new ModuleSignaturePayload(
                 id, version, digest!, minHostApi, permissions ?? [])
             {
-                SignatureVersion = signatureVersion,
+                SignatureVersion = ModuleSignaturePayload.JsonDescriptorVersion,
                 PackageFormat = packageFormat,
-                Files = allFiles ? [.. signedFiles] : [],
-                Declarations = signatureVersion >= ModuleSignaturePayload.ManifestAndFilesVersion
-                    ? declarations
-                    : null,
+                Files = [.. signedFiles],
+                Declarations = declarations,
             };
             string? signatureError = null;
             foreach (var candidate in keyScope.Keys)
@@ -1211,7 +1134,7 @@ public static class ModuleTrustVerifier
                 moduleDirectory,
                 assembly,
                 signedFiles,
-                signatureVersion,
+                signatureVersion ?? ModuleSignaturePayload.JsonDescriptorVersion,
                 out entryDigest);
             if (filesError is not null)
                 return new ModuleTrustCheck($"Module '{id}' {filesError}", ModuleVerification.Unsigned);
@@ -1271,9 +1194,7 @@ public static class ModuleTrustVerifier
         return new ModuleTrustCheck(
             null,
             hasSignature
-                ? allFiles
-                    ? ModuleVerification.Signed
-                    : ModuleVerification.SignedEntryOnly
+                ? ModuleVerification.Signed
                 : hasDigest
                     ? ModuleVerification.DigestOnly
                     : ModuleVerification.Unsigned)
@@ -1576,14 +1497,13 @@ public static class ModuleTrustVerifier
             if (!onDiskSet.Contains(path))
                 return $"file '{path}' is not a regular file physically inside the module directory.";
 
-            if (signatureVersion >= ModuleSignaturePayload.JsonDescriptorVersion
-                && file.Bytes is null)
+            if (file.Bytes is null)
             {
                 return $"file '{path}' does not declare its byte size for signature version "
                     + $"{signatureVersion}.";
             }
-            if (file.Bytes is { } declaredBytes)
             {
+                var declaredBytes = file.Bytes.Value;
                 long actualBytes;
                 try
                 {

@@ -95,12 +95,7 @@ internal sealed class ModulePlacementMap
         foreach (var module in modules.Modules)
         {
             var id = module.Module.Id;
-            placements[id] = string.Equals(
-                module.Execution,
-                ModuleExecution.Isolated,
-                StringComparison.Ordinal)
-                ? ModuleOperationPlacement.Sandboxed
-                : ModuleOperationPlacement.TrustedInProcess;
+            placements[id] = ModuleOperationPlacement.TrustedInProcess;
             if (!moduleIds.Contains(id, StringComparer.Ordinal))
                 moduleIds.Add(id);
             var entryAssembly = module.Module.GetType().Assembly;

@@ -1,16 +1,19 @@
 {
-  "schemaVersion": 3,
+  "schemaVersion": 5,
   "kind": "extension",
   "distribution": "bundled",
   "version": "0.1.0-pre",
   "id": "accounts",
   "assembly": "Re.Module.Accounts.dll",
   "entry": "Re.Module.Accounts.AccountsModule",
-  "minHostApi": 4,
+  "minHostApi": 5,
   "capabilities": [
     "accounts:registry"
   ],
   "contributes": {
-    "commandRoots": ["library"]
-  }
+    "commandRoots": [
+      "library"
+    ]
+  },
+  "packageFormat": 2
 }

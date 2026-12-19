@@ -4,7 +4,7 @@ Status: current · Owner: rook · Read next: [runbook.md](runbook.md)
 
 > **No supported public release exists yet.** Build the source launcher using the layout in
 > [`../CONTRIBUTING.md`](../CONTRIBUTING.md) and the `Build from source` section of
-> [`../README.md`](../README.md#build-from-source). Only the source contract-4 line is supported.
+> [`../README.md`](../README.md#build-from-source). Only the source contract-5 line is supported.
 
 A release tarball is a self-contained Linux x86-64 archive containing `rl`, its native libraries
 (`libSkiaSharp.so`, `libe_sqlite3.so`) beside it, `rl-complete`, `release-inventory.json`, its

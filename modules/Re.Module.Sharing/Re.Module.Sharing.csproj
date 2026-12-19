@@ -11,7 +11,7 @@
   </ItemGroup>
   <ItemGroup>
     <Using Include="Re.Product" />
-    <ProjectReference Include="..\..\src\Re.Module.Sdk\Re.Module.Sdk.csproj" />
+    <ProjectReference Include="..\..\src\Re.Module.Contracts\Re.Module.Contracts.csproj" />
     <ProjectReference Include="..\..\src\Re.Product\Re.Product.csproj" />
     <ProjectReference Include="..\..\src\Re.Sharing\Re.Sharing.csproj" />
     <ProjectReference Include="..\..\src\Re.Application\Re.Application.csproj" />

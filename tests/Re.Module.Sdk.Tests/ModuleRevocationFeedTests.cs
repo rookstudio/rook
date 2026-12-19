@@ -58,10 +58,10 @@ public sealed class ModuleRevocationFeedTests
         try
         {
             var signed = SignedDocument(key, DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow.AddDays(30));
-            var tampered = JsonSerializer.Serialize(signed with
+            var tampered = (signed with
             {
                 Revoked = [new ModuleRevocationEntry("external-sample", Reason: "changed after signing")],
-            });
+            }).ToSignedJson();
             var handler = new FakeHandler(_ => Json(tampered));
 
             var result = await LoadAsync(Pinned(), key, root, handler);
@@ -357,6 +357,244 @@ public sealed class ModuleRevocationFeedTests
         }
     }
 
+    [Fact]
+    public async Task CorruptWatermarkFailsClosed()
+    {
+        using var key = NewKey();
+        var root = TempDirectory();
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            var json = SignedJson(key, now.AddHours(-1), now.AddDays(30));
+            File.WriteAllText(
+                Path.Combine(root, ModuleRevocationFeed.WatermarkFileName),
+                "not-a-watermark");
+
+            var result = await LoadAsync(
+                Pinned(), key, root, new FakeHandler(_ => Json(json)), now);
+
+            result.List.Should().BeNull();
+            result.Error.Should().NotBeNull().And.Contain("watermark");
+            File.Exists(Path.Combine(root, ModuleRevocationFeed.CacheFileName))
+                .Should().BeFalse();
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task SequenceRollbackAndSameSequenceConflictAreRefused()
+    {
+        using var key = NewKey();
+        var root = TempDirectory();
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            var newest = SignedJson(key, now.AddHours(-1), now.AddDays(30), sequence: 5);
+            (await LoadAsync(Pinned(), key, root, new FakeHandler(_ => Json(newest)), now))
+                .List.Should().NotBeNull();
+
+            File.Delete(Path.Combine(root, ModuleRevocationFeed.CacheFileName));
+            var olderSequence = SignedJson(key, now.AddMinutes(-5), now.AddDays(30), sequence: 4);
+            var rollback = await LoadAsync(
+                Pinned(), key, root, new FakeHandler(_ => Json(olderSequence)), now);
+            rollback.List.Should().BeNull();
+            rollback.Error.Should().NotBeNull().And.Contain("watermark");
+
+            File.Delete(Path.Combine(root, ModuleRevocationFeed.CacheFileName));
+            var conflicting = new ModuleRevocationDocument(
+                IssuedAt: now.AddHours(-1),
+                ExpiresAt: now.AddDays(30),
+                Revoked: [new ModuleRevocationEntry("external-sample", Reason: "different")],
+                Sequence: 5).Sign(key).ToSignedJson();
+            var conflict = await LoadAsync(
+                Pinned(), key, root, new FakeHandler(_ => Json(conflicting)), now);
+            conflict.List.Should().BeNull();
+            conflict.Error.Should().NotBeNull().And.Contain("conflict");
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task LocalRevocationPathUsesTheSameSequencedWatermark()
+    {
+        using var key = NewKey();
+        var root = TempDirectory();
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            var localPath = Path.Combine(root, "local-revocations.json");
+            var watermarkPath = Path.Combine(root, ModuleRevocationFeed.WatermarkFileName);
+            var policy = new ModuleTrustPolicy(ModuleTrustMode.Pinned)
+            {
+                RevocationPath = localPath,
+        };
+            File.WriteAllText(
+                localPath,
+                new ModuleRevocationDocument(
+                    IssuedAt: now.AddHours(-1),
+                    ExpiresAt: now.AddDays(30),
+                    Sequence: 5).Sign(key).ToSignedJson());
+            (await LoadAsync(policy, key, root, new FakeHandler(_ => throw new InvalidOperationException())))
+                .List.Should().NotBeNull();
+            File.Exists(watermarkPath).Should().BeTrue();
+
+            File.WriteAllText(
+                localPath,
+                new ModuleRevocationDocument(
+                    IssuedAt: now.AddMinutes(-5),
+                    ExpiresAt: now.AddDays(30),
+                    Sequence: 4).Sign(key).ToSignedJson());
+            var rollback = await LoadAsync(
+                policy, key, root, new FakeHandler(_ => throw new InvalidOperationException()));
+            rollback.List.Should().BeNull();
+            rollback.Error.Should().Contain("watermark");
+
+            File.WriteAllText(
+                localPath,
+                new ModuleRevocationDocument(
+                    IssuedAt: now.AddHours(-1),
+                    ExpiresAt: now.AddDays(30),
+                    Revoked: [new ModuleRevocationEntry("external-sample", Reason: "conflict")],
+                    Sequence: 5).Sign(key).ToSignedJson());
+            var conflict = await LoadAsync(
+                policy, key, root, new FakeHandler(_ => throw new InvalidOperationException()));
+            conflict.List.Should().BeNull();
+            conflict.Error.Should().Contain("conflict");
+
+            File.WriteAllText(watermarkPath, "corrupt");
+            File.WriteAllText(
+                localPath,
+                new ModuleRevocationDocument(
+                    IssuedAt: now.AddHours(-1),
+                    ExpiresAt: now.AddDays(30),
+                    Sequence: 6).Sign(key).ToSignedJson());
+            var corrupt = await LoadAsync(
+                policy, key, root, new FakeHandler(_ => throw new InvalidOperationException()));
+            corrupt.List.Should().BeNull();
+            corrupt.Error.Should().Contain("watermark");
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task LocalRevocationPathWithUnchangedWatermarkIsReadOnlySafe()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var key = NewKey();
+        var root = TempDirectory();
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            var localPath = Path.Combine(root, "local-revocations.json");
+            var policy = new ModuleTrustPolicy(ModuleTrustMode.Pinned)
+            {
+                RevocationPath = localPath,
+            };
+            File.WriteAllText(
+                localPath,
+                new ModuleRevocationDocument(
+                    IssuedAt: now.AddHours(-1),
+                    ExpiresAt: now.AddDays(30),
+                    Sequence: 5).Sign(key).ToSignedJson());
+            (await LoadAsync(policy, key, root, new FakeHandler(_ => throw new InvalidOperationException())))
+                .List.Should().NotBeNull();
+
+            File.SetUnixFileMode(root, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            try
+            {
+                var unchanged = await LoadAsync(
+                    policy, key, root, new FakeHandler(_ => throw new InvalidOperationException()));
+                unchanged.Error.Should().BeNull();
+                unchanged.List.Should().NotBeNull(
+                    "an unchanged local document must not rewrite its matching watermark");
+            }
+            finally
+            {
+                File.SetUnixFileMode(
+                    root,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task FailedCacheWriteLeavesWatermarkAndCacheConsistent()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var key = NewKey();
+        var root = TempDirectory();
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            var policy = Pinned();
+            (await LoadAsync(
+                    policy,
+                    key,
+                    root,
+                    new FakeHandler(_ => Json(SignedJson(key, now.AddHours(-1), now.AddDays(30), sequence: 5))),
+                    now))
+                .List.Should().NotBeNull();
+            var cacheFile = Path.Combine(root, ModuleRevocationFeed.CacheFileName);
+            var watermarkFile = Path.Combine(root, ModuleRevocationFeed.WatermarkFileName);
+            ModuleRevocationWatermark.TryRead(watermarkFile, out var before, out var readError)
+                .Should().BeTrue(readError);
+            before!.Sequence.Should().Be(5);
+            File.SetLastWriteTimeUtc(cacheFile, now.AddHours(-2).UtcDateTime);
+            File.SetUnixFileMode(root, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            try
+            {
+                var updated = await LoadAsync(
+                    policy,
+                    key,
+                    root,
+                    new FakeHandler(_ => Json(
+                        SignedJson(key, now.AddMinutes(-1), now.AddDays(30), sequence: 6))),
+                    now);
+                updated.Warning.Should().Contain("cache");
+                ModuleRevocationWatermark.TryRead(watermarkFile, out var after, out readError)
+                    .Should().BeTrue(readError);
+                after!.Sequence.Should().Be(5,
+                    "a failed cache write must not advance the watermark ahead of the cache");
+            }
+            finally
+            {
+                File.SetUnixFileMode(
+                    root,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+
+            File.SetLastWriteTimeUtc(cacheFile, now.UtcDateTime);
+            var next = await LoadAsync(
+                policy,
+                key,
+                root,
+                new FakeHandler(_ => throw new InvalidOperationException("fresh cache must be used")),
+                now);
+            next.Error.Should().BeNull();
+            next.List.Should().NotBeNull();
+            next.List!.Document.Sequence.Should().Be(5);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
     private static ModuleTrustPolicy Pinned() => new(ModuleTrustMode.Pinned)
     {
         RevocationsUrl = FeedUrl,
@@ -378,25 +616,25 @@ public sealed class ModuleRevocationFeedTests
 
     private static ECDsa NewKey() => ECDsa.Create(ECCurve.NamedCurves.nistP256);
 
-    private static string SignedJson(ECDsa key, DateTimeOffset issuedAt, DateTimeOffset expiresAt) =>
-        JsonSerializer.Serialize(SignedDocument(key, issuedAt, expiresAt));
+    private static string SignedJson(
+        ECDsa key,
+        DateTimeOffset issuedAt,
+        DateTimeOffset expiresAt,
+        long sequence = 1) =>
+        SignedDocument(key, issuedAt, expiresAt, sequence).ToSignedJson();
 
     private static ModuleRevocationDocument SignedDocument(
         ECDsa key,
         DateTimeOffset issuedAt,
-        DateTimeOffset expiresAt)
+        DateTimeOffset expiresAt,
+        long sequence = 1)
     {
         var document = new ModuleRevocationDocument(
             IssuedAt: issuedAt,
             ExpiresAt: expiresAt,
-            Revoked: []);
-        return document with
-        {
-            Signature = Convert.ToBase64String(key.SignData(
-                document.CanonicalBytes(),
-                HashAlgorithmName.SHA256,
-                DSASignatureFormat.IeeeP1363FixedFieldConcatenation)),
-        };
+            Revoked: [],
+            Sequence: sequence);
+        return document.Sign(key);
     }
 
     private static HttpResponseMessage Json(

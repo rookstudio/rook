@@ -23,7 +23,7 @@ public sealed class GameModule : ILauncherModule
     ];
 
     /// <inheritdoc />
-    public void Register(IModuleBuilder builder)
+    public void Configure(IModuleConfiguration builder)
     {
         // Required for kind "game": the overview lists this game without the core knowing it.
         builder.AddGame(new SampleGameStatus());

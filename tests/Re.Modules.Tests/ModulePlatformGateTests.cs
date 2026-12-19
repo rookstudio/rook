@@ -18,7 +18,7 @@ public sealed class ModulePlatformGateTests
             Path.Combine(directory, "module.json"),
             JsonSerializer.Serialize(new
             {
-                schemaVersion = 3,
+                schemaVersion = 5,
                 id = "test-module",
                 version = "1.0.0",
                 assembly = "Test.dll",
@@ -42,7 +42,7 @@ public sealed class ModulePlatformGateTests
             Path.Combine(directory, "module.json"),
             JsonSerializer.Serialize(new
             {
-                schemaVersion = 3,
+                schemaVersion = 5,
                 id = "test-module",
                 version = "1.0.0",
                 assembly = "Test.dll",
@@ -58,7 +58,7 @@ public sealed class ModulePlatformGateTests
             Path.Combine(directory, "module.json"),
             JsonSerializer.Serialize(new
             {
-                schemaVersion = 3,
+                schemaVersion = 5,
                 id = "test-module",
                 version = "1.0.0",
                 assembly = "Test.dll",
@@ -110,7 +110,7 @@ public sealed class ModulePlatformGateTests
             out var error);
 
         registry.Should().BeNull();
-        error.Should().Contain("platforms require schema 2");
+        error.Should().Contain("requires 're.module-registry' schema 2 exactly");
     }
 
     [Fact]

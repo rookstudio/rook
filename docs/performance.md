@@ -88,7 +88,7 @@ build.
   admits only the participating modules and their manifest dependency closure; other modules are
   never verified, loaded or registered for that invocation. Platform roots (`status`, `module`,
   `doctor`, `overview`, …), home, `--help`, completion and unknown roots keep the full
-  composition. `contributes` is bound by signature version 3+ (version 4 under pinned trust).
+  composition. `contributes` is bound by the exact signature version 6 descriptor.
   Account providers declare only the roots that need them: Microsoft in `library`, `minecraft`,
   `sunrise` and `party`; Ely.by in `library`, `minecraft` and `party`. Hytale and SS14 register
   their own account providers inside their game modules, so the Minecraft-only providers are not

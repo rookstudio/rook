@@ -47,15 +47,18 @@ internal sealed class ModuleRevocationV2AdmissionGate : IModuleRevocationAdmissi
     private readonly IReadOnlyList<DomainEvidence> _domains;
     private readonly TimeSpan _maxFutureSkew;
     private readonly DateTimeOffset? _deploymentDeadline;
+    private readonly TimeSpan _expiryGrace;
 
     private ModuleRevocationV2AdmissionGate(
         IReadOnlyList<DomainEvidence> domains,
         TimeSpan maxFutureSkew,
-        DateTimeOffset? deploymentDeadline)
+        DateTimeOffset? deploymentDeadline,
+        TimeSpan expiryGrace)
     {
         _domains = domains;
         _maxFutureSkew = maxFutureSkew;
         _deploymentDeadline = deploymentDeadline;
+        _expiryGrace = expiryGrace;
     }
 
     internal static bool TryCreate(
@@ -63,13 +66,19 @@ internal sealed class ModuleRevocationV2AdmissionGate : IModuleRevocationAdmissi
         TimeSpan maxFutureSkew,
         out ModuleRevocationV2AdmissionGate? gate,
         out string? error,
-        DateTimeOffset? deploymentDeadline = null)
+        DateTimeOffset? deploymentDeadline = null,
+        TimeSpan expiryGrace = default)
     {
         gate = null;
         error = null;
         if (maxFutureSkew < TimeSpan.Zero)
         {
             error = "Revocation admission max future skew must not be negative.";
+            return false;
+        }
+        if (expiryGrace < TimeSpan.Zero)
+        {
+            error = "Revocation admission expiry grace must not be negative.";
             return false;
         }
 
@@ -165,7 +174,8 @@ internal sealed class ModuleRevocationV2AdmissionGate : IModuleRevocationAdmissi
         gate = new ModuleRevocationV2AdmissionGate(
             domains.Values.OrderBy(item => item.Document.Domain, StringComparer.Ordinal).ToArray(),
             maxFutureSkew,
-            deploymentDeadline);
+            deploymentDeadline,
+            expiryGrace);
         return true;
     }
 
@@ -198,7 +208,8 @@ internal sealed class ModuleRevocationV2AdmissionGate : IModuleRevocationAdmissi
                 domain.Document.ExpiresAt,
                 now,
                 _maxFutureSkew,
-                _deploymentDeadline);
+                _deploymentDeadline,
+                _expiryGrace);
             if (documentTimeliness is not null)
             {
                 return ModuleRevocationAdmissionDecision.Deny(

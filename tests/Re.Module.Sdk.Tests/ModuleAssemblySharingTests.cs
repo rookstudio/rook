@@ -68,7 +68,8 @@ public sealed class ModuleAssemblySharingTests
                 Path.Combine(moduleDirectory, "module.json"),
                 """
                 {
-                  "schemaVersion": 1,
+                  "schemaVersion": 5,
+                  "packageFormat": 2,
                   "id": "external-sample",
                   "assembly": "Re.Sample.ExternalModule.dll",
                   "entry": "Re.Sample.ExternalModule.ExternalModule"

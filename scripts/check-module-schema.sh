@@ -42,8 +42,10 @@ if schema.get("additionalProperties") is not False:
     fail(f"{schema_path}: the root additionalProperties must be false")
 
 required = schema.get("required")
-if required != ["id", "assembly", "entry"]:
-    fail(f"{schema_path}: required must be exactly ['id', 'assembly', 'entry'], got {required!r}")
+if required != ["schemaVersion", "id", "assembly", "entry"]:
+    fail(
+        f"{schema_path}: required must be exactly "
+        f"['schemaVersion', 'id', 'assembly', 'entry'], got {required!r}")
 
 properties = schema.get("properties", {})
 fields = [
@@ -68,11 +70,19 @@ package_format = properties.get("packageFormat", {})
 if package_format.get("const") != 2 or package_format.get("default") != 2:
     fail(f"{schema_path}: packageFormat must declare const 2 and default 2")
 
+schema_version = properties.get("schemaVersion", {})
+if schema_version.get("const") != 5:
+    fail(f"{schema_path}: schemaVersion must declare const 5")
+
+execution = properties.get("execution", {})
+if "isolated" in execution.get("enum", []):
+    fail(f"{schema_path}: execution must not accept the removed isolated mode")
+
 signature_version = properties.get("signatureVersion", {})
-if signature_version.get("enum") != [1, 2, 3, 4, 5, 6]:
+if signature_version.get("const") != 6:
     fail(
-        f"{schema_path}: signatureVersion enum must be [1, 2, 3, 4, 5, 6], "
-        f"got {signature_version.get('enum')!r}")
+        f"{schema_path}: signatureVersion must declare const 6, "
+        f"got {signature_version.get('const')!r}")
 
 signed_file = defs.get("signedFile", {})
 signed_properties = signed_file.get("properties", {})
@@ -252,6 +262,8 @@ def check_fixture(name: str, manifest: dict, should_pass: bool) -> None:
 
 digest = "a" * 64
 v6_manifest = {
+    "schemaVersion": 5,
+    "packageFormat": 2,
     "id": "test-module",
     "assembly": "Test.dll",
     "entry": "Test.Module",
@@ -259,6 +271,19 @@ v6_manifest = {
     "files": [{"path": "Test.dll", "sha256": digest, "bytes": 1}],
 }
 check_fixture("v6-positive", v6_manifest, True)
+check_fixture("v6-unsigned", {"schemaVersion": 5, "id": "u", "assembly": "U.dll", "entry": "U"}, True)
+check_fixture(
+    "legacy-schema-4",
+    {**v6_manifest, "schemaVersion": 4},
+    False)
+check_fixture(
+    "legacy-signature-5",
+    {**v6_manifest, "signatureVersion": 5},
+    False)
+check_fixture(
+    "legacy-isolated-execution",
+    {**v6_manifest, "execution": "isolated"},
+    False)
 check_fixture(
     "v6-missing-files",
     {key: value for key, value in v6_manifest.items() if key != "files"},

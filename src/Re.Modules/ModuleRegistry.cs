@@ -47,7 +47,7 @@ public sealed record ModuleRegistryEntry(
 /// <summary>The signed registry document. Its canonical text covers every offer, package digest,
 /// dependency range and optional/default flag.</summary>
 public sealed record ModuleRegistryDocument(
-    int SchemaVersion = 1,
+    int SchemaVersion = ModuleRegistry.CurrentSchemaVersion,
     string Kind = ModuleRegistry.Kind,
     string Name = "",
     DateTimeOffset IssuedAt = default,
@@ -142,12 +142,12 @@ public sealed class ModuleRegistry
     /// <summary>The document kind marker.</summary>
     public const string Kind = "re.module-registry";
 
-    /// <summary>The newest registry schema this host understands. Schema 2 signs the module
-    /// <c>platforms</c> field; schema 1 remains readable for existing child registries.</summary>
+    /// <summary>The registry schema this host understands. The Stage 3 cut requires exact
+    /// schema 2; schema-1 documents are refused without a migration shim.</summary>
     public const int CurrentSchemaVersion = 2;
 
-    /// <summary>The oldest registry schema this host still understands.</summary>
-    public const int MinimumSchemaVersion = 1;
+    /// <summary>The oldest registry schema this host still understands: exact schema 2.</summary>
+    public const int MinimumSchemaVersion = 2;
 
     /// <summary>The verified document.</summary>
     public ModuleRegistryDocument Document { get; }
@@ -335,6 +335,26 @@ public sealed class ModuleRegistry
         out string? error)
     {
         error = null;
+        if (!StrictJson.TryParseObject(
+                json,
+                $"Module registry '{source}'",
+                out var shape,
+                out var shapeError))
+        {
+            error = shapeError;
+            return null;
+        }
+        using (shape)
+        {
+            var schemaProperties = StrictJson.CountProperty(shape!.RootElement, "schemaVersion");
+            if (schemaProperties != 1)
+            {
+                error = schemaProperties == 0
+                    ? $"Module registry '{source}' is missing schemaVersion."
+                    : $"Module registry '{source}' contains duplicate schemaVersion properties.";
+                return null;
+            }
+        }
         ModuleRegistryDocument? document;
         try
         {
@@ -359,11 +379,11 @@ public sealed class ModuleRegistry
         }
 
         if (!string.Equals(document.Kind, Kind, StringComparison.Ordinal)
-            || document.SchemaVersion is < MinimumSchemaVersion or > CurrentSchemaVersion)
+            || document.SchemaVersion != CurrentSchemaVersion)
         {
             error = $"Module registry '{source}' declares kind '{document.Kind}' schema "
-                + $"{document.SchemaVersion}; this host speaks '{Kind}' schema "
-                + $"{MinimumSchemaVersion} through {CurrentSchemaVersion}.";
+                + $"{document.SchemaVersion}; this host requires '{Kind}' schema "
+                + $"{CurrentSchemaVersion} exactly.";
             return null;
         }
 

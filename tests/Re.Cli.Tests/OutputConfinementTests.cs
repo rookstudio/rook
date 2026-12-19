@@ -250,7 +250,7 @@ public sealed class OutputConfinementTests : IDisposable
             null,
             new Dictionary<string, string>(StringComparer.Ordinal)));
         var builder = new CapturingModuleBuilder(services);
-        new SharingModule().Register(builder);
+        new SharingModule().Configure(builder);
         var (id, plugin) = builder.Plugins.Single();
         return await SurfaceFixture.BuildCliAsync(
             SurfaceFixture.ConfigDir(), (id, plugin, TrustLevel.Trusted));
@@ -287,7 +287,7 @@ public sealed class OutputConfinementTests : IDisposable
 
     /// <summary>Captures the module's plugin so the fixture host can register it without loading
     /// the module files from disk.</summary>
-    private sealed class CapturingModuleBuilder(ModuleServices services) : IModuleBuilder
+    private sealed class CapturingModuleBuilder(ModuleServices services) : IModuleConfiguration
     {
         public ModuleServices Services { get; } = services;
 

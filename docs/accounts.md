@@ -78,7 +78,7 @@ uses it instead of casting to `AccountService` or `AccountRepository`. `Re.Modul
 it alongside `IAccountDirectory` and `IAccountSessionBroker`.
 
 `AccountProviderRegistry` is seeded by the composition root; modules contribute providers through
-`IModuleBuilder.AddAccountProvider`, and the loader applies accepted contributions after a
+`IModuleConfiguration.AddAccountProvider`, and the loader applies accepted contributions after a
 successful load. `Re.Module.Accounts` always contributes the offline provider; Microsoft and Ely.by
 are separate startup modules. A refresh cannot invent a missing UUID or username, cannot rebind an
 account to a different provider profile, and a failed deletion of the superseded vault handle is

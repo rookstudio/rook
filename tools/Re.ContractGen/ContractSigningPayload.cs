@@ -143,21 +143,35 @@ internal static class ContractSigningPayload
 
     internal static ModuleDescriptorDocument Build(
         string manifestPath,
-        string filesPath,
+        string? filesPath,
         string publisher)
     {
         using var manifestDocument = Load(manifestPath, "manifest");
-        using var filesDocument = Load(filesPath, "files");
+        using var filesDocument = filesPath is null ? null : Load(filesPath, "files");
         var manifest = manifestDocument.RootElement;
         if (manifest.ValueKind != JsonValueKind.Object)
             throw new ContractSchemaException("manifest: expected an object");
         _ = ReadObject(manifest, "manifest", ManifestFields);
 
-        var filesElement = filesDocument.RootElement;
-        if (filesElement.ValueKind == JsonValueKind.Object
-            && filesElement.TryGetProperty("files", out var nested))
+        JsonElement filesElement;
+        if (filesDocument is not null)
         {
-            filesElement = nested;
+            filesElement = filesDocument.RootElement;
+            if (filesElement.ValueKind == JsonValueKind.Object
+                && filesElement.TryGetProperty("files", out var nested))
+            {
+                filesElement = nested;
+            }
+        }
+        else
+        {
+            if (!manifest.TryGetProperty("files", out var manifestFiles)
+                || manifestFiles.ValueKind == JsonValueKind.Null)
+            {
+                throw new ContractSchemaException(
+                    "files: pass a files document or declare manifest.files");
+            }
+            filesElement = manifestFiles;
         }
         if (filesElement.ValueKind != JsonValueKind.Array)
             throw new ContractSchemaException("files: expected an array");
@@ -175,7 +189,7 @@ internal static class ContractSigningPayload
             fileIndex++;
         }
 
-        var schemaVersion = OptionalInt(manifest, "schemaVersion", 1, 1, 5);
+        var schemaVersion = OptionalInt(manifest, "schemaVersion", 0, 5, 5);
         var id = StringValue(RequireProperty(manifest, "id"), "manifest.id", 64);
         var version = OptionalString(manifest, "version", 64) ?? "1.0.0";
         var assembly = StringValue(RequireProperty(manifest, "assembly"), "manifest.assembly", 260);

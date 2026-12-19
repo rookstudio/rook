@@ -53,15 +53,17 @@ supported.
   are tracked in
   [`rook-modules/docs/production-roadmap.md`](https://github.com/rookstudio/rook-modules/blob/main/docs/production-roadmap.md).
 - Revocations are a signed `revocations.json` on the registry branch, read with a jsDelivr mirror, a
-  15-minute cache and offline grace. The cache records the newest accepted `issuedAt` in a monotonic
-  watermark beside `revocations.json`; a signed list or cache older than that watermark is refused,
-  so replaying an older still-unexpired document does not roll revocation back. Withdrawing a
+  15-minute cache and offline grace. A strict JSON watermark beside `revocations.json` records the
+  newest accepted domain `sequence`, canonical unsigned digest and `issuedAt`; a corrupt watermark
+  fails closed, an older sequence or earlier same-sequence replay is refused, and a different
+  signed document at the recorded sequence is a conflict, so replaying an older still-unexpired
+  document cannot roll revocation back. Withdrawing a
   version is a deliberate generator edit, re-signing and a registry release; the feed never changes
   as a side effect of publishing packages. A key compromise still needs a new launcher anchor,
   because the feed embeds its own revocation key.
 - Launcher, SDK and module versions are owned by their manifests and `Directory.Build.props`; do
   not repeat the numbers here. `scripts/release.sh check` is the one release-identity check and
-  runs in the launcher gate. `ModuleContract.Version` is `4`: declarative command roots, multi-material launch projection,
+  runs in the launcher gate. `ModuleContract.Version` is `5`: declarative command roots, multi-material launch projection,
   provider-derived account session material, typed account challenges, optional ordering, content
   query/apply and typed selected identity extend the contribution model, so a module built against
   an older contract is refused before load and must be rebuilt. Kernel-contract additions remain
@@ -120,29 +122,28 @@ supported.
 - Modules are trusted startup code in the launcher process. Signatures are admission control, not a
   sandbox: a module can read the launcher's filesystem, environment and network.
 - A malformed command declaration is a registration diagnostic naming the plugin; that declaration
-  loses its handler and the rest of the surface stays live. A module whose `Register` throws is not
+  loses its handler and the rest of the surface stays live. A module whose `Configure` throws is not
   loaded, and the base CLI still runs. This is degradation, not isolation: admitted code remains
   trusted in-process code.
 - The account contract now carries typed challenges (`DeviceCode`, `BrowserUri`, `Credentials`,
   `ApiKey`, `None`) and provider-derived named session material. First-party providers use the typed
   path; the legacy three-string constructor remains source-compatible for a caller that has not
   migrated. Games still ask by capability, never by provider id.
-- `Re.Module.Contracts` and `Re.Module.Sdk` are packages, not isolation. Contracts owns the entry
-  contract, conformance, product/account/share seams, progress and daemon submit contracts; Sdk is
-  the full package with a compatibility shim for the old entry names. The gate packs both and
-  compiles a consumer against each; `.github/workflows/sdk-release.yml` publishes the SDK packages through
-  NuGet Trusted Publishing using the configured policy, `NUGET_USER`, and the matching
-  `sdk-vX.Y.Z` tag.
-  Isolated command execution is an execution mode in the
-  host, not a second ABI; WASM or fully out-of-process registration would still be a separate module
-  ABI.
-- A module is one hand-written `ILauncherModule.Register`: commands are registered with
-  `builder.AddCommand<TCommand, TInput, TResult>()` or
-  `builder.AddCommandsFromAssembly(assembly, serviceType)` and their typed payload is declared
-  with `[Payload(typeof(...))]`. The assembly helper removes the hand-maintained generic list but does
-  not generate input records or payload shapes. The legacy generated desktop payload registry is
-  removed; typed payloads travel through the command catalog and typed daemon contract, and a
-  third-party module payload stays a raw map for its own adapter.
+- `Re.Module.Contracts` and the thin `Re.Module.Sdk` authoring package are compile surfaces, not
+  isolation. Contracts owns the entry contract, conformance, product/account/share seams, progress
+  and daemon submit contracts; `Re.Module.Sdk` adds only the manifest schema and contract facade,
+  with no host/kernel/application/UI/native implementation. `Re.Module.Testing` is the separate
+  deterministic test host; `.github/workflows/sdk-release.yml` publishes the SDK packages through
+  NuGet Trusted Publishing using the configured policy, `NUGET_USER`, and the matching `sdk-vX.Y.Z`
+  tag. Isolated execution and the self-hosted worker protocol are removed at contract 5; there is
+  no process-separation label that acts as a sandbox.
+- A module implements `ILauncherModule.Configure(IModuleConfiguration)`; commands are declared with
+  `[Command]` and typed payloads. The legacy `IModuleBuilder`/`Register` names, schema 1-4
+  manifests, package format other than 2 and signature versions other than 6 are refused. The
+  ContractGen IR generates descriptors, handlers, clients, dispatchers, WIT/Dart bindings and a
+  deterministic test broker from one closed schema; typed payloads travel through the command
+  catalog and typed daemon contract, and a third-party module payload stays a raw map for its own
+  adapter.
 - A command's `Requires` metadata is enforced centrally: the adapter maps it to a Respect
   dependency, so a supplied option whose required consent/sibling flag is absent is refused before
   the handler runs. `ParamEffect`, `preflight`, `execution` and the generated form's authorization
@@ -153,24 +154,25 @@ supported.
   `ILibraryMetadataProvider` on `library/import@1` and `library/metadata@1`; the owner resolves
   them from the broker. The installer engine has no provider point: its typed recipe steps are a
   closed data/effect vocabulary with one engine, not a family of implementations.
-- `Re.Module.Sdk` bundles `Re.Cli.UiKit` and `Re.GameKit`; the Steam toolkit lives with the
-  Steam provider under `rook-modules/libs/Re.Steam` and modules reference it through
-  `$(ModulesRoot)`. The Minecraft module references the UI surface assembly directly. Progress
-  rendering lives in `Re.Cli`; `Re.Product` carries only the progress contract and an injected
-  `IProgress` seam. GameKit and Re.Steam are compile surfaces, not host-shared assemblies: the
-  loader treats them as module-owned, so each package carries the copy it was built against.
+- `Re.Module.Sdk` is the thin authoring facade over `Re.Module.Contracts` plus the manifest
+  schema; it bundles no host, kernel, application, UI, GameKit, database or native implementation.
+  `Re.Module.Testing` carries its own private host/test assemblies. The Steam toolkit lives with
+  the Steam provider under `rook-modules/libs/Re.Steam` and modules reference it through
+  `$(ModulesRoot)`; the loader treats provider libraries as module-owned, so each package carries
+  the copy it was built against. Progress rendering lives in `Re.Cli`; `Re.Product` carries only
+  the progress contract and an injected `IProgress` seam.
 - A scaffold still gets conformance only by default; `--testing-version` selects the packaged test
   host, while a local `--contracts-project` infers the sibling project.
-- A `signatureVersion: 2` signature covers every regular file in the module directory except
-  `module.json`, and the loader refuses any unlisted regular file. Versions 3, 4 and 5 also bind the
-  manifest declarations the loader acts on (entry point, kind, distribution, execution, `after`
-  ordering, settings, capabilities, games and command roots), version 4 adds the normalized
-  dependency graph, and version 5 adds the declared operating-system platforms, so changing any of
-  them requires re-signing. Version 1 is `signed-entry-only` and is accepted only outside pinned
-  trust; permissive trust accepts version 2 as file integrity, while a pinned host requires version
-  4 and refuses versions 1, 2 and 3, and requires version 5 when `platforms` is declared. Registry
-  installs verify a whole-archive SHA-256 before extraction; a local directory install has no
-  archive digest, so versions 2 and later bind sibling files.
+- Contract 5 accepts exact manifest schema 5, package format 2 and signature version 6 only.
+  Signature version 6 is the domain-separated canonical descriptor signed with
+  `rook.module.descriptor.v6`; it binds publisher, identity, entry digest, minimum host API,
+  package format 2, static declarations (kind, distribution, execution, contract version,
+  dependencies, settings, capabilities, platforms, games and command roots), targets, schemas,
+  routes, exports/imports, limits and every regular file path, byte size and SHA-256 in the module
+  directory, and the loader refuses any unlisted regular file. Versions 1 through 5 (including the
+  old signed-entry-only and file-only forms) and schema 1-4 manifests are refused; there is no
+  permissive fallback. Registry installs also verify a whole-archive SHA-256 before extraction; a
+  local directory install relies on the v6 descriptor tree binding instead of an archive digest.
 - `rl module verify` checks manifest, compatibility, digest, signature, revocation, assembly ABI,
   entry metadata, declared dependencies and the file-tree digest without loading the assembly.
   `--load` requests the same structural entry metadata check and never executes module code.
@@ -333,7 +335,7 @@ supported.
   `rl content collection plan`; `ContentSortPlanner` is a deterministic tier-aware topological
   order for an `IContentSortProvider`, including forced edges, incompatibilities and explicit
   conflict kinds; modules register neutral providers through
-  `IModuleBuilder.AddContentSortProvider`, and `ContentKnownFileIndex` stores SHA-256 plus provider
+  `IModuleConfiguration.AddContentSortProvider`, and `ContentKnownFileIndex` stores SHA-256 plus provider
   MD5/xxHash3 identities. `content collection apply` resolves and writes each phase through
   the game's own `IContentApply` with cumulative selections; collection patches are still plan
   evidence only. There is no shipped Bethesda provider and no provider-known-file feed yet: those

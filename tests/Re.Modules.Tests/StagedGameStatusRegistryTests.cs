@@ -112,21 +112,18 @@ public sealed class StagedGameStatusRegistryTests
     }
 
     [Fact]
-    public async Task CommittedIsolatedModuleProviderIsRefusedWithoutInvocation()
+    public async Task CommittedOwnedModuleProviderStillListsGames()
     {
         var live = new GameStatusRegistry();
         var provider = new FakeProvider(new FakeStatus("provider"));
-        var staged = new StagedGameStatusRegistry(live, "isolated.provider", "isolated");
+        var staged = new StagedGameStatusRegistry(live, "owned.provider");
         staged.AddProvider(provider);
 
         staged.Commit();
 
-        var list = () => live.ListAsync();
-        var refusal = (await list.Should().ThrowAsync<ApiException>()).Which;
-        refusal.Error.Code.Should().Be("sandbox.unavailable");
-        refusal.Error.Details!["moduleId"].Should().Be("isolated.provider");
-        provider.Calls.Should().Be(0);
-        live.StaticIds.Should().BeEmpty();
+        live.ListAsync().GetAwaiter().GetResult()
+            .Select(game => game.Id).Should().Equal("provider");
+        provider.Calls.Should().Be(1);
     }
 
     [Fact]
@@ -134,7 +131,7 @@ public sealed class StagedGameStatusRegistryTests
     {
         var live = new GameStatusRegistry();
         var provider = new FakeProvider(new FakeStatus("provider"));
-        var staged = new StagedGameStatusRegistry(live, "trusted.provider", "in-process");
+        var staged = new StagedGameStatusRegistry(live, "trusted.provider");
         staged.AddProvider(provider);
 
         staged.Commit();

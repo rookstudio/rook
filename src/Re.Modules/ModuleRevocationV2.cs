@@ -405,22 +405,33 @@ internal static class ModuleRevocationV2
     internal static ModuleRevocationV2Verification? Verify(
         ModuleRevocationV2Document document,
         ModuleDomainEnrollmentDocument enrollment,
-        ECDsa publicKey,
+        ECDsa revocationPublicKey,
+        ECDsa enrollmentPublicKey,
+        string expectedEnrollmentSignerSha256,
         DateTimeOffset now,
         TimeSpan maxFutureSkew,
         out string? error,
         DateTimeOffset? deploymentDeadline = null,
-        string? expectedDigest = null)
+        string? expectedDigest = null,
+        TimeSpan? expiryGrace = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(enrollment);
-        ArgumentNullException.ThrowIfNull(publicKey);
+        ArgumentNullException.ThrowIfNull(revocationPublicKey);
+        ArgumentNullException.ThrowIfNull(enrollmentPublicKey);
         error = null;
 
-        var enrollmentError = ValidateEnrollment(enrollment, requireSignature: true);
-        if (enrollmentError is not null)
+        var verifiedEnrollment = VerifyEnrollment(
+            enrollment,
+            enrollmentPublicKey,
+            expectedEnrollmentSignerSha256,
+            now,
+            maxFutureSkew,
+            out var enrollmentFailure,
+            deploymentDeadline);
+        if (verifiedEnrollment is null)
         {
-            error = enrollmentError;
+            error = enrollmentFailure ?? "enrollment signature verification failed.";
             return null;
         }
 
@@ -480,7 +491,7 @@ internal static class ModuleRevocationV2
             }
         }
 
-        var keyError = ValidateP256Key(publicKey, RevocationLabel);
+        var keyError = ValidateP256Key(revocationPublicKey, RevocationLabel);
         if (keyError is not null)
         {
             error = keyError;
@@ -490,7 +501,7 @@ internal static class ModuleRevocationV2
         string fingerprint;
         try
         {
-            fingerprint = ModuleTrustVerifier.ComputeSignerHash(publicKey);
+            fingerprint = ModuleTrustVerifier.ComputeSignerHash(revocationPublicKey);
         }
         catch (Exception exception) when (exception is CryptographicException or ArgumentException)
         {
@@ -516,7 +527,7 @@ internal static class ModuleRevocationV2
 
         var signatureInput = SignatureInputBytes(unsigned);
         var signatureError = ModuleTrustVerifier.VerifySignature(
-            publicKey,
+            revocationPublicKey,
             signatureInput,
             document.Signature);
         if (signatureError is not null)
@@ -542,7 +553,8 @@ internal static class ModuleRevocationV2
             document.ExpiresAt,
             now,
             maxFutureSkew,
-            deploymentDeadline);
+            deploymentDeadline,
+            expiryGrace);
         if (documentTimeliness is not null)
         {
             error = $"{RevocationLabel} '{document.Domain}': {documentTimeliness}";
@@ -567,7 +579,8 @@ internal static class ModuleRevocationV2
         DateTimeOffset expiresAt,
         DateTimeOffset now,
         TimeSpan maxFutureSkew,
-        DateTimeOffset? deploymentDeadline = null)
+        DateTimeOffset? deploymentDeadline = null,
+        TimeSpan? expiryGrace = null)
     {
         if (maxFutureSkew < TimeSpan.Zero)
         {
@@ -587,7 +600,14 @@ internal static class ModuleRevocationV2
                 + $"skew of {maxFutureSkew}.";
         }
 
-        var deadline = expires;
+        var grace = expiryGrace ?? TimeSpan.Zero;
+        if (grace < TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(expiryGrace),
+                "The expiry grace must not be negative.");
+        }
+        var deadline = expires + grace;
         if (deploymentDeadline is { } limit)
         {
             var bound = limit.ToUniversalTime();
@@ -600,7 +620,9 @@ internal static class ModuleRevocationV2
             var label = deploymentDeadline is not null && deadline < expires
                 ? "deployment deadline "
                 : string.Empty;
-            return $"expired at {label}{FormatTimestamp(deadline)} (no grace).";
+            return grace == TimeSpan.Zero
+                ? $"expired at {label}{FormatTimestamp(deadline)} (no grace)."
+                : $"expired at {label}{FormatTimestamp(deadline)} after the configured offline grace.";
         }
 
         return null;
@@ -1268,6 +1290,9 @@ internal static class ModuleRevocationV2
         return null;
     }
 
+    internal static bool IsCanonicalDomain(string? value) =>
+        IsIdentifier(value, MaxDomainLength);
+
     private static bool IsIdentifier(string? value, int maximum)
     {
         if (string.IsNullOrEmpty(value) || value.Length > maximum || value[0] is < 'a' or > 'z')
@@ -1365,7 +1390,7 @@ internal static class ModuleRevocationV2
         return true;
     }
 
-    private static bool IsLowerHexDigest(string? value) =>
+    internal static bool IsLowerHexDigest(string? value) =>
         value is { Length: 64 }
         && value.All(character => character is (>= '0' and <= '9') or (>= 'a' and <= 'f'));
 

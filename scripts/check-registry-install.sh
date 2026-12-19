@@ -57,7 +57,8 @@ base_env=(
 run_plain() {
   env -u RL_MODULES -u RL_PROFILE -u RL_PORTABLE_ROOT \
     -u RL_MODULE_TRUST_MODE -u RL_MODULE_TRUST_KEY \
-    -u RL_MODULE_TRUST_KEYS -u RL_REGISTRY_TRUST_KEY "${base_env[@]}" \
+    -u RL_MODULE_TRUST_KEYS -u RL_REGISTRY_TRUST_KEY \
+    -u RL_MODULE_ENROLLMENT -u RL_ENROLLMENT_TRUST_KEY "${base_env[@]}" \
     "$rl" --no-color "$@"
 }
 
@@ -71,6 +72,8 @@ run_install() {
     "RL_MODULE_TRUST_KEY=$work/keys/module-public.pem" \
     "RL_REVOCATION_TRUST_KEY=$work/keys/module-public.pem" \
     "RL_MODULE_REVOCATIONS=$work/revocations.json" \
+    "RL_MODULE_ENROLLMENT=$work/enrollment.json" \
+    "RL_ENROLLMENT_TRUST_KEY=$work/keys/module-public.pem" \
     "$rl" --no-color "${@:2}"
 }
 
@@ -173,9 +176,36 @@ jq -n --arg id "$id" --arg version "$version" --arg kind "$kind" \
 
 python3 "$builder" --dir "$work/registry" --name "Registry install check" \
   --key "$work/keys/registry-private.pem" >"$work/registry.log"
+cat >"$work/enrollment-config.json" <<JSON
+{
+  "domains": [
+    {
+      "domain": "rook",
+      "authority": "official",
+      "namespaces": ["$id"],
+      "publisherKeyFile": "$work/keys/module-public.pem",
+      "revocationKeyFile": "$work/keys/module-public.pem"
+    }
+  ]
+}
+JSON
 "$revoker" --key "$work/keys/module-private.pem" \
   --public-key "$work/keys/module-public.pem" \
   --out "$work/revocations.json" >"$work/revocations.log"
+python3 "$registry_root/scripts/build-enrollment.py" \
+  --config "$work/enrollment-config.json" \
+  --key "$work/keys/module-private.pem" \
+  --out "$work/enrollment.json" >"$work/enrollment.log" || {
+  cat "$work/enrollment.log" >&2
+  fail "could not build the signed domain enrollment for the registry test"
+}
+[ "$(jq -r '.domains[0].domain' "$work/enrollment.json")" = "rook" ] || \
+  fail "built enrollment does not declare the canonical rook domain"
+[ "$(jq -r '.domain' "$work/revocations.json")" = "rook" ] || \
+  fail "build-revocations output does not declare the canonical rook domain"
+[ "$(jq -r --arg id "$id" '.domains[0].namespaces | index($id) != null' "$work/enrollment.json")" = true ] || \
+  fail "built enrollment does not include the generated module namespace"
+
 
 expected_sha=$(jq -r --arg id "$id" \
   '.modules[] | select(.id == $id) | .package.sha256' \
@@ -205,7 +235,13 @@ jq -e --arg id "$id" --arg version "$version" --arg sha "$expected_sha" \
    and ((.archiveSha256 | ascii_downcase) == ($sha | ascii_downcase))' \
   "$receipt" >/dev/null || fail "receipt does not pin the installed package digest"
 
-run_install "$work/modules" "$id" hello world >"$work/hello.log" 2>&1 || {
+inventory="$work/release-inventory.json"
+inventory_tool="$rook/tools/Re.ReleaseInventory/bin/Release/net10.0/Re.ReleaseInventory.dll"
+[ -f "$inventory_tool" ] || inventory_tool="$rook/tools/Re.ReleaseInventory/bin/Debug/net10.0/Re.ReleaseInventory.dll"
+[ -f "$inventory_tool" ] || fail "release inventory generator is missing"
+dotnet "$inventory_tool" build "$work/modules" "registry-install-$id" "linux-x64" "$inventory" >/dev/null ||   fail "could not generate the installed module release inventory"
+env -u RL_PROFILE -u RL_PORTABLE_ROOT -u RL_REGISTRY   -u RL_MODULE_TRUST_KEYS -u RL_MODULE_REVOCATIONS_URL \
+  "${base_env[@]}"   "RL_MODULES=$work/modules"   "RL_RELEASE_INVENTORY=$inventory"   "RL_RELEASE_ROOT=$work/modules"   "RL_REGISTRY_TRUST_KEY=$work/keys/registry-public.pem"   "RL_MODULE_TRUST_MODE=pinned"   "RL_MODULE_TRUST_KEY=$work/keys/module-public.pem"   "RL_REVOCATION_TRUST_KEY=$work/keys/module-public.pem"   "RL_MODULE_REVOCATIONS=$work/revocations.json"   "RL_MODULE_ENROLLMENT=$work/enrollment.json"   "RL_ENROLLMENT_TRUST_KEY=$work/keys/module-public.pem"   "$rl" --no-color "$id" hello world >"$work/hello.log" 2>&1 || {
   cat "$work/hello.log" >&2
   fail "the installed module command failed"
 }

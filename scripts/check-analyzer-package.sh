@@ -75,8 +75,8 @@ public sealed class ConsumerModule : ILauncherModule
 
     public IReadOnlyList<ModuleCommandGroup> Groups => [new("consumer", "Consumer commands")];
 
-    public void Register(IModuleBuilder builder) =>
-        builder.AddPlugin(new PluginId("re.consumer.analyzer"), new ConsumerPlugin());
+    public void Configure(IModuleConfiguration configuration) =>
+        configuration.AddPlugin(new PluginId("re.consumer.analyzer"), new ConsumerPlugin());
 }
 
 internal sealed class ConsumerPlugin : IPlugin

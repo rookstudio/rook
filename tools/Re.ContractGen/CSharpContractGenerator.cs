@@ -10,6 +10,8 @@ internal static class ContractCodeGenerator
     internal const string TypesFileName = "ContractTypes.g.cs";
     internal const string JsonContextFileName = "ContractJsonContext.g.cs";
     internal const string HandlersFileName = "ContractHandlers.g.cs";
+    internal const string ClientsFileName = "ContractClients.g.cs";
+    internal const string TestBrokerFileName = "ContractTestBroker.g.cs";
 
     internal static IReadOnlyList<GeneratedFile> Render(ContractSchema schema)
     {
@@ -19,6 +21,8 @@ internal static class ContractCodeGenerator
             new GeneratedFile(TypesFileName, RenderTypes(schema, digest)),
             new GeneratedFile(JsonContextFileName, RenderJsonContext(schema, digest)),
             new GeneratedFile(HandlersFileName, RenderHandlers(schema, digest)),
+            new GeneratedFile(ClientsFileName, RenderClients(schema, digest)),
+            new GeneratedFile(TestBrokerFileName, RenderTestBroker(schema, digest)),
         ];
     }
 
@@ -249,6 +253,129 @@ internal static class ContractCodeGenerator
         Line(builder, "            default:");
         Line(builder, "                throw new ContractDispatchException(\"unknown operation: \" + operationId);");
         Line(builder, "        }");
+        Line(builder, "    }");
+        Line(builder, "}");
+        return builder.ToString();
+    }
+
+    private static string RenderClients(ContractSchema schema, string digest)
+    {
+        var builder = new StringBuilder();
+        WriteHeader(builder, schema, digest);
+        Line(builder, "using System;");
+        Line(builder, "using System.Text.Json;");
+        Line(builder, "using System.Threading;");
+        Line(builder, "using System.Threading.Tasks;");
+        Line(builder, string.Empty);
+        Line(builder, $"namespace {GeneratedNamespace(schema)};");
+        Line(builder, string.Empty);
+        Line(builder, "internal interface IContractTransport");
+        Line(builder, "{");
+        Line(builder, "    ValueTask<byte[]> InvokeAsync(");
+        Line(builder, "        string operationId,");
+        Line(builder, "        ReadOnlyMemory<byte> input,");
+        Line(builder, "        CancellationToken cancellationToken);");
+        Line(builder, "}");
+        Line(builder, string.Empty);
+        Line(builder, "internal sealed class ContractClient(IContractTransport transport)");
+        Line(builder, "{");
+        Line(builder, "    public async ValueTask<byte[]> InvokeAsync(");
+        Line(builder, "        string operationId,");
+        Line(builder, "        ReadOnlyMemory<byte> input,");
+        Line(builder, "        CancellationToken cancellationToken = default)");
+        Line(builder, "    {");
+        Line(builder, "        ArgumentNullException.ThrowIfNull(transport);");
+        Line(builder, "        ArgumentNullException.ThrowIfNull(operationId);");
+        Line(builder, "        return await transport.InvokeAsync(operationId, input, cancellationToken)");
+        Line(builder, "            .ConfigureAwait(false);");
+        Line(builder, "    }");
+        foreach (var operation in schema.Operations)
+        {
+            var operationClass = OperationClassName(operation.Id);
+            Line(builder, string.Empty);
+            Line(builder, $"    public async ValueTask<{operation.Output}> {operationClass}Async(");
+            Line(builder, $"        {operation.Input} input,");
+            Line(builder, "        CancellationToken cancellationToken = default)");
+            Line(builder, "    {");
+            Line(builder, $"        ArgumentNullException.ThrowIfNull(input);");
+            Line(builder, $"        var inputError = ContractValidator.Validate{operation.Input}(input);");
+            Line(builder, "        if (inputError is not null)");
+            Line(builder, "        {");
+            Line(builder, "            throw new ContractDispatchException(");
+            Line(builder, $"                \"operation input is invalid: \" + ContractOperations.{operationClass}.Id + \": \" + inputError);");
+            Line(builder, "        }");
+            Line(builder, string.Empty);
+            Line(builder, $"        var inputBytes = JsonSerializer.SerializeToUtf8Bytes<{operation.Input}>(");
+            Line(builder, "            input,");
+            Line(builder, $"            ContractJsonContext.Default.{operation.Input});");
+            Line(builder, $"        if (inputBytes.Length > ContractOperations.{operationClass}.MaxInputBytes)");
+            Line(builder, "        {");
+            Line(builder, "            throw new ContractDispatchException(");
+            Line(builder, $"                \"operation input exceeds maxInputBytes: \" + ContractOperations.{operationClass}.Id);");
+            Line(builder, "        }");
+            Line(builder, string.Empty);
+            Line(builder, $"        var outputBytes = await InvokeAsync(");
+            Line(builder, $"            ContractOperations.{operationClass}.Id,");
+            Line(builder, "            inputBytes,");
+            Line(builder, "            cancellationToken).ConfigureAwait(false);");
+            Line(builder, $"        if (outputBytes.Length > ContractOperations.{operationClass}.MaxOutputBytes)");
+            Line(builder, "        {");
+            Line(builder, "            throw new ContractDispatchException(");
+            Line(builder, $"                \"operation output exceeds maxOutputBytes: \" + ContractOperations.{operationClass}.Id);");
+            Line(builder, "        }");
+            Line(builder, $"        var output = JsonSerializer.Deserialize<{operation.Output}>(");
+            Line(builder, "            outputBytes,");
+            Line(builder, $"            ContractJsonContext.Default.{operation.Output})");
+            Line(builder, "            ?? throw new ContractDispatchException(");
+            Line(builder, $"                \"operation output is null: \" + ContractOperations.{operationClass}.Id);");
+            Line(builder, $"        var outputError = ContractValidator.Validate{operation.Output}(output);");
+            Line(builder, "        if (outputError is not null)");
+            Line(builder, "        {");
+            Line(builder, "            throw new ContractDispatchException(");
+            Line(builder, $"                \"operation output is invalid: \" + ContractOperations.{operationClass}.Id + \": \" + outputError);");
+            Line(builder, "        }");
+            Line(builder, "        return output;");
+            Line(builder, "    }");
+        }
+
+        Line(builder, "}");
+        return builder.ToString();
+    }
+
+    private static string RenderTestBroker(ContractSchema schema, string digest)
+    {
+        var builder = new StringBuilder();
+        WriteHeader(builder, schema, digest);
+        Line(builder, "using System;");
+        Line(builder, "using System.Collections.Generic;");
+        Line(builder, "using System.Threading;");
+        Line(builder, "using System.Threading.Tasks;");
+        Line(builder, string.Empty);
+        Line(builder, $"namespace {GeneratedNamespace(schema)};");
+        Line(builder, string.Empty);
+        Line(builder, "internal sealed record ContractBrokerCall(string OperationId, byte[] Input);");
+        Line(builder, string.Empty);
+        Line(builder, "internal sealed class ContractTestBroker : IContractTransport");
+        Line(builder, "{");
+        Line(builder, "    private readonly IContractHandler _handler;");
+        Line(builder, string.Empty);
+        Line(builder, "    public ContractTestBroker(IContractHandler handler)");
+        Line(builder, "    {");
+        Line(builder, "        ArgumentNullException.ThrowIfNull(handler);");
+        Line(builder, "        _handler = handler;");
+        Line(builder, "    }");
+        Line(builder, string.Empty);
+        Line(builder, "    public List<ContractBrokerCall> Calls { get; } = [];");
+        Line(builder, string.Empty);
+        Line(builder, "    public async ValueTask<byte[]> InvokeAsync(");
+        Line(builder, "        string operationId,");
+        Line(builder, "        ReadOnlyMemory<byte> input,");
+        Line(builder, "        CancellationToken cancellationToken)");
+        Line(builder, "    {");
+        Line(builder, "        ArgumentNullException.ThrowIfNull(operationId);");
+        Line(builder, "        Calls.Add(new ContractBrokerCall(operationId, input.ToArray()));");
+        Line(builder, "        return await ContractDispatcher.DispatchAsync(");
+        Line(builder, "            _handler, operationId, input, cancellationToken).ConfigureAwait(false);");
         Line(builder, "    }");
         Line(builder, "}");
         return builder.ToString();

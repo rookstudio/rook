@@ -65,7 +65,8 @@ public sealed class DaemonCutoverTests
                 new KernelWorkspace(paths.KernelWorkspace),
                 new SqliteAppStore(paths.Store),
                 new LauncherHostOptions(),
-                configurePlatformPlugins: null);
+                configurePlatformPlugins: null,
+                allowDevelopmentWithoutInventory: true);
             creation.RecoveryError.Should().BeNull();
             runtime = creation.Runtime
                 ?? throw new InvalidOperationException("The host runtime was not created.");

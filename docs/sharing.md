@@ -8,7 +8,7 @@ same build through that game's own installer. The core owns identity, revisions,
 and durable follow state; a game module owns what its build means.
 
 Nothing in this feature names a game. A game opts in by implementing `IShareGame` from
-`Re.Product.Sharing` and adding it in `Register`:
+`Re.Product.Sharing` and adding it in `Configure`:
 
 ```csharp
 builder.AddShareGame(new AcmeShareGame(/* the module's own services */));

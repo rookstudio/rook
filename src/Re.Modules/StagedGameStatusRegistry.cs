@@ -10,7 +10,6 @@ internal sealed class StagedGameStatusRegistry : IGameStatusRegistry
 {
     private readonly IGameStatusRegistry _live;
     private readonly string? _ownerModuleId;
-    private readonly bool _ownerIsolated;
     private readonly List<IGameStatus> _added = [];
     private readonly List<IGameStatusProvider> _providers = [];
     private readonly List<IGameStatusProvider> _removedProviders = [];
@@ -19,32 +18,18 @@ internal sealed class StagedGameStatusRegistry : IGameStatusRegistry
     private bool _committed;
 
     public StagedGameStatusRegistry(IGameStatusRegistry live)
-        : this(live, ownerModuleId: null, ownerIsolated: false)
+        : this(live, ownerModuleId: null)
     {
     }
 
-    /// <summary>Creates a staged view that carries the registering module's ownership and
-    /// execution mode into the live registry so isolated providers can never execute
-    /// in-process once committed.</summary>
+    /// <summary>Creates a staged view that carries the registering module's ownership into the
+    /// live registry.</summary>
     internal StagedGameStatusRegistry(
         IGameStatusRegistry live,
-        string? ownerModuleId,
-        bool ownerIsolated)
+        string? ownerModuleId)
     {
         _live = live ?? throw new ArgumentNullException(nameof(live));
         _ownerModuleId = ownerModuleId;
-        _ownerIsolated = ownerIsolated;
-    }
-
-    internal StagedGameStatusRegistry(
-        IGameStatusRegistry live,
-        string? ownerModuleId,
-        string execution)
-        : this(
-            live,
-            ownerModuleId,
-            string.Equals(execution, ModuleExecution.Isolated, StringComparison.Ordinal))
-    {
     }
 
     /// <inheritdoc />
@@ -181,7 +166,7 @@ internal sealed class StagedGameStatusRegistry : IGameStatusRegistry
     private void AddProviderToLive(IGameStatusProvider provider)
     {
         if (_live is GameStatusRegistry concrete && !string.IsNullOrWhiteSpace(_ownerModuleId))
-            concrete.AddProviderWithOwner(provider, _ownerModuleId, _ownerIsolated);
+            concrete.AddProviderWithOwner(provider, _ownerModuleId);
         else
             _live.AddProvider(provider);
     }

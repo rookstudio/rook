@@ -8,7 +8,7 @@
 # Usage: scripts/package-cli.sh
 #
 # Output:
-#   artifacts/rl-publish/            rl + native libs, rl-complete, modules/, release-inventory.json, sdk-feed/, native/rook-sandbox
+#   artifacts/rl-publish/            rl + native libs, rl-complete, enrollment.json, modules/, release-inventory.json, sdk-feed/, native/rook-sandbox
 #   artifacts/rl-linux-x64.tar.gz    release archive
 #   artifacts/rl-linux-x64.tar.gz.sha256
 set -euo pipefail
@@ -58,6 +58,8 @@ dotnet publish src/Re.Cli.App/Re.Cli.App.csproj \
   -p:PublishProfile="$rid" \
   --output "$publish_dir" \
   --nologo || fail 'publish rl'
+cp protocol/official-enrollment.json "$publish_dir/enrollment.json" || \
+  fail 'could not package the official enrollment statement'
 dotnet publish tools/Re.Cli.Completion/Re.Cli.Completion.csproj \
   --configuration Release \
   --runtime "$rid" \
@@ -70,8 +72,9 @@ dotnet publish tools/Re.Cli.Completion/Re.Cli.Completion.csproj \
 for library in "${native_libraries[@]}"; do
   [ -f "$publish_dir/$library" ] || fail "published rl is missing native library $library"
 done
-[ "$(find "$publish_dir" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 5 ] || \
-  fail 'publish output must contain rl, rl-complete, libSkiaSharp.so, libe_sqlite3.so and modules/'
+[ -s "$publish_dir/enrollment.json" ] || fail 'publish output has no official enrollment statement'
+[ "$(find "$publish_dir" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 6 ] || \
+  fail 'publish output must contain rl, rl-complete, libSkiaSharp.so, libe_sqlite3.so, enrollment.json and modules/'
 find "$publish_dir" -type f -name '*.pdb' -print -quit | \
   grep -q . && fail 'publish output contains debug symbols'
 find "$publish_dir" -type f -name '*.cs' -print -quit | \
@@ -136,18 +139,19 @@ for package in Re.Module.Contracts Re.Module.Sdk Re.Module.Testing Re.Module.Ana
   cp "artifacts/sdk-feed/$package.$sdk_version.nupkg" "$publish_dir/sdk-feed/" || \
     fail "release sdk-feed is missing $package.$sdk_version"
 done
-[ "$(find "$publish_dir" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 9 ] || \
-  fail 'publish output must contain rl, rl-complete, libSkiaSharp.so, libe_sqlite3.so, modules/, release-inventory.json, sdk-feed/, native/ and catalog/'
+[ -s "$publish_dir/enrollment.json" ] || fail 'publish output lost the official enrollment statement'
+[ "$(find "$publish_dir" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 10 ] || \
+  fail 'publish output must contain rl, rl-complete, libSkiaSharp.so, libe_sqlite3.so, enrollment.json, modules/, release-inventory.json, sdk-feed/, native/ and catalog/'
 
 step 'archive'
 # A module publish can leave MSBuild copy/hardlink work settling for a moment after the command
 # returns. Archive the completed tree, and retry once if a stable tree was not yet observable.
 tar_args=(--sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner)
-release_entries=(rl rl-complete "${native_libraries[@]}" modules release-inventory.json sdk-feed native catalog)
+release_entries=(rl rl-complete "${native_libraries[@]}" enrollment.json modules release-inventory.json sdk-feed native catalog)
 if ! tar "${tar_args[@]}" -C "$publish_dir" -czf "$archive" "${release_entries[@]}"; then
   sleep 1
   tar "${tar_args[@]}" -C "$publish_dir" -czf "$archive" "${release_entries[@]}" \
-    || fail 'archive rl, rl-complete, native libraries, modules, release-inventory.json, sdk-feed, native helper and catalog seed'
+    || fail 'archive rl, rl-complete, native libraries, enrollment.json, modules, release-inventory.json, sdk-feed, native helper and catalog seed'
 fi
 sha256sum "$archive" >"$archive.sha256" || fail 'checksum the archive'
 [ -s "$archive.sha256" ] || fail 'archive checksum is empty'

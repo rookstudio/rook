@@ -98,7 +98,7 @@ internal static class LauncherGenerationFactory
         ArgumentNullException.ThrowIfNull(time);
         ct.ThrowIfCancellationRequested();
         var paths = runtime.Paths;
-        var (revocations, revocationError) = runtime.ReadRevocations(trust);
+        var (revocations, revocationGate, revocationError) = runtime.ReadRevocationAdmission(trust);
         if (revocationError is not null)
             Console.Error.WriteLine($"module: revocation: {revocationError}");
         var generationTrust = File.Exists(runtime.RevocationCache)
@@ -142,17 +142,21 @@ internal static class LauncherGenerationFactory
                 moduleReconciliation: moduleReconciliation,
                 moduleLaunch: launch,
                 moduleLaunchExtensions: launchExtensions);
-            loaded = LauncherModuleLoader.Load(
-                runtime.ModuleDeployment.LoadRoots,
-                services,
-                generationTrust,
-                revocations: revocations,
-                snapshotCacheRoot: Path.Combine(paths.Cache, "module-snapshots"));
+            loaded = runtime.ReleaseInventoryError is null
+                ? LauncherModuleLoader.Load(
+                    runtime.ModuleDeployment.LoadRoots,
+                    services,
+                    authority: runtime.ReleaseAuthority,
+                    trustPolicy: generationTrust,
+                    revocations: revocations,
+                    revocationGate: revocationGate,
+                    snapshotCacheRoot: Path.Combine(paths.Cache, "module-snapshots"))
+                : HostRuntime.RefusedModuleSet(runtime.ReleaseInventoryError);
             // Publish the load observation before diagnostics, contribution application and plugin
             // registration can add rejection/error state. Observing afterwards would overwrite a
             // plugin rejection's degraded state with a fresh loaded/resolved view.
             services.Require<ModuleHealthRegistry>().Observe(loaded);
-            HostRuntime.ReportModuleDiagnostics(loaded, moduleWorker: false);
+            HostRuntime.ReportModuleDiagnostics(loaded);
             HostRuntime.ApplyModuleContributions(services, loaded);
             HostRuntime.ApplyLaunchExtensions(services, loaded);
             HostRuntime.ApplyStoreIntegrations(services, loaded);

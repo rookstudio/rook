@@ -355,12 +355,16 @@ internal static class ModuleRegistryChecker
             }
             else
             {
-                var abi = ModuleAbi.Inspect(assemblyPath);
-                abiText = abi.Admitted ? abi.ActualText : "incompatible";
-                if (!abi.Admitted)
-                    errors.Add(abi.Describe(manifest.Id) ?? "assembly ABI check failed.");
-                foreach (var dependency in ModuleAbi.InspectDependencies(moduleRoot, assemblyPath))
-                    errors.Add(dependency.Error);
+                var inspection = ModulePackageInspector.InspectDirectory(
+                    moduleRoot,
+                    verifyTrust: false);
+                if (inspection.EntryAbi is { } abi)
+                    abiText = abi.Admitted ? abi.ActualText : "incompatible";
+                if (!inspection.Valid)
+                {
+                    errors.Add(
+                        inspection.Error ?? "package failed the shared data-only inspector.");
+                }
             }
 
             foreach (var file in Directory.EnumerateFiles(
@@ -406,7 +410,7 @@ internal static class ModuleRegistryChecker
             {
                 errors.Add(
                     $"package is {verification.Verification.ToString().ToLowerInvariant()}; "
-                    + "the official registry requires a version-4 signature.");
+                    + "the official registry requires a version-6 signature.");
             }
         }
         catch (Exception exception) when (exception is InvalidDataException

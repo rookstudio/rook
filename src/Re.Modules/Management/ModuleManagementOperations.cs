@@ -730,7 +730,9 @@ internal sealed partial class ModuleManagementOperations(
         CancellationToken ct)
     {
         var cacheRoot = services.Find<ProductPaths>()?.Cache
-            ?? Path.Combine(Path.GetTempPath(), "rook-cache");
+            ?? (!string.IsNullOrWhiteSpace(policy.RevocationPath)
+                ? Path.GetDirectoryName(Path.GetFullPath(policy.RevocationPath))!
+                : Path.Combine(Path.GetTempPath(), "rook-cache"));
         ModuleTrustKeySet keys;
         string? keyError;
         if (policy.HasSeparateRevocationAnchor)
@@ -1057,7 +1059,6 @@ internal sealed partial class ModuleManagementOperations(
     private static string VerificationText(ModuleVerification verification) => verification switch
     {
         ModuleVerification.Signed => "signed",
-        ModuleVerification.SignedEntryOnly => "signed-entry-only",
         ModuleVerification.DigestOnly => "digest-only",
         ModuleVerification.Revoked => "revoked",
         _ => "unsigned",

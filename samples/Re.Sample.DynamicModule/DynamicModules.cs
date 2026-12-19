@@ -51,7 +51,7 @@ public sealed class ThrowingTakeoverDynamicModule : ILauncherModule
 
     public IReadOnlyList<ModuleCommandGroup> Groups => [new("dyn", "Dynamic fixture commands")];
 
-    public void Register(IModuleBuilder builder)
+    public void Configure(IModuleConfiguration builder)
     {
         var registry = builder.Services.Require<DynamicCommandSourceRegistry>();
         foreach (var source in registry.Sources)
@@ -70,7 +70,7 @@ public sealed class TakingOverDynamicModule : ILauncherModule
 
     public IReadOnlyList<ModuleCommandGroup> Groups => [new("dyn", "Dynamic fixture commands")];
 
-    public void Register(IModuleBuilder builder)
+    public void Configure(IModuleConfiguration builder)
     {
         var registry = builder.Services.Require<DynamicCommandSourceRegistry>();
         foreach (var source in registry.Sources)
@@ -90,7 +90,7 @@ public sealed class ThrowingDynamicModule : FixtureModule
     protected override FixtureDynamicSource CreateSource() =>
         new("dyn.throwing", Root);
 
-    protected override void AfterSource(IModuleBuilder builder) =>
+    protected override void AfterSource(IModuleConfiguration builder) =>
         throw new InvalidOperationException("fixture registration failure");
 }
 
@@ -106,14 +106,14 @@ public abstract class FixtureModule : ILauncherModule
 
     protected abstract FixtureDynamicSource CreateSource();
 
-    public void Register(IModuleBuilder builder)
+    public void Configure(IModuleConfiguration builder)
     {
         var registry = builder.Services.Require<DynamicCommandSourceRegistry>();
         registry.Add(CreateSource());
         AfterSource(builder);
     }
 
-    protected virtual void AfterSource(IModuleBuilder builder)
+    protected virtual void AfterSource(IModuleConfiguration builder)
     {
     }
 }
@@ -128,7 +128,7 @@ public sealed class SettingsProbeModule : ILauncherModule
 
     public IReadOnlyList<ModuleCommandGroup> Groups => [];
 
-    public void Register(IModuleBuilder builder)
+    public void Configure(IModuleConfiguration builder)
     {
         _services = builder.Services;
         _ = builder.Services.Require<ModuleOptions>();

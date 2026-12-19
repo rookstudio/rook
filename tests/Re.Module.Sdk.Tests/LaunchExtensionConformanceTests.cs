@@ -24,7 +24,7 @@ public sealed class LaunchExtensionConformanceTests
 
         public IReadOnlyList<ModuleCommandGroup> Groups => [];
 
-        public void Register(IModuleBuilder builder)
+        public void Configure(IModuleConfiguration builder)
         {
             builder.AddLaunchExtension(new Extension("ext.one"));
             builder.AddLaunchExtension(new Extension("ext.one"));

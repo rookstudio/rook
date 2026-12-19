@@ -3,14 +3,14 @@
   "contracts": {
     "Re.Module.Contracts": {
       "state": "unstable",
-      "version": 27,
+      "version": 28,
       "file": "tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Contracts.txt",
-      "sha256": "afc785338aed3f4a1d066ff30ec64796f42ae8e1dd814540956966d700fac0b3",
+      "sha256": "45fcbb22543d2dd58a09554846f27d168d6e215b0c6cfb0a37f6e08b4f9ea766",
       "lastDecision": {
-        "date": "2026-12-18",
-        "reason": "Record the typed CLI/module-contract surface changes from 6fc5c20",
+        "date": "2026-12-19",
+        "reason": "Stage 3 contract 5 cut: thin SDK/testing split, generated contract surface and revocation/removal updates",
         "adr": "",
-        "version": 27
+        "version": 28
       }
     }
   }

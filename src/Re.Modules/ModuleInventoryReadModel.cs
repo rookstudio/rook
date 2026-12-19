@@ -549,10 +549,9 @@ internal static class ModuleInventoryProjection
     private static string Scope(ProductPaths paths) =>
         ReadModelCompatibilityRules.ScopeFor(paths.ProfileRoot, paths.PortableRoot);
 
-    internal static string VerificationText(ModuleVerification verification) => verification switch
+    private static string VerificationText(ModuleVerification verification) => verification switch
     {
         ModuleVerification.Signed => "signed",
-        ModuleVerification.SignedEntryOnly => "signed-entry-only",
         ModuleVerification.DigestOnly => "digest-only",
         ModuleVerification.Revoked => "revoked",
         _ => "unsigned",

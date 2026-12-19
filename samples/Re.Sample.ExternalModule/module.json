@@ -1,8 +1,9 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 5,
+  "packageFormat": 2,
   "id": "external-sample",
   "assembly": "Re.Sample.ExternalModule.dll",
-  "minHostApi": 4,
+  "minHostApi": 5,
   "entry": "Re.Sample.ExternalModule.ExternalModule",
   "capabilities": [
     "example:hello"

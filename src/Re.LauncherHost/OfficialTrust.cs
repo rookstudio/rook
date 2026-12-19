@@ -39,6 +39,20 @@ internal static class OfficialTrust
         -----END PUBLIC KEY-----
         """ + "\n";
 
+    /// <summary>The anchor that signs the official domain enrollment statement. A deployment
+    /// can replace it with <c>RL_ENROLLMENT_TRUST_KEY</c>.</summary>
+    public const string EnrollmentPublicKeySha256 ="306dce1a994c800c35ead72ef1649244b9cc38a794c988bfb90a4545d810282b";
+
+    public const string EnrollmentPublicKeyPem = """
+        -----BEGIN PUBLIC KEY-----
+        MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEh7OM+FQtP5vQDDCel9VWePs3vTq8
+        LldqWoFZPh6GBJsRLf850TFMHUi7YEcQi9x7n/aoLcymp4881+j6OhthRw==
+        -----END PUBLIC KEY-----
+        """ + "\n";
+
+    /// <summary>The packaged signed domain enrollment statement resolved beside the launcher.</summary>
+    public const string EnrollmentFileName = "enrollment.json";
+
     /// <summary>The anchor for revocation documents. A deployment can replace it with
     /// <c>RL_REVOCATION_TRUST_KEY</c>.</summary>
     public const string RevocationPublicKeyPem = """

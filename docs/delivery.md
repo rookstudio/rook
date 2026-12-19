@@ -169,7 +169,7 @@ loaded module declares an `after` edge or a receipt records a dependency on it, 
 whole-archive URL/digest when one exists, and every resolved dependency edge (id, range, concrete
 version). `rl module audit` checks those promises against the modules actually present and fails on
 a missing, mismatched or unsatisfied dependency. Receipts live outside the signed module directory,
-so signature version 2 still covers exactly the publisher's files. After every successful module
+so the signature-version-6 descriptor still covers exactly the publisher's files. After every successful module
 mutation the launcher refreshes `modules.lock.json` from the receipts; `rl module lock` does the same
 explicitly. The lock is a local, unsigned snapshot in dependency-first order. `rl module restore`
 downloads the exact archives it names, verifies their archive digests, validates the set through the
@@ -213,8 +213,8 @@ not turn a completed on-disk install into a failed one.
 |---|---|---|
 | Launcher version | `Directory.Build.props` / release tag | `update.json` version; `rl --version` |
 | Module contract | `Re.Module.Contracts` assembly | A module built against another contract is refused before load |
-| Manifest schema | `module.json` `schemaVersion` | Unknown version refused by every surface |
-| Signature version | `module.json` `signatureVersion` | 1 = entry only (permissive only), 2 = every regular file (permissive only), 3 = every regular file + declarations, 4 = declarations + dependency graph (required by pinned) |
+| Manifest schema | `module.json` `schemaVersion` | Exact 5; missing, duplicate or any other version is refused by every surface |
+| Signature version | `module.json` `signatureVersion` | Exact 6: canonical domain-separated descriptor binding schema 5, package format 2, declarations, graph, platforms, routes/exports and every file; versions 1-5 and missing/0 are refused |
 | Registry schema | signed registry `schemaVersion` | Unknown version refuses the whole document |
 | Daemon wire | `DaemonWire.WireVersion` | Reported in the typed daemon handshake |
 | Desktop bundle | `VERSION` | `rl update desktop apply` refuses a mismatched archive |

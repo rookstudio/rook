@@ -3,20 +3,34 @@
 Status: current · Owner: rook · Read next: [key-custody.md](key-custody.md), [proposed isolation boundary](module-sandbox.md)
 
 Rook modules are trusted startup code. This page is the authoritative boundary. Signatures,
-manifests and scoped services decide admission and accidental sharing; they are not a sandbox.
-A module may execute its command handlers in a worker process, but that worker has the same user,
-filesystem, network and process permissions, and the module's registration still runs in the host.
+manifests, the protected release inventory and scoped services decide admission and accidental
+sharing; they are not a sandbox. Contract 5 accepts only `in-process` execution: the legacy
+`ModuleExecution.Isolated` / `RL_MODULE_WORKER` self-hosted worker path is removed. In production,
+only exact members of the protected release inventory may enter the in-process host; external
+executable packages are guest-only and remain unopened until a qualified sandbox runner admits them.
 
 Private-key custody and CI-only release signing are covered in [key-custody.md](key-custody.md).
 
 ## What is enforced
 
-- A module assembly must match the contract stamp the host speaks. In the default `permissive`
-  trust mode an unsigned module can load; a digest or signature that is declared is still verified,
-  so a tampered claim fails closed. Under `RL_MODULE_TRUST_MODE=pinned`, every module must carry a
-  matching digest and an ECDSA P-256/SHA-256 signature from the configured key.
-- A signed revocation list — configured by path or fetched from the official feed with a 15-minute
-  cache — is verified before use and can refuse an id, a version or an assembly digest. The feed
+- A module assembly must match contract 5 and the assembly stamp the host speaks. Manifest schema
+  is exact 5, package format exact 2 and signature version exact 6. In the default `permissive`
+  trust mode a development/unsigned release member can load; a digest or signature that is
+  declared is still verified, so a tampered claim fails closed. Under `RL_MODULE_TRUST_MODE=pinned`,
+  every module must carry a matching digest and canonical v6 descriptor signature from the
+  configured key. Production startup binds in-process release members to the protected
+  `release-inventory.json` shipped beside the launcher; unlisted, copied, non-host or mismatched
+  directories are refused before dedupe, ordering or CLR probing. A missing default
+  `release-inventory.json` fails closed; only an explicit development/test opt-in
+  (`RL_DEVELOPMENT_ALLOW_MISSING_RELEASE_INVENTORY=1` or the test-host option) may run an
+  authority-free source tree.
+- A signed schema-2 per-domain revocation document — configured by path or fetched from the
+  official feed with a 15-minute cache — is verified before use and can refuse an id, a version or
+  an assembly digest. Schema-1 line-oriented revocation documents are refused. Production startup
+  and every daemon generation require the signed enrollment statement and a verified
+  schema-2 document behind one fail-closed admission gate; the durable watermark orders each
+  domain by sequence and canonical digest, so older or same-sequence conflicting documents are
+  refused. The feed
   verifies against the current revocation anchor `RL_REVOCATION_TRUST_KEY` or, during a rotation
   window, the one previous anchor in `RL_REVOCATION_PREVIOUS_TRUST_KEY`; a signature from either
   anchor accepts the document, while a third key never does. Both are deployment configuration, no
@@ -37,14 +51,14 @@ Private-key custody and CI-only release signing are covered in [key-custody.md](
   working area, argument list, environment, secret map or process ownership before journalling
   the main process. Child processes inherit only allowlisted environment names by default. The
   host can still apply an explicit detach policy, and this boundary does not sandbox module code.
-- Host-owned services are sealed before module `Register` runs. A module may add a service for a
+- Host-owned services are sealed before module `Configure` runs. A module may add a service for a
   later module but cannot replace paths, the product store, jobs or account providers. A registration
   failure is a load diagnostic, not a platform crash.
 - A lazy command root narrows which modules are composed, never which checks an active module
   passes. Only roots declared by `contributes.games[].roots` or `contributes.commandRoots` are
   eligible; platform roots, home, help, completion and unknown roots compose the full set.
-  `contributes` requires signature version 3+ when signed (version 4 under pinned trust, or version 5 with `platforms`), so adding
-  or changing a root requires re-signing. Every admitted module still gets the full trust,
+  `contributes` is bound by the exact signature version 6 descriptor, so adding or changing a root
+  requires re-signing. Every admitted module still gets the full trust,
   revocation, ABI and dependency checks, and the declared root must be registered as a command
   group. `--help`/`-h`, `module list`, `module show`, `module audit`, `module schema`,
   `library list`, `library show`, the `completion` shell script commands, `cache status`, default
@@ -61,21 +75,15 @@ Private-key custody and CI-only release signing are covered in [key-custody.md](
   launcher startup loads an admitted module as trusted in-process code, and `module verify` uses the
   same data-only inspection without loading the assembly. Accepted digests are recorded in a local
   trust history, which is audit evidence, not an execution grant.
-- A pinned host requires `signatureVersion: 4` and refuses versions 1, 2 and 3; a manifest that
-  declares `platforms` requires `signatureVersion: 5`. Versions 2, 3, 4 and 5 cover the manifest
-  identity, the entry digest and every regular file in the module directory; the loader refuses a
-  file that is not listed and refuses a listed file whose digest changed. Versions 3, 4 and 5 bind
-  the manifest declarations the loader acts on (entry point, kind, distribution, execution,
-  `after` ordering, settings, capabilities, contributed games and command roots); version 4 adds
-  the normalized dependency graph and version 5 adds the declared operating-system platforms, so
-  changing any of them requires re-signing. Version 2 is accepted outside pinned trust as
-  whole-file integrity; version 1 (or absent) covers only the entry assembly, is accepted only
-  outside pinned trust and is reported as `signed-entry-only`. Registry installs also verify a
-  whole-archive SHA-256; a local directory install has no archive digest, so versions 2 and later
-  bind sibling files.
-- To migrate a v1 package to pinned trust, re-sign it with `scripts/sign-module.sh` (its default is
-  v5, which lists every file, binds the declarations and graph, and binds platforms) and reinstall
-  it; a re-signed package keeps its id and version.
+- The host accepts only canonical descriptor signature version 6. It binds the publisher,
+  descriptor identity, schema 5 declarations, dependency graph, platforms, routes, imports/scopes
+  and every regular file path, byte size and SHA-256 in one domain-separated canonical JSON body.
+  Signature versions 1-5, schema 1-4 manifests and package formats other than 2 are refused; there
+  is no legacy signed-entry-only path. Registry installs also verify a whole-archive SHA-256; a
+  local directory install has no archive digest, so the v6 descriptor still binds every sibling
+  file.
+- Re-sign a legacy package with `scripts/sign-module.sh` (`--v6`) and reinstall it under pinned
+  trust; an unchanged legacy package is refused.
 
 ## Local daemon
 
@@ -91,11 +99,10 @@ drive the daemon.
 
 ## What is not enforced
 
-- Module registration and product contributions run in the launcher process. Even an `isolated`
-  module's worker runs with the launcher user's filesystem, network, environment and process
-  permissions. A module can call `Environment.GetEnvironmentVariable`, open any readable file, or
-  start a process. No in-process API can hide those BCL calls, and a separate process without an OS
-  sandbox does not change the privilege.
+- Module configuration and product contributions run in the launcher process. A module can call
+  `Environment.GetEnvironmentVariable`, open any readable file, or start a process. No in-process
+  API can hide those BCL calls; only a qualified OS-confined guest runner can change the privilege,
+  and guest admission is not open at this cut.
 - `permissions` in a manifest are advisory metadata, not a capability grant. `capabilities` describe
   what a module contributes; they do not constrain it.
 - The account broker can hand a module an access token for an account it can resolve. Consumer
@@ -111,9 +118,9 @@ drive the daemon.
 ## Consequences
 
 A third-party module is equivalent to installing a program with the launcher's user account. Install
-only code you trust. The isolated execution mode separates command lifetime and output, not
-privilege: a real sandbox still requires an OS-confined worker with a typed capability RPC and must
-not be described as present.
+only code you trust. Contract 5 has no isolated-mode label or self-hosted worker path: a real
+sandbox still requires an OS-confined worker with a typed capability RPC and must not be described
+as present; external executable packages stay guest-only.
 
 The signed revocation and trust-history surfaces reduce accidental and stale admissions. They do not
 turn a trusted extension into a sandbox.

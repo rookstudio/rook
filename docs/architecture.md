@@ -46,14 +46,14 @@ contracts; a game name does not appear in core or in the launcher's shared compo
 | `src/Re.Daemon.Client` | internal, not a standalone package | Typed daemon client: connection/reconnect, operation handles, `IApplicationApi` proxy, control lifecycle and detached process launcher. |
 | `src/Re.Cli.App` | executable (`rl`) | Thin entrypoint: runs `Re.LauncherHost` and contributes the CLI platform product plugin set; references no game. |
 | `src/Re.Modules` | internal | Host-side module loader, manifest trust verification, local deployment, registry client and the `rl module *` management surface. The module contract itself lives in `Re.Module.Contracts`. |
-| `src/Re.Module.Sdk` | packable | Full module package for games: contracts, compatibility shim and the host, kernel, local-path and terminal UI implementations. |
 | `src/Re.Module.Contracts` | packable | Module contract assembly and thin package: entry contract, conformance, product/account/share seams, progress and operation contracts. No host or native dependencies. |
-| `src/Re.Module.Testing` | packable test host | Real `PluginHost` and `ReCliApplication` dispatcher over an in-memory platform, for a module's own acceptance suite. The package carries the CLI/test-host assemblies and depends on `Re.Module.Sdk`; it is not a second launcher and not a sandbox. |
-| `src/Re.Product` | internal, bundled in SDK | Surface-neutral product command contracts, presentation helpers and operation helpers shared by modules. |
+| `src/Re.Module.Testing` | packable test host | Deterministic test host and contract-dispatch surface over an in-memory platform for a module's own acceptance suite. The package carries its private host/CLI/test assemblies and depends on `Re.Module.Contracts`; it is not a second launcher and not a sandbox. |
+| `src/Re.Module.Sdk` | packable authoring facade | Thin authoring package: contract facade plus manifest schema. It carries no host, kernel, application, UI, rendering, database or native implementation dependency. |
+| `src/Re.Product` | internal host/product assembly | Surface-neutral product command contracts, presentation helpers and operation helpers shared by modules; not bundled in the thin SDK. |
 | `src/Re.Sharing` | internal | Game-neutral shared profiles: portable codes, revisions, attachment custody, durable follows, feeds and synchronisation. |
-| `src/Re.Application` | internal, bundled in SDK | Product workflows for reconciliation, supervised launch, background operations, progress models and diagnostics. |
-| `src/Re.Platform.Local` | internal, bundled in SDK | XDG-aware SQLite state, local jobs and Linux Secret Service credentials. |
-| `src/Re.Kernel` | internal, bundled in SDK | Neutral effect execution: journal, capabilities, realms, content store, recovery, bounded fetch, archive projection and process supervision. |
+| `src/Re.Application` | internal host assembly | Product workflows for reconciliation, supervised launch, background operations, progress models and diagnostics; not bundled in the thin SDK. |
+| `src/Re.Platform.Local` | internal host assembly | XDG-aware SQLite state, local jobs and Linux Secret Service credentials; not bundled in the thin SDK. |
+| `src/Re.Kernel` | internal host assembly | Neutral effect execution: journal, capabilities, realms, content store, recovery, bounded fetch, archive projection and process supervision; not bundled in the thin SDK. |
 | `src/Re.Accounts` | internal | Provider-neutral account records, capabilities, credential bundles, selectors and session broker. |
 | `modules/Re.Module.Accounts` | module | Offline identity, durable account storage, per-consumer selection and the global `rl account` surface. |
 | `modules/Re.Module.Sharing` | module | The global `rl share` surface: shared game profiles, codes, feeds and synchronisation. |
@@ -63,7 +63,7 @@ contracts; a game name does not appear in core or in the launcher's shared compo
 1. The host discovers modules from bundled, user and registry roots.
 2. The loader verifies the manifest, the declared host API generation, the assembly stamp, the file
    digests and, under pinned trust, the signature and revocation state.
-3. A module's `Register` runs in the launcher process and contributes commands, product plugins,
+3. A module's `Configure` runs in the launcher process and contributes commands, product plugins,
    game status and adapters.
 4. The kernel executes declared filesystem, network and process effects with a journal and
    capability handles. A module that performs its own effects owns their recovery.

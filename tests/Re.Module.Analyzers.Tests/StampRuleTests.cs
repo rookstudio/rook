@@ -65,7 +65,7 @@ public sealed class StampRuleTests
                 public IReadOnlyList<ModuleCommandGroup> Groups =>
                     Array.Empty<ModuleCommandGroup>();
 
-                public void Register(IModuleBuilder builder)
+                public void Configure(IModuleConfiguration builder)
                 {
                 }
             }

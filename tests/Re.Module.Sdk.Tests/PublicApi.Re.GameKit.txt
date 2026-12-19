@@ -688,6 +688,8 @@ type Re.GameKit.IContentDigest
   method System.Void Append(System.ReadOnlySpan<System.Byte>)
   property System.Int32 HexLength
   property System.String Algorithm
+type Re.GameKit.ImageArt
+  method Re.Product.FetchArt FromFile(System.String)
 type Re.GameKit.InstallProbe
   field System.Int32 WrapperDepth = 1
   method Re.GameKit.InstallProbeResult Find(System.String, Re.GameKit.InstallProbeLayout)

@@ -5,10 +5,10 @@
       "state": "unstable",
       "version": 28,
       "file": "tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Contracts.txt",
-      "sha256": "45fcbb22543d2dd58a09554846f27d168d6e215b0c6cfb0a37f6e08b4f9ea766",
+      "sha256": "a711eff440e700acf707d8d41c99161088d261e8238b76c1f1d899c0f453d67a",
       "lastDecision": {
         "date": "2026-12-19",
-        "reason": "Stage 3 contract 5 cut: thin SDK/testing split, generated contract surface and revocation/removal updates",
+        "reason": "Add DiagnosticSource.Root containment property for bounded rule-pack sources",
         "adr": "",
         "version": 28
       }

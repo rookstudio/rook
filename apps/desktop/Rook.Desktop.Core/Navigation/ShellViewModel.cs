@@ -248,6 +248,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
             if (_disposed)
                 return;
         }
+        if (IsRouteDataBlocked)
+            return;
         var task = StartOrJoinRouteWork(route, force: true, ct);
         lock (_gate)
         {
@@ -283,9 +285,20 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         Doctor.Dispose();
     }
 
+    private bool IsRouteDataBlocked =>
+        Session.State is DaemonConnectionState.Unavailable or DaemonConnectionState.RestartRequired;
+
     private void ActivateCurrentRoute()
     {
         var route = CurrentRoute;
+        if (IsRouteDataBlocked)
+        {
+            if (route is GameRoute blockedGame)
+                Overview.SelectGame(blockedGame.GameId);
+            else if (route is GameContentRoute blockedContent)
+                Overview.SelectGame(blockedContent.GameId);
+            return;
+        }
         switch (route)
         {
             case OverviewRoute:
@@ -511,6 +524,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
 
     private async Task ExecuteRouteWorkCoreAsync(ShellRoute route, bool force, CancellationToken ct)
     {
+        if (IsRouteDataBlocked)
+            return;
         switch (route)
         {
             case OverviewRoute:

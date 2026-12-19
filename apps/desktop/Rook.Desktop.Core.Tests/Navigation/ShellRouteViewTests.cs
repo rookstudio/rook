@@ -1,6 +1,8 @@
 using FluentAssertions;
 using Re.Application;
 using Re.Application.Doctor;
+using Re.Daemon.Client;
+using Re.Daemon.Protocol;
 using Re.Product;
 using Re.Product.Api;
 using Rook.Desktop.Core.Consent;
@@ -389,5 +391,159 @@ public sealed class ShellRouteViewTests
         overviewCalls.Should().Be(1);
         lock (routeLoadStamps)
             routeLoadStamps.Should().Equal(Stamp);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Unavailable_or_restart_required_shell_skips_route_loads_until_ready(bool restartRequired)
+    {
+        ApplicationStateCoordinator? stateCoordinator = null;
+        var overviewCalls = 0;
+        var operationCalls = 0;
+        var settingsCalls = 0;
+        var identityCalls = 0;
+        var doctorCalls = 0;
+        var routeLoadStamps = new List<StateStamp?>();
+        var api = new ScriptedApplicationApi();
+        var stateEvents = new StateFeed();
+        api.WatchState = (_, _, ct) => stateEvents.Watch(ct);
+        api.GetOverview = (_, ct) =>
+        {
+            ct.ThrowIfCancellationRequested();
+            Interlocked.Increment(ref overviewCalls);
+            lock (routeLoadStamps)
+                routeLoadStamps.Add(stateCoordinator!.CurrentStamp);
+            return Task.FromResult(OverviewSnapshot());
+        };
+        api.QueryOperations = (_, ct) =>
+        {
+            ct.ThrowIfCancellationRequested();
+            Interlocked.Increment(ref operationCalls);
+            return Task.FromResult(new Page<OperationSummary>(
+                [OperationSummary("op-route")],
+                null,
+                Stamp.CatalogGeneration,
+                Stamp.Revision,
+                Stamp.DaemonEpoch));
+        };
+        api.WatchOperation = (_, _, _) => NoOperationEvents();
+        api.GetSettings = ct =>
+        {
+            ct.ThrowIfCancellationRequested();
+            Interlocked.Increment(ref settingsCalls);
+            return Task.FromResult(SettingsSnapshot());
+        };
+        api.GetLocalIdentity = ct =>
+        {
+            ct.ThrowIfCancellationRequested();
+            Interlocked.Increment(ref identityCalls);
+            return Task.FromResult<LocalIdentity?>(Identity());
+        };
+        api.GetDoctorReport = ct =>
+        {
+            ct.ThrowIfCancellationRequested();
+            Interlocked.Increment(ref doctorCalls);
+            return Task.FromResult(new DoctorReport([], false));
+        };
+        var initialStatus = restartRequired
+            ? new DaemonClientStatus(
+                true,
+                1,
+                true,
+                "/tmp/sock",
+                Snapshot: null,
+                IncompatibleReason: DaemonErrorCodes.ProtocolMismatch)
+            : new DaemonClientStatus(false, null, false, "/tmp/absent.sock");
+        var control = new FakeDaemonControl
+        {
+            GetStatus = _ => Task.FromResult(initialStatus),
+        };
+        await using var state = new ApplicationStateCoordinator(
+            api,
+            control,
+            new ApplicationStateCoordinatorOptions
+            {
+                ReconnectBaseDelay = TimeSpan.FromMilliseconds(1),
+                ReconnectMaxDelay = TimeSpan.FromMilliseconds(5),
+                MaxReconnectAttempts = 2,
+            });
+        stateCoordinator = state;
+        var session = new DaemonSessionCoordinator(api, control, state: state);
+        var initial = await session.ProbeAsync().TimeoutAsync();
+        initial.Should().Be(restartRequired
+            ? DaemonConnectionState.RestartRequired
+            : DaemonConnectionState.Unavailable);
+        state.CurrentStamp.Should().BeNull();
+        await using var board = new OperationBoard(api);
+        using var navigation = new NavigationCoordinator(preferences: null);
+        using var shell = new ShellViewModel(
+            session,
+            board,
+            navigation,
+            new PlanConsentCoordinator(),
+            state: state);
+
+        shell.LastOverviewActivation.IsCompleted.Should().BeTrue(
+            "no route work may start while the session is unavailable or restart-required");
+        overviewCalls.Should().Be(0);
+        shell.Overview.HasLoaded.Should().BeFalse();
+        shell.Overview.Error.Should().BeNull();
+        shell.ErrorBanner.Should().BeNull();
+
+        shell.NavigateTo(new OperationsRoute());
+        shell.CurrentRoute.Should().Be(new OperationsRoute());
+        shell.IsOperationsRouteActive.Should().BeTrue();
+        shell.IsOverviewRouteActive.Should().BeFalse();
+        operationCalls.Should().Be(0);
+        shell.OperationsList.HasLoaded.Should().BeFalse();
+        shell.OperationsList.Error.Should().BeNull();
+        shell.ErrorBanner.Should().BeNull();
+
+        await shell.RefreshCurrentRouteAsync();
+        operationCalls.Should().Be(0, "explicit refresh must also respect the unavailable session gate");
+        shell.ErrorBanner.Should().BeNull();
+
+        shell.NavigateTo(new SettingsRoute());
+        shell.CurrentRoute.Should().Be(new SettingsRoute());
+        shell.IsSettingsRouteActive.Should().BeTrue();
+        shell.IsOperationsRouteActive.Should().BeFalse();
+        settingsCalls.Should().Be(0);
+        identityCalls.Should().Be(0);
+        shell.Settings.HasLoaded.Should().BeFalse();
+        shell.Settings.Error.Should().BeNull();
+
+        shell.NavigateTo(new DiagnosticsRoute());
+        shell.CurrentRoute.Should().Be(new DiagnosticsRoute());
+        shell.IsDiagnosticsRouteActive.Should().BeTrue();
+        doctorCalls.Should().Be(0);
+        shell.Doctor.HasLoaded.Should().BeFalse();
+        shell.Doctor.Error.Should().BeNull();
+
+        shell.NavigateTo(new OverviewRoute());
+        shell.CurrentRoute.Should().Be(new OverviewRoute());
+        shell.IsOverviewRouteActive.Should().BeTrue();
+        shell.IsDiagnosticsRouteActive.Should().BeFalse();
+        overviewCalls.Should().Be(0);
+        shell.Overview.HasLoaded.Should().BeFalse();
+        shell.Overview.Error.Should().BeNull();
+        shell.ErrorBanner.Should().BeNull();
+
+        control.GetStatus = _ => Task.FromResult(TestStatus.Running());
+        var ready = await session.ProbeAsync().TimeoutAsync();
+
+        ready.Should().Be(DaemonConnectionState.Ready);
+        state.CurrentStamp.Should().Be(Stamp);
+        await shell.LastRouteRefresh.TimeoutAsync();
+        await AsyncWait.UntilAsync(() => shell.Overview.HasLoaded);
+        overviewCalls.Should().Be(1, "the transition to Ready loads the active route exactly once");
+        lock (routeLoadStamps)
+            routeLoadStamps.Should().Equal(Stamp);
+        operationCalls.Should().Be(0);
+        settingsCalls.Should().Be(0);
+        identityCalls.Should().Be(0);
+        doctorCalls.Should().Be(0);
+        shell.Overview.Error.Should().BeNull();
+        shell.ErrorBanner.Should().BeNull();
     }
 }

@@ -95,6 +95,23 @@
         <Panel IsVisible="{Binding IsDiagnosticsActive}">
           <views:DoctorView DataContext="{Binding Doctor}" />
         </Panel>
+        <Border Background="{DynamicResource RookSurfaceBrush}"
+                BorderBrush="{DynamicResource RookBorderBrush}" BorderThickness="1"
+                CornerRadius="6" Padding="20" IsVisible="{Binding IsDaemonUnavailable}">
+          <StackPanel Spacing="10" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="460">
+            <TextBlock Text="{Binding ConnectionText}" Classes="rook-heading" HorizontalAlignment="Center" />
+            <TextBlock Text="The daemon is not available. Start or retry the connection to load games, modules and operations."
+                       Classes="rook-muted" TextWrapping="Wrap" TextAlignment="Center" />
+            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+              <Button Content="Start" Command="{Binding StartDaemonCommand}" IsVisible="{Binding CanStartDaemon}" />
+              <Button Content="Restart" Command="{Binding RestartDaemonCommand}" IsVisible="{Binding CanRestartDaemon}" />
+              <Button Content="Retry" Command="{Binding RetryConnectionCommand}" IsVisible="{Binding CanRetryConnection}" />
+            </StackPanel>
+            <Border Classes="rook-subtle" IsVisible="{Binding HasConnectionError}">
+              <views:ErrorDetailView DataContext="{Binding ConnectionError}" />
+            </Border>
+          </StackPanel>
+        </Border>
       </Panel>
     </Grid>
 

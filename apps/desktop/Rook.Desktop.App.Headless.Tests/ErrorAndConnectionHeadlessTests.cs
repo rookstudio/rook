@@ -15,6 +15,43 @@ namespace Rook.Desktop.App.Headless.Tests;
 public sealed class ErrorAndConnectionHeadlessTests
 {
     [AvaloniaFact]
+    public async Task Startup_unavailable_presents_clean_start_state_without_internal_error_banner()
+    {
+        var api = new ScriptedApplicationApi();
+        var control = new FakeDaemonControl
+        {
+            GetStatus = _ => Task.FromResult(
+                new DaemonClientStatus(false, null, false, "/tmp/rook-startup-unavailable.sock")),
+        };
+        var host = await UiTestHost.CreateAsync(api, control);
+        try
+        {
+            await host.Shell.LastOverviewActivation.WaitAsync(TimeSpan.FromSeconds(5));
+            await host.PumpAsync();
+
+            host.ViewModel.ConnectionState.Should().Be(DaemonConnectionState.Unavailable);
+            host.ViewModel.ConnectionText.Should().Be("Daemon unavailable");
+            host.ViewModel.IsDaemonUnavailable.Should().BeTrue();
+            host.ViewModel.ShowConnectionActions.Should().BeTrue();
+            host.ViewModel.CanStartDaemon.Should().BeTrue();
+            host.ViewModel.StartDaemonCommand.CanExecute(null).Should().BeTrue();
+            host.ViewModel.ConnectionError!.Code.Should().Be(DaemonErrorCodes.Unavailable);
+            host.ViewModel.ErrorBanner.Should().BeNull(
+                "startup-unavailable must not surface an internal state-coordinator API error");
+            host.ViewModel.HasErrorBanner.Should().BeFalse();
+            host.Shell.ErrorBanner.Should().BeNull();
+            host.ViewModel.Overview.HasError.Should().BeFalse();
+            host.ViewModel.Overview.IsLoading.Should().BeFalse();
+            host.Shell.Overview.Error.Should().BeNull();
+            host.Shell.Overview.HasLoaded.Should().BeFalse();
+        }
+        finally
+        {
+            await host.DisposeAsync();
+        }
+    }
+
+    [AvaloniaFact]
     public async Task Unavailable_connection_shows_typed_start_retry_actions_and_start_recovers()
     {
         var api = new ScriptedApplicationApi();

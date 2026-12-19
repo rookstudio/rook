@@ -46,6 +46,7 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
     private string _connectionEndpoint = string.Empty;
     private string _connectionDaemonVersion = string.Empty;
     private bool _showConnectionActions;
+    private bool _isDaemonUnavailable;
     private bool _canStartDaemon;
     private bool _canRestartDaemon;
     private bool _canRetryConnection;
@@ -320,6 +321,14 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
     {
         get => _showConnectionActions;
         private set => SetProperty(ref _showConnectionActions, value);
+    }
+
+    /// <summary>Whether the current connection state should present the clean unavailable content
+    /// placeholder instead of route content.</summary>
+    public bool IsDaemonUnavailable
+    {
+        get => _isDaemonUnavailable;
+        private set => SetProperty(ref _isDaemonUnavailable, value);
     }
 
     /// <summary>Whether explicit Start can be requested now.</summary>
@@ -895,6 +904,10 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         ConnectionDaemonVersion = session.Status?.Snapshot?.DaemonVersion ?? string.Empty;
         ConnectionError = CreateError(session.Error);
         ShowConnectionActions = session.State is
+            DaemonConnectionState.Unavailable
+            or DaemonConnectionState.RestartRequired
+            or DaemonConnectionState.Stopped;
+        IsDaemonUnavailable = session.State is
             DaemonConnectionState.Unavailable
             or DaemonConnectionState.RestartRequired
             or DaemonConnectionState.Stopped;

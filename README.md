@@ -17,6 +17,8 @@ A game-agnostic host, kernel and module SDK for .NET 10. Games, stores, account 
 
 </div>
 
+Status: pre-release · Owner: Rook maintainers · Read next: [docs/README.md](docs/README.md).
+
 > **Pre-release:** there is no supported public release yet. Contracts and storage formats are still stabilizing, and breaking changes are expected. See [`STATUS.md`](STATUS.md) for what works today.
 
 ## Why Rook?

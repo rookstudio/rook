@@ -37,11 +37,13 @@
     <Project Path="src/Re.GameKit/Re.GameKit.csproj" />
     <Project Path="src/Re.Cli.App/Re.Cli.App.csproj" />
     <Project Path="src/Re.Localization/Re.Localization.csproj" />
+    <Project Path="src/Re.Localization.Toolchain/Re.Localization.Toolchain.csproj" />
   </Folder>
   <Folder Name="/Tools/">
     <Project Path="tools/Re.Cli.Completion/Re.Cli.Completion.csproj" />
     <Project Path="tools/Re.ContractGen/Re.ContractGen.csproj" />
     <Project Path="tools/Re.Daemon.AotProbe/Re.Daemon.AotProbe.csproj" />
+    <Project Path="tools/Re.Localization.Tool/Re.Localization.Tool.csproj" />
     <Project Path="tools/Re.ReleaseInventory/Re.ReleaseInventory.csproj" />
     <Project Path="tools/Re.SandboxProbe/Re.SandboxProbe.csproj" />
     <Project Path="tools/Rook.Desktop.Core.AotProbe/Rook.Desktop.Core.AotProbe.csproj" />
@@ -66,5 +68,6 @@
     <Project Path="tests/Re.Sample.Game.Tests/Re.Sample.Game.Tests.csproj" />
     <Project Path="tests/Re.ContractGen.Tests/Re.ContractGen.Tests.csproj" />
     <Project Path="tests/Re.Localization.Tests/Re.Localization.Tests.csproj" />
+    <Project Path="tests/Re.Localization.Toolchain.Tests/Re.Localization.Toolchain.Tests.csproj" />
   </Folder>
 </Solution>

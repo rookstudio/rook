@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "locale": "de",
+  "sourceLocale": "en",
+  "sourceHash": "sha256:da945e31b7034db73a94af673590332be3234424c99c11388704bed1b85ae0f0",
+  "provider": "fixture-offline-provider",
+  "model": "fixture-model",
+  "version": "1.0.0",
+  "translations": {
+    "files": "{count, plural, one {# Datei} other {# Dateien}}",
+    "greeting": "Hallo {name}",
+    "items": "{count, plural, =0 {Keine Einträge} one {# Eintrag} other {# Einträge}}",
+    "rank": "{rank, selectordinal, =1 {erster} one {#.} other {#.}}",
+    "role": "{role, select, admin {Administrator} moderator {Moderator} other {Mitglied}}"
+  }
+}

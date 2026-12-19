@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "moduleId": "re.module.demo",
+  "surface": "settings-dialog",
+  "tone": "formal",
+  "description": "Settings copy for the demo module.",
+  "notes": [
+    "Use short labels."
+  ]
+}

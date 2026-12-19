@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "locale": "de",
+  "sourceLocale": "en",
+  "messages": {
+    "greeting": "Guten Tag, {name}"
+  },
+  "provenance": {
+    "kind": "human",
+    "sourceHash": "sha256:da945e31b7034db73a94af673590332be3234424c99c11388704bed1b85ae0f0"
+  }
+}

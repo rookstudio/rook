@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "locale": "pl",
+  "sourceLocale": "en",
+  "messages": {
+    "files": "{count, plural, one {# plik} few {# pliki} many {# plikow} other {# pliku}}",
+    "greeting": "Czesc {name}",
+    "items": "{count, plural, =0 {Brak elementow} one {# element} few {# elementy} many {# elementow} other {# elementu}}",
+    "rank": "{rank, selectordinal, =1 {pierwszy} other {#-ty}}",
+    "role": "{role, select, admin {Administrator} moderator {Moderator} other {Uzytkownik}}"
+  },
+  "provenance": {
+    "kind": "machine-reviewed",
+    "provider": "fixture-provider",
+    "model": "fixture-model",
+    "version": "1.0.0",
+    "sourceHash": "sha256:da945e31b7034db73a94af673590332be3234424c99c11388704bed1b85ae0f0"
+  }
+}

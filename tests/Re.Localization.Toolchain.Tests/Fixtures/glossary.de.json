@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "terms": [
+    {
+      "source": "Hello",
+      "target": "Hallo",
+      "note": "greeting form"
+    },
+    {
+      "source": "item",
+      "target": "Eintrag"
+    }
+  ]
+}

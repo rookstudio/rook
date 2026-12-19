@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Description>Neutral offline localization authoring toolchain on top of Re.Localization catalog format v1: unit extraction, structural overlay validation with CLDR plural coverage, coverage and diff reports, offline provider pipeline, provenance and human override merge.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Re.Localization\Re.Localization.csproj" />
+  </ItemGroup>
+</Project>

@@ -181,7 +181,10 @@ var registry = new ModuleRegistryPage(
             Source: null,
             Installed: true,
             InstalledVersion: "1.0.0",
-            UpdateAvailable: true),
+            UpdateAvailable: true)
+        {
+            Triggers = ["app-installed:steam"],
+        },
     ],
     NextCursor: null,
     Generation: "catalog-1",

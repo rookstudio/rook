@@ -120,7 +120,18 @@ public sealed record ModuleOffer(
     string? Source,
     bool Installed,
     string? InstalledVersion,
-    bool UpdateAvailable);
+    bool UpdateAvailable)
+{
+    /// <summary>Optional advisory discovery triggers declared by the signed registry offer.
+    /// Missing or null JSON normalizes to an empty list; triggers never authorize execution.</summary>
+    public IReadOnlyList<string> Triggers
+    {
+        get => _triggers;
+        init => _triggers = value ?? [];
+    }
+
+    private readonly IReadOnlyList<string> _triggers = [];
+}
 
 /// <summary>One child registry behind the signed root index.</summary>
 public sealed record ModuleRegistrySourceInfo(

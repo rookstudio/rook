@@ -1337,6 +1337,7 @@ type Re.Product.Api.ModuleOffer
   property System.Collections.Generic.IReadOnlyList<Re.Product.Api.ModuleOfferDependency> Dependencies
   property System.Collections.Generic.IReadOnlyList<System.String> Platforms
   property System.Collections.Generic.IReadOnlyList<System.String> Tags
+  property System.Collections.Generic.IReadOnlyList<System.String> Triggers
   property System.String DisplayName
   property System.String Group
   property System.String Homepage

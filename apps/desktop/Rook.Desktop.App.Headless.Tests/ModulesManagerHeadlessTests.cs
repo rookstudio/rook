@@ -92,6 +92,7 @@ public sealed class ModulesManagerHeadlessTests
         bool updateAvailable = false,
         IReadOnlyList<string>? platforms = null,
         IReadOnlyList<string>? tags = null,
+        IReadOnlyList<string>? triggers = null,
         IReadOnlyList<ModuleOfferDependency>? dependencies = null) =>
         new(
             id,
@@ -112,7 +113,10 @@ public sealed class ModulesManagerHeadlessTests
             Source: "fixture",
             Installed: installed,
             InstalledVersion: installedVersion,
-            UpdateAvailable: updateAvailable);
+            UpdateAvailable: updateAvailable)
+        {
+            Triggers = triggers ?? [],
+        };
 
     private static ModulesView FindModulesView(UiTestHost host)
     {

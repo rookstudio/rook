@@ -260,6 +260,7 @@ public sealed class ApplicationApiRoundTripTests
         offer.Installed.Should().BeTrue();
         offer.InstalledVersion.Should().Be("1.0.0");
         offer.UpdateAvailable.Should().BeTrue();
+        offer.Triggers.Should().Equal("app-installed:discord", "app-installed:steam");
         offer.Dependencies.Should().BeEmpty();
         registry.Sources.Should().ContainSingle(
             source => source.Name == "Fixture Registry");

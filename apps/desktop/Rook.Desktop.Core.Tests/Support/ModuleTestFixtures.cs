@@ -133,6 +133,7 @@ internal static class ModuleTestData
         string? group = "Samples",
         IReadOnlyList<string>? tags = null,
         IReadOnlyList<string>? platforms = null,
+        IReadOnlyList<string>? triggers = null,
         IReadOnlyList<ModuleOfferDependency>? dependencies = null,
         string kind = ModuleKinds.Extension,
         string? displayName = null) =>
@@ -155,7 +156,10 @@ internal static class ModuleTestData
             Source: source,
             Installed: installed,
             InstalledVersion: installedVersion,
-            UpdateAvailable: updateAvailable);
+            UpdateAvailable: updateAvailable)
+        {
+            Triggers = triggers ?? [],
+        };
 
     public static ModuleRegistryObservation Registry(
         IReadOnlyList<ModuleOffer>? offers = null,

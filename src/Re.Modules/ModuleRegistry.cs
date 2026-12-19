@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Re.GameKit;
 using Re.Module.Sdk;
+using Re.Platform.Local;
 
 namespace Re.Modules;
 
@@ -36,7 +37,8 @@ public sealed record ModuleRegistryEntry(
     string? Homepage = null,
     string? Source = null,
     int MinHostApi = 1,
-    IReadOnlyList<string>? Platforms = null)
+    IReadOnlyList<string>? Platforms = null,
+    IReadOnlyList<string>? Triggers = null)
 {
     /// <summary>The registry document the entry came from; relative package URLs resolve against
     /// it. This is transport metadata, not signed registry content.</summary>
@@ -45,7 +47,7 @@ public sealed record ModuleRegistryEntry(
 }
 
 /// <summary>The signed registry document. Its canonical text covers every offer, package digest,
-/// dependency range and optional/default flag.</summary>
+/// dependency range, platform/trigger declaration and optional/default flag.</summary>
 public sealed record ModuleRegistryDocument(
     int SchemaVersion = ModuleRegistry.CurrentSchemaVersion,
     string Kind = ModuleRegistry.Kind,
@@ -108,6 +110,13 @@ public sealed record ModuleRegistryDocument(
                         ",",
                         (entry.Platforms ?? []).Order(StringComparer.Ordinal)));
             }
+            if (SchemaVersion >= 3)
+            {
+                builder.Append('\t')
+                    .Append(string.Join(
+                        ",",
+                        (entry.Triggers ?? []).Order(StringComparer.Ordinal)));
+            }
             builder.Append('\n');
         }
 
@@ -143,11 +152,11 @@ public sealed class ModuleRegistry
     public const string Kind = "re.module-registry";
 
     /// <summary>The registry schema this host understands. The Stage 3 cut requires exact
-    /// schema 2; schema-1 documents are refused without a migration shim.</summary>
-    public const int CurrentSchemaVersion = 2;
+    /// schema 3; older schemas are refused without a migration shim.</summary>
+    public const int CurrentSchemaVersion = 3;
 
-    /// <summary>The oldest registry schema this host still understands: exact schema 2.</summary>
-    public const int MinimumSchemaVersion = 2;
+    /// <summary>The oldest registry schema this host still understands: exact schema 3.</summary>
+    public const int MinimumSchemaVersion = 3;
 
     /// <summary>The verified document.</summary>
     public ModuleRegistryDocument Document { get; }
@@ -798,6 +807,11 @@ public sealed class ModuleRegistry
                 + "platforms require schema 2.";
         if (ModulePlatforms.Validate(entry.Platforms) is { } platformError)
             return $"entry '{entry.Id}' {platformError}";
+        if (entry.Triggers is not null && schemaVersion < 3)
+            return $"entry '{entry.Id}' declares triggers under registry schema {schemaVersion}; "
+                + "triggers require schema 3.";
+        if (ValidateTriggers(entry) is { } triggerError)
+            return triggerError;
         if (entry.Group is { Length: > 64 } || !SafeText(entry.Group))
             return $"entry '{entry.Id}' has an invalid group.";
         if (entry.License is { Length: > 64 } || !SafeText(entry.License))
@@ -827,6 +841,34 @@ public sealed class ModuleRegistry
             if (!ModuleVersionRange.TryParse(dependency.Range, out _, out var rangeError))
                 return $"entry '{entry.Id}' has an invalid dependency range for '{dependency.Id}': "
                     + rangeError;
+        }
+
+        return null;
+    }
+
+    private static string? ValidateTriggers(ModuleRegistryEntry entry)
+    {
+        if (entry.Triggers is not { } triggers)
+            return null;
+        if (triggers.Count > ApplicationTriggerIds.MaximumPerOffer)
+        {
+            return $"entry '{entry.Id}' declares more than "
+                + $"{ApplicationTriggerIds.MaximumPerOffer} triggers.";
+        }
+
+        string? previous = null;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var trigger in triggers)
+        {
+            if (!ApplicationTriggerIds.IsValidToken(trigger))
+                return $"entry '{entry.Id}' has an invalid trigger '{trigger}'.";
+            if (!ApplicationTriggerIds.IsKnown(trigger))
+                return $"entry '{entry.Id}' has an unknown trigger '{trigger}'.";
+            if (!seen.Add(trigger))
+                return $"entry '{entry.Id}' declares trigger '{trigger}' twice.";
+            if (previous is not null && string.CompareOrdinal(previous, trigger) > 0)
+                return $"entry '{entry.Id}' triggers must be sorted ordinally.";
+            previous = trigger;
         }
 
         return null;

@@ -326,9 +326,32 @@ public sealed class ModulesApiTests
             registryJson, ApplicationApiJsonContext.Default.ModuleRegistryPage);
         registryDecoded.Should().NotBeNull();
         registryDecoded!.Items.Should().ContainSingle();
+        registryDecoded.Items[0].Triggers.Should().Equal(
+            "app-installed:discord", "app-installed:steam");
         registryDecoded.Items[0].Dependencies.Should().ContainSingle()
             .Which.Should().Be(new ModuleOfferDependency("re.base", "^1.0.0"));
         registryDecoded.Sources.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Module_offer_missing_triggers_normalizes_to_empty()
+    {
+        const string offerJson = """
+            {"id":"module-a","version":"2.0.0","kind":"extension","displayName":"Module A","summary":"A registry offer.","optional":false,"default":true,"group":"Samples","tags":["sample"],"platforms":["linux"],"dependencies":[{"id":"re.base","range":"^1.0.0"}],"packageUrl":"https://example.invalid/module-a-2.0.0.tar.gz","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","license":"MIT","homepage":"https://example.invalid/module-a","source":"registry","installed":false,"installedVersion":null,"updateAvailable":false}
+            """;
+        var offer = JsonSerializer.Deserialize(
+            offerJson, ApplicationApiJsonContext.Default.ModuleOffer);
+        offer.Should().NotBeNull();
+        offer!.Triggers.Should().NotBeNull().And.BeEmpty();
+
+        var pageJson = $$"""
+            {"items":[{{offerJson}}],"nextCursor":null,"generation":"gen-1","stateRevision":7,"daemonEpoch":"epoch-1","source":"https://example.invalid/registry.json","name":"Test Registry","issuedAt":"2026-12-20T12:00:00+00:00","expiresAt":"2027-01-19T12:00:00+00:00","stale":false,"warning":null,"sources":[{"name":"Test Registry","source":"https://example.invalid/registry.json","stale":false,"warning":null}],"hiddenForPlatform":0}
+            """;
+        var page = JsonSerializer.Deserialize(
+            pageJson, ApplicationApiJsonContext.Default.ModuleRegistryPage);
+        page.Should().NotBeNull();
+        page!.Items.Should().ContainSingle();
+        page.Items[0].Triggers.Should().NotBeNull().And.BeEmpty();
     }
 
     private static ApplicationRuntime Runtime(IModuleCatalogSource? source) =>
@@ -449,7 +472,10 @@ public sealed class ModulesApiTests
             Source: "registry",
             Installed: installed,
             InstalledVersion: installed ? "1.0.0" : null,
-            UpdateAvailable: installed);
+            UpdateAvailable: installed)
+        {
+            Triggers = ["app-installed:discord", "app-installed:steam"],
+        };
 
     private sealed class FakeModuleCatalogSource : IModuleCatalogSource
     {

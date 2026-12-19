@@ -137,7 +137,9 @@ from another protocol generation instead of executing a shape it may misread.
 ## Module install and update
 
 The registry is a signed discovery document, not a package index: every offer names its own URL and
-whole-archive SHA-256, so official games can live in independent repositories and static hosts.
+whole-archive SHA-256, so official games can live in independent repositories and static hosts. A
+schema-3 offer may carry optional closed `triggers` tokens such as `app-installed:steam`; the host's
+bounded local detector may use them as discovery suggestions only, never as execution authority.
 
 ```text
 rl module registry install ID
@@ -215,7 +217,7 @@ not turn a completed on-disk install into a failed one.
 | Module contract | `Re.Module.Contracts` assembly | A module built against another contract is refused before load |
 | Manifest schema | `module.json` `schemaVersion` | Exact 5; missing, duplicate or any other version is refused by every surface |
 | Signature version | `module.json` `signatureVersion` | Exact 6: canonical domain-separated descriptor binding schema 5, package format 2, declarations, graph, platforms, routes/exports and every file; versions 1-5 and missing/0 are refused |
-| Registry schema | signed registry `schemaVersion` | Unknown version refuses the whole document |
+| Registry schema | signed registry `schemaVersion` | Exact 3; schema 1/2 and unknown versions refuse the whole document |
 | Daemon wire | `DaemonWire.WireVersion` | Reported in the typed daemon handshake |
 | Desktop bundle | `VERSION` | `rl update desktop apply` refuses a mismatched archive |
 

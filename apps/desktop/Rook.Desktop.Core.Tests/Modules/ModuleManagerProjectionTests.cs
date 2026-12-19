@@ -169,6 +169,34 @@ public sealed class ModuleManagerProjectionTests
     }
 
     [Fact]
+    public void Registry_projection_normalizes_missing_or_null_triggers()
+    {
+        const string offerJson = """
+            {"id":"missing-triggers","version":"2.0.0","kind":"extension","displayName":"Missing Triggers","summary":"A registry offer.","optional":false,"default":false,"group":null,"tags":[],"platforms":[],"dependencies":[],"packageUrl":"https://example.invalid/missing-triggers-2.0.0.tar.gz","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","license":"MIT","homepage":null,"source":"registry","installed":false,"installedVersion":null,"updateAvailable":false}
+            """;
+        var missing = System.Text.Json.JsonSerializer.Deserialize(
+            offerJson, Re.Product.Api.ApplicationApiJsonContext.Default.ModuleOffer);
+        missing.Should().NotBeNull();
+        missing!.Triggers.Should().NotBeNull().And.BeEmpty();
+
+        var nullTriggers = System.Text.Json.JsonSerializer.Deserialize(
+            offerJson.Replace(
+                "\"platforms\":[]",
+                "\"platforms\":[],\"triggers\":null",
+                StringComparison.Ordinal),
+            Re.Product.Api.ApplicationApiJsonContext.Default.ModuleOffer);
+        nullTriggers.Should().NotBeNull();
+        nullTriggers!.Triggers.Should().NotBeNull().And.BeEmpty(
+            "the contract boundary normalizes explicit null triggers to an empty list");
+
+        var projection = ModuleManagerProjection.ProjectRegistry([missing, nullTriggers]);
+
+        projection.Count.Should().Be(2);
+        projection.Offers.Should().OnlyContain(offer => !offer.HasTriggers);
+        projection.Offers.Should().OnlyContain(offer => offer.Triggers.Count == 0);
+    }
+
+    [Fact]
     public async Task Installed_projection_prefers_location_evidence_over_distribution_token()
     {
         var api = new ScriptedApplicationApi
@@ -260,6 +288,7 @@ public sealed class ModuleManagerProjectionTests
                         group: "Tools",
                         platforms: ["linux", "windows"],
                         tags: ["editor", "tool"],
+                        triggers: ["app-installed:epic", "app-installed:steam"],
                         dependencies:
                         [
                             new ModuleOfferDependency("base", "^1.0.0"),
@@ -351,11 +380,13 @@ public sealed class ModuleManagerProjectionTests
         tools.UpdateAvailable.Should().BeTrue();
         tools.Platforms.Should().Equal("linux", "windows");
         tools.Tags.Should().Equal("editor", "tool");
+        tools.Triggers.Should().Equal("app-installed:epic", "app-installed:steam");
         tools.Dependencies.Select(dependency => dependency.Id).Should().Equal("base", "helper");
         tools.Dependencies[0].Range.Should().Be("^1.0.0");
         tools.HasDependencies.Should().BeTrue();
         tools.HasPlatforms.Should().BeTrue();
         tools.HasTags.Should().BeTrue();
+        tools.HasTriggers.Should().BeTrue();
 
         var optional = projection.Offers.Single(offer => offer.Id == "optional");
         optional.Section.Should().Be(ModuleOfferSection.Optional);

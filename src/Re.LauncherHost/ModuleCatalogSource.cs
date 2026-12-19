@@ -299,7 +299,10 @@ internal sealed class GenerationModuleCatalogSource : IModuleCatalogSource
             entry.Source,
             installedVersion is not null,
             installedVersion,
-            installedVersion is not null && IsNewer(entry.Version, installedVersion));
+            installedVersion is not null && IsNewer(entry.Version, installedVersion))
+        {
+            Triggers = entry.Triggers?.ToArray() ?? [],
+        };
     }
 
     private static bool IsNewer(string offered, string installed) =>

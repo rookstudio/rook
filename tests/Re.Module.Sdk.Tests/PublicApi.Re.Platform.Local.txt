@@ -1,3 +1,55 @@
+type Re.Platform.Local.ApplicationInstallDetection
+  ctor(System.Collections.Generic.IReadOnlySet<System.String>, System.Collections.Generic.IReadOnlyList<Re.Platform.Local.ApplicationInstallObservation>, System.DateTimeOffset, System.Boolean)
+  method Re.Platform.Local.ApplicationInstallDetection <Clone>$()
+  method System.Boolean Contains(System.String)
+  method System.Boolean Equals(Re.Platform.Local.ApplicationInstallDetection)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Platform.Local.ApplicationInstallDetection, Re.Platform.Local.ApplicationInstallDetection)
+  method System.Boolean op_Inequality(Re.Platform.Local.ApplicationInstallDetection, Re.Platform.Local.ApplicationInstallDetection)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlySet<System.String>, ref System.Collections.Generic.IReadOnlyList<Re.Platform.Local.ApplicationInstallObservation>, ref System.DateTimeOffset, ref System.Boolean)
+  property System.Boolean FromCache
+  property System.Collections.Generic.IReadOnlyList<Re.Platform.Local.ApplicationInstallObservation> Observations
+  property System.Collections.Generic.IReadOnlySet<System.String> Triggers
+  property System.DateTimeOffset ObservedAt
+type Re.Platform.Local.ApplicationInstallDetector
+  ctor(Re.Platform.IPlatformEnvironment, Re.Platform.IPlatformPaths, System.TimeProvider, System.Nullable<System.TimeSpan>, System.Nullable<System.TimeSpan>)
+  field System.Int32 MaximumCandidatesPerApplication = 8
+  field System.Int32 MaximumPathLength = 1024
+  field System.Int64 MaximumProbeFileBytes = 134217728
+  field System.String DiscordPathOverrideVariable = RL_APP_DETECT_DISCORD_PATH
+  field System.String EpicPathOverrideVariable = RL_APP_DETECT_EPIC_PATH
+  field System.String SteamPathOverrideVariable = RL_APP_DETECT_STEAM_PATH
+  field System.TimeSpan DefaultCacheTtl
+  field System.TimeSpan DefaultTimeBudget
+  method Re.Platform.Local.ApplicationInstallDetection Detect(System.Boolean, System.Threading.CancellationToken)
+  method System.Void Invalidate()
+type Re.Platform.Local.ApplicationInstallObservation
+  ctor(System.String, System.Boolean, System.String)
+  method Re.Platform.Local.ApplicationInstallObservation <Clone>$()
+  method System.Boolean Equals(Re.Platform.Local.ApplicationInstallObservation)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Platform.Local.ApplicationInstallObservation, Re.Platform.Local.ApplicationInstallObservation)
+  method System.Boolean op_Inequality(Re.Platform.Local.ApplicationInstallObservation, Re.Platform.Local.ApplicationInstallObservation)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Boolean, ref System.String)
+  property System.Boolean Detected
+  property System.String Detail
+  property System.String TriggerId
+type Re.Platform.Local.ApplicationTriggerIds
+  field System.Int32 MaximumLength = 64
+  field System.Int32 MaximumPerOffer = 8
+  field System.String AppInstalledDiscord = app-installed:discord
+  field System.String AppInstalledEpic = app-installed:epic
+  field System.String AppInstalledSteam = app-installed:steam
+  method System.Boolean IsKnown(System.String)
+  method System.Boolean IsValidToken(System.String)
+  property System.Collections.Generic.IReadOnlyList<System.String> All
+type Re.Platform.Local.IApplicationInstallDetector
+  method Re.Platform.Local.ApplicationInstallDetection Detect(System.Boolean, System.Threading.CancellationToken)
+  method System.Void Invalidate()
 type Re.Platform.Local.JavaVersionProbe
   ctor(System.Nullable<System.TimeSpan>)
   method System.Threading.Tasks.Task<Re.Platform.JavaRuntimeInfo> InspectAsync(System.String, System.Int32, System.Threading.CancellationToken)

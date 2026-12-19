@@ -1017,7 +1017,11 @@ semantically.
 
 `rl module registry` is the discovery layer above the local package/index paths. It reads a signed
 `re.module-registry-index` from `RL_REGISTRY`, `--registry`, or the configured default. The index
-routes to independently published `re.module-registry` child documents:
+routes to independently published `re.module-registry` child documents, schema 3. A child offer may
+carry an optional `triggers` list of closed discovery-suggestion tokens such as
+`app-installed:steam`; the host's bounded local detector may match them to suggest an offer, but a
+trigger never supplies a path or command and never authorizes installation or execution. Older
+schema 1/2 child documents are refused without a migration shim:
 
 ```bash
 rl module registry list

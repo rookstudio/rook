@@ -327,6 +327,27 @@ public sealed class DtoRoundTripTests
     }
 
     [Fact]
+    public void Module_offer_missing_triggers_normalizes_to_empty_in_daemon_context()
+    {
+        const string offerJson = """
+            {"id":"module-a","version":"2.0.0","kind":"extension","displayName":"Module A","summary":"A registry offer.","optional":false,"default":true,"group":"Samples","tags":["sample"],"platforms":["linux"],"dependencies":[{"id":"re.base","range":"^1.0.0"}],"packageUrl":"https://example.invalid/module-a-2.0.0.tar.gz","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","license":"MIT","homepage":"https://example.invalid/module-a","source":"registry","installed":false,"installedVersion":null,"updateAvailable":false}
+            """;
+        var offer = JsonSerializer.Deserialize(
+            offerJson, DaemonProtocolJsonContext.Default.ModuleOffer);
+        offer.Should().NotBeNull();
+        offer!.Triggers.Should().NotBeNull().And.BeEmpty();
+
+        var pageJson = $$"""
+            {"items":[{{offerJson}}],"nextCursor":null,"generation":"gen-1","stateRevision":7,"daemonEpoch":"epoch-1","source":"https://example.invalid/registry.json","name":"Test Registry","issuedAt":"2026-12-20T12:00:00+00:00","expiresAt":"2027-01-19T12:00:00+00:00","stale":false,"warning":null,"sources":[{"name":"Test Registry","source":"https://example.invalid/registry.json","stale":false,"warning":null}],"hiddenForPlatform":0}
+            """;
+        var page = JsonSerializer.Deserialize(
+            pageJson, DaemonProtocolJsonContext.Default.ModuleRegistryPage);
+        page.Should().NotBeNull();
+        page!.Items.Should().ContainSingle();
+        page.Items[0].Triggers.Should().NotBeNull().And.BeEmpty();
+    }
+
+    [Fact]
     public async Task Null_and_defaulted_fields_roundtrip_through_ignore_null_writing()
     {
         var outcome = new OperationOutcomeReply(

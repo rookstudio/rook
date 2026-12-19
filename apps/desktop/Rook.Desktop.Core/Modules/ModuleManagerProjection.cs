@@ -169,7 +169,8 @@ public sealed record ModuleRegistryOfferRow(
     string? Group,
     IReadOnlyList<ModuleOfferDependency> Dependencies,
     IReadOnlyList<string> Platforms,
-    IReadOnlyList<string> Tags)
+    IReadOnlyList<string> Tags,
+    IReadOnlyList<string> Triggers)
 {
     /// <summary>Offer id.</summary>
     public string Id => Offer.Id;
@@ -215,6 +216,9 @@ public sealed record ModuleRegistryOfferRow(
 
     /// <summary>Whether the offer declares tags.</summary>
     public bool HasTags => Tags.Count > 0;
+
+    /// <summary>Whether the offer declares discovery trigger suggestions.</summary>
+    public bool HasTriggers => Triggers.Count > 0;
 }
 
 /// <summary>One deterministic registry matrix group in display order.</summary>
@@ -406,7 +410,8 @@ public static class ModuleManagerProjection
                 groupName,
                 offer.Dependencies,
                 offer.Platforms,
-                offer.Tags);
+                offer.Tags,
+                offer.Triggers ?? []);
             rows.Add(row);
             if (offer.Installed)
                 installedCount++;

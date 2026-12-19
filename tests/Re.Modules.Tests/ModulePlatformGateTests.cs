@@ -72,10 +72,10 @@ public sealed class ModulePlatformGateTests
     }
 
     [Fact]
-    public void SchemaTwoCanonicalTextSignsThePlatformField()
+    public void SchemaThreeCanonicalTextSignsPlatformsAndTriggers()
     {
         var document = new ModuleRegistryDocument(
-            SchemaVersion: 2,
+            SchemaVersion: 3,
             Name: "Test registry",
             IssuedAt: DateTimeOffset.UnixEpoch,
             ExpiresAt: DateTimeOffset.UnixEpoch.AddDays(1),
@@ -89,16 +89,19 @@ public sealed class ModulePlatformGateTests
                     "A test module.",
                     new ModuleRegistryPackage(
                         "packages/test.mod-1.0.0.tar.gz", new string('a', 64)),
-                    Platforms: ["linux"]),
+                    Platforms: ["linux"],
+                    Triggers: ["app-installed:steam"]),
             ]);
 
-        document.Canonical().Should().EndWith("\tlinux\n");
+        document.Canonical().Should().EndWith("\tlinux\tapp-installed:steam\n");
     }
 
-    [Fact]
-    public void RegistryRejectsPlatformsUnderSchemaOne()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void RegistryRefusesOlderSchemasWithoutAMigrationShim(int schema)
     {
-        var json = RegistryJson(schema: 1, platforms: new[] { "linux" });
+        var json = RegistryJson(schema: schema, platforms: new[] { "linux" });
 
         var registry = ModuleRegistry.Load(
             json,
@@ -110,7 +113,7 @@ public sealed class ModulePlatformGateTests
             out var error);
 
         registry.Should().BeNull();
-        error.Should().Contain("requires 're.module-registry' schema 2 exactly");
+        error.Should().Contain("requires 're.module-registry' schema 3 exactly");
     }
 
     [Fact]
@@ -119,8 +122,8 @@ public sealed class ModulePlatformGateTests
         var foreign = ModulePlatforms.Current == ModulePlatforms.Linux
             ? ModulePlatforms.Windows
             : ModulePlatforms.Linux;
-        var foreignRegistry = Load(RegistryJson(schema: 2, platforms: new[] { foreign }));
-        var currentRegistry = Load(RegistryJson(schema: 2, platforms: new[] { ModulePlatforms.Current }));
+        var foreignRegistry = Load(RegistryJson(schema: 3, platforms: new[] { foreign }));
+        var currentRegistry = Load(RegistryJson(schema: 3, platforms: new[] { ModulePlatforms.Current }));
 
         foreignRegistry.Resolve("test.mod", "*", null, out var foreignError)
             .Should().BeNull();
@@ -132,7 +135,7 @@ public sealed class ModulePlatformGateTests
     [Fact]
     public void AnEmptyPlatformListStaysUniversal()
     {
-        var registry = Load(RegistryJson(schema: 2, platforms: []));
+        var registry = Load(RegistryJson(schema: 3, platforms: []));
 
         registry.Resolve("test.mod", "*", null, out var error)
             .Should().NotBeNull(error);

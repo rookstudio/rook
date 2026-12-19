@@ -251,6 +251,7 @@ internal sealed class ServerFixture : IAsyncDisposable
                     new ModuleRegistryPackage(
                         "https://example.invalid/packages/external-sample-2.0.0.tar.gz",
                         new string('a', 64)))
+                { Triggers = ["app-installed:discord", "app-installed:steam"] }
                 : new ModuleRegistryEntry(
                     $"extra-sample-{index:D2}",
                     "1.0.0",

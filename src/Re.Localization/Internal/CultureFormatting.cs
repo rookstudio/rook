@@ -259,7 +259,7 @@ internal static class CultureFormatting
         else
         {
             // Trailing weekday: remove the weekday and any weekday suffix literals (for
-            // example Mongolian 'гараг'), then consume adjacent separators back to the
+            // example Mongolian 'garag'), then consume adjacent separators back to the
             // preceding date field. Date-suffix periods and closing brackets/quotes are
             // preserved while commas, dashes and whitespace are removed.
             var removeEnd = pattern.Length;

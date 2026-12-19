@@ -161,8 +161,8 @@ public sealed class TypedFormattingTests
     [InlineData("ug-CN", "2024 31-دېكابىر", "2024 31-دېكابىر")]
     [InlineData(
         "mn-MN",
-        "2024\u202Fоны 12-р сарын 31",
-        "2024\u202Fоны арван хоёрдугаар сарын 31")]
+        "2024\u202F\u043E\u043D\u044B 12-\u0440 \u0441\u0430\u0440\u044B\u043D 31",
+        "2024\u202F\u043E\u043D\u044B \u0430\u0440\u0432\u0430\u043D \u0445\u043E\u0451\u0440\u0434\u0443\u0433\u0430\u0430\u0440 \u0441\u0430\u0440\u044B\u043D 31")]
     public void MediumAndLongDatesRemoveWeekdaySeparatorsAndSuffixes(
         string locale,
         string expectedMedium,
@@ -185,7 +185,7 @@ public sealed class TypedFormattingTests
             text.Should().NotEndWith("،");
             text.Should().NotEndWith(",");
             text.Should().NotEndWith(" ");
-            text.Should().NotContain("гараг");
+            text.Should().NotContain("\u0433\u0430\u0440\u0430\u0433");
         }
     }
 

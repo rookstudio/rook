@@ -310,7 +310,7 @@ public sealed class ValidatorTests
         var validWithDifferentCategories = LocalizationCatalog.Create(
             "ru",
             TestCatalogs.ToDictionary(
-                ("items", "{count, plural, =0 {нет} one {# штука} few {# штуки} many {# штук} other {# штуки}}")),
+                ("items", "{count, plural, =0 {\u043D\u0435\u0442} one {# \u0448\u0442\u0443\u043A\u0430} few {# \u0448\u0442\u0443\u043A\u0438} many {# \u0448\u0442\u0443\u043A} other {# \u0448\u0442\u0443\u043A\u0438}}")),
             "en",
             TestCatalogs.MachineProvenance(source.ContentHash)).Catalog!;
         var missingExplicit = LocalizationCatalog.Create(

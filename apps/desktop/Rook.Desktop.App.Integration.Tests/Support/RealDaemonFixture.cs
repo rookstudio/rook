@@ -8,7 +8,7 @@ using Re.Product;
 namespace Rook.Desktop.App.Integration.Tests.Support;
 
 /// <summary>Contained real <c>rl daemon run</c> process over an isolated profile and module root.
-/// The fixture seeds the bundled accounts module plus the small prompt-provider fixture module,
+/// The fixture seeds the optional accounts module plus the small prompt-provider fixture module,
 /// starts the real CLI daemon, and stops/restarts it cleanly between assertions.</summary>
 internal sealed class RealDaemonFixture : IAsyncDisposable
 {

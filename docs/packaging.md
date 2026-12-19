@@ -14,12 +14,14 @@ paths produce and validate one artifact shape.
 
 - `artifacts/rl-linux-x64.tar.gz`: self-contained `rl`, its native libraries beside it
   (`libSkiaSharp.so`, `libe_sqlite3.so`), `rl-complete`, `release-inventory.json`,
-  `modules/accounts`, `modules/sharing`, the bundled base modules, `sdk-feed/` with the matching
+  `modules/library`, `modules/library.local`, `modules/sharing` and the Linux-only
+  `modules/proton`, `sdk-feed/` with the matching
   `Re.Module.Contracts`, `Re.Module.Sdk` and `Re.Module.Testing` packages, the release-owned
   `catalog/v1/read-models/command-surface.json` seed for first-run passive help, and the Linux
-  x86-64 prototype confinement helper at `native/rook-sandbox`. Optional providers and games are separate
-  packages. Native libraries travel unextracted beside the single-file managed host so a passive
-  command does not create a hash directory under `$HOME/.net`.
+  x86-64 prototype confinement helper at `native/rook-sandbox`. Optional providers, the `accounts`
+  module and games are separate registry packages. Native libraries travel unextracted beside the
+  single-file managed host so a passive command does not create a hash directory under
+  `$HOME/.net`.
 - `artifacts/rl-linux-x64.tar.gz.sha256`: the digest written beside the archive; installers verify
   it automatically and fail closed on a mismatch. This is an integrity checksum, not a publisher
   signature.
@@ -42,13 +44,13 @@ Official game packages are built by the sibling
 not install games, so a green launcher result proves the base and never depends on one game being
 present.
 
-`scripts/publish-modules.sh` selects bundled modules by the manifest's `kind` and rejects game
-modules, so the base archive cannot grow a game by accident. It also publishes the two bundled
-library modules from the sibling `rook-modules` checkout (`library`, `library.local`), selected by
-`distribution: bundled`; optional registry modules in that checkout are skipped. The optional
-`proton` provider is packaged from `rook-modules` with `scripts/package-module.sh` and published
-under the `proton` child registry; `library.import`, `library.install` and `library.metadata` are
-published under the `library` child registry. It publishes each module with the
+`scripts/publish-modules.sh` selects bundled modules by the manifest's `kind` and `distribution`
+and rejects game modules, so the base archive cannot grow a game by accident. It publishes
+`distribution: bundled` modules from this repository and the sibling `rook-modules` checkout
+(`library`, `library.local`, `sharing`, and `proton` only when the target RID/platform is Linux);
+registry modules and bundled modules for another platform are skipped. Optional registry modules
+in `rook-modules` are packaged with `scripts/package-module.sh`; `library.import`, `library.install`
+and `library.metadata` are published under the `library` child registry. It publishes each module with the
 manifest's `version` passed as `-p:ModuleVersion`, so the module assembly and the manifest describe the
 same release; an explicit `AssemblyVersion` on a shared contract assembly is not overridden by the
 publish command. Every packaged module on this release line
@@ -187,13 +189,15 @@ artifacts\rook-win-x64\
   bin\rl-complete.exe
   bin\e_sqlite3.dll
   bin\libSkiaSharp.dll
-  bin\modules\accounts\
+  bin\modules\library\
+  bin\modules\library.local\
   bin\modules\sharing\
   VERSION
   LICENSE
   LICENSES\
 ```
 
+The Windows base omits the `accounts` module (registry-only) and the Linux-only `proton` module.
 The installer writes the same tree to `%LOCALAPPDATA%\Programs\Rook`, adds `bin\` to the per-user
 `PATH` unless `/NOPATH` is passed, and keeps product state under `%LOCALAPPDATA%\rook` with only
 small configuration under `%APPDATA%\rook`. CLI upgrades use `rl update apply`, not the installer.

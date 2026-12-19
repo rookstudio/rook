@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Publish the launcher's base modules into the release tree. Game and optional provider modules
-# live in their own repositories and are published as separate registry packages; the base archive
-# must remain game-free.
+# Publish the launcher's base modules into the release tree. A module is bundled only when its
+# manifest declares `distribution: bundled`, it is not a game, and its declared platforms include
+# (or don't restrict) the target RID's platform. Optional registry and provider modules are
+# published as separate packages; the base archive must remain game-free.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -46,6 +47,19 @@ if [ "${RL_REQUIRE_SIGNED_MODULES:-0}" = 1 ] && [ -z "${RL_MODULE_SIGNING_KEY:-}
     exit 1
 fi
 
+target_platform() {
+    case "$1" in
+        linux|linux-*) printf 'linux\n' ;;
+        win|win-*|win10-*|win7-*) printf 'windows\n' ;;
+        osx|osx-*|macos|macos-*) printf 'macos\n' ;;
+        freebsd|freebsd-*) printf 'freebsd\n' ;;
+        android|android-*) printf 'android\n' ;;
+        ios|ios-*) printf 'ios\n' ;;
+        *) printf '%s\n' "${1%%-*}" ;;
+    esac
+}
+platform=$(target_platform "$rid")
+
 rm -rf "$publish_dir/modules"
 mkdir -p "$publish_dir/modules"
 
@@ -55,7 +69,7 @@ publish_one() {
     module_dir=${1%/}
     manifest="$module_dir/module.json"
     [ -f "$manifest" ] || return 0
-    local id kind distribution version output
+    local id kind distribution version output platforms supported platform_matches
     id=$(jq -r '.id // empty' "$manifest")
     kind=$(jq -r '.kind // "extension"' "$manifest")
     distribution=$(jq -r '.distribution // "bundled"' "$manifest")
@@ -68,10 +82,30 @@ publish_one() {
         printf 'publish-modules: %s has no version\n' "$manifest" >&2
         exit 1
     }
-    if [ "$kind" = game ] || [ "$distribution" = registry ]; then
-        printf 'publish-modules: %s is not a base module; refusing to bundle it\n' "$id" >&2
+    if [ "$kind" = game ]; then
+        printf 'publish-modules: %s is a game module; refusing to bundle it\n' "$id" >&2
         exit 1
     fi
+    if [ "$distribution" != bundled ]; then
+        printf 'publish-modules: %s is not a base module (distribution %s); refusing to bundle it\n' \
+            "$id" "$distribution" >&2
+        exit 1
+    fi
+
+    platforms=$(jq -r '(.platforms // []) | join(" ")' "$manifest")
+    if [ -n "$platforms" ]; then
+        supported=false
+        for platform_matches in $platforms; do
+            if [ "$platform_matches" = "$platform" ]; then
+                supported=true
+                break
+            fi
+        done
+        if [ "$supported" = false ]; then
+            return 0
+        fi
+    fi
+
     if [ -n "${seen_ids[$id]:-}" ]; then
         printf 'publish-modules: duplicate base module id %s\n' "$id" >&2
         exit 1
@@ -101,13 +135,19 @@ publish_one() {
     }
 }
 
+# Launcher-owned modules not shipped by a sibling repository. Registry-declared modules in this
+# tree (such as an optional account module) are skipped; bundled games still fail inside publish_one.
 for module_dir in modules/*/; do
+    manifest="$module_dir/module.json"
+    [ -f "$manifest" ] || continue
+    distribution=$(jq -r '.distribution // "bundled"' "$manifest")
+    [ "$distribution" = bundled ] || continue
     publish_one "$module_dir"
 done
 
-# The launcher's built-in library lives in the sibling provider repository. It is a bundled
-# module, not a registry package: the base archive must ship it, and the provider gate must not
-# look for a registry entry it will never publish.
+# Bundled platform modules owned by the sibling provider repository (library, library.local,
+# proton, and future platform-specific modules). Registry modules there are skipped; platform
+# filters are enforced in publish_one so e.g. proton is withheld from Windows and macOS.
 external_modules="${ROOK_MODULES_ROOT:-../rook-modules}/modules"
 if [ -d "$external_modules" ]; then
     for module_dir in "$external_modules"/*/; do
@@ -118,7 +158,7 @@ if [ -d "$external_modules" ]; then
         publish_one "$module_dir"
     done
 else
-    printf 'publish-modules: warning: %s is absent; bundled provider modules were not published\n' \
+    printf 'publish-modules: warning: %s is absent; bundled modules from the sibling repository were not published\n' \
         "$external_modules" >&2
 fi
 

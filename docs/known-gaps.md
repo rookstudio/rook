@@ -83,10 +83,11 @@ supported.
   finalized by the daemon reconciler. Without a running daemon, `rl library running` can show the
   last known `running` row until a later reconcile; the core deliberately does not write from a
   read-only command.
-- The optional library providers are separate registry modules: `proton` owns managed
-  Wine/Proton runners, DXVK/VKD3D components and prefix tools; `library.import` owns read-only
-  launcher scanners; `library.install` owns typed installer recipes; `library.metadata` owns
-  artwork caching and online metadata. All four declare `after: ["library.local"]` and write
+- The library providers are separate modules: `proton` ships bundled with the base launcher on
+  Linux and owns managed Wine/Proton runners, DXVK/VKD3D components and prefix tools;
+  `library.import` owns read-only launcher scanners; `library.install` owns typed installer recipes;
+  `library.metadata` owns artwork caching and online metadata. The last three are optional registry
+  modules. All declare `after: ["library.local"]` and write
   recipes only through `ILibraryRecipeAuthority`, which `library.local` owns and implements over
   its internal `LibraryRecipeStore`. That keeps profile validation, duplicate handling and the
   manual-metadata precedence in one module; the raw store is not a cross-module contract.

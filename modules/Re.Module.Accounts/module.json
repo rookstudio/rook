@@ -1,7 +1,7 @@
 {
   "schemaVersion": 5,
   "kind": "extension",
-  "distribution": "bundled",
+  "distribution": "registry",
   "version": "0.1.0-pre",
   "id": "accounts",
   "assembly": "Re.Module.Accounts.dll",

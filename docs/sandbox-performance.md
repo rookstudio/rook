@@ -144,7 +144,8 @@ workload's measured distribution before enabling that feature.
    generation build/publish time, index memory, cold filesystem and first install separately.
 2. Exercise help, completion, list, status and library with a cold one-shot CLI and a running
    daemon, and prove the passive path skips product-store and host composition as well as module
-   activation. On the current release base with four bundled modules this host measured p50
+   activation. On the current Linux release base with four bundled modules (`library`,
+   `library.local`, `sharing`, `proton`) this host measured p50
    63.6 ms for pure `--version`, 213.9 ms for `--help`, `completion bash`, `module list`, `status`
    and `doctor`, and 264.0 ms for `library list`; the AOT `rl-complete` helper starts in about
    3 ms when exiting without arguments. A fresh lab reader takes about 70 ms p50 for one page.

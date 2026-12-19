@@ -8,9 +8,11 @@ Status: current · Owner: rook · Read next: [runbook.md](runbook.md)
 
 A release tarball is a self-contained Linux x86-64 archive containing `rl`, its native libraries
 (`libSkiaSharp.so`, `libe_sqlite3.so`) beside it, `rl-complete`, `release-inventory.json`, its
-bundled `modules/`, `sdk-feed/`, the passive help seed `catalog/v1/read-models/command-surface.json`
-and the prototype confinement helper `native/rook-sandbox`. Games are separate module packages
-and are not in the launcher archive. No system .NET runtime is required.
+bundled `modules/` — `library`, `library.local`, `sharing` and the Linux-only `proton` —
+`sdk-feed/`, the passive help seed `catalog/v1/read-models/command-surface.json` and the prototype
+confinement helper `native/rook-sandbox`. Games, the optional `accounts` module, account providers
+and other registry modules are separate packages and are not in the launcher archive. No system
+.NET runtime is required.
 
 The CLI is the primary and supported interface. An in-tree Avalonia desktop client lives under
 `apps/desktop/` and consumes the same typed daemon API; it is runnable from source, but no desktop
@@ -74,8 +76,10 @@ powershell -ExecutionPolicy Bypass -File scripts\check-windows-package.ps1 -Inst
 ```
 
 The package is staged under `artifacts\rook-win-x64` and archived as
-`artifacts\rook-win-x64.zip`; Inno Setup writes `artifacts\Rook-Setup-<version>.exe`. The installer
-is per-user (`PrivilegesRequired=lowest`), so neither install nor update needs UAC:
+`artifacts\rook-win-x64.zip`; Inno Setup writes `artifacts\Rook-Setup-<version>.exe`. Its base
+`modules\` directory carries `library`, `library.local` and `sharing`; the Linux-only `proton`
+module is omitted by its platform declaration. The installer is per-user
+(`PrivilegesRequired=lowest`), so neither install nor update needs UAC:
 
 | Path | Contents |
 |---|---|

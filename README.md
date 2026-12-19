@@ -26,7 +26,7 @@ Status: pre-release · Owner: Rook maintainers · Read next: [docs/README.md](do
 PC games come with separate launchers, mod managers, runtime installers and multiplayer tools, each with its own library, profiles and update model. Rook explores something different: one game-agnostic platform where each ecosystem keeps its own behavior.
 
 - **Neutral core.** The base artifact contains no game name, command group or game-specific branch.
-- **Modules, not branches.** Games, stores, account providers, sharing and multiplayer ship as startup modules and declarative data packs.
+- **Modules, not branches.** Games, stores, account providers, sharing and multiplayer ship as startup modules and declarative data packs. The base archive ships `library`, `library.local` and `sharing`, plus Linux-only `proton`; accounts, providers and games are optional registry modules.
 - **Reusable platform machinery.** Rook provides the host, kernel, module loading and trust, durable local state, product services, CLI and typed daemon transport.
 - **Scriptable first.** `rl` is the primary interface, with text and `--json` output, shell completion, daemon operations and module authoring commands.
 

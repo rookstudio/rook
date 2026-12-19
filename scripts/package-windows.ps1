@@ -112,38 +112,60 @@ Invoke-Checked 'dotnet' @(
 )
 
 Write-Host 'Publishing base modules'
-$modulesRoot = Join-Path $root 'modules'
+$targetPlatform = 'windows'
+$moduleRoots = @(
+    @{ Path = (Join-Path $root 'modules'); DefaultDistribution = 'bundled' },
+    @{ Path = (Join-Path $root '../rook-modules/modules'); DefaultDistribution = 'registry' }
+)
 $publishedModules = @()
-foreach ($directory in Get-ChildItem -LiteralPath $modulesRoot -Directory) {
-    $manifestPath = Join-Path $directory.FullName 'module.json'
-    if (-not (Test-Path -LiteralPath $manifestPath)) { continue }
-    $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-    $id = [string]$manifest.id
-    $kind = if ($manifest.kind) { [string]$manifest.kind } else { 'extension' }
-    $distribution = if ($manifest.distribution) { [string]$manifest.distribution } else { 'bundled' }
-    if (-not $id) { throw "$manifestPath has no id" }
-    if (-not $manifest.version) { throw "$manifestPath has no version" }
-    if ($kind -eq 'game' -or $distribution -eq 'registry') {
-        throw "$id is not a base module and must not be bundled"
+foreach ($moduleRoot in $moduleRoots) {
+    $modulesRoot = [IO.Path]::GetFullPath($moduleRoot.Path)
+    if (-not (Test-Path -LiteralPath $modulesRoot -PathType Container)) {
+        if ($moduleRoot.DefaultDistribution -eq 'bundled') { continue }
+        Write-Warning "Sibling module root is missing: $modulesRoot"
+        continue
     }
-    $moduleOutput = Join-Path $bin "modules/$id"
-    Invoke-Checked 'dotnet' @(
-        'publish', $directory.FullName,
-        '-c', $Configuration,
-        '--self-contained', 'false',
-        '-p:DebugType=None',
-        '-p:DebugSymbols=false',
-        "-p:ModuleVersion=$($manifest.version)",
-        '--output', $moduleOutput,
-        '--runtime', 'win-x64',
-        '--nologo'
-    )
-    if (-not (Test-Path -LiteralPath (Join-Path $moduleOutput 'module.json'))) {
-        throw "$id did not publish module.json"
+    foreach ($directory in Get-ChildItem -LiteralPath $modulesRoot -Directory | Sort-Object Name) {
+        $manifestPath = Join-Path $directory.FullName 'module.json'
+        if (-not (Test-Path -LiteralPath $manifestPath)) { continue }
+        $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+        $id = [string]$manifest.id
+        $kind = if ($manifest.kind) { [string]$manifest.kind } else { 'extension' }
+        $distribution = if ($manifest.distribution) { [string]$manifest.distribution } else { $moduleRoot.DefaultDistribution }
+        if (-not $id) { throw "$manifestPath has no id" }
+        if (-not $manifest.version) { throw "$manifestPath has no version" }
+        if ($distribution -ne 'bundled') { continue }
+        if ($kind -eq 'game') { throw "$id is a game module and must not be bundled" }
+        $platforms = @()
+        if ($null -ne $manifest.platforms) {
+            $platforms = @($manifest.platforms | ForEach-Object { [string]$_ } | Where-Object { $_ })
+        }
+        if ($platforms.Count -gt 0 -and $platforms -notcontains $targetPlatform) { continue }
+        if ($publishedModules -contains $id) { throw "duplicate base module id $id" }
+        $moduleOutput = Join-Path $bin "modules/$id"
+        Invoke-Checked 'dotnet' @(
+            'publish', $directory.FullName,
+            '-c', $Configuration,
+            '--self-contained', 'false',
+            '-p:DebugType=None',
+            '-p:DebugSymbols=false',
+            "-p:ModuleVersion=$($manifest.version)",
+            '--output', $moduleOutput,
+            '--runtime', 'win-x64',
+            '--nologo'
+        )
+        if (-not (Test-Path -LiteralPath (Join-Path $moduleOutput 'module.json'))) {
+            throw "$id did not publish module.json"
+        }
+        $publishedModules += $id
     }
-    $publishedModules += $id
 }
 if ($publishedModules.Count -eq 0) { throw 'no base modules were published' }
+$expectedModules = @('library', 'library.local', 'sharing')
+$missingModules = @($expectedModules | Where-Object { $_ -notin $publishedModules })
+if ($missingModules.Count -gt 0) {
+    throw "base modules are missing: $($missingModules -join ', ')"
+}
 
 Get-ChildItem -LiteralPath $bin -Recurse -File |
     Where-Object { $_.Extension -in '.pdb', '.xml' } |

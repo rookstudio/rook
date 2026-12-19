@@ -186,7 +186,7 @@ install carries no archive, so restore names and refuses it.
   fails when none exists.
 - A resolution that would move an installed id to an older version fails unless `--replace`
   explicitly permits the downgrade. Updates never silently downgrade a root or a dependency.
-- Bundled modules (`accounts`, `sharing`) cannot be replaced by a registry package. A dependency
+- Bundled modules (`library`, `library.local`, `sharing` and Linux-only `proton`) cannot be replaced by a registry package. A dependency
   that requires a newer bundled module refuses the install and asks for a launcher update.
 - `modules.lock.json` pins what is installed, not what a future update should choose. `registry
   update` still resolves fresh signed ranges and then rewrites the lock. Restore is explicit and

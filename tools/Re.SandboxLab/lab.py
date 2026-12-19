@@ -87,7 +87,7 @@ def request(proc, command):
 
 
 def page(rows):
-    owners = ("accounts", "library", "library.local", "sharing")
+    owners = ("library", "library.local", "sharing", "proton")
     expected = sorted(f"{owner}/item-{i:02}" for owner in owners for i in range(16))[:50]
     require(rows == [[key, key.split("/")[0], "r1", "Card " + key] for key in expected],
             "first page changed")
@@ -132,7 +132,7 @@ def catalog_checks(work):
     db = work / "controls.db"
     single("seed", db, "1000")
     with contextlib.closing(sqlite3.connect(db)) as conn:
-        owners = ["accounts", "library", "library.local", "sharing",
+        owners = ["library", "library.local", "sharing", "proton",
                   *(f"vendor-{i:04}" for i in range(4, 1004))]
         expected = sorted((key, owner, "r1", "Card " + key, int(i < 4 or i % 7 != 0))
                           for i, owner in enumerate(owners)

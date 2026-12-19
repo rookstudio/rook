@@ -120,6 +120,12 @@ jobs:
           path: rook-core
           ref: main
 
+      - uses: actions/checkout@v4
+        with:
+          repository: rookstudio/rook-modules
+          path: rook-modules
+          ref: main
+
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: rook/global.json

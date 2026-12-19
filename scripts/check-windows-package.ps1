@@ -165,11 +165,15 @@ foreach ($module in Get-ChildItem -LiteralPath (Join-Path $bin 'modules') -Direc
 if ($gameModules.Count -gt 0) {
     throw "base package contains non-base modules: $($gameModules -join ', ')"
 }
-if (-not (Test-Path -LiteralPath (Join-Path $bin 'modules/accounts/module.json'))) {
-    throw 'the base package is missing the accounts module'
+foreach ($expectedModule in @('library', 'library.local', 'sharing')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $bin "modules/$expectedModule/module.json"))) {
+        throw "the base package is missing the $expectedModule module"
+    }
 }
-if (-not (Test-Path -LiteralPath (Join-Path $bin 'modules/sharing/module.json'))) {
-    throw 'the base package is missing the sharing module'
+foreach ($excludedModule in @('accounts', 'proton')) {
+    if (Test-Path -LiteralPath (Join-Path $bin "modules/$excludedModule")) {
+        throw "the Windows base package must not contain the $excludedModule module"
+    }
 }
 
 $symbols = @(Get-ChildItem -LiteralPath $PackageDir -Recurse -File |

@@ -7,7 +7,8 @@ The `rl party host|join` path, custom relays through `--relay`/`ROOK_NET_RELAY`,
 `--background` sessions, `party status/leave`, the Rust `rook-net` iroh sidecar, the `RLPARTY1` envelope,
 Minecraft LAN discovery, Quick Play, live connection stats and the desktop Play together panel are
 implemented and tested. The module is a registry provider at
-`rook-modules/modules/Re.Module.Netplay`; the base launcher still ships only accounts and sharing.
+`rook-modules/modules/Re.Module.Netplay`; the base launcher ships only `library`, `library.local`,
+`sharing` and Linux-only `proton`, and none of them bundles a game or a netplay provider.
 
 Linux TCP and UDP host/join are proven end to end. The Windows x64 sidecar is cross-built with
 `cargo-xwin`, packaged beside the Linux binary, and exercised by a native `windows-latest` job that

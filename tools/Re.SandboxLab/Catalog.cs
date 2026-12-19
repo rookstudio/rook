@@ -54,7 +54,7 @@ internal static class Catalog
         var title = cmd.Parameters.Add("$title", SqliteType.Text);
         var enabled = cmd.Parameters.Add("$enabled", SqliteType.Integer);
         cmd.Prepare();
-        string[] bundled = ["accounts", "library", "library.local", "sharing"];
+        string[] bundled = ["library", "library.local", "sharing", "proton"];
         for (var i = 0; i < bundled.Length + count; i++)
         {
             var id = i < bundled.Length ? bundled[i] : $"vendor-{i:D4}";

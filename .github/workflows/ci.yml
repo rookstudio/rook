@@ -29,8 +29,8 @@ jobs:
           path: rook-core
           ref: main
 
-      # The base artifact ships the bundled library provider from the sibling module
-      # repository; the gate refuses a package that silently omits it.
+      # The base artifact ships bundled platform modules (library, library.local and, on Linux,
+      # proton) from the sibling module repository; the gate refuses a package that omits them.
       - uses: actions/checkout@v4
         with:
           repository: rookstudio/rook-modules

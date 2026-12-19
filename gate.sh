@@ -358,8 +358,8 @@ tar -C "$smoke_root/artifact" -xzf "$archive" || fail 'extract rl artifact'
   fail 'the archive is missing its bundled SDK feed'
 [ -s "$smoke_root/artifact/sdk-feed/Re.Module.Analyzers.$sdk_version.nupkg" ] || \
   fail 'the archive is missing the bundled module analyzer package'
-[ -f "$smoke_root/artifact/modules/accounts/module.json" ] || \
-  fail 'the archive is missing the accounts module manifest'
+[ ! -e "$smoke_root/artifact/modules/accounts" ] || \
+  fail 'the base archive must not bundle accounts'
 [ ! -e "$smoke_root/artifact/modules/accounts.microsoft" ] || \
   fail 'the base archive must not bundle the Microsoft provider'
 [ ! -e "$smoke_root/artifact/modules/accounts.elyby" ] || \
@@ -370,6 +370,8 @@ tar -C "$smoke_root/artifact" -xzf "$archive" || fail 'extract rl artifact'
   fail 'the archive is missing the library module manifest'
 [ -f "$smoke_root/artifact/modules/library.local/module.json" ] || \
   fail 'the archive is missing the library.local module manifest'
+[ -f "$smoke_root/artifact/modules/proton/module.json" ] || \
+  fail 'the Linux archive is missing the proton module manifest'
 [ ! -e "$smoke_root/artifact/modules/minecraft" ] || \
   fail 'the base archive must not contain a game module'
 smoke_env=(
@@ -397,13 +399,15 @@ help=$(timeout "$smoke_timeout" env "${smoke_env[@]}" "$smoke_root/artifact/rl" 
   fail 'archived rl help required a runtime service, network, or system .NET'
 [[ "$help" == *'Usage'* && "$help" == *'Launcher commands'* && "$help" == *'rl module --help'* ]] || \
   fail 'archived rl returned unexpected help output'
-[[ "$help" == *'account'* && "$help" == *'share'* && "$help" == *'library'* ]] || \
+[[ "$help" == *'proton'* && "$help" == *'share'* && "$help" == *'library'* ]] || \
   fail 'archived rl did not load its platform modules'
 module_listing=$(env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color module list) || \
   fail 'module list failed after loading the base modules'
-[[ "$module_listing" == *'accounts'* && "$module_listing" == *'sharing'* && \
-   "$module_listing" == *'library'* && "$module_listing" == *'library.local'* ]] || \
-  fail 'base module list is missing accounts, sharing, library or library.local'
+[[ "$module_listing" != *'accounts'* ]] || \
+  fail 'base module list must not include accounts'
+[[ "$module_listing" == *'sharing'* && "$module_listing" == *'library'* && \
+   "$module_listing" == *'library.local'* && "$module_listing" == *'proton'* ]] || \
+  fail 'base module list is missing sharing, library, library.local or proton'
 [ ! -e "$smoke_root/home/.net" ] || \
   fail 'archived rl extracted native libraries into $HOME/.net during passive commands'
 home=$(timeout "$smoke_timeout" env "${smoke_env[@]}" COLUMNS=80 "$smoke_root/artifact/rl" --no-color) || \
@@ -413,10 +417,6 @@ home=$(timeout "$smoke_timeout" env "${smoke_env[@]}" COLUMNS=80 "$smoke_root/ar
   fail 'archived rl home lost the release identity, library or first action'
 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color journal show >/dev/null || \
   fail 'archived rl could not open its native SQLite journal'
-env "${smoke_env[@]}" "$smoke_root/artifact/rl" account login offline --name SmokeUser \
-  >/dev/null || fail 'archived rl could not create an offline account through its account module'
-env "${smoke_env[@]}" "$smoke_root/artifact/rl" account list | grep -q 'SmokeUser' || \
-  fail 'archived rl did not persist the offline account'
 
 step 'daemon module hot reload'
 ./scripts/check-daemon-hot-reload.sh "$smoke_root/artifact/rl" || fail 'daemon module hot reload'

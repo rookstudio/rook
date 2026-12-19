@@ -84,16 +84,19 @@ strings -a "$publish_dir/rl" | grep -Eq 'Re\.Sample\.[[:alnum:]_.-]+\.pdb' && \
 
 step 'publish base modules'
 ./scripts/publish-modules.sh "$publish_dir" --rid "$rid" || fail 'publish modules'
-[ -f "$publish_dir/modules/accounts/module.json" ] || fail 'base is missing accounts'
+[ ! -e "$publish_dir/modules/accounts" ] || fail 'base artifact must not contain accounts'
 [ -f "$publish_dir/modules/sharing/module.json" ] || fail 'base is missing sharing'
 [ -f "$publish_dir/modules/library/module.json" ] || fail 'base is missing library'
 [ -f "$publish_dir/modules/library.local/module.json" ] || fail 'base is missing library.local'
+[ -f "$publish_dir/modules/proton/module.json" ] || fail 'Linux base is missing proton'
 for manifest in "$publish_dir"/modules/*/module.json; do
   [ "$(jq -r '.kind // "extension"' "$manifest")" = game ] && \
     fail "base artifact contains game module $manifest"
+  [ "$(jq -r '.distribution // "bundled"' "$manifest")" = bundled ] || \
+    fail "base artifact contains non-bundled module $manifest"
 done
 [ "$(find "$publish_dir/modules" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 4 ] || \
-  fail 'base artifact must contain accounts, sharing, library and library.local'
+  fail 'base artifact must contain library, library.local, sharing and proton'
 
 step 'module provenance'
 ./scripts/check-module-provenance.sh "$publish_dir" || fail 'base module provenance'

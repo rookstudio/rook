@@ -145,6 +145,7 @@ Sunrise or future Terraria binding.
 
 ```text
 src/Re.Accounts/                  records, repository, credentials, providers, broker
+# optional registry module, not in the base launcher archive:
 modules/Re.Module.Accounts/       store, vault, offline provider, rl account commands
 # in rook-modules, shipped as optional registry packages:
 src/Re.Accounts.Microsoft/        Microsoft/Xbox login and refresh
@@ -152,6 +153,9 @@ modules/Re.Module.Accounts.Microsoft/
 src/Re.Accounts.ElyBy/            Ely.by login and refresh
 modules/Re.Module.Accounts.ElyBy/
 ```
+
+The `accounts` module, the online providers and all game modules are registry packages; the base
+launcher archive contains none of them.
 
 Dependency direction:
 
@@ -193,8 +197,9 @@ rl account use NAME --for minecraft|sunrise
 rl account bindings
 ```
 
-Provider availability follows module installation. With only `modules/accounts`, offline works and
-both `rl account login <provider>` and `rl account login-capability <capability>` report
+Provider availability follows module installation. With the `accounts` module installed and no
+online provider module, offline works and both `rl account login <provider>` and
+`rl account login-capability <capability>` report
 `account.provider-unavailable`. Capability login picks the lowest-id installed provider that
 advertises the requested capability (for example
 `rl account login-capability minecraft:java-session`); game status cells and refusal messages use
@@ -232,8 +237,9 @@ The account core stores only the name. Each game derives its own local identity:
 
 ## Acceptance
 
-- Core `rl` starts without any online provider module and still offers offline accounts for games
-  that accept them.
+- With the optional `accounts` module installed, `rl` starts without any online provider module and
+  still offers offline accounts for games that accept them; the base launcher without `accounts`
+  loads no account module or account commands.
 - Removing `Re.Module.Accounts.Microsoft` does not break offline account management or Ely.by
   login, but Minecraft and Sunrise refuse downloads and Play without the Microsoft ownership
   proof.

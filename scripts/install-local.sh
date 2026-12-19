@@ -117,8 +117,8 @@ if [ "$with_modules" = true ]; then
     step 'install locally built modules'
     games_root=${ROOK_GAMES_ROOT:-../rook-games}
     modules_root=${ROOK_MODULES_ROOT:-../rook-modules}
-    bundled=' accounts sharing library library.local '
-    order=' accounts.microsoft accounts.elyby steam loaders thunderstore recipes library discord proton netplay '
+    bundled=' library library.local sharing proton '
+    order=' accounts accounts.microsoft accounts.elyby steam loaders thunderstore recipes library discord netplay '
     declare -A picked=()
     command -v jq >/dev/null || fail 'jq is required to read module package manifests'
     while IFS= read -r package; do
@@ -140,7 +140,12 @@ if [ "$with_modules" = true ]; then
     if [ -n "$module_filter" ]; then
         declare -A selected=()
         for id in $module_filter; do
-            case "$bundled" in *" $id "*) continue ;; esac
+            case "$bundled" in
+                *" $id "*)
+                    printf 'install-local: %s is bundled in the base archive; skipping\n' "$id" >&2
+                    continue
+                    ;;
+            esac
             [ -n "${picked[$id]:-}" ] || fail "no local package found for module '$id'"
             selected[$id]=${picked[$id]}
         done

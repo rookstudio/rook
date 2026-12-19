@@ -49,7 +49,7 @@ fi
 # separately installed game modules outside the replaced cli tree.
 run "$root/scripts/install.sh" "$archive" >/dev/null
 run rl --version >/dev/null
-run rl --no-color --help | grep -q 'account'
+run rl --no-color --help | grep -q 'proton'
 [ -d "$tmp/data/rook/user-modules/persisted-module" ] || {
   printf 'reinstall deleted the user module root\n' >&2
   exit 1

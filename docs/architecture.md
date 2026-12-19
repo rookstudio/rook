@@ -17,7 +17,7 @@ meets the product before the C# assembly list.
 | Host | Extension-point broker: plugin registration, policy and trust, component migrations, diagnostics, command registry and dispatcher. |
 | Product | Surface-neutral command contracts, product models, workflows, reconciliation, supervised launch, progress and operation submission. Domain runtime implementations stay with their owning modules. |
 | Surfaces | The terminal CLI (`Re.Cli`/`Re.Cli.App`), the typed daemon protocol/client library (`Re.Daemon.Protocol`/`Re.Daemon.Client`), and the in-tree Avalonia desktop shell (`apps/desktop/Rook.Desktop.App` over toolkit-neutral `Rook.Desktop.Core`). Payloads and command groups are generated from module declarations, not hardcoded per game. Desktop packaging is not yet available. |
-| Modules | Trusted startup packages. A game module adds one game's commands, status, adapters and launch behavior. The bundled `library` is a read model over every game contribution plus the user overlay; the bundled `library.local` contributes local recipes and their launchable subject. Optional providers add accounts, Steam, netplay, Discord presence and family game packs. |
+| Modules | Trusted startup packages. A game module adds one game's commands, status, adapters and launch behavior. The base archive bundles `library`, `library.local` and `sharing`, plus `proton` on Linux. `library` is a read model over every game contribution plus the user overlay; `library.local` contributes local recipes and their launchable subject. Optional registry providers add accounts, Steam, netplay, Discord presence and family game packs. |
 
 ## Repositories
 
@@ -26,7 +26,7 @@ meets the product before the C# assembly list.
 | `rook` (this repository) | Launcher host, CLI, typed daemon, sharing and bundled platform modules. |
 | [`rook-core`](https://github.com/rookstudio/rook-core) | Contract and SDK packages: ABI, command, kernel, vocabulary, game contracts and the conformance bench. Never references `rook`. |
 | [`rook-games`](https://github.com/rookstudio/rook-games) | First-party game modules, one self-contained directory per compiled game. |
-| [`rook-modules`](https://github.com/rookstudio/rook-modules) | Official non-game modules: account providers, Steam, netplay, Discord, family game packs, and the two bundled library modules (`library`, `library.local`). |
+| [`rook-modules`](https://github.com/rookstudio/rook-modules) | Official non-game modules: account providers, Steam, netplay, Discord, family game packs, and the bundled platform modules (`library`, `library.local`, Linux-only `proton`). |
 | [`rook-registry`](https://github.com/rookstudio/rook-registry) | Signed discovery documents and release scripts. |
 | [`ReLib`](https://github.com/rookstudio/ReLib) | Standalone Minecraft Java metadata, install, launch, Java and auth libraries. |
 
@@ -55,7 +55,7 @@ contracts; a game name does not appear in core or in the launcher's shared compo
 | `src/Re.Platform.Local` | internal host assembly | XDG-aware SQLite state, local jobs and Linux Secret Service credentials; not bundled in the thin SDK. |
 | `src/Re.Kernel` | internal host assembly | Neutral effect execution: journal, capabilities, realms, content store, recovery, bounded fetch, archive projection and process supervision; not bundled in the thin SDK. |
 | `src/Re.Accounts` | internal | Provider-neutral account records, capabilities, credential bundles, selectors and session broker. |
-| `modules/Re.Module.Accounts` | module | Offline identity, durable account storage, per-consumer selection and the global `rl account` surface. |
+| `modules/Re.Module.Accounts` | optional registry module | Offline identity, durable account storage, per-consumer selection and the global `rl account` surface; not bundled in the base archive. |
 | `modules/Re.Module.Sharing` | module | The global `rl share` surface: shared game profiles, codes, feeds and synchronisation. |
 
 ## Startup and trust

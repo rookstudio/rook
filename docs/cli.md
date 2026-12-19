@@ -88,8 +88,11 @@ unsupported form falls through to the active path and refreshes the snapshot.
 
 ## Modules and games
 
-The user module root is `$XDG_DATA_HOME/rook/user-modules` by default; replacing the launcher
-bundle on upgrade leaves it untouched. Packages from a registry can be installed with:
+The launcher base ships `library`, `library.local` and `sharing`, plus the Linux-only `proton`
+module on Linux. The optional `accounts` module, account providers and games are registry packages;
+the base archive contains no game module. The user module root is
+`$XDG_DATA_HOME/rook/user-modules` by default; replacing the launcher bundle on upgrade leaves it
+untouched. Packages from a registry can be installed with:
 
 ```bash
 rl module list

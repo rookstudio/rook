@@ -16,7 +16,7 @@ public sealed class DtoRoundTripTests
     [Fact]
     public async Task Every_daemon_call_roundtrips_with_its_stable_discriminator()
     {
-        ProtocolTestData.Calls.Should().HaveCount(69, "63 API calls plus 6 control calls");
+        ProtocolTestData.Calls.Should().HaveCount(72, "66 API calls plus 6 control calls");
         ProtocolTestData.Calls.Select(entry => entry.Type).Should().OnlyHaveUniqueItems();
         ProtocolTestData.Calls.Select(entry => entry.Call.GetType()).Should().OnlyHaveUniqueItems();
 
@@ -35,7 +35,7 @@ public sealed class DtoRoundTripTests
     [Fact]
     public async Task Every_daemon_reply_roundtrips_with_its_stable_discriminator()
     {
-        ProtocolTestData.Replies.Should().HaveCount(41);
+        ProtocolTestData.Replies.Should().HaveCount(44);
         ProtocolTestData.Replies.Select(entry => entry.Type).Should().OnlyHaveUniqueItems();
         ProtocolTestData.Replies.Select(entry => entry.Reply.GetType()).Should().OnlyHaveUniqueItems();
 
@@ -49,6 +49,27 @@ public sealed class DtoRoundTripTests
             Encoding.UTF8.GetString(bodyBytes)
                 .Should().Contain($"\"type\":\"{type}\"", "discriminator for {0}", type);
         }
+    }
+
+    [Fact]
+    public async Task Null_last_instance_diagnostics_reply_roundtrips()
+    {
+        var reply = new LastInstanceDiagnosticsReply(null);
+
+        var (frame, bodyBytes) = await RoundTripAsync(
+            DaemonFrameKind.Reply,
+            17,
+            reply,
+            DaemonProtocolJsonContext.Default.DaemonReply);
+
+        var decoded = frame.Payload.Should().BeOfType<LastInstanceDiagnosticsReply>().Which;
+        decoded.Value.Should().BeNull();
+        Encoding.UTF8.GetString(bodyBytes)
+            .Should().Contain("\"type\":\"last-instance-diagnostics\"");
+        AssertCanonicalJson(
+            bodyBytes,
+            frame.Payload,
+            DaemonProtocolJsonContext.Default.DaemonReply);
     }
 
     [Fact]

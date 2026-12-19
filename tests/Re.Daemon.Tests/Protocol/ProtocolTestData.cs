@@ -100,6 +100,9 @@ internal static class ProtocolTestData
             (new GetOverviewCall(new OverviewQuery(true, false)), "get-overview"),
             (new GetGameCall("game"), "get-game"),
             (new GetDoctorReportCall(), "get-doctor-report"),
+            (new QueryInstanceDiagnosticsCall(new InstanceDiagnosticsQuery("game", "instance", "log", 200)), "query-instance-diagnostics"),
+            (new GetLastInstanceDiagnosticsCall("game", "instance"), "get-last-instance-diagnostics"),
+            (new ReadInstanceLogCall(new InstanceLogQuery("game", "instance", "log", 200, "warn", "needle")), "read-instance-log"),
             (new QueryTargetsCall(new TargetsQuery("game", GameTargetKind.Profile, "launch", page)), "query-targets"),
             (new GetTargetCall("game", "target"), "get-target"),
             (new PlanTargetSwitchCall("game", "target"), "plan-target-switch"),
@@ -228,7 +231,10 @@ internal static class ProtocolTestData
             (new OverviewReply(Overview()), "overview"),
             (new GameReply(GameCard()), "game"),
             (new DoctorReportReply(doctorReport), "doctor-report"),
-            (new TargetsPageReply(new Page<GameTarget>([target], "next", "catalog-1", 17, "epoch-1")), "targets-page"),
+            (new InstanceDiagnosticsReply(DiagnosticsReport()), "instance-diagnostics"),
+            (new LastInstanceDiagnosticsReply(DiagnosticsReport()), "last-instance-diagnostics"),
+            (new InstanceLogReply(InstanceLogTail()), "instance-log"),
+            (new TargetsPageReply(new Page<GameTarget>([target], null, "catalog-1", 17, "epoch-1")), "targets-page"),
             (new TargetReply(target), "target"),
             (new EffectPlanReply(EffectPlan()), "effect-plan"),
             (new CheckpointsPageReply(new Page<GameTargetCheckpoint>([checkpoint], null, "catalog-1", 17, "epoch-1")), "checkpoints-page"),
@@ -328,6 +334,50 @@ internal static class ProtocolTestData
             [Diagnostic()],
             "session-1",
             true);
+
+    public static InstanceDiagnosticsReport DiagnosticsReport() =>
+        new(
+            "game",
+            "instance",
+            At,
+            [new InstanceDiagnosticSource("log", "session-log", "latest.log")],
+            [
+                new InstanceDiagnosticFinding(
+                    "library.log.boom",
+                    ApiSeverity.Error,
+                    "Boom",
+                    "diagnostics.library.log.boom.title",
+                    "Boom detail",
+                    "diagnostics.library.log.boom.detail",
+                    0.9,
+                    [new InstanceDiagnosticEvidence("log", 12, "BOOM")],
+                    [new NextAction("view-source", "session-log")],
+                    "library.diagnostics"),
+            ],
+            ["warning"],
+            Truncated: false,
+            FromLastRun: true,
+            Stale: false,
+            StaleReason: null,
+            RuleCatalogDigest: new string('a', 64),
+            SessionId: "session-1",
+            ExitCode: 0,
+            CatalogGeneration: "catalog-1",
+            StateRevision: 17,
+            DaemonEpoch: "epoch-1");
+
+    public static InstanceLogTail InstanceLogTail() =>
+        new(
+            "game",
+            "instance",
+            new InstanceDiagnosticSource("log", "session-log", "latest.log"),
+            [new InstanceLogLine(1, "[INFO] starting", "info")],
+            TotalLines: 1,
+            StartLine: 0,
+            Windowed: false,
+            Truncated: false,
+            GeneratedAt: At,
+            Warnings: []);
 
     private static ApiDiagnostic Diagnostic() =>
         new(

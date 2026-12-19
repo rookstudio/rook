@@ -386,6 +386,7 @@ internal static class ApiErrorMapper
         {
             ApiException api => api.Error,
             GameTargetException target => WithCode(target.Code, target.Message),
+            DiagnosticException diagnostic => WithCode(diagnostic.Code, diagnostic.Message),
             ContentCapabilityException content => WithCode(content.Code, content.Message),
             ContentUpdateException updates => WithCode(updates.Code, updates.Message),
             ContentPackException pack => WithCode(pack.Code, pack.Message),

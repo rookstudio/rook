@@ -1,8 +1,8 @@
 using System.Diagnostics;
 using System.Text;
 using Re.Daemon.Client;
-using Re.Module.Sdk;
 using Re.Module.Accounts;
+using Re.Module.Sdk;
 using Re.Product;
 
 namespace Rook.Desktop.App.Integration.Tests.Support;
@@ -190,7 +190,8 @@ internal sealed class RealDaemonFixture : IAsyncDisposable
                 | Re.Daemon.Protocol.DaemonCapabilities.OperationWatch
                 | Re.Daemon.Protocol.DaemonCapabilities.DaemonControl
                 | Re.Daemon.Protocol.DaemonCapabilities.Reload
-                | Re.Daemon.Protocol.DaemonCapabilities.Drain,
+                | Re.Daemon.Protocol.DaemonCapabilities.Drain
+                | Re.Daemon.Protocol.DaemonCapabilities.Diagnostics,
             Launcher = launcher,
             AutoStart = autoStart,
             ConnectTimeout = TimeSpan.FromSeconds(3),

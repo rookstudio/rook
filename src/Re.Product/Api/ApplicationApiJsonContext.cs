@@ -156,4 +156,12 @@ namespace Re.Product.Api;
 [JsonSerializable(typeof(ModuleOfferDependency))]
 [JsonSerializable(typeof(ModuleRegistrySourceInfo))]
 [JsonSerializable(typeof(ModuleGameContribution))]
+[JsonSerializable(typeof(InstanceDiagnosticsQuery))]
+[JsonSerializable(typeof(InstanceLogQuery))]
+[JsonSerializable(typeof(InstanceDiagnosticSource))]
+[JsonSerializable(typeof(InstanceDiagnosticEvidence))]
+[JsonSerializable(typeof(InstanceDiagnosticFinding))]
+[JsonSerializable(typeof(InstanceDiagnosticsReport))]
+[JsonSerializable(typeof(InstanceLogLine))]
+[JsonSerializable(typeof(InstanceLogTail))]
 public sealed partial class ApplicationApiJsonContext : JsonSerializerContext;

@@ -165,6 +165,18 @@ internal sealed class DaemonCallDispatcher
             case GetDoctorReportCall:
                 return Reply(new DoctorReportReply(
                     await api.GetDoctorReportAsync(ct).ConfigureAwait(false)));
+            case QueryInstanceDiagnosticsCall diagnostics:
+                return Reply(new InstanceDiagnosticsReply(
+                    await api.QueryInstanceDiagnosticsAsync(diagnostics.Query, ct)
+                        .ConfigureAwait(false)));
+            case GetLastInstanceDiagnosticsCall lastDiagnostics:
+                return Reply(new LastInstanceDiagnosticsReply(
+                    await api.GetLastInstanceDiagnosticsAsync(
+                            lastDiagnostics.GameId, lastDiagnostics.InstanceId, ct)
+                        .ConfigureAwait(false)));
+            case ReadInstanceLogCall log:
+                return Reply(new InstanceLogReply(
+                    await api.ReadInstanceLogAsync(log.Query, ct).ConfigureAwait(false)));
 
             case QueryTargetsCall query:
                 return Reply(new TargetsPageReply(

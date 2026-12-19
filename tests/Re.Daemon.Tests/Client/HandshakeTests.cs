@@ -123,6 +123,27 @@ public sealed class HandshakeTests
     }
 
     [Fact]
+    public async Task Handshake_rejects_old_daemon_without_diagnostics_capability()
+    {
+        await using var daemon = new TestDaemon
+        {
+            Capabilities = DaemonCapabilities.Queries | DaemonCapabilities.Operations,
+        };
+        var options = daemon.CreateOptions() with
+        {
+            RequiredCapabilities = DaemonCapabilities.Diagnostics,
+        };
+        await using var client = new DaemonClient(options);
+
+        var error = await ClientTestData.CaptureApiExceptionAsync(
+            () => client.GetSettingsAsync().WaitAsync(Timeout));
+
+        error.Error.Code.Should().Be(DaemonErrorCodes.CapabilityUnsupported);
+        error.Error.Details.Should().ContainKey("unsupported");
+        error.Error.Details!["unsupported"].Should().Contain("Diagnostics");
+    }
+
+    [Fact]
     public async Task Handshake_rejects_missing_required_capabilities()
     {
         await using var daemon = new TestDaemon

@@ -15,10 +15,10 @@ public static class ApplicationApiVersion
     /// wire-incompatible with major 1.</summary>
     public const int Major = 2;
 
-    /// <summary>Minor contract version understood by this assembly. Major 2 resets the minor
-    /// line; earlier minor additions (module inventory, daemon epoch stamps, pending prompt
-    /// descriptors and resync acknowledgement) are part of this major.</summary>
-    public const int Minor = 0;
+    /// <summary>Minor contract version understood by this assembly. Minor 1 adds the read-only
+    /// typed diagnostics surface (<see cref="IDiagnosticsApi"/>); the addition is wire-compatible
+    /// with earlier minor 0 readers.</summary>
+    public const int Minor = 1;
 
     /// <summary>The stable contract id a daemon handshake carries.</summary>
     public const string Contract = "re.application";

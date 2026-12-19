@@ -38,7 +38,8 @@ internal sealed class DiagnosticsProductPlugin(
     IGameStatusRegistry games,
     DiagnosticPackCatalog? packs = null,
     ILaunchSessionOutputs? launchOutputs = null,
-    string? launchOutputRoot = null) : IPlugin
+    string? launchOutputRoot = null,
+    DiagnosticsWorkflow? workflow = null) : IPlugin
 {
     internal static readonly PluginId Id = new("re.platform.diagnostics");
 
@@ -46,7 +47,8 @@ internal sealed class DiagnosticsProductPlugin(
     {
         builder.Export<IDiagnosticOperations>(_ =>
             new DiagnosticOperationsAdapter(
-                new DiagnosticsWorkflow(games, packs, launchOutputs, launchOutputRoot)));
+                workflow
+                ?? new DiagnosticsWorkflow(games, packs, launchOutputs, launchOutputRoot)));
         builder.AddCommand<DiagnoseCommand, DiagnoseInput, ProductCommandResult>();
     }
 

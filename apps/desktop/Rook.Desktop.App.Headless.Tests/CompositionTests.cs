@@ -56,6 +56,7 @@ public sealed class CompositionTests
             options.RequiredCapabilities.Should().HaveFlag(DaemonCapabilities.DaemonControl);
             options.RequiredCapabilities.Should().HaveFlag(DaemonCapabilities.Reload);
             options.RequiredCapabilities.Should().HaveFlag(DaemonCapabilities.Drain);
+            options.RequiredCapabilities.Should().HaveFlag(DaemonCapabilities.Diagnostics);
             options.RequiredCapabilities.Should().NotHaveFlag(DaemonCapabilities.ModuleOperations);
             options.RequiredCapabilities.Should().NotHaveFlag(DaemonCapabilities.ScheduledOperations);
 

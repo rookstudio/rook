@@ -1,6 +1,6 @@
+using Re.Accounts;
 using Re.Application;
 using Re.Application.Doctor;
-using Re.Accounts;
 using Re.Product;
 using Re.Product.Api;
 
@@ -66,6 +66,9 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
     public Func<CancellationToken, Task<LocalIdentity?>>? GetLocalIdentity { get; set; }
     public Func<string, ConsentGrant, CancellationToken, Task<LocalIdentity>>? RenameLocalIdentity { get; set; }
     public Func<CancellationToken, Task<DoctorReport>>? GetDoctorReport { get; set; }
+    public Func<InstanceDiagnosticsQuery, CancellationToken, Task<InstanceDiagnosticsReport>>? QueryInstanceDiagnostics { get; set; }
+    public Func<string, string, CancellationToken, Task<InstanceDiagnosticsReport?>>? GetLastInstanceDiagnostics { get; set; }
+    public Func<InstanceLogQuery, CancellationToken, Task<InstanceLogTail>>? ReadInstanceLog { get; set; }
 
     public IAsyncEnumerable<StateEvent> WatchStateAsync(
         StateCursor cursor, StateQuery? filter = null, CancellationToken ct = default) =>
@@ -117,6 +120,21 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
     public Task<DoctorReport> GetDoctorReportAsync(CancellationToken ct = default) =>
         GetDoctorReport?.Invoke(ct)
         ?? throw new NotSupportedException("GetDoctorReportAsync is not configured.");
+
+    public Task<InstanceDiagnosticsReport> QueryInstanceDiagnosticsAsync(
+        InstanceDiagnosticsQuery query, CancellationToken ct = default) =>
+        QueryInstanceDiagnostics?.Invoke(query, ct)
+        ?? throw new NotSupportedException("QueryInstanceDiagnosticsAsync is not configured.");
+
+    public Task<InstanceDiagnosticsReport?> GetLastInstanceDiagnosticsAsync(
+        string gameId, string instanceId, CancellationToken ct = default) =>
+        GetLastInstanceDiagnostics?.Invoke(gameId, instanceId, ct)
+        ?? throw new NotSupportedException("GetLastInstanceDiagnosticsAsync is not configured.");
+
+    public Task<InstanceLogTail> ReadInstanceLogAsync(
+        InstanceLogQuery query, CancellationToken ct = default) =>
+        ReadInstanceLog?.Invoke(query, ct)
+        ?? throw new NotSupportedException("ReadInstanceLogAsync is not configured.");
 
     public Task<Page<GameTarget>> QueryTargetsAsync(TargetsQuery query, CancellationToken ct = default) =>
         QueryTargets?.Invoke(query, ct)

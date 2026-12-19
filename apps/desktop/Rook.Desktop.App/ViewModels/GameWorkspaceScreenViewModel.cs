@@ -258,6 +258,11 @@ public sealed class GameWorkspaceScreenViewModel : ObservableObject
         _requestRefresh = requestRefresh;
         _reportError = reportError;
         _errorFactory = errorFactory;
+        Diagnostics = new InstanceDiagnosticsScreenViewModel(
+            core.Diagnostics,
+            requestRefresh,
+            reportError,
+            errorFactory);
         RefreshCommand = new AsyncRelayCommand(RefreshAsync);
         PreviewLaunchCommand = new AsyncRelayCommand(PreviewLaunchAsync);
         LaunchCommand = new AsyncRelayCommand(LaunchAsync);
@@ -274,6 +279,9 @@ public sealed class GameWorkspaceScreenViewModel : ObservableObject
         get => _gameId;
         private set => SetProperty(ref _gameId, value);
     }
+
+    /// <summary>Read-only instance diagnostics and bounded log adapter.</summary>
+    public InstanceDiagnosticsScreenViewModel Diagnostics { get; }
 
     /// <summary>Whether a game is selected.</summary>
     public bool HasSelection
@@ -729,6 +737,7 @@ public sealed class GameWorkspaceScreenViewModel : ObservableObject
         IsLaunchPreviewStale = _core.IsLaunchPreviewStale;
         CanUseLaunchPreview = _core.CanUseLaunchPreview;
         CanLaunch = _core.DefaultLaunchCommand is not null;
+        Diagnostics.Refresh();
         OnAllPropertiesChanged();
         LoadMoreTargetsCommand.RaiseCanExecuteChanged();
         LoadMoreContentProfilesCommand.RaiseCanExecuteChanged();

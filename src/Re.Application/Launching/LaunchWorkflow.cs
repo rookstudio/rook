@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using Re.Abi;
+using Re.Application.Diagnostics;
 using Re.Application.Reconciliation;
 using Re.Application.SubjectRouting;
 using Re.Host;
@@ -9,6 +10,20 @@ using Re.Product;
 using Re.Vocab.Core;
 
 namespace Re.Application.Launching;
+
+/// <summary>Session-stop facts handed to the optional supervised-launch diagnostics hook. The
+/// hook never runs for detached launches and its failures never alter the launch result.</summary>
+internal sealed record LaunchSessionStop(
+    string GameId,
+    string InstanceId,
+    string? SessionId,
+    int? ExitCode,
+    DateTimeOffset EndedAt)
+{
+    /// <summary>Process-wide stop ordering ordinal assigned before background capture work;
+    /// ties equal stop timestamps so an older capture cannot overwrite a newer snapshot.</summary>
+    internal long CaptureOrdinal { get; init; }
+}
 
 /// <summary>Routes launchable subjects through explicit consent and kernel supervision.</summary>
 public sealed class LaunchWorkflow
@@ -25,6 +40,30 @@ public sealed class LaunchWorkflow
     private readonly LaunchSessionOutputStore? _sessionOutputs;
     private readonly LaunchExtensionRegistry _extensions;
     private Action<ILaunchExtension, string>? _authorizeExtension;
+    private Func<LaunchSessionStop, CancellationToken, Task>? _sessionStopObserver;
+    private Func<long>? _sessionStopOrdinalProvider;
+    private readonly object _sessionStopGate = new();
+    private readonly List<SessionStopRun> _sessionStopRuns = [];
+    private bool _sessionStopShutdown;
+
+    /// <summary>Maximum time the launch path waits inline for a fast session-stop capture. A
+    /// slower capture continues on its background task with a token owned for the task lifetime
+    /// and is never cancelled or discarded at this wait bound.</summary>
+    internal static readonly TimeSpan SessionStopHookTimeout = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>Bound on stop-time global ordinal reservation before falling back to the zero
+    /// sentinel; filesystem stalls in the provider must never block launch or post-exit hooks.</summary>
+    internal static readonly TimeSpan SessionStopOrdinalTimeout = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>Bound on shutdown waiting inline for cancelled background captures before callers
+    /// defer module/host disposal asynchronously until the observer task actually completes.</summary>
+    internal static readonly TimeSpan SessionStopShutdownTimeout = TimeSpan.FromSeconds(2);
+
+    private sealed class SessionStopRun
+    {
+        internal CancellationTokenSource Cancellation { get; } = new();
+        internal Task Task { get; set; } = Task.CompletedTask;
+    }
 
     /// <summary>Creates a launch workflow over the host and kernel surroundings.</summary>
     /// <param name="host">The host whose plugins contribute ecosystems.</param>
@@ -74,6 +113,18 @@ public sealed class LaunchWorkflow
     /// of executing in-process during preview or launch.</summary>
     internal void ConfigureExtensionAuthorization(Action<ILaunchExtension, string>? authorizeExtension) =>
         Volatile.Write(ref _authorizeExtension, authorizeExtension);
+
+    /// <summary>Binds the optional supervised session-stop diagnostics hook. It runs after
+    /// session output capture, never for detached launches, and its failures are swallowed so the
+    /// launch result is never changed. The optional ordinal provider reserves a globally comparable
+    /// stop order under the snapshot store's cross-process lock before background work starts.</summary>
+    internal void ConfigureSessionStopObserver(
+        Func<LaunchSessionStop, CancellationToken, Task>? observer,
+        Func<long>? captureOrdinal = null)
+    {
+        Volatile.Write(ref _sessionStopOrdinalProvider, captureOrdinal);
+        Volatile.Write(ref _sessionStopObserver, observer);
+    }
 
     /// <summary>Describes and, after explicit approval, starts one subject.</summary>
     public Task<ApplicationLaunchResult> LaunchAsync(
@@ -400,6 +451,8 @@ public sealed class LaunchWorkflow
         {
             await RecordSessionOutputAsync(
                 route, description, operation, play, outcome, launchStartedAt);
+            await NotifySessionStoppedAsync(route, description, operation, outcome)
+                .ConfigureAwait(false);
         }
 
         // Post-exit hooks run only once the main process actually started; a launch that never
@@ -442,6 +495,198 @@ public sealed class LaunchWorkflow
             SessionId = outcome.SessionId,
             Detached = detach,
         };
+    }
+
+    private async Task NotifySessionStoppedAsync(
+        RoutedLaunch route,
+        LaunchDescription description,
+        OperationId operation,
+        ProcessOutcome outcome)
+    {
+        var observer = Volatile.Read(ref _sessionStopObserver);
+        if (observer is null)
+            return;
+        SessionStopRun? run = null;
+        var registered = false;
+        try
+        {
+            var instanceId = !string.IsNullOrWhiteSpace(description.Play?.InstanceId)
+                ? description.Play!.InstanceId!
+                : route.Subject.Id;
+            var endedAt = DateTimeOffset.UtcNow;
+            var captureOrdinal = 0L;
+            var ordinalProvider = Volatile.Read(ref _sessionStopOrdinalProvider);
+            if (ordinalProvider is not null)
+                captureOrdinal = await ReserveStopOrdinalAsync(ordinalProvider).ConfigureAwait(false);
+            var stop = new LaunchSessionStop(
+                GameIdFor(route, description),
+                instanceId,
+                outcome.SessionId ?? operation.Value,
+                outcome.ExitCode,
+                endedAt)
+            {
+                CaptureOrdinal = captureOrdinal,
+            };
+            run = new SessionStopRun();
+            lock (_sessionStopGate)
+            {
+                if (_sessionStopShutdown)
+                {
+                    run.Cancellation.Dispose();
+                    return;
+                }
+                var activeRun = run;
+                _sessionStopRuns.Add(activeRun);
+                registered = true;
+                activeRun.Task = Task.Run(async () =>
+                {
+                    try
+                    {
+                        await observer(stop, activeRun.Cancellation.Token).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        lock (_sessionStopGate)
+                            _sessionStopRuns.Remove(activeRun);
+                        activeRun.Cancellation.Dispose();
+                    }
+                });
+            }
+            await run.Task.WaitAsync(SessionStopHookTimeout).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // Session-stop diagnostics are observability; a synchronous throw, hook failure or
+            // slow completion never changes the launch result or blocks post-exit hooks.
+            if (run is not null)
+            {
+                if (registered)
+                    ObserveHookFailure(run.Task);
+                else
+                    run.Cancellation.Dispose();
+            }
+        }
+    }
+
+    /// <summary>Cancels background session-stop captures during host/generation shutdown without
+    /// waiting; faults are observed so a slow observer cannot leak unobserved task exceptions.</summary>
+    internal void CancelSessionStopObservers()
+    {
+        var tasks = CancelSessionStopObserversCore();
+        foreach (var task in tasks)
+            ObserveHookFailure(task);
+    }
+
+    /// <summary>Cancels background session-stop captures on shutdown and waits at most
+    /// <see cref="SessionStopShutdownTimeout"/> for them to complete. Returns true when every
+    /// observer is done; false means callers must keep modules/host alive and defer disposal
+    /// until <see cref="WaitForActiveSessionStopObserversAsync"/> completes.</summary>
+    internal async Task<bool> ShutdownSessionStopObserversAsync()
+    {
+        var tasks = CancelSessionStopObserversCore();
+        if (tasks.Length == 0)
+            return true;
+        var completion = Task.WhenAll(tasks);
+        try
+        {
+            await completion.WaitAsync(SessionStopShutdownTimeout).ConfigureAwait(false);
+            return true;
+        }
+        catch (TimeoutException)
+        {
+            ObserveHookFailure(completion);
+            return false;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return true;
+        }
+    }
+
+    /// <summary>Waits until every currently tracked session-stop observer task has actually
+    /// completed, observing non-OOM failures. Used by deferred teardown after the bounded shutdown
+    /// wait expired so modules and host resources are never disposed underneath running code.</summary>
+    internal async Task WaitForActiveSessionStopObserversAsync()
+    {
+        Task[] tasks;
+        lock (_sessionStopGate)
+            tasks = _sessionStopRuns.Select(run => run.Task).ToArray();
+        if (tasks.Length == 0)
+            return;
+        try
+        {
+            await Task.WhenAll(tasks).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+        }
+    }
+
+    /// <summary>Number of background session-stop observer tasks that have not completed yet.
+    /// Exposed for lifecycle tests and diagnostics.</summary>
+    internal int ActiveSessionStopObservers
+    {
+        get
+        {
+            lock (_sessionStopGate)
+                return _sessionStopRuns.Count;
+        }
+    }
+
+    private Task[] CancelSessionStopObserversCore()
+    {
+        SessionStopRun[] runs;
+        Task[] tasks;
+        lock (_sessionStopGate)
+        {
+            _sessionStopShutdown = true;
+            runs = _sessionStopRuns.ToArray();
+            tasks = runs.Select(run => run.Task).ToArray();
+        }
+        foreach (var run in runs)
+        {
+            try
+            {
+                run.Cancellation.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+            }
+        }
+        return tasks;
+    }
+
+    private static async Task<long> ReserveStopOrdinalAsync(Func<long> provider)
+    {
+        Task<long>? reservation = null;
+        try
+        {
+            reservation = Task.Run(provider);
+            return await reservation.WaitAsync(SessionStopOrdinalTimeout).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            if (reservation is not null)
+                ObserveHookFailure(reservation);
+            return 0;
+        }
+    }
+
+    private static void ObserveHookFailure(Task task)
+    {
+        if (task.IsCompleted)
+        {
+            _ = task.Exception;
+            return;
+        }
+        _ = task.ContinueWith(
+            static completed => _ = completed.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
     }
 
     private async Task RecordSessionOutputAsync(

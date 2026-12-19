@@ -11,6 +11,9 @@ namespace Re.Daemon.Protocol;
 [JsonDerivedType(typeof(GetOverviewCall), "get-overview")]
 [JsonDerivedType(typeof(GetGameCall), "get-game")]
 [JsonDerivedType(typeof(GetDoctorReportCall), "get-doctor-report")]
+[JsonDerivedType(typeof(QueryInstanceDiagnosticsCall), "query-instance-diagnostics")]
+[JsonDerivedType(typeof(GetLastInstanceDiagnosticsCall), "get-last-instance-diagnostics")]
+[JsonDerivedType(typeof(ReadInstanceLogCall), "read-instance-log")]
 [JsonDerivedType(typeof(QueryTargetsCall), "query-targets")]
 [JsonDerivedType(typeof(GetTargetCall), "get-target")]
 [JsonDerivedType(typeof(PlanTargetSwitchCall), "plan-target-switch")]
@@ -90,6 +93,19 @@ public sealed record GetGameCall([property: JsonRequired] string GameId) : Daemo
 
 /// <summary>Runs the product health inspection.</summary>
 public sealed record GetDoctorReportCall() : DaemonCall;
+
+/// <summary>Runs one bounded on-demand instance diagnostic read.</summary>
+public sealed record QueryInstanceDiagnosticsCall(
+    [property: JsonRequired] InstanceDiagnosticsQuery Query) : DaemonCall;
+
+/// <summary>Reads the persisted last-session diagnostic snapshot for one instance.</summary>
+public sealed record GetLastInstanceDiagnosticsCall(
+    [property: JsonRequired] string GameId,
+    [property: JsonRequired] string InstanceId) : DaemonCall;
+
+/// <summary>Reads one bounded redacted tail of a declared instance log source.</summary>
+public sealed record ReadInstanceLogCall(
+    [property: JsonRequired] InstanceLogQuery Query) : DaemonCall;
 
 /// <summary>Lists canonical game targets with bounded paging.</summary>
 public sealed record QueryTargetsCall([property: JsonRequired] TargetsQuery Query) : DaemonCall;

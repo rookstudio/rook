@@ -4,8 +4,8 @@ using Re.Application;
 using Re.Application.Api;
 using Re.Application.Doctor;
 using Re.Host;
-using Re.Modules;
 using Re.Module.Sdk;
+using Re.Modules;
 using Re.Product;
 using Re.Product.Api;
 
@@ -783,6 +783,19 @@ internal sealed class HostGeneration : IAsyncDisposable
         public Task<ModuleRegistryPage> QueryModuleRegistryAsync(
             ModuleRegistryQuery? query = null, CancellationToken ct = default) =>
             Call(inner => inner.QueryModuleRegistryAsync(query, ct));
+
+        // ---- IDiagnosticsApi ----
+        public Task<InstanceDiagnosticsReport> QueryInstanceDiagnosticsAsync(
+            InstanceDiagnosticsQuery query, CancellationToken ct = default) =>
+            Call(inner => inner.QueryInstanceDiagnosticsAsync(query, ct));
+
+        public Task<InstanceDiagnosticsReport?> GetLastInstanceDiagnosticsAsync(
+            string gameId, string instanceId, CancellationToken ct = default) =>
+            Call(inner => inner.GetLastInstanceDiagnosticsAsync(gameId, instanceId, ct));
+
+        public Task<InstanceLogTail> ReadInstanceLogAsync(
+            InstanceLogQuery query, CancellationToken ct = default) =>
+            Call(inner => inner.ReadInstanceLogAsync(query, ct));
 
         // ---- IApplicationApi (process-scoped StateHub stream; no generation lease) ----
         public IAsyncEnumerable<StateEvent> WatchStateAsync(

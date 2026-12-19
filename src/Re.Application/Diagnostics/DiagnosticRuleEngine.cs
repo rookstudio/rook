@@ -217,14 +217,14 @@ internal sealed class DiagnosticRuleEngine
                 or UnauthorizedAccessException
                 or ArgumentException)
             {
-                warnings.Add($"Source '{source.Id}' could not be read for rule evaluation.");
+                warnings.Add($"Source '{DiagnosticProjection.SanitizeErrorText(source.Id, 128)}' could not be read for rule evaluation.");
                 continue;
             }
 
             if (tail.Truncated)
             {
                 truncated = true;
-                warnings.Add($"Source '{source.Id}' was truncated to the bounded tail window.");
+                warnings.Add($"Source '{DiagnosticProjection.SanitizeErrorText(source.Id, 128)}' was truncated to the bounded tail window.");
             }
             var lines = new List<RedactedLine>(tail.Records.Count);
             for (var index = 0; index < tail.Records.Count; index++)
@@ -389,11 +389,40 @@ internal sealed class DiagnosticRuleEngine
         List<string> warnings,
         CancellationToken ct)
     {
+        var resolution = await TryResolveSourceAsync(
+                source,
+                context.GameId,
+                context.InstanceId,
+                launchOutputs,
+                launchOutputRoot,
+                latestOutput,
+                ct)
+            .ConfigureAwait(false);
+        if (resolution.Warning is not null)
+            warnings.Add(resolution.Warning);
+        return resolution.Path;
+    }
+
+    /// <summary>Applies the host containment, link and regular-file rules for one declared source.
+    /// Returns the readable absolute path or the bounded warning that explains the skip; callers
+    /// never receive a path outside its declared root and never throw for a skipped source.</summary>
+    internal static async Task<(string? Path, string? Warning)> TryResolveSourceAsync(
+        DiagnosticSource source,
+        string gameId,
+        string instanceId,
+        ILaunchSessionOutputs? launchOutputs,
+        string? launchOutputRoot,
+        Func<Task<LaunchSessionOutput?>> latestOutput,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentException.ThrowIfNullOrWhiteSpace(gameId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(instanceId);
+        ArgumentNullException.ThrowIfNull(latestOutput);
         ct.ThrowIfCancellationRequested();
         if (!Path.IsPathFullyQualified(source.Path))
         {
-            warnings.Add($"Source '{source.Id}' has no absolute declared path and was skipped.");
-            return null;
+            return (null, $"Source '{DiagnosticProjection.SanitizeErrorText(source.Id, 128)}' has no absolute declared path and was skipped.");
         }
 
         string candidate;
@@ -405,8 +434,7 @@ internal sealed class DiagnosticRuleEngine
             or NotSupportedException
             or PathTooLongException)
         {
-            warnings.Add($"Source '{source.Id}' has an unusable declared path and was skipped.");
-            return null;
+            return (null, $"Source '{DiagnosticProjection.SanitizeErrorText(source.Id, 128)}' has an unusable declared path and was skipped.");
         }
 
         string root;
@@ -414,8 +442,8 @@ internal sealed class DiagnosticRuleEngine
         {
             if (!Path.IsPathFullyQualified(source.Root))
             {
-                warnings.Add($"Source '{source.Id}' has a non-absolute containment root and was skipped.");
-                return null;
+                return (null,
+                    $"Source '{DiagnosticProjection.SanitizeErrorText(source.Id, 128)}' has a non-absolute containment root and was skipped.");
             }
             try
             {
@@ -425,20 +453,18 @@ internal sealed class DiagnosticRuleEngine
                 or NotSupportedException
                 or PathTooLongException)
             {
-                warnings.Add($"Source '{source.Id}' has an unusable containment root and was skipped.");
-                return null;
+                return (null,
+                    $"Source '{DiagnosticProjection.SanitizeErrorText(source.Id, 128)}' has an unusable containment root and was skipped.");
             }
             if (!IsStrictlyUnder(candidate, root, PathComparison))
             {
-                warnings.Add(
-                    $"Source '{source.Id}' is outside its declared containment root and was skipped.");
-                return null;
+                return (null,
+                    $"Source '{DiagnosticProjection.SanitizeErrorText(source.Id, 128)}' is outside its declared containment root and was skipped.");
             }
             if (HasReparsePoint(candidate, root))
             {
-                warnings.Add(
-                    $"Source '{source.Id}' contains a link in its path and was skipped.");
-                return null;
+                return (null,
+                    $"Source '{DiagnosticProjection.SanitizeErrorText(source.Id, 128)}' contains a link in its path and was skipped.");
             }
         }
         else if (string.Equals(
@@ -449,9 +475,8 @@ internal sealed class DiagnosticRuleEngine
             if (launchOutputs is null || string.IsNullOrWhiteSpace(launchOutputRoot)
                 || !Path.IsPathFullyQualified(launchOutputRoot))
             {
-                warnings.Add(
-                    $"Source '{source.Id}' is a session output without a verified launch-output root and was skipped.");
-                return null;
+                return (null,
+                    $"Source '{DiagnosticProjection.SanitizeErrorText(source.Id, 128)}' is a session output without a verified launch-output root and was skipped.");
             }
             try
             {
@@ -461,40 +486,46 @@ internal sealed class DiagnosticRuleEngine
                 or NotSupportedException
                 or PathTooLongException)
             {
-                warnings.Add(
-                    $"Source '{source.Id}' has an unusable launch-output root and was skipped.");
-                return null;
+                return (null,
+                    $"Source '{DiagnosticProjection.SanitizeErrorText(source.Id, 128)}' has an unusable launch-output root and was skipped.");
             }
             var latest = await latestOutput().ConfigureAwait(false);
-            if (latest is null
-                || string.IsNullOrWhiteSpace(latest.Path)
-                || !string.Equals(
-                    candidate,
-                    Path.GetFullPath(latest.Path),
-                    PathComparison))
+            string? latestPath = null;
+            if (latest is not null && !string.IsNullOrWhiteSpace(latest.Path))
             {
-                warnings.Add(
-                    $"Source '{source.Id}' does not match the verified latest launch output and was skipped.");
-                return null;
+                try
+                {
+                    latestPath = Path.GetFullPath(latest.Path);
+                }
+                catch (Exception exception) when (exception is ArgumentException
+                    or NotSupportedException
+                    or PathTooLongException)
+                {
+                    latestPath = null;
+                }
+            }
+            if (latest is null
+                || latestPath is null
+                || !string.Equals(candidate, latestPath, PathComparison))
+            {
+                return (null,
+                    $"Source '{DiagnosticProjection.SanitizeErrorText(source.Id, 128)}' does not match the verified latest launch output and was skipped.");
             }
             if (!IsStrictlyUnder(candidate, root, PathComparison))
             {
-                warnings.Add(
-                    $"Source '{source.Id}' is outside the runtime launch-output root and was skipped.");
-                return null;
+                return (null,
+                    $"Source '{DiagnosticProjection.SanitizeErrorText(source.Id, 128)}' is outside the runtime launch-output root and was skipped.");
             }
             if (HasReparsePoint(candidate, root))
             {
-                warnings.Add(
-                    $"Source '{source.Id}' contains a link in its path and was skipped.");
-                return null;
+                return (null,
+                    $"Source '{DiagnosticProjection.SanitizeErrorText(source.Id, 128)}' contains a link in its path and was skipped.");
             }
         }
         else
         {
-            warnings.Add(
-                $"Source '{source.Id}' has no containment root and was skipped for rule evaluation.");
-            return null;
+            return (null,
+                $"Source '{DiagnosticProjection.SanitizeErrorText(source.Id, 128)}' has no containment root and was skipped for rule evaluation.");
         }
 
         FileAttributes attributes;
@@ -505,24 +536,20 @@ internal sealed class DiagnosticRuleEngine
         catch (Exception exception) when (exception is FileNotFoundException
             or DirectoryNotFoundException)
         {
-            warnings.Add($"Source '{source.Id}' does not exist and was skipped.");
-            return null;
+            return (null, $"Source '{DiagnosticProjection.SanitizeErrorText(source.Id, 128)}' does not exist and was skipped.");
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            warnings.Add($"Source '{source.Id}' could not be inspected and was skipped.");
-            return null;
+            return (null, $"Source '{DiagnosticProjection.SanitizeErrorText(source.Id, 128)}' could not be inspected and was skipped.");
         }
 
         if ((attributes & (FileAttributes.Directory | FileAttributes.Device
             | FileAttributes.ReparsePoint)) != 0)
         {
-            warnings.Add(
-                $"Source '{source.Id}' is not a regular file and was skipped.");
-            return null;
+            return (null, $"Source '{DiagnosticProjection.SanitizeErrorText(source.Id, 128)}' is not a regular file and was skipped.");
         }
 
-        return candidate;
+        return (candidate, null);
     }
 
     private static bool MatchesContext(
@@ -637,9 +664,17 @@ internal sealed class DiagnosticRuleEngine
         {
             try
             {
-                var info = new FileInfo(current);
-                if ((info.Attributes & FileAttributes.ReparsePoint) != 0
-                    || info.LinkTarget is not null)
+                var fileInfo = new FileInfo(current);
+                if (fileInfo.LinkTarget is not null
+                    || (fileInfo.Exists
+                        && (fileInfo.Attributes & FileAttributes.ReparsePoint) != 0))
+                {
+                    return true;
+                }
+                var directoryInfo = new DirectoryInfo(current);
+                if (directoryInfo.LinkTarget is not null
+                    || (directoryInfo.Exists
+                        && (directoryInfo.Attributes & FileAttributes.ReparsePoint) != 0))
                 {
                     return true;
                 }

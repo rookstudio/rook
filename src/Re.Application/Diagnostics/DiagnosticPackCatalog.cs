@@ -41,6 +41,23 @@ internal enum DiagnosticPackOrigin
     Registry = 1,
 }
 
+/// <summary>Closed categories for catalog warnings that the doctor surfaces as stable
+/// <c>diagnostics.pack-*</c> findings.</summary>
+internal static class DiagnosticPackIssueKinds
+{
+    internal const string Invalid = "invalid";
+    internal const string Revoked = "revoked";
+    internal const string Duplicate = "duplicate";
+    internal const string Orphan = "orphan";
+    internal const string Unavailable = "unavailable";
+}
+
+internal sealed record DiagnosticPackIssue(
+    string Kind,
+    string Message,
+    string? PackId = null,
+    string? Version = null);
+
 internal sealed record DiagnosticLoadedPack(
     DiagnosticRulePack Pack,
     DiagnosticPackOrigin Origin,
@@ -64,6 +81,10 @@ internal sealed record DiagnosticPackCatalogSnapshot(
         [],
         [],
         DiagnosticPackCatalog.ComputeDigest([]));
+
+    /// <summary>Structured classification of every bounded catalog warning for the doctor probe.
+    /// A clean catalog carries an empty list; no skipped pack is silent.</summary>
+    internal IReadOnlyList<DiagnosticPackIssue> Issues { get; init; } = [];
 
     internal IReadOnlyList<DiagnosticPackRule> ApplicableRules(string gameId)
     {
@@ -122,13 +143,18 @@ internal sealed class DiagnosticPackCatalog
             return DiagnosticPackCatalogSnapshot.Empty;
         if (DiagnosticPathSafety.HasReparsePoint(_assetRoot, _assetRoot))
         {
+            const string message = "Diagnostics asset root is a link; rule packs were skipped.";
             return new DiagnosticPackCatalogSnapshot(
                 [],
-                ["Diagnostics asset root is a link; rule packs were skipped."],
-                ComputeDigest([]));
+                [message],
+                ComputeDigest([]))
+            {
+                Issues = [new DiagnosticPackIssue(DiagnosticPackIssueKinds.Unavailable, message)],
+            };
         }
 
         var warnings = new List<string>();
+        var issues = new List<DiagnosticPackIssue>();
         var loaded = new List<DiagnosticLoadedPack>();
         string[] idDirectories;
         try
@@ -140,10 +166,14 @@ internal sealed class DiagnosticPackCatalog
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
+            const string message = "Diagnostics pack directory could not be read.";
             return new DiagnosticPackCatalogSnapshot(
                 [],
-                ["Diagnostics pack directory could not be read."],
-                ComputeDigest([]));
+                [message],
+                ComputeDigest([]))
+            {
+                Issues = [new DiagnosticPackIssue(DiagnosticPackIssueKinds.Unavailable, message)],
+            };
         }
 
         foreach (var idDirectory in idDirectories)
@@ -152,7 +182,12 @@ internal sealed class DiagnosticPackCatalog
             var id = Path.GetFileName(idDirectory);
             if (DiagnosticPathSafety.HasReparsePoint(idDirectory, _assetRoot))
             {
-                warnings.Add($"Diagnostics pack '{id}' directory is a link and was skipped.");
+                Warn(
+                    warnings,
+                    issues,
+                    DiagnosticPackIssueKinds.Invalid,
+                    $"Diagnostics pack '{id}' directory is a link and was skipped.",
+                    id);
                 continue;
             }
             DiagnosticAssetManifest? selectedManifest = null;
@@ -168,7 +203,12 @@ internal sealed class DiagnosticPackCatalog
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                warnings.Add($"Diagnostics pack '{id}' could not be inspected.");
+                Warn(
+                    warnings,
+                    issues,
+                    DiagnosticPackIssueKinds.Unavailable,
+                    $"Diagnostics pack '{id}' could not be inspected.",
+                    id);
                 continue;
             }
 
@@ -177,8 +217,13 @@ internal sealed class DiagnosticPackCatalog
                 var versionName = Path.GetFileName(versionDirectory);
                 if (DiagnosticPathSafety.HasReparsePoint(versionDirectory, _assetRoot))
                 {
-                    warnings.Add(
-                        $"Diagnostics pack '{id}' version '{versionName}' directory is a link and was skipped.");
+                    Warn(
+                        warnings,
+                        issues,
+                        DiagnosticPackIssueKinds.Invalid,
+                        $"Diagnostics pack '{id}' version '{versionName}' directory is a link and was skipped.",
+                        id,
+                        versionName);
                     continue;
                 }
                 if (!TryReadManifest(
@@ -189,8 +234,23 @@ internal sealed class DiagnosticPackCatalog
                 {
                     if (manifestError is not null)
                     {
-                        warnings.Add(
-                            $"Diagnostics pack '{id}' version '{versionName}' has an unusable assets.json: {manifestError}");
+                        Warn(
+                            warnings,
+                            issues,
+                            DiagnosticPackIssueKinds.Invalid,
+                            $"Diagnostics pack '{id}' version '{versionName}' has an unusable assets.json: {manifestError}",
+                            id,
+                            versionName);
+                    }
+                    else
+                    {
+                        Warn(
+                            warnings,
+                            issues,
+                            DiagnosticPackIssueKinds.Invalid,
+                            $"Asset package '{id}' version '{versionName}' has no assets.json manifest and was skipped.",
+                            id,
+                            versionName);
                     }
                     continue;
                 }
@@ -198,8 +258,13 @@ internal sealed class DiagnosticPackCatalog
                     continue;
                 if (!string.Equals(manifest.Id, id, StringComparison.Ordinal))
                 {
-                    warnings.Add(
-                        $"Diagnostics pack manifest id '{manifest.Id}' does not match its directory and was skipped.");
+                    Warn(
+                        warnings,
+                        issues,
+                        DiagnosticPackIssueKinds.Invalid,
+                        $"Diagnostics pack manifest id '{manifest.Id}' does not match its directory and was skipped.",
+                        id,
+                        versionName);
                     continue;
                 }
                 candidates.Add((manifest, versionDirectory));
@@ -211,21 +276,34 @@ internal sealed class DiagnosticPackCatalog
             var receipt = DiagnosticAssetReceiptStore.Read(_assetRoot, id, out var receiptError);
             if (receiptError is not null)
             {
-                warnings.Add(
-                    $"Diagnostics pack '{id}' receipt was refused: {receiptError}.");
+                Warn(
+                    warnings,
+                    issues,
+                    DiagnosticPackIssueKinds.Invalid,
+                    $"Diagnostics pack '{id}' receipt was refused: {receiptError}.",
+                    id);
                 continue;
             }
             if (receipt is null)
             {
                 var versions = string.Join(", ", candidates.Select(item => item.Manifest.Version));
-                warnings.Add(
-                    $"Diagnostics pack '{id}' ({versions}) has no verified install receipt and was skipped.");
+                Warn(
+                    warnings,
+                    issues,
+                    DiagnosticPackIssueKinds.Orphan,
+                    $"Diagnostics pack '{id}' ({versions}) has no verified install receipt and was skipped.",
+                    id);
                 continue;
             }
             if (receipt.Kind != AssetPackageKindsDiagnostics)
             {
-                warnings.Add(
-                    $"Receipt for '{id}' does not declare a diagnostics pack and the pack was skipped.");
+                Warn(
+                    warnings,
+                    issues,
+                    DiagnosticPackIssueKinds.Invalid,
+                    $"Receipt for '{id}' does not declare a diagnostics pack and the pack was skipped.",
+                    id,
+                    receipt.Version);
                 continue;
             }
 
@@ -243,8 +321,13 @@ internal sealed class DiagnosticPackCatalog
 
             if (selectedManifest is null || selectedVersionDir is null || selectedReceipt is null)
             {
-                warnings.Add(
-                    $"Diagnostics pack '{id}' has no installed payload matching receipt version '{receipt.Version}' and was skipped.");
+                Warn(
+                    warnings,
+                    issues,
+                    DiagnosticPackIssueKinds.Orphan,
+                    $"Diagnostics pack '{id}' has no installed payload matching receipt version '{receipt.Version}' and was skipped.",
+                    id,
+                    receipt.Version);
                 continue;
             }
 
@@ -257,9 +340,14 @@ internal sealed class DiagnosticPackCatalog
                 && selectedReceipt.RegistrySigned
                 && !_revocation.Verified)
             {
-                warnings.Add(
+                Warn(
+                    warnings,
+                    issues,
+                    DiagnosticPackIssueKinds.Unavailable,
                     $"Diagnostics pack '{id}' {selectedManifest.Version} is from a signed registry and "
-                    + "verified revocation evidence is unavailable; the pack was skipped.");
+                    + "verified revocation evidence is unavailable; the pack was skipped.",
+                    id,
+                    selectedManifest.Version);
                 continue;
             }
 
@@ -269,8 +357,13 @@ internal sealed class DiagnosticPackCatalog
                 selectedReceipt.Sha256);
             if (revocationReason is not null)
             {
-                warnings.Add(
-                    $"Diagnostics pack '{id}' {selectedManifest.Version} is revoked: {revocationReason}");
+                Warn(
+                    warnings,
+                    issues,
+                    DiagnosticPackIssueKinds.Revoked,
+                    $"Diagnostics pack '{id}' {selectedManifest.Version} is revoked: {revocationReason}",
+                    id,
+                    selectedManifest.Version);
                 continue;
             }
 
@@ -281,8 +374,13 @@ internal sealed class DiagnosticPackCatalog
                     out var entryPath,
                     out var entryError))
             {
-                warnings.Add(
-                    $"Diagnostics pack '{id}' {selectedManifest.Version} entry is unusable: {entryError}");
+                Warn(
+                    warnings,
+                    issues,
+                    DiagnosticPackIssueKinds.Invalid,
+                    $"Diagnostics pack '{id}' {selectedManifest.Version} entry is unusable: {entryError}",
+                    id,
+                    selectedManifest.Version);
                 continue;
             }
 
@@ -290,11 +388,27 @@ internal sealed class DiagnosticPackCatalog
             try
             {
                 var info = new FileInfo(entryPath);
-                if (!info.Exists || info.Length > DiagnosticRulePackConstants.MaxDocumentBytes)
+                if (!info.Exists)
                 {
-                    warnings.Add(
-                        $"Diagnostics pack '{id}' {selectedManifest.Version} entry is missing or larger than "
-                        + $"{DiagnosticRulePackConstants.MaxDocumentBytes} bytes and was skipped.");
+                    Warn(
+                        warnings,
+                        issues,
+                        DiagnosticPackIssueKinds.Orphan,
+                        $"Diagnostics pack '{id}' {selectedManifest.Version} entry is missing and was skipped.",
+                        id,
+                        selectedManifest.Version);
+                    continue;
+                }
+                if (info.Length > DiagnosticRulePackConstants.MaxDocumentBytes)
+                {
+                    Warn(
+                        warnings,
+                        issues,
+                        DiagnosticPackIssueKinds.Invalid,
+                        $"Diagnostics pack '{id}' {selectedManifest.Version} entry is larger than "
+                        + $"{DiagnosticRulePackConstants.MaxDocumentBytes} bytes and was skipped.",
+                        id,
+                        selectedManifest.Version);
                     continue;
                 }
                 payloadJson = File.ReadAllText(entryPath, StrictUtf8);
@@ -303,8 +417,13 @@ internal sealed class DiagnosticPackCatalog
                 or UnauthorizedAccessException
                 or DecoderFallbackException)
             {
-                warnings.Add(
-                    $"Diagnostics pack '{id}' {selectedManifest.Version} entry could not be read and was skipped.");
+                Warn(
+                    warnings,
+                    issues,
+                    DiagnosticPackIssueKinds.Orphan,
+                    $"Diagnostics pack '{id}' {selectedManifest.Version} entry could not be read and was skipped.",
+                    id,
+                    selectedManifest.Version);
                 continue;
             }
 
@@ -313,15 +432,25 @@ internal sealed class DiagnosticPackCatalog
                     out var pack,
                     out var validationError))
             {
-                warnings.Add(
-                    $"Diagnostics pack '{id}' {selectedManifest.Version} is invalid: {validationError}");
+                Warn(
+                    warnings,
+                    issues,
+                    DiagnosticPackIssueKinds.Invalid,
+                    $"Diagnostics pack '{id}' {selectedManifest.Version} is invalid: {validationError}",
+                    id,
+                    selectedManifest.Version);
                 continue;
             }
             if (!string.Equals(pack!.Id, selectedManifest.Id, StringComparison.Ordinal)
                 || !string.Equals(pack.Version, selectedManifest.Version, StringComparison.Ordinal))
             {
-                warnings.Add(
-                    $"Diagnostics pack '{id}' {selectedManifest.Version} payload identity does not match its manifest and was skipped.");
+                Warn(
+                    warnings,
+                    issues,
+                    DiagnosticPackIssueKinds.Invalid,
+                    $"Diagnostics pack '{id}' {selectedManifest.Version} payload identity does not match its manifest and was skipped.",
+                    id,
+                    selectedManifest.Version);
                 continue;
             }
 
@@ -333,8 +462,8 @@ internal sealed class DiagnosticPackCatalog
                 payloadJson));
         }
 
-        loaded = SelectByPrecedence(loaded, warnings);
-        loaded = ResolveRuleCollisions(loaded, warnings);
+        loaded = SelectByPrecedence(loaded, warnings, issues);
+        loaded = ResolveRuleCollisions(loaded, warnings, issues);
         var ordered = loaded
             .OrderBy(pack => pack.Precedence * -1)
             .ThenBy(pack => pack.Pack.Id, StringComparer.Ordinal)
@@ -343,12 +472,28 @@ internal sealed class DiagnosticPackCatalog
         return new DiagnosticPackCatalogSnapshot(
             ordered,
             BoundWarnings(warnings),
-            ComputeDigest(loaded));
+            ComputeDigest(loaded))
+        {
+            Issues = BoundIssues(issues),
+        };
+    }
+
+    private static void Warn(
+        List<string> warnings,
+        List<DiagnosticPackIssue> issues,
+        string kind,
+        string message,
+        string? packId = null,
+        string? version = null)
+    {
+        warnings.Add(message);
+        issues.Add(new DiagnosticPackIssue(kind, message, packId, version));
     }
 
     private static List<DiagnosticLoadedPack> SelectByPrecedence(
         List<DiagnosticLoadedPack> loaded,
-        List<string> warnings)
+        List<string> warnings,
+        List<DiagnosticPackIssue> issues)
     {
         var result = new List<DiagnosticLoadedPack>();
         foreach (var group in loaded.GroupBy(pack => pack.Pack.Id, StringComparer.Ordinal))
@@ -360,9 +505,14 @@ internal sealed class DiagnosticPackCatalog
             result.Add(candidates[0]);
             foreach (var skipped in candidates.Skip(1))
             {
-                warnings.Add(
+                Warn(
+                    warnings,
+                    issues,
+                    DiagnosticPackIssueKinds.Duplicate,
                     $"Diagnostics pack '{skipped.Pack.Id}' {skipped.Pack.Version} "
-                    + $"({skipped.Origin.ToString().ToLowerInvariant()}) was skipped because a higher-precedence pack with the same id is active.");
+                    + $"({skipped.Origin.ToString().ToLowerInvariant()}) was skipped because a higher-precedence pack with the same id is active.",
+                    skipped.Pack.Id,
+                    skipped.Pack.Version);
             }
         }
         return result;
@@ -370,7 +520,8 @@ internal sealed class DiagnosticPackCatalog
 
     private static List<DiagnosticLoadedPack> ResolveRuleCollisions(
         List<DiagnosticLoadedPack> loaded,
-        List<string> warnings)
+        List<string> warnings,
+        List<DiagnosticPackIssue> issues)
     {
         var ordered = loaded
             .OrderByDescending(pack => pack.Precedence)
@@ -386,9 +537,14 @@ internal sealed class DiagnosticPackCatalog
             {
                 if (owners.TryGetValue(rule.Code, out var owner))
                 {
-                    warnings.Add(
+                    Warn(
+                        warnings,
+                        issues,
+                        DiagnosticPackIssueKinds.Duplicate,
                         $"Rule '{rule.Code}' from diagnostics pack '{pack.Pack.Id}' "
-                        + $"{pack.Pack.Version} was skipped because pack '{owner}' already emits it.");
+                        + $"{pack.Pack.Version} was skipped because pack '{owner}' already emits it.",
+                        pack.Pack.Id,
+                        pack.Pack.Version);
                     continue;
                 }
                 owners[rule.Code] = pack.Pack.Id;
@@ -576,6 +732,12 @@ internal sealed class DiagnosticPackCatalog
         warnings
             .Where(warning => !string.IsNullOrWhiteSpace(warning))
             .Distinct(StringComparer.Ordinal)
+            .Take(MaximumWarnings)
+            .ToArray();
+
+    private static IReadOnlyList<DiagnosticPackIssue> BoundIssues(List<DiagnosticPackIssue> issues) =>
+        issues
+            .Where(issue => !string.IsNullOrWhiteSpace(issue.Message))
             .Take(MaximumWarnings)
             .ToArray();
 

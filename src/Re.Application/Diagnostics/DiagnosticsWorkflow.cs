@@ -83,7 +83,8 @@ public sealed class DiagnosticsWorkflow
         {
             throw new DiagnosticException(
                 DiagnosticErrorCodes.NoSource,
-                $"Game '{game.GameId}' declares no diagnostic source '{requested}' for instance "
+                $"Game '{game.GameId}' declares no diagnostic source "
+                + $"'{DiagnosticProjection.SanitizeErrorText(requested, 128)}' for instance "
                 + $"'{instanceId}'.");
         }
 
@@ -213,6 +214,25 @@ public sealed class DiagnosticsWorkflow
                 engineResult.SourcesRead,
                 engineResult.Truncated,
                 catalog.RuleCatalogDigest));
+    }
+
+    /// <summary>Resolves one game and instance exactly as a diagnostic run does, returning only the
+    /// validated declared diagnostic sources with their containment roots. Used by the typed log
+    /// reader so it never guesses a file path the game did not declare.</summary>
+    internal async Task<IReadOnlyList<DiagnosticSource>> ResolveDeclaredSourcesAsync(
+        string gameId,
+        string instanceId,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(gameId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(instanceId);
+        var (game, statusContribution) = await ResolveAsync(gameId, ct).ConfigureAwait(false);
+        var resolved = await ResolveInstanceAsync(game, statusContribution, instanceId, ct)
+            .ConfigureAwait(false);
+        var sources = await game.ListSourcesAsync(resolved.InstanceId, ct).ConfigureAwait(false)
+            ?? [];
+        ValidateSources(sources);
+        return sources;
     }
 
     private static DiagnosticFindingMetadata LegacyMetadata(DiagnosticFinding finding) =>

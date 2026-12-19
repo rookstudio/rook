@@ -117,6 +117,7 @@ internal static class ApiFixtures
             Settings = extra?.Settings,
             LocalIdentities = extra?.LocalIdentities,
             Doctor = extra?.Doctor,
+            Diagnostics = extra?.Diagnostics,
             Launch = extra?.Launch,
             ContentUpdates = extra?.ContentUpdates,
             ContentPacks = extra?.ContentPacks,

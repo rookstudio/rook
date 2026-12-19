@@ -122,7 +122,8 @@ internal sealed class DaemonProcess
         | DaemonCapabilities.Reload
         | DaemonCapabilities.Drain
         | DaemonCapabilities.ScheduledOperations
-        | DaemonCapabilities.ModuleOperations;
+        | DaemonCapabilities.ModuleOperations
+        | DaemonCapabilities.Diagnostics;
 
     internal void MarkDraining() => Volatile.Write(ref _draining, 1);
 

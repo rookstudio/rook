@@ -14,9 +14,9 @@ using Re.Contracts.Commands;
 using Re.GameKit;
 using Re.Host;
 using Re.Kernel;
+using Re.Module.Sdk;
 using Re.Modules;
 using Re.Modules.Management;
-using Re.Module.Sdk;
 using Re.Platform;
 using Re.Platform.Local;
 using Re.Platform.Local.Jobs;
@@ -35,6 +35,10 @@ internal sealed record HostRuntimeCreation(HostRuntime? Runtime, string? Recover
 internal sealed class HostRuntime : IDisposable
 {
     private int _disposed;
+    private int _resourcesDisposed;
+    private bool _teardownSealed;
+    private readonly object _teardownGate = new();
+    private readonly List<Task> _teardownTasks = [];
     private readonly SemaphoreSlim _daemonHostGate = new(1, 1);
     private readonly SemaphoreSlim _moduleRecoveryGate = new(1, 1);
     private bool _daemonHostPrepared;
@@ -664,6 +668,133 @@ internal sealed class HostRuntime : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            return;
+        try
+        {
+            Launch.CancelSessionStopObservers();
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+        }
+        bool startTeardown;
+        lock (_teardownGate)
+        {
+            _teardownSealed = true;
+            PruneCompletedTeardownsLocked();
+            startTeardown = _teardownTasks.Count > 0
+                || Launch.ActiveSessionStopObservers > 0;
+        }
+        if (startTeardown)
+            _ = DisposeResourcesAfterTeardownAsync();
+        else
+            DisposeResources();
+    }
+
+    internal bool ResourcesDisposed => Volatile.Read(ref _resourcesDisposed) != 0;
+
+    /// <summary>Number of registered teardown tasks still retained for runtime disposal. Completed
+    /// tasks are pruned on registration and by their completion continuation.</summary>
+    internal int PendingTeardownCount
+    {
+        get
+        {
+            lock (_teardownGate)
+                return _teardownTasks.Count;
+        }
+    }
+
+    /// <summary>Registers an asynchronous teardown (module cleanup or deferred generation unload)
+    /// that must complete before process runtime resources such as Http/Fetcher are disposed.
+    /// Registration seals once <see cref="Dispose"/> begins; late registrations are rejected.</summary>
+    internal bool RegisterTeardown(Task completion)
+    {
+        ArgumentNullException.ThrowIfNull(completion);
+        lock (_teardownGate)
+        {
+            PruneCompletedTeardownsLocked();
+            if (_teardownSealed)
+                throw new InvalidOperationException("The host runtime teardown has already started.");
+            if (completion.IsCompleted)
+                return false;
+            _teardownTasks.Add(completion);
+            _ = completion.ContinueWith(
+                static (_, state) => ((HostRuntime)state!).PruneCompletedTeardowns(),
+                this,
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+            return true;
+        }
+    }
+
+    private void PruneCompletedTeardowns()
+    {
+        lock (_teardownGate)
+            PruneCompletedTeardownsLocked();
+    }
+
+    private void PruneCompletedTeardownsLocked()
+    {
+        for (var index = _teardownTasks.Count - 1; index >= 0; index--)
+        {
+            var task = _teardownTasks[index];
+            if (!task.IsCompleted)
+                continue;
+            _teardownTasks.RemoveAt(index);
+            ObserveTeardownTask(task);
+        }
+    }
+
+    private static void ObserveTeardownTask(Task task)
+    {
+        if (!task.IsFaulted)
+            return;
+        var aggregate = task.Exception;
+        if (aggregate is null)
+            return;
+        Console.Error.WriteLine(
+            $"runtime: deferred teardown failed: {aggregate.GetBaseException().Message}");
+    }
+
+    private async Task DisposeResourcesAfterTeardownAsync()
+    {
+        try
+        {
+            Launch.CancelSessionStopObservers();
+            await Launch.WaitForActiveSessionStopObserversAsync().ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+        }
+        await WaitForRegisteredTeardownAsync().ConfigureAwait(false);
+        DisposeResources();
+    }
+
+    private async Task WaitForRegisteredTeardownAsync()
+    {
+        while (true)
+        {
+            Task[] pending;
+            lock (_teardownGate)
+            {
+                PruneCompletedTeardownsLocked();
+                pending = _teardownTasks.ToArray();
+            }
+            if (pending.Length == 0)
+                return;
+            try
+            {
+                await Task.WhenAll(pending).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+            }
+        }
+    }
+
+    private void DisposeResources()
+    {
+        if (Interlocked.Exchange(ref _resourcesDisposed, 1) != 0)
             return;
         FeedHttp.Dispose();
         Http.Dispose();

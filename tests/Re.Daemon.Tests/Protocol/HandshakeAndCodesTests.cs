@@ -45,6 +45,7 @@ public sealed class HandshakeAndCodesTests
         ((uint)DaemonCapabilities.Drain).Should().Be(512);
         ((uint)DaemonCapabilities.ScheduledOperations).Should().Be(1024);
         ((uint)DaemonCapabilities.ModuleOperations).Should().Be(2048);
+        ((uint)DaemonCapabilities.Diagnostics).Should().Be(4096);
 
         var server = DaemonCapabilities.Queries | DaemonCapabilities.Operations;
         DaemonHandshake.SatisfiesCapabilities(server, DaemonCapabilities.Queries)

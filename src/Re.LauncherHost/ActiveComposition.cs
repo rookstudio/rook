@@ -10,9 +10,9 @@ using Re.Contracts.Commands;
 using Re.GameKit;
 using Re.Host;
 using Re.Kernel;
+using Re.Module.Sdk;
 using Re.Modules;
 using Re.Modules.Management;
-using Re.Module.Sdk;
 using Re.Platform.Local;
 using Re.Product;
 using Respect.CommandLine;
@@ -58,7 +58,7 @@ internal static class ActiveComposition
             runtime.StartupRevocationError,
             moduleLaunchExtensions: runtime.LaunchExtensions);
         StartupTrace.Mark("pre-load");
-        using var modules = runtime.ReleaseInventoryError is null
+        var modules = runtime.ReleaseInventoryError is null
             ? LauncherModuleLoader.Load(
                 runtime.ModuleDeployment.LoadRoots,
                 moduleServices,
@@ -69,6 +69,7 @@ internal static class ActiveComposition
                 snapshotCacheRoot: Path.Combine(paths.Cache, "module-snapshots"),
                 activeCommandRoot: ActiveCommandRoot(args))
             : HostRuntime.RefusedModuleSet(runtime.ReleaseInventoryError);
+        await using var moduleLifetime = new ActiveModuleLifetime(runtime, modules);
         StartupTrace.Mark("modules loaded");
         // Passive readers pin the catalog generation derived only from admitted manifests. A failed
         // publication leaves the previous generation in place and never blocks CLI startup.
@@ -263,6 +264,101 @@ internal static class ActiveComposition
 
         void Add(PluginId id, IPlugin plugin, TrustLevel claimed, ModuleOrigin? origin = null)
             => runtime.Host.AddPlugin(id, plugin, PlatformTrust.Clamp(id, claimed), origin);
+    }
+
+    /// <summary>Disposes active CLI modules only after any background session-stop capture using
+    /// them has actually completed; cancellation is signalled first through the launch workflow.</summary>
+    internal static ValueTask DisposeActiveModulesAsync(
+        HostRuntime runtime,
+        LauncherModuleSet modules)
+    {
+        ArgumentNullException.ThrowIfNull(runtime);
+        var teardown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ = TryRegisterTeardown(runtime, teardown);
+        return DisposeActiveModulesAsync(runtime, modules, teardown);
+    }
+
+    private static async ValueTask DisposeActiveModulesAsync(
+        HostRuntime runtime,
+        LauncherModuleSet modules,
+        TaskCompletionSource teardown)
+    {
+        var launch = runtime.Launch;
+        try
+        {
+            if (await launch.ShutdownSessionStopObserversAsync().ConfigureAwait(false))
+            {
+                try
+                {
+                    modules.Dispose();
+                }
+                finally
+                {
+                    teardown.TrySetResult();
+                }
+                return;
+            }
+        }
+        catch
+        {
+            teardown.TrySetResult();
+            throw;
+        }
+        _ = DisposeModulesWhenObserversFinishAsync(launch, modules, teardown);
+    }
+
+    private static bool TryRegisterTeardown(
+        HostRuntime runtime,
+        TaskCompletionSource teardown)
+    {
+        try
+        {
+            runtime.RegisterTeardown(teardown.Task);
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            // The host runtime already sealed its teardown loop; still cancel observers and dispose
+            // modules so a concurrent/reversed disposal order cannot leak or mask cleanup errors.
+            return false;
+        }
+    }
+
+    private static async Task DisposeModulesWhenObserversFinishAsync(
+        LaunchWorkflow launch,
+        LauncherModuleSet modules,
+        TaskCompletionSource teardown)
+    {
+        try
+        {
+            await launch.WaitForActiveSessionStopObserversAsync().ConfigureAwait(false);
+            modules.Dispose();
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+        }
+        finally
+        {
+            teardown.TrySetResult();
+        }
+    }
+
+    private sealed class ActiveModuleLifetime : IAsyncDisposable
+    {
+        private readonly HostRuntime _runtime;
+        private readonly LauncherModuleSet _modules;
+        private readonly TaskCompletionSource _teardown =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal ActiveModuleLifetime(HostRuntime runtime, LauncherModuleSet modules)
+        {
+            _runtime = runtime;
+            _modules = modules;
+            _ = TryRegisterTeardown(runtime, _teardown);
+        }
+
+        public ValueTask DisposeAsync() =>
+            DisposeActiveModulesAsync(_runtime, _modules, _teardown);
     }
 
     // The first positional token is the command root after the global switches have been removed.

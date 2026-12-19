@@ -103,8 +103,16 @@ public sealed class HandshakeAndAuthTests
         module.Details!["expected"].Should().Be(contract);
         module.Details!["actual"].Should().Be("3");
 
+        await using var diagnosticsRequired = await RawDaemonClient.ConnectAsync(
+                fixture.EndpointPaths,
+                RawDaemonClient.DefaultHello(
+                    token, required: DaemonCapabilities.Diagnostics))
+            .WaitAsync(Timeout);
+        diagnosticsRequired.Hello.Should().NotBeNull();
+        diagnosticsRequired.HelloError.Should().BeNull();
+
         var capability = await RefuseAsync(
-            RawDaemonClient.DefaultHello(token, required: (DaemonCapabilities)4096u));
+            RawDaemonClient.DefaultHello(token, required: (DaemonCapabilities)(1u << 31)));
         capability.Code.Should().Be(DaemonErrorCodes.CapabilityUnsupported);
         capability.Details!["unsupported"].Should().NotBeNullOrWhiteSpace();
         capability.Details!["required"].Should().NotBeNullOrWhiteSpace();

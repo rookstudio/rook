@@ -153,13 +153,32 @@ internal static class PlatformComposition
         var packCatalog = new DiagnosticPackCatalog(
             composition.Deployment.AssetRoot,
             packRevocation);
+        var launchOutputs = services.Find<ILaunchSessionOutputs>();
+        var launchOutputRoot = Path.Combine(paths.RuntimeRoot, "launch-outputs");
+        var diagnosticsWorkflow = new DiagnosticsWorkflow(
+            gameStatuses,
+            packCatalog,
+            launchOutputs,
+            launchOutputRoot);
+        var snapshotStore = new DiagnosticSessionSnapshotStore(
+            Path.Combine(paths.Data, "diagnostics", "last"));
+        var diagnostics = new InstanceDiagnosticsService(
+            diagnosticsWorkflow,
+            packCatalog,
+            snapshotStore,
+            launchOutputs,
+            launchOutputRoot);
+        composition.Launch.ConfigureSessionStopObserver(
+            (stop, token) => diagnostics.CaptureSessionStopAsync(stop, token),
+            () => snapshotStore.ReserveCaptureOrdinal(TimeSpan.FromMilliseconds(250)));
         composition.AddPlugin(
             DiagnosticsProductPlugin.Id,
             new DiagnosticsProductPlugin(
-                services.Require<IGameStatusRegistry>(),
+                gameStatuses,
                 packCatalog,
-                services.Find<ILaunchSessionOutputs>(),
-                Path.Combine(paths.RuntimeRoot, "launch-outputs")),
+                launchOutputs,
+                launchOutputRoot,
+                diagnosticsWorkflow),
             TrustLevel.Signed);
         composition.AddPlugin(
             CaptureProductPlugin.Id,
@@ -199,6 +218,7 @@ internal static class PlatformComposition
                     new GameCompositionDoctorProbe(gameStatuses),
                     new ContentDeploymentDoctorProbe(gameStatuses),
                     new CompletionCacheDoctorProbe(composition.Completion),
+                    new DiagnosticPackDoctorProbe(packCatalog),
                     .. modules.DoctorProbes,
                 ],
                 modules.Errors,

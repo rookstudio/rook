@@ -5,14 +5,15 @@ using Re.Accounts;
 using Re.Application;
 using Re.Application.Api;
 using Re.Application.ContentUpdates;
+using Re.Application.Diagnostics;
 using Re.Application.Doctor;
 using Re.Application.Launching;
 using Re.Application.Play;
 using Re.Application.Reconciliation;
 using Re.Host;
 using Re.Kernel;
-using Re.Modules;
 using Re.Module.Sdk;
+using Re.Modules;
 using Re.Platform.Local;
 using Re.Product;
 using Re.Product.Api;
@@ -25,6 +26,9 @@ namespace Re.LauncherHost;
 internal sealed class PendingGeneration : IAsyncDisposable
 {
     private int _disposed;
+
+    internal TaskCompletionSource TeardownCompleted { get; } =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     internal required LauncherModuleSet Modules { get; init; }
     internal required PluginHost Host { get; init; }
@@ -59,9 +63,66 @@ internal sealed class PendingGeneration : IAsyncDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return;
+        LaunchWorkflow? launch = null;
+        var observersCompleted = true;
         try
         {
-            await Host.DeactivateAsync().ConfigureAwait(false);
+            launch = Services.Find<LaunchWorkflow>();
+            if (launch is not null)
+            {
+                observersCompleted = await launch.ShutdownSessionStopObserversAsync()
+                    .ConfigureAwait(false);
+            }
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            observersCompleted = launch is null;
+        }
+        if (!observersCompleted && launch is not null)
+        {
+            // Stop being the active generation now, but retain the plugin host and module set/ALC
+            // until the background observer task actually completes; cleanup happens asynchronously.
+            _ = CompleteDeferredTeardownAsync(
+                launch, Host, Modules, TeardownCompleted);
+            return;
+        }
+        try
+        {
+            await DeactivateAndDisposeAsync(Host, Modules).ConfigureAwait(false);
+        }
+        finally
+        {
+            TeardownCompleted.TrySetResult();
+        }
+    }
+
+    private static async Task CompleteDeferredTeardownAsync(
+        LaunchWorkflow launch,
+        PluginHost host,
+        LauncherModuleSet modules,
+        TaskCompletionSource completed)
+    {
+        try
+        {
+            await launch.WaitForActiveSessionStopObserversAsync().ConfigureAwait(false);
+            await DeactivateAndDisposeAsync(host, modules).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+        }
+        finally
+        {
+            completed.TrySetResult();
+        }
+    }
+
+    private static async Task DeactivateAndDisposeAsync(
+        PluginHost host,
+        LauncherModuleSet modules)
+    {
+        try
+        {
+            await host.DeactivateAsync().ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -69,7 +130,7 @@ internal sealed class PendingGeneration : IAsyncDisposable
         }
         finally
         {
-            Modules.Dispose();
+            modules.Dispose();
         }
     }
 }
@@ -272,11 +333,54 @@ internal static class LauncherGenerationFactory
         ArgumentNullException.ThrowIfNull(reloadCatalog);
         var services = generation.Services;
         dispatcher ??= new ModuleOperationDispatcher(generation.Placement);
+        try
+        {
+            launcher.Runtime.RegisterTeardown(generation.TeardownCompleted.Task);
+        }
+        catch (InvalidOperationException exception)
+        {
+            // An abandoned reload can reach generation construction after the host runtime has
+            // sealed teardown. Surface a clean disposed-host rejection; the reload caller disposes
+            // the pending generation (host + modules + teardown signal) on this failure.
+            throw new ObjectDisposedException(
+                nameof(GenerationManager),
+                $"Cannot build a generation after host runtime teardown started: {exception.Message}");
+        }
+        var packRevocation = generation.Revocations is { } verifiedRevocations
+            && string.IsNullOrWhiteSpace(generation.RevocationError)
+            ? new DiagnosticPackRevocation(verifiedRevocations.Match, verified: true)
+            : new DiagnosticPackRevocation(
+                null,
+                verified: false,
+                generation.RevocationError ?? "no verified revocation list is available");
+        var packCatalog = new DiagnosticPackCatalog(
+            launcher.Runtime.ModuleDeployment.AssetRoot,
+            packRevocation);
+        var games = services.Require<IGameStatusRegistry>();
+        var launchOutputs = launcher.Runtime.LaunchOutputs;
+        var launchOutputRoot = Path.Combine(launcher.Runtime.Paths.RuntimeRoot, "launch-outputs");
+        var diagnosticsWorkflow = new DiagnosticsWorkflow(
+            games,
+            packCatalog,
+            launchOutputs,
+            launchOutputRoot);
+        var snapshotStore = new DiagnosticSessionSnapshotStore(
+            Path.Combine(launcher.Runtime.Paths.Data, "diagnostics", "last"));
+        var diagnostics = new InstanceDiagnosticsService(
+            diagnosticsWorkflow,
+            packCatalog,
+            snapshotStore,
+            launchOutputs,
+            launchOutputRoot,
+            launcher.Time);
+        var diagnosticsProbe = new DiagnosticPackDoctorProbe(packCatalog);
         var doctor = services.Find<IProductDoctor>();
         if (doctor is ProductDoctor existingDoctor)
         {
             doctor = new ProductDoctor(
-                existingDoctor.Probes.Concat(generation.Modules.DoctorProbes));
+                existingDoctor.Probes
+                    .Append(diagnosticsProbe)
+                    .Concat(generation.Modules.DoctorProbes));
         }
         else if (doctor is null)
         {
@@ -291,12 +395,17 @@ internal static class LauncherGenerationFactory
                     generation.Modules.Errors,
                     generation.Modules.Modules.Count),
             };
+            probes.Add(diagnosticsProbe);
             probes.AddRange(generation.Modules.DoctorProbes);
             doctor = new ProductDoctor(probes);
         }
+        var launch = services.Find<LaunchWorkflow>();
+        launch?.ConfigureSessionStopObserver(
+            (stop, token) => diagnostics.CaptureSessionStopAsync(stop, token),
+            () => snapshotStore.ReserveCaptureOrdinal(TimeSpan.FromMilliseconds(250)));
         return new ApplicationApiDependencies
         {
-            Games = services.Require<IGameStatusRegistry>(),
+            Games = games,
             Targets = services.Find<IGameTargetRegistry>(),
             Checkpoints = services.Find<IGameTargetCheckpoints>(),
             Stats = services.Find<IPlayStats>(),
@@ -307,7 +416,8 @@ internal static class LauncherGenerationFactory
             Settings = services.Find<ISettingsService>(),
             LocalIdentities = services.Find<ILocalIdentities>(),
             Doctor = doctor,
-            Launch = services.Find<LaunchWorkflow>(),
+            Diagnostics = diagnostics,
+            Launch = launch,
             ContentUpdates = services.Find<ContentUpdateWorkflow>(),
             ContentPacks = services.Find<ContentPackWorkflow>(),
             Modules = new GenerationModuleCatalogSource(

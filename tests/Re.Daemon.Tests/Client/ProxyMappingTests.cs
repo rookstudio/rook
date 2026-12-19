@@ -6,6 +6,7 @@ using Re.Application;
 using Re.Application.Doctor;
 using Re.Daemon.Client;
 using Re.Daemon.Protocol;
+using Re.Daemon.Tests.Protocol;
 using Re.Product;
 using Re.Product.Api;
 
@@ -81,6 +82,38 @@ public sealed class ProxyMappingTests
                 new DoctorReportReply(report),
                 client => client.GetDoctorReportAsync(),
                 report);
+        }
+        {
+            var query = new InstanceDiagnosticsQuery("game-A", "inst-1", "log", 150);
+            var report = ProtocolTestData.DiagnosticsReport();
+            await ReplyCaseAsync<InstanceDiagnosticsReply, InstanceDiagnosticsReport>(
+                covered,
+                nameof(DaemonClient.QueryInstanceDiagnosticsAsync),
+                new QueryInstanceDiagnosticsCall(query),
+                new InstanceDiagnosticsReply(report),
+                client => client.QueryInstanceDiagnosticsAsync(query),
+                report);
+        }
+        {
+            var report = ProtocolTestData.DiagnosticsReport();
+            await ReplyCaseAsync<LastInstanceDiagnosticsReply, InstanceDiagnosticsReport?>(
+                covered,
+                nameof(DaemonClient.GetLastInstanceDiagnosticsAsync),
+                new GetLastInstanceDiagnosticsCall("game-A", "inst-1"),
+                new LastInstanceDiagnosticsReply(report),
+                client => client.GetLastInstanceDiagnosticsAsync("game-A", "inst-1"),
+                report);
+        }
+        {
+            var query = new InstanceLogQuery("game-A", "inst-1", "log", 150, "warn", "needle");
+            var tail = ProtocolTestData.InstanceLogTail();
+            await ReplyCaseAsync<InstanceLogReply, InstanceLogTail>(
+                covered,
+                nameof(DaemonClient.ReadInstanceLogAsync),
+                new ReadInstanceLogCall(query),
+                new InstanceLogReply(tail),
+                client => client.ReadInstanceLogAsync(query),
+                tail);
         }
         {
             var query = new TargetsQuery("game-A", GameTargetKind.Instance, "cap-X", pageRequest);

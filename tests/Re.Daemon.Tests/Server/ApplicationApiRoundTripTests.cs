@@ -634,6 +634,116 @@ public sealed class ApplicationApiRoundTripTests
     }
 
     [Fact]
+    public async Task Daemon_client_roundtrips_instance_diagnostics_and_bounded_log_reads()
+    {
+        await using var fixture = await ServerFixture.CreateAsync();
+        await fixture.StartServerAsync();
+        await using var client = fixture.CreateClient();
+
+        var report = await client.QueryInstanceDiagnosticsAsync(
+                new InstanceDiagnosticsQuery(
+                    ServerFixtureGame.GameIdValue,
+                    ServerFixtureGame.InstanceIdValue,
+                    SourceId: "latest",
+                    TailLines: 200))
+            .WaitAsync(Timeout);
+        report.GameId.Should().Be(ServerFixtureGame.GameIdValue);
+        report.InstanceId.Should().Be(ServerFixtureGame.InstanceIdValue);
+        report.FromLastRun.Should().BeFalse();
+        report.Stale.Should().BeFalse();
+        report.Findings.Should().ContainSingle(
+            finding => finding.Code == "fixture.diagnostic"
+                && finding.Severity == ApiSeverity.Warning);
+        report.Sources.Should().ContainSingle(source => source.Id == "latest");
+        report.CatalogGeneration.Should().NotBeNullOrWhiteSpace();
+        report.DaemonEpoch.Should().NotBeNullOrWhiteSpace();
+
+        var last = await client.GetLastInstanceDiagnosticsAsync(
+                ServerFixtureGame.GameIdValue,
+                ServerFixtureGame.InstanceIdValue)
+            .WaitAsync(Timeout);
+        last.Should().BeNull("no session-stop snapshot was persisted in this fixture");
+
+        var tail = await client.ReadInstanceLogAsync(
+                new InstanceLogQuery(
+                    ServerFixtureGame.GameIdValue,
+                    ServerFixtureGame.InstanceIdValue,
+                    SourceId: "latest",
+                    TailLines: 50))
+            .WaitAsync(Timeout);
+        tail.Source.Should().NotBeNull();
+        tail.Source!.Id.Should().Be("latest");
+        tail.Lines.Should().NotBeEmpty();
+        tail.Lines.Should().OnlyContain(line => !line.Text.Contains("secretfixturetoken123"));
+        tail.Lines.Should().Contain(line => line.Text.Contains("***"));
+
+        var missingSource = await ClientTestData.CaptureApiExceptionAsync(
+            () => client.ReadInstanceLogAsync(
+                    new InstanceLogQuery(
+                        ServerFixtureGame.GameIdValue,
+                        ServerFixtureGame.InstanceIdValue,
+                        SourceId: "not-declared"))
+                .WaitAsync(Timeout));
+        missingSource.Error.Code.Should().Be(DiagnosticErrorCodes.NoSource);
+    }
+
+    [Fact]
+    public async Task Worst_case_diagnostics_and_log_replies_fit_the_ordinary_reply_frame()
+    {
+        await using var fixture = await ServerFixture.CreateAsync();
+        await File.WriteAllTextAsync(
+            fixture.Game.DiagnosticsLogPath,
+            string.Join('\n', Enumerable.Repeat(new string('é', 2500), 300)) + "\n");
+        fixture.Game.DiagnosticsFindings = Enumerable.Range(0, 100)
+            .Select(index => new DiagnosticFinding(
+                $"fixture.oversized{index:D3}",
+                DiagnosticSeverities.Warning,
+                new string('é', 300),
+                new string('é', 1200))
+            {
+                Evidence = Enumerable.Range(0, 5)
+                    .Select(line => new DiagnosticEvidence(
+                        "latest",
+                        line + 1,
+                        new string('é', 500)))
+                    .ToArray(),
+            })
+            .ToArray();
+        await fixture.StartServerAsync();
+        await using var client = fixture.CreateClient();
+
+        var tail = await client.ReadInstanceLogAsync(
+                new InstanceLogQuery(
+                    ServerFixtureGame.GameIdValue,
+                    ServerFixtureGame.InstanceIdValue,
+                    SourceId: "latest",
+                    TailLines: 5000))
+            .WaitAsync(Timeout);
+        tail.Truncated.Should().BeTrue();
+        tail.Lines.Should().NotBeEmpty().And.HaveCountLessThan(300);
+        var logFrame = DaemonWireWriter.Prepare(
+            DaemonFrameKind.Reply,
+            1,
+            new InstanceLogReply(tail));
+        logFrame.Body.Length.Should().BeLessThanOrEqualTo(DaemonLimits.MaxCallFrameBytes);
+
+        var report = await client.QueryInstanceDiagnosticsAsync(
+                new InstanceDiagnosticsQuery(
+                    ServerFixtureGame.GameIdValue,
+                    ServerFixtureGame.InstanceIdValue,
+                    SourceId: "latest",
+                    TailLines: 200))
+            .WaitAsync(Timeout);
+        report.Truncated.Should().BeTrue();
+        report.Findings.Should().NotBeEmpty().And.HaveCountLessThan(100);
+        var reportFrame = DaemonWireWriter.Prepare(
+            DaemonFrameKind.Reply,
+            2,
+            new InstanceDiagnosticsReply(report));
+        reportFrame.Body.Length.Should().BeLessThanOrEqualTo(DaemonLimits.MaxCallFrameBytes);
+    }
+
+    [Fact]
     public void Bounded_module_page_reply_fits_the_ordinary_frame_limit()
     {
         var page = new ModulesPage(

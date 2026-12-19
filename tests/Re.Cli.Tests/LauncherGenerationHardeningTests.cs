@@ -14,8 +14,8 @@ using Re.Host;
 using Re.Kernel;
 using Re.Kernel.Contracts;
 using Re.LauncherHost;
-using Re.Modules;
 using Re.Module.Sdk;
+using Re.Modules;
 using Re.Platform.Local;
 using Re.Product;
 using Re.Product.Api;
@@ -439,6 +439,515 @@ public sealed class LauncherGenerationHardeningTests
         {
             TryDeleteDirectory(launch.Root);
         }
+    }
+
+    [Fact]
+    public async Task ActiveCliModuleDisposalWaitsForNonCooperativeSessionStopObserver()
+    {
+        var (runtime, root) = await CreateActiveRuntimeAsync();
+        var workflow = runtime.Launch;
+        try
+        {
+            var disposed = 0;
+            var moduleDisposed = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            var moduleSet = new LauncherModuleSet();
+            moduleSet.Track(new CleanupAction(() =>
+            {
+                Interlocked.Exchange(ref disposed, 1);
+                moduleDisposed.TrySetResult();
+            }));
+            var entered = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            var completed = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            workflow.ConfigureSessionStopObserver(async (_, _) =>
+            {
+                entered.TrySetResult();
+                try
+                {
+                    await release.Task.ConfigureAwait(false);
+                }
+                finally
+                {
+                    completed.TrySetResult();
+                }
+            });
+
+            var launch = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+                new LaunchTarget("subject", LaunchKind), AllowLaunch: true));
+            launch.Succeeded.Should().BeTrue();
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            var dispose = ActiveComposition.DisposeActiveModulesAsync(runtime, moduleSet).AsTask();
+            await Task.Delay(100);
+            dispose.IsCompleted.Should().BeFalse(
+                "active CLI module teardown waits for the background observer");
+            Volatile.Read(ref disposed).Should().Be(0);
+            moduleDisposed.Task.IsCompleted.Should().BeFalse();
+
+            release.TrySetResult();
+            await dispose.WaitAsync(TimeSpan.FromSeconds(10));
+            await completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await moduleDisposed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Volatile.Read(ref disposed).Should().Be(1);
+        }
+        finally
+        {
+            runtime.Dispose();
+            TryDeleteDirectory(root);
+        }
+    }
+
+    [Fact]
+    public async Task ActiveCliCleanupHandlesAlreadyDisposedRuntimeAndStillDisposesModules()
+    {
+        var (runtime, root) = await CreateActiveRuntimeAsync();
+        var workflow = runtime.Launch;
+        try
+        {
+            var disposed = 0;
+            var moduleDisposed = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            var moduleSet = new LauncherModuleSet();
+            moduleSet.Track(new CleanupAction(() =>
+            {
+                Interlocked.Exchange(ref disposed, 1);
+                moduleDisposed.TrySetResult();
+            }));
+            var entered = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            var cancelled = 0;
+            var completed = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            workflow.ConfigureSessionStopObserver(async (_, token) =>
+            {
+                entered.TrySetResult();
+                try
+                {
+                    await Task.Delay(Timeout.Infinite, token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    Interlocked.Exchange(ref cancelled, 1);
+                }
+                finally
+                {
+                    completed.TrySetResult();
+                }
+            });
+
+            var launch = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+                new LaunchTarget("subject", LaunchKind), AllowLaunch: true));
+            launch.Succeeded.Should().BeTrue();
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            runtime.Dispose();
+            await ActiveComposition.DisposeActiveModulesAsync(runtime, moduleSet)
+                .AsTask()
+                .WaitAsync(TimeSpan.FromSeconds(5));
+            await completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await moduleDisposed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Volatile.Read(ref cancelled).Should().Be(1);
+            Volatile.Read(ref disposed).Should().Be(1);
+            workflow.ActiveSessionStopObservers.Should().Be(0);
+        }
+        finally
+        {
+            runtime.Dispose();
+            TryDeleteDirectory(root);
+        }
+    }
+
+    [Fact]
+    public async Task DaemonGenerationUnloadWaitsForNonCooperativeSessionStopObserver()
+    {
+        var (workflow, root) = await CreateSessionStopLaunchWorkflowAsync();
+        try
+        {
+            var disposed = 0;
+            var moduleDisposed = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            var moduleSet = new LauncherModuleSet();
+            moduleSet.Track(new CleanupAction(() =>
+            {
+                Interlocked.Exchange(ref disposed, 1);
+                moduleDisposed.TrySetResult();
+            }));
+            await using var fixture = await LauncherGenerationFixture.CreateAsync(
+                (launcher, trust, ct) => Task.FromResult(LauncherGenerationTestFactory.Pending(
+                    launcher,
+                    trust,
+                    "gen-observer-retention",
+                    new FixtureGame(),
+                    configureServices: services => services.Provide(workflow),
+                    modules: moduleSet)));
+            var generation = fixture.Current;
+            var entered = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            var completed = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            workflow.ConfigureSessionStopObserver(async (_, _) =>
+            {
+                entered.TrySetResult();
+                try
+                {
+                    await release.Task.ConfigureAwait(false);
+                }
+                finally
+                {
+                    completed.TrySetResult();
+                }
+            });
+
+            var launch = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+                new LaunchTarget("subject", LaunchKind), AllowLaunch: true));
+            launch.Succeeded.Should().BeTrue();
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            var dispose = generation.DisposeAsync().AsTask();
+            await Task.Delay(100);
+            dispose.IsCompleted.Should().BeFalse(
+                "generation teardown must defer module unload while module code can still run");
+            generation.Disposed.IsCompleted.Should().BeFalse();
+            Volatile.Read(ref disposed).Should().Be(0);
+            moduleDisposed.Task.IsCompleted.Should().BeFalse();
+
+            release.TrySetResult();
+            await dispose.WaitAsync(TimeSpan.FromSeconds(10));
+            await completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await moduleDisposed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await generation.Disposed.WaitAsync(TimeSpan.FromSeconds(5));
+            Volatile.Read(ref disposed).Should().Be(1);
+        }
+        finally
+        {
+            TryDeleteDirectory(root);
+        }
+    }
+
+    [Fact]
+    public async Task ActiveCliCleanupReturnsWithinBoundAndDefersModuleDisposalForNeverCompletingObserver()
+    {
+        var (runtime, root) = await CreateActiveRuntimeAsync();
+        var workflow = runtime.Launch;
+        try
+        {
+            var disposed = 0;
+            var cleanupSawDisposedRuntime = 0;
+            var moduleDisposed = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            var completed = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            var moduleSet = new LauncherModuleSet();
+            moduleSet.Track(new CleanupAction(() =>
+            {
+                if (runtime.ResourcesDisposed)
+                    Interlocked.Exchange(ref cleanupSawDisposedRuntime, 1);
+                Interlocked.Exchange(ref disposed, 1);
+                moduleDisposed.TrySetResult();
+            }));
+            var entered = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            workflow.ConfigureSessionStopObserver(async (_, _) =>
+            {
+                entered.TrySetResult();
+                try
+                {
+                    await release.Task.ConfigureAwait(false);
+                }
+                finally
+                {
+                    completed.TrySetResult();
+                }
+            });
+
+            var launch = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+                new LaunchTarget("subject", LaunchKind), AllowLaunch: true));
+            launch.Succeeded.Should().BeTrue();
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            var watch = Stopwatch.StartNew();
+            await ActiveComposition.DisposeActiveModulesAsync(runtime, moduleSet)
+                .AsTask()
+                .WaitAsync(TimeSpan.FromSeconds(5));
+            watch.Stop();
+            watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(3));
+            runtime.Dispose();
+            runtime.ResourcesDisposed.Should().BeFalse(
+                "runtime services wait for deferred module cleanup before disposal");
+            Volatile.Read(ref disposed).Should().Be(0,
+                "modules must remain loaded while the non-cooperative observer is still running");
+            moduleDisposed.Task.IsCompleted.Should().BeFalse();
+
+            release.TrySetResult();
+            await completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await moduleDisposed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitForAsync(() => runtime.ResourcesDisposed, TimeSpan.FromSeconds(5));
+            Volatile.Read(ref disposed).Should().Be(1);
+            Volatile.Read(ref cleanupSawDisposedRuntime).Should().Be(0,
+                "module cleanup must observe runtime services still alive");
+            workflow.ActiveSessionStopObservers.Should().Be(0);
+        }
+        finally
+        {
+            runtime.Dispose();
+            TryDeleteDirectory(root);
+        }
+    }
+
+    [Fact]
+    public async Task DaemonGenerationDisposeReturnsWithinBoundAndDefersUnloadForNeverCompletingObserver()
+    {
+        var (workflow, root) = await CreateSessionStopLaunchWorkflowAsync();
+        try
+        {
+            var disposed = 0;
+            var cleanupSawDisposedRuntime = 0;
+            HostRuntime? fixtureRuntime = null;
+            var moduleDisposed = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            var moduleSet = new LauncherModuleSet();
+            moduleSet.Track(new CleanupAction(() =>
+            {
+                if (fixtureRuntime is not null && fixtureRuntime.ResourcesDisposed)
+                    Interlocked.Exchange(ref cleanupSawDisposedRuntime, 1);
+                Interlocked.Exchange(ref disposed, 1);
+                moduleDisposed.TrySetResult();
+            }));
+            await using var fixture = await LauncherGenerationFixture.CreateAsync(
+                (launcher, trust, ct) => Task.FromResult(LauncherGenerationTestFactory.Pending(
+                    launcher,
+                    trust,
+                    "gen-observer-bounded-dispose",
+                    new FixtureGame(),
+                    configureServices: services => services.Provide(workflow),
+                    modules: moduleSet)));
+            var generation = fixture.Current;
+            fixtureRuntime = fixture.Runtime;
+            var entered = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            var completed = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            workflow.ConfigureSessionStopObserver(async (_, _) =>
+            {
+                entered.TrySetResult();
+                try
+                {
+                    await release.Task.ConfigureAwait(false);
+                }
+                finally
+                {
+                    completed.TrySetResult();
+                }
+            });
+
+            var launch = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+                new LaunchTarget("subject", LaunchKind), AllowLaunch: true));
+            launch.Succeeded.Should().BeTrue();
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            var watch = Stopwatch.StartNew();
+            await generation.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+            watch.Stop();
+            watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(3));
+            await generation.Disposed.WaitAsync(TimeSpan.FromSeconds(5));
+            fixture.Runtime.Dispose();
+            fixture.Runtime.ResourcesDisposed.Should().BeFalse(
+                "runtime resources wait for deferred generation teardown");
+            Volatile.Read(ref disposed).Should().Be(0,
+                "retired generation must retain modules/ALC while observer code still runs");
+            moduleDisposed.Task.IsCompleted.Should().BeFalse();
+
+            release.TrySetResult();
+            await completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await moduleDisposed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitForAsync(() => fixture.Runtime.ResourcesDisposed, TimeSpan.FromSeconds(5));
+            Volatile.Read(ref disposed).Should().Be(1);
+            Volatile.Read(ref cleanupSawDisposedRuntime).Should().Be(0,
+                "generation module cleanup must observe runtime services still alive");
+            workflow.ActiveSessionStopObservers.Should().Be(0);
+        }
+        finally
+        {
+            TryDeleteDirectory(root);
+        }
+    }
+
+    [Fact]
+    public async Task Host_runtime_dispose_seals_registration_and_waits_accepted_teardowns()
+    {
+        var (runtime, root) = await CreateActiveRuntimeAsync();
+        try
+        {
+            var anchor = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            runtime.RegisterTeardown(anchor.Task).Should().BeTrue();
+            var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var outcomes = Enumerable.Range(0, 16)
+                .Select(_ => Task.Run(async () =>
+                {
+                    await start.Task.ConfigureAwait(false);
+                    try
+                    {
+                        return runtime.RegisterTeardown(second.Task)
+                            ? "accepted"
+                            : "rejected";
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        return "rejected";
+                    }
+                }))
+                .ToArray();
+
+            start.SetResult();
+            runtime.Dispose();
+            var results = await Task.WhenAll(outcomes).WaitAsync(TimeSpan.FromSeconds(5));
+            results.Should().OnlyContain(result =>
+                result == "accepted" || result == "rejected");
+            runtime.ResourcesDisposed.Should().BeFalse(
+                "the registered anchor teardown is still pending");
+
+            Action lateWhilePending = () => runtime.RegisterTeardown(Task.CompletedTask);
+            lateWhilePending.Should().Throw<InvalidOperationException>();
+
+            anchor.SetResult();
+            if (results.Contains("accepted"))
+            {
+                await Task.Delay(50);
+                runtime.ResourcesDisposed.Should().BeFalse(
+                    "concurrently accepted registrations are also awaited");
+            }
+            second.SetResult();
+            await WaitForAsync(() => runtime.ResourcesDisposed, TimeSpan.FromSeconds(5));
+
+            Action lateAfterDisposal = () => runtime.RegisterTeardown(Task.CompletedTask);
+            lateAfterDisposal.Should().Throw<InvalidOperationException>(
+                "registration stays sealed after resource disposal");
+        }
+        finally
+        {
+            runtime.Dispose();
+            TryDeleteDirectory(root);
+        }
+    }
+
+    [Fact]
+    public async Task Host_runtime_prunes_completed_teardown_registrations()
+    {
+        var (runtime, root) = await CreateActiveRuntimeAsync();
+        try
+        {
+            for (var index = 0; index < 200; index++)
+            {
+                var completion = new TaskCompletionSource(
+                    TaskCreationOptions.RunContinuationsAsynchronously);
+                runtime.RegisterTeardown(completion.Task).Should().BeTrue();
+                completion.SetResult();
+            }
+            await WaitForAsync(
+                () => runtime.PendingTeardownCount == 0,
+                TimeSpan.FromSeconds(5));
+            runtime.PendingTeardownCount.Should().Be(0,
+                "completed teardown registrations must not accumulate across generations");
+            runtime.RegisterTeardown(Task.CompletedTask).Should().BeFalse(
+                "already-completed teardown tasks are not retained");
+            runtime.PendingTeardownCount.Should().Be(0);
+        }
+        finally
+        {
+            runtime.Dispose();
+            TryDeleteDirectory(root);
+        }
+    }
+
+    [Fact]
+    public async Task Host_runtime_dispose_races_register_without_losing_accepted_work()
+    {
+        for (var iteration = 0; iteration < 5; iteration++)
+        {
+            var (runtime, root) = await CreateActiveRuntimeAsync();
+            try
+            {
+                var pending = new TaskCompletionSource(
+                    TaskCreationOptions.RunContinuationsAsynchronously);
+                var start = new TaskCompletionSource(
+                    TaskCreationOptions.RunContinuationsAsynchronously);
+                var registration = Task.Run(async () =>
+                {
+                    await start.Task.ConfigureAwait(false);
+                    try
+                    {
+                        return runtime.RegisterTeardown(pending.Task);
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        return false;
+                    }
+                });
+                start.SetResult();
+                runtime.Dispose();
+                var accepted = await registration.WaitAsync(TimeSpan.FromSeconds(5));
+                if (accepted)
+                {
+                    await Task.Delay(20);
+                    runtime.ResourcesDisposed.Should().BeFalse(
+                        "an accepted concurrent registration must be awaited before disposal");
+                }
+                pending.SetResult();
+                await WaitForAsync(() => runtime.ResourcesDisposed, TimeSpan.FromSeconds(5));
+                Action late = () => runtime.RegisterTeardown(Task.CompletedTask);
+                late.Should().Throw<InvalidOperationException>();
+            }
+            finally
+            {
+                runtime.Dispose();
+                TryDeleteDirectory(root);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task GenerationBuildAfterHostDisposedRejectsCleanlyAndDisposesPendingModules()
+    {
+        var loads = 0;
+        var disposed = 0;
+        var moduleDisposed = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var reloadModules = new LauncherModuleSet();
+        reloadModules.Track(new CleanupAction(() =>
+        {
+            Interlocked.Exchange(ref disposed, 1);
+            moduleDisposed.TrySetResult();
+        }));
+        await using var fixture = await LauncherGenerationFixture.CreateAsync(
+            (launcher, trust, ct) =>
+            {
+                var load = Interlocked.Increment(ref loads);
+                return Task.FromResult(LauncherGenerationTestFactory.Pending(
+                    launcher,
+                    trust,
+                    $"gen-host-disposed-{load}",
+                    new FixtureGame(),
+                    modules: load == 2 ? reloadModules : null));
+            });
+
+        fixture.Runtime.Dispose();
+        var reload = fixture.Launcher.Generations.ReloadAsync();
+        var act = () => reload.WaitAsync(TimeSpan.FromSeconds(5));
+        await act.Should().ThrowAsync<ObjectDisposedException>();
+        await moduleDisposed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Volatile.Read(ref disposed).Should().Be(1);
+        loads.Should().Be(2);
     }
 
     [Fact]
@@ -919,6 +1428,68 @@ public sealed class LauncherGenerationHardeningTests
             {
             }
         }
+    }
+
+    private static async Task<(HostRuntime Runtime, string Root)> CreateActiveRuntimeAsync()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"rook-active-stop-{Guid.NewGuid():N}");
+        try
+        {
+            var paths = ProductPaths.FromProfileRoot(root);
+            var creation = await HostRuntime.CreateAsync(
+                ["--profile", root, "--no-color", "daemon", "run"],
+                paths,
+                new KernelWorkspace(paths.KernelWorkspace),
+                new SqliteAppStore(paths.Store),
+                new LauncherHostOptions(),
+                configurePlatformPlugins: null,
+                allowDevelopmentWithoutInventory: true);
+            if (creation.RecoveryError is not null)
+                throw new InvalidOperationException(creation.RecoveryError);
+            var runtime = creation.Runtime
+                ?? throw new InvalidOperationException("The host runtime was not created.");
+            try
+            {
+                var executable = TestProcess.Executable(Path.Combine(root, "fixture"), "exit 0");
+                var runner = new RecordingLaunch(executable);
+                runtime.Host.AddPlugin(
+                    new PluginId("test.launch"),
+                    new HardeningLaunchPlugin(LaunchKind, runner),
+                    TrustLevel.Signed);
+                await runtime.Host.BuildAsync();
+                Directory.CreateDirectory(Path.Combine(runtime.Workspace.World, "subject"));
+                return (runtime, root);
+            }
+            catch
+            {
+                runtime.Dispose();
+                throw;
+            }
+        }
+        catch
+        {
+            TryDeleteDirectory(root);
+            throw;
+        }
+    }
+
+    private static async Task<(LaunchWorkflow Workflow, string Root)> CreateSessionStopLaunchWorkflowAsync()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"rook-session-stop-{Guid.NewGuid():N}");
+        var executable = TestProcess.Executable(Path.Combine(root, "fixture"), "exit 0");
+        var runner = new RecordingLaunch(executable);
+        var host = SurfaceFixture.NewHost(
+            (PlatformVocabularyPlugin.PluginId, new PlatformVocabularyPlugin(), TrustLevel.Trusted),
+            (new PluginId("test.launch"), new HardeningLaunchPlugin(LaunchKind, runner), TrustLevel.Signed));
+        await host.BuildAsync();
+        var workspace = new KernelWorkspace(Path.Combine(root, "workspace"));
+        Directory.CreateDirectory(Path.Combine(workspace.World, "subject"));
+        return (new LaunchWorkflow(host, workspace), root);
+    }
+
+    private sealed class CleanupAction(Action dispose) : IDisposable
+    {
+        public void Dispose() => dispose();
     }
 
     private static async Task<LaunchFixture> CreateLaunchWorkflowAsync(string extensionId)

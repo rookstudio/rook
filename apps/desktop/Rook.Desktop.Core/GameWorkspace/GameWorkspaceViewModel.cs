@@ -1,6 +1,7 @@
 using Re.Product;
 using Re.Product.Api;
 using Rook.Desktop.Core.Common;
+using Rook.Desktop.Core.Diagnostics;
 using Rook.Desktop.Core.Errors;
 using Rook.Desktop.Core.State;
 
@@ -80,6 +81,8 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
         _state = state;
         _pageSize = pageSize;
         _lastResetVersion = state?.ResetVersion ?? -1;
+        Diagnostics = new InstanceDiagnosticsViewModel(api, state);
+        Diagnostics.Changed += OnDiagnosticsChanged;
         if (state is not null)
         {
             _cache = new QueryCache(state);
@@ -92,6 +95,9 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
 
     /// <summary>Raised after any observable workspace state changes.</summary>
     public event Action? Changed;
+
+    /// <summary>Read-only instance diagnostics and bounded log surface for the selected target.</summary>
+    public InstanceDiagnosticsViewModel Diagnostics { get; }
 
     /// <summary>Selected game id, or null when no game is selected.</summary>
     public string? GameId
@@ -538,6 +544,7 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
         oldCompletion?.TrySetResult();
         if (oldFeeds is not null)
             oldFeeds.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        SyncDiagnosticsTarget();
         if (started is { } pending)
             LaunchWorkspaceLoad(pending);
         await loadTask.WaitAsync(ct).ConfigureAwait(false);
@@ -588,6 +595,7 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
         oldCompletion?.TrySetResult();
         if (oldFeeds is not null)
             oldFeeds.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        SyncDiagnosticsTarget();
         RaiseChanged();
     }
 
@@ -691,7 +699,10 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
             }
         }
         if (changed)
+        {
+            SyncDiagnosticsTarget();
             RaiseChanged();
+        }
     }
 
     /// <summary>Selects a content profile instance and loads its readonly deployment state.</summary>
@@ -722,6 +733,7 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
                 && _deploymentError is null
                 && !_isLoadingDeployment;
         }
+        SyncDiagnosticsTarget();
         RaiseChanged();
         if (alreadyLoaded)
             return;
@@ -937,6 +949,8 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
             _state.DomainInvalidated -= OnDomainInvalidated;
             _state.StampChanged -= OnStampChanged;
         }
+        Diagnostics.Changed -= OnDiagnosticsChanged;
+        Diagnostics.Dispose();
         _cache?.Dispose();
     }
 
@@ -1536,6 +1550,7 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
                 force: true,
                 CancellationToken.None));
         }
+        SyncDiagnosticsTarget();
         RaiseChanged();
     }
 
@@ -1778,6 +1793,28 @@ public sealed class GameWorkspaceViewModel : ObservableObject, IDisposable
         or ContentErrorCodes.NoGame
         or ContentErrorCodes.NoInstance
         or ApiErrorCodes.CapabilityUnavailable;
+
+    private void OnDiagnosticsChanged() => RaiseChanged();
+
+    private void SyncDiagnosticsTarget()
+    {
+        string? gameId;
+        string? instanceId;
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                gameId = null;
+                instanceId = null;
+            }
+            else
+            {
+                gameId = _gameId;
+                instanceId = _selectedInstanceId;
+            }
+        }
+        Diagnostics.SetTarget(gameId, instanceId);
+    }
 
     private void RaiseChanged()
     {

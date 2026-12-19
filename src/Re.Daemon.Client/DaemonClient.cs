@@ -101,6 +101,43 @@ public sealed partial class DaemonClient : IApplicationApi, IDaemonControl, IAsy
     }
 
     /// <inheritdoc />
+    public async Task<InstanceDiagnosticsReport> QueryInstanceDiagnosticsAsync(
+        InstanceDiagnosticsQuery query, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        var reply = await CallAsync<InstanceDiagnosticsReply>(
+            new QueryInstanceDiagnosticsCall(query), retryable: true, _options.CallTimeout, ct)
+            .ConfigureAwait(false);
+        return reply.Value;
+    }
+
+    /// <inheritdoc />
+    public async Task<InstanceDiagnosticsReport?> GetLastInstanceDiagnosticsAsync(
+        string gameId, string instanceId, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(gameId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(instanceId);
+        var reply = await CallAsync<LastInstanceDiagnosticsReply>(
+            new GetLastInstanceDiagnosticsCall(gameId, instanceId),
+            retryable: true,
+            _options.CallTimeout,
+            ct)
+            .ConfigureAwait(false);
+        return reply.Value;
+    }
+
+    /// <inheritdoc />
+    public async Task<InstanceLogTail> ReadInstanceLogAsync(
+        InstanceLogQuery query, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        var reply = await CallAsync<InstanceLogReply>(
+            new ReadInstanceLogCall(query), retryable: true, _options.CallTimeout, ct)
+            .ConfigureAwait(false);
+        return reply.Value;
+    }
+
+    /// <inheritdoc />
     public async Task<Page<GameTarget>> QueryTargetsAsync(
         TargetsQuery query, CancellationToken ct = default)
     {

@@ -212,7 +212,8 @@ public sealed class DesktopComposition : IAsyncDisposable
                 | DaemonCapabilities.OperationWatch
                 | DaemonCapabilities.DaemonControl
                 | DaemonCapabilities.Reload
-                | DaemonCapabilities.Drain,
+                | DaemonCapabilities.Drain
+                | DaemonCapabilities.Diagnostics,
             Launcher = launcher,
             AutoStart = autoStart,
         };

@@ -5,6 +5,94 @@
              x:Class="Rook.Desktop.App.Views.GameWorkspaceView"
              x:DataType="vm:GameWorkspaceScreenViewModel"
              x:CompileBindings="True">
+  <UserControl.Resources>
+    <DataTemplate x:Key="DiagnosticsFindingTemplate" x:DataType="vm:DiagnosticsFindingRowViewModel">
+      <Border Classes="rook-subtle" Margin="0,2">
+        <StackPanel Spacing="4">
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Content="{Binding ExpandLabel}"
+                    Command="{Binding ToggleExpandedCommand}" />
+            <Grid ColumnDefinitions="Auto,*,*">
+              <TextBlock Grid.Column="0" Text="{Binding SeverityLabel}" FontWeight="SemiBold"
+                         Margin="0,0,8,0" />
+              <TextBlock Grid.Column="1" Text="{Binding Code}" Classes="rook-muted"
+                         TextWrapping="Wrap" Margin="0,0,8,0" />
+              <TextBlock Grid.Column="2" Text="{Binding Title}" FontWeight="SemiBold"
+                         TextWrapping="Wrap" />
+            </Grid>
+          </DockPanel>
+          <StackPanel Spacing="3" IsVisible="{Binding IsExpanded}">
+            <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding ConfidenceText}" Classes="rook-muted" />
+            <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding HasPackId}">
+              <TextBlock Grid.Column="0" Text="Rule pack:" Classes="rook-muted"
+                         Margin="0,0,8,0" />
+              <TextBlock Grid.Column="1" Text="{Binding PackId}" Classes="rook-muted"
+                         TextWrapping="Wrap" />
+            </Grid>
+            <StackPanel Spacing="2" IsVisible="{Binding HasEvidence}">
+              <TextBlock Text="Evidence" Classes="rook-muted" FontWeight="SemiBold" />
+              <ItemsControl ItemsSource="{Binding Evidence}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:DiagnosticsEvidenceRowViewModel">
+                    <Border Classes="rook-subtle" Margin="0,1">
+                      <StackPanel Spacing="2">
+                        <Grid ColumnDefinitions="*,Auto">
+                          <TextBlock Grid.Column="0" Text="{Binding SourceName}" FontWeight="SemiBold"
+                                     TextWrapping="Wrap" />
+                          <TextBlock Grid.Column="1" Text="{Binding LineText}" Classes="rook-muted"
+                                     IsVisible="{Binding HasLine}" Margin="8,0,0,0" />
+                        </Grid>
+                        <TextBlock Text="{Binding Excerpt}" TextWrapping="Wrap" />
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+            <ItemsControl ItemsSource="{Binding Actions}" IsVisible="{Binding HasActions}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <WrapPanel Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:DiagnosticsActionViewModel">
+                  <Button Content="{Binding Label}" Command="{Binding Command}"
+                          IsEnabled="{Binding CanExecute}" Margin="0,0,6,0" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+    <DataTemplate x:Key="DiagnosticsNoticeTemplate" x:DataType="vm:DiagnosticsNoticeViewModel">
+      <TextBlock Text="{Binding Text}" TextWrapping="Wrap" Classes="rook-muted" Margin="0,1" />
+    </DataTemplate>
+    <DataTemplate x:Key="DiagnosticsSourceTemplate" x:DataType="vm:DiagnosticsSourceRowViewModel">
+      <Border Classes="rook-subtle" Margin="0,2">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Content="Select" Command="{Binding SelectCommand}" />
+          <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,0,8,0">
+            <TextBlock Grid.Column="0" Text="{Binding Label}" FontWeight="SemiBold"
+                       TextWrapping="Wrap" Margin="0,0,8,0" />
+            <TextBlock Grid.Column="1" Text="{Binding DetailText}" Classes="rook-muted"
+                       TextWrapping="Wrap" />
+            <TextBlock Grid.Column="2" Text="selected" FontWeight="SemiBold"
+                       IsVisible="{Binding IsSelected}" Margin="8,0,0,0" />
+          </Grid>
+        </DockPanel>
+      </Border>
+    </DataTemplate>
+    <DataTemplate x:Key="DiagnosticsLogLineTemplate" x:DataType="vm:DiagnosticsLogLineViewModel">
+      <Grid ColumnDefinitions="48,64,*" Margin="0,1">
+        <TextBlock Text="{Binding LineText}" Classes="rook-muted" />
+        <TextBlock Grid.Column="1" Text="{Binding Level}" FontWeight="SemiBold" />
+        <TextBlock Grid.Column="2" Text="{Binding Text}" TextWrapping="Wrap" />
+      </Grid>
+    </DataTemplate>
+  </UserControl.Resources>
   <ScrollViewer>
     <StackPanel Spacing="10">
       <DockPanel>
@@ -77,6 +165,82 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="rook-card">
+        <StackPanel Spacing="8">
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+              <Button Content="Run diagnostics" Command="{Binding Diagnostics.RunDiagnosticsCommand}" />
+              <Button Content="Read log" Command="{Binding Diagnostics.ReadLogCommand}" />
+            </StackPanel>
+            <TextBlock Text="Diagnostics &amp; logs" FontWeight="SemiBold" />
+          </DockPanel>
+          <TextBlock Text="Local data only; nothing is uploaded. Diagnostics reads declared sources without changing the instance."
+                     Classes="rook-muted" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding Diagnostics.StateMessage}" TextWrapping="Wrap"
+                     IsVisible="{Binding Diagnostics.HasStateMessage}" />
+          <TextBlock Text="Loading diagnostics..." IsVisible="{Binding Diagnostics.IsLoading}" />
+          <Border Classes="rook-subtle" IsVisible="{Binding Diagnostics.HasError}">
+            <views:ErrorDetailView DataContext="{Binding Diagnostics.Error}" />
+          </Border>
+          <Grid ColumnDefinitions="Auto,Auto,*" IsVisible="{Binding Diagnostics.HasReport}">
+            <TextBlock Grid.Column="0" Text="{Binding Diagnostics.RunBadgeText}"
+                       FontWeight="SemiBold" Margin="0,0,10,0" />
+            <TextBlock Grid.Column="1" Text="{Binding Diagnostics.StaleText}"
+                       IsVisible="{Binding Diagnostics.IsStale}" FontWeight="SemiBold"
+                       TextWrapping="Wrap" Margin="0,0,10,0" />
+            <TextBlock Grid.Column="2" Text="{Binding Diagnostics.SessionSummary}"
+                       Classes="rook-muted" IsVisible="{Binding Diagnostics.HasSessionSummary}"
+                       TextWrapping="Wrap" />
+          </Grid>
+          <TextBlock Text="Results were truncated by host bounds."
+                     IsVisible="{Binding Diagnostics.Truncated}" Classes="rook-muted" />
+          <StackPanel Spacing="4" IsVisible="{Binding Diagnostics.HasErrorFindings}">
+            <TextBlock Text="Errors" FontWeight="SemiBold" />
+            <ItemsControl ItemsSource="{Binding Diagnostics.ErrorFindings}"
+                          ItemTemplate="{StaticResource DiagnosticsFindingTemplate}" />
+          </StackPanel>
+          <StackPanel Spacing="4" IsVisible="{Binding Diagnostics.HasWarningFindings}">
+            <TextBlock Text="Warnings" FontWeight="SemiBold" />
+            <ItemsControl ItemsSource="{Binding Diagnostics.WarningFindings}"
+                          ItemTemplate="{StaticResource DiagnosticsFindingTemplate}" />
+          </StackPanel>
+          <StackPanel Spacing="4" IsVisible="{Binding Diagnostics.HasInfoFindings}">
+            <TextBlock Text="Information" FontWeight="SemiBold" />
+            <ItemsControl ItemsSource="{Binding Diagnostics.InfoFindings}"
+                          ItemTemplate="{StaticResource DiagnosticsFindingTemplate}" />
+          </StackPanel>
+          <ItemsControl ItemsSource="{Binding Diagnostics.Warnings}"
+                        ItemTemplate="{StaticResource DiagnosticsNoticeTemplate}"
+                        IsVisible="{Binding Diagnostics.HasWarnings}" />
+          <Border Classes="rook-subtle" IsVisible="{Binding Diagnostics.HasSources}">
+            <StackPanel Spacing="6">
+              <TextBlock Text="Logs" FontWeight="SemiBold" />
+              <TextBlock Text="{Binding Diagnostics.SelectedSourceText}" Classes="rook-muted"
+                         TextWrapping="Wrap" />
+              <ItemsControl ItemsSource="{Binding Diagnostics.Sources}"
+                            ItemTemplate="{StaticResource DiagnosticsSourceTemplate}" />
+              <TextBlock Text="{Binding Diagnostics.LogSummary}" Classes="rook-muted"
+                         IsVisible="{Binding Diagnostics.HasLogLines}" />
+            </StackPanel>
+          </Border>
+          <TextBlock Text="Loading log..." IsVisible="{Binding Diagnostics.IsLoadingLog}" />
+          <Border Classes="rook-subtle" IsVisible="{Binding Diagnostics.HasLogError}">
+            <views:ErrorDetailView DataContext="{Binding Diagnostics.LogError}" />
+          </Border>
+          <TextBlock Text="{Binding Diagnostics.LogWindowNotice}"
+                     IsVisible="{Binding Diagnostics.HasLogWindowNotice}"
+                     Classes="rook-muted" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding Diagnostics.LogStateMessage}"
+                     IsVisible="{Binding Diagnostics.HasLogStateMessage}"
+                     Classes="rook-muted" TextWrapping="Wrap" />
+          <ItemsControl ItemsSource="{Binding Diagnostics.LogLines}"
+                        ItemTemplate="{StaticResource DiagnosticsLogLineTemplate}" />
+          <ItemsControl ItemsSource="{Binding Diagnostics.LogWarnings}"
+                        ItemTemplate="{StaticResource DiagnosticsNoticeTemplate}"
+                        IsVisible="{Binding Diagnostics.HasLogWarnings}" />
         </StackPanel>
       </Border>
 

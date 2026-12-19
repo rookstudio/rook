@@ -45,6 +45,9 @@ public enum DaemonCapabilities : uint
 
     /// <summary>Module-contributed typed operations.</summary>
     ModuleOperations = 2048,
+
+    /// <summary>Read-only typed instance diagnostics and bounded log tail reads.</summary>
+    Diagnostics = 4096,
 }
 
 /// <summary>First client frame on every connection: token proof, versions, client identity,

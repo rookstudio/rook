@@ -11,8 +11,8 @@ using Re.Daemon.Protocol;
 using Re.Host;
 using Re.Kernel;
 using Re.LauncherHost;
-using Re.Modules;
 using Re.Module.Sdk;
+using Re.Modules;
 using Re.Platform.Local;
 using Re.Product;
 using Re.Product.Api;
@@ -98,7 +98,7 @@ internal sealed class ServerFixture : IAsyncDisposable
             ?? throw new InvalidOperationException("The host runtime was not created.");
         var capture = new ComponentStoreCapturePlugin();
         runtime.Host.AddPlugin(ComponentStoreCapturePlugin.Id, capture, TrustLevel.Trusted);
-        return new ServerFixture(root, paths, runtime, new ServerFixtureGame(), capture);
+        return new ServerFixture(root, paths, runtime, new ServerFixtureGame(root), capture);
     }
 
     internal IStore ComponentStore =>
@@ -373,7 +373,8 @@ internal static class ServerFixtureGeneration
 /// <summary>In-process fixture game covering status, target switch, content profile/search and
 /// content update contributions. Optional release gates let tests hold work open for prompt,
 /// cancel, drain and reload assertions without spawning a child process.</summary>
-internal sealed class ServerFixtureGame : IGameStatus, IGameTargetSwitch, IContentGame, IContentUpdate
+internal sealed class ServerFixtureGame : IGameStatus, IGameTargetSwitch, IContentGame,
+    IContentUpdate, IDiagnostics
 {
     internal const string GameIdValue = "eco:fixture";
     internal const string TargetIdValue = "alt";
@@ -383,6 +384,43 @@ internal sealed class ServerFixtureGame : IGameStatus, IGameTargetSwitch, IConte
     private int _applyCalls;
     private int _inspectCalls;
     private int _checkCalls;
+
+    internal ServerFixtureGame(string root)
+    {
+        DiagnosticsRoot = Path.Combine(root, "diagnostics-fixture");
+        Directory.CreateDirectory(DiagnosticsRoot);
+        DiagnosticsLogPath = Path.Combine(DiagnosticsRoot, "latest.log");
+        File.WriteAllText(
+            DiagnosticsLogPath,
+            "[INFO] starting fixture\n[ERROR] fixture failure Authorization: Bearer secretfixturetoken123\n");
+        DiagnosticsSources =
+        [
+            new DiagnosticSource(
+                "latest",
+                DiagnosticSourceKinds.SessionLog,
+                DiagnosticsLogPath,
+                "latest.log")
+            {
+                Root = DiagnosticsRoot,
+            },
+        ];
+        DiagnosticsFindings =
+        [
+            new DiagnosticFinding(
+                "fixture.diagnostic",
+                DiagnosticSeverities.Warning,
+                "Fixture warning",
+                "Fixture detail"),
+        ];
+    }
+
+    internal string DiagnosticsRoot { get; }
+
+    internal string DiagnosticsLogPath { get; }
+
+    internal IReadOnlyList<DiagnosticSource> DiagnosticsSources { get; }
+
+    internal IReadOnlyList<DiagnosticFinding> DiagnosticsFindings { get; set; }
 
     public string Id => GameIdValue;
 
@@ -444,6 +482,19 @@ internal sealed class ServerFixtureGame : IGameStatus, IGameTargetSwitch, IConte
     public Task<IReadOnlyList<ContentPackage>> SearchAsync(
         ContentQuery query, CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<ContentPackage>>([]);
+
+    public Task<IReadOnlyList<DiagnosticSource>> ListSourcesAsync(
+        string instanceId, CancellationToken ct = default) =>
+        Task.FromResult(DiagnosticsSources);
+
+    public Task<DiagnosticReport> DiagnoseAsync(
+        DiagnosticRequest request, CancellationToken ct = default) =>
+        Task.FromResult(new DiagnosticReport(
+            GameIdValue,
+            request.InstanceId,
+            "2026-12-19T00:00:00Z",
+            DiagnosticsFindings,
+            []));
 
     public Task<ContentResolution> ResolveAsync(
         ContentPlanRequest request, CancellationToken ct = default) =>

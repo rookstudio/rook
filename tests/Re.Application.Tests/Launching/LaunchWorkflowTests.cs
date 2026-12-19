@@ -4,8 +4,8 @@ using Re.Application.Launching;
 using Re.Application.Play;
 using Re.Host;
 using Re.Kernel;
-using Re.Product;
 using Re.Kernel.Contracts;
+using Re.Product;
 using Re.Testing;
 using Re.Vocab.Core;
 
@@ -256,6 +256,212 @@ public sealed class LaunchWorkflowTests
         {
             TestDirectory.Delete(root);
         }
+    }
+
+    [Fact]
+    public async Task Supervised_session_stop_notifies_observer_and_hook_failure_never_changes_launch_result()
+    {
+        var stops = new List<LaunchSessionStop>();
+        var runner = new RecordingLaunch
+        {
+            Play = new PlayDescriptor(
+                "eco:test", "Test game", InstanceId: "main", InstanceName: "Main"),
+            OutcomeOverride = new ProcessOutcome(
+                Started: true,
+                Successful: true,
+                ExitCode: 0,
+                StandardOutput: "ok",
+                StandardError: null,
+                Error: null,
+                Duration: TimeSpan.FromMilliseconds(1)),
+        };
+        var (workflow, _) = await CreateAsync(runner);
+        workflow.ConfigureSessionStopObserver((stop, _) =>
+        {
+            stops.Add(stop);
+            throw new InvalidOperationException("hook failure");
+        });
+
+        var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind), AllowLaunch: true));
+
+        result.Succeeded.Should().BeTrue();
+        result.Started.Should().BeTrue();
+        result.ExitCode.Should().Be(0);
+        var stop = stops.Should().ContainSingle().Subject;
+        stop.GameId.Should().Be("eco:test");
+        stop.InstanceId.Should().Be("main");
+        stop.ExitCode.Should().Be(0);
+        stop.SessionId.Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public async Task Supervised_session_stop_hung_hook_is_bounded_and_does_not_block_post_exit_hooks()
+    {
+        var runner = new RecordingLaunch
+        {
+            PostExit = [Hook("Post-exit hook", 5)],
+        };
+        var (workflow, _) = await CreateAsync(runner);
+        var never = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        workflow.ConfigureSessionStopObserver((_, _) => never.Task);
+        var chrono = System.Diagnostics.Stopwatch.StartNew();
+
+        var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind), AllowLaunch: true));
+
+        chrono.Stop();
+        chrono.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(2));
+        result.Started.Should().BeTrue();
+        result.Successful.Should().BeFalse();
+        result.Diagnostics.Should().Contain("Post-exit hook",
+            "post-exit hooks still run after the bounded diagnostics hook wait times out");
+    }
+
+    [Fact]
+    public async Task Session_stop_ordinal_provider_failure_records_zero_sentinel()
+    {
+        var stops = new List<LaunchSessionStop>();
+        var (workflow, _) = await CreateAsync(new RecordingLaunch());
+        workflow.ConfigureSessionStopObserver(
+            (stop, _) =>
+            {
+                stops.Add(stop);
+                return Task.CompletedTask;
+            },
+            () => throw new IOException("ordinal store unavailable"));
+
+        var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind), AllowLaunch: true));
+
+        result.Succeeded.Should().BeTrue();
+        stops.Should().ContainSingle().Which.CaptureOrdinal.Should().Be(0,
+            "a failed stop-time reservation keeps the zero sentinel and is not retried later");
+    }
+
+    [Fact]
+    public async Task Session_stop_ordinal_provider_hang_is_bounded_falls_back_to_zero_and_post_exit_runs()
+    {
+        var runner = new RecordingLaunch
+        {
+            PostExit = [Hook("Post-exit hook", 5)],
+        };
+        var (workflow, _) = await CreateAsync(runner);
+        var stops = new List<LaunchSessionStop>();
+        using var release = new ManualResetEventSlim(false);
+        workflow.ConfigureSessionStopObserver(
+            (stop, _) =>
+            {
+                stops.Add(stop);
+                return Task.CompletedTask;
+            },
+            () =>
+            {
+                release.Wait();
+                return 42;
+            });
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind), AllowLaunch: true));
+
+        watch.Stop();
+        release.Set();
+        watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(2));
+        result.Started.Should().BeTrue();
+        result.Successful.Should().BeFalse();
+        result.Diagnostics.Should().Contain("Post-exit hook",
+            "post-exit hooks still run after the ordinal provider times out");
+        stops.Should().ContainSingle().Which.CaptureOrdinal.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Shutdown_cancels_hung_session_stop_observer_and_clears_active_tracking()
+    {
+        var runner = new RecordingLaunch();
+        var (workflow, _) = await CreateAsync(runner);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        workflow.ConfigureSessionStopObserver(async (_, token) =>
+        {
+            entered.TrySetResult();
+            try
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, token).ConfigureAwait(false);
+            }
+            finally
+            {
+                completed.TrySetResult();
+            }
+        });
+
+        var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind), AllowLaunch: true));
+
+        result.Succeeded.Should().BeTrue();
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        completed.Task.IsCompleted.Should().BeFalse();
+        workflow.ActiveSessionStopObservers.Should().Be(1);
+
+        await workflow.ShutdownSessionStopObserversAsync()
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        await completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        workflow.ActiveSessionStopObservers.Should().Be(0,
+            "the cancelled observer task must complete and release its token source");
+    }
+
+    [Fact]
+    public async Task Supervised_session_stop_synchronous_blocking_observer_does_not_block_launch_or_discard_capture()
+    {
+        var runner = new RecordingLaunch
+        {
+            PostExit = [Hook("Post-exit hook", 5)],
+        };
+        var (workflow, _) = await CreateAsync(runner);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        workflow.ConfigureSessionStopObserver((_, _) =>
+        {
+            entered.TrySetResult();
+            Thread.Sleep(1200);
+            completed.TrySetResult();
+            return Task.CompletedTask;
+        });
+        var chrono = System.Diagnostics.Stopwatch.StartNew();
+
+        var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind), AllowLaunch: true));
+
+        chrono.Stop();
+        chrono.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(1),
+            "synchronous work inside the hook must run off the launch thread");
+        result.Started.Should().BeTrue();
+        result.Successful.Should().BeFalse();
+        result.Diagnostics.Should().Contain("Post-exit hook");
+
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await workflow.ShutdownSessionStopObserversAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        workflow.ActiveSessionStopObservers.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Detached_launch_never_notifies_session_stop_observer()
+    {
+        var stops = new List<LaunchSessionStop>();
+        var runner = new RecordingLaunch();
+        var (workflow, _) = await CreateAsync(runner, defaultDetach: true);
+        workflow.ConfigureSessionStopObserver((stop, _) =>
+        {
+            stops.Add(stop);
+            return Task.CompletedTask;
+        });
+
+        var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind), AllowLaunch: true));
+
+        result.Detached.Should().BeTrue();
+        stops.Should().BeEmpty();
     }
 
     [Fact]

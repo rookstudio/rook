@@ -15,6 +15,9 @@ namespace Re.Daemon.Protocol;
 [JsonDerivedType(typeof(OverviewReply), "overview")]
 [JsonDerivedType(typeof(GameReply), "game")]
 [JsonDerivedType(typeof(DoctorReportReply), "doctor-report")]
+[JsonDerivedType(typeof(InstanceDiagnosticsReply), "instance-diagnostics")]
+[JsonDerivedType(typeof(LastInstanceDiagnosticsReply), "last-instance-diagnostics")]
+[JsonDerivedType(typeof(InstanceLogReply), "instance-log")]
 [JsonDerivedType(typeof(TargetsPageReply), "targets-page")]
 [JsonDerivedType(typeof(TargetReply), "target")]
 [JsonDerivedType(typeof(EffectPlanReply), "effect-plan")]
@@ -65,6 +68,16 @@ public sealed record GameReply([property: JsonRequired] GameCard Value) : Daemon
 
 /// <summary>Doctor report reply.</summary>
 public sealed record DoctorReportReply([property: JsonRequired] DoctorReport Value) : DaemonReply;
+
+/// <summary>One bounded on-demand instance diagnostics report.</summary>
+public sealed record InstanceDiagnosticsReply(
+    [property: JsonRequired] InstanceDiagnosticsReport Value) : DaemonReply;
+
+/// <summary>Persisted last-session diagnostics report, or null when none exists.</summary>
+public sealed record LastInstanceDiagnosticsReply(InstanceDiagnosticsReport? Value) : DaemonReply;
+
+/// <summary>One bounded redacted instance log tail.</summary>
+public sealed record InstanceLogReply([property: JsonRequired] InstanceLogTail Value) : DaemonReply;
 
 /// <summary>Bounded page of game targets.</summary>
 public sealed record TargetsPageReply([property: JsonRequired] Page<GameTarget> Page) : DaemonReply;

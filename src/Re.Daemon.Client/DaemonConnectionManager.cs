@@ -631,6 +631,8 @@ internal static class DaemonCallClassification
                 or GetSettingsCall or GetSettingCall or GetLocalIdentityCall
                 or GetOperationOutcomeCall or WatchOperationCall or WatchStateCall
                 or QueryModulesCall or GetModuleCall or QueryModuleRegistryCall
+                or QueryInstanceDiagnosticsCall or GetLastInstanceDiagnosticsCall
+                or ReadInstanceLogCall
                 or AcknowledgeResyncCall or StatusCall or StopCall or DrainCall
                 or CancelDrainCall or ReloadCall => false,
             _ => throw new InvalidOperationException(

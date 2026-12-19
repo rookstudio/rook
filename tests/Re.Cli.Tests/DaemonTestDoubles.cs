@@ -411,6 +411,18 @@ internal sealed class FakeApplicationApi : IApplicationApi
         string displayName, ConsentGrant consent, CancellationToken ct = default) =>
         throw new NotSupportedException();
 
+    public Task<InstanceDiagnosticsReport> QueryInstanceDiagnosticsAsync(
+        InstanceDiagnosticsQuery query, CancellationToken ct = default) =>
+        throw new NotSupportedException();
+
+    public Task<InstanceDiagnosticsReport?> GetLastInstanceDiagnosticsAsync(
+        string gameId, string instanceId, CancellationToken ct = default) =>
+        throw new NotSupportedException();
+
+    public Task<InstanceLogTail> ReadInstanceLogAsync(
+        InstanceLogQuery query, CancellationToken ct = default) =>
+        throw new NotSupportedException();
+
     public IAsyncEnumerable<StateEvent> WatchStateAsync(
         StateCursor cursor, StateQuery? filter = null, CancellationToken ct = default) =>
         throw new NotSupportedException();

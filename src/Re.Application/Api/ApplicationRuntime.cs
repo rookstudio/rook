@@ -1,4 +1,5 @@
 using Re.Accounts;
+using Re.Application.Diagnostics;
 using Re.Application.Doctor;
 using Re.Application.Launching;
 using Re.Application.Operations;
@@ -44,6 +45,11 @@ public sealed record ApplicationApiDependencies
 
     /// <summary>The product doctor service.</summary>
     public IProductDoctor? Doctor { get; set; }
+
+    /// <summary>Optional typed diagnostics service backing <c>IDiagnosticsApi</c>. Missing fails
+    /// closed with <c>api.capability-unavailable</c>; the daemon generation and active CLI
+    /// composition provide it with the generation's pack catalog and snapshot store.</summary>
+    internal InstanceDiagnosticsService? Diagnostics { get; set; }
 
     /// <summary>The shared supervised launch workflow.</summary>
     public LaunchWorkflow? Launch { get; set; }

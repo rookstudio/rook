@@ -202,10 +202,12 @@ supported.
   atomic path so their stored version is never bypassed. The local-library repository uses it, so
   two CLI processes cannot both create the same id or lose a launch-count update. A store that does
   not expose `IStoreAtomic` still falls back to the repository's process-local gate.
-- Isolated modules run command handlers in a worker process, but registration and product
-  contributions still run in the host: this is not a sandbox. One module generation uses one
-  collectible `AssemblyLoadContext`, so modules can share private dependencies; unloading is
-  all-or-nothing and modules in one generation remain able to see each other's types and services.
+- No plugin isolation path is supported at contract 5. External executable modules are guest-only;
+  the production worker admission gate is closed and refuses guest execution with
+  `sandbox.unavailable` until sandbox qualification is complete. Bundled release members run as
+  trusted in-process code. One module generation uses one collectible `AssemblyLoadContext`, so
+  modules can share private dependencies; unloading is all-or-nothing and modules in one generation
+  remain able to see each other's types and services.
   A running daemon drains command and operation sessions, swaps to a fresh generation and unloads
   the old context in the same process. A one-shot CLI process exits instead. The unload is a GC
   boundary, not a guarantee that an object graph with an external root disappears; on Windows a

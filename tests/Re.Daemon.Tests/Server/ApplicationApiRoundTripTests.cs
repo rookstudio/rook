@@ -15,6 +15,7 @@ namespace Re.Daemon.Tests.Server;
 public sealed class ApplicationApiRoundTripTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
+    private static ConsentGrant WriteGrant => new(Granted: [EffectKind.Write]);
 
     [Fact]
     public async Task Every_closed_call_discriminator_maps_to_a_typed_reply_or_domain_error()
@@ -122,7 +123,8 @@ public sealed class ApplicationApiRoundTripTests
         var setting = await client.GetSettingAsync(ProductSettingKeys.UpdateChannel)
             .WaitAsync(Timeout);
         setting.Key.Should().Be(ProductSettingKeys.UpdateChannel);
-        var updated = await client.SetSettingAsync(ProductSettingKeys.UpdateChannel, "beta")
+        var updated = await client.SetSettingAsync(
+                ProductSettingKeys.UpdateChannel, "beta", WriteGrant)
             .WaitAsync(Timeout);
         updated.Value.Should().Be("beta");
 
@@ -363,7 +365,8 @@ public sealed class ApplicationApiRoundTripTests
         var permissiveRegistry = await client.QueryModuleRegistryAsync().WaitAsync(Timeout);
         permissiveRegistry.Items.Should().Contain(offer => offer.Id == "external-sample");
 
-        var updated = await client.SetSettingAsync(ProductSettingKeys.TrustMode, "pinned")
+        var updated = await client.SetSettingAsync(
+                ProductSettingKeys.TrustMode, "pinned", WriteGrant)
             .WaitAsync(Timeout);
         updated.Value.Should().Be("pinned");
         var pinned = await client.QueryModulesAsync().WaitAsync(Timeout);
@@ -376,7 +379,8 @@ public sealed class ApplicationApiRoundTripTests
         pinnedRegistry.Error.Code.Should().Be(ModuleErrorCodes.RegistryUnavailable);
 
         var restoredSetting = await client.SetSettingAsync(
-            ProductSettingKeys.TrustMode, "permissive").WaitAsync(Timeout);
+                ProductSettingKeys.TrustMode, "permissive", WriteGrant)
+            .WaitAsync(Timeout);
         restoredSetting.Value.Should().Be("permissive");
         var restored = await client.QueryModulesAsync().WaitAsync(Timeout);
         restored.TrustMode.Should().Be("permissive");
@@ -446,7 +450,8 @@ public sealed class ApplicationApiRoundTripTests
 
         var staleFirst = await client.QueryModuleRegistryAsync(
             new ModuleRegistryQuery(Page: new PageRequest(2))).WaitAsync(Timeout);
-        var updated = await client.SetSettingAsync(ProductSettingKeys.UpdateChannel, "beta")
+        var updated = await client.SetSettingAsync(
+                ProductSettingKeys.UpdateChannel, "beta", WriteGrant)
             .WaitAsync(Timeout);
         updated.Value.Should().Be("beta");
         var stale = await ClientTestData.CaptureApiExceptionAsync(
@@ -454,6 +459,178 @@ public sealed class ApplicationApiRoundTripTests
                 new ModuleRegistryQuery(Page: new PageRequest(2, staleFirst.NextCursor)))
                 .WaitAsync(Timeout));
         stale.Error.Code.Should().Be(ApiErrorCodes.StaleCursor);
+    }
+
+    [Fact]
+    public async Task Daemon_single_step_mutations_refuse_invalid_consent_without_mutating()
+    {
+        await using var fixture = await ServerFixture.CreateAsync();
+        await fixture.StartServerAsync();
+        await using var client = fixture.CreateClient();
+        var gameId = ServerFixtureGame.GameIdValue;
+        var beforeSetting = (await client.GetSettingAsync(ProductSettingKeys.UpdateChannel)
+            .WaitAsync(Timeout)).Value;
+        var beforeTrust = (await client.GetSettingAsync(ProductSettingKeys.TrustMode)
+            .WaitAsync(Timeout)).Value;
+        var beforePolicy = (await client.QueryContentUpdatesAsync(
+                new ContentUpdatesQuery(GameId: gameId)).WaitAsync(Timeout))
+            .Items.Should().ContainSingle().Subject.Mode;
+
+        var empty = new ConsentGrant();
+        var wrongKind = new ConsentGrant(Granted: [EffectKind.Delete]);
+        var staleWrite = new ConsentGrant("stale-plan", "stale-hash", [EffectKind.Write]);
+        var staleLogin = new ConsentGrant(
+            "stale-plan",
+            "stale-hash",
+            [EffectKind.Write, EffectKind.Network, EffectKind.Secret]);
+        var incompleteLogin = new ConsentGrant(Granted: [EffectKind.Write, EffectKind.Network]);
+
+        async Task RefuseAsync(Func<Task> call, string code)
+        {
+            var error = await ClientTestData.CaptureApiExceptionAsync(call);
+            error.Error.Code.Should().Be(code);
+        }
+
+        foreach (var grant in new[] { empty, wrongKind })
+        {
+            await RefuseAsync(
+                () => client.SetSettingAsync(
+                    ProductSettingKeys.UpdateChannel, "beta", grant).WaitAsync(Timeout),
+                ApiErrorCodes.ConsentRequired);
+            await RefuseAsync(
+                () => client.RenameLocalIdentityAsync("Player", grant).WaitAsync(Timeout),
+                ApiErrorCodes.ConsentRequired);
+            await RefuseAsync(
+                () => client.SetContentUpdatePolicyAsync(new ContentUpdatePolicyCommand(
+                    gameId,
+                    new ContentUpdatePolicy(ContentUpdateModes.Always),
+                    grant)).WaitAsync(Timeout),
+                ApiErrorCodes.ConsentRequired);
+            await RefuseAsync(
+                () => client.SetAccountBindingAsync("consumer", "account", grant)
+                    .WaitAsync(Timeout),
+                ApiErrorCodes.ConsentRequired);
+            await RefuseAsync(
+                () => client.StartLoginAsync(
+                    new AccountLoginCommand("offline"), grant).WaitAsync(Timeout),
+                ApiErrorCodes.ConsentRequired);
+            await RefuseAsync(
+                () => client.RefreshAccountAsync("account", grant).WaitAsync(Timeout),
+                ApiErrorCodes.ConsentRequired);
+        }
+
+        await RefuseAsync(
+            () => client.StartLoginAsync(
+                new AccountLoginCommand("offline"), incompleteLogin).WaitAsync(Timeout),
+            ApiErrorCodes.ConsentRequired);
+        await RefuseAsync(
+            () => client.RefreshAccountAsync("account", incompleteLogin).WaitAsync(Timeout),
+            ApiErrorCodes.ConsentRequired);
+
+        foreach (var grant in new[] { staleWrite, staleLogin })
+        {
+            await RefuseAsync(
+                () => client.SetSettingAsync(
+                    ProductSettingKeys.UpdateChannel, "beta", grant).WaitAsync(Timeout),
+                ApiErrorCodes.ConsentPlanMismatch);
+            await RefuseAsync(
+                () => client.RenameLocalIdentityAsync("Player", grant).WaitAsync(Timeout),
+                ApiErrorCodes.ConsentPlanMismatch);
+            await RefuseAsync(
+                () => client.SetContentUpdatePolicyAsync(new ContentUpdatePolicyCommand(
+                    gameId,
+                    new ContentUpdatePolicy(ContentUpdateModes.Always),
+                    grant)).WaitAsync(Timeout),
+                ApiErrorCodes.ConsentPlanMismatch);
+            await RefuseAsync(
+                () => client.SetAccountBindingAsync("consumer", "account", grant)
+                    .WaitAsync(Timeout),
+                ApiErrorCodes.ConsentPlanMismatch);
+            await RefuseAsync(
+                () => client.StartLoginAsync(
+                    new AccountLoginCommand("offline"), grant).WaitAsync(Timeout),
+                ApiErrorCodes.ConsentPlanMismatch);
+            await RefuseAsync(
+                () => client.RefreshAccountAsync("account", grant).WaitAsync(Timeout),
+                ApiErrorCodes.ConsentPlanMismatch);
+        }
+
+        (await client.GetSettingAsync(ProductSettingKeys.UpdateChannel).WaitAsync(Timeout))
+            .Value.Should().Be(beforeSetting);
+        (await client.GetSettingAsync(ProductSettingKeys.TrustMode).WaitAsync(Timeout))
+            .Value.Should().Be(beforeTrust);
+        (await client.QueryContentUpdatesAsync(new ContentUpdatesQuery(GameId: gameId))
+                .WaitAsync(Timeout))
+            .Items.Should().ContainSingle().Which.Mode.Should().Be(beforePolicy);
+        (await client.QueryOperationsAsync(new OperationsQuery(IncludeFinished: true))
+                .WaitAsync(Timeout)).Items.Should().BeEmpty();
+
+        var updated = await client.SetSettingAsync(
+                ProductSettingKeys.UpdateChannel, "beta", WriteGrant)
+            .WaitAsync(Timeout);
+        updated.Value.Should().Be("beta");
+        var stored = await client.SetContentUpdatePolicyAsync(new ContentUpdatePolicyCommand(
+            gameId,
+            new ContentUpdatePolicy(ContentUpdateModes.Always),
+            WriteGrant)).WaitAsync(Timeout);
+        stored.Mode.Should().Be(ContentUpdateModes.Always);
+    }
+
+    [Fact]
+    public async Task Old_payloads_missing_consent_fail_closed_without_executing()
+    {
+        await using var fixture = await ServerFixture.CreateAsync();
+        await fixture.StartServerAsync();
+        var gameId = ServerFixtureGame.GameIdValue;
+        await using var client = fixture.CreateClient();
+        var beforeSetting = (await client.GetSettingAsync(ProductSettingKeys.UpdateChannel)
+            .WaitAsync(Timeout)).Value;
+        var beforePolicy = (await client.QueryContentUpdatesAsync(
+                new ContentUpdatesQuery(GameId: gameId)).WaitAsync(Timeout))
+            .Items.Should().ContainSingle().Subject.Mode;
+
+        var correlation = 700u;
+        var oldPayloads = new[]
+        {
+            "{\"type\":\"set-setting\",\"key\":\"updates.channel\",\"value\":\"beta\"}",
+            "{\"type\":\"set-account-binding\",\"consumerId\":\"consumer\",\"accountId\":\"account\"}",
+            "{\"type\":\"rename-local-identity\",\"displayName\":\"Player\"}",
+            "{\"type\":\"start-login\",\"command\":{\"provider\":\"offline\"},"
+                + "\"idempotencyKey\":\"act_0123456789abcdef0123456789abcdef\"}",
+            "{\"type\":\"refresh-account\",\"accountId\":\"account\","
+                + "\"idempotencyKey\":\"act_0123456789abcdef0123456789abcdef\"}",
+        };
+        foreach (var json in oldPayloads)
+        {
+            await using var raw = await RawDaemonClient.ConnectAsync(fixture.EndpointPaths);
+            raw.Hello.Should().NotBeNull();
+            var error = await ClientTestData.CaptureApiExceptionAsync(
+                () => raw.CallRawJsonAsync(++correlation, json).WaitAsync(Timeout));
+            error.Error.Code.Should().Be(DaemonErrorCodes.FrameMalformed, "payload {0}", json);
+        }
+
+        foreach (var json in new[]
+                 {
+                     "{\"type\":\"set-content-update-policy\",\"command\":"
+                         + "{\"gameId\":\"eco:fixture\",\"policy\":{\"mode\":\"always\"}}}",
+                     "{\"type\":\"set-content-update-policy\",\"command\":"
+                         + "{\"gameId\":\"eco:fixture\",\"policy\":{\"mode\":\"always\"},"
+                         + "\"consent\":null}}",
+                 })
+        {
+            await using var raw = await RawDaemonClient.ConnectAsync(fixture.EndpointPaths);
+            raw.Hello.Should().NotBeNull();
+            var error = await ClientTestData.CaptureApiExceptionAsync(
+                () => raw.CallRawJsonAsync(++correlation, json).WaitAsync(Timeout));
+            error.Error.Code.Should().BeOneOf(
+                DaemonErrorCodes.FrameMalformed, ApiErrorCodes.ConsentRequired);
+        }
+
+        (await client.GetSettingAsync(ProductSettingKeys.UpdateChannel).WaitAsync(Timeout))
+            .Value.Should().Be(beforeSetting);
+        (await client.QueryContentUpdatesAsync(new ContentUpdatesQuery(GameId: gameId))
+                .WaitAsync(Timeout))
+            .Items.Should().ContainSingle().Which.Mode.Should().Be(beforePolicy);
     }
 
     [Fact]

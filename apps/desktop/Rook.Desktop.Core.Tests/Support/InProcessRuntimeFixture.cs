@@ -137,7 +137,10 @@ internal sealed class SwitchableGame : IGameStatus, IGameTargetSwitch
     }
 }
 
-internal sealed class PromptAccountProvider(string id, string displayName) : IAccountProvider
+internal sealed class PromptAccountProvider(
+    string id,
+    string displayName,
+    bool confirmSecret = false) : IAccountProvider
 {
     public string Id { get; } = id;
 
@@ -157,6 +160,13 @@ internal sealed class PromptAccountProvider(string id, string displayName) : IAc
         var secret = await request.AskSecret!("API key", "paste key", ct).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(secret))
             throw new AccountProviderException("cancelled", "no secret");
+        if (confirmSecret)
+        {
+            var confirmation = await request.AskSecret!("Confirm API key", "paste key again", ct)
+                .ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(confirmation))
+                throw new AccountProviderException("cancelled", "no confirmation");
+        }
         return new AccountLoginResult(
             new AccountDraft(
                 $"{Id}-{credentials.Username.ToLowerInvariant()}",

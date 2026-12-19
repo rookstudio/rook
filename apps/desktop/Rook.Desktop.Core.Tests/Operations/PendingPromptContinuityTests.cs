@@ -361,6 +361,12 @@ public sealed class PendingPromptContinuityTests
         var login = await board1.StartAsync<AccountLoginOutcome>(
             (key, ct) => api.StartLoginAsync(
                 new AccountLoginCommand(InProcessRuntimeFixture.ProviderId),
+                new ConsentGrant(Granted:
+                [
+                    EffectKind.Write,
+                    EffectKind.Network,
+                    EffectKind.Secret,
+                ]),
                 key,
                 ct));
         await AsyncWait.UntilAsync(

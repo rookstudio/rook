@@ -77,12 +77,14 @@ public sealed partial class ApplicationApi
     public async Task<AccountBinding> SetAccountBindingAsync(
         string consumerId,
         string accountId,
+        ConsentGrant consent,
         CancellationToken ct = default)
     {
         var consumer = RequireText(consumerId, nameof(consumerId));
         var account = RequireText(accountId, nameof(accountId));
         return await GuardAsync(async token =>
         {
+            EffectPlanner.RequireSingleStep(consent, EffectKind.Write);
             AuthorizeDependency(_deps.Accounts, "accounts.binding.set");
             await EnsureAccountProvidersDispatchableAsync("accounts.binding.set", token)
                 .ConfigureAwait(false);
@@ -100,11 +102,13 @@ public sealed partial class ApplicationApi
     /// <inheritdoc />
     public async Task<OperationHandle<AccountLoginOutcome>> StartLoginAsync(
         AccountLoginCommand command,
+        ConsentGrant consent,
         string? idempotencyKey = null,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(command);
         var providerId = RequireText(command.Provider, nameof(command.Provider));
+        EffectPlanner.RequireSingleStep(consent, EffectKind.Write, EffectKind.Network, EffectKind.Secret);
         AuthorizeDependency(_deps.AccountService, "account.login");
         AuthorizeDependency(_deps.Accounts, "account.login");
         AuthorizeDependency(_deps.AccountBroker ?? _deps.AccountService, "account.login");
@@ -113,7 +117,7 @@ public sealed partial class ApplicationApi
         var input = EffectPlanner.Fingerprint(
             "account.login", providerId, command.Name, command.UsernameHint);
         var fingerprint = EffectPlanner.RequestFingerprint(
-            "account.login", input, state, null, null);
+            "account.login", input, state, null, consent?.Granted);
         return await _operations.StartAsync(
             OperationIds.ResolveIdempotencyKey(idempotencyKey),
             fingerprint,
@@ -293,10 +297,12 @@ public sealed partial class ApplicationApi
     /// <inheritdoc />
     public async Task<OperationHandle<AccountRefreshOutcome>> RefreshAccountAsync(
         string accountId,
+        ConsentGrant consent,
         string? idempotencyKey = null,
         CancellationToken ct = default)
     {
         var id = RequireText(accountId, nameof(accountId));
+        EffectPlanner.RequireSingleStep(consent, EffectKind.Write, EffectKind.Network, EffectKind.Secret);
         AuthorizeDependency(_deps.AccountService, "account.refresh");
         AuthorizeDependency(_deps.Accounts, "account.refresh");
         AuthorizeDependency(_deps.AccountBroker ?? _deps.AccountService, "account.refresh");
@@ -304,7 +310,7 @@ public sealed partial class ApplicationApi
         var state = Snapshot();
         var input = EffectPlanner.Fingerprint("account.refresh", id);
         var fingerprint = EffectPlanner.RequestFingerprint(
-            "account.refresh", input, state, null, null);
+            "account.refresh", input, state, null, consent?.Granted);
         return await _operations.StartAsync(
             OperationIds.ResolveIdempotencyKey(idempotencyKey),
             fingerprint,

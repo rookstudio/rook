@@ -54,12 +54,14 @@ public sealed partial class ApplicationApi
     public Task<SettingView> SetSettingAsync(
         string key,
         string value,
+        ConsentGrant consent,
         CancellationToken ct = default)
     {
         var settingKey = RequireText(key, nameof(key));
         ArgumentNullException.ThrowIfNull(value);
         return GuardAsync(async token =>
         {
+            EffectPlanner.RequireSingleStep(consent, EffectKind.Write);
             var settings = Require(_deps.Settings, "settings");
             if (!string.Equals(settingKey, ProductSettingKeys.TrustMode, StringComparison.Ordinal))
             {
@@ -94,11 +96,13 @@ public sealed partial class ApplicationApi
     /// <inheritdoc />
     public Task<LocalIdentity> RenameLocalIdentityAsync(
         string displayName,
+        ConsentGrant consent,
         CancellationToken ct = default)
     {
         var name = RequireText(displayName, nameof(displayName));
         return GuardAsync(async token =>
         {
+            EffectPlanner.RequireSingleStep(consent, EffectKind.Write);
             var identities = Require(_deps.LocalIdentities, "local-identity");
             var identity = await identities.RenameAsync(name, token).ConfigureAwait(false);
             _state.PublishDomain("identity");

@@ -251,7 +251,8 @@ internal sealed class DaemonCallDispatcher
                         .ConfigureAwait(false)));
             case SetAccountBindingCall binding:
                 return Reply(new AccountBindingReply(
-                    await api.SetAccountBindingAsync(binding.ConsumerId, binding.AccountId, ct)
+                    await api.SetAccountBindingAsync(
+                            binding.ConsumerId, binding.AccountId, binding.Consent, ct)
                         .ConfigureAwait(false)));
 
             case GetSettingsCall:
@@ -262,13 +263,15 @@ internal sealed class DaemonCallDispatcher
                     await api.GetSettingAsync(setting.Key, ct).ConfigureAwait(false)));
             case SetSettingCall setting:
                 return Reply(new SettingReply(
-                    await api.SetSettingAsync(setting.Key, setting.Value, ct).ConfigureAwait(false)));
+                    await api.SetSettingAsync(setting.Key, setting.Value, setting.Consent, ct)
+                        .ConfigureAwait(false)));
             case GetLocalIdentityCall:
                 return Reply(new LocalIdentityReply(
                     await api.GetLocalIdentityAsync(ct).ConfigureAwait(false)));
             case RenameLocalIdentityCall rename:
                 return Reply(new LocalIdentityReply(
-                    await api.RenameLocalIdentityAsync(rename.DisplayName, ct)
+                    await api.RenameLocalIdentityAsync(
+                            rename.DisplayName, rename.Consent, ct)
                         .ConfigureAwait(false)));
 
             case QueryModulesCall modules:
@@ -344,11 +347,13 @@ internal sealed class DaemonCallDispatcher
                     .ConfigureAwait(false);
             case StartLoginCall start:
                 return await StartedAsync(
-                    api.StartLoginAsync(start.Command, start.IdempotencyKey, ct), ct)
+                    api.StartLoginAsync(
+                        start.Command, start.Consent, start.IdempotencyKey, ct), ct)
                     .ConfigureAwait(false);
             case RefreshAccountCall start:
                 return await StartedAsync(
-                    api.RefreshAccountAsync(start.AccountId, start.IdempotencyKey, ct), ct)
+                    api.RefreshAccountAsync(
+                        start.AccountId, start.Consent, start.IdempotencyKey, ct), ct)
                     .ConfigureAwait(false);
             case RemoveAccountCall start:
                 return await StartedAsync(

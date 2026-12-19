@@ -9,6 +9,7 @@ namespace Re.Daemon.Tests.Client;
 public sealed class ResyncAcknowledgementTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
+    private static ConsentGrant WriteGrant => new(Granted: [EffectKind.Write]);
 
     [Fact]
     public async Task Acknowledge_resync_sends_cursor_and_updates_reconnect_expectations()
@@ -58,7 +59,7 @@ public sealed class ResyncAcknowledgementTests
         acknowledged.TrustMode.Should().Be(daemon.TrustMode);
         acks.Should().ContainSingle().Which.Cursor.Should().Be(cursor);
         client.RequiresResync.Should().BeFalse();
-        var saved = await client.SetSettingAsync("theme", "light").WaitAsync(Timeout);
+        var saved = await client.SetSettingAsync("theme", "light", WriteGrant).WaitAsync(Timeout);
         saved.Value.Should().Be("light");
 
         daemon.CloseAllConnections();
@@ -163,7 +164,7 @@ public sealed class ResyncAcknowledgementTests
         client.RequiresResync.Should().BeTrue();
 
         var blocked = await ClientTestData.CaptureApiExceptionAsync(
-            () => client.SetSettingAsync("theme", "light"));
+            () => client.SetSettingAsync("theme", "light", WriteGrant));
         blocked.Error.Code.Should().Be(DaemonErrorCodes.ReloadRequired);
     }
 

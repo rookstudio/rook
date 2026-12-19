@@ -670,6 +670,32 @@ internal sealed class RawDaemonClient : IAsyncDisposable
             DaemonProtocolJsonContext.Default.DaemonStreamEvent,
             ct).ConfigureAwait(false);
 
+    internal async Task<DaemonReply> CallRawJsonAsync(
+        uint correlationId, string json, CancellationToken ct = default)
+    {
+        var body = Encoding.UTF8.GetBytes(json);
+        var header = new DaemonFrameHeader(
+            DaemonFrameKind.Call, correlationId, body.Length);
+        var headerBytes = new byte[DaemonFrameHeader.Size];
+        header.Encode(headerBytes);
+        await WriteRawAsync([.. headerBytes, .. body], ct).ConfigureAwait(false);
+        while (true)
+        {
+            var replyHeader = await ReadHeaderAsync(ct).ConfigureAwait(false)
+                ?? throw new IOException("The connection closed before a reply arrived.");
+            if (replyHeader.CorrelationId != correlationId
+                || (replyHeader.Kind != DaemonFrameKind.Reply
+                    && replyHeader.Kind != DaemonFrameKind.Error))
+            {
+                throw new InvalidOperationException(
+                    $"Unexpected frame {replyHeader.Kind} correlation {replyHeader.CorrelationId}.");
+            }
+            if (replyHeader.Kind == DaemonFrameKind.Error)
+                throw new ApiException(await ReadErrorAsync(replyHeader, ct).ConfigureAwait(false));
+            return await ReadReplyAsync(replyHeader, ct).ConfigureAwait(false);
+        }
+    }
+
     internal async Task<DaemonReply> CallAsync(
         uint correlationId, DaemonCall call, CancellationToken ct = default)
     {

@@ -24,6 +24,8 @@ namespace Re.Cli.Tests;
 
 public sealed class LauncherGenerationTests
 {
+    private static ConsentGrant WriteGrant => new(Granted: [EffectKind.Write]);
+
     [Fact]
     public async Task DaemonRuntimeExposesInProcessApiQueriesPlanConsentAndLedger()
     {
@@ -496,7 +498,7 @@ public sealed class LauncherGenerationTests
             .TryReadCurrentGeneration(out var initialCatalog).Should().BeTrue();
 
         var saved = await fixture.Current.Api.SetSettingAsync(
-            ProductSettingKeys.TrustMode, "pinned");
+            ProductSettingKeys.TrustMode, "pinned", WriteGrant);
         saved.Value.Should().Be("pinned");
         var reloaded = fixture.Current;
         reloaded.Should().NotBeSameAs(initial);
@@ -525,7 +527,7 @@ public sealed class LauncherGenerationTests
             ModuleCatalogStore.ForPaths(failing.Runtime.Paths)
                 .TryReadCurrentGeneration(out var beforeCatalog).Should().BeTrue();
             var change = () => failing.Current.Api.SetSettingAsync(
-                ProductSettingKeys.TrustMode, "pinned");
+                ProductSettingKeys.TrustMode, "pinned", WriteGrant);
             var error = (await change.Should().ThrowAsync<ApiException>()).Which;
             error.Error.Code.Should().Be(ApiErrorCodes.CatalogReloadFailed);
             failing.Current.Should().BeSameAs(beforeGeneration);
@@ -773,7 +775,7 @@ public sealed class LauncherGenerationTests
         };
 
         var act = () => fixture.Current.Api.SetSettingAsync(
-            ProductSettingKeys.TrustMode, "pinned", cts.Token);
+            ProductSettingKeys.TrustMode, "pinned", WriteGrant, cts.Token);
         await act.Should().ThrowAsync<OperationCanceledException>();
         fixture.Launcher.Generations.AfterPublishHook = null;
 
@@ -822,7 +824,7 @@ public sealed class LauncherGenerationTests
         };
 
         var trustTask = Task.Run(() => fixture.Current.Api.SetSettingAsync(
-            ProductSettingKeys.TrustMode, "pinned"));
+            ProductSettingKeys.TrustMode, "pinned", WriteGrant));
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var reloadTask = Task.Run(() => fixture.Launcher.Generations.ReloadAsync());
         await Task.Delay(50);
@@ -864,7 +866,8 @@ public sealed class LauncherGenerationTests
             release.Task.GetAwaiter().GetResult();
         };
         var api = fixture.Current.Api;
-        var setTask = Task.Run(() => api.SetSettingAsync(ProductSettingKeys.TrustMode, "pinned"));
+        var setTask = Task.Run(() => api.SetSettingAsync(
+            ProductSettingKeys.TrustMode, "pinned", WriteGrant));
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var readTask = api.GetSettingAsync(ProductSettingKeys.TrustMode);
         var snapshotTask = api.GetSettingsAsync();

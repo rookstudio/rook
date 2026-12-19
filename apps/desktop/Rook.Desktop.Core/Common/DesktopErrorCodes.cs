@@ -47,4 +47,11 @@ public static class DesktopErrorCodes
 
     /// <summary>A launch preview was requested without an active target selection.</summary>
     public const string LaunchTargetRequired = "launch.target-required";
+
+    /// <summary>A single-step action was asked to run outside its awaiting-consent state.</summary>
+    public const string ActionNotReady = "action.not-ready";
+
+    /// <summary>An operation started on the host but could not be attached to the desktop board;
+    /// the operation id stays exposed so a surface can reconcile or cancel it.</summary>
+    public const string ActionTrackingFailed = "action.tracking-failed";
 }

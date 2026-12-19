@@ -68,7 +68,8 @@ public sealed class FrameCodecTests
     [Fact]
     public async Task Header_and_body_readers_match_the_combined_frame_reader()
     {
-        var call = new SetSettingCall("theme", "dark");
+        var call = new SetSettingCall(
+            "theme", "dark", new ConsentGrant(Granted: [EffectKind.Write]));
         using var stream = new MemoryStream();
         await DaemonFrameCodec.WriteFrameAsync(stream, DaemonFrameKind.Call, 7, call);
         stream.Position = 0;

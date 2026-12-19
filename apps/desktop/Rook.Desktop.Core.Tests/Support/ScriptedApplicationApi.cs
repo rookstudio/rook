@@ -29,6 +29,43 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
     public Func<DeploymentQuery, CancellationToken, Task<ContentDeploymentState>>? GetDeploymentState { get; set; }
     public Func<ContentUpdatesQuery, CancellationToken, Task<Page<ContentUpdateStatus>>>? QueryContentUpdates { get; set; }
     public Func<LaunchCommand, CancellationToken, Task<LaunchPlanView>>? PreviewLaunch { get; set; }
+    public Func<string, string, CancellationToken, Task<EffectPlanView>>? PlanTargetSwitch { get; set; }
+    public Func<TargetSelectCommand, string?, CancellationToken, Task<OperationHandle<GameTarget>>>? SelectTarget { get; set; }
+    public Func<GameTargetCreateCommand, string?, CancellationToken, Task<OperationHandle<GameTarget>>>? CreateTarget { get; set; }
+    public Func<GameTargetDeleteCommand, string?, CancellationToken, Task<OperationHandle<GameTarget>>>? DeleteTarget { get; set; }
+    public Func<CheckpointCreateCommand, string?, CancellationToken, Task<OperationHandle<GameTargetCheckpoint>>>? CreateCheckpoint { get; set; }
+    public Func<CheckpointRestoreCommand, string?, CancellationToken, Task<OperationHandle<GameTargetCheckpointRestore>>>? RestoreCheckpoint { get; set; }
+    public Func<LaunchCommand, ConsentGrant, string?, CancellationToken, Task<OperationHandle<LaunchOutcome>>>? Launch { get; set; }
+    public Func<ContentPlanCommand, CancellationToken, Task<ContentPlanView>>? PlanContent { get; set; }
+    public Func<ContentApplyCommand, string?, CancellationToken, Task<OperationHandle<ContentApplyOutcome>>>? ApplyContent { get; set; }
+    public Func<ContentToggleCommand, CancellationToken, Task<ContentProfile>>? SetContentEnabled { get; set; }
+    public Func<ContentOrderCommand, CancellationToken, Task<ContentProfile>>? ReorderContent { get; set; }
+    public Func<ContentSortCommand, CancellationToken, Task<ContentProfile>>? SortContent { get; set; }
+    public Func<DeploymentQuery, CancellationToken, Task<ContentDeploymentPlanView>>? PlanDeployment { get; set; }
+    public Func<DeploymentApplyCommand, string?, CancellationToken, Task<OperationHandle<ContentDeploymentResult>>>? ApplyDeployment { get; set; }
+    public Func<DeploymentIngestCommand, string?, CancellationToken, Task<OperationHandle<ContentDeploymentIngestResult>>>? IngestDeployment { get; set; }
+    public Func<DeploymentPurgePlanQuery, CancellationToken, Task<EffectPlanView>>? PlanDeploymentPurge { get; set; }
+    public Func<DeploymentPurgeCommand, string?, CancellationToken, Task<OperationHandle<ContentDeploymentResult>>>? PurgeDeployment { get; set; }
+    public Func<PackApplyPlanQuery, CancellationToken, Task<EffectPlanView>>? PlanPackApply { get; set; }
+    public Func<PackApplyCommand, string?, CancellationToken, Task<OperationHandle<ContentPackResult>>>? ApplyPack { get; set; }
+    public Func<PackPinCommand, string?, CancellationToken, Task<OperationHandle<ContentPackResult>>>? PinPack { get; set; }
+    public Func<PackRollbackPlanQuery, CancellationToken, Task<EffectPlanView>>? PlanPackRollback { get; set; }
+    public Func<PackRollbackCommand, string?, CancellationToken, Task<OperationHandle<ContentPackResult>>>? RollbackPack { get; set; }
+    public Func<ContentUpdateCheckQuery, CancellationToken, Task<EffectPlanView>>? PlanContentUpdateCheck { get; set; }
+    public Func<ContentUpdateCheckCommand, string?, CancellationToken, Task<OperationHandle<ContentUpdateCheckOutcome>>>? CheckContentUpdate { get; set; }
+    public Func<ContentUpdatePolicyCommand, CancellationToken, Task<ContentUpdatePolicy>>? SetContentUpdatePolicy { get; set; }
+    public Func<ContentUpdatePlanQuery, CancellationToken, Task<EffectPlanView>>? PlanContentUpdate { get; set; }
+    public Func<ContentUpdateApplyCommand, string?, CancellationToken, Task<OperationHandle<ContentUpdateResult>>>? ApplyContentUpdate { get; set; }
+    public Func<string, string, ConsentGrant, CancellationToken, Task<AccountBinding>>? SetAccountBinding { get; set; }
+    public Func<AccountLoginCommand, ConsentGrant, string?, CancellationToken, Task<OperationHandle<AccountLoginOutcome>>>? StartLogin { get; set; }
+    public Func<string, ConsentGrant, string?, CancellationToken, Task<OperationHandle<AccountRefreshOutcome>>>? RefreshAccount { get; set; }
+    public Func<string, ConsentGrant, string?, CancellationToken, Task<OperationHandle<AccountRemoveOutcome>>>? RemoveAccount { get; set; }
+    public Func<CancellationToken, Task<SettingsSnapshot>>? GetSettings { get; set; }
+    public Func<string, CancellationToken, Task<SettingView>>? GetSetting { get; set; }
+    public Func<string, string, ConsentGrant, CancellationToken, Task<SettingView>>? SetSetting { get; set; }
+    public Func<CancellationToken, Task<LocalIdentity?>>? GetLocalIdentity { get; set; }
+    public Func<string, ConsentGrant, CancellationToken, Task<LocalIdentity>>? RenameLocalIdentity { get; set; }
+    public Func<CancellationToken, Task<DoctorReport>>? GetDoctorReport { get; set; }
 
     public IAsyncEnumerable<StateEvent> WatchStateAsync(
         StateCursor cursor, StateQuery? filter = null, CancellationToken ct = default) =>
@@ -78,7 +115,8 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
         ?? throw new NotSupportedException("GetGameAsync is not configured.");
 
     public Task<DoctorReport> GetDoctorReportAsync(CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        GetDoctorReport?.Invoke(ct)
+        ?? throw new NotSupportedException("GetDoctorReportAsync is not configured.");
 
     public Task<Page<GameTarget>> QueryTargetsAsync(TargetsQuery query, CancellationToken ct = default) =>
         QueryTargets?.Invoke(query, ct)
@@ -88,19 +126,23 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
         throw new NotSupportedException();
 
     public Task<EffectPlanView> PlanTargetSwitchAsync(string gameId, string targetId, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        PlanTargetSwitch?.Invoke(gameId, targetId, ct)
+        ?? throw new NotSupportedException("PlanTargetSwitchAsync is not configured.");
 
     public Task<OperationHandle<GameTarget>> SelectTargetAsync(
         TargetSelectCommand command, string? idempotencyKey = null, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        SelectTarget?.Invoke(command, idempotencyKey, ct)
+        ?? throw new NotSupportedException("SelectTargetAsync is not configured.");
 
     public Task<OperationHandle<GameTarget>> CreateTargetAsync(
         GameTargetCreateCommand command, string? idempotencyKey = null, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        CreateTarget?.Invoke(command, idempotencyKey, ct)
+        ?? throw new NotSupportedException("CreateTargetAsync is not configured.");
 
     public Task<OperationHandle<GameTarget>> DeleteTargetAsync(
         GameTargetDeleteCommand command, string? idempotencyKey = null, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        DeleteTarget?.Invoke(command, idempotencyKey, ct)
+        ?? throw new NotSupportedException("DeleteTargetAsync is not configured.");
 
     public Task<Page<GameTargetCheckpoint>> QueryCheckpointsAsync(
         CheckpointQuery query, CancellationToken ct = default) =>
@@ -109,11 +151,13 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
 
     public Task<OperationHandle<GameTargetCheckpoint>> CreateCheckpointAsync(
         CheckpointCreateCommand command, string? idempotencyKey = null, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        CreateCheckpoint?.Invoke(command, idempotencyKey, ct)
+        ?? throw new NotSupportedException("CreateCheckpointAsync is not configured.");
 
     public Task<OperationHandle<GameTargetCheckpointRestore>> RestoreCheckpointAsync(
         CheckpointRestoreCommand command, string? idempotencyKey = null, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        RestoreCheckpoint?.Invoke(command, idempotencyKey, ct)
+        ?? throw new NotSupportedException("RestoreCheckpointAsync is not configured.");
 
     public Task<LaunchPlanView> PreviewLaunchAsync(LaunchCommand command, CancellationToken ct = default) =>
         PreviewLaunch?.Invoke(command, ct)
@@ -121,7 +165,8 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
 
     public Task<OperationHandle<LaunchOutcome>> LaunchAsync(
         LaunchCommand command, ConsentGrant consent, string? idempotencyKey = null, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        Launch?.Invoke(command, consent, idempotencyKey, ct)
+        ?? throw new NotSupportedException("LaunchAsync is not configured.");
 
     public Task<Page<ContentProfile>> QueryContentProfilesAsync(
         ContentProfilesQuery query, CancellationToken ct = default) =>
@@ -138,20 +183,25 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
 
     public Task<ContentPlanView> PlanContentAsync(
         ContentPlanCommand command, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        PlanContent?.Invoke(command, ct)
+        ?? throw new NotSupportedException("PlanContentAsync is not configured.");
 
     public Task<OperationHandle<ContentApplyOutcome>> ApplyContentAsync(
         ContentApplyCommand command, string? idempotencyKey = null, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        ApplyContent?.Invoke(command, idempotencyKey, ct)
+        ?? throw new NotSupportedException("ApplyContentAsync is not configured.");
 
     public Task<ContentProfile> SetContentEnabledAsync(ContentToggleCommand command, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        SetContentEnabled?.Invoke(command, ct)
+        ?? throw new NotSupportedException("SetContentEnabledAsync is not configured.");
 
     public Task<ContentProfile> ReorderContentAsync(ContentOrderCommand command, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        ReorderContent?.Invoke(command, ct)
+        ?? throw new NotSupportedException("ReorderContentAsync is not configured.");
 
     public Task<ContentProfile> SortContentAsync(ContentSortCommand command, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        SortContent?.Invoke(command, ct)
+        ?? throw new NotSupportedException("SortContentAsync is not configured.");
 
     public Task<ContentDeploymentState> GetDeploymentStateAsync(
         DeploymentQuery query, CancellationToken ct = default) =>
@@ -160,11 +210,13 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
 
     public Task<ContentDeploymentPlanView> PlanDeploymentAsync(
         DeploymentQuery query, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        PlanDeployment?.Invoke(query, ct)
+        ?? throw new NotSupportedException("PlanDeploymentAsync is not configured.");
 
     public Task<OperationHandle<ContentDeploymentResult>> ApplyDeploymentAsync(
         DeploymentApplyCommand command, string? idempotencyKey = null, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        ApplyDeployment?.Invoke(command, idempotencyKey, ct)
+        ?? throw new NotSupportedException("ApplyDeploymentAsync is not configured.");
 
     public Task<LauncherContentDeploymentVerification> VerifyDeploymentAsync(
         DeploymentQuery query, CancellationToken ct = default) =>
@@ -172,15 +224,18 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
 
     public Task<OperationHandle<ContentDeploymentIngestResult>> IngestDeploymentAsync(
         DeploymentIngestCommand command, string? idempotencyKey = null, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        IngestDeployment?.Invoke(command, idempotencyKey, ct)
+        ?? throw new NotSupportedException("IngestDeploymentAsync is not configured.");
 
     public Task<EffectPlanView> PlanDeploymentPurgeAsync(
         DeploymentPurgePlanQuery query, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        PlanDeploymentPurge?.Invoke(query, ct)
+        ?? throw new NotSupportedException("PlanDeploymentPurgeAsync is not configured.");
 
     public Task<OperationHandle<ContentDeploymentResult>> PurgeDeploymentAsync(
         DeploymentPurgeCommand command, string? idempotencyKey = null, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        PurgeDeployment?.Invoke(command, idempotencyKey, ct)
+        ?? throw new NotSupportedException("PurgeDeploymentAsync is not configured.");
 
     public Task<Page<ContentPackGeneration>> QueryPackGenerationsAsync(
         PackQuery query, CancellationToken ct = default) =>
@@ -190,22 +245,27 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
         throw new NotSupportedException();
 
     public Task<EffectPlanView> PlanPackApplyAsync(PackApplyPlanQuery query, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        PlanPackApply?.Invoke(query, ct)
+        ?? throw new NotSupportedException("PlanPackApplyAsync is not configured.");
 
     public Task<OperationHandle<ContentPackResult>> ApplyPackAsync(
         PackApplyCommand command, string? idempotencyKey = null, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        ApplyPack?.Invoke(command, idempotencyKey, ct)
+        ?? throw new NotSupportedException("ApplyPackAsync is not configured.");
 
     public Task<OperationHandle<ContentPackResult>> PinPackAsync(
         PackPinCommand command, string? idempotencyKey = null, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        PinPack?.Invoke(command, idempotencyKey, ct)
+        ?? throw new NotSupportedException("PinPackAsync is not configured.");
 
     public Task<EffectPlanView> PlanPackRollbackAsync(PackRollbackPlanQuery query, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        PlanPackRollback?.Invoke(query, ct)
+        ?? throw new NotSupportedException("PlanPackRollbackAsync is not configured.");
 
     public Task<OperationHandle<ContentPackResult>> RollbackPackAsync(
         PackRollbackCommand command, string? idempotencyKey = null, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        RollbackPack?.Invoke(command, idempotencyKey, ct)
+        ?? throw new NotSupportedException("RollbackPackAsync is not configured.");
 
     public Task<Page<ContentUpdateStatus>> QueryContentUpdatesAsync(
         ContentUpdatesQuery query, CancellationToken ct = default) =>
@@ -214,22 +274,27 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
 
     public Task<EffectPlanView> PlanContentUpdateCheckAsync(
         ContentUpdateCheckQuery query, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        PlanContentUpdateCheck?.Invoke(query, ct)
+        ?? throw new NotSupportedException("PlanContentUpdateCheckAsync is not configured.");
 
     public Task<OperationHandle<ContentUpdateCheckOutcome>> CheckContentUpdateAsync(
         ContentUpdateCheckCommand command, string? idempotencyKey = null, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        CheckContentUpdate?.Invoke(command, idempotencyKey, ct)
+        ?? throw new NotSupportedException("CheckContentUpdateAsync is not configured.");
 
     public Task<ContentUpdatePolicy> SetContentUpdatePolicyAsync(
         ContentUpdatePolicyCommand command, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        SetContentUpdatePolicy?.Invoke(command, ct)
+        ?? throw new NotSupportedException("SetContentUpdatePolicyAsync is not configured.");
 
     public Task<EffectPlanView> PlanContentUpdateAsync(ContentUpdatePlanQuery query, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        PlanContentUpdate?.Invoke(query, ct)
+        ?? throw new NotSupportedException("PlanContentUpdateAsync is not configured.");
 
     public Task<OperationHandle<ContentUpdateResult>> ApplyContentUpdateAsync(
         ContentUpdateApplyCommand command, string? idempotencyKey = null, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        ApplyContentUpdate?.Invoke(command, idempotencyKey, ct)
+        ?? throw new NotSupportedException("ApplyContentUpdateAsync is not configured.");
 
     public Task<AccountsState> QueryAccountsAsync(AccountsQuery? query = null, CancellationToken ct = default) =>
         throw new NotSupportedException();
@@ -239,35 +304,46 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
         throw new NotSupportedException();
 
     public Task<AccountBinding> SetAccountBindingAsync(
-        string consumerId, string accountId, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        string consumerId, string accountId, ConsentGrant consent, CancellationToken ct = default) =>
+        SetAccountBinding?.Invoke(consumerId, accountId, consent, ct)
+        ?? throw new NotSupportedException("SetAccountBindingAsync is not configured.");
 
     public Task<OperationHandle<AccountLoginOutcome>> StartLoginAsync(
-        AccountLoginCommand command, string? idempotencyKey = null, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        AccountLoginCommand command, ConsentGrant consent, string? idempotencyKey = null, CancellationToken ct = default) =>
+        StartLogin?.Invoke(command, consent, idempotencyKey, ct)
+        ?? throw new NotSupportedException("StartLoginAsync is not configured.");
 
     public Task<OperationHandle<AccountRefreshOutcome>> RefreshAccountAsync(
-        string accountId, string? idempotencyKey = null, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        string accountId, ConsentGrant consent, string? idempotencyKey = null, CancellationToken ct = default) =>
+        RefreshAccount?.Invoke(accountId, consent, idempotencyKey, ct)
+        ?? throw new NotSupportedException("RefreshAccountAsync is not configured.");
 
     public Task<OperationHandle<AccountRemoveOutcome>> RemoveAccountAsync(
         string accountId, ConsentGrant consent, string? idempotencyKey = null, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        RemoveAccount?.Invoke(accountId, consent, idempotencyKey, ct)
+        ?? throw new NotSupportedException("RemoveAccountAsync is not configured.");
 
     public Task<SettingsSnapshot> GetSettingsAsync(CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        GetSettings?.Invoke(ct)
+        ?? throw new NotSupportedException("GetSettingsAsync is not configured.");
 
     public Task<SettingView> GetSettingAsync(string key, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        GetSetting?.Invoke(key, ct)
+        ?? throw new NotSupportedException("GetSettingAsync is not configured.");
 
-    public Task<SettingView> SetSettingAsync(string key, string value, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+    public Task<SettingView> SetSettingAsync(
+        string key, string value, ConsentGrant consent, CancellationToken ct = default) =>
+        SetSetting?.Invoke(key, value, consent, ct)
+        ?? throw new NotSupportedException("SetSettingAsync is not configured.");
 
     public Task<LocalIdentity?> GetLocalIdentityAsync(CancellationToken ct = default) =>
-        throw new NotSupportedException();
+        GetLocalIdentity?.Invoke(ct)
+        ?? throw new NotSupportedException("GetLocalIdentityAsync is not configured.");
 
-    public Task<LocalIdentity> RenameLocalIdentityAsync(string displayName, CancellationToken ct = default) =>
-        throw new NotSupportedException();
+    public Task<LocalIdentity> RenameLocalIdentityAsync(
+        string displayName, ConsentGrant consent, CancellationToken ct = default) =>
+        RenameLocalIdentity?.Invoke(displayName, consent, ct)
+        ?? throw new NotSupportedException("RenameLocalIdentityAsync is not configured.");
 
     public Task<ModulesPage> QueryModulesAsync(
         ModulesQuery? query = null, CancellationToken ct = default) =>

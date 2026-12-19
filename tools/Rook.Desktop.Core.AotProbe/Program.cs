@@ -4,12 +4,15 @@ using Re.Daemon.Client;
 using Re.Daemon.Protocol;
 using Re.Product;
 using Re.Product.Api;
+using Rook.Desktop.Core.Actions;
 using Rook.Desktop.Core.Common;
 using Rook.Desktop.Core.Consent;
+using Rook.Desktop.Core.Diagnostics;
 using Rook.Desktop.Core.Errors;
 using Rook.Desktop.Core.Navigation;
 using Rook.Desktop.Core.Operations;
 using Rook.Desktop.Core.Preferences;
+using Rook.Desktop.Core.Settings;
 using Rook.Desktop.Core.State;
 
 // Native AOT probe for Rook.Desktop.Core. gate.sh publishes this project with PublishAot=true: any
@@ -157,6 +160,41 @@ if (handle.OperationId != "op-probe"
     return 1;
 }
 
+var moduleRefusal = DesktopActionSeams.ModuleMutationUnavailable();
+if (moduleRefusal.Code != ApiErrorCodes.CapabilityUnavailable
+    || !moduleRefusal.Details!.ContainsKey("missingApi"))
+{
+    Console.Error.WriteLine("desktop-core-aot-probe: unsupported action seam failed");
+    return 1;
+}
+
+using var singleStep = new SingleStepValueActionViewModel<string>(
+    [EffectKind.Write],
+    hostEnforcesConsent: false,
+    (grant, _) => Task.FromResult(
+        grant.PlanId is null
+        && grant.PlanHash is null
+        && grant.Granted is { Count: 1 }
+        && grant.Granted[0] == EffectKind.Write
+            ? "stored"
+            : string.Empty));
+if (singleStep.Phase != DesktopActionPhase.NeedsConsent
+    || !singleStep.State.NeedsConsent
+    || !singleStep.CanApprove)
+{
+    Console.Error.WriteLine("desktop-core-aot-probe: single-step action initial state failed");
+    return 1;
+}
+var singleResult = await singleStep.ApproveAsync(PlanApproval.Confirm([EffectKind.Write]));
+if (singleResult != "stored"
+    || singleStep.Phase != DesktopActionPhase.Succeeded
+    || singleStep.State.HasError
+    || singleStep.Error is not null)
+{
+    Console.Error.WriteLine("desktop-core-aot-probe: single-step action flow failed");
+    return 1;
+}
+
 var endpoint = DaemonEndpointPaths.Resolve(
     windows: OperatingSystem.IsWindows(),
     profileRoot: Path.Combine(
@@ -187,6 +225,120 @@ var status = await client.GetStatusAsync();
 if (status.Listening)
 {
     Console.Error.WriteLine("desktop-core-aot-probe: a daemon answered on an unused probe profile");
+    return 1;
+}
+
+await using var actionBoard = new OperationBoard(
+    client,
+    new OperationBoardOptions { OutcomeReadTimeout = TimeSpan.FromMilliseconds(100) });
+var probePlan = new EffectPlanView(
+    "probe-plan",
+    "probe-hash",
+    true,
+    [new Effect(EffectKind.Write, "probe")],
+    [EffectKind.Write],
+    []);
+using var planned = new PlannedActionViewModel<EffectPlanView, int>(
+    new PlanConsentCoordinator(),
+    actionBoard,
+    _ => Task.FromResult(probePlan),
+    (_, _, _, _) => Task.FromResult(new OperationHandle<int>(
+        "op-probe-planned",
+        false,
+        _ => Task.FromException<OperationOutcome<int>>(
+            new InvalidOperationException("WaitAsync must stay lazy.")),
+        (_, _) => NoOperationEvents())));
+var plannedReview = await planned.PlanAsync();
+if (plannedReview is null
+    || planned.Phase != DesktopActionPhase.NeedsConsent
+    || !planned.CanApply)
+{
+    Console.Error.WriteLine("desktop-core-aot-probe: planned action plan failed");
+    return 1;
+}
+if (await planned.ApplyAsync(new PlanApproval(true, [])) is not null
+    || planned.Error?.Code != ApiErrorCodes.ConsentRequired
+    || planned.Phase != DesktopActionPhase.NeedsConsent
+    || !planned.CanApply)
+{
+    Console.Error.WriteLine("desktop-core-aot-probe: planned action consent validation failed");
+    return 1;
+}
+
+using var singleStepOperation = new SingleStepOperationActionViewModel<int>(
+    actionBoard,
+    [EffectKind.Delete],
+    hostEnforcesConsent: true,
+    (_, _, _) => Task.FromResult(new OperationHandle<int>(
+        "op-probe-step",
+        false,
+        _ => Task.FromException<OperationOutcome<int>>(
+            new InvalidOperationException("WaitAsync must stay lazy.")),
+        (_, _) => NoOperationEvents())));
+if (singleStepOperation.Phase != DesktopActionPhase.NeedsConsent
+    || !singleStepOperation.CanApprove
+    || singleStepOperation.IdempotencyKey.Length == 0)
+{
+    Console.Error.WriteLine("desktop-core-aot-probe: single-step operation initial state failed");
+    return 1;
+}
+if (await singleStepOperation.ApproveAsync(new PlanApproval(true, [])) is not null
+    || singleStepOperation.Error?.Code != ApiErrorCodes.ConsentRequired
+    || singleStepOperation.Phase != DesktopActionPhase.NeedsConsent
+    || !singleStepOperation.CanApprove)
+{
+    Console.Error.WriteLine("desktop-core-aot-probe: single-step operation consent validation failed");
+    return 1;
+}
+
+using var operationsView = new OperationsViewModel(client, actionBoard);
+using var settingsView = new SettingsViewModel(client);
+using var canceledViewCts = new CancellationTokenSource();
+canceledViewCts.Cancel();
+try
+{
+    await operationsView.EnsureLoadedAsync(canceledViewCts.Token);
+    Console.Error.WriteLine("desktop-core-aot-probe: operations view ignored cancellation");
+    return 1;
+}
+catch (OperationCanceledException)
+{
+}
+if (operationsView.HasLoaded || operationsView.IsLoading || operationsView.Operations.Count != 0)
+{
+    Console.Error.WriteLine("desktop-core-aot-probe: operations view cancellation state failed");
+    return 1;
+}
+try
+{
+    await settingsView.RefreshAsync(canceledViewCts.Token);
+    Console.Error.WriteLine("desktop-core-aot-probe: settings view ignored cancellation");
+    return 1;
+}
+catch (OperationCanceledException)
+{
+}
+if (settingsView.HasLoaded || settingsView.IsLoading || settingsView.Settings.Count != 0)
+{
+    Console.Error.WriteLine("desktop-core-aot-probe: settings view cancellation state failed");
+    return 1;
+}
+
+using var doctor = new DoctorViewModel(client);
+using var doctorCts = new CancellationTokenSource();
+doctorCts.Cancel();
+try
+{
+    await doctor.RefreshAsync(doctorCts.Token);
+    Console.Error.WriteLine("desktop-core-aot-probe: doctor refresh ignored cancellation");
+    return 1;
+}
+catch (OperationCanceledException)
+{
+}
+if (doctor.IsLoading || doctor.Error is not null || !doctor.CanRefresh || doctor.Report is not null)
+{
+    Console.Error.WriteLine("desktop-core-aot-probe: doctor cancellation state failed");
     return 1;
 }
 

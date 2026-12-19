@@ -10,6 +10,8 @@ namespace Re.Application.Tests.Api;
 
 public sealed class ContentApiTests
 {
+    private static ConsentGrant WriteGrant => new(Granted: [EffectKind.Write]);
+
     private static (ApiFakeGame Game, ApplicationRuntime Runtime, ApiFakeSettingsPort Settings) Create(
         Action<ApiFakeGame>? configure = null,
         Action<ApplicationApiDependencies>? configureDependencies = null)
@@ -385,6 +387,45 @@ public sealed class ContentApiTests
     }
 
     [Fact]
+    public async Task Content_update_policy_requires_planless_write_consent_without_side_effects()
+    {
+        var (_, runtime, settings) = Create();
+        var before = runtime.State.Snapshot();
+        var policy = new ContentUpdatePolicy(ContentUpdateModes.Always);
+
+        var missing = () => runtime.Api.SetContentUpdatePolicyAsync(
+            new ContentUpdatePolicyCommand("eco:test", policy, new ConsentGrant()));
+        (await missing.Should().ThrowAsync<ApiException>())
+            .Which.Error.Code.Should().Be(ApiErrorCodes.ConsentRequired);
+
+        var incomplete = () => runtime.Api.SetContentUpdatePolicyAsync(
+            new ContentUpdatePolicyCommand(
+                "eco:test", policy, new ConsentGrant(Granted: [EffectKind.Delete])));
+        (await incomplete.Should().ThrowAsync<ApiException>())
+            .Which.Error.Code.Should().Be(ApiErrorCodes.ConsentRequired);
+
+        var stale = () => runtime.Api.SetContentUpdatePolicyAsync(
+            new ContentUpdatePolicyCommand(
+                "eco:test",
+                policy,
+                new ConsentGrant("stale-plan", "stale-hash", [EffectKind.Write])));
+        (await stale.Should().ThrowAsync<ApiException>())
+            .Which.Error.Code.Should().Be(ApiErrorCodes.ConsentPlanMismatch);
+
+        settings.WriteCalls.Should().Be(0);
+        runtime.State.Snapshot().Should().Be(before);
+        (await runtime.Dependencies.ContentUpdates!.GetPolicyAsync("eco:test"))
+            .Should().Be(ContentUpdatePolicy.Default);
+
+        var stored = await runtime.Api.SetContentUpdatePolicyAsync(
+            new ContentUpdatePolicyCommand("eco:test", policy, WriteGrant));
+        stored.Mode.Should().Be(ContentUpdateModes.Always);
+        settings.WriteCalls.Should().Be(1);
+        (await runtime.Dependencies.ContentUpdates!.GetPolicyAsync("eco:test"))
+            .Should().Be(policy);
+    }
+
+    [Fact]
     public async Task Content_updates_query_plan_is_read_only_and_check_needs_network_consent()
     {
         var (game, runtime, settings) = Create();
@@ -400,7 +441,8 @@ public sealed class ContentApiTests
         settings.WriteCalls.Should().Be(0, "query and plan must not write durable state");
 
         var policy = await runtime.Api.SetContentUpdatePolicyAsync(
-            new ContentUpdatePolicyCommand("eco:test", new ContentUpdatePolicy(ContentUpdateModes.Always)));
+            new ContentUpdatePolicyCommand(
+                "eco:test", new ContentUpdatePolicy(ContentUpdateModes.Always), WriteGrant));
         policy.Mode.Should().Be(ContentUpdateModes.Always);
 
         var checkPlan = await runtime.Api.PlanContentUpdateCheckAsync(

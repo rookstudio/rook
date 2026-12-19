@@ -1,0 +1,320 @@
+using FluentAssertions;
+using Re.Application;
+using Re.Application.Doctor;
+using Re.Product;
+using Re.Product.Api;
+using Rook.Desktop.Core.Consent;
+using Rook.Desktop.Core.Navigation;
+using Rook.Desktop.Core.Operations;
+using Rook.Desktop.Core.Session;
+using Rook.Desktop.Core.State;
+using Rook.Desktop.Core.Tests.Support;
+
+namespace Rook.Desktop.Core.Tests.Navigation;
+
+public sealed class ShellRouteViewTests
+{
+    private static readonly DateTimeOffset At = new(2026, 12, 19, 10, 0, 0, TimeSpan.Zero);
+    private static readonly StateStamp Stamp = new("gen-1", 0, "epoch-1");
+
+    private static OperationSummary OperationSummary(string id) =>
+        new(id, "Operation " + id, "probe.operation", OperationStatus.Running, 0, null, At, null, 0);
+
+    private static SettingView Setting(string key, string value) =>
+        new(key, value, "default", "default", null, [], "string");
+
+    private static SettingsSnapshot SettingsSnapshot() =>
+        new([Setting("theme", "dark")], Stamp.CatalogGeneration, Stamp.Revision)
+        {
+            DaemonEpoch = Stamp.DaemonEpoch,
+        };
+
+    private static LocalIdentity Identity() =>
+        new("local-1", "Player", At, At);
+
+    private static OverviewSnapshot OverviewSnapshot() =>
+        WorkspaceTestData.SnapshotAt([], Stamp);
+
+    private static async IAsyncEnumerable<OperationEvent> NoOperationEvents()
+    {
+        await Task.CompletedTask.ConfigureAwait(false);
+        yield break;
+    }
+
+    [Fact]
+    public async Task Route_activation_ensures_operations_and_settings_and_refreshes_doctor()
+    {
+        var feed = new OperationFeed();
+        var overviewCalls = 0;
+        var operationCalls = 0;
+        var settingsCalls = 0;
+        var identityCalls = 0;
+        var doctorCalls = 0;
+        var api = new ScriptedApplicationApi
+        {
+            GetOverview = (_, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                Interlocked.Increment(ref overviewCalls);
+                return Task.FromResult(OverviewSnapshot());
+            },
+            QueryOperations = (_, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                Interlocked.Increment(ref operationCalls);
+                return Task.FromResult(new Page<OperationSummary>(
+                    [OperationSummary("op-route")],
+                    null,
+                    Stamp.CatalogGeneration,
+                    Stamp.Revision,
+                    Stamp.DaemonEpoch));
+            },
+            WatchOperation = (id, after, ct) => feed.Watch(id, after, ct),
+            GetSettings = ct =>
+            {
+                ct.ThrowIfCancellationRequested();
+                Interlocked.Increment(ref settingsCalls);
+                return Task.FromResult(SettingsSnapshot());
+            },
+            GetLocalIdentity = ct =>
+            {
+                ct.ThrowIfCancellationRequested();
+                Interlocked.Increment(ref identityCalls);
+                return Task.FromResult<LocalIdentity?>(Identity());
+            },
+            GetDoctorReport = ct =>
+            {
+                ct.ThrowIfCancellationRequested();
+                Interlocked.Increment(ref doctorCalls);
+                return Task.FromResult(new DoctorReport([], false));
+            },
+        };
+        await using var board = new OperationBoard(api);
+        var session = new DaemonSessionCoordinator(api, new FakeDaemonControl());
+        using var navigation = new NavigationCoordinator(preferences: null);
+        using var shell = new ShellViewModel(
+            session,
+            board,
+            navigation,
+            new PlanConsentCoordinator());
+
+        await shell.LastOverviewActivation.TimeoutAsync();
+        overviewCalls.Should().Be(1);
+        shell.IsOverviewRouteActive.Should().BeTrue();
+
+        shell.NavigateTo(new OperationsRoute());
+
+        shell.IsOperationsRouteActive.Should().BeTrue();
+        shell.IsSettingsRouteActive.Should().BeFalse();
+        shell.IsDiagnosticsRouteActive.Should().BeFalse();
+        await shell.LastOperationsActivation.TimeoutAsync();
+        operationCalls.Should().Be(1);
+        shell.OperationsList.HasLoaded.Should().BeTrue();
+        shell.OperationsList.Operations.Select(operation => operation.OperationId)
+            .Should().Equal("op-route");
+        await shell.OperationsList.LastAttach.TimeoutAsync();
+        shell.OperationsList.Sessions.Should().ContainSingle(sessionItem =>
+            sessionItem.OperationId == "op-route");
+
+        shell.NavigateTo(new SettingsRoute());
+
+        shell.IsOperationsRouteActive.Should().BeFalse();
+        shell.IsSettingsRouteActive.Should().BeTrue();
+        await shell.LastSettingsActivation.TimeoutAsync();
+        settingsCalls.Should().Be(1);
+        identityCalls.Should().Be(1);
+        shell.Settings.HasLoaded.Should().BeTrue();
+        shell.Settings.Identity.Should().Be(Identity());
+        shell.Settings.FindSetting("theme")!.Value.Should().Be("dark");
+
+        shell.NavigateTo(new DiagnosticsRoute());
+
+        shell.IsSettingsRouteActive.Should().BeFalse();
+        shell.IsDiagnosticsRouteActive.Should().BeTrue();
+        await shell.LastDiagnosticsActivation.TimeoutAsync();
+        doctorCalls.Should().Be(1);
+        shell.Doctor.HasLoaded.Should().BeTrue();
+        shell.Doctor.Report.Should().NotBeNull();
+
+        await shell.RefreshCurrentRouteAsync();
+        doctorCalls.Should().Be(2);
+
+        shell.NavigateTo(new OperationsRoute());
+        await shell.LastOperationsActivation.TimeoutAsync();
+        operationCalls.Should().Be(1, "revisiting an already loaded route does not duplicate its load");
+        await shell.RefreshCurrentRouteAsync();
+        operationCalls.Should().Be(2);
+        shell.IsOperationsRouteActive.Should().BeTrue();
+
+        shell.NavigateTo(new SettingsRoute());
+        await shell.LastSettingsActivation.TimeoutAsync();
+        settingsCalls.Should().Be(1);
+        await shell.RefreshCurrentRouteAsync();
+        settingsCalls.Should().Be(2);
+        identityCalls.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Session_ready_retries_the_active_route_that_failed_before_start()
+    {
+        var operationCalls = 0;
+        var failOperations = false;
+        var api = new ScriptedApplicationApi
+        {
+            GetOverview = (_, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                return Task.FromResult(OverviewSnapshot());
+            },
+            QueryOperations = (_, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                if (Interlocked.Increment(ref operationCalls) == 1 || failOperations)
+                    throw new ApiException(new ApiError("daemon.unavailable", "daemon not running"));
+                return Task.FromResult(new Page<OperationSummary>(
+                    [OperationSummary("op-retry")],
+                    null,
+                    Stamp.CatalogGeneration,
+                    Stamp.Revision,
+                    Stamp.DaemonEpoch));
+            },
+            WatchOperation = (_, _, _) => NoOperationEvents(),
+        };
+        await using var board = new OperationBoard(api);
+        var control = new FakeDaemonControl();
+        var session = new DaemonSessionCoordinator(api, control);
+        using var navigation = new NavigationCoordinator(preferences: null);
+        using var shell = new ShellViewModel(
+            session,
+            board,
+            navigation,
+            new PlanConsentCoordinator());
+        await shell.LastOverviewActivation.TimeoutAsync();
+
+        shell.NavigateTo(new OperationsRoute());
+        await shell.LastOperationsActivation.TimeoutAsync();
+        shell.OperationsList.HasLoaded.Should().BeFalse();
+        shell.OperationsList.Error.Should().NotBeNull();
+        operationCalls.Should().Be(1);
+
+        control.GetStatus = _ => Task.FromResult(TestStatus.Running());
+        var state = await session.ProbeAsync().TimeoutAsync();
+
+        state.Should().Be(DaemonConnectionState.Ready);
+        await AsyncWait.UntilAsync(() =>
+            shell.OperationsList.HasLoaded && operationCalls == 2);
+        shell.OperationsList.Error.Should().BeNull();
+        shell.OperationsList.Operations.Select(operation => operation.OperationId)
+            .Should().Equal("op-retry");
+        await shell.LastRouteRefresh.TimeoutAsync();
+        shell.IsOperationsRouteActive.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Session_transition_joins_an_in_flight_route_load_without_a_duplicate_query()
+    {
+        var operationStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var operationGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var operationCalls = 0;
+        var api = new ScriptedApplicationApi
+        {
+            GetOverview = (_, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                return Task.FromResult(OverviewSnapshot());
+            },
+            QueryOperations = async (_, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                Interlocked.Increment(ref operationCalls);
+                operationStarted.TrySetResult();
+                await operationGate.Task.WaitAsync(ct);
+                return new Page<OperationSummary>(
+                    [OperationSummary("op-inflight")],
+                    null,
+                    Stamp.CatalogGeneration,
+                    Stamp.Revision,
+                    Stamp.DaemonEpoch);
+            },
+            WatchOperation = (_, _, _) => NoOperationEvents(),
+        };
+        await using var board = new OperationBoard(api);
+        var control = new FakeDaemonControl();
+        var session = new DaemonSessionCoordinator(api, control);
+        using var navigation = new NavigationCoordinator(preferences: null);
+        using var shell = new ShellViewModel(
+            session,
+            board,
+            navigation,
+            new PlanConsentCoordinator());
+        await shell.LastOverviewActivation.TimeoutAsync();
+
+        shell.NavigateTo(new OperationsRoute());
+        await operationStarted.Task.TimeoutAsync();
+        operationCalls.Should().Be(1);
+        shell.OperationsList.IsLoading.Should().BeTrue();
+        var activation = shell.LastOperationsActivation;
+
+        control.GetStatus = _ => Task.FromResult(TestStatus.Running());
+        var state = await session.ProbeAsync().TimeoutAsync();
+
+        state.Should().Be(DaemonConnectionState.Ready);
+        shell.LastRouteRefresh.Should().BeSameAs(
+            activation,
+            "a ready transition joins the active route work already in flight");
+        operationCalls.Should().Be(1);
+
+        operationGate.TrySetResult();
+        await activation.TimeoutAsync();
+        await shell.LastRouteRefresh.TimeoutAsync();
+        operationCalls.Should().Be(1);
+        shell.OperationsList.HasLoaded.Should().BeTrue();
+        shell.OperationsList.Operations.Select(operation => operation.OperationId)
+            .Should().Equal("op-inflight");
+    }
+
+    [Fact]
+    public async Task Ready_and_draining_transitions_refresh_the_active_route_but_unavailable_does_not()
+    {
+        var overviewCalls = 0;
+        var api = new ScriptedApplicationApi
+        {
+            GetOverview = (_, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                Interlocked.Increment(ref overviewCalls);
+                return Task.FromResult(OverviewSnapshot());
+            },
+        };
+        await using var board = new OperationBoard(api);
+        var control = new FakeDaemonControl();
+        var session = new DaemonSessionCoordinator(api, control);
+        using var navigation = new NavigationCoordinator(preferences: null);
+        using var shell = new ShellViewModel(
+            session,
+            board,
+            navigation,
+            new PlanConsentCoordinator());
+        await shell.LastOverviewActivation.TimeoutAsync();
+        overviewCalls.Should().Be(1);
+        shell.IsOverviewRouteActive.Should().BeTrue();
+
+        var unavailable = await session.ProbeAsync().TimeoutAsync();
+        unavailable.Should().Be(DaemonConnectionState.Unavailable);
+        overviewCalls.Should().Be(1, "an unavailable session does not trigger a route refresh");
+
+        control.GetStatus = _ => Task.FromResult(TestStatus.Running());
+        var ready = await session.ProbeAsync().TimeoutAsync();
+        ready.Should().Be(DaemonConnectionState.Ready);
+        await AsyncWait.UntilAsync(() => overviewCalls == 2);
+        await shell.LastRouteRefresh.TimeoutAsync();
+        shell.Overview.HasLoaded.Should().BeTrue();
+
+        control.GetStatus = _ => Task.FromResult(TestStatus.Running(draining: true));
+        var draining = await session.ProbeAsync().TimeoutAsync();
+        draining.Should().Be(DaemonConnectionState.Draining);
+        await AsyncWait.UntilAsync(() => overviewCalls == 3);
+        await shell.LastRouteRefresh.TimeoutAsync();
+        overviewCalls.Should().Be(3);
+    }
+}

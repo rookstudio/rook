@@ -43,6 +43,7 @@ public sealed class ProxyMappingTests
     private static async Task RunReplyMappingsAsync(List<string> covered)
     {
         var consent = new ConsentGrant("plan-1", "hash-1");
+        var writeConsent = new ConsentGrant(Granted: [EffectKind.Write]);
         var pageRequest = new PageRequest(7, "cursor-1");
 
         // Overview and games.
@@ -350,7 +351,7 @@ public sealed class ProxyMappingTests
         {
             var policy = new ContentUpdatePolicy(
                 ContentUpdateModes.OnLaunch, "01:00", "05:00");
-            var command = new ContentUpdatePolicyCommand("game-A", policy);
+            var command = new ContentUpdatePolicyCommand("game-A", policy, writeConsent);
             await ReplyCaseAsync<ContentUpdatePolicyReply, ContentUpdatePolicy>(
                 covered,
                 nameof(DaemonClient.SetContentUpdatePolicyAsync),
@@ -407,9 +408,10 @@ public sealed class ProxyMappingTests
             await ReplyCaseAsync<AccountBindingReply, AccountBinding>(
                 covered,
                 nameof(DaemonClient.SetAccountBindingAsync),
-                new SetAccountBindingCall("consumer-1", "account-1"),
+                new SetAccountBindingCall("consumer-1", "account-1", writeConsent),
                 new AccountBindingReply(binding),
-                client => client.SetAccountBindingAsync("consumer-1", "account-1"),
+                client => client.SetAccountBindingAsync(
+                    "consumer-1", "account-1", writeConsent),
                 binding);
         }
 
@@ -483,9 +485,9 @@ public sealed class ProxyMappingTests
             await ReplyCaseAsync<SettingReply, SettingView>(
                 covered,
                 nameof(DaemonClient.SetSettingAsync),
-                new SetSettingCall("key-A", "value-B"),
+                new SetSettingCall("key-A", "value-B", writeConsent),
                 new SettingReply(setting),
-                client => client.SetSettingAsync("key-A", "value-B"),
+                client => client.SetSettingAsync("key-A", "value-B", writeConsent),
                 setting);
         }
         {
@@ -503,9 +505,9 @@ public sealed class ProxyMappingTests
             await ReplyCaseAsync<LocalIdentityReply, LocalIdentity>(
                 covered,
                 nameof(DaemonClient.RenameLocalIdentityAsync),
-                new RenameLocalIdentityCall("New Name"),
+                new RenameLocalIdentityCall("New Name", writeConsent),
                 new LocalIdentityReply(identity),
-                client => client.RenameLocalIdentityAsync("New Name"),
+                client => client.RenameLocalIdentityAsync("New Name", writeConsent),
                 identity);
         }
 
@@ -547,6 +549,8 @@ public sealed class ProxyMappingTests
     private static async Task RunStartMappingsAsync(List<string> covered)
     {
         var consent = new ConsentGrant("plan-1", "hash-1");
+        var singleStepLoginConsent = new ConsentGrant(
+            Granted: [EffectKind.Write, EffectKind.Network, EffectKind.Secret]);
 
         var selectCommand = new TargetSelectCommand("game-A", "target-1", consent);
         await StartCaseAsync<GameTarget>(
@@ -668,14 +672,16 @@ public sealed class ProxyMappingTests
         await StartCaseAsync<AccountLoginOutcome>(
             covered,
             nameof(DaemonClient.StartLoginAsync),
-            new StartLoginCall(startLogin, "key-start-login"),
-            client => client.StartLoginAsync(startLogin, "key-start-login"));
+            new StartLoginCall(startLogin, singleStepLoginConsent, "key-start-login"),
+            client => client.StartLoginAsync(
+                startLogin, singleStepLoginConsent, "key-start-login"));
 
         await StartCaseAsync<AccountRefreshOutcome>(
             covered,
             nameof(DaemonClient.RefreshAccountAsync),
-            new RefreshAccountCall("account-1", "key-refresh-account"),
-            client => client.RefreshAccountAsync("account-1", "key-refresh-account"));
+            new RefreshAccountCall("account-1", singleStepLoginConsent, "key-refresh-account"),
+            client => client.RefreshAccountAsync(
+                "account-1", singleStepLoginConsent, "key-refresh-account"));
 
         await StartCaseAsync<AccountRemoveOutcome>(
             covered,

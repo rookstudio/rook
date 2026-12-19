@@ -7,6 +7,8 @@ namespace Re.Application.Tests.Api;
 
 public sealed class StateWatchAndTrustConsistencyTests
 {
+    private static ConsentGrant WriteGrant => new(Granted: [EffectKind.Write]);
+
     private static ApplicationApiDependencies Deps(Action<ApplicationApiDependencies>? configure = null)
     {
         var registry = new GameStatusRegistry();
@@ -201,9 +203,11 @@ public sealed class StateWatchAndTrustConsistencyTests
             };
         });
 
-        var first = runtime.Api.SetSettingAsync(ProductSettingKeys.TrustMode, "pinned");
+        var first = runtime.Api.SetSettingAsync(
+            ProductSettingKeys.TrustMode, "pinned", WriteGrant);
         await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        var second = runtime.Api.SetSettingAsync(ProductSettingKeys.TrustMode, "permissive");
+        var second = runtime.Api.SetSettingAsync(
+            ProductSettingKeys.TrustMode, "permissive", WriteGrant);
         await Task.Delay(50);
         second.IsCompleted.Should().BeFalse("trust mutations share one serialization gate");
         releaseFirst.SetResult();
@@ -255,7 +259,7 @@ public sealed class StateWatchAndTrustConsistencyTests
         var initial = runtime.State.Snapshot();
 
         var action = () => runtime.Api.SetSettingAsync(
-            ProductSettingKeys.TrustMode, "pinned", cts.Token);
+            ProductSettingKeys.TrustMode, "pinned", WriteGrant, cts.Token);
         await action.Should().ThrowAsync<OperationCanceledException>();
 
         hostGeneration.Should().Be("gen-1");
@@ -309,7 +313,7 @@ public sealed class StateWatchAndTrustConsistencyTests
         var initial = runtime.State.Snapshot();
 
         var action = () => runtime.Api.SetSettingAsync(
-            ProductSettingKeys.TrustMode, "pinned", cts.Token);
+            ProductSettingKeys.TrustMode, "pinned", WriteGrant, cts.Token);
         await action.Should().ThrowAsync<OperationCanceledException>();
 
         hostGeneration.Should().Be("gen-1");
@@ -340,7 +344,8 @@ public sealed class StateWatchAndTrustConsistencyTests
         });
         var initial = runtime.State.Snapshot();
 
-        var action = () => runtime.Api.SetSettingAsync(ProductSettingKeys.TrustMode, "pinned");
+        var action = () => runtime.Api.SetSettingAsync(
+            ProductSettingKeys.TrustMode, "pinned", WriteGrant);
         var error = (await action.Should().ThrowAsync<ApiException>()).Which.Error;
         error.Code.Should().Be(ApiErrorCodes.CatalogReloadFailed);
         error.Details!["rollbackFailed"].Should().Be("true");
@@ -364,7 +369,8 @@ public sealed class StateWatchAndTrustConsistencyTests
         });
         var initial = runtime.State.Snapshot();
 
-        var action = () => runtime.Api.SetSettingAsync(ProductSettingKeys.TrustMode, "pinned");
+        var action = () => runtime.Api.SetSettingAsync(
+            ProductSettingKeys.TrustMode, "pinned", WriteGrant);
         var error = (await action.Should().ThrowAsync<ApiException>()).Which.Error;
         error.Code.Should().Be(ApiErrorCodes.CatalogReloadFailed);
         error.Details!["rollbackFailed"].Should().Be("true");
@@ -385,7 +391,8 @@ public sealed class StateWatchAndTrustConsistencyTests
             deps.RequireCatalogReload = true;
         });
         var initial = runtime.State.Snapshot();
-        var action = () => runtime.Api.SetSettingAsync(ProductSettingKeys.TrustMode, "pinned");
+        var action = () => runtime.Api.SetSettingAsync(
+            ProductSettingKeys.TrustMode, "pinned", WriteGrant);
         var error = (await action.Should().ThrowAsync<ApiException>()).Which.Error;
         error.Code.Should().Be(ApiErrorCodes.CatalogReloadFailed);
         error.Message.Should().Contain("rolled back");

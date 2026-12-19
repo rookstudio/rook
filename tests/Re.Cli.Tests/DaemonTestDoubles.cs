@@ -376,15 +376,17 @@ internal sealed class FakeApplicationApi : IApplicationApi
         throw new NotSupportedException();
 
     public Task<AccountBinding> SetAccountBindingAsync(
-        string consumerId, string accountId, CancellationToken ct = default) =>
+        string consumerId, string accountId, ConsentGrant consent, CancellationToken ct = default) =>
         throw new NotSupportedException();
 
     public Task<OperationHandle<AccountLoginOutcome>> StartLoginAsync(
-        AccountLoginCommand command, string? idempotencyKey = null, CancellationToken ct = default) =>
+        AccountLoginCommand command, ConsentGrant consent, string? idempotencyKey = null,
+        CancellationToken ct = default) =>
         throw new NotSupportedException();
 
     public Task<OperationHandle<AccountRefreshOutcome>> RefreshAccountAsync(
-        string accountId, string? idempotencyKey = null, CancellationToken ct = default) =>
+        string accountId, ConsentGrant consent, string? idempotencyKey = null,
+        CancellationToken ct = default) =>
         throw new NotSupportedException();
 
     public Task<OperationHandle<AccountRemoveOutcome>> RemoveAccountAsync(
@@ -399,14 +401,14 @@ internal sealed class FakeApplicationApi : IApplicationApi
         throw new NotSupportedException();
 
     public Task<SettingView> SetSettingAsync(
-        string key, string value, CancellationToken ct = default) =>
+        string key, string value, ConsentGrant consent, CancellationToken ct = default) =>
         throw new NotSupportedException();
 
     public Task<LocalIdentity?> GetLocalIdentityAsync(CancellationToken ct = default) =>
         throw new NotSupportedException();
 
     public Task<LocalIdentity> RenameLocalIdentityAsync(
-        string displayName, CancellationToken ct = default) =>
+        string displayName, ConsentGrant consent, CancellationToken ct = default) =>
         throw new NotSupportedException();
 
     public IAsyncEnumerable<StateEvent> WatchStateAsync(

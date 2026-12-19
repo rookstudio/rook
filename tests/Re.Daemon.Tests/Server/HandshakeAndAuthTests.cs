@@ -15,6 +15,7 @@ namespace Re.Daemon.Tests.Server;
 public sealed class HandshakeAndAuthTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(15);
+    private static ConsentGrant WriteGrant => new(Granted: [EffectKind.Write]);
 
     [Fact]
     public async Task Handshake_rejects_bad_missing_and_short_tokens_without_leaking_them()
@@ -88,11 +89,13 @@ public sealed class HandshakeAndAuthTests
         wire.Details!["expected"].Should().Be("1");
         wire.Details!["actual"].Should().Be("2");
 
-        var api = await RefuseAsync(RawDaemonClient.DefaultHello(token, apiMajor: 2));
+        var invalidMajor = ApplicationApiVersion.Major + 1;
+        var api = await RefuseAsync(RawDaemonClient.DefaultHello(token, apiMajor: invalidMajor));
         api.Code.Should().Be(DaemonErrorCodes.ApiIncompatible);
         api.Details!["expected"].Should().Be(
             ApplicationApiVersion.Major.ToString(CultureInfo.InvariantCulture));
-        api.Details!["actual"].Should().Be("2");
+        api.Details!["actual"].Should().Be(
+            invalidMajor.ToString(CultureInfo.InvariantCulture));
 
         var module = await RefuseAsync(
             RawDaemonClient.DefaultHello(token, moduleContractVersion: "3"));
@@ -261,7 +264,7 @@ public sealed class HandshakeAndAuthTests
         client.RequiresResync.Should().BeTrue();
 
         var refused = await ClientTestData.CaptureApiExceptionAsync(
-            () => client.SetSettingAsync(ProductSettingKeys.UpdateChannel, "beta")
+            () => client.SetSettingAsync(ProductSettingKeys.UpdateChannel, "beta", WriteGrant)
                 .WaitAsync(Timeout));
         refused.Error.Code.Should().Be(DaemonErrorCodes.ReloadRequired);
         refused.Error.Details.Should().ContainKey("actualCatalogGeneration");
@@ -292,7 +295,8 @@ public sealed class HandshakeAndAuthTests
             await enumerator.DisposeAsync();
         }
         client.RequiresResync.Should().BeFalse();
-        var updated = await client.SetSettingAsync(ProductSettingKeys.UpdateChannel, "beta")
+        var updated = await client.SetSettingAsync(
+                ProductSettingKeys.UpdateChannel, "beta", WriteGrant)
             .WaitAsync(Timeout);
         updated.Value.Should().Be("beta");
     }

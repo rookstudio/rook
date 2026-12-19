@@ -420,8 +420,8 @@ type Re.Product.Api.ApplicationApiJsonContext
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.String> String
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.UInt16> UInt16
 type Re.Product.Api.ApplicationApiVersion
-  field System.Int32 Major = 1
-  field System.Int32 Minor = 2
+  field System.Int32 Major = 2
+  field System.Int32 Minor = 0
   field System.String Contract = re.application
 type Re.Product.Api.CancelResult
   ctor(System.Boolean, System.String, System.String)
@@ -722,7 +722,7 @@ type Re.Product.Api.ContentUpdatePlanQuery
   property System.String GameId
   property System.String InstanceId
 type Re.Product.Api.ContentUpdatePolicyCommand
-  ctor(System.String, Re.Product.ContentUpdatePolicy)
+  ctor(System.String, Re.Product.ContentUpdatePolicy, Re.Product.Api.ConsentGrant)
   method Re.Product.Api.ContentUpdatePolicyCommand <Clone>$()
   method System.Boolean Equals(Re.Product.Api.ContentUpdatePolicyCommand)
   method System.Boolean Equals(System.Object)
@@ -730,7 +730,8 @@ type Re.Product.Api.ContentUpdatePolicyCommand
   method System.Boolean op_Inequality(Re.Product.Api.ContentUpdatePolicyCommand, Re.Product.Api.ContentUpdatePolicyCommand)
   method System.Int32 GetHashCode()
   method System.String ToString()
-  method System.Void Deconstruct(ref System.String, ref Re.Product.ContentUpdatePolicy)
+  method System.Void Deconstruct(ref System.String, ref Re.Product.ContentUpdatePolicy, ref Re.Product.Api.ConsentGrant)
+  property Re.Product.Api.ConsentGrant Consent
   property Re.Product.ContentUpdatePolicy Policy
   property System.String GameId
 type Re.Product.Api.ContentUpdatesQuery
@@ -947,10 +948,10 @@ type Re.Product.Api.GameTargetDeleteCommand
   property System.String GameId
   property System.String TargetId
 type Re.Product.Api.IAccountsApi
-  method System.Threading.Tasks.Task<Re.Accounts.AccountBinding> SetAccountBindingAsync(System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Accounts.AccountBinding> SetAccountBindingAsync(System.String, System.String, Re.Product.Api.ConsentGrant, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.AccountsState> QueryAccountsAsync(Re.Product.Api.AccountsQuery, System.Threading.CancellationToken)
-  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.Api.AccountLoginOutcome>> StartLoginAsync(Re.Product.Api.AccountLoginCommand, System.String, System.Threading.CancellationToken)
-  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.Api.AccountRefreshOutcome>> RefreshAccountAsync(System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.Api.AccountLoginOutcome>> StartLoginAsync(Re.Product.Api.AccountLoginCommand, Re.Product.Api.ConsentGrant, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.Api.AccountRefreshOutcome>> RefreshAccountAsync(System.String, Re.Product.Api.ConsentGrant, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.Api.AccountRemoveOutcome>> RemoveAccountAsync(System.String, Re.Product.Api.ConsentGrant, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.Page<Re.Accounts.AccountBinding>> QueryAccountBindingsAsync(System.String, Re.Product.Api.PageRequest, System.Threading.CancellationToken)
 type Re.Product.Api.IApplicationApi
@@ -1013,10 +1014,10 @@ type Re.Product.Api.IOverviewApi
   method System.Threading.Tasks.Task<Re.Product.Api.OverviewSnapshot> GetOverviewAsync(Re.Product.Api.OverviewQuery, System.Threading.CancellationToken)
 type Re.Product.Api.ISettingsApi
   method System.Threading.Tasks.Task<Re.Product.Api.SettingView> GetSettingAsync(System.String, System.Threading.CancellationToken)
-  method System.Threading.Tasks.Task<Re.Product.Api.SettingView> SetSettingAsync(System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.SettingView> SetSettingAsync(System.String, System.String, Re.Product.Api.ConsentGrant, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.SettingsSnapshot> GetSettingsAsync(System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.LocalIdentity> GetLocalIdentityAsync(System.Threading.CancellationToken)
-  method System.Threading.Tasks.Task<Re.Product.LocalIdentity> RenameLocalIdentityAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.LocalIdentity> RenameLocalIdentityAsync(System.String, Re.Product.Api.ConsentGrant, System.Threading.CancellationToken)
 type Re.Product.Api.LaunchCommand
   ctor(System.String, System.String, System.String, System.String, System.Boolean, System.String, System.Nullable<System.UInt16>, System.String, System.Boolean)
   method Re.Product.Api.LaunchCommand <Clone>$()

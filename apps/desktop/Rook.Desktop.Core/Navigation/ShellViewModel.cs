@@ -1,12 +1,15 @@
 using Re.Product.Api;
+using Rook.Desktop.Core.Actions;
 using Rook.Desktop.Core.Common;
 using Rook.Desktop.Core.Consent;
+using Rook.Desktop.Core.Diagnostics;
 using Rook.Desktop.Core.Errors;
 using Rook.Desktop.Core.GameWorkspace;
 using Rook.Desktop.Core.Modules;
 using Rook.Desktop.Core.Operations;
 using Rook.Desktop.Core.Overview;
 using Rook.Desktop.Core.Session;
+using Rook.Desktop.Core.Settings;
 using Rook.Desktop.Core.State;
 
 namespace Rook.Desktop.Core.Navigation;
@@ -24,6 +27,13 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     private Task _lastOverviewActivation = Task.CompletedTask;
     private Task _lastGameActivation = Task.CompletedTask;
     private Task _lastModulesActivation = Task.CompletedTask;
+    private Task _lastOperationsActivation = Task.CompletedTask;
+    private Task _lastSettingsActivation = Task.CompletedTask;
+    private Task _lastDiagnosticsActivation = Task.CompletedTask;
+    private Task _lastRouteRefresh = Task.CompletedTask;
+    private ShellRoute? _routeWorkRoute;
+    private Task? _routeWork;
+    private DaemonConnectionState _observedSessionState;
     private bool _disposed;
 
     /// <summary>Composes the shell over already-created coordinators and the shared operation board.</summary>
@@ -47,9 +57,18 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         Overview = new OverviewViewModel(session.Api, state, navigation);
         GameWorkspace = new GameWorkspaceViewModel(session.Api, state);
         Modules = new ModulesViewModel(session.Api, state);
+        OperationsList = new OperationsViewModel(session.Api, operations, state);
+        Settings = new SettingsViewModel(session.Api, state);
+        GameActions = new GameActionsViewModel(session.Api, _consent, operations);
+        ContentActions = new ContentActionsViewModel(session.Api, _consent, operations);
+        AccountActions = new AccountActionsViewModel(session.Api, operations);
+        SettingsActions = new SettingsActionsViewModel(session.Api, operations);
+        Doctor = new DoctorViewModel(session.Api);
         Overview.Changed += OnOverviewChanged;
         GameWorkspace.Changed += OnGameWorkspaceChanged;
         session.Changed += OnSessionChanged;
+        _observedSessionState = session.State;
+        session.StateChanged += OnSessionStateChanged;
         navigation.Changed += OnNavigationChanged;
         navigation.DiagnosticRaised += OnNavigationDiagnostic;
         ActivateCurrentRoute();
@@ -85,6 +104,27 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     /// <summary>Read-only installed modules, selected detail and registry surface.</summary>
     public ModulesViewModel Modules { get; }
 
+    /// <summary>Paged retained operations and live board session/prompt surface.</summary>
+    public OperationsViewModel OperationsList { get; }
+
+    /// <summary>Read-only effective settings snapshot and local identity surface.</summary>
+    public SettingsViewModel Settings { get; }
+
+    /// <summary>Typed effectful game actions: launch, target selection/create/delete and checkpoints.</summary>
+    public GameActionsViewModel GameActions { get; }
+
+    /// <summary>Typed effectful content actions: apply, edits, deployment, packs and updates.</summary>
+    public ContentActionsViewModel ContentActions { get; }
+
+    /// <summary>Typed effectful account actions: bind, sign-in, refresh and removal.</summary>
+    public AccountActionsViewModel AccountActions { get; }
+
+    /// <summary>Typed effectful settings and local identity actions.</summary>
+    public SettingsActionsViewModel SettingsActions { get; }
+
+    /// <summary>Read-only doctor refresh surface with typed grouped diagnostics.</summary>
+    public DoctorViewModel Doctor { get; }
+
     /// <summary>Current semantic route.</summary>
     public ShellRoute CurrentRoute => Navigation.CurrentRoute;
 
@@ -96,6 +136,15 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
 
     /// <summary>Whether the modules surface is the current route.</summary>
     public bool IsModulesRouteActive => CurrentRoute is ModulesRoute;
+
+    /// <summary>Whether the operations surface is the current route.</summary>
+    public bool IsOperationsRouteActive => CurrentRoute is OperationsRoute;
+
+    /// <summary>Whether the settings surface is the current route.</summary>
+    public bool IsSettingsRouteActive => CurrentRoute is SettingsRoute;
+
+    /// <summary>Whether the diagnostics surface is the current route.</summary>
+    public bool IsDiagnosticsRouteActive => CurrentRoute is DiagnosticsRoute;
 
     /// <summary>Latest background load started when the overview route became active.</summary>
     public Task LastOverviewActivation
@@ -113,6 +162,31 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     public Task LastModulesActivation
     {
         get { lock (_gate) return _lastModulesActivation; }
+    }
+
+    /// <summary>Latest background load started when the operations route became active.</summary>
+    public Task LastOperationsActivation
+    {
+        get { lock (_gate) return _lastOperationsActivation; }
+    }
+
+    /// <summary>Latest background load started when the settings route became active.</summary>
+    public Task LastSettingsActivation
+    {
+        get { lock (_gate) return _lastSettingsActivation; }
+    }
+
+    /// <summary>Latest background refresh started when the diagnostics route became active.</summary>
+    public Task LastDiagnosticsActivation
+    {
+        get { lock (_gate) return _lastDiagnosticsActivation; }
+    }
+
+    /// <summary>Latest active-route refresh started explicitly or after a session became ready
+    /// or draining. Concurrent requests join an already running refresh.</summary>
+    public Task LastRouteRefresh
+    {
+        get { lock (_gate) return _lastRouteRefresh; }
     }
 
     /// <summary>Current explicit daemon connection state.</summary>
@@ -162,6 +236,28 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     /// <summary>Navigates forward if possible.</summary>
     public void Forward() => Navigation.Forward();
 
+    /// <summary>Explicitly refreshes the active route's data surface, retrying a previous failure
+    /// and reading fresh host state. Concurrent requests for the same active route join the route
+    /// work already in flight instead of starting a duplicate load.</summary>
+    public async Task RefreshCurrentRouteAsync(CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var route = CurrentRoute;
+        lock (_gate)
+        {
+            if (_disposed)
+                return;
+        }
+        var task = StartOrJoinRouteWork(route, force: true, ct);
+        lock (_gate)
+        {
+            if (_disposed)
+                return;
+            _lastRouteRefresh = task;
+        }
+        await task.WaitAsync(ct).ConfigureAwait(false);
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {
@@ -170,8 +266,11 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
             if (_disposed)
                 return;
             _disposed = true;
+            _routeWork = null;
+            _routeWorkRoute = null;
         }
         Session.Changed -= OnSessionChanged;
+        Session.StateChanged -= OnSessionStateChanged;
         Navigation.Changed -= OnNavigationChanged;
         Navigation.DiagnosticRaised -= OnNavigationDiagnostic;
         Overview.Changed -= OnOverviewChanged;
@@ -179,31 +278,36 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         Overview.Dispose();
         GameWorkspace.Dispose();
         Modules.Dispose();
+        OperationsList.Dispose();
+        Settings.Dispose();
+        Doctor.Dispose();
     }
 
     private void ActivateCurrentRoute()
     {
-        switch (CurrentRoute)
+        var route = CurrentRoute;
+        switch (route)
         {
             case OverviewRoute:
-                StartOverviewActivation();
+            case ModulesRoute:
+            case OperationsRoute:
+            case SettingsRoute:
+            case DiagnosticsRoute:
                 break;
             case GameRoute game:
                 Overview.SelectGame(game.GameId);
                 if (!IsCurrentRouteGame(game.GameId))
                     return;
-                StartGameActivation(game.GameId);
                 break;
             case GameContentRoute content:
                 Overview.SelectGame(content.GameId);
                 if (!IsCurrentRouteGame(content.GameId))
                     return;
-                StartGameActivation(content.GameId);
                 break;
-            case ModulesRoute:
-                StartModulesActivation();
-                break;
+            default:
+                return;
         }
+        StartRouteActivation(route);
     }
 
     private bool IsCurrentRouteGame(string gameId) =>
@@ -232,12 +336,52 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ConnectionError));
     }
 
+    private void OnSessionStateChanged(DaemonConnectionState state)
+    {
+        DaemonConnectionState previous;
+        lock (_gate)
+        {
+            if (_disposed)
+                return;
+            previous = _observedSessionState;
+            _observedSessionState = state;
+        }
+        if (previous == state || state is not (DaemonConnectionState.Ready or DaemonConnectionState.Draining))
+            return;
+        _ = RefreshRouteAfterSessionTransitionAsync();
+    }
+
+    private async Task RefreshRouteAfterSessionTransitionAsync()
+    {
+        try
+        {
+            await RefreshCurrentRouteAsync().ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (Exception exception)
+        {
+            bool disposed;
+            lock (_gate)
+                disposed = _disposed;
+            if (!disposed)
+                ShowError(ErrorPresenter.Present(exception));
+        }
+    }
+
     private void OnNavigationChanged()
     {
         OnPropertyChanged(nameof(CurrentRoute));
         OnPropertyChanged(nameof(IsOverviewRouteActive));
         OnPropertyChanged(nameof(IsGameRouteActive));
         OnPropertyChanged(nameof(IsModulesRouteActive));
+        OnPropertyChanged(nameof(IsOperationsRouteActive));
+        OnPropertyChanged(nameof(IsSettingsRouteActive));
+        OnPropertyChanged(nameof(IsDiagnosticsRouteActive));
         ActivateCurrentRoute();
     }
 
@@ -268,23 +412,74 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
             Overview.SelectGame(gameId);
     }
 
-    private void StartOverviewActivation()
+    private void StartRouteActivation(ShellRoute route)
     {
-        var task = ActivateOverviewAsync();
+        if (route is GameRoute or GameContentRoute)
+        {
+            string? gameId = null;
+            if (route is GameRoute game)
+                gameId = game.GameId;
+            else if (route is GameContentRoute content)
+                gameId = content.GameId;
+            if (gameId is null || !IsCurrentRouteGame(gameId))
+                return;
+        }
+        var task = StartOrJoinRouteWork(route, force: false, CancellationToken.None);
         lock (_gate)
         {
             if (_disposed)
                 return;
-            _lastOverviewActivation = task;
+            switch (route)
+            {
+                case OverviewRoute:
+                    _lastOverviewActivation = task;
+                    break;
+                case GameRoute:
+                case GameContentRoute:
+                    _lastGameActivation = task;
+                    break;
+                case ModulesRoute:
+                    _lastModulesActivation = task;
+                    break;
+                case OperationsRoute:
+                    _lastOperationsActivation = task;
+                    break;
+                case SettingsRoute:
+                    _lastSettingsActivation = task;
+                    break;
+                case DiagnosticsRoute:
+                    _lastDiagnosticsActivation = task;
+                    break;
+            }
         }
-        _ = task;
     }
 
-    private async Task ActivateOverviewAsync()
+    private Task StartOrJoinRouteWork(ShellRoute route, bool force, CancellationToken ct)
+    {
+        TaskCompletionSource completion;
+        lock (_gate)
+        {
+            if (_disposed)
+                return Task.CompletedTask;
+            if (_routeWork is { IsCompleted: false } && Equals(_routeWorkRoute, route))
+                return _routeWork;
+            completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _routeWorkRoute = route;
+            _routeWork = completion.Task;
+        }
+        _ = ExecuteRouteWorkAsync(route, force, ct, completion);
+        return completion.Task;
+    }
+
+    private async Task ExecuteRouteWorkAsync(
+        ShellRoute route,
+        bool force,
+        CancellationToken ct,
+        TaskCompletionSource completion)
     {
         try
         {
-            await Overview.EnsureLoadedAsync().ConfigureAwait(false);
+            await ExecuteRouteWorkCoreAsync(route, force, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -294,87 +489,74 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         }
         catch (Exception exception)
         {
+            bool disposed;
+            lock (_gate)
+                disposed = _disposed;
+            if (!disposed)
+                ShowError(ErrorPresenter.Present(exception));
+        }
+        finally
+        {
+            completion.TrySetResult();
             lock (_gate)
             {
-                if (_disposed)
-                    return;
+                if (ReferenceEquals(_routeWork, completion.Task))
+                {
+                    _routeWork = null;
+                    _routeWorkRoute = null;
+                }
             }
-            ShowError(ErrorPresenter.Present(exception));
         }
     }
 
-    private void StartGameActivation(string gameId)
+    private async Task ExecuteRouteWorkCoreAsync(ShellRoute route, bool force, CancellationToken ct)
+    {
+        switch (route)
+        {
+            case OverviewRoute:
+                if (force)
+                    await Overview.RefreshAsync(ct).ConfigureAwait(false);
+                else
+                    await Overview.EnsureLoadedAsync(ct).ConfigureAwait(false);
+                break;
+            case GameRoute game:
+                await ActivateGameRouteAsync(game.GameId, force, ct).ConfigureAwait(false);
+                break;
+            case GameContentRoute content:
+                await ActivateGameRouteAsync(content.GameId, force, ct).ConfigureAwait(false);
+                break;
+            case ModulesRoute:
+                if (force)
+                    await Modules.RefreshAsync(ct).ConfigureAwait(false);
+                else
+                    await Modules.EnsureLoadedAsync(ct).ConfigureAwait(false);
+                break;
+            case OperationsRoute:
+                if (force)
+                    await OperationsList.RefreshAsync(ct).ConfigureAwait(false);
+                else
+                    await OperationsList.EnsureLoadedAsync(ct).ConfigureAwait(false);
+                break;
+            case SettingsRoute:
+                if (force)
+                    await Settings.RefreshAsync(ct).ConfigureAwait(false);
+                else
+                    await Settings.EnsureLoadedAsync(ct).ConfigureAwait(false);
+                break;
+            case DiagnosticsRoute:
+                await Doctor.RefreshAsync(ct).ConfigureAwait(false);
+                break;
+        }
+    }
+
+    private async Task ActivateGameRouteAsync(string gameId, bool force, CancellationToken ct)
     {
         if (!IsCurrentRouteGame(gameId))
             return;
-        var task = ActivateGameAsync(gameId);
-        lock (_gate)
-        {
-            if (_disposed)
-                return;
-            _lastGameActivation = task;
-        }
-        _ = task;
-    }
-
-    private async Task ActivateGameAsync(string gameId)
-    {
-        if (!IsCurrentRouteGame(gameId))
-            return;
-        try
-        {
-            await GameWorkspace.SelectGameAsync(gameId).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (ObjectDisposedException)
-        {
-        }
-        catch (Exception exception)
-        {
-            lock (_gate)
-            {
-                if (_disposed)
-                    return;
-            }
-            ShowError(ErrorPresenter.Present(exception));
-        }
-    }
-
-    private void StartModulesActivation()
-    {
-        var task = ActivateModulesAsync();
-        lock (_gate)
-        {
-            if (_disposed)
-                return;
-            _lastModulesActivation = task;
-        }
-        _ = task;
-    }
-
-    private async Task ActivateModulesAsync()
-    {
-        try
-        {
-            await Modules.EnsureLoadedAsync().ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (ObjectDisposedException)
-        {
-        }
-        catch (Exception exception)
-        {
-            lock (_gate)
-            {
-                if (_disposed)
-                    return;
-            }
-            ShowError(ErrorPresenter.Present(exception));
-        }
+        if (force && string.Equals(GameWorkspace.GameId, gameId, StringComparison.Ordinal))
+            await GameWorkspace.RefreshAsync(ct).ConfigureAwait(false);
+        else
+            await GameWorkspace.SelectGameAsync(gameId, ct).ConfigureAwait(false);
     }
 
     private void OnNavigationDiagnostic(PresentedError error)

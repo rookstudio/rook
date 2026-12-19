@@ -11,9 +11,12 @@ using Re.Product;
 using Re.Product.Api;
 using Re.Testing;
 using Re.Vocab.Core;
+using Rook.Desktop.Core.Actions;
+using Rook.Desktop.Core.Common;
 using Rook.Desktop.Core.Consent;
 using Rook.Desktop.Core.Operations;
 using Rook.Desktop.Core.State;
+using Rook.Desktop.Core.Tests.Actions;
 using Rook.Desktop.Core.Tests.Support;
 
 namespace Rook.Desktop.Core.Tests.Host;
@@ -125,6 +128,82 @@ public sealed class ApplicationRuntimeTests
     }
 
     [Fact]
+    public async Task In_process_launch_action_journey_through_plan_consent_and_terminal_outcome()
+    {
+        using var temp = new TempDirectory();
+        var runner = new DetachedLaunchRunner(Path.Combine(temp.Path, "game"));
+        var host = new PluginHost(
+            new InMemoryStore(),
+            new InMemoryEvents(),
+            new InMemoryJobs(),
+            new InMemorySecretVault());
+        host.AddPlugin(new PluginId("test.vocabulary"), new LaunchVocabularyPlugin(), TrustLevel.Trusted);
+        host.AddPlugin(new PluginId("test.launch"), new DetachedLaunchPlugin(runner), TrustLevel.Signed);
+        await host.BuildAsync();
+        var workspace = new KernelWorkspace(Path.Combine(temp.Path, "kernel"));
+        Directory.CreateDirectory(Path.Combine(workspace.World, "main"));
+        var games = new GameStatusRegistry();
+        games.Add(new SwitchableGame());
+        var runtime = ApplicationRuntime.Create(new ApplicationApiDependencies
+        {
+            Games = games,
+            Targets = new GameTargetRegistry(games),
+            Launch = new LaunchWorkflow(host, workspace),
+            CatalogGeneration = "gen-1",
+            CatalogDigest = "digest-1",
+            TrustMode = "permissive",
+            ModuleContractVersion = "4",
+        });
+        var api = runtime.Api;
+        var snapshot = runtime.State.Snapshot();
+        await using var state = new ApplicationStateCoordinator(
+            api,
+            control: null,
+            options: new ApplicationStateCoordinatorOptions
+            {
+                ReconnectBaseDelay = TimeSpan.FromMilliseconds(1),
+                ReconnectMaxDelay = TimeSpan.FromMilliseconds(5),
+                MaxReconnectAttempts = 1,
+            },
+            initialCursor: new StateCursor(
+                snapshot.Revision,
+                snapshot.CatalogGeneration,
+                snapshot.DaemonEpoch));
+        await state.StartAsync();
+        await using var board = new OperationBoard(api, ActionTestSupport.BoardOptions());
+        var actions = new GameActionsViewModel(api, new PlanConsentCoordinator(state), board);
+        var command = new LaunchCommand(
+            InProcessRuntimeFixture.GameId,
+            "main",
+            Detach: true,
+            SubjectKind: DetachedLaunchPlugin.Kind);
+        using var action = actions.CreateLaunch(command);
+
+        var review = await action.PlanAsync();
+
+        review.Should().NotBeNull();
+        review!.Phase.Should().Be(PlanConsentPhase.ReadyForConsent);
+        action.Phase.Should().Be(DesktopActionPhase.NeedsConsent);
+        action.RequiredGrants.Should().Contain(EffectKind.Process);
+
+        var session = await action.ApplyAsync(PlanApproval.Confirm(review.Plan));
+
+        session.Should().NotBeNull();
+        await session!.WaitForTerminalAsync().TimeoutAsync();
+        await action.Completion.TimeoutAsync();
+        action.Phase.Should().Be(DesktopActionPhase.Succeeded);
+        action.Error.Should().BeNull();
+        action.Outcome.Should().BeOfType<OperationOutcome<LaunchOutcome>>()
+            .Which.Value!.Started.Should().BeTrue();
+        action.Outcome!.Value!.Detached.Should().BeTrue();
+        runner.Starts.Should().Be(1);
+        await AsyncWait.UntilAsync(
+            () => state.CurrentStamp is { Revision: >= 1 },
+            because: "the launch operation publishes a games domain event");
+        board.PromptQueue.Count.Should().Be(0);
+    }
+
+    [Fact]
     public async Task In_process_journey_plan_consent_operation_prompt_cancel_and_state_invalidation()
     {
         var fixture = InProcessRuntimeFixture.Create();
@@ -198,6 +277,12 @@ public sealed class ApplicationRuntimeTests
         var login = await board.StartAsync<AccountLoginOutcome>(
             (key, ct) => api.StartLoginAsync(
                 new AccountLoginCommand(InProcessRuntimeFixture.ProviderId),
+                new ConsentGrant(Granted:
+                [
+                    EffectKind.Write,
+                    EffectKind.Network,
+                    EffectKind.Secret,
+                ]),
                 key,
                 ct));
         await AsyncWait.UntilAsync(

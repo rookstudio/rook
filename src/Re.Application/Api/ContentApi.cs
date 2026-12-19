@@ -1398,6 +1398,7 @@ public sealed partial class ApplicationApi
         var gameId = RequireText(command.GameId, nameof(command.GameId));
         return GuardAsync(async token =>
         {
+            EffectPlanner.RequireSingleStep(command.Consent, EffectKind.Write);
             await EnsureModulePlacementAsync("content.update.policy", gameId, token)
                 .ConfigureAwait(false);
             var updates = Require(_deps.ContentUpdates, "content-updates");

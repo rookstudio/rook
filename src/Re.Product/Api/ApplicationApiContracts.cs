@@ -9,14 +9,16 @@ namespace Re.Product.Api;
 /// additions preserve existing records.</summary>
 public static class ApplicationApiVersion
 {
-    /// <summary>Major contract version understood by this assembly.</summary>
-    public const int Major = 1;
+    /// <summary>Major contract version understood by this assembly. Major 2 adds host-enforced
+    /// single-step consent to account binding, login, refresh, settings, local identity rename and
+    /// content-update policy mutations; the new required parameters and record field are
+    /// wire-incompatible with major 1.</summary>
+    public const int Major = 2;
 
-    /// <summary>Minor contract version understood by this assembly. Minor 1 adds the read-only
-    /// module inventory, audit and registry queries. Minor 2 adds the daemon epoch stamp to
-    /// snapshots, pending prompt descriptors to operation summaries, and the typed resync
-    /// acknowledgement control call.</summary>
-    public const int Minor = 2;
+    /// <summary>Minor contract version understood by this assembly. Major 2 resets the minor
+    /// line; earlier minor additions (module inventory, daemon epoch stamps, pending prompt
+    /// descriptors and resync acknowledgement) are part of this major.</summary>
+    public const int Minor = 0;
 
     /// <summary>The stable contract id a daemon handshake carries.</summary>
     public const string Contract = "re.application";

@@ -10,6 +10,7 @@ namespace Re.Daemon.Tests.Client;
 public sealed class HandshakeTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
+    private static ConsentGrant WriteGrant => new(Granted: [EffectKind.Write]);
 
     [Fact]
     public async Task Handshake_sends_identity_and_accepts_compatible_daemon()
@@ -92,15 +93,17 @@ public sealed class HandshakeTests
     public async Task Handshake_rejects_api_major_mismatch()
     {
         await using var daemon = new TestDaemon();
+        var invalidMajor = ApplicationApiVersion.Major + 1;
         daemon.HelloResponseFactory = hello =>
-            daemon.BuildHelloResponse(hello) with { ApiMajor = 2 };
+            daemon.BuildHelloResponse(hello) with { ApiMajor = invalidMajor };
         await using var client = daemon.CreateClient();
 
         var error = await ClientTestData.CaptureApiExceptionAsync(
             () => client.GetSettingsAsync().WaitAsync(Timeout));
 
         error.Error.Code.Should().Be(DaemonErrorCodes.ApiIncompatible);
-        error.Error.Details.Should().ContainKey("actual").WhoseValue.Should().Be("2");
+        error.Error.Details.Should().ContainKey("actual")
+            .WhoseValue.Should().Be(invalidMajor.ToString());
     }
 
     [Fact]
@@ -279,7 +282,7 @@ public sealed class HandshakeTests
         client.RequiresResync.Should().BeTrue();
 
         var error = await ClientTestData.CaptureApiExceptionAsync(
-            () => client.SetSettingAsync("theme", "light"));
+            () => client.SetSettingAsync("theme", "light", WriteGrant));
         error.Error.Code.Should().Be(DaemonErrorCodes.ReloadRequired);
         error.Error.Details.Should().ContainKey("expectedCatalogGeneration")
             .WhoseValue.Should().Be("catalog-old");
@@ -294,7 +297,7 @@ public sealed class HandshakeTests
 
         client.AcknowledgeResync();
         client.RequiresResync.Should().BeFalse();
-        var view = await client.SetSettingAsync("theme", "light").WaitAsync(Timeout);
+        var view = await client.SetSettingAsync("theme", "light", WriteGrant).WaitAsync(Timeout);
         view.Value.Should().Be("light");
     }
 
@@ -312,7 +315,7 @@ public sealed class HandshakeTests
         await using var client = new DaemonClient(options);
 
         var error = await ClientTestData.CaptureApiExceptionAsync(
-            () => client.SetSettingAsync("theme", "light"));
+            () => client.SetSettingAsync("theme", "light", WriteGrant));
 
         error.Error.Code.Should().Be(DaemonErrorCodes.ReloadRequired);
         error.Error.Details!["expectedCatalogGeneration"].Should().Be("catalog-old");

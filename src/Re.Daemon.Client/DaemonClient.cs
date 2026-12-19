@@ -560,12 +560,16 @@ public sealed partial class DaemonClient : IApplicationApi, IDaemonControl, IAsy
 
     /// <inheritdoc />
     public async Task<AccountBinding> SetAccountBindingAsync(
-        string consumerId, string accountId, CancellationToken ct = default)
+        string consumerId,
+        string accountId,
+        ConsentGrant consent,
+        CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(consumerId);
         ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
+        ArgumentNullException.ThrowIfNull(consent);
         var reply = await CallAsync<AccountBindingReply>(
-            new SetAccountBindingCall(consumerId, accountId),
+            new SetAccountBindingCall(consumerId, accountId, consent),
             retryable: false,
             _options.CallTimeout,
             ct).ConfigureAwait(false);
@@ -575,21 +579,27 @@ public sealed partial class DaemonClient : IApplicationApi, IDaemonControl, IAsy
     /// <inheritdoc />
     public Task<OperationHandle<AccountLoginOutcome>> StartLoginAsync(
         AccountLoginCommand command,
+        ConsentGrant consent,
         string? idempotencyKey = null,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(consent);
         return StartOperationAsync<AccountLoginOutcome>(
-            key => new StartLoginCall(command, key), idempotencyKey, ct);
+            key => new StartLoginCall(command, consent, key), idempotencyKey, ct);
     }
 
     /// <inheritdoc />
     public Task<OperationHandle<AccountRefreshOutcome>> RefreshAccountAsync(
-        string accountId, string? idempotencyKey = null, CancellationToken ct = default)
+        string accountId,
+        ConsentGrant consent,
+        string? idempotencyKey = null,
+        CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
+        ArgumentNullException.ThrowIfNull(consent);
         return StartOperationAsync<AccountRefreshOutcome>(
-            key => new RefreshAccountCall(accountId, key), idempotencyKey, ct);
+            key => new RefreshAccountCall(accountId, consent, key), idempotencyKey, ct);
     }
 
     /// <inheritdoc />
@@ -676,12 +686,16 @@ public sealed partial class DaemonClient : IApplicationApi, IDaemonControl, IAsy
 
     /// <inheritdoc />
     public async Task<SettingView> SetSettingAsync(
-        string key, string value, CancellationToken ct = default)
+        string key,
+        string value,
+        ConsentGrant consent,
+        CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(consent);
         var reply = await CallAsync<SettingReply>(
-            new SetSettingCall(key, value), retryable: false, _options.CallTimeout, ct)
+            new SetSettingCall(key, value, consent), retryable: false, _options.CallTimeout, ct)
             .ConfigureAwait(false);
         return reply.Value;
     }
@@ -697,11 +711,14 @@ public sealed partial class DaemonClient : IApplicationApi, IDaemonControl, IAsy
 
     /// <inheritdoc />
     public async Task<LocalIdentity> RenameLocalIdentityAsync(
-        string displayName, CancellationToken ct = default)
+        string displayName,
+        ConsentGrant consent,
+        CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
+        ArgumentNullException.ThrowIfNull(consent);
         var reply = await CallAsync<LocalIdentityReply>(
-            new RenameLocalIdentityCall(displayName),
+            new RenameLocalIdentityCall(displayName, consent),
             retryable: false,
             _options.CallTimeout,
             ct).ConfigureAwait(false);

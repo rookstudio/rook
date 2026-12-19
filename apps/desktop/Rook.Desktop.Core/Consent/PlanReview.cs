@@ -47,6 +47,14 @@ public sealed record PlanApproval(
         ArgumentNullException.ThrowIfNull(plan);
         return new PlanApproval(true, plan.RequiredGrants.ToArray());
     }
+
+    /// <summary>Confirms exactly the supplied required grants for a planless single-step action.
+    /// The grant builder still validates every required kind and ignores any extra approval.</summary>
+    public static PlanApproval Confirm(IReadOnlyCollection<EffectKind> requiredGrants)
+    {
+        ArgumentNullException.ThrowIfNull(requiredGrants);
+        return new PlanApproval(true, requiredGrants.ToArray());
+    }
 }
 
 /// <summary>A reviewed plan bound to the state stamp it was planned at. The review becomes stale

@@ -179,10 +179,11 @@ public sealed record QueryAccountsCall(AccountsQuery? Query) : DaemonCall;
 /// <summary>Lists consumer account bindings.</summary>
 public sealed record QueryAccountBindingsCall(string? ConsumerId, PageRequest? Page) : DaemonCall;
 
-/// <summary>Selects an account for one consumer.</summary>
+/// <summary>Selects an account for one consumer after explicit consent.</summary>
 public sealed record SetAccountBindingCall(
     [property: JsonRequired] string ConsumerId,
-    [property: JsonRequired] string AccountId) : DaemonCall;
+    [property: JsonRequired] string AccountId,
+    [property: JsonRequired] ConsentGrant Consent) : DaemonCall;
 
 /// <summary>Lists hosted operations.</summary>
 public sealed record QueryOperationsCall([property: JsonRequired] OperationsQuery Query) : DaemonCall;
@@ -204,16 +205,19 @@ public sealed record GetSettingsCall() : DaemonCall;
 /// <summary>Reads one product setting.</summary>
 public sealed record GetSettingCall([property: JsonRequired] string Key) : DaemonCall;
 
-/// <summary>Stores one validated product setting.</summary>
+/// <summary>Stores one validated product setting after explicit consent.</summary>
 public sealed record SetSettingCall(
     [property: JsonRequired] string Key,
-    [property: JsonRequired] string Value) : DaemonCall;
+    [property: JsonRequired] string Value,
+    [property: JsonRequired] ConsentGrant Consent) : DaemonCall;
 
 /// <summary>Reads the local identity, or null before first use.</summary>
 public sealed record GetLocalIdentityCall() : DaemonCall;
 
-/// <summary>Renames the local identity.</summary>
-public sealed record RenameLocalIdentityCall([property: JsonRequired] string DisplayName) : DaemonCall;
+/// <summary>Renames the local identity after explicit consent.</summary>
+public sealed record RenameLocalIdentityCall(
+    [property: JsonRequired] string DisplayName,
+    [property: JsonRequired] ConsentGrant Consent) : DaemonCall;
 
 /// <summary>Starts a target switch operation.</summary>
 public sealed record SelectTargetCall(
@@ -291,14 +295,16 @@ public sealed record ApplyContentUpdateCall(
     [property: JsonRequired] ContentUpdateApplyCommand Command,
     [property: JsonRequired] string IdempotencyKey) : DaemonCall;
 
-/// <summary>Starts an account sign-in operation.</summary>
+/// <summary>Starts an account sign-in operation after explicit consent.</summary>
 public sealed record StartLoginCall(
     [property: JsonRequired] AccountLoginCommand Command,
+    [property: JsonRequired] ConsentGrant Consent,
     [property: JsonRequired] string IdempotencyKey) : DaemonCall;
 
-/// <summary>Starts an account refresh operation.</summary>
+/// <summary>Starts an account refresh operation after explicit consent.</summary>
 public sealed record RefreshAccountCall(
     [property: JsonRequired] string AccountId,
+    [property: JsonRequired] ConsentGrant Consent,
     [property: JsonRequired] string IdempotencyKey) : DaemonCall;
 
 /// <summary>Starts an account removal operation after explicit consent.</summary>

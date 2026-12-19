@@ -13,6 +13,7 @@ namespace Re.Daemon.Tests.Server;
 public sealed class ContinuityTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
+    private static ConsentGrant WriteGrant => new(Granted: [EffectKind.Write]);
 
     [Fact]
     public async Task Snapshot_queries_expose_the_live_daemon_epoch()
@@ -266,7 +267,8 @@ public sealed class ContinuityTests
         client.RequiresResync.Should().BeFalse();
 
         var updated = await client.SetSettingAsync(
-            ProductSettingKeys.UpdateChannel, "beta").WaitAsync(Timeout);
+                ProductSettingKeys.UpdateChannel, "beta", WriteGrant)
+            .WaitAsync(Timeout);
         updated.Value.Should().Be("beta");
 
         // Reconnecting after a server-validated acknowledgement must not report a spurious resync.
@@ -275,7 +277,8 @@ public sealed class ContinuityTests
         settings.Settings.Should().NotBeEmpty();
         client.RequiresResync.Should().BeFalse();
         var afterReconnect = await client.SetSettingAsync(
-            ProductSettingKeys.UpdateChannel, "stable").WaitAsync(Timeout);
+                ProductSettingKeys.UpdateChannel, "stable", WriteGrant)
+            .WaitAsync(Timeout);
         afterReconnect.Value.Should().Be("stable");
 
         var currentSnapshot = (await client.GetStatusAsync().WaitAsync(Timeout)).Snapshot!;

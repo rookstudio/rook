@@ -86,6 +86,9 @@ internal static class ProtocolTestData
     private static List<(DaemonCall Call, string Type)> BuildCalls()
     {
         var consent = Consent();
+        var singleStepWrite = new ConsentGrant(Granted: [EffectKind.Write]);
+        var singleStepLogin = new ConsentGrant(
+            Granted: [EffectKind.Write, EffectKind.Network, EffectKind.Secret]);
         var page = new PageRequest(25, "cursor-1");
         var launch = LaunchCommand();
         var selection = new ContentSelection("pkg:mod", "1.0.0", true);
@@ -119,20 +122,20 @@ internal static class ProtocolTestData
             (new PlanPackRollbackCall(new PackRollbackPlanQuery("game", "instance", "pack", "gen")), "plan-pack-rollback"),
             (new QueryContentUpdatesCall(new ContentUpdatesQuery("game", "instance", page)), "query-content-updates"),
             (new PlanContentUpdateCheckCall(new ContentUpdateCheckQuery("game", "instance")), "plan-content-update-check"),
-            (new SetContentUpdatePolicyCall(new ContentUpdatePolicyCommand("game", contentPolicy)), "set-content-update-policy"),
+            (new SetContentUpdatePolicyCall(new ContentUpdatePolicyCommand("game", contentPolicy, singleStepWrite)), "set-content-update-policy"),
             (new PlanContentUpdateCall(new ContentUpdatePlanQuery("game", "instance")), "plan-content-update"),
             (new QueryAccountsCall(new AccountsQuery(true, "consumer")), "query-accounts"),
             (new QueryAccountBindingsCall("consumer", page), "query-account-bindings"),
-            (new SetAccountBindingCall("consumer", "account"), "set-account-binding"),
+            (new SetAccountBindingCall("consumer", "account", singleStepWrite), "set-account-binding"),
             (new QueryOperationsCall(new OperationsQuery(OperationStatus.Running, "game", "module", true, page)), "query-operations"),
             (new GetOperationCall("op-1"), "get-operation"),
             (new CancelOperationCall("op-1"), "cancel-operation"),
             (new AnswerPromptCall("op-1", new PromptAnswer("prompt-1", true, "secret-text", 1)), "answer-prompt"),
             (new GetSettingsCall(), "get-settings"),
             (new GetSettingCall("theme"), "get-setting"),
-            (new SetSettingCall("theme", "dark"), "set-setting"),
+            (new SetSettingCall("theme", "dark", singleStepWrite), "set-setting"),
             (new GetLocalIdentityCall(), "get-local-identity"),
-            (new RenameLocalIdentityCall("Player One"), "rename-local-identity"),
+            (new RenameLocalIdentityCall("Player One", singleStepWrite), "rename-local-identity"),
             (new QueryModulesCall(new ModulesQuery(true, page)), "query-modules"),
             (new GetModuleCall("external-sample"), "get-module"),
             (new QueryModuleRegistryCall(new ModuleRegistryQuery(false, page)), "query-module-registry"),
@@ -151,8 +154,8 @@ internal static class ProtocolTestData
             (new RollbackPackCall(new PackRollbackCommand("game", "instance", "pack", consent, "gen"), idempotency), "rollback-pack"),
             (new CheckContentUpdateCall(new ContentUpdateCheckCommand("game", "instance", consent), idempotency), "check-content-update"),
             (new ApplyContentUpdateCall(new ContentUpdateApplyCommand("game", "instance", consent), idempotency), "apply-content-update"),
-            (new StartLoginCall(new AccountLoginCommand("offline", "name", "hint"), idempotency), "start-login"),
-            (new RefreshAccountCall("account", idempotency), "refresh-account"),
+            (new StartLoginCall(new AccountLoginCommand("offline", "name", "hint"), singleStepLogin, idempotency), "start-login"),
+            (new RefreshAccountCall("account", singleStepLogin, idempotency), "refresh-account"),
             (new RemoveAccountCall("account", consent, idempotency), "remove-account"),
             (new GetOperationOutcomeCall("op-1", OperationResultContracts.For(typeof(string))), "get-operation-outcome"),
             (new WatchOperationCall("op-1", 42), "watch-operation"),

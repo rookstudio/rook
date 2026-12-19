@@ -10,6 +10,10 @@ namespace Re.Application.Tests.Api;
 
 public sealed class AccountsApiTests
 {
+    private static ConsentGrant WriteGrant => new(Granted: [EffectKind.Write]);
+    private static ConsentGrant LoginGrant =>
+        new(Granted: [EffectKind.Write, EffectKind.Network, EffectKind.Secret]);
+
     private sealed class Rig
     {
         public required ApplicationRuntime Runtime { get; init; }
@@ -102,15 +106,17 @@ public sealed class AccountsApiTests
             Username = "Two",
         });
 
-        var bound = await rig.Runtime.Api.SetAccountBindingAsync("game:alpha", "offline:one");
+        var bound = await rig.Runtime.Api.SetAccountBindingAsync(
+            "game:alpha", "offline:one", WriteGrant);
         bound.ConsumerId.Should().Be("game:alpha");
         bound.AccountId.Should().Be("offline:one");
-        await rig.Runtime.Api.SetAccountBindingAsync("game:beta", "offline:two");
+        await rig.Runtime.Api.SetAccountBindingAsync("game:beta", "offline:two", WriteGrant);
 
         var page = await rig.Runtime.Api.QueryAccountBindingsAsync("game:alpha");
         page.Items.Should().ContainSingle(binding => binding.AccountId == "offline:one");
 
-        var missing = () => rig.Runtime.Api.SetAccountBindingAsync("game:alpha", "offline:missing");
+        var missing = () => rig.Runtime.Api.SetAccountBindingAsync(
+            "game:alpha", "offline:missing", WriteGrant);
         (await missing.Should().ThrowAsync<ApiException>())
             .Which.Error.Code.Should().Be("account.not-found");
 
@@ -133,7 +139,7 @@ public sealed class AccountsApiTests
         var provider = new ApiFakeAccountProvider(AccountProviders.Offline, "Offline");
         var rig = Create(provider);
         var handle = await rig.Runtime.Api.StartLoginAsync(
-            new AccountLoginCommand(AccountProviders.Offline, Name: "LocalPlayer"));
+            new AccountLoginCommand(AccountProviders.Offline, Name: "LocalPlayer"), LoginGrant);
 
         var outcome = await handle.WaitAsync();
 
@@ -156,7 +162,7 @@ public sealed class AccountsApiTests
         };
         var rig = Create(provider);
         var handle = await rig.Runtime.Api.StartLoginAsync(
-            new AccountLoginCommand("test-provider", UsernameHint: "hinted"));
+            new AccountLoginCommand("test-provider", UsernameHint: "hinted"), LoginGrant);
         var events = new List<OperationEvent>();
         await using var watcher = rig.Runtime.Api
             .WatchOperationAsync(handle.OperationId, 0)
@@ -255,13 +261,13 @@ public sealed class AccountsApiTests
         var provider = new ApiFakeAccountProvider("test-provider", "Test Provider");
         var rig = Create(provider);
         var login = await rig.Runtime.Api.StartLoginAsync(
-            new AccountLoginCommand("test-provider"));
+            new AccountLoginCommand("test-provider"), LoginGrant);
         var loggedIn = await login.WaitAsync();
         loggedIn.IsSuccess.Should().BeTrue(
             $"status={loggedIn.Status}, error={loggedIn.Error?.Code}: {loggedIn.Error?.Message}");
         var accountId = loggedIn.Value!.Account.Id;
 
-        var refresh = await rig.Runtime.Api.RefreshAccountAsync(accountId);
+        var refresh = await rig.Runtime.Api.RefreshAccountAsync(accountId, LoginGrant);
         var refreshed = await refresh.WaitAsync();
         refreshed.IsSuccess.Should().BeTrue();
         refreshed.Value!.CredentialsRotated.Should().BeTrue();
@@ -286,19 +292,19 @@ public sealed class AccountsApiTests
         var provider = new ApiFakeAccountProvider("test-provider", "Test Provider");
         var rig = Create(provider);
         var unavailable = await rig.Runtime.Api.StartLoginAsync(
-            new AccountLoginCommand("missing-provider"));
+            new AccountLoginCommand("missing-provider"), LoginGrant);
         var unavailableOutcome = await unavailable.WaitAsync();
         unavailableOutcome.IsSuccess.Should().BeFalse();
         unavailableOutcome.Error!.Code.Should().Be("account.provider-unavailable");
 
         provider.LoginFailure = new AccountProviderException("authentication-failed", "bad credentials");
         var failed = await rig.Runtime.Api.StartLoginAsync(
-            new AccountLoginCommand("test-provider"));
+            new AccountLoginCommand("test-provider"), LoginGrant);
         var failedOutcome = await failed.WaitAsync();
         failedOutcome.IsSuccess.Should().BeFalse();
         failedOutcome.Error!.Code.Should().Be("account.authentication-failed");
 
-        var refresh = await rig.Runtime.Api.RefreshAccountAsync("absent-account");
+        var refresh = await rig.Runtime.Api.RefreshAccountAsync("absent-account", LoginGrant);
         var refreshOutcome = await refresh.WaitAsync();
         refreshOutcome.IsSuccess.Should().BeFalse();
         refreshOutcome.Error!.Code.Should().Be("account.not-found");
@@ -310,40 +316,191 @@ public sealed class AccountsApiTests
         var provider = new ApiFakeAccountProvider("test-provider", "Test Provider");
         var rig = Create(provider);
         var login = await rig.Runtime.Api.StartLoginAsync(
-            new AccountLoginCommand("test-provider"));
+            new AccountLoginCommand("test-provider"), LoginGrant);
         var accountId = (await login.WaitAsync()).Value!.Account.Id;
 
-        var first = await rig.Runtime.Api.RefreshAccountAsync(accountId);
+        var first = await rig.Runtime.Api.RefreshAccountAsync(accountId, LoginGrant);
         (await first.WaitAsync().WaitAsync(TimeSpan.FromSeconds(5))).IsSuccess.Should().BeTrue();
-        var second = await rig.Runtime.Api.RefreshAccountAsync(accountId);
+        var second = await rig.Runtime.Api.RefreshAccountAsync(accountId, LoginGrant);
         second.AlreadyRunning.Should().BeFalse();
         second.OperationId.Should().NotBe(first.OperationId);
         (await second.WaitAsync().WaitAsync(TimeSpan.FromSeconds(5))).IsSuccess.Should().BeTrue();
         provider.Calls.Count(call => call == "refresh").Should().Be(2);
 
         var failing = await rig.Runtime.Api.RefreshAccountAsync(
-            "missing-explicit", idempotencyKey: "key-refresh-retry");
+            "missing-explicit", LoginGrant, idempotencyKey: "key-refresh-retry");
         var failed = await failing.WaitAsync().WaitAsync(TimeSpan.FromSeconds(5));
         failed.IsSuccess.Should().BeFalse();
         failed.Error!.Code.Should().Be("account.not-found");
         var retry = await rig.Runtime.Api.RefreshAccountAsync(
-            "missing-explicit", idempotencyKey: "key-refresh-retry");
+            "missing-explicit", LoginGrant, idempotencyKey: "key-refresh-retry");
         retry.AlreadyRunning.Should().BeTrue();
         retry.OperationId.Should().Be(failing.OperationId);
 
         rig.Runtime.NotifyCatalogChanged("gen-2", "digest-2", "permissive", "4");
         var catalogConflict = () => rig.Runtime.Api.RefreshAccountAsync(
-            "missing-explicit", idempotencyKey: "key-refresh-retry");
+            "missing-explicit", LoginGrant, idempotencyKey: "key-refresh-retry");
         (await catalogConflict.Should().ThrowAsync<ApiException>())
             .Which.Error.Code.Should().Be(ApiErrorCodes.OperationIdConflict);
 
         var stateFirst = await rig.Runtime.Api.RefreshAccountAsync(
-            "missing-state", idempotencyKey: "key-state-retry");
+            "missing-state", LoginGrant, idempotencyKey: "key-state-retry");
         await stateFirst.WaitAsync().WaitAsync(TimeSpan.FromSeconds(5));
         rig.Runtime.State.PublishDomain("accounts");
         var stateConflict = () => rig.Runtime.Api.RefreshAccountAsync(
-            "missing-state", idempotencyKey: "key-state-retry");
+            "missing-state", LoginGrant, idempotencyKey: "key-state-retry");
         (await stateConflict.Should().ThrowAsync<ApiException>())
+            .Which.Error.Code.Should().Be(ApiErrorCodes.OperationIdConflict);
+    }
+
+    [Fact]
+    public async Task Binding_mutations_require_planless_write_consent_without_side_effects()
+    {
+        var rig = Create(new ApiFakeAccountProvider("test-provider", "Test Provider"));
+        await rig.Accounts.SaveAsync(new Account
+        {
+            Id = "offline:one",
+            Provider = AccountProviders.Offline,
+            Username = "One",
+        });
+        var before = rig.Runtime.State.Snapshot();
+
+        var missing = () => rig.Runtime.Api.SetAccountBindingAsync(
+            "game:alpha", "offline:one", new ConsentGrant());
+        (await missing.Should().ThrowAsync<ApiException>())
+            .Which.Error.Code.Should().Be(ApiErrorCodes.ConsentRequired);
+
+        var incomplete = () => rig.Runtime.Api.SetAccountBindingAsync(
+            "game:alpha", "offline:one", new ConsentGrant(Granted: [EffectKind.Delete]));
+        (await incomplete.Should().ThrowAsync<ApiException>())
+            .Which.Error.Code.Should().Be(ApiErrorCodes.ConsentRequired);
+
+        var stale = () => rig.Runtime.Api.SetAccountBindingAsync(
+            "game:alpha",
+            "offline:one",
+            new ConsentGrant("stale-plan", "stale-hash", [EffectKind.Write]));
+        (await stale.Should().ThrowAsync<ApiException>())
+            .Which.Error.Code.Should().Be(ApiErrorCodes.ConsentPlanMismatch);
+
+        (await rig.Accounts.ListBindingsAsync()).Should().BeEmpty();
+        rig.Runtime.State.Snapshot().Should().Be(before);
+
+        var bound = await rig.Runtime.Api.SetAccountBindingAsync(
+            "game:alpha", "offline:one", WriteGrant);
+        bound.ConsumerId.Should().Be("game:alpha");
+        bound.AccountId.Should().Be("offline:one");
+        (await rig.Accounts.ListBindingsAsync()).Should().ContainSingle(binding =>
+            binding.ConsumerId == "game:alpha" && binding.AccountId == "offline:one");
+    }
+
+    [Fact]
+    public async Task Login_and_refresh_require_planless_write_network_secret_consent_without_side_effects()
+    {
+        var provider = new ApiFakeAccountProvider("test-provider", "Test Provider");
+        var rig = Create(provider);
+        var before = rig.Runtime.State.Snapshot();
+
+        var missing = () => rig.Runtime.Api.StartLoginAsync(
+            new AccountLoginCommand("test-provider"), new ConsentGrant());
+        (await missing.Should().ThrowAsync<ApiException>())
+            .Which.Error.Code.Should().Be(ApiErrorCodes.ConsentRequired);
+
+        var incomplete = () => rig.Runtime.Api.StartLoginAsync(
+            new AccountLoginCommand("test-provider"),
+            new ConsentGrant(Granted: [EffectKind.Write, EffectKind.Network]));
+        (await incomplete.Should().ThrowAsync<ApiException>())
+            .Which.Error.Code.Should().Be(ApiErrorCodes.ConsentRequired);
+
+        var stale = () => rig.Runtime.Api.StartLoginAsync(
+            new AccountLoginCommand("test-provider"),
+            new ConsentGrant(
+                "stale-plan",
+                "stale-hash",
+                [EffectKind.Write, EffectKind.Network, EffectKind.Secret]));
+        (await stale.Should().ThrowAsync<ApiException>())
+            .Which.Error.Code.Should().Be(ApiErrorCodes.ConsentPlanMismatch);
+
+        provider.Calls.Should().BeEmpty();
+        (await rig.Accounts.ListAsync()).Should().BeEmpty();
+        rig.Runtime.State.Snapshot().Should().Be(before);
+
+        var login = await rig.Runtime.Api.StartLoginAsync(
+            new AccountLoginCommand("test-provider"), LoginGrant);
+        var loggedIn = await login.WaitAsync();
+        loggedIn.IsSuccess.Should().BeTrue();
+        var accountId = loggedIn.Value!.Account.Id;
+        var accountBefore = await rig.Accounts.GetAsync(accountId);
+        var revisionBeforeRefresh = rig.Runtime.State.Snapshot().Revision;
+        provider.Calls.Count(call => call == "refresh").Should().Be(0);
+
+        var refreshMissing = () => rig.Runtime.Api.RefreshAccountAsync(
+            accountId, new ConsentGrant());
+        (await refreshMissing.Should().ThrowAsync<ApiException>())
+            .Which.Error.Code.Should().Be(ApiErrorCodes.ConsentRequired);
+
+        var refreshIncomplete = () => rig.Runtime.Api.RefreshAccountAsync(
+            accountId, new ConsentGrant(Granted: [EffectKind.Write]));
+        (await refreshIncomplete.Should().ThrowAsync<ApiException>())
+            .Which.Error.Code.Should().Be(ApiErrorCodes.ConsentRequired);
+
+        var refreshStale = () => rig.Runtime.Api.RefreshAccountAsync(
+            accountId,
+            new ConsentGrant(
+                "stale-plan",
+                "stale-hash",
+                [EffectKind.Write, EffectKind.Network, EffectKind.Secret]));
+        (await refreshStale.Should().ThrowAsync<ApiException>())
+            .Which.Error.Code.Should().Be(ApiErrorCodes.ConsentPlanMismatch);
+
+        provider.Calls.Count(call => call == "refresh").Should().Be(0);
+        (await rig.Accounts.GetAsync(accountId)).Should().BeEquivalentTo(accountBefore);
+        rig.Runtime.State.Snapshot().Revision.Should().Be(revisionBeforeRefresh);
+
+        var refresh = await rig.Runtime.Api.RefreshAccountAsync(accountId, LoginGrant);
+        (await refresh.WaitAsync()).IsSuccess.Should().BeTrue();
+        provider.Calls.Count(call => call == "refresh").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Login_and_refresh_idempotency_fingerprints_include_consent_effects()
+    {
+        var provider = new ApiFakeAccountProvider("test-provider", "Test Provider")
+        {
+            LoginFailure = new AccountProviderException("authentication-failed", "bad credentials"),
+        };
+        var rig = Create(provider);
+        var differentLoginConsent = new ConsentGrant(Granted:
+        [
+            EffectKind.Write,
+            EffectKind.Network,
+            EffectKind.Secret,
+            EffectKind.Process,
+        ]);
+
+        var login = await rig.Runtime.Api.StartLoginAsync(
+            new AccountLoginCommand("test-provider"),
+            LoginGrant,
+            idempotencyKey: "login-consent-fingerprint");
+        var failedLogin = await login.WaitAsync();
+        failedLogin.IsSuccess.Should().BeFalse();
+        var loginConflict = () => rig.Runtime.Api.StartLoginAsync(
+            new AccountLoginCommand("test-provider"),
+            differentLoginConsent,
+            idempotencyKey: "login-consent-fingerprint");
+        (await loginConflict.Should().ThrowAsync<ApiException>())
+            .Which.Error.Code.Should().Be(ApiErrorCodes.OperationIdConflict);
+
+        var refresh = await rig.Runtime.Api.RefreshAccountAsync(
+            "missing-explicit",
+            LoginGrant,
+            idempotencyKey: "refresh-consent-fingerprint");
+        var failedRefresh = await refresh.WaitAsync();
+        failedRefresh.IsSuccess.Should().BeFalse();
+        var refreshConflict = () => rig.Runtime.Api.RefreshAccountAsync(
+            "missing-explicit",
+            differentLoginConsent,
+            idempotencyKey: "refresh-consent-fingerprint");
+        (await refreshConflict.Should().ThrowAsync<ApiException>())
             .Which.Error.Code.Should().Be(ApiErrorCodes.OperationIdConflict);
     }
 }

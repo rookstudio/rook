@@ -126,6 +126,43 @@ public sealed class PlanConsentCoordinator
         return new ConsentGrant(Granted: required);
     }
 
+    /// <summary>Builds a planless single-step grant only when the approval confirms every required
+    /// effect kind. Confirmed extras are ignored and never become part of the grant.</summary>
+    public static ConsentGrant CreateSingleStepGrant(
+        IReadOnlyCollection<EffectKind> requiredGrants,
+        PlanApproval approval)
+    {
+        ArgumentNullException.ThrowIfNull(requiredGrants);
+        ArgumentNullException.ThrowIfNull(approval);
+        var required = Normalize(requiredGrants);
+        if (required.Length == 0)
+            throw new ArgumentException("A single-step grant needs at least one effect kind.", nameof(requiredGrants));
+        if (!approval.Confirmed)
+        {
+            throw new ApiException(new ApiError(
+                ApiErrorCodes.ConsentRequired,
+                "Explicit approval is required for this mutation.",
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["required"] = string.Join(",", required.Select(Token)),
+                }));
+        }
+        var confirmed = approval.ConfirmedGrants ?? [];
+        var missing = required.Where(kind => !confirmed.Contains(kind)).ToArray();
+        if (missing.Length > 0)
+        {
+            throw new ApiException(new ApiError(
+                ApiErrorCodes.ConsentRequired,
+                "The approval does not confirm every required effect kind.",
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["required"] = string.Join(",", required.Select(Token)),
+                    ["missing"] = string.Join(",", missing.Select(Token)),
+                }));
+        }
+        return new ConsentGrant(Granted: required);
+    }
+
     private static EffectKind[] Normalize(IEnumerable<EffectKind> kinds) =>
         kinds.Distinct().OrderBy(kind => kind).ToArray();
 

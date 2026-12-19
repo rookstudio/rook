@@ -693,21 +693,27 @@ internal sealed class HostGeneration : IAsyncDisposable
             Call(inner => inner.QueryAccountBindingsAsync(consumerId, page, ct));
 
         public Task<AccountBinding> SetAccountBindingAsync(
-            string consumerId, string accountId, CancellationToken ct = default) =>
-            Call(inner => inner.SetAccountBindingAsync(consumerId, accountId, ct));
+            string consumerId,
+            string accountId,
+            ConsentGrant consent,
+            CancellationToken ct = default) =>
+            Call(inner => inner.SetAccountBindingAsync(consumerId, accountId, consent, ct));
 
         public Task<OperationHandle<AccountLoginOutcome>> StartLoginAsync(
             AccountLoginCommand command,
-            string? idempotencyKey = null,
-            CancellationToken ct = default) =>
-            _generation.TrackOperation(() => Inner.StartLoginAsync(command, idempotencyKey, ct));
-
-        public Task<OperationHandle<AccountRefreshOutcome>> RefreshAccountAsync(
-            string accountId,
+            ConsentGrant consent,
             string? idempotencyKey = null,
             CancellationToken ct = default) =>
             _generation.TrackOperation(() =>
-                Inner.RefreshAccountAsync(accountId, idempotencyKey, ct));
+                Inner.StartLoginAsync(command, consent, idempotencyKey, ct));
+
+        public Task<OperationHandle<AccountRefreshOutcome>> RefreshAccountAsync(
+            string accountId,
+            ConsentGrant consent,
+            string? idempotencyKey = null,
+            CancellationToken ct = default) =>
+            _generation.TrackOperation(() =>
+                Inner.RefreshAccountAsync(accountId, consent, idempotencyKey, ct));
 
         public Task<OperationHandle<AccountRemoveOutcome>> RemoveAccountAsync(
             string accountId,
@@ -750,15 +756,20 @@ internal sealed class HostGeneration : IAsyncDisposable
             Call(inner => inner.GetSettingAsync(key, ct));
 
         public Task<SettingView> SetSettingAsync(
-            string key, string value, CancellationToken ct = default) =>
-            Call(inner => inner.SetSettingAsync(key, value, ct));
+            string key,
+            string value,
+            ConsentGrant consent,
+            CancellationToken ct = default) =>
+            Call(inner => inner.SetSettingAsync(key, value, consent, ct));
 
         public Task<LocalIdentity?> GetLocalIdentityAsync(CancellationToken ct = default) =>
             Call(inner => inner.GetLocalIdentityAsync(ct));
 
         public Task<LocalIdentity> RenameLocalIdentityAsync(
-            string displayName, CancellationToken ct = default) =>
-            Call(inner => inner.RenameLocalIdentityAsync(displayName, ct));
+            string displayName,
+            ConsentGrant consent,
+            CancellationToken ct = default) =>
+            Call(inner => inner.RenameLocalIdentityAsync(displayName, consent, ct));
 
         // ---- IModulesApi ----
         public Task<ModulesPage> QueryModulesAsync(

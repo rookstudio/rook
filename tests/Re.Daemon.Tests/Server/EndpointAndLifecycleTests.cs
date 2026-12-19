@@ -19,6 +19,7 @@ namespace Re.Daemon.Tests.Server;
 public sealed class EndpointAndLifecycleTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(25);
+    private static ConsentGrant WriteGrant => new(Granted: [EffectKind.Write]);
 
     [Fact]
     public async Task Startup_replaces_stale_socket_token_and_pid_files_and_stop_removes_owned_files()
@@ -439,7 +440,8 @@ public sealed class EndpointAndLifecycleTests
         var hello = (await freshClient.GetStatusAsync().WaitAsync(Timeout)).Snapshot!;
         hello.CatalogGeneration.Should().Be(reload.CatalogGeneration);
 
-        var trustUpdated = await client.SetSettingAsync(ProductSettingKeys.TrustMode, "pinned")
+        var trustUpdated = await client.SetSettingAsync(
+                ProductSettingKeys.TrustMode, "pinned", WriteGrant)
             .WaitAsync(Timeout);
         trustUpdated.Value.Should().Be("pinned");
         lastTrust.Should().NotBeNull();
@@ -472,7 +474,8 @@ public sealed class EndpointAndLifecycleTests
 
         var policy = await client.SetContentUpdatePolicyAsync(new ContentUpdatePolicyCommand(
             ServerFixtureGame.GameIdValue,
-            new ContentUpdatePolicy(ContentUpdateModes.HighPriority))).WaitAsync(Timeout);
+            new ContentUpdatePolicy(ContentUpdateModes.HighPriority),
+            WriteGrant)).WaitAsync(Timeout);
         policy.Mode.Should().Be(ContentUpdateModes.HighPriority);
         await entered.Task.WaitAsync(Timeout);
 
@@ -566,7 +569,8 @@ public sealed class EndpointAndLifecycleTests
             Timeout);
         var policy = await client.SetContentUpdatePolicyAsync(new ContentUpdatePolicyCommand(
             ServerFixtureGame.GameIdValue,
-            new ContentUpdatePolicy(ContentUpdateModes.HighPriority))).WaitAsync(Timeout);
+            new ContentUpdatePolicy(ContentUpdateModes.HighPriority),
+            WriteGrant)).WaitAsync(Timeout);
         policy.Mode.Should().Be(ContentUpdateModes.HighPriority);
 
         var stop = fixture.StopServerAsync(graceSeconds: 2, cancelActive: false);
@@ -746,7 +750,7 @@ public sealed class EndpointAndLifecycleTests
 
         Volatile.Write(ref failNext, 1);
         var failure = await ClientTestData.CaptureApiExceptionAsync(
-            () => client.SetSettingAsync(ProductSettingKeys.TrustMode, "pinned")
+            () => client.SetSettingAsync(ProductSettingKeys.TrustMode, "pinned", WriteGrant)
                 .WaitAsync(Timeout));
         failure.Error.Code.Should().Be(ApiErrorCodes.CatalogReloadFailed);
         var afterFailure = (await client.GetStatusAsync().WaitAsync(Timeout)).Snapshot!;
@@ -756,7 +760,8 @@ public sealed class EndpointAndLifecycleTests
             .Value.Should().Be("permissive");
 
         Volatile.Write(ref failNext, 0);
-        var updated = await client.SetSettingAsync(ProductSettingKeys.TrustMode, "pinned")
+        var updated = await client.SetSettingAsync(
+                ProductSettingKeys.TrustMode, "pinned", WriteGrant)
             .WaitAsync(Timeout);
         updated.Value.Should().Be("pinned");
         lastTrust.Should().NotBeNull();

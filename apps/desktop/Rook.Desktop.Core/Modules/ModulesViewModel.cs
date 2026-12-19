@@ -1,4 +1,5 @@
 using Re.Product.Api;
+using Rook.Desktop.Core.Actions;
 using Rook.Desktop.Core.Common;
 using Rook.Desktop.Core.Errors;
 using Rook.Desktop.Core.State;
@@ -125,6 +126,14 @@ public sealed class ModulesViewModel : ObservableObject, IDisposable
     {
         get { lock (_gate) return _activeTab; }
     }
+
+    /// <summary>Whether module mutations are available. False because the typed module API is
+    /// read-only until a module mutation operation exists.</summary>
+    public bool CanMutate => false;
+
+    /// <summary>Typed refusal naming the missing typed module mutation API. A surface must show
+    /// this diagnostic instead of invoking a CLI or reflection fallback.</summary>
+    public ApiError MutationUnavailable => DesktopActionSeams.ModuleMutationUnavailable();
 
     /// <summary>Accumulated deduplicated installed modules in page order.</summary>
     public IReadOnlyList<ModuleInfo> InstalledModules => _installedFeed.Items;

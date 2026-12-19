@@ -58,17 +58,25 @@ public interface IAccountsApi
     Task<Page<AccountBinding>> QueryAccountBindingsAsync(
         string? consumerId = null, PageRequest? page = null, CancellationToken ct = default);
 
-    /// <summary>Selects an account for one consumer.</summary>
+    /// <summary>Selects an account for one consumer after explicit single-step write consent.</summary>
     Task<AccountBinding> SetAccountBindingAsync(
-        string consumerId, string accountId, CancellationToken ct = default);
+        string consumerId, string accountId, ConsentGrant consent, CancellationToken ct = default);
 
-    /// <summary>Runs one provider sign-in as an operation with typed prompts.</summary>
+    /// <summary>Runs one provider sign-in as an operation with typed prompts after explicit
+    /// single-step write, network and secret consent.</summary>
     Task<OperationHandle<AccountLoginOutcome>> StartLoginAsync(
-        AccountLoginCommand command, string? idempotencyKey = null, CancellationToken ct = default);
+        AccountLoginCommand command,
+        ConsentGrant consent,
+        string? idempotencyKey = null,
+        CancellationToken ct = default);
 
-    /// <summary>Refreshes one account's credential as an operation.</summary>
+    /// <summary>Refreshes one account's credential as an operation after explicit single-step
+    /// write, network and secret consent.</summary>
     Task<OperationHandle<AccountRefreshOutcome>> RefreshAccountAsync(
-        string accountId, string? idempotencyKey = null, CancellationToken ct = default);
+        string accountId,
+        ConsentGrant consent,
+        string? idempotencyKey = null,
+        CancellationToken ct = default);
 
     /// <summary>Removes one account and its credentials after explicit delete consent.</summary>
     Task<OperationHandle<AccountRemoveOutcome>> RemoveAccountAsync(
@@ -323,16 +331,17 @@ public interface ISettingsApi
     /// <summary>Reads one product setting by key.</summary>
     Task<SettingView> GetSettingAsync(string key, CancellationToken ct = default);
 
-    /// <summary>Stores one validated setting value.</summary>
+    /// <summary>Stores one validated setting value after explicit single-step write consent.</summary>
     Task<SettingView> SetSettingAsync(
-        string key, string value, CancellationToken ct = default);
+        string key, string value, ConsentGrant consent, CancellationToken ct = default);
 
     /// <summary>Reads the installation's single local identity, or null before first use.</summary>
     Task<LocalIdentity?> GetLocalIdentityAsync(CancellationToken ct = default);
 
-    /// <summary>Renames the local identity while preserving its stable id.</summary>
+    /// <summary>Renames the local identity while preserving its stable id after explicit
+    /// single-step write consent.</summary>
     Task<LocalIdentity> RenameLocalIdentityAsync(
-        string displayName, CancellationToken ct = default);
+        string displayName, ConsentGrant consent, CancellationToken ct = default);
 }
 
 /// <summary>The single versioned application API: queries, commands, plans, operations and state.</summary>

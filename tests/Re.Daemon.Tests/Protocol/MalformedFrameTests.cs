@@ -287,7 +287,9 @@ public sealed class MalformedFrameTests
         using (var stream = new MemoryStream())
         {
             var oversizedCall = new SetSettingCall(
-                "key", new string('x', DaemonLimits.MaxCallFrameBytes));
+                "key",
+                new string('x', DaemonLimits.MaxCallFrameBytes),
+                new ConsentGrant(Granted: [EffectKind.Write]));
             var act = async () =>
                 await DaemonFrameCodec.WriteFrameAsync(
                     stream, DaemonFrameKind.Call, 1, oversizedCall);

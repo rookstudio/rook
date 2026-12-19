@@ -10,6 +10,7 @@ namespace Re.Daemon.Tests.Client;
 public sealed class ReconnectAndRetryTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
+    private static ConsentGrant WriteGrant => new(Granted: [EffectKind.Write]);
 
     [Fact]
     public async Task Retryable_read_reconnects_and_succeeds_after_connection_loss()
@@ -65,7 +66,7 @@ public sealed class ReconnectAndRetryTests
         await using var client = daemon.CreateClient();
 
         var error = await ClientTestData.CaptureApiExceptionAsync(
-            () => client.SetSettingAsync("theme", "light"));
+            () => client.SetSettingAsync("theme", "light", WriteGrant));
         error.Error.Code.Should().Be(DaemonErrorCodes.ConnectionClosed);
         setCalls.Should().Be(1);
         daemon.ConnectCount.Should().Be(1);

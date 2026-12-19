@@ -13,7 +13,7 @@ public sealed class OperationSession : ObservableObject, IAsyncDisposable
     private readonly IApplicationApi _api;
     private readonly OperationBoard _board;
     private readonly OperationBoardOptions _options;
-    private readonly Func<CancellationToken, Task<object?>>? _typedOutcomeReader;
+    private Func<CancellationToken, Task<object?>>? _typedOutcomeReader;
     private readonly object _gate = new();
     private readonly CancellationTokenSource _watchCts = new();
     private readonly TaskCompletionSource<OperationViewState> _terminalTcs =
@@ -180,6 +180,21 @@ public sealed class OperationSession : ObservableObject, IAsyncDisposable
         return stateChanged || queueChanged;
     }
 
+    /// <summary>Upgrades the session with a typed outcome reader when the session was first
+    /// attached without one (for example a summary-first attach). Existing readers are preserved.
+    /// </summary>
+    internal bool UpgradeTypedOutcomeReader(Func<CancellationToken, Task<object?>> reader)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        lock (_gate)
+        {
+            if (_typedOutcomeReader is not null)
+                return false;
+            _typedOutcomeReader = reader;
+            return true;
+        }
+    }
+
     internal void Start()
     {
         lock (_gate)
@@ -189,6 +204,40 @@ public sealed class OperationSession : ObservableObject, IAsyncDisposable
             _watchTask = Task.Run(() => WatchAsync(_watchCts.Token), CancellationToken.None);
         }
     }
+
+    /// <summary>Seeds a newly attached session with an already-terminal summary state before it is
+    /// published to the board. The session is not live and never opens a watch stream; completion
+    /// notifications and the optional typed outcome read run afterwards via
+    /// <see cref="CompleteSeededTerminalAsync"/>.</summary>
+    internal void SeedTerminalSummaryState(OperationSummary summary)
+    {
+        ArgumentNullException.ThrowIfNull(summary);
+        lock (_gate)
+        {
+            var truncated = summary.LastSequence > 0;
+            var diagnostic = truncated
+                ? new ApiDiagnostic(
+                    DesktopErrorCodes.OperationHistoryTruncated,
+                    ApiSeverity.Warning,
+                    "Operation history was not replayed for a retained terminal summary; earlier logs and prompts are unavailable.",
+                    Details: new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["operationId"] = OperationId,
+                    })
+                : null;
+            _state = OperationEventReducer.ApplySummary(
+                _state,
+                summary,
+                historyTruncated: truncated,
+                diagnostic: diagnostic,
+                _options.Limits);
+            if (summary.CompletedAt is { } completedAt)
+                _completedAt = completedAt;
+        }
+    }
+
+    internal Task CompleteSeededTerminalAsync(CancellationToken ct) =>
+        FinishTerminalAsync(ct);
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
@@ -449,7 +498,8 @@ public sealed class OperationSession : ObservableObject, IAsyncDisposable
             return;
         try
         {
-            _completedAt = _options.TimeProvider.GetUtcNow();
+            if (_completedAt == default)
+                _completedAt = _options.TimeProvider.GetUtcNow();
             NotifySafely(() => _board.PromptQueue.RemoveOperation(OperationId));
             RaiseChanged();
             NotifySafely(() => _board.NotifyTerminal(this));
@@ -463,7 +513,10 @@ public sealed class OperationSession : ObservableObject, IAsyncDisposable
 
     private async Task TryReadTypedOutcomeAsync(CancellationToken ct)
     {
-        if (_typedOutcomeReader is null)
+        Func<CancellationToken, Task<object?>>? reader;
+        lock (_gate)
+            reader = _typedOutcomeReader;
+        if (reader is null)
             return;
         if (Interlocked.Exchange(ref _outcomeStarted, 1) != 0)
             return;
@@ -471,7 +524,7 @@ public sealed class OperationSession : ObservableObject, IAsyncDisposable
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(_options.OutcomeReadTimeout);
-            var outcome = await _typedOutcomeReader(timeout.Token).ConfigureAwait(false);
+            var outcome = await reader(timeout.Token).ConfigureAwait(false);
             if (outcome is not null)
             {
                 lock (_gate)

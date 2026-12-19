@@ -10,6 +10,8 @@ namespace Re.Application.Tests.Api;
 
 public sealed class SettingsContractsAndGuardsTests
 {
+    private static ConsentGrant WriteGrant => new(Granted: [EffectKind.Write]);
+
     private static ApplicationRuntime Runtime(Action<ApplicationApiDependencies>? configure = null)
     {
         var games = new GameStatusRegistry();
@@ -45,7 +47,8 @@ public sealed class SettingsContractsAndGuardsTests
         var one = await runtime.Api.GetSettingAsync(ProductSettingKeys.TrustMode);
         one.Value.Should().Be("permissive");
 
-        var invalid = () => runtime.Api.SetSettingAsync(ProductSettingKeys.UpdateChannel, "nightly");
+        var invalid = () => runtime.Api.SetSettingAsync(
+            ProductSettingKeys.UpdateChannel, "nightly", WriteGrant);
         (await invalid.Should().ThrowAsync<ApiException>())
             .Which.Error.Code.Should().Be("SETTINGS_INVALID_VALUE");
 
@@ -53,7 +56,8 @@ public sealed class SettingsContractsAndGuardsTests
         (await unknown.Should().ThrowAsync<ApiException>())
             .Which.Error.Code.Should().Be("SETTINGS_UNKNOWN_KEY");
 
-        var changed = await runtime.Api.SetSettingAsync(ProductSettingKeys.UpdateChannel, "beta");
+        var changed = await runtime.Api.SetSettingAsync(
+            ProductSettingKeys.UpdateChannel, "beta", WriteGrant);
         changed.Value.Should().Be("beta");
         changed.Source.Should().Be("store");
         runtime.State.Snapshot().Revision.Should().Be(1);
@@ -69,7 +73,7 @@ public sealed class SettingsContractsAndGuardsTests
                 new StateCursor(initial.Revision, initial.CatalogGeneration, initial.DaemonEpoch), null, cts.Token)
             .GetAsyncEnumerator();
 
-        await runtime.Api.SetSettingAsync(ProductSettingKeys.TrustMode, "pinned");
+        await runtime.Api.SetSettingAsync(ProductSettingKeys.TrustMode, "pinned", WriteGrant);
         (await watcher.MoveNextAsync()).Should().BeTrue();
         var stale = watcher.Current.Should().BeOfType<ResyncRequiredEvent>().Subject;
         stale.Reason.Should().Be("catalog.changed");
@@ -87,7 +91,7 @@ public sealed class SettingsContractsAndGuardsTests
         catalog.CatalogGeneration.Should().Be(current.CatalogGeneration);
         catalog.CatalogDigest.Should().NotBe("digest-1");
 
-        await runtime.Api.SetSettingAsync(ProductSettingKeys.UpdateChannel, "beta");
+        await runtime.Api.SetSettingAsync(ProductSettingKeys.UpdateChannel, "beta", WriteGrant);
         (await replay.MoveNextAsync()).Should().BeTrue();
         replay.Current.Should().BeOfType<DomainChangedEvent>()
             .Which.Domain.Should().Be("settings");
@@ -108,7 +112,8 @@ public sealed class SettingsContractsAndGuardsTests
             };
         });
         var initial = runtime.State.Snapshot();
-        var saved = await runtime.Api.SetSettingAsync(ProductSettingKeys.TrustMode, "pinned");
+        var saved = await runtime.Api.SetSettingAsync(
+            ProductSettingKeys.TrustMode, "pinned", WriteGrant);
         saved.Value.Should().Be("pinned");
         observed.Should().Be(new CatalogReloadRequest("pinned", "permissive"));
         var current = runtime.State.Snapshot();
@@ -140,7 +145,8 @@ public sealed class SettingsContractsAndGuardsTests
                 throw new InvalidOperationException("reload exploded password=reload-secret");
         });
         var before = failing.State.Snapshot();
-        var change = () => failing.Api.SetSettingAsync(ProductSettingKeys.TrustMode, "pinned");
+        var change = () => failing.Api.SetSettingAsync(
+            ProductSettingKeys.TrustMode, "pinned", WriteGrant);
         var error = (await change.Should().ThrowAsync<ApiException>()).Which.Error;
         error.Code.Should().Be(ApiErrorCodes.CatalogReloadFailed);
         error.Details!["reason"].Should().NotContain("reload-secret");
@@ -156,7 +162,7 @@ public sealed class SettingsContractsAndGuardsTests
         });
         var badBefore = mismatched.State.Snapshot();
         var badChange = () =>
-            mismatched.Api.SetSettingAsync(ProductSettingKeys.TrustMode, "pinned");
+            mismatched.Api.SetSettingAsync(ProductSettingKeys.TrustMode, "pinned", WriteGrant);
         (await badChange.Should().ThrowAsync<ApiException>())
             .Which.Error.Code.Should().Be(ApiErrorCodes.CatalogReloadFailed);
         (await mismatched.Api.GetSettingAsync(ProductSettingKeys.TrustMode)).Value
@@ -165,12 +171,86 @@ public sealed class SettingsContractsAndGuardsTests
     }
 
     [Fact]
+    public async Task Settings_and_identity_mutations_require_planless_write_consent_without_side_effects()
+    {
+        var reloads = 0;
+        var runtime = Runtime(deps =>
+        {
+            deps.Settings = new ApiFakeSettings();
+            deps.LocalIdentities = new ApiFakeLocalIdentities(
+                new LocalIdentity("local-1", "Default", ApiFixtures.Start, ApiFixtures.Start));
+            deps.ReloadCatalog = (request, ct) =>
+            {
+                reloads++;
+                return Task.FromResult(new CatalogReloadResult(
+                    $"gen-{request.TrustMode}",
+                    $"digest-{request.TrustMode}",
+                    request.TrustMode,
+                    "4"));
+            };
+        });
+        var before = runtime.State.Snapshot();
+
+        foreach (var (key, value) in new[]
+                 {
+                     (ProductSettingKeys.UpdateChannel, "beta"),
+                     (ProductSettingKeys.TrustMode, "pinned"),
+                 })
+        {
+            var missing = () => runtime.Api.SetSettingAsync(key, value, new ConsentGrant());
+            (await missing.Should().ThrowAsync<ApiException>())
+                .Which.Error.Code.Should().Be(ApiErrorCodes.ConsentRequired);
+
+            var incomplete = () => runtime.Api.SetSettingAsync(
+                key, value, new ConsentGrant(Granted: [EffectKind.Delete]));
+            (await incomplete.Should().ThrowAsync<ApiException>())
+                .Which.Error.Code.Should().Be(ApiErrorCodes.ConsentRequired);
+
+            var stale = () => runtime.Api.SetSettingAsync(
+                key,
+                value,
+                new ConsentGrant("stale-plan", "stale-hash", [EffectKind.Write]));
+            (await stale.Should().ThrowAsync<ApiException>())
+                .Which.Error.Code.Should().Be(ApiErrorCodes.ConsentPlanMismatch);
+        }
+
+        var renameMissing = () => runtime.Api.RenameLocalIdentityAsync("Player", new ConsentGrant());
+        (await renameMissing.Should().ThrowAsync<ApiException>())
+            .Which.Error.Code.Should().Be(ApiErrorCodes.ConsentRequired);
+
+        var renameIncomplete = () => runtime.Api.RenameLocalIdentityAsync(
+            "Player", new ConsentGrant(Granted: [EffectKind.Delete]));
+        (await renameIncomplete.Should().ThrowAsync<ApiException>())
+            .Which.Error.Code.Should().Be(ApiErrorCodes.ConsentRequired);
+
+        var renameStale = () => runtime.Api.RenameLocalIdentityAsync(
+            "Player",
+            new ConsentGrant("stale-plan", "stale-hash", [EffectKind.Write]));
+        (await renameStale.Should().ThrowAsync<ApiException>())
+            .Which.Error.Code.Should().Be(ApiErrorCodes.ConsentPlanMismatch);
+
+        reloads.Should().Be(0, "a refused trust-mode change must not reload or roll back catalog");
+        (await runtime.Api.GetSettingAsync(ProductSettingKeys.UpdateChannel)).Value
+            .Should().Be("stable");
+        (await runtime.Api.GetSettingAsync(ProductSettingKeys.TrustMode)).Value
+            .Should().Be("permissive");
+        (await runtime.Api.GetLocalIdentityAsync())!.DisplayName.Should().Be("Default");
+        runtime.State.Snapshot().Should().Be(before);
+
+        var changed = await runtime.Api.SetSettingAsync(
+            ProductSettingKeys.UpdateChannel, "beta", WriteGrant);
+        changed.Value.Should().Be("beta");
+        var renamed = await runtime.Api.RenameLocalIdentityAsync("Player", WriteGrant);
+        renamed.DisplayName.Should().Be("Player");
+    }
+
+    [Fact]
     public async Task Local_identity_reads_and_renames_and_missing_capabilities_fail_closed()
     {
         var runtime = Runtime(deps => deps.LocalIdentities = new ApiFakeLocalIdentities(
             new LocalIdentity("local-1", "Default", ApiFixtures.Start, ApiFixtures.Start)));
         (await runtime.Api.GetLocalIdentityAsync())!.DisplayName.Should().Be("Default");
-        var renamed = await runtime.Api.RenameLocalIdentityAsync("Player");
+        var renamed = await runtime.Api.RenameLocalIdentityAsync("Player", WriteGrant);
         renamed.DisplayName.Should().Be("Player");
 
         var missing = Runtime(deps =>

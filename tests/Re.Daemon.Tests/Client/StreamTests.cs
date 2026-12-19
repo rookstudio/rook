@@ -10,6 +10,7 @@ namespace Re.Daemon.Tests.Client;
 public sealed class StreamTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
+    private static ConsentGrant WriteGrant => new(Granted: [EffectKind.Write]);
 
     [Fact]
     public async Task Operation_watch_replays_ordered_events_and_terminal_finish()
@@ -699,7 +700,7 @@ public sealed class StreamTests
         client.RequiresResync.Should().BeTrue();
 
         var blocked = await ClientTestData.CaptureApiExceptionAsync(
-            () => client.SetSettingAsync("theme", "light"));
+            () => client.SetSettingAsync("theme", "light", WriteGrant));
         blocked.Error.Code.Should().Be(DaemonErrorCodes.ReloadRequired);
         await client.GetSettingsAsync().WaitAsync(Timeout);
 
@@ -708,7 +709,7 @@ public sealed class StreamTests
         {
         }
         client.RequiresResync.Should().BeFalse();
-        var view = await client.SetSettingAsync("theme", "light").WaitAsync(Timeout);
+        var view = await client.SetSettingAsync("theme", "light", WriteGrant).WaitAsync(Timeout);
         view.Value.Should().Be("light");
     }
 

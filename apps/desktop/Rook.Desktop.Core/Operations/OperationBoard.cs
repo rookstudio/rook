@@ -90,24 +90,29 @@ public sealed class OperationBoard : IAsyncDisposable
     }
 
     /// <summary>Starts a new logical action with a stable idempotency key and tracks its operation.
-    /// Reusing the same <see cref="OperationRequest{TResult}"/> after a transient failure retries
-    /// with the same key.</summary>
+    /// Capacity is reserved before the host start call, and tracking after a handle is returned is
+    /// never abandoned because the caller's cancellation token fired. Reusing the same
+    /// <see cref="OperationRequest{TResult}"/> after a transient failure retries with the same key.</summary>
     public async Task<OperationSession> StartAsync<TResult>(
         OperationRequest<TResult> request,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
-        ReserveLiveSlot();
+        var reservation = ReserveOperationSlot();
         try
         {
             var handle = await request.StartAsync(ct).ConfigureAwait(false);
-            return await TrackHandleCoreAsync(handle, request.IdempotencyKey, ct).ConfigureAwait(false);
+            return await TrackHandleCoreAsync(
+                    handle,
+                    request.IdempotencyKey,
+                    reservation,
+                    CancellationToken.None)
+                .ConfigureAwait(false);
         }
         finally
         {
-            lock (_gate)
-                _pendingStarts--;
+            reservation.Dispose();
         }
     }
 
@@ -121,7 +126,8 @@ public sealed class OperationBoard : IAsyncDisposable
 
     /// <summary>Tracks a handle returned by an API start call. It never invokes
     /// <see cref="OperationHandle{T}.WaitAsync"/>; only the operation id and already-running flag
-    /// are read before the event watch begins.</summary>
+    /// are read before the event watch begins. Existing summary-first sessions are upgraded with
+    /// this call's typed outcome reader.</summary>
     public async Task<OperationSession> TrackAsync<TResult>(
         OperationHandle<TResult> handle,
         string? idempotencyKey = null,
@@ -129,20 +135,88 @@ public sealed class OperationBoard : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(handle);
         ct.ThrowIfCancellationRequested();
+        Func<CancellationToken, Task<object?>> reader =
+            token => ReadTypedOutcomeAsync<TResult>(handle.OperationId, token);
+        OperationSession? existing;
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_sessions.ContainsKey(handle.OperationId))
-                return _sessions[handle.OperationId];
+            _sessions.TryGetValue(handle.OperationId, out existing);
         }
-        ReserveLiveSlot();
+        if (existing is not null)
+        {
+            existing.UpgradeTypedOutcomeReader(reader);
+            return existing;
+        }
+        var reservation = ReserveOperationSlot();
         try
         {
-            return await TrackHandleCoreAsync(handle, idempotencyKey, ct).ConfigureAwait(false);
+            return await TrackHandleCoreAsync(handle, idempotencyKey, reservation, ct)
+                .ConfigureAwait(false);
         }
         finally
         {
-            lock (_gate)
+            reservation.Dispose();
+        }
+    }
+
+    /// <summary>Tracks a handle using a pre-reserved live slot. The caller owns the reservation
+    /// and must dispose it after this call; a created session consumes the reservation.</summary>
+    internal Task<OperationSession> TrackReservedAsync<TResult>(
+        OperationHandle<TResult> handle,
+        string? idempotencyKey,
+        OperationBoardReservation reservation,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(handle);
+        ArgumentNullException.ThrowIfNull(reservation);
+        return TrackHandleCoreAsync(handle, idempotencyKey, reservation, ct);
+    }
+
+    /// <summary>Reserves one live watch slot before an effectful host start call so starting work
+    /// cannot later fail the live-session cap. Throws <c>operation.track-limit</c> before any host
+    /// effect when the board is full.</summary>
+    internal OperationBoardReservation ReserveOperationSlot()
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var live = _sessions.Values.Count(session => session.IsLive) + _pendingStarts;
+            if (live >= _options.MaxLiveSessions)
+                throw TrackLimitLocked();
+            _pendingStarts++;
+        }
+        return new OperationBoardReservation(this);
+    }
+
+    /// <summary>Reads one operation's typed terminal outcome with the board's outcome timeout,
+    /// used when a tracked session attached without a typed reader could not supply it.</summary>
+    internal async Task<OperationOutcome<TResult>?> ReadOperationOutcomeAsync<TResult>(
+        string operationId,
+        CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(operationId);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(_options.OutcomeReadTimeout);
+        return await _api.GetOperationOutcomeAsync<TResult>(operationId, timeout.Token)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Requests cooperative cancellation for an operation id that could not be attached
+    /// as a session, so a tracking failure can still be reconciled against the host.</summary>
+    internal Task<CancelResult> CancelUntrackedAsync(
+        string operationId,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(operationId);
+        return _api.CancelOperationAsync(operationId, ct);
+    }
+
+    internal void ReleaseReservedSlot()
+    {
+        lock (_gate)
+        {
+            if (_pendingStarts > 0)
                 _pendingStarts--;
         }
     }
@@ -205,17 +279,25 @@ public sealed class OperationBoard : IAsyncDisposable
         ct.ThrowIfCancellationRequested();
         OperationSession session;
         var created = false;
+        var createdTerminal = false;
+        OperationSession? upgradeReader = null;
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_sessions.TryGetValue(summary.OperationId, out var existing))
             {
                 session = existing;
+                if (typedOutcomeReader is not null)
+                    upgradeReader = existing;
             }
             else
             {
-                if (_sessions.Values.Count(item => item.IsLive) + _pendingStarts >= _options.MaxLiveSessions)
+                var terminal = OperationEventReducer.IsTerminal(summary.Status);
+                if (!terminal
+                    && _sessions.Values.Count(item => item.IsLive) + _pendingStarts >= _options.MaxLiveSessions)
+                {
                     throw TrackLimitLocked();
+                }
                 session = new OperationSession(
                     _api,
                     this,
@@ -226,10 +308,22 @@ public sealed class OperationBoard : IAsyncDisposable
                     idempotencyKey: summary.IdempotencyKey,
                     typedOutcomeReader,
                     _options);
+                if (terminal)
+                {
+                    session.SeedTerminalSummaryState(summary);
+                    createdTerminal = true;
+                }
                 _sessions[summary.OperationId] = session;
                 TrimRetainedLocked();
                 created = true;
             }
+        }
+        if (upgradeReader is not null && typedOutcomeReader is not null)
+            upgradeReader.UpgradeTypedOutcomeReader(typedOutcomeReader);
+        if (createdTerminal)
+        {
+            await session.CompleteSeededTerminalAsync(ct).ConfigureAwait(false);
+            return session;
         }
         session.ReconcileSummaryPrompts(summary);
         if (created)
@@ -310,12 +404,21 @@ public sealed class OperationBoard : IAsyncDisposable
     private async Task<OperationSession> TrackHandleCoreAsync<TResult>(
         OperationHandle<TResult> handle,
         string? idempotencyKey,
+        OperationBoardReservation reservation,
         CancellationToken ct)
     {
+        Func<CancellationToken, Task<object?>> reader =
+            token => ReadTypedOutcomeAsync<TResult>(handle.OperationId, token);
+        OperationSession? existing;
         lock (_gate)
         {
-            if (_sessions.TryGetValue(handle.OperationId, out var existing))
-                return existing;
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _sessions.TryGetValue(handle.OperationId, out existing);
+        }
+        if (existing is not null)
+        {
+            existing.UpgradeTypedOutcomeReader(reader);
+            return existing;
         }
 
         var summary = await TryReadSummaryAsync(handle.OperationId, ct).ConfigureAwait(false);
@@ -324,13 +427,13 @@ public sealed class OperationBoard : IAsyncDisposable
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_sessions.TryGetValue(handle.OperationId, out var existing))
+            if (_sessions.TryGetValue(handle.OperationId, out existing))
             {
                 session = existing;
             }
             else
             {
-                session = new OperationSession(
+                var candidate = new OperationSession(
                     _api,
                     this,
                     handle.OperationId,
@@ -338,13 +441,22 @@ public sealed class OperationBoard : IAsyncDisposable
                     summary?.Kind ?? string.Empty,
                     handle.AlreadyRunning,
                     idempotencyKey,
-                    token => ReadTypedOutcomeAsync<TResult>(handle.OperationId, token),
+                    reader,
                     _options);
-                _sessions[handle.OperationId] = session;
+                if (!reservation.TryConsumeLocked(this))
+                {
+                    throw new InvalidOperationException(
+                        "The operation tracking reservation is no longer active.");
+                }
+                _pendingStarts--;
+                _sessions[handle.OperationId] = candidate;
                 TrimRetainedLocked();
+                session = candidate;
                 created = true;
             }
         }
+        if (!created)
+            session.UpgradeTypedOutcomeReader(reader);
         if (summary is not null)
             session.ReconcileSummaryPrompts(summary);
         if (created)
@@ -360,11 +472,15 @@ public sealed class OperationBoard : IAsyncDisposable
         {
             return await _api.GetOperationAsync(operationId, ct).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
-            throw;
+            return null;
         }
         catch (ApiException)
+        {
+            return null;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
         {
             return null;
         }
@@ -374,18 +490,6 @@ public sealed class OperationBoard : IAsyncDisposable
         string operationId,
         CancellationToken ct) =>
         await _api.GetOperationOutcomeAsync<TResult>(operationId, ct).ConfigureAwait(false);
-
-    private void ReserveLiveSlot()
-    {
-        lock (_gate)
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            var live = _sessions.Values.Count(session => session.IsLive) + _pendingStarts;
-            if (live >= _options.MaxLiveSessions)
-                throw TrackLimitLocked();
-            _pendingStarts++;
-        }
-    }
 
     private ApiException TrackLimitLocked() =>
         new(new ApiError(
@@ -431,6 +535,29 @@ public sealed class OperationBoard : IAsyncDisposable
                 break;
             _sessions.Remove(oldest.OperationId);
         }
+    }
+}
+
+/// <summary>One reserved live watch slot counted by <see cref="OperationBoard.LiveCount"/> until
+/// either consumed by a newly tracked session or released. Disposal is idempotent and never
+/// throws after the board is cleared.</summary>
+internal sealed class OperationBoardReservation : IDisposable
+{
+    private OperationBoard? _board;
+
+    internal OperationBoardReservation(OperationBoard board)
+    {
+        ArgumentNullException.ThrowIfNull(board);
+        _board = board;
+    }
+
+    internal bool TryConsumeLocked(OperationBoard board) =>
+        ReferenceEquals(Interlocked.Exchange(ref _board, null), board);
+
+    public void Dispose()
+    {
+        var board = Interlocked.Exchange(ref _board, null);
+        board?.ReleaseReservedSlot();
     }
 }
 

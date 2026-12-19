@@ -213,10 +213,12 @@ public sealed record ContentUpdateCheckOutcome(
     public string DaemonEpoch { get; init; } = string.Empty;
 }
 
-/// <summary>Set one game's durable content-update policy.</summary>
+/// <summary>Set one game's durable content-update policy after explicit single-step write
+/// consent.</summary>
 public sealed record ContentUpdatePolicyCommand(
     string GameId,
-    ContentUpdatePolicy Policy);
+    ContentUpdatePolicy Policy,
+    ConsentGrant Consent);
 
 /// <summary>Review one game's content update before applying. The game's update adapter may
 /// contact its update source, so the plan always declares and requires a network grant; the
@@ -335,7 +337,7 @@ public interface IContentApi
     Task<OperationHandle<ContentUpdateCheckOutcome>> CheckContentUpdateAsync(
         ContentUpdateCheckCommand command, string? idempotencyKey = null, CancellationToken ct = default);
 
-    /// <summary>Stores one game's content-update policy.</summary>
+    /// <summary>Stores one game's content-update policy with a single-step write grant.</summary>
     Task<ContentUpdatePolicy> SetContentUpdatePolicyAsync(
         ContentUpdatePolicyCommand command, CancellationToken ct = default);
 

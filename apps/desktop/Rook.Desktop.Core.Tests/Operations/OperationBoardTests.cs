@@ -81,6 +81,9 @@ public sealed class OperationBoardTests
         session.Title.Should().Be("Launch");
         session.Kind.Should().Be("launch");
         session.AlreadyRunning.Should().BeFalse();
+        await AsyncWait.UntilAsync(
+            () => feed.WatchStarts.Count >= 1,
+            because: "the session watch starts asynchronously after tracking");
         feed.WatchStarts.Should().Contain(0);
         waitCalls.Should().Be(0);
         outcomeReads.Should().Be(0);
@@ -301,6 +304,48 @@ public sealed class OperationBoardTests
         await session.WaitForTerminalAsync().TimeoutAsync();
         reads.Should().Be(1);
         session.TypedOutcome.Should().Be("typed-outcome");
+    }
+
+    [Fact]
+    public async Task Terminal_summary_with_prior_sequence_marks_history_truncated_without_live_watch()
+    {
+        var watchStarts = 0;
+        var api = new ScriptedApplicationApi
+        {
+            WatchOperation = (_, _, ct) =>
+            {
+                Interlocked.Increment(ref watchStarts);
+                return OperationFeed.Failing(
+                    new ApiError(DesktopErrorCodes.OperationWatchFaulted, "unexpected watch"),
+                    ct);
+            },
+        };
+        await using var board = new OperationBoard(api, FastOptions(maxLive: 1));
+
+        var noHistory = await board.AttachExistingAsync(
+            Summary("op-terminal-zero", status: OperationStatus.Succeeded, lastSequence: 0));
+        var priorHistory = await board.AttachExistingAsync(
+            Summary("op-terminal-prior", status: OperationStatus.Succeeded, lastSequence: 7));
+
+        noHistory.Finished.Should().BeTrue();
+        noHistory.HistoryTruncated.Should().BeFalse();
+        noHistory.Logs.Should().BeEmpty();
+        noHistory.Diagnostics.Should().NotContain(item =>
+            item.Code == DesktopErrorCodes.OperationHistoryTruncated);
+
+        priorHistory.Finished.Should().BeTrue();
+        priorHistory.HistoryTruncated.Should().BeTrue(
+            "no event replay occurred for a retained terminal summary with prior sequence");
+        priorHistory.State.LastSequence.Should().Be(7);
+        priorHistory.Logs.Should().BeEmpty();
+        priorHistory.Diagnostics.Should().Contain(item =>
+            item.Code == DesktopErrorCodes.OperationHistoryTruncated);
+
+        noHistory.IsLive.Should().BeFalse();
+        priorHistory.IsLive.Should().BeFalse();
+        board.LiveCount.Should().Be(0);
+        board.ActiveSessions.Should().BeEmpty();
+        watchStarts.Should().Be(0, "terminal summaries must attach without opening a live watcher");
     }
 
     [Fact]
@@ -533,6 +578,95 @@ public sealed class OperationBoardTests
 
         await board.DisposeAsync();
         first.Finished.Should().BeFalse();
+        board.LiveCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Start_async_tracks_operation_even_when_caller_token_cancels_after_handle()
+    {
+        var feed = new OperationFeed();
+        using var cts = new CancellationTokenSource();
+        var api = new ScriptedApplicationApi
+        {
+            WatchOperation = (id, after, ct) => feed.Watch(id, after, ct),
+            GetOperation = (id, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                return Task.FromResult<OperationSummary?>(Summary(id));
+            },
+            GetOutcome = (id, _) => Task.FromResult<object?>(
+                new OperationOutcome<int>(id, OperationStatus.Succeeded, 5, null, [])),
+        };
+        await using var board = new OperationBoard(api, FastOptions());
+        var request = new OperationRequest<int>((_, _) =>
+        {
+            cts.Cancel();
+            return Task.FromResult(new OperationHandle<int>(
+                "op-cancel-after-handle",
+                false,
+                _ => throw new InvalidOperationException("lazy"),
+                (after, ct) => feed.Watch("op-cancel-after-handle", after, ct)));
+        });
+
+        var session = await board.StartAsync(request, cts.Token);
+
+        session.OperationId.Should().Be("op-cancel-after-handle");
+        board.GetSession("op-cancel-after-handle").Should().BeSameAs(session);
+        board.LiveCount.Should().Be(1);
+        feed.Emit(new OperationFinishedEvent(
+            "op-cancel-after-handle",
+            1,
+            At,
+            OperationStatus.Succeeded,
+            "done",
+            null,
+            null,
+            []));
+        var final = await session.WaitForTerminalAsync().TimeoutAsync();
+        final.Status.Should().Be(OperationStatus.Succeeded);
+        session.TypedOutcome.Should().BeOfType<OperationOutcome<int>>()
+            .Which.Value.Should().Be(5);
+        board.LiveCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Track_async_upgrades_summary_first_session_typed_outcome_reader()
+    {
+        var feed = new OperationFeed();
+        var api = new ScriptedApplicationApi
+        {
+            WatchOperation = (id, after, ct) => feed.Watch(id, after, ct),
+            GetOperation = (id, _) => Task.FromResult<OperationSummary?>(Summary(id)),
+            GetOutcome = (id, _) => Task.FromResult<object?>(
+                new OperationOutcome<int>(id, OperationStatus.Succeeded, 77, null, [])),
+        };
+        await using var board = new OperationBoard(api, FastOptions());
+        var attached = await board.AttachExistingAsync(Summary("op-upgrade"));
+        await AsyncWait.UntilAsync(
+            () => feed.WatchStarts.Count == 1,
+            because: "the summary-first session should start its watch");
+        attached.TypedOutcome.Should().BeNull();
+
+        var tracked = await board.TrackAsync(new OperationHandle<int>(
+            "op-upgrade",
+            alreadyRunning: true,
+            _ => throw new InvalidOperationException("lazy"),
+            (after, ct) => feed.Watch("op-upgrade", after, ct)));
+
+        tracked.Should().BeSameAs(attached);
+        feed.WatchStarts.Should().ContainSingle();
+        feed.Emit(new OperationFinishedEvent(
+            "op-upgrade",
+            1,
+            At,
+            OperationStatus.Succeeded,
+            "done",
+            null,
+            null,
+            []));
+        await attached.WaitForTerminalAsync().TimeoutAsync();
+        attached.TypedOutcome.Should().BeOfType<OperationOutcome<int>>()
+            .Which.Value.Should().Be(77);
         board.LiveCount.Should().Be(0);
     }
 }

@@ -138,6 +138,24 @@ public sealed class ModulesViewModel : ObservableObject, IDisposable
     /// <summary>Accumulated deduplicated installed modules in page order.</summary>
     public IReadOnlyList<ModuleInfo> InstalledModules => _installedFeed.Items;
 
+    /// <summary>Deterministic read-only projection of the loaded installed modules: bundled vs
+    /// registry grouping, duplicate/audit/health/trust flags and declared contribution facts.
+    /// The projection is derived on demand from already loaded pages and never starts a query or
+    /// mutation.</summary>
+    public ModuleInstalledProjection InstalledProjection
+    {
+        get
+        {
+            lock (_gate)
+            {
+                var modules = _installedFeed.Items;
+                var inventory = _inventory;
+                var selected = _selectedModuleId;
+                return ModuleManagerProjection.ProjectInstalled(modules, inventory, selected);
+            }
+        }
+    }
+
     /// <summary>Metadata observed with the displayed installed inventory page, or null before the
     /// first page or after invalidation cleared it.</summary>
     public ModuleInventorySummary? Inventory
@@ -221,6 +239,21 @@ public sealed class ModulesViewModel : ObservableObject, IDisposable
 
     /// <summary>Accumulated deduplicated registry offers in page order.</summary>
     public IReadOnlyList<ModuleOffer> RegistryOffers => _registryFeed.Items;
+
+    /// <summary>Deterministic read-only projection of the loaded registry offers: Default,
+    /// named-group, Optional and Available sections with per-offer flags, dependencies, platforms,
+    /// installed and update state. It never installs or updates a module.</summary>
+    public ModuleRegistryProjection RegistryProjection
+    {
+        get
+        {
+            lock (_gate)
+            {
+                var offers = _registryFeed.Items;
+                return ModuleManagerProjection.ProjectRegistry(offers);
+            }
+        }
+    }
 
     /// <summary>Metadata observed with the displayed registry page, or null before first page or
     /// after invalidation cleared it.</summary>
@@ -320,6 +353,24 @@ public sealed class ModulesViewModel : ObservableObject, IDisposable
 
     /// <summary>Whether a selected module detail is currently displayed.</summary>
     public bool HasSelectedModule => SelectedModule is not null;
+
+    /// <summary>Projection of the selected module detail with the displayed inventory duplicate
+    /// and audit context, or null while no detail is displayed. Never loads or mutates.</summary>
+    public ModuleInstalledRow? SelectedModuleRow
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _detail is null
+                    ? null
+                    : ModuleManagerProjection.ProjectInstalledModule(
+                        _detail.Module,
+                        _inventory,
+                        selected: true);
+            }
+        }
+    }
 
     /// <summary>Trust and catalog audit observation for the selected module.</summary>
     public ModuleAuditSummary? SelectedModuleAudit => SelectedModule?.Audit;

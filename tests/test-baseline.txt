@@ -1,8 +1,8 @@
+Rook.Desktop.Core.Tests=277+0
+Rook.Desktop.App.Headless.Tests=37+0
 Re.Cli.Tests=856+0
-Rook.Desktop.App.Headless.Tests=31+0
 Rook.Desktop.App.Integration.Tests=5+0
 Re.Module.Sdk.Tests=146+0
-Rook.Desktop.Core.Tests=273+0
 Re.Modules.Tests=216+0
 Re.ContractGen.Tests=88+0
 Re.Application.Tests=415+0

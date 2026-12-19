@@ -12,26 +12,36 @@ internal static class ModuleTestData
     public static ModuleInfo Info(
         string id,
         string version = "1.0.0",
-        string healthState = "loaded",
+        string? healthState = "loaded",
         IReadOnlyList<string>? healthErrors = null,
-        IReadOnlyDictionary<string, string>? plugins = null) =>
+        IReadOnlyDictionary<string, string>? plugins = null,
+        string kind = ModuleKinds.Extension,
+        string distribution = "bundled",
+        string origin = "user",
+        string root = "/modules",
+        bool signed = false,
+        string? verification = null,
+        IReadOnlyList<string>? permissions = null,
+        IReadOnlyList<string>? settings = null,
+        IReadOnlyList<string>? capabilities = null,
+        IReadOnlyList<ModuleGameContribution>? games = null) =>
         new(
             id,
             version,
-            ModuleKinds.Extension,
-            "bundled",
+            kind,
+            distribution,
             "in-process",
-            "user",
-            "/modules",
-            "/modules/" + id,
+            origin,
+            root,
+            root.TrimEnd('/') + "/" + id,
             "Sample.Module",
             "Sample.Module.dll",
-            Signed: false,
-            Verification: "unsigned",
-            Permissions: ["filesystem:read"],
-            Settings: ["sample-setting"],
-            Capabilities: ["example:hello"],
-            Games:
+            Signed: signed,
+            Verification: verification ?? (signed ? "verified" : "unsigned"),
+            Permissions: permissions ?? ["filesystem:read"],
+            Settings: settings ?? ["sample-setting"],
+            Capabilities: capabilities ?? ["example:hello"],
+            Games: games ??
             [
                 new ModuleGameContribution(
                     "eco:fixture",
@@ -41,14 +51,16 @@ internal static class ModuleTestData
                     ["fixture"],
                     ["java"]),
             ],
-            Health: new ModuleHealthState(
-                id,
-                healthState,
-                healthErrors ?? [],
-                plugins ?? new Dictionary<string, string>(StringComparer.Ordinal)
-                {
-                    ["re.sample"] = "active",
-                }));
+            Health: healthState is null
+                ? null
+                : new ModuleHealthState(
+                    id,
+                    healthState,
+                    healthErrors ?? [],
+                    plugins ?? new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["re.sample"] = "active",
+                    }));
 
     public static ModuleAuditSummary Audit(
         bool healthy = true,
@@ -115,19 +127,27 @@ internal static class ModuleTestData
         bool installed = false,
         string? installedVersion = null,
         bool updateAvailable = false,
-        string source = "registry") =>
+        string source = "registry",
+        bool optional = false,
+        bool defaultOffer = true,
+        string? group = "Samples",
+        IReadOnlyList<string>? tags = null,
+        IReadOnlyList<string>? platforms = null,
+        IReadOnlyList<ModuleOfferDependency>? dependencies = null,
+        string kind = ModuleKinds.Extension,
+        string? displayName = null) =>
         new(
             id,
             version,
-            ModuleKinds.Extension,
-            "Module " + id,
+            kind,
+            displayName ?? "Module " + id,
             "A registry offer.",
-            Optional: false,
-            Default: true,
-            Group: "Samples",
-            Tags: ["sample"],
-            Platforms: ["linux"],
-            Dependencies: [new ModuleOfferDependency("re.base", "^1.0.0")],
+            Optional: optional,
+            Default: defaultOffer,
+            Group: group,
+            Tags: tags ?? ["sample"],
+            Platforms: platforms ?? ["linux"],
+            Dependencies: dependencies ?? [new ModuleOfferDependency("re.base", "^1.0.0")],
             PackageUrl: $"https://example.invalid/{id}-{version}.tar.gz",
             Sha256: new string('a', 64),
             License: "MIT",

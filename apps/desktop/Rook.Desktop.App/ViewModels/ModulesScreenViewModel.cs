@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows.Input;
 using Re.Product.Api;
 using Rook.Desktop.Core.Errors;
@@ -5,26 +6,109 @@ using Rook.Desktop.Core.Modules;
 
 namespace Rook.Desktop.App.ViewModels;
 
-/// <summary>One installed module row with selection forwarding.</summary>
+/// <summary>One compact status badge rendered by the module manager matrix.</summary>
+public sealed record ModuleBadgeViewModel(
+    string Text,
+    bool Positive = false,
+    bool Warning = false,
+    bool Error = false);
+
+/// <summary>One read-only label/value fact rendered by a module or registry offer row.</summary>
+public sealed record ModuleFactViewModel(string Label, string Value);
+
+/// <summary>One declarative game contribution projected from an installed module.</summary>
+public sealed class ModuleGameViewModel
+{
+    /// <summary>Creates a game contribution projection.</summary>
+    public ModuleGameViewModel(ModuleGameSummary game)
+    {
+        ArgumentNullException.ThrowIfNull(game);
+        Id = game.Id;
+        Name = string.IsNullOrWhiteSpace(game.Name) ? game.Id : game.Name;
+        Display = string.Equals(Name, Id, StringComparison.Ordinal) ? Name : $"{Name} ({Id})";
+        var details = new List<string>();
+        if (game.StoreIds is { Count: > 0 })
+        {
+            foreach (var pair in game.StoreIds.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+                details.Add($"{pair.Key}: {pair.Value}");
+        }
+        if (!string.IsNullOrWhiteSpace(game.Executable))
+            details.Add("executable: " + game.Executable);
+        if (game.Roots is { Count: > 0 })
+            details.Add("roots: " + string.Join(", ", game.Roots));
+        if (game.Tools is { Count: > 0 })
+            details.Add("tools: " + string.Join(", ", game.Tools));
+        Details = string.Join(" · ", details);
+        HasDetails = Details.Length > 0;
+    }
+
+    /// <summary>Game id contributed by the module.</summary>
+    public string Id { get; }
+
+    /// <summary>Declared game name.</summary>
+    public string Name { get; }
+
+    /// <summary>Display label distinguishing name and id when they differ.</summary>
+    public string Display { get; }
+
+    /// <summary>Additional store, executable, root and tool facts.</summary>
+    public string Details { get; }
+
+    /// <summary>Whether additional game facts are present.</summary>
+    public bool HasDetails { get; }
+}
+
+/// <summary>One installed module row with classification, badges, contribution facts and
+/// selection forwarding.</summary>
 public sealed class ModuleInstalledItemViewModel
 {
-    /// <summary>Creates an installed module projection.</summary>
+    /// <summary>Creates an installed module projection from its Core row.</summary>
     public ModuleInstalledItemViewModel(
-        ModuleInfo module,
-        bool selected,
+        ModuleInstalledRow row,
         Action<string> selectModule)
     {
-        ArgumentNullException.ThrowIfNull(module);
+        ArgumentNullException.ThrowIfNull(row);
         ArgumentNullException.ThrowIfNull(selectModule);
-        Id = module.Id;
-        Version = module.Version;
-        Kind = module.Kind;
-        Origin = module.Origin;
-        Signed = module.Signed;
-        Verification = module.Verification;
-        HealthState = module.Health?.State ?? string.Empty;
-        HealthErrors = string.Join("; ", module.Health?.Errors ?? []);
-        IsSelected = selected;
+        Id = row.Id;
+        Version = row.Version;
+        Kind = row.Kind;
+        Distribution = row.Distribution;
+        Origin = row.Origin;
+        Root = row.Root;
+        Execution = row.Execution;
+        Signed = row.Signed;
+        Verification = row.Verification;
+        IsBundled = row.IsBundled;
+        IsDuplicate = row.IsDuplicate;
+        IsSelected = row.IsSelected;
+        AuditObserved = row.AuditObserved;
+        AuditHealthy = row.AuditHealthy;
+        HasAuditIssues = row.HasAuditIssues;
+        HasHealth = row.HasHealth;
+        HealthState = row.HealthState;
+        HealthErrors = string.Join("; ", row.HealthErrors);
+        HasHealthErrors = row.HasHealthErrors;
+        Permissions = row.Permissions;
+        Settings = row.Settings;
+        Capabilities = row.Capabilities;
+        Games = row.Games.Select(game => new ModuleGameViewModel(game)).ToArray();
+        HasGames = Games.Count > 0;
+        HasCapabilities = row.HasCapabilities;
+        HasSettings = row.HasSettings;
+        HasPermissions = row.HasPermissions;
+        CapabilitiesText = row.Capabilities.Count == 0 ? "None" : string.Join(", ", row.Capabilities);
+        SettingsText = row.Settings.Count == 0 ? "None" : string.Join(", ", row.Settings);
+        PermissionsText = row.Permissions.Count == 0 ? "None" : string.Join(", ", row.Permissions);
+        Facts =
+        [
+            new ModuleFactViewModel("Version", Version),
+            new ModuleFactViewModel("Kind", Kind),
+            new ModuleFactViewModel("Distribution", Distribution),
+            new ModuleFactViewModel("Origin", Origin),
+            new ModuleFactViewModel("Root", Root),
+            new ModuleFactViewModel("Execution", Execution),
+        ];
+        Badges = BuildBadges(row);
         SelectCommand = new RelayCommand(() => selectModule(Id));
     }
 
@@ -37,8 +121,17 @@ public sealed class ModuleInstalledItemViewModel
     /// <summary>Module kind.</summary>
     public string Kind { get; }
 
+    /// <summary>Typed distribution token.</summary>
+    public string Distribution { get; }
+
     /// <summary>Module origin.</summary>
     public string Origin { get; }
+
+    /// <summary>Load root that supplied the module.</summary>
+    public string Root { get; }
+
+    /// <summary>Execution mode token.</summary>
+    public string Execution { get; }
 
     /// <summary>Whether the module has a signature.</summary>
     public bool Signed { get; }
@@ -46,33 +139,235 @@ public sealed class ModuleInstalledItemViewModel
     /// <summary>Verification state.</summary>
     public string Verification { get; }
 
+    /// <summary>Whether the module is grouped as bundled/default-on.</summary>
+    public bool IsBundled { get; }
+
+    /// <summary>Whether the inventory flagged this module id as duplicated across roots.</summary>
+    public bool IsDuplicate { get; }
+
     /// <summary>Observed health state.</summary>
     public string HealthState { get; }
 
     /// <summary>Observed health errors text.</summary>
     public string HealthErrors { get; }
 
+    /// <summary>Whether health observation exists for this module.</summary>
+    public bool HasHealth { get; }
+
+    /// <summary>Whether the observed health state carries errors.</summary>
+    public bool HasHealthErrors { get; }
+
+    /// <summary>Whether the inventory audit observation was available.</summary>
+    public bool AuditObserved { get; }
+
+    /// <summary>Whether the inventory audit observation was healthy.</summary>
+    public bool AuditHealthy { get; }
+
+    /// <summary>Whether the inventory audit observation reported issues.</summary>
+    public bool HasAuditIssues { get; }
+
     /// <summary>Whether this row is selected.</summary>
     public bool IsSelected { get; }
 
+    /// <summary>Declared permissions.</summary>
+    public IReadOnlyList<string> Permissions { get; }
+
+    /// <summary>Declared deployment settings.</summary>
+    public IReadOnlyList<string> Settings { get; }
+
+    /// <summary>Declared capabilities.</summary>
+    public IReadOnlyList<string> Capabilities { get; }
+
+    /// <summary>Declared game contributions.</summary>
+    public IReadOnlyList<ModuleGameViewModel> Games { get; }
+
+    /// <summary>Whether any game contribution is declared.</summary>
+    public bool HasGames { get; }
+
+    /// <summary>Whether any capability is declared.</summary>
+    public bool HasCapabilities { get; }
+
+    /// <summary>Whether any setting is declared.</summary>
+    public bool HasSettings { get; }
+
+    /// <summary>Whether any permission is declared.</summary>
+    public bool HasPermissions { get; }
+
+    /// <summary>Comma-separated declared capability tokens.</summary>
+    public string CapabilitiesText { get; }
+
+    /// <summary>Comma-separated declared setting keys.</summary>
+    public string SettingsText { get; }
+
+    /// <summary>Comma-separated declared permission tokens.</summary>
+    public string PermissionsText { get; }
+
+    /// <summary>Identity and location facts for the status matrix.</summary>
+    public IReadOnlyList<ModuleFactViewModel> Facts { get; }
+
+    /// <summary>Status badges for trust, health, audit, duplication and selection.</summary>
+    public IReadOnlyList<ModuleBadgeViewModel> Badges { get; }
+
+    /// <summary>Accessible name for the row's Details button, naming the module id.</summary>
+    public string DetailsAutomationName => $"Inspect details for module {Id}";
+
     /// <summary>Selects this module for read-only detail.</summary>
     public ICommand SelectCommand { get; }
+
+    private static IReadOnlyList<ModuleBadgeViewModel> BuildBadges(ModuleInstalledRow row)
+    {
+        var badges = new List<ModuleBadgeViewModel>();
+        var verification = string.IsNullOrWhiteSpace(row.Verification)
+            ? string.Empty
+            : " · " + row.Verification;
+        badges.Add(row.Signed
+            ? new ModuleBadgeViewModel("Signed" + verification, Positive: true)
+            : new ModuleBadgeViewModel("Unsigned" + verification, Warning: true));
+        if (row.IsDuplicate)
+            badges.Add(new ModuleBadgeViewModel("Duplicate id", Error: true));
+        if (row.AuditObserved)
+        {
+            badges.Add(row.AuditHealthy
+                ? new ModuleBadgeViewModel("Audit healthy", Positive: true)
+                : new ModuleBadgeViewModel("Audit issues", Error: true));
+        }
+        if (row.HasHealth)
+        {
+            var state = string.IsNullOrWhiteSpace(row.HealthState) ? "observed" : row.HealthState.Trim();
+            if (row.HasHealthErrors)
+            {
+                var count = row.HealthErrors.Count;
+                badges.Add(new ModuleBadgeViewModel(
+                    $"Health: {state} ({count} error{(count == 1 ? string.Empty : "s")})",
+                    Error: true));
+            }
+            else
+            {
+                var normalized = state.ToLowerInvariant();
+                badges.Add(normalized switch
+                {
+                    "loaded" or "resolved" => new ModuleBadgeViewModel(
+                        $"Health: {state}", Positive: true),
+                    "failed" or "quarantined" => new ModuleBadgeViewModel(
+                        $"Health: {state}", Error: true),
+                    _ => new ModuleBadgeViewModel(
+                        $"Health: {state}", Warning: true),
+                });
+            }
+        }
+        else
+        {
+            badges.Add(new ModuleBadgeViewModel("Health not observed"));
+        }
+        if (row.IsSelected)
+            badges.Add(new ModuleBadgeViewModel("Selected", Positive: true));
+        return badges;
+    }
 }
 
-/// <summary>One registry offer row.</summary>
+/// <summary>One dependency range declared by a registry offer.</summary>
+public sealed class ModuleOfferDependencyViewModel
+{
+    /// <summary>Creates a dependency projection.</summary>
+    public ModuleOfferDependencyViewModel(string id, string range)
+    {
+        Id = id;
+        Range = range;
+        Text = string.IsNullOrWhiteSpace(range) || string.Equals(range, "*", StringComparison.Ordinal)
+            ? id
+            : $"{id} {range}";
+    }
+
+    /// <summary>Dependency module id.</summary>
+    public string Id { get; }
+
+    /// <summary>Dependency version range.</summary>
+    public string Range { get; }
+
+    /// <summary>Display text for the dependency range.</summary>
+    public string Text { get; }
+}
+
+/// <summary>One registry offer row with classification, flags, dependencies, platforms and
+/// installed/update state.</summary>
 public sealed class ModuleRegistryOfferViewModel
 {
-    /// <summary>Creates an offer projection.</summary>
-    public ModuleRegistryOfferViewModel(ModuleOffer offer)
+    /// <summary>Creates an offer projection from its Core row.</summary>
+    public ModuleRegistryOfferViewModel(ModuleRegistryOfferRow row)
     {
-        ArgumentNullException.ThrowIfNull(offer);
-        Id = offer.Id;
-        Version = offer.Version;
-        DisplayName = offer.DisplayName;
-        Summary = offer.Summary;
-        Installed = offer.Installed;
-        InstalledVersion = offer.InstalledVersion ?? string.Empty;
-        UpdateAvailable = offer.UpdateAvailable;
+        ArgumentNullException.ThrowIfNull(row);
+        Id = row.Id;
+        Version = row.Version;
+        Kind = row.Kind;
+        DisplayName = string.IsNullOrWhiteSpace(row.DisplayName) ? row.Id : row.DisplayName;
+        Summary = row.Summary;
+        Installed = row.Installed;
+        InstalledVersion = row.InstalledVersion ?? string.Empty;
+        UpdateAvailable = row.UpdateAvailable;
+        IsDefault = row.IsDefault;
+        IsOptional = row.IsOptional;
+        Group = row.Group ?? string.Empty;
+        HasGroup = row.HasGroup;
+        Source = row.Source ?? string.Empty;
+        HasSource = !string.IsNullOrWhiteSpace(Source);
+        License = row.License ?? string.Empty;
+        HasLicense = !string.IsNullOrWhiteSpace(License);
+        Homepage = row.Homepage ?? string.Empty;
+        HasHomepage = !string.IsNullOrWhiteSpace(Homepage);
+        Platforms = row.Platforms;
+        Tags = row.Tags;
+        PlatformsText = row.Platforms.Count == 0 ? "All platforms" : string.Join(", ", row.Platforms);
+        TagsText = row.Tags.Count == 0 ? "None" : string.Join(", ", row.Tags);
+        Dependencies = row.Dependencies
+            .Select(dependency => new ModuleOfferDependencyViewModel(dependency.Id, dependency.Range))
+            .ToArray();
+        HasDependencies = Dependencies.Count > 0;
+        HasPlatforms = row.HasPlatforms;
+        HasTags = row.HasTags;
+        StateText = !Installed
+            ? "Not installed"
+            : UpdateAvailable
+                ? InstalledVersion.Length == 0
+                    ? "Update available"
+                    : $"Update available from {InstalledVersion}"
+                : InstalledVersion.Length == 0
+                    ? "Installed"
+                    : $"Installed {InstalledVersion}";
+        var facts = new List<ModuleFactViewModel>
+        {
+            new("Kind", Kind),
+            new("State", StateText),
+            new("Group", HasGroup ? Group : "Ungrouped"),
+            new("Platforms", PlatformsText),
+            new("Tags", TagsText),
+        };
+        if (HasSource)
+            facts.Add(new ModuleFactViewModel("Source", Source));
+        if (HasLicense)
+            facts.Add(new ModuleFactViewModel("License", License));
+        if (HasHomepage)
+            facts.Add(new ModuleFactViewModel("Homepage", Homepage));
+        Facts = facts;
+        var badges = new List<ModuleBadgeViewModel>();
+        if (IsDefault)
+            badges.Add(new ModuleBadgeViewModel("Default", Positive: true));
+        if (IsOptional)
+            badges.Add(new ModuleBadgeViewModel("Optional"));
+        if (HasGroup)
+            badges.Add(new ModuleBadgeViewModel($"Group: {Group}"));
+        if (Installed)
+        {
+            badges.Add(new ModuleBadgeViewModel(
+                InstalledVersion.Length == 0 ? "Installed" : $"Installed {InstalledVersion}",
+                Positive: true));
+        }
+        else
+        {
+            badges.Add(new ModuleBadgeViewModel("Not installed"));
+        }
+        if (UpdateAvailable)
+            badges.Add(new ModuleBadgeViewModel("Update available", Warning: true));
+        Badges = badges;
     }
 
     /// <summary>Offer id.</summary>
@@ -80,6 +375,9 @@ public sealed class ModuleRegistryOfferViewModel
 
     /// <summary>Offer version.</summary>
     public string Version { get; }
+
+    /// <summary>Offer kind token.</summary>
+    public string Kind { get; }
 
     /// <summary>Display name.</summary>
     public string DisplayName { get; }
@@ -95,10 +393,206 @@ public sealed class ModuleRegistryOfferViewModel
 
     /// <summary>Whether an update is available.</summary>
     public bool UpdateAvailable { get; }
+
+    /// <summary>Whether the registry flags the offer as default.</summary>
+    public bool IsDefault { get; }
+
+    /// <summary>Whether the registry flags the offer as optional.</summary>
+    public bool IsOptional { get; }
+
+    /// <summary>Registry group label when present.</summary>
+    public string Group { get; }
+
+    /// <summary>Whether the offer carries a group label.</summary>
+    public bool HasGroup { get; }
+
+    /// <summary>Offer source when present.</summary>
+    public string Source { get; }
+
+    /// <summary>Whether a source label is present.</summary>
+    public bool HasSource { get; }
+
+    /// <summary>Offer license when present.</summary>
+    public string License { get; }
+
+    /// <summary>Whether a license label is present.</summary>
+    public bool HasLicense { get; }
+
+    /// <summary>Offer homepage when present.</summary>
+    public string Homepage { get; }
+
+    /// <summary>Whether a homepage label is present.</summary>
+    public bool HasHomepage { get; }
+
+    /// <summary>Declared dependencies.</summary>
+    public IReadOnlyList<ModuleOfferDependencyViewModel> Dependencies { get; }
+
+    /// <summary>Whether dependencies are declared.</summary>
+    public bool HasDependencies { get; }
+
+    /// <summary>Compatible platforms declared by the offer.</summary>
+    public IReadOnlyList<string> Platforms { get; }
+
+    /// <summary>Whether explicit platforms are declared.</summary>
+    public bool HasPlatforms { get; }
+
+    /// <summary>Offer tags.</summary>
+    public IReadOnlyList<string> Tags { get; }
+
+    /// <summary>Whether tags are declared.</summary>
+    public bool HasTags { get; }
+
+    /// <summary>Platforms display text, or All platforms when unrestricted.</summary>
+    public string PlatformsText { get; }
+
+    /// <summary>Tags display text.</summary>
+    public string TagsText { get; }
+
+    /// <summary>Installed/update state display text.</summary>
+    public string StateText { get; }
+
+    /// <summary>Identity, state, platform and license facts.</summary>
+    public IReadOnlyList<ModuleFactViewModel> Facts { get; }
+
+    /// <summary>Default, optional, group, installed and update badges.</summary>
+    public IReadOnlyList<ModuleBadgeViewModel> Badges { get; }
 }
 
-/// <summary>UI-thread adapter for the read-only modules surface. It exposes no mutation commands:
-/// the typed module API has no install, update, remove or rollback operation.</summary>
+/// <summary>One installed module group section with display title and rows.</summary>
+public sealed class ModuleInstalledGroupViewModel
+{
+    /// <summary>Creates a group projection over the shared row view models.</summary>
+    public ModuleInstalledGroupViewModel(
+        ModuleInstalledGroup group,
+        IReadOnlyList<ModuleInstalledItemViewModel> modules)
+    {
+        ArgumentNullException.ThrowIfNull(group);
+        ArgumentNullException.ThrowIfNull(modules);
+        Key = group.Group == ModuleInstallGroup.Bundled ? "bundled" : "registry";
+        Title = group.Group == ModuleInstallGroup.Bundled
+            ? "Bundled modules"
+            : "Installed from registry";
+        Subtitle = group.Group == ModuleInstallGroup.Bundled
+            ? "Default-on modules shipped with the launcher."
+            : "Modules installed from the verified registry or a user root.";
+        Modules = modules;
+        Count = modules.Count;
+        CountText = modules.Count == 1 ? "1 module" : $"{modules.Count} modules";
+        HasModules = modules.Count > 0;
+    }
+
+    /// <summary>Stable group key.</summary>
+    public string Key { get; }
+
+    /// <summary>Display title.</summary>
+    public string Title { get; }
+
+    /// <summary>Short group explanation.</summary>
+    public string Subtitle { get; }
+
+    /// <summary>Modules in loaded page order.</summary>
+    public IReadOnlyList<ModuleInstalledItemViewModel> Modules { get; }
+
+    /// <summary>Number of modules in the group.</summary>
+    public int Count { get; }
+
+    /// <summary>Display count text.</summary>
+    public string CountText { get; }
+
+    /// <summary>Whether the group has any modules.</summary>
+    public bool HasModules { get; }
+}
+
+/// <summary>One registry section with display title and offer rows.</summary>
+public sealed class ModuleRegistryGroupViewModel
+{
+    /// <summary>Creates a registry section projection over the shared offer rows.</summary>
+    public ModuleRegistryGroupViewModel(
+        ModuleRegistryGroup group,
+        IReadOnlyList<ModuleRegistryOfferViewModel> offers)
+    {
+        ArgumentNullException.ThrowIfNull(group);
+        ArgumentNullException.ThrowIfNull(offers);
+        Key = group.Key;
+        Title = group.Section switch
+        {
+            ModuleOfferSection.Default => "Default offers",
+            ModuleOfferSection.Group => group.GroupName ?? "Grouped offers",
+            ModuleOfferSection.Optional => "Optional offers",
+            _ => "Available offers",
+        };
+        Subtitle = group.Section switch
+        {
+            ModuleOfferSection.Default => "Registry offers flagged as default.",
+            ModuleOfferSection.Group => $"Registry offers in group \"{group.GroupName}\".",
+            ModuleOfferSection.Optional => "Optional registry offers without a named group.",
+            _ => "Other verified registry offers.",
+        };
+        Offers = offers;
+        Count = offers.Count;
+        CountText = offers.Count == 1 ? "1 offer" : $"{offers.Count} offers";
+        HasOffers = offers.Count > 0;
+    }
+
+    /// <summary>Stable section key.</summary>
+    public string Key { get; }
+
+    /// <summary>Display section title.</summary>
+    public string Title { get; }
+
+    /// <summary>Short section explanation.</summary>
+    public string Subtitle { get; }
+
+    /// <summary>Offers in loaded page order.</summary>
+    public IReadOnlyList<ModuleRegistryOfferViewModel> Offers { get; }
+
+    /// <summary>Number of offers in the section.</summary>
+    public int Count { get; }
+
+    /// <summary>Display count text.</summary>
+    public string CountText { get; }
+
+    /// <summary>Whether the section has any offers.</summary>
+    public bool HasOffers { get; }
+}
+
+/// <summary>One child registry source observation.</summary>
+public sealed class ModuleRegistrySourceViewModel
+{
+    /// <summary>Creates a source projection.</summary>
+    public ModuleRegistrySourceViewModel(ModuleRegistrySourceInfo source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        Name = source.Name;
+        Source = source.Source;
+        Stale = source.Stale;
+        StateText = source.Stale ? "stale" : "fresh";
+        Warning = source.Warning ?? string.Empty;
+        HasWarning = Warning.Length > 0;
+    }
+
+    /// <summary>Registry display name.</summary>
+    public string Name { get; }
+
+    /// <summary>Registry source location.</summary>
+    public string Source { get; }
+
+    /// <summary>Whether the child registry is stale.</summary>
+    public bool Stale { get; }
+
+    /// <summary>Freshness text.</summary>
+    public string StateText { get; }
+
+    /// <summary>Source warning when present.</summary>
+    public string Warning { get; }
+
+    /// <summary>Whether a warning is present.</summary>
+    public bool HasWarning { get; }
+}
+
+/// <summary>UI-thread adapter for the read-only module manager surface. It groups and projects
+/// typed Core inventory and registry facts for compiled bindings and exposes no mutation
+/// commands: the typed module API has no install, update, remove or rollback operation.</summary>
 public sealed class ModulesScreenViewModel : ObservableObject
 {
     private readonly ModulesViewModel _core;
@@ -106,11 +600,16 @@ public sealed class ModulesScreenViewModel : ObservableObject
     private readonly Func<Exception, Task> _reportError;
     private readonly Func<PresentedError?, ErrorViewModel?> _errorFactory;
     private IReadOnlyList<ModuleInstalledItemViewModel> _installed = [];
+    private IReadOnlyList<ModuleInstalledGroupViewModel> _installedGroups = [];
+    private IReadOnlyList<ModuleBadgeViewModel> _inventoryBadges = [];
     private IReadOnlyList<ModuleRegistryOfferViewModel> _registryOffers = [];
+    private IReadOnlyList<ModuleRegistryGroupViewModel> _registryGroups = [];
+    private IReadOnlyList<ModuleRegistrySourceViewModel> _registrySources = [];
     private IReadOnlyList<string> _warnings = [];
     private IReadOnlyList<string> _duplicateIds = [];
     private IReadOnlyList<string> _bundledRoots = [];
     private IReadOnlyList<string> _selectedWarnings = [];
+    private ModuleInstalledItemViewModel? _selectedModuleDetails;
     private ErrorViewModel? _installedError;
     private ErrorViewModel? _registryError;
     private ErrorViewModel? _detailError;
@@ -118,14 +617,24 @@ public sealed class ModulesScreenViewModel : ObservableObject
     private bool _isRegistryTab;
     private bool _hasLoadedInstalled;
     private bool _isLoadingInstalled;
+    private bool _isInitialLoadingInstalled;
+    private bool _isRefreshingInstalled;
     private bool _isLoadingMoreInstalled;
     private bool _isInstalledEmpty;
     private bool _installedHasMore;
     private bool _hasLoadedRegistry;
     private bool _isLoadingRegistry;
+    private bool _isInitialLoadingRegistry;
+    private bool _isRefreshingRegistry;
     private bool _isLoadingMoreRegistry;
     private bool _isRegistryEmpty;
     private bool _registryHasMore;
+    private bool _hasWarnings;
+    private bool _hasDuplicateIds;
+    private bool _hasBundledRoots;
+    private bool _hasSelectedWarnings;
+    private bool _hasRegistrySources;
+    private bool _isDetailPlaceholder;
     private string _trustMode = string.Empty;
     private string _modulesRoot = string.Empty;
     private string _healthAvailable = string.Empty;
@@ -198,18 +707,54 @@ public sealed class ModulesScreenViewModel : ObservableObject
         private set => SetProperty(ref _readOnlyNotice, value);
     }
 
-    /// <summary>Installed modules.</summary>
+    /// <summary>All installed modules in loaded page order.</summary>
     public IReadOnlyList<ModuleInstalledItemViewModel> InstalledModules
     {
         get => _installed;
         private set => SetProperty(ref _installed, value);
     }
 
-    /// <summary>Registry offers.</summary>
+    /// <summary>Installed modules grouped deterministically as bundled and registry-installed.</summary>
+    public IReadOnlyList<ModuleInstalledGroupViewModel> InstalledGroups
+    {
+        get => _installedGroups;
+        private set => SetProperty(ref _installedGroups, value);
+    }
+
+    /// <summary>Inventory trust, audit, health, root and observation badges.</summary>
+    public IReadOnlyList<ModuleBadgeViewModel> InventoryBadges
+    {
+        get => _inventoryBadges;
+        private set => SetProperty(ref _inventoryBadges, value);
+    }
+
+    /// <summary>Registry offers in loaded page order.</summary>
     public IReadOnlyList<ModuleRegistryOfferViewModel> RegistryOffers
     {
         get => _registryOffers;
         private set => SetProperty(ref _registryOffers, value);
+    }
+
+    /// <summary>Registry offers grouped deterministically by Default, group, Optional and
+    /// Available sections.</summary>
+    public IReadOnlyList<ModuleRegistryGroupViewModel> RegistryGroups
+    {
+        get => _registryGroups;
+        private set => SetProperty(ref _registryGroups, value);
+    }
+
+    /// <summary>Child registry sources observed with the displayed registry page.</summary>
+    public IReadOnlyList<ModuleRegistrySourceViewModel> RegistrySources
+    {
+        get => _registrySources;
+        private set => SetProperty(ref _registrySources, value);
+    }
+
+    /// <summary>Whether child registry sources are visible.</summary>
+    public bool HasRegistrySources
+    {
+        get => _hasRegistrySources;
+        private set => SetProperty(ref _hasRegistrySources, value);
     }
 
     /// <summary>Installed inventory warnings.</summary>
@@ -219,11 +764,25 @@ public sealed class ModulesScreenViewModel : ObservableObject
         private set => SetProperty(ref _warnings, value);
     }
 
+    /// <summary>Whether inventory warnings are visible.</summary>
+    public bool HasWarnings
+    {
+        get => _hasWarnings;
+        private set => SetProperty(ref _hasWarnings, value);
+    }
+
     /// <summary>Duplicate module ids.</summary>
     public IReadOnlyList<string> DuplicateIds
     {
         get => _duplicateIds;
         private set => SetProperty(ref _duplicateIds, value);
+    }
+
+    /// <summary>Whether duplicate module ids are visible.</summary>
+    public bool HasDuplicateIds
+    {
+        get => _hasDuplicateIds;
+        private set => SetProperty(ref _hasDuplicateIds, value);
     }
 
     /// <summary>Bundled module roots.</summary>
@@ -233,11 +792,25 @@ public sealed class ModulesScreenViewModel : ObservableObject
         private set => SetProperty(ref _bundledRoots, value);
     }
 
+    /// <summary>Whether bundled module roots are present.</summary>
+    public bool HasBundledRoots
+    {
+        get => _hasBundledRoots;
+        private set => SetProperty(ref _hasBundledRoots, value);
+    }
+
     /// <summary>Selected module warnings.</summary>
     public IReadOnlyList<string> SelectedWarnings
     {
         get => _selectedWarnings;
         private set => SetProperty(ref _selectedWarnings, value);
+    }
+
+    /// <summary>Whether selected module warnings are present.</summary>
+    public bool HasSelectedWarnings
+    {
+        get => _hasSelectedWarnings;
+        private set => SetProperty(ref _hasSelectedWarnings, value);
     }
 
     /// <summary>Installed query error.</summary>
@@ -296,6 +869,20 @@ public sealed class ModulesScreenViewModel : ObservableObject
         private set => SetProperty(ref _isLoadingInstalled, value);
     }
 
+    /// <summary>Whether the first installed page is loading.</summary>
+    public bool IsInitialLoadingInstalled
+    {
+        get => _isInitialLoadingInstalled;
+        private set => SetProperty(ref _isInitialLoadingInstalled, value);
+    }
+
+    /// <summary>Whether a loaded installed page is refreshing in place.</summary>
+    public bool IsRefreshingInstalled
+    {
+        get => _isRefreshingInstalled;
+        private set => SetProperty(ref _isRefreshingInstalled, value);
+    }
+
     /// <summary>Whether installed load-more is in flight.</summary>
     public bool IsLoadingMoreInstalled
     {
@@ -329,6 +916,20 @@ public sealed class ModulesScreenViewModel : ObservableObject
     {
         get => _isLoadingRegistry;
         private set => SetProperty(ref _isLoadingRegistry, value);
+    }
+
+    /// <summary>Whether the first registry page is loading.</summary>
+    public bool IsInitialLoadingRegistry
+    {
+        get => _isInitialLoadingRegistry;
+        private set => SetProperty(ref _isInitialLoadingRegistry, value);
+    }
+
+    /// <summary>Whether a loaded registry page is refreshing in place.</summary>
+    public bool IsRefreshingRegistry
+    {
+        get => _isRefreshingRegistry;
+        private set => SetProperty(ref _isRefreshingRegistry, value);
     }
 
     /// <summary>Whether registry load-more is in flight.</summary>
@@ -384,15 +985,29 @@ public sealed class ModulesScreenViewModel : ObservableObject
     public string AuditErrors
     {
         get => _auditErrors;
-        private set => SetProperty(ref _auditErrors, value);
+        private set
+        {
+            if (SetProperty(ref _auditErrors, value))
+                OnPropertyChanged(nameof(HasAuditErrors));
+        }
     }
+
+    /// <summary>Whether audit errors are present.</summary>
+    public bool HasAuditErrors => !string.IsNullOrWhiteSpace(AuditErrors);
 
     /// <summary>Audit notes text.</summary>
     public string AuditNotes
     {
         get => _auditNotes;
-        private set => SetProperty(ref _auditNotes, value);
+        private set
+        {
+            if (SetProperty(ref _auditNotes, value))
+                OnPropertyChanged(nameof(HasAuditNotes));
+        }
     }
+
+    /// <summary>Whether audit notes are present.</summary>
+    public bool HasAuditNotes => !string.IsNullOrWhiteSpace(AuditNotes);
 
     /// <summary>Observed inventory timestamp.</summary>
     public string ObservedAt
@@ -440,8 +1055,15 @@ public sealed class ModulesScreenViewModel : ObservableObject
     public string RegistryWarning
     {
         get => _registryWarning;
-        private set => SetProperty(ref _registryWarning, value);
+        private set
+        {
+            if (SetProperty(ref _registryWarning, value))
+                OnPropertyChanged(nameof(HasRegistryWarning));
+        }
     }
+
+    /// <summary>Whether a registry warning is present.</summary>
+    public bool HasRegistryWarning => !string.IsNullOrWhiteSpace(RegistryWarning);
 
     /// <summary>Hidden-for-platform offer count text.</summary>
     public string RegistryHiddenForPlatform
@@ -483,6 +1105,20 @@ public sealed class ModulesScreenViewModel : ObservableObject
     {
         get => _hasSelectedModule;
         private set => SetProperty(ref _hasSelectedModule, value);
+    }
+
+    /// <summary>Full selected module projection with facts, badges and contributions.</summary>
+    public ModuleInstalledItemViewModel? SelectedModuleDetails
+    {
+        get => _selectedModuleDetails;
+        private set => SetProperty(ref _selectedModuleDetails, value);
+    }
+
+    /// <summary>Whether the detail pane should show the selection prompt.</summary>
+    public bool IsDetailPlaceholder
+    {
+        get => _isDetailPlaceholder;
+        private set => SetProperty(ref _isDetailPlaceholder, value);
     }
 
     /// <summary>Whether detail loading is in flight.</summary>
@@ -604,32 +1240,61 @@ public sealed class ModulesScreenViewModel : ObservableObject
         IsInstalledTab = _core.ActiveTab == ModulesTab.Installed;
         IsRegistryTab = _core.ActiveTab == ModulesTab.Registry;
         ReadOnlyNotice = $"{_core.MutationUnavailable.Code}: {_core.MutationUnavailable.Message}";
-        InstalledModules = _core.InstalledModules
-            .Select(module => new ModuleInstalledItemViewModel(
-                module,
-                string.Equals(module.Id, _core.SelectedModuleId, StringComparison.Ordinal),
-                SelectModule))
+
+        var installedProjection = _core.InstalledProjection;
+        var installedRows = new Dictionary<ModuleInstalledRow, ModuleInstalledItemViewModel>(
+            ReferenceEqualityComparer.Instance);
+        foreach (var row in installedProjection.Modules)
+            installedRows[row] = new ModuleInstalledItemViewModel(row, SelectModule);
+        InstalledModules = installedProjection.Modules
+            .Select(row => installedRows[row])
             .ToArray();
-        RegistryOffers = _core.RegistryOffers
-            .Select(offer => new ModuleRegistryOfferViewModel(offer))
+        InstalledGroups = installedProjection.Groups
+            .Select(group => new ModuleInstalledGroupViewModel(
+                group,
+                group.Modules.Select(row => installedRows[row]).ToArray()))
             .ToArray();
+
+        var registryProjection = _core.RegistryProjection;
+        var registryRows = new Dictionary<ModuleRegistryOfferRow, ModuleRegistryOfferViewModel>(
+            ReferenceEqualityComparer.Instance);
+        foreach (var row in registryProjection.Offers)
+            registryRows[row] = new ModuleRegistryOfferViewModel(row);
+        RegistryOffers = registryProjection.Offers
+            .Select(row => registryRows[row])
+            .ToArray();
+        RegistryGroups = registryProjection.Groups
+            .Select(group => new ModuleRegistryGroupViewModel(
+                group,
+                group.Offers.Select(row => registryRows[row]).ToArray()))
+            .ToArray();
+
         Warnings = _core.Warnings;
         DuplicateIds = _core.DuplicateIds;
         BundledRoots = _core.BundledRoots;
+        HasWarnings = Warnings.Count > 0;
+        HasDuplicateIds = DuplicateIds.Count > 0;
+        HasBundledRoots = BundledRoots.Count > 0;
         SelectedWarnings = _core.SelectedModuleWarnings;
+        HasSelectedWarnings = SelectedWarnings.Count > 0;
         InstalledError = _errorFactory(_core.InstalledError);
         RegistryError = _errorFactory(_core.RegistryError);
         DetailError = _errorFactory(_core.DetailError);
         HasLoadedInstalled = _core.HasLoadedInstalled;
         IsLoadingInstalled = _core.IsLoadingInstalled;
+        IsInitialLoadingInstalled = _core.IsLoadingInstalled && !_core.HasLoadedInstalled;
+        IsRefreshingInstalled = _core.IsRefreshingInstalled;
         IsLoadingMoreInstalled = _core.IsLoadingMoreInstalled;
         IsInstalledEmpty = _core.IsInstalledEmpty;
         InstalledHasMore = _core.InstalledHasMore;
         HasLoadedRegistry = _core.HasLoadedRegistry;
         IsLoadingRegistry = _core.IsLoadingRegistry;
+        IsInitialLoadingRegistry = _core.IsLoadingRegistry && !_core.HasLoadedRegistry;
+        IsRefreshingRegistry = _core.IsRefreshingRegistry;
         IsLoadingMoreRegistry = _core.IsLoadingMoreRegistry;
         IsRegistryEmpty = _core.IsRegistryEmpty;
         RegistryHasMore = _core.RegistryHasMore;
+
         var inventory = _core.Inventory;
         TrustMode = _core.TrustMode ?? string.Empty;
         ModulesRoot = _core.ModulesRoot ?? string.Empty;
@@ -638,6 +1303,8 @@ public sealed class ModulesScreenViewModel : ObservableObject
         AuditErrors = string.Join("; ", inventory?.Audit.Errors ?? []);
         AuditNotes = string.Join("; ", inventory?.Audit.Notes ?? []);
         ObservedAt = Presentation.Timestamp(_core.ObservedAt);
+        InventoryBadges = BuildInventoryBadges(inventory);
+
         RegistryName = _core.RegistryName ?? string.Empty;
         RegistrySource = _core.RegistrySource ?? string.Empty;
         RegistryIssuedAt = Presentation.Timestamp(_core.RegistryIssuedAt);
@@ -645,7 +1312,12 @@ public sealed class ModulesScreenViewModel : ObservableObject
         RegistryStale = _core.RegistryStale;
         RegistryWarning = _core.RegistryWarning ?? string.Empty;
         RegistryHiddenForPlatform = _core.RegistryHiddenForPlatform.ToString(
-            System.Globalization.CultureInfo.InvariantCulture);
+            CultureInfo.InvariantCulture);
+        RegistrySources = _core.RegistrySources
+            .Select(source => new ModuleRegistrySourceViewModel(source))
+            .ToArray();
+        HasRegistrySources = RegistrySources.Count > 0;
+
         SelectedModuleId = _core.SelectedModuleId;
         var selected = _core.SelectedModule?.Module;
         HasSelectedModule = selected is not null;
@@ -660,7 +1332,36 @@ public sealed class ModulesScreenViewModel : ObservableObject
             : string.Empty;
         SelectedHealthState = selected?.Health?.State ?? string.Empty;
         SelectedHealthErrors = string.Join("; ", selected?.Health?.Errors ?? []);
+        SelectedModuleDetails = _core.SelectedModuleRow is { } selectedRow
+            ? new ModuleInstalledItemViewModel(selectedRow, SelectModule)
+            : null;
+        IsDetailPlaceholder = SelectedModuleDetails is null
+            && !IsLoadingDetail
+            && DetailError is null;
         OnAllPropertiesChanged();
+    }
+
+    private static IReadOnlyList<ModuleBadgeViewModel> BuildInventoryBadges(
+        ModuleInventorySummary? inventory)
+    {
+        if (inventory is null)
+            return [new ModuleBadgeViewModel("Inventory not observed")];
+        var badges = new List<ModuleBadgeViewModel>
+        {
+            new($"Trust: {(string.IsNullOrWhiteSpace(inventory.TrustMode) ? "unknown" : inventory.TrustMode)}"),
+            new(inventory.Audit.Healthy ? "Audit healthy" : "Audit issues",
+                Positive: inventory.Audit.Healthy,
+                Error: !inventory.Audit.Healthy),
+            new(inventory.HealthAvailable ? "Health available" : "Health unavailable",
+                Positive: inventory.HealthAvailable),
+            new($"Root: {(string.IsNullOrWhiteSpace(inventory.Root) ? "unspecified" : inventory.Root)}"),
+            new($"Observed: {Presentation.Timestamp(inventory.ObservedAt)}"),
+        };
+        if (inventory.DuplicateIds.Count > 0)
+            badges.Add(new ModuleBadgeViewModel($"Duplicate ids: {inventory.DuplicateIds.Count}", Error: true));
+        if (inventory.Warnings.Count > 0)
+            badges.Add(new ModuleBadgeViewModel($"Warnings: {inventory.Warnings.Count}", Warning: true));
+        return badges;
     }
 
     private void SelectModule(string moduleId) => _ = SelectModuleAsync(moduleId);

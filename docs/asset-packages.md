@@ -75,7 +75,8 @@ offer to the asset installer and still verifies the registry signature and packa
 
 ## Client
 
-No desktop client is packaged in this tree yet. A future C# desktop client will read
-`rl asset current` on startup and map the applied theme tokens and shared-control locale labels
-into its own theme and localization layer; the launcher's own screen copy remains the built-in
-text. The asset commands and package validation remain platform behavior.
+The in-tree Avalonia desktop client under `apps/desktop/` does not consume asset packages yet. A
+future client integration will read `rl asset current` on startup and map the applied theme tokens
+and shared-control locale labels into its own theme and localization layer; the launcher's own
+screen copy remains the built-in text. The asset commands and package validation remain platform
+behavior.

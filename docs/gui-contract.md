@@ -3,10 +3,10 @@
 Status: current · Owner: rook · Read next: [game-module.md](game-module.md)
 
 This document is the seam a GUI builds on. The CLI's `--json` envelope is the machine contract,
-and the typed daemon protocol and `Re.Daemon.Client` are the supported operation transport. A
-separate C# desktop client over the typed daemon API is planned, but no desktop client is packaged
-in this tree yet. The contract fixes the machine surface so a graphical client does not have to
-parse terminal text or reimplement product rules.
+and the typed daemon protocol and `Re.Daemon.Client` are the supported operation transport. An
+in-tree Avalonia desktop client under `apps/desktop/` consumes the typed daemon API through
+`Rook.Desktop.Core`; it is not yet packaged or distributed. The contract fixes the machine surface
+so a graphical client does not have to parse terminal text or reimplement product rules.
 
 ## Read the same commands as the terminal
 

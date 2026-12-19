@@ -363,13 +363,14 @@ supported.
 
 ## Desktop and platforms
 
-- No desktop client is packaged in this tree. The old generated desktop shell, its payload codegen
+- An Avalonia desktop client lives in `apps/desktop/` (`Rook.Desktop.Core` + thin
+  `Rook.Desktop.App` with headless and real-daemon integration tests) over the typed daemon API,
+  but it is not yet packaged or distributed. The old generated desktop shell, its payload codegen
   and its platform packaging jobs have been removed. The CLI remains the primary and supported
-  surface; a separate C# desktop client over the typed daemon API is planned but not implemented
-  here. The local-library command still materializes the full filtered list in memory.
+  surface. The local-library command still materializes the full filtered list in memory.
 - The CLI and `Re.Daemon.Client` use the per-user endpoint layout (`daemon.sock` plus
   `daemon.token` on Unix, `daemon.endpoint` on Windows) and report `daemon.unavailable` when the
-  endpoint is absent. A future C# desktop client will use the same typed daemon client.
+  endpoint is absent. The desktop client uses the same typed daemon client.
 - Windows has a loopback daemon endpoint with a per-run token, a native `rl daemon start` path, a
   full native test suite and a per-user CLI package. `scripts/package-windows.ps1` assembles `rl`
   and base modules; `installer/rook.iss` installs the CLI under `%LOCALAPPDATA%\Programs\Rook`.
@@ -386,14 +387,14 @@ supported.
   SHA-256 and an optional desktop archive/digest. `rl update apply` verifies the CLI archive, runs
   the staged `rl --version`, swaps the CLI tree and retains the replaced tree for `rl update
   rollback`. `rl update desktop check|apply|rollback` targets the separate `rook/app` root for a
-  future desktop bundle and stages `app.pending`; no desktop client is packaged in this tree yet.
-  A running typed daemon is drained and restarted only when it is idle: no operation is active, no
+  future desktop bundle and stages `app.pending`; the desktop app is not yet packaged or
+  distributed in this tree. A running typed daemon is drained and restarted only when it is idle: no operation is active, no
   game session is running, it is not already draining and its handshake is compatible; otherwise
   the result reports a deferred restart or restart required and `rl daemon status` prints a `Skew`
   field when the daemon's launcher version, wire protocol, API or module contract differs from the
   CLI, and the typed handshake refuses an incompatible daemon.
-- Tray integration, single-instance focus handoff, background updates and localization belong to
-  a future separate C# desktop client; no client UI is present in this tree.
+- Tray integration, single-instance focus handoff, background updates and localization remain
+  unimplemented in the Avalonia desktop client.
 - Linux Secret Service is required for online credentials; there is no plaintext fallback.
 
 ## Games
@@ -429,9 +430,9 @@ supported.
   re-discovers the local library on a 5-second TTL (local file I/O, no network); `library.local`
   calls `repository.ListAsync` on every read, and the `library` core reads the registry plus its
   `library.overlay` store. An app installed or a recipe imported or removed while the daemon runs
-  appears or disappears on the next read without a module reload. A future desktop client will
-  need its own refresh or state-event subscription; there is still no change-push notification
-  over the wire.
+  appears or disappears on the next read without a module reload. The desktop client reloads
+  through explicit route refresh and state events; there is still no change-push notification
+  for module-owned game card content over the wire.
 - Terraria is Steam-only: Steam owns its install, updates and process, and the launcher reports
   ownership as unknown and refuses a launch it cannot prove.
 - Sunrise's installer downloads and unpacks directly, and Steam-owned install/update/launch

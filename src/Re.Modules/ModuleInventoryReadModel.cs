@@ -479,7 +479,10 @@ internal static class ModuleInventoryProjection
         }
         inventory.Sort((left, right) => StringComparer.Ordinal.Compare(left.Id, right.Id));
 
-        var errors = modules.Errors.ToArray();
+        var errors = ModuleReleaseRefusalSummary.ErrorsWithoutUserRootRefusals(
+            modules,
+            userRoot,
+            out _).ToArray();
         if (!string.IsNullOrWhiteSpace(revocationError))
             errors = [.. errors, revocationError!];
         var trustStore = ModuleTrustStore.Inspect(userRoot, [], null);

@@ -63,7 +63,7 @@ alternate screen, pager or icon font is required.
 
 ## Version and snapshots
 
-`rl --version` prints the launcher version, the module contract version (`4`) and the bundled
+`rl --version` prints the launcher version, the module contract version (`5`) and the bundled
 contracts assembly version.
 `rl kernel snapshot SUBJECT --kind KIND` reports what a snapshot would cover for any ecosystem that
 claims the snapshotable verb.
@@ -93,10 +93,16 @@ bundle on upgrade leaves it untouched. Packages from a registry can be installed
 
 ```bash
 rl module list
+rl module cleanup
 rl module registry list
 rl module registry install minecraft
 rl status
 ```
+
+After a launcher upgrade, old module folders left in the user module root are ignored by the
+protected release inventory. Startup reports one summarized notice instead of one line per folder;
+`rl module cleanup` previews the ignored folders and their reasons, and only `rl module cleanup --yes`
+moves them to the hidden `.stale/cleanup-*` backup directory and removes their stale receipts.
 
 `Re.LauncherHost` owns the passive router and the host-owned read models; `rl` is a thin
 entrypoint over it, and the passive path constructs no `PluginHost` and loads no module code.
@@ -134,7 +140,7 @@ rl module registry check registries/acme --trust-key keys/acme-public.pem
 ```
 
 It hashes each archive, extracts it with the confined archive policy, and checks the manifest,
-host API, entry and dependency ABI, provenance, host-owned assemblies and version-4 signature. It
+host API, entry and dependency ABI, provenance, host-owned assemblies and version-6 signature. It
 never loads package code. `--allow-unsigned` is only for a local draft and is refused by the
 official release path.
 

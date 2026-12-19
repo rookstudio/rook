@@ -28,6 +28,8 @@ namespace Re.Modules.Management;
 [JsonSerializable(typeof(ModuleRegistryInstallView))]
 [JsonSerializable(typeof(ModuleRegistryUpdateView))]
 [JsonSerializable(typeof(ModuleRegistryCheckView))]
+[JsonSerializable(typeof(ModuleCleanupView))]
+[JsonSerializable(typeof(ModuleCleanupItem))]
 [JsonSerializable(typeof(ModuleRemoveView))]
 [JsonSerializable(typeof(ModuleCachePruneView))]
 [JsonSerializable(typeof(ModuleLockView))]

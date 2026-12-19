@@ -644,12 +644,29 @@ internal sealed class HostRuntime : IDisposable
         }
     }
 
-    internal static void ReportModuleDiagnostics(LauncherModuleSet set)
+    internal static void ReportModuleDiagnostics(
+        LauncherModuleSet set,
+        string? userModuleRoot = null,
+        TextWriter? error = null)
     {
-        foreach (var error in set.Errors)
-            Console.Error.WriteLine($"module: {error}");
+        error ??= Console.Error;
+        // User-root directories refused by the protected release inventory are expected after an
+        // upgrade: old packages stay on disk but never load. Collapse that wall into one actionable
+        // notice and leave `rl module cleanup` to review/move them. Refusals elsewhere (for example
+        // a tampered bundled tree) are still reported individually.
+        var ignored = ModuleReleaseRefusalSummary.InUserRoot(set, userModuleRoot);
+        var ignoredErrors = ignored
+            .Select(refusal => refusal.Error)
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var message in set.Errors)
+        {
+            if (!ignoredErrors.Contains(message))
+                error.WriteLine($"module: {message}");
+        }
+        if (ignored.Count > 0)
+            error.WriteLine($"module: warning: {ModuleReleaseRefusalSummary.Warning(ignored.Count)}");
         foreach (var warning in set.Warnings)
-            Console.Error.WriteLine($"module: warning: {warning}");
+            error.WriteLine($"module: warning: {warning}");
     }
 
     internal string ResolveCommandExecutable()

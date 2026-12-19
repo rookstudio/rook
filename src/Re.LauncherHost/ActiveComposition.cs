@@ -83,7 +83,7 @@ internal static class ActiveComposition
                 runtime.StartupRevocations,
                 runtime.StartupRevocationError));
         moduleServices.Require<ModuleHealthRegistry>().Observe(modules);
-        HostRuntime.ReportModuleDiagnostics(modules);
+        HostRuntime.ReportModuleDiagnostics(modules, runtime.ModuleDeployment.Root);
         HostRuntime.ApplyModuleContributions(moduleServices, modules);
         HostRuntime.ApplyLaunchExtensions(moduleServices, modules);
         HostRuntime.ApplyStoreIntegrations(moduleServices, modules);
@@ -154,7 +154,10 @@ internal static class ActiveComposition
         // Host-owned module management and completion read-model surfaces are core plugins; modules
         // cannot claim their ids (the deferred loop below reports the duplicate).
         Add(ModuleManagementPlugin.Id,
-            new ModuleManagementPlugin(runtime.ModuleDeployment, moduleServices, runtime.StartupRevocations),
+            new ModuleManagementPlugin(runtime.ModuleDeployment, moduleServices, runtime.StartupRevocations)
+            {
+                ReleaseRefusals = modules.ReleaseRefusals,
+            },
             TrustLevel.Trusted);
         Add(
             AssetManagementPlugin.Id,

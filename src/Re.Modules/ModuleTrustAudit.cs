@@ -95,7 +95,14 @@ public static class ModuleTrustAudit
     public static ModuleTrustAuditResult Inspect(
         string root,
         ModuleTrustPolicy? trustPolicy = null,
-        ModuleRevocationList? revocations = null)
+        ModuleRevocationList? revocations = null) =>
+        Inspect(root, trustPolicy, revocations, null);
+
+    internal static ModuleTrustAuditResult Inspect(
+        string root,
+        ModuleTrustPolicy? trustPolicy,
+        ModuleRevocationList? revocations,
+        IReadOnlySet<string>? ignoredDirectories)
     {
         var policy = trustPolicy ?? ModuleTrustPolicy.Permissive;
         var errors = new List<string>();
@@ -179,6 +186,13 @@ public static class ModuleTrustAudit
 
         foreach (var directory in Directory.EnumerateDirectories(root).Order(StringComparer.Ordinal))
         {
+            if (ignoredDirectories is not null
+                && ignoredDirectories.Contains(
+                    Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory))))
+            {
+                continue;
+            }
+
             if (string.Equals(
                     Path.GetFileName(directory),
                     ".staging",

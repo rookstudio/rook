@@ -1,9 +1,9 @@
+Re.Cli.Tests=878+0
 Re.Application.Tests=542+0
 Re.Daemon.Tests=209+0
 Rook.Desktop.Core.Tests=284+0
 Rook.Desktop.App.Headless.Tests=40+0
 Rook.Desktop.App.Integration.Tests=5+0
-Re.Cli.Tests=873+0
 Re.Modules.Tests=227+0
 Re.Module.Sdk.Tests=146+0
 Re.ContractGen.Tests=88+0

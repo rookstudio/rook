@@ -29,11 +29,20 @@ public sealed class ModuleManagementPlugin(
     /// <summary>The plugin identity this surface registers under.</summary>
     public static readonly PluginId Id = new("re.modules.management");
 
+    /// <summary>Release-authority refusals observed when this generation loaded modules. Only
+    /// refusals directly below the user module root become cleanup candidates.</summary>
+    internal IReadOnlyList<ModuleReleaseRefusal> ReleaseRefusals { get; init; } = [];
+
     /// <summary>Registers the module list, install, verify and remove commands.</summary>
     public void Configure(IPluginBuilder builder)
     {
         PayloadMetadata.Register(ModulesJsonContext.Default);
-        var operations = new ModuleManagementOperations(deployment, services, startupRevocations, readOnly);
+        var operations = new ModuleManagementOperations(
+            deployment,
+            services,
+            startupRevocations,
+            readOnly,
+            ReleaseRefusals);
 
         // The command constructors resolve this export from the plugin's own container, so every
         // command sees the same root and trust policy the composition root computed.
@@ -57,6 +66,7 @@ public sealed class ModuleManagementPlugin(
         builder.AddCommand<ModuleRegistryInstallCommand, ModuleRegistryInstallInput, ProductCommandResult>();
         builder.AddCommand<ModuleRegistryUpdateCommand, ModuleRegistryUpdateInput, ProductCommandResult>();
         builder.AddCommand<ModuleRemoveCommand, ModuleRemoveInput, ProductCommandResult>();
+        builder.AddCommand<ModuleCleanupCommand, ModuleCleanupInput, ProductCommandResult>();
         builder.AddCommand<ModuleCachePruneCommand, ModuleCachePruneInput, ProductCommandResult>();
         builder.AddCommand<ModuleLockCommand, ModuleLockInput, ProductCommandResult>();
         builder.AddCommand<ModuleRestoreCommand, ModuleRestoreInput, ProductCommandResult>();
@@ -651,6 +661,31 @@ internal sealed record ModuleCachePruneInput(
     [property: Flag("--dry-run", help: "Report what would be removed without deleting.")]
     bool DryRun = false,
     [property: Flag("--yes", help: "Confirm deleting cached downloads.",
+        Effect = ParamEffect.Delete)]
+    bool Yes = false);
+
+/// <summary>Reviews ignored legacy module folders and moves them out of discovery after explicit
+/// confirmation.</summary>
+[Payload(typeof(ModuleCleanupView))]
+[Command("re.modules/module.cleanup", Summary = "Move ignored legacy module folders out of the user module root",
+    Execution = CommandExecution.LongRunning,
+    Description =
+        "Show module folders the launcher ignored because they are not admitted by the protected "
+        + "release inventory or are incompatible. Nothing is changed without --yes. With --yes "
+        + "the folders are moved to the hidden .stale backup directory below the module root and "
+        + "their receipts are removed; a running daemon reloads after the command session.",
+    Examples = new[]
+    {
+        "rl module cleanup",
+        "rl module cleanup --yes",
+    })]
+internal sealed class ModuleCleanupCommand(IModuleManagement service)
+    : ProductCommand<IModuleManagement, ModuleCleanupInput>(service, "module.cleanup");
+
+/// <summary>Input for <see cref="ModuleCleanupCommand"/>.</summary>
+internal sealed record ModuleCleanupInput(
+    [property: Flag("--yes", help:
+        "Confirm moving the ignored module folders to the hidden .stale backup directory.",
         Effect = ParamEffect.Delete)]
     bool Yes = false);
 

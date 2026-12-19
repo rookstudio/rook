@@ -21,12 +21,15 @@ internal sealed partial class ModuleManagementOperations(
     ModuleDeployment deployment,
     ModuleServices services,
     ModuleRevocationList? startupRevocations = null,
-    bool readOnly = false) : IModuleManagement
+    bool readOnly = false,
+    IReadOnlyList<ModuleReleaseRefusal>? releaseRefusals = null) : IModuleManagement
 {
     private const string StagingDirectoryName = ".staging";
     private const string BackupDirectoryName = ".backups";
     private const string RemovingDirectoryName = ".removing";
+    private const string StaleDirectoryName = ".stale";
     private const int MaximumBackups = 3;
+    private readonly IReadOnlyList<ModuleReleaseRefusal> _releaseRefusals = releaseRefusals ?? [];
     private const int MaximumIdLength = 64;
     private const int MaximumArchiveEntries = 4096;
     private const long MaximumArchiveBytes = 256L * 1024 * 1024;
@@ -103,6 +106,7 @@ internal sealed partial class ModuleManagementOperations(
                 "module.registry.update" when input is ModuleRegistryUpdateInput updateRegistry =>
                     await RegistryUpdateAsync(updateRegistry, ct).ConfigureAwait(false),
                 "module.remove" when input is ModuleRemoveInput remove => Remove(remove),
+                "module.cleanup" when input is ModuleCleanupInput cleanup => Cleanup(cleanup),
                 "module.cache.prune" when input is ModuleCachePruneInput prune => PruneCache(prune),
                 "module.lock" => Lock(),
                 "module.restore" when input is ModuleRestoreInput restore =>
@@ -206,6 +210,7 @@ internal sealed partial class ModuleManagementOperations(
         ModuleRegistryInstallView view => view with { Warnings = [.. view.Warnings, warning] },
         ModuleRegistryUpdateView view => view with { Warnings = [.. view.Warnings, warning] },
         ModuleRemoveView view => view with { Warnings = [.. view.Warnings, warning] },
+        ModuleCleanupView view => view with { Warnings = [.. view.Warnings, warning] },
         ModuleTrustAcceptView view => view with { Warnings = [.. view.Warnings, warning] },
         _ => payload,
     };
@@ -225,6 +230,7 @@ internal sealed partial class ModuleManagementOperations(
         ModuleRegistryInstallView view => view with { Daemon = message },
         ModuleRegistryUpdateView view => view with { Daemon = message },
         ModuleRemoveView view => view with { Daemon = message },
+        ModuleCleanupView view => view with { Daemon = message },
         ModuleTrustAcceptView view => view with { Daemon = message },
         _ => payload,
     };
@@ -236,11 +242,13 @@ internal sealed partial class ModuleManagementOperations(
         ModuleIndexInstallView view => view with { Lock = path },
         ModuleRegistryInstallView view => view with { Lock = path },
         ModuleRemoveView view => view with { Lock = path },
+        ModuleCleanupView view => view with { Lock = path },
         _ => payload,
     };
 
     private static bool MutatesCatalog(string operation) => operation is
         "module.install" or "module.update" or "module.rollback" or "module.remove"
+        or "module.cleanup"
         or "module.index.install" or "module.registry.install"
         or "module.registry.update" or "module.restore" or "module.trust.accept";
 
@@ -248,6 +256,7 @@ internal sealed partial class ModuleManagementOperations(
     {
         if (!result.Succeeded || operation is not (
                 "module.install" or "module.update" or "module.rollback" or "module.remove"
+                or "module.cleanup"
                 or "module.index.install" or "module.registry.install"
                 or "module.registry.update" or "module.restore"))
         {
@@ -587,6 +596,7 @@ internal sealed partial class ModuleManagementOperations(
         var diagnostics = audits
             .SelectMany(audit => audit.Audit.Errors)
             .Concat(CrossRootDuplicateErrors(entries.Select(entry => (entry.Id, entry.Root))))
+            .Concat(IgnoredRefusalWarnings(root))
             .ToList();
 
         var fields = new List<ResultField>
@@ -789,6 +799,7 @@ internal sealed partial class ModuleManagementOperations(
             .Concat(lockFindings
                 .Where(finding => finding.IsError)
                 .Select(finding => finding.Message))
+            .Concat(IgnoredRefusalWarnings(root))
             .ToArray();
         var revocationState = feed.List is null ? feed.State : primary.Revocation;
         var fields = new List<ResultField>
@@ -902,12 +913,31 @@ internal sealed partial class ModuleManagementOperations(
     private IReadOnlyList<AuditRoot> InspectRoots(ModuleRevocationList? revocations)
     {
         var userRoot = RootPath();
+        var ignored = ModuleReleaseRefusalSummary.InUserRoot(_releaseRefusals, userRoot)
+            .Select(refusal => Path.TrimEndingDirectorySeparator(Path.GetFullPath(refusal.Directory)))
+            .ToHashSet(ModuleReleaseRefusalSummary.PathComparer);
         return deployment.LoadRoots
             .Select(root => new AuditRoot(
                 root,
-                string.Equals(root, userRoot, StringComparison.Ordinal) ? "user" : "bundled",
-                ModuleTrustAudit.Inspect(root, deployment.TrustPolicy, revocations)))
+                string.Equals(root, userRoot, ModuleReleaseRefusalSummary.PathComparison)
+                    ? "user"
+                    : "bundled",
+                ModuleTrustAudit.Inspect(
+                    root,
+                    deployment.TrustPolicy,
+                    revocations,
+                    string.Equals(root, userRoot, ModuleReleaseRefusalSummary.PathComparison)
+                        ? ignored
+                        : null)))
             .ToArray();
+    }
+
+    private IEnumerable<string> IgnoredRefusalWarnings(string root)
+    {
+        var ignored = ModuleReleaseRefusalSummary.InUserRoot(_releaseRefusals, root);
+        if (ignored.Count == 0)
+            yield break;
+        yield return ModuleReleaseRefusalSummary.Warning(ignored.Count);
     }
 
     private static ModuleTrustAuditResult Primary(IReadOnlyList<AuditRoot> audits)
@@ -2563,6 +2593,230 @@ internal sealed partial class ModuleManagementOperations(
         return ModuleIndex.Load(path, deployment.TrustPolicy, DateTimeOffset.UtcNow, out error);
     }
 
+    private sealed record CleanupCandidate(
+        string Directory,
+        string Folder,
+        string Module,
+        string? Version,
+        string Reason);
+
+    private ProductCommandResult Cleanup(ModuleCleanupInput input)
+    {
+        var root = RootPath();
+        var ignored = ModuleReleaseRefusalSummary.InUserRoot(_releaseRefusals, root);
+        var candidates = new List<CleanupCandidate>();
+        var skipped = new List<string>();
+        foreach (var refusal in ignored)
+        {
+            var directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(refusal.Directory));
+            if (!ModuleReleaseRefusalSummary.IsDirectChild(root, directory)
+                || !Directory.Exists(directory))
+            {
+                continue;
+            }
+
+            var folder = Path.GetFileName(directory);
+            if (string.IsNullOrWhiteSpace(folder))
+                continue;
+            FileAttributes attributes;
+            try
+            {
+                attributes = File.GetAttributes(directory);
+            }
+            catch (Exception exception) when (exception is IOException
+                or UnauthorizedAccessException)
+            {
+                skipped.Add($"'{folder}' could not be inspected: {exception.Message}");
+                continue;
+            }
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                skipped.Add($"'{folder}' is a symbolic link or junction and is not moved.");
+                continue;
+            }
+            if ((attributes & FileAttributes.Directory) == 0)
+                continue;
+
+            var module = refusal.ModuleId ?? folder;
+            string? version = null;
+            if (ModuleManifestReader.TryRead(directory, out var manifest, out _))
+            {
+                module = manifest.Id;
+                version = manifest.Version;
+            }
+            candidates.Add(new CleanupCandidate(
+                directory,
+                folder,
+                module,
+                version,
+                ModuleReleaseRefusalSummary.Reason(refusal)));
+        }
+        candidates.Sort((left, right) => StringComparer.Ordinal.Compare(left.Folder, right.Folder));
+        var items = candidates
+            .Select(candidate => new ModuleCleanupItem(
+                candidate.Folder,
+                candidate.Module,
+                candidate.Version,
+                candidate.Reason))
+            .ToArray();
+        var fields = new List<ResultField>
+        {
+            new("Ignored", items.Length.ToString(CultureInfo.InvariantCulture)),
+            new("Moved", "0"),
+        };
+        foreach (var message in skipped)
+            fields.Add(new ResultField("Skipped", message));
+        if (candidates.Count == 0)
+        {
+            if (skipped.Count == 0)
+            {
+                return new RichProductResult(
+                    true,
+                    fields,
+                    new PresentationView([
+                        new FieldsSection([
+                            PresentedField.Of("Status", "Nothing to clean."),
+                            PresentedField.Of("Ignored", "No ignored module folders remain."),
+                        ])
+                        {
+                            Title = "Module cleanup",
+                        },
+                    ]),
+                    new ModuleCleanupView(items, false));
+            }
+            var diagnostic = "No ignored module folders could be moved: " + string.Join(" ", skipped);
+            return new ProductCommandResult(
+                false,
+                [.. fields, new ResultField("Error", diagnostic)],
+                new ModuleCleanupView(items, false))
+            {
+                Error = new ProductError("module.cleanup-failed", diagnostic),
+            };
+        }
+
+        if (!input.Yes)
+        {
+            const string next = "rl module cleanup --yes";
+            fields.Add(new ResultField("Next", next));
+            var rows = candidates
+                .Select(candidate => (IReadOnlyList<PresentedValue>)[
+                    new PresentedValue(candidate.Folder, Emphasis.Accent),
+                    new PresentedValue(candidate.Module),
+                    new PresentedValue(candidate.Version ?? "-"),
+                    new PresentedValue(candidate.Reason),
+                ])
+                .ToArray();
+            var sections = new List<PresentationSection>
+            {
+                new FieldsSection([
+                    PresentedField.Of("Status", "Preview only; nothing was moved."),
+                    PresentedField.Of("Next", next, Emphasis.Accent),
+                ])
+                {
+                    Title = "Module cleanup",
+                },
+                new TableSection(["Folder", "Module", "Version", "Reason"], rows)
+                {
+                    Title = $"Ignored modules ({candidates.Count})",
+                },
+            };
+            if (skipped.Count > 0)
+            {
+                sections.Add(new FieldsSection(skipped.Select(message =>
+                    PresentedField.Of("Skipped", message, Emphasis.Warning)).ToArray())
+                {
+                    Title = "Skipped",
+                });
+            }
+            return new RichProductResult(
+                true,
+                fields,
+                new PresentationView(sections),
+                new ModuleCleanupView(items, false, null, next));
+        }
+
+        var stamp = DateTimeOffset.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)
+            + "-"
+            + Guid.NewGuid().ToString("N")[..8];
+        var backup = Path.Combine(root, StaleDirectoryName, "cleanup-" + stamp);
+        Directory.CreateDirectory(backup);
+        var moved = new List<ModuleCleanupItem>();
+        var failures = new List<string>();
+        foreach (var candidate in candidates)
+        {
+            try
+            {
+                Directory.Move(candidate.Directory, Path.Combine(backup, candidate.Folder));
+                moved.Add(new ModuleCleanupItem(
+                    candidate.Folder,
+                    candidate.Module,
+                    candidate.Version,
+                    candidate.Reason));
+                if (IsSafeModuleId(candidate.Module))
+                    TryDeletePath(ModuleReceiptStore.PathFor(root, candidate.Module));
+            }
+            catch (Exception exception) when (exception is IOException
+                or UnauthorizedAccessException)
+            {
+                failures.Add($"'{candidate.Folder}': {exception.Message}");
+            }
+        }
+
+        if (failures.Count > 0)
+        {
+            var diagnostic = $"Module cleanup moved {moved.Count} of {candidates.Count} folder(s) "
+                + $"to '{backup}' but failed on {failures.Count}: {string.Join("; ", failures)}";
+            return new ProductCommandResult(
+                false,
+                [
+                    .. fields,
+                    new ResultField("Moved", moved.Count.ToString(CultureInfo.InvariantCulture)),
+                    new ResultField("Backup", backup),
+                    new ResultField("Error", diagnostic),
+                ],
+                new ModuleCleanupView(moved.ToArray(), moved.Count > 0, backup))
+            {
+                Error = new ProductError("module.cleanup-failed", diagnostic),
+            };
+        }
+
+        if (moved.Count == 0)
+            TryDeleteEmptyDirectory(backup);
+        TryDeleteEmptyDirectory(ModuleReceiptStore.DirectoryFor(root));
+        var summary = new List<ResultField>
+        {
+            new("Ignored", moved.Count.ToString(CultureInfo.InvariantCulture)),
+            new("Moved", moved.Count.ToString(CultureInfo.InvariantCulture)),
+            new("Backup", backup),
+        };
+        foreach (var message in skipped)
+            summary.Add(new ResultField("Skipped", message));
+        var completionSections = new List<PresentationSection>
+        {
+            new FieldsSection([
+                PresentedField.Of("Moved", moved.Count.ToString(CultureInfo.InvariantCulture), Emphasis.Positive),
+                PresentedField.Of("Backup", backup),
+                PresentedField.Of("Next", "rl module list --details", Emphasis.Accent),
+            ])
+            {
+                Title = "Module cleanup",
+            },
+        };
+        if (skipped.Count > 0)
+        {
+            completionSections.Add(new FieldsSection(skipped.Select(message =>
+                PresentedField.Of("Skipped", message, Emphasis.Warning)).ToArray())
+            {
+                Title = "Skipped",
+            });
+        }
+        return new RichProductResult(
+            true,
+            summary,
+            new PresentationView(completionSections),
+            new ModuleCleanupView(moved.ToArray(), true, backup));
+    }
+
     private ProductCommandResult Remove(ModuleRemoveInput input)
     {
         if (!IsSafeModuleId(input.Id))
@@ -3142,6 +3396,27 @@ internal sealed record ModuleRegistryUpdateView(
 
 /// <summary>Typed machine payload of <c>module lock</c>.</summary>
 internal sealed record ModuleLockView(string Lock, int Modules, int Restorable);
+
+/// <summary>One ignored folder the cleanup command can move out of the module root.</summary>
+internal sealed record ModuleCleanupItem(
+    string Folder,
+    string Module,
+    string? Version,
+    string Reason);
+
+/// <summary>Typed machine payload of <c>module cleanup</c>.</summary>
+internal sealed record ModuleCleanupView(
+    IReadOnlyList<ModuleCleanupItem> Ignored,
+    bool Moved,
+    string? Backup = null,
+    string? Next = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Daemon { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Lock { get; init; }
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+}
 
 /// <summary>Typed machine payload of <c>module remove</c>.</summary>
 internal sealed record ModuleRemoveView(string Module, string Removed, string? Next = null)

@@ -559,6 +559,129 @@ public sealed class ModuleManagementTests
     }
 
     [Fact]
+    public async Task CleanupPreviewThenConfirmationMovesIgnoredFoldersAndReceipts()
+    {
+        using var layout = new Layout();
+        Directory.CreateDirectory(layout.Root);
+        var steam = Path.Combine(layout.Root, "steam");
+        var discord = Path.Combine(layout.Root, "discord");
+        Directory.CreateDirectory(steam);
+        Directory.CreateDirectory(discord);
+        File.WriteAllText(Path.Combine(steam, "module.json"), "{ legacy");
+        File.WriteAllText(Path.Combine(discord, "module.json"), "{ legacy");
+        ModuleReceiptStore.Stage(
+            layout.Root,
+            new ModuleReceipt(
+                ModuleReceipt.CurrentSchemaVersion,
+                "steam",
+                "0.1.0-pre",
+                new string('a', 64),
+                "local",
+                DateTimeOffset.UtcNow,
+                []));
+        var refusals = new[]
+        {
+            Refusal(steam, "steam"),
+            Refusal(discord, "discord"),
+        };
+        var rl = await HarnessAsync(layout.Root, releaseRefusals: refusals);
+
+        var preview = await rl.RunAsync("module", "cleanup");
+
+        preview.Exit.Should().Be(0, Because(preview));
+        preview.Written.Should().Contain("Ignored modules (2)")
+            .And.Contain("Preview only")
+            .And.Contain("rl module cleanup --yes")
+            .And.Contain("steam")
+            .And.Contain("discord");
+        Directory.Exists(steam).Should().BeTrue("preview must not move anything");
+        Directory.Exists(discord).Should().BeTrue();
+
+        var previewJson = await rl.RunAsync("--json", "module", "cleanup");
+        using (var previewDocument = JsonDocument.Parse(previewJson.Written.Trim()))
+        {
+            var data = previewDocument.RootElement.GetProperty("data");
+            data.GetProperty("ignored").GetArrayLength().Should().Be(2);
+            data.GetProperty("moved").GetBoolean().Should().BeFalse();
+            data.GetProperty("next").GetString().Should().Be("rl module cleanup --yes");
+        }
+
+        var cleaned = await rl.RunAsync("module", "cleanup", "--yes");
+
+        cleaned.Exit.Should().Be(0, Because(cleaned));
+        cleaned.Written.Should().Contain("Moved").And.Contain("Backup").And.Contain(".stale");
+        Directory.Exists(steam).Should().BeFalse();
+        Directory.Exists(discord).Should().BeFalse();
+        Directory.Exists(Path.Combine(layout.Root, ModuleReceiptStore.DirectoryName, "steam.json"))
+            .Should().BeFalse("the ignored module receipt is removed with its folder");
+        var backup = Directory.EnumerateDirectories(
+            Path.Combine(layout.Root, ".stale")).Should().ContainSingle().Subject;
+        Directory.Exists(Path.Combine(backup, "steam")).Should().BeTrue();
+        Directory.Exists(Path.Combine(backup, "discord")).Should().BeTrue();
+
+        var after = await rl.RunAsync("module", "cleanup");
+        after.Exit.Should().Be(0, Because(after));
+        after.Written.Should().Contain("Nothing to clean");
+    }
+
+    [Fact]
+    public async Task CleanupSkipsSymbolicLinksAndKeepsThemOutOfMoves()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        using var layout = new Layout();
+        Directory.CreateDirectory(layout.Root);
+        var outside = Path.Combine(layout.Base, "outside");
+        Directory.CreateDirectory(outside);
+        File.WriteAllText(Path.Combine(outside, "sentinel"), "keep");
+        var link = Path.Combine(layout.Root, "linked");
+        Directory.CreateSymbolicLink(link, outside);
+        var real = Path.Combine(layout.Root, "old");
+        Directory.CreateDirectory(real);
+        var rl = await HarnessAsync(
+            layout.Root,
+            releaseRefusals: [Refusal(real, "old"), Refusal(link, "linked")]);
+
+        var cleaned = await rl.RunAsync("module", "cleanup", "--yes");
+
+        cleaned.Exit.Should().Be(0, Because(cleaned));
+        cleaned.Written.Should().Contain("Skipped").And.Contain("linked");
+        Directory.Exists(real).Should().BeFalse();
+        Directory.Exists(link).Should().BeTrue();
+        File.Exists(Path.Combine(outside, "sentinel")).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ListShowsOneAggregateWarningForIgnoredFolders()
+    {
+        using var layout = new Layout();
+        Directory.CreateDirectory(layout.Root);
+        var first = Path.Combine(layout.Root, "steam");
+        var second = Path.Combine(layout.Root, "discord");
+        Directory.CreateDirectory(first);
+        Directory.CreateDirectory(second);
+        var rl = await HarnessAsync(
+            layout.Root,
+            releaseRefusals: [Refusal(first, "steam"), Refusal(second, "discord")]);
+
+        var listed = await rl.RunAsync("module", "list");
+
+        listed.Exit.Should().Be(0, Because(listed));
+        listed.Written.Should().Contain("2 module folders in the user module root were ignored")
+            .And.Contain("module cleanup");
+        listed.Written.Should().NotContain("outside the verified release image");
+    }
+
+    private static ModuleReleaseRefusal Refusal(string directory, string moduleId) =>
+        new(
+            Path.GetFullPath(directory),
+            moduleId,
+            null,
+            ReleaseInventoryStatus.OutsideReleaseRoot,
+            ReleaseInventoryReason.OutsideReleaseRoot,
+            $"Module directory '{Path.GetFullPath(directory)}' is outside the verified release image.");
+
+    [Fact]
     public async Task PinnedTrust_RejectsAnUnsignedPackage_AndLeavesNoTarget()
     {
         using var layout = new Layout();
@@ -1127,7 +1250,8 @@ public sealed class ModuleManagementTests
         ModuleTrustPolicy? policy = null,
         string? bundledRoot = null,
         ModuleRevocationList? startupRevocations = null,
-        Action<ModuleServices>? configureServices = null)
+        Action<ModuleServices>? configureServices = null,
+        IReadOnlyList<ModuleReleaseRefusal>? releaseRefusals = null)
     {
         var services = new ModuleServices();
         configureServices?.Invoke(services);
@@ -1137,7 +1261,10 @@ public sealed class ModuleManagementTests
                 policy ?? ModuleTrustPolicy.Permissive,
                 bundledRoot is null ? null : [bundledRoot]),
             services,
-            startupRevocations);
+            startupRevocations)
+        {
+            ReleaseRefusals = releaseRefusals ?? [],
+        };
         return await SurfaceFixture.BuildCliAsync(
             SurfaceFixture.ConfigDir(),
             (ModuleManagementPlugin.Id, plugin, TrustLevel.Trusted));

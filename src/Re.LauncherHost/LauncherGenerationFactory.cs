@@ -217,7 +217,7 @@ internal static class LauncherGenerationFactory
             // registration can add rejection/error state. Observing afterwards would overwrite a
             // plugin rejection's degraded state with a fresh loaded/resolved view.
             services.Require<ModuleHealthRegistry>().Observe(loaded);
-            HostRuntime.ReportModuleDiagnostics(loaded);
+            HostRuntime.ReportModuleDiagnostics(loaded, runtime.ModuleDeployment.Root);
             HostRuntime.ApplyModuleContributions(services, loaded);
             HostRuntime.ApplyLaunchExtensions(services, loaded);
             HostRuntime.ApplyStoreIntegrations(services, loaded);

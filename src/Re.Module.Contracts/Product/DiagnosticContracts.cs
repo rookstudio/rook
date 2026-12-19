@@ -96,12 +96,21 @@ public interface ILaunchSessionOutputs
 
 /// <summary>One file a game declares for diagnosis. <see cref="Path"/> is absolute and resolved by
 /// the game from its own storage boundary; the platform never guesses it. A rotating log family is
-/// represented by the one file the game currently considers newest.</summary>
+/// represented by the one file the game currently considers newest. <see cref="Root"/> is the
+/// absolute directory the declared path must stay strictly inside when a host rule pack reads the
+/// source; a source without a root keeps its compiled game diagnostics but is skipped by host rule
+/// evaluation with a bounded warning. A <c>session-output</c> source without a root is accepted
+/// only when it matches the latest verified launch output under the runtime output root.</summary>
 public sealed record DiagnosticSource(
     string Id,
     string Kind,
     string Path,
-    string? DisplayName = null);
+    string? DisplayName = null)
+{
+    /// <summary>The absolute directory that contains <see cref="Path"/>, when the game can name one.
+    /// The host refuses reads outside it and refuses links in the path.</summary>
+    public string? Root { get; init; }
+}
 
 /// <summary>The request one diagnostic run makes. <see cref="TailLines"/> bounds how much of each
 /// text source the game reads; the platform clamps it to the contract's range.</summary>

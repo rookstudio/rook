@@ -3,6 +3,7 @@ using Re.Abi;
 using Re.Accounts;
 using Re.Application;
 using Re.Application.ContentUpdates;
+using Re.Application.Diagnostics;
 using Re.Application.Doctor;
 using Re.Application.GameUpdates;
 using Re.Cli;
@@ -12,11 +13,11 @@ using Re.Daemon.Protocol;
 using Re.GameKit;
 using Re.Host;
 using Re.Kernel;
-using Re.Modules.Management;
+using Re.LauncherHost;
 using Re.Module.Sdk;
+using Re.Modules.Management;
 using Re.Platform;
 using Re.Product;
-using Re.LauncherHost;
 
 namespace Re.Cli.App;
 
@@ -142,9 +143,23 @@ internal static class PlatformComposition
                 services.Require<IGameTargetCheckpoints>(),
                 operationProgress),
             TrustLevel.Signed);
+        var packRevocation = composition.Revocations is { } verifiedRevocations
+            && string.IsNullOrWhiteSpace(composition.RevocationError)
+            ? new DiagnosticPackRevocation(verifiedRevocations.Match, verified: true)
+            : new DiagnosticPackRevocation(
+                null,
+                verified: false,
+                composition.RevocationError ?? "no verified revocation list is available");
+        var packCatalog = new DiagnosticPackCatalog(
+            composition.Deployment.AssetRoot,
+            packRevocation);
         composition.AddPlugin(
             DiagnosticsProductPlugin.Id,
-            new DiagnosticsProductPlugin(services.Require<IGameStatusRegistry>()),
+            new DiagnosticsProductPlugin(
+                services.Require<IGameStatusRegistry>(),
+                packCatalog,
+                services.Find<ILaunchSessionOutputs>(),
+                Path.Combine(paths.RuntimeRoot, "launch-outputs")),
             TrustLevel.Signed);
         composition.AddPlugin(
             CaptureProductPlugin.Id,

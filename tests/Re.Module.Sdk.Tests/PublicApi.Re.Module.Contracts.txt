@@ -2257,6 +2257,7 @@ type Re.Product.DiagnosticSource
   property System.String Id
   property System.String Kind
   property System.String Path
+  property System.String Root
 type Re.Product.DiagnosticSourceKinds
   field System.String Config = config
   field System.String CrashReport = crash-report

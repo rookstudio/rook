@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.Text.Json.Serialization;
 using Re.Abi;
 using Re.Accounts;
+using Re.Application.Diagnostics;
 using Re.Contracts.Commands;
 using Re.GameKit;
 using Re.Module.Sdk;
@@ -348,7 +349,7 @@ internal sealed partial class ModuleManagementOperations(
             .ToArray();
         var resolution = new ModuleRegistryResolution(path, selections, Stale: false);
         var loader = new ModuleRegistryLoader(deployment, services);
-        var load = new ModuleRegistryLoad(registry, path, null, null);
+        var load = new ModuleRegistryLoad(registry, path, null, null, registry.Signed);
         var install = await ApplyRegistryResolutionAsync(
                 loader,
                 load,
@@ -1845,10 +1846,36 @@ internal sealed partial class ModuleManagementOperations(
     {
         var registry = load.Registry
             ?? throw new InvalidOperationException("The registry was not loaded.");
+        if (feed.List is null
+            && resolution.Packages.Any(selection => registry.IsSigned(selection.Entry)))
+        {
+            return ProductCommandResult.Failure(
+                "A signed registry asset package requires verified revocation evidence before "
+                + "installation, and no verified revocation list is available."
+                + (string.IsNullOrWhiteSpace(feed.Warning)
+                    ? string.Empty
+                    : " " + feed.Warning));
+        }
+
         var installer = new AssetPackageInstaller(deployment.AssetRoot);
         var installed = new List<AssetPackageInfo>();
         foreach (var selection in resolution.Packages)
         {
+            var registrySigned = registry.IsSigned(selection.Entry);
+            if (feed.List is not null)
+            {
+                var revoked = feed.List.Match(
+                    selection.Entry.Id,
+                    selection.Entry.Version,
+                    selection.Entry.Package.Sha256);
+                if (revoked is not null)
+                {
+                    return ProductCommandResult.Refusal(
+                        AssetPackageErrorCodes.Revoked,
+                        $"Asset package '{selection.Entry.Id}' {selection.Entry.Version} {revoked}");
+                }
+            }
+
             var download = await loader.DownloadAsync(registry, selection.Entry, ct)
                 .ConfigureAwait(false);
             if (download.Path is null)
@@ -1859,6 +1886,10 @@ internal sealed partial class ModuleManagementOperations(
                     download.Path,
                     selection.Entry.Package.Sha256,
                     input.Replace,
+                    DiagnosticAssetOrigins.Registry,
+                    registrySigned,
+                    selection.Entry.Id,
+                    selection.Entry.Version,
                     ct).ConfigureAwait(false));
             }
             catch (AssetPackageException exception)

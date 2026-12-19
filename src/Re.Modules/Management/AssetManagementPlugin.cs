@@ -7,8 +7,8 @@ using Re.Vocab.Core;
 
 namespace Re.Modules.Management;
 
-/// <summary>Installs and selects data-only theme/locale packages. The archive is validated as
-/// JSON-only data; no assembly is loaded and no module generation is touched.</summary>
+/// <summary>Installs and selects data-only theme/locale/diagnostics packages. The archive is
+/// validated as JSON-only data; no assembly is loaded and no module generation is touched.</summary>
 public sealed class AssetManagementPlugin(ModuleDeployment deployment) : IPlugin
 {
     /// <summary>The plugin identity this surface registers under.</summary>
@@ -71,10 +71,11 @@ internal static class AssetPayloadView
 
 /// <summary>Lists installed data-only packages and the selected one.</summary>
 [Payload(typeof(AssetListView))]
-[Command("re.modules/asset.list", Summary = "List installed theme and locale packages",
+[Command("re.modules/asset.list", Summary = "List installed theme, locale and diagnostics packages",
     Description =
-        "Lists data-only packages under the product asset directory. Each package is a JSON theme "
-        + "or locale with no assembly; the list is read from the strict assets.json manifest.")]
+        "Lists data-only packages under the product asset directory. Each package is a JSON theme, "
+        + "locale or diagnostics rule pack with no assembly; the list is read from the strict "
+        + "assets.json manifest.")]
 internal sealed class AssetListCommand(AssetPackageInstaller installer)
     : ICommand<AssetListInput, ProductCommandResult>
 {
@@ -106,10 +107,12 @@ internal sealed class AssetListCommand(AssetPackageInstaller installer)
 
 /// <summary>Installs one data-only archive after its pinned SHA-256 matches.</summary>
 [Payload(typeof(AssetPackageView))]
-[Command("re.modules/asset.install", Summary = "Install a theme or locale package",
+[Command("re.modules/asset.install", Summary = "Install a theme, locale or diagnostics package",
     Description =
         "Verifies the archive's SHA-256, extracts it under the product asset directory, and admits "
-        + "only a strict assets.json manifest plus a theme/locale JSON entry. Archives containing "
+        + "only a strict assets.json manifest plus a theme, locale or diagnostics rule-pack JSON "
+        + "entry. Diagnostics packs may contain only assets.json and one bounded rule-pack entry; "
+        + "rule packs are strict data, never regex, scripts, paths or commands. Archives containing "
         + "DLL, executable, script or WebAssembly files are refused. No code is loaded.",
     Examples = new[]
     {
@@ -148,8 +151,8 @@ internal sealed class AssetInstallCommand(AssetPackageInstaller installer)
 
 /// <summary>Removes every installed version of one data-only package.</summary>
 [Payload(typeof(AssetRemoveView))]
-[Command("re.modules/asset.remove", Summary = "Remove a theme or locale package",
-    Description = "Deletes every installed version of one data-only package id.")]
+[Command("re.modules/asset.remove", Summary = "Remove a theme, locale or diagnostics package",
+    Description = "Deletes every installed version and receipt of one data-only package id.")]
 internal sealed class AssetRemoveCommand(AssetPackageInstaller installer)
     : ICommand<AssetRemoveInput, ProductCommandResult>
 {
@@ -171,8 +174,9 @@ internal sealed class AssetRemoveCommand(AssetPackageInstaller installer)
 [Payload(typeof(AssetPackageView))]
 [Command("re.modules/asset.apply", Summary = "Apply a theme or locale package",
     Description =
-        "Writes the product's current-package pointer. The desktop reads this pointer through "
-        + "'rl asset current' and applies the theme colors or locale strings without loading code.")]
+        "Writes the product's current-package pointer for a theme or locale. The desktop reads "
+        + "this pointer through 'rl asset current' and applies colors or strings without loading "
+        + "code. Diagnostics rule packs are always active and are refused here.")]
 internal sealed class AssetApplyCommand(AssetPackageInstaller installer)
     : ICommand<AssetApplyInput, ProductCommandResult>
 {
@@ -200,7 +204,7 @@ internal sealed class AssetApplyCommand(AssetPackageInstaller installer)
 /// <summary>Returns the currently selected package, or null.</summary>
 [Payload(typeof(AssetCurrentView))]
 [Command("re.modules/asset.current", Summary = "Read the applied theme or locale package",
-    Description = "Returns the package selected by 'rl asset apply', or null when none is selected.")]
+    Description = "Returns the theme or locale selected by 'rl asset apply', or null when none is selected. Diagnostics rule packs never use this pointer.")]
 internal sealed class AssetCurrentCommand(AssetPackageInstaller installer)
     : ICommand<AssetCurrentInput, ProductCommandResult>
 {
@@ -228,7 +232,7 @@ internal sealed record AssetListInput;
 
 /// <summary>One archive and its pinned digest.</summary>
 internal sealed record AssetInstallInput(
-    [property: Argument("archive", help: "Theme or locale package archive.", Control = ParamControl.File)]
+    [property: Argument("archive", help: "Theme, locale or diagnostics package archive.", Control = ParamControl.File)]
     string Archive,
     [property: Option("--sha256", help: "Required lowercase 64-hex SHA-256 of the archive.")]
     string Sha256,

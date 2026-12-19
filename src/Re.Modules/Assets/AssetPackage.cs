@@ -1,15 +1,17 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Re.Application.Diagnostics;
 using Re.GameKit;
 using Re.Module.Sdk;
 
 namespace Re.Modules.Assets;
 
-/// <summary>One installed data-only package: a theme or locale with no assembly and no code.
-/// <see cref="PayloadJson"/> is the exact entry file the desktop applies; the installer validated
-/// its shape before the package became visible.</summary>
+/// <summary>One installed data-only package: a theme, locale or diagnostics rule pack with no
+/// assembly and no code. <see cref="PayloadJson"/> is the exact entry file the desktop or host
+/// uses; the installer validated its shape before the package became visible.</summary>
 public sealed record AssetPackageInfo(
     string Id,
     string Version,
@@ -29,16 +31,22 @@ public static class AssetPackageErrorCodes
     public const string DigestMismatch = "asset.digest-mismatch";
     public const string InvalidManifest = "asset.invalid-manifest";
     public const string InvalidPayload = "asset.invalid-payload";
+    public const string InvalidLayout = "asset.invalid-layout";
     public const string CodeFile = "asset.code-file";
     public const string AlreadyInstalled = "asset.already-installed";
     public const string NotFound = "asset.not-found";
     public const string UnsafePath = "asset.unsafe-path";
+    public const string Revoked = "asset.revoked";
+    public const string IdentityMismatch = "asset.identity-mismatch";
+    public const string Collision = "asset.collision";
+    public const string NotApplicable = "asset.not-applicable";
 }
 
-/// <summary>Installs and applies theme/locale packages that contain only JSON data. A package is
-/// admitted only after its whole-archive digest matches, its manifest is strict, its payload is
-/// the declared shape, and no executable file is present. The desktop reads the applied entry
-/// through <see cref="Current"/>; nothing here loads code.</summary>
+/// <summary>Installs and applies theme/locale/diagnostics packages that contain only JSON data. A
+/// package is admitted only after its whole-archive digest matches, its manifest is strict, its
+/// payload is the declared shape, and no executable file is present. The desktop reads the applied
+/// theme/locale entry through <see cref="Current"/>; diagnostics packs are never applied through
+/// the pointer. Nothing here loads code.</summary>
 public sealed class AssetPackageInstaller
 {
     private const int MaximumPayloadBytes = 1024 * 1024;
@@ -69,27 +77,78 @@ public sealed class AssetPackageInstaller
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
     };
 
+    private static readonly UTF8Encoding StrictUtf8 = new(
+        encoderShouldEmitUTF8Identifier: false,
+        throwOnInvalidBytes: true);
+
+    private static readonly ArchiveLimits PackageArchiveLimits = new()
+    {
+        MaxEntries = 16,
+        MaxEntryBytes = 2 * 1024 * 1024,
+        MaxTotalBytes = 3 * 1024 * 1024,
+        RejectLinks = true,
+    };
+
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> AssetLocks = new(
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
     private readonly string _root;
+    private readonly Action? _beforeReceiptWrite;
 
     /// <summary>Creates an installer over the product's asset directory.</summary>
     public AssetPackageInstaller(string assetRoot)
+        : this(assetRoot, beforeReceiptWrite: null)
+    {
+    }
+
+    internal AssetPackageInstaller(string assetRoot, Action? beforeReceiptWrite)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(assetRoot);
         _root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(assetRoot));
+        _beforeReceiptWrite = beforeReceiptWrite;
     }
 
     /// <summary>The directory every installed package lives under.</summary>
     public string Root => _root;
 
-    /// <summary>Verifies, extracts and commits one package. The archive is not executed or
-    /// imported; only its declared JSON entry survives validation.</summary>
-    public async Task<AssetPackageInfo> InstallAsync(
+    /// <summary>Verifies, extracts and commits one locally requested package. The archive is not
+    /// executed or imported; only its declared JSON entry survives validation.</summary>
+    public Task<AssetPackageInfo> InstallAsync(
         string archivePath,
         string expectedSha256,
         bool replace = false,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        InstallAsync(
+            archivePath,
+            expectedSha256,
+            replace,
+            DiagnosticAssetOrigins.Local,
+            registrySigned: false,
+            expectedId: null,
+            expectedVersion: null,
+            ct);
+
+    /// <summary>Shared install path for local pinned packages and registry-routed packages. A
+    /// registry install binds the manifest identity to the signed registry entry and records the
+    /// archive digest plus origin in a sidecar receipt outside the payload.</summary>
+    internal async Task<AssetPackageInfo> InstallAsync(
+        string archivePath,
+        string expectedSha256,
+        bool replace,
+        string origin,
+        bool registrySigned,
+        string? expectedId,
+        string? expectedVersion,
+        CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(archivePath);
+        if (!DiagnosticAssetOrigins.IsKnown(origin))
+            throw new ArgumentOutOfRangeException(nameof(origin), "Unknown asset origin.");
+        if (!string.Equals(expectedId, null, StringComparison.Ordinal)
+            && string.IsNullOrWhiteSpace(expectedId))
+        {
+            throw new ArgumentException("Expected package id is blank.", nameof(expectedId));
+        }
         var archive = Path.GetFullPath(archivePath);
         if (!File.Exists(archive))
             throw Refusal(AssetPackageErrorCodes.NotFound, $"Asset package '{archive}' does not exist.");
@@ -111,6 +170,7 @@ public sealed class AssetPackageInstaller
                 $"Asset package '{archive}' hashes to {actual}; the request pins {expectedSha256}.");
         }
 
+        await PreflightArchiveAsync(archive, ct).ConfigureAwait(false);
         Directory.CreateDirectory(_root);
         var staging = Path.Combine(_root, ".staging", Guid.NewGuid().ToString("n"));
         Directory.CreateDirectory(staging);
@@ -118,10 +178,16 @@ public sealed class AssetPackageInstaller
         {
             try
             {
-                await Archives.ExtractAsync(archive, staging, ct: ct).ConfigureAwait(false);
+                await Archives.ExtractAsync(
+                        archive,
+                        staging,
+                        PackageArchiveLimits,
+                        ct: ct)
+                    .ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is IOException or InvalidDataException
-                or UnauthorizedAccessException or ArchiveLimitException or ArchiveUnsupportedException)
+                or UnauthorizedAccessException or ArchiveLimitException or ArchiveUnsupportedException
+                or PathSafetyException or InvalidOperationException)
             {
                 throw Refusal(AssetPackageErrorCodes.InvalidManifest,
                     $"Asset package '{archive}' cannot be extracted: {exception.Message}");
@@ -130,38 +196,97 @@ public sealed class AssetPackageInstaller
             RejectCodeFiles(staging);
             var packageRoot = FindPackageRoot(staging);
             var manifest = ReadManifest(packageRoot);
+            if (expectedId is not null
+                && (!string.Equals(manifest.Id, expectedId, StringComparison.Ordinal)
+                    || !string.Equals(manifest.Version, expectedVersion, StringComparison.Ordinal)))
+            {
+                throw Refusal(AssetPackageErrorCodes.IdentityMismatch,
+                    $"Asset package manifest identifies '{manifest.Id}' {manifest.Version}, "
+                    + $"not the requested '{expectedId}' {expectedVersion}.");
+            }
+
+            if (manifest.Kind == AssetPackageKinds.Diagnostics)
+                ValidateDiagnosticsLayout(staging, packageRoot, manifest.Entry);
+
             var entryPath = Confined(packageRoot, manifest.Entry);
             if (!File.Exists(entryPath))
                 throw Refusal(AssetPackageErrorCodes.InvalidManifest,
                     $"Asset package '{manifest.Id}' declares entry '{manifest.Entry}' but the archive does not contain it.");
             var payload = await ReadPayloadAsync(entryPath, manifest, ct).ConfigureAwait(false);
 
-            var target = Path.Combine(_root, manifest.Id, manifest.Version);
-            if (Directory.Exists(target))
+            var gateKey = _root + "\0" + manifest.Id;
+            var gate = AssetLocks.GetOrAdd(gateKey, _ => new SemaphoreSlim(1, 1));
+            await gate.WaitAsync(ct).ConfigureAwait(false);
+            string target;
+            try
             {
-                if (!replace)
+                if (origin == DiagnosticAssetOrigins.Local
+                    && DiagnosticAssetReceiptStore.Read(_root, manifest.Id) is
+                    {
+                        Origin: DiagnosticAssetOrigins.Registry,
+                    })
+                {
+                    throw Refusal(AssetPackageErrorCodes.Collision,
+                        $"Asset package '{manifest.Id}' cannot be installed locally because a signed "
+                        + "registry package with that id is installed.");
+                }
+
+                target = Path.Combine(_root, manifest.Id, manifest.Version);
+                var existed = Directory.Exists(target);
+                if (existed && !replace)
+                {
                     throw Refusal(AssetPackageErrorCodes.AlreadyInstalled,
                         $"Asset package '{manifest.Id}' {manifest.Version} is already installed; pass --replace.");
+                }
+
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 var backup = target + ".backup-" + Guid.NewGuid().ToString("n");
-                Directory.Move(target, backup);
+                var moved = false;
                 try
                 {
+                    if (existed)
+                        Directory.Move(target, backup);
                     Directory.Move(packageRoot, target);
+                    moved = true;
+                    _beforeReceiptWrite?.Invoke();
+                    DiagnosticAssetReceiptStore.Write(
+                        _root,
+                        new DiagnosticAssetReceipt(
+                            DiagnosticAssetReceipt.CurrentSchemaVersion,
+                            manifest.Id,
+                            manifest.Version,
+                            manifest.Kind,
+                            actual.ToLowerInvariant(),
+                            origin,
+                            registrySigned,
+                            manifest.Entry));
                 }
                 catch
                 {
-                    Directory.Move(backup, target);
+                    if (moved)
+                        TryDelete(target);
+                    if (!existed)
+                        TryDeleteEmptyDirectory(Path.GetDirectoryName(target)!);
+                    if (existed && Directory.Exists(backup))
+                    {
+                        try
+                        {
+                            Directory.Move(backup, target);
+                        }
+                        catch (Exception exception) when (exception is IOException
+                            or UnauthorizedAccessException)
+                        {
+                            // Leave the backup for manual recovery rather than deleting it.
+                        }
+                    }
                     throw;
                 }
-                finally
-                {
+                if (existed)
                     TryDelete(backup);
-                }
             }
-            else
+            finally
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                Directory.Move(packageRoot, target);
+                gate.Release();
             }
 
             return new AssetPackageInfo(
@@ -176,6 +301,21 @@ public sealed class AssetPackageInstaller
         finally
         {
             TryDelete(staging);
+        }
+    }
+
+    private static async Task PreflightArchiveAsync(string archive, CancellationToken ct)
+    {
+        try
+        {
+            await Archives.ListAsync(archive, PackageArchiveLimits, ct).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException
+            or UnauthorizedAccessException or ArchiveLimitException or ArchiveUnsupportedException
+            or PathSafetyException or InvalidOperationException)
+        {
+            throw Refusal(AssetPackageErrorCodes.InvalidManifest,
+                $"Asset package '{archive}' cannot be extracted: {exception.Message}");
         }
     }
 
@@ -225,17 +365,29 @@ public sealed class AssetPackageInstaller
     public bool Remove(string id)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
-        var directory = Path.Combine(_root, id);
-        if (!Directory.Exists(directory))
-            return false;
-        Directory.Delete(directory, recursive: true);
-        if (CurrentId() == id)
-            File.Delete(CurrentPath());
-        return true;
+        var gateKey = _root + "\0" + id;
+        var gate = AssetLocks.GetOrAdd(gateKey, _ => new SemaphoreSlim(1, 1));
+        gate.Wait();
+        try
+        {
+            var directory = Path.Combine(_root, id);
+            if (!Directory.Exists(directory))
+                return false;
+            Directory.Delete(directory, recursive: true);
+            DiagnosticAssetReceiptStore.Delete(_root, id);
+            if (CurrentId() == id)
+                File.Delete(CurrentPath());
+            return true;
+        }
+        finally
+        {
+            gate.Release();
+        }
     }
 
-    /// <summary>Marks one installed package as the desktop's current theme/locale. The entry file
-    /// stays immutable; the pointer is the only mutable state.</summary>
+    /// <summary>Marks one installed theme/locale package as the desktop's current selection. The
+    /// entry file stays immutable; the pointer is the only mutable state. Diagnostics packs are
+    /// always active for rule evaluation and cannot be applied as the current asset.</summary>
     public AssetPackageInfo Apply(string id)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
@@ -245,6 +397,12 @@ public sealed class AssetPackageInstaller
             .LastOrDefault()
             ?? throw Refusal(AssetPackageErrorCodes.NotFound,
                 $"No installed asset package has id '{id}'.");
+        if (string.Equals(package.Kind, AssetPackageKinds.Diagnostics, StringComparison.Ordinal))
+        {
+            throw Refusal(AssetPackageErrorCodes.NotApplicable,
+                $"Asset package '{id}' is a diagnostics rule pack and is always active; it cannot "
+                + "be applied through the theme/locale pointer.");
+        }
 
         Directory.CreateDirectory(_root);
         var temporary = CurrentPath() + "." + Guid.NewGuid().ToString("n") + ".tmp";
@@ -255,14 +413,17 @@ public sealed class AssetPackageInstaller
         return package;
     }
 
-    /// <summary>The currently applied package, or null when none is selected.</summary>
+    /// <summary>The currently applied theme/locale package, or null when none is selected.</summary>
     public AssetPackageInfo? Current()
     {
         var id = CurrentId();
         if (id is null)
             return null;
-        return List().FirstOrDefault(package =>
-            string.Equals(package.Id, id, StringComparison.Ordinal));
+        var package = List().FirstOrDefault(candidate =>
+            string.Equals(candidate.Id, id, StringComparison.Ordinal));
+        return package is { Kind: AssetPackageKinds.Theme or AssetPackageKinds.Locale }
+            ? package
+            : null;
     }
 
     private string CurrentPath() => Path.Combine(_root, "current.json");
@@ -308,6 +469,90 @@ public sealed class AssetPackageInstaller
                 "Asset package must contain one assets.json at its root or one top-level directory.");
     }
 
+    private static void ValidateDiagnosticsLayout(string staging, string packageRoot, string entry)
+    {
+        if (!IsSafeDiagnosticsEntry(entry))
+        {
+            throw Refusal(AssetPackageErrorCodes.InvalidLayout,
+                "Diagnostics asset entry must be one safe .json file name other than assets.json.");
+        }
+
+        var strictEntries = new EnumerationOptions
+        {
+            RecurseSubdirectories = false,
+            IgnoreInaccessible = false,
+            AttributesToSkip = 0,
+            ReturnSpecialDirectories = false,
+        };
+        if (!string.Equals(
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(staging)),
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(packageRoot)),
+                PathComparison))
+        {
+            var topLevel = Directory.EnumerateFileSystemEntries(staging, "*", strictEntries).ToArray();
+            if (topLevel.Length != 1
+                || !string.Equals(
+                    Path.TrimEndingDirectorySeparator(Path.GetFullPath(topLevel[0])),
+                    Path.TrimEndingDirectorySeparator(Path.GetFullPath(packageRoot)),
+                    PathComparison))
+            {
+                throw Refusal(AssetPackageErrorCodes.InvalidLayout,
+                    "Diagnostics asset archive may contain only assets.json and its declared rule-pack entry.");
+            }
+        }
+
+        var files = new List<string>();
+        var pending = new Stack<string>();
+        pending.Push(packageRoot);
+        while (pending.Count > 0)
+        {
+            var directory = pending.Pop();
+            foreach (var path in Directory.EnumerateFileSystemEntries(directory, "*", strictEntries))
+            {
+                FileAttributes attributes;
+                try
+                {
+                    attributes = File.GetAttributes(path);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    throw Refusal(AssetPackageErrorCodes.InvalidLayout,
+                        "Diagnostics asset archive contains an unreadable entry.");
+                }
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    throw Refusal(AssetPackageErrorCodes.InvalidLayout,
+                        "Diagnostics asset archive may not contain links.");
+                }
+                if ((attributes & FileAttributes.Directory) != 0)
+                {
+                    throw Refusal(AssetPackageErrorCodes.InvalidLayout,
+                        "Diagnostics asset archive may not contain directories or extra files.");
+                }
+                files.Add(Path.GetRelativePath(packageRoot, path).Replace('\\', '/'));
+            }
+        }
+
+        if (files.Count != 2
+            || !files.Contains(AssetPackageManifest.FileName, StringComparer.Ordinal)
+            || !files.Contains(entry, StringComparer.Ordinal))
+        {
+            throw Refusal(AssetPackageErrorCodes.InvalidLayout,
+                "Diagnostics asset archive may contain only assets.json and its one declared rule-pack entry.");
+        }
+    }
+
+    private static bool IsSafeDiagnosticsEntry(string entry) =>
+        entry.Length is > 5 and <= 68
+        && !string.Equals(entry, AssetPackageManifest.FileName, StringComparison.Ordinal)
+        && entry.EndsWith(".json", StringComparison.Ordinal)
+        && char.IsAsciiLetterOrDigit(entry[0])
+        && entry.All(character => char.IsAsciiLetterOrDigit(character)
+            || character is '.' or '_' or '-');
+
+    private static StringComparison PathComparison =>
+        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
     private static AssetPackageManifest ReadManifest(string directory)
     {
         var path = Path.Combine(directory, AssetPackageManifest.FileName);
@@ -327,15 +572,19 @@ public sealed class AssetPackageInstaller
         if (manifest is null
             || manifest.SchemaVersion != AssetPackageManifest.CurrentSchemaVersion
             || !IsSafeId(manifest.Id)
-            || !ModuleVersion.TryParse(manifest.Version, out _, out _)
-            || manifest.Kind is not (AssetPackageKinds.Theme or AssetPackageKinds.Locale)
+            || !DiagnosticVersion.IsWellFormed(manifest.Version)
+            || manifest.Kind is not (AssetPackageKinds.Theme or AssetPackageKinds.Locale
+                or AssetPackageKinds.Diagnostics)
             || string.IsNullOrWhiteSpace(manifest.DisplayName)
             || manifest.DisplayName.Length > 120
-            || string.IsNullOrWhiteSpace(manifest.Entry))
+            || manifest.DisplayName.Any(char.IsControl)
+            || string.IsNullOrWhiteSpace(manifest.Entry)
+            || manifest.Entry.Length > 128
+            || manifest.Entry.Any(char.IsControl))
         {
             throw Refusal(AssetPackageErrorCodes.InvalidManifest,
                 $"Asset manifest '{path}' needs schema 1, a safe id, a semantic version, "
-                + "kind theme|locale, a display name and an entry.");
+                + "kind theme|locale|diagnostics, a display name and an entry.");
         }
 
         return manifest;
@@ -346,6 +595,9 @@ public sealed class AssetPackageInstaller
         AssetPackageManifest manifest,
         CancellationToken ct)
     {
+        if (string.Equals(manifest.Kind, AssetPackageKinds.Diagnostics, StringComparison.Ordinal))
+            return await ReadDiagnosticsPayloadAsync(path, manifest, ct).ConfigureAwait(false);
+
         var info = new FileInfo(path);
         if (info.Length > MaximumPayloadBytes)
             throw Refusal(AssetPackageErrorCodes.InvalidPayload,
@@ -372,6 +624,76 @@ public sealed class AssetPackageInstaller
             ValidateTheme(root, manifest.Entry);
         else
             ValidateLocale(root, manifest.Entry);
+        return json;
+    }
+
+    private static async Task<string> ReadDiagnosticsPayloadAsync(
+        string path,
+        AssetPackageManifest manifest,
+        CancellationToken ct)
+    {
+        const int limit = DiagnosticRulePackConstants.MaxDocumentBytes;
+        var info = new FileInfo(path);
+        if (info.Length > limit)
+        {
+            throw Refusal(AssetPackageErrorCodes.InvalidPayload,
+                $"Diagnostics rule pack '{manifest.Entry}' is larger than {limit} bytes.");
+        }
+
+        var buffer = new byte[limit + 1];
+        var total = 0;
+        try
+        {
+            await using var stream = new FileStream(
+                path,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete,
+                bufferSize: 16 * 1024,
+                useAsync: true);
+            while (total < buffer.Length)
+            {
+                var read = await stream.ReadAsync(buffer.AsMemory(total), ct).ConfigureAwait(false);
+                if (read == 0)
+                    break;
+                total += read;
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw Refusal(AssetPackageErrorCodes.InvalidPayload,
+                $"Asset payload '{manifest.Entry}' cannot be read: {exception.Message}");
+        }
+
+        if (total > limit)
+        {
+            throw Refusal(AssetPackageErrorCodes.InvalidPayload,
+                $"Diagnostics rule pack '{manifest.Entry}' is larger than {limit} bytes.");
+        }
+
+        string json;
+        try
+        {
+            json = StrictUtf8.GetString(buffer, 0, total);
+        }
+        catch (DecoderFallbackException)
+        {
+            throw Refusal(AssetPackageErrorCodes.InvalidPayload,
+                $"Diagnostics rule pack '{manifest.Entry}' is not valid UTF-8.");
+        }
+
+        if (!DiagnosticRulePackValidator.TryValidate(json, out var pack, out var packError))
+        {
+            throw Refusal(AssetPackageErrorCodes.InvalidPayload,
+                $"Diagnostics rule pack '{manifest.Entry}' is invalid: {packError}");
+        }
+        if (!string.Equals(pack!.Id, manifest.Id, StringComparison.Ordinal)
+            || !string.Equals(pack.Version, manifest.Version, StringComparison.Ordinal))
+        {
+            throw Refusal(AssetPackageErrorCodes.InvalidPayload,
+                $"Diagnostics rule pack '{manifest.Entry}' identifies '{pack.Id}' {pack.Version}, "
+                + $"not manifest '{manifest.Id}' {manifest.Version}.");
+        }
         return json;
     }
 
@@ -488,16 +810,33 @@ public sealed class AssetPackageInstaller
         }
     }
 
+    private static void TryDeleteEmptyDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path)
+                && !Directory.EnumerateFileSystemEntries(path).Any())
+            {
+                Directory.Delete(path, recursive: false);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
     private static AssetPackageException Refusal(string code, string message) => new(code, message);
 
     private sealed record CurrentAsset(string Id, string Version, string Kind);
 }
 
-/// <summary>The two data-only package kinds the desktop can apply.</summary>
+/// <summary>The data-only package kinds the launcher understands. Themes and locales are applied
+/// through the current pointer; diagnostics packs are always active and filtered by their schema.</summary>
 public static class AssetPackageKinds
 {
     public const string Theme = "theme";
     public const string Locale = "locale";
+    public const string Diagnostics = "diagnostics";
 }
 
 /// <summary>The strict on-disk manifest at the package root.</summary>

@@ -4,10 +4,11 @@ using Re.Product;
 namespace Re.Application.Diagnostics;
 
 /// <summary>Discovers a game's <see cref="IDiagnostics"/> capability from the same registration as
-/// its <see cref="IGameStatus"/>, validates the declared sources, and normalizes the game's report
-/// into one bounded, stable shape. The game owns its rules and file access; the platform owns the
-/// contract, source validation, deduplication and caps, so every surface sees the same report.</summary>
-public sealed class DiagnosticsWorkflow(IGameStatusRegistry games)
+/// its <see cref="IGameStatus"/>, validates the declared sources, evaluates installed data-only rule
+/// packs over contained sources, and normalizes the merged result into one bounded, stable shape.
+/// The game owns its compiled rules and file access; the host owns the pack engine, source
+/// containment, deduplication and caps, so every surface sees the same report.</summary>
+public sealed class DiagnosticsWorkflow
 {
     /// <summary>The largest tail a game may be asked to read.</summary>
     public const int MaximumTailLines = 5_000;
@@ -17,15 +18,46 @@ public sealed class DiagnosticsWorkflow(IGameStatusRegistry games)
 
     private const int MaximumEvidencePerFinding = 5;
     private const int MaximumExcerptCharacters = 500;
+    private const int MaximumWarnings = 64;
 
-    private readonly IGameStatusRegistry _games =
-        games ?? throw new ArgumentNullException(nameof(games));
+    private readonly IGameStatusRegistry _games;
+    private readonly DiagnosticPackCatalog? _packs;
+    private readonly ILaunchSessionOutputs? _launchOutputs;
+    private readonly string? _launchOutputRoot;
+
+    /// <summary>Creates a workflow that runs each game's compiled diagnostics without host rule
+    /// packs.</summary>
+    public DiagnosticsWorkflow(IGameStatusRegistry games)
+        : this(games, packs: null, launchOutputs: null, launchOutputRoot: null)
+    {
+        ArgumentNullException.ThrowIfNull(games);
+    }
+
+    internal DiagnosticsWorkflow(
+        IGameStatusRegistry games,
+        DiagnosticPackCatalog? packs,
+        ILaunchSessionOutputs? launchOutputs = null,
+        string? launchOutputRoot = null)
+    {
+        _games = games ?? throw new ArgumentNullException(nameof(games));
+        _packs = packs;
+        _launchOutputs = launchOutputs;
+        _launchOutputRoot = launchOutputRoot;
+    }
 
     /// <summary>Runs one diagnostic pass. <paramref name="gameId"/> is required only when more than
     /// one installed game exposes diagnostics. An omitted instance id resolves the game's selected
     /// instance, its single instance, or the shared single-install id; an ambiguous game refuses
     /// with <see cref="DiagnosticErrorCodes.NoInstance"/>.</summary>
     public async Task<DiagnosticReport> DiagnoseAsync(
+        string? gameId,
+        DiagnosticRequest request,
+        CancellationToken ct = default) =>
+        (await DiagnoseRunAsync(gameId, request, ct).ConfigureAwait(false)).Report;
+
+    /// <summary>Runs one diagnostic pass and returns the public report plus internal pack provenance,
+    /// text keys, typed actions, stats and pathless source views for a later typed API.</summary>
+    internal async Task<DiagnosticRun> DiagnoseRunAsync(
         string? gameId,
         DiagnosticRequest request,
         CancellationToken ct = default)
@@ -39,8 +71,9 @@ public sealed class DiagnosticsWorkflow(IGameStatusRegistry games)
         }
 
         var (game, statusContribution) = await ResolveAsync(gameId, ct).ConfigureAwait(false);
-        var instanceId = await ResolveInstanceAsync(
+        var resolved = await ResolveInstanceAsync(
             game, statusContribution, request.InstanceId, ct).ConfigureAwait(false);
+        var instanceId = resolved.InstanceId;
         var sources = await game.ListSourcesAsync(instanceId, ct).ConfigureAwait(false)
             ?? [];
         ValidateSources(sources);
@@ -77,19 +110,113 @@ public sealed class DiagnosticsWorkflow(IGameStatusRegistry games)
         var warnings = new List<string>(report.Warnings ?? []);
         if (sources.Count == 0)
             warnings.Add("The game declared no diagnostic sources for this instance.");
-        var findings = Normalize(report.Findings ?? []);
-        return new DiagnosticReport(
+
+        var candidates = new List<DiagnosticCandidate>();
+        foreach (var finding in report.Findings ?? [])
+            candidates.Add(new DiagnosticCandidate(finding, LegacyMetadata(finding)));
+
+        var catalog = DiagnosticPackCatalogSnapshot.Empty;
+        var engineResult = new DiagnosticEngineResult([], 0, 0, 0, false, []);
+        if (_packs is not null)
+        {
+            try
+            {
+                catalog = _packs.Load(ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                warnings.Add("Diagnostics rule packs could not be loaded.");
+                catalog = DiagnosticPackCatalogSnapshot.Empty;
+            }
+
+            warnings.AddRange(catalog.Warnings);
+            var rules = catalog.ApplicableRules(game.GameId);
+            if (rules.Count > 0)
+            {
+                var context = DiagnosticEvaluationContext.Create(
+                    game.GameId,
+                    instanceId,
+                    resolved.Instance,
+                    resolved.TargetVersion,
+                    resolved.GameFacts);
+                engineResult = await new DiagnosticRuleEngine().EvaluateAsync(
+                        rules,
+                        sources,
+                        context,
+                        request.SourceId,
+                        effectiveRequest.TailLines,
+                        _launchOutputs,
+                        _launchOutputRoot,
+                        ct)
+                    .ConfigureAwait(false);
+                warnings.AddRange(engineResult.Warnings);
+                foreach (var finding in engineResult.Findings)
+                {
+                    var rule = finding.Rule;
+                    candidates.Add(new DiagnosticCandidate(
+                        new DiagnosticFinding(
+                            rule.Code,
+                            rule.Severity,
+                            rule.Title,
+                            rule.Detail,
+                            Next: null,
+                            Confidence: rule.Confidence)
+                        {
+                            Evidence = finding.Evidence,
+                        },
+                        new DiagnosticFindingMetadata(
+                            rule.Code,
+                            rule.TitleKey,
+                            rule.DetailKey,
+                            rule.Next,
+                            finding.Pack.Id)));
+                }
+            }
+        }
+
+        var normalized = Normalize(candidates);
+        var findings = normalized.Select(item => item.Finding).ToArray();
+        var detail = normalized.Select(item => item.Metadata).ToArray();
+        var boundedWarnings = warnings
+            .Where(warning => !string.IsNullOrWhiteSpace(warning))
+            .Distinct(StringComparer.Ordinal)
+            .Take(MaximumWarnings)
+            .ToArray();
+        var finalReport = new DiagnosticReport(
             game.GameId,
             instanceId,
             string.IsNullOrWhiteSpace(report.GeneratedUtc)
                 ? DateTimeOffset.UtcNow.ToString("O")
                 : report.GeneratedUtc,
             findings,
-            warnings.Distinct(StringComparer.Ordinal).ToArray())
+            boundedWarnings)
         {
             Sources = sources,
         };
+        return new DiagnosticRun(
+            finalReport,
+            detail,
+            sources
+                .Where(source => source is not null)
+                .Select(source => new DiagnosticSourceView(
+                    source.Id,
+                    source.Kind,
+                    source.DisplayName))
+                .ToArray(),
+            new DiagnosticRunStats(
+                engineResult.PacksEvaluated,
+                engineResult.RulesEvaluated,
+                engineResult.SourcesRead,
+                engineResult.Truncated,
+                catalog.RuleCatalogDigest));
     }
+
+    private static DiagnosticFindingMetadata LegacyMetadata(DiagnosticFinding finding) =>
+        new(finding.Code, null, null, null, null);
 
     private async Task<(IDiagnostics Game, IGameStatus? Status)> ResolveAsync(
         string? gameId,
@@ -126,7 +253,7 @@ public sealed class DiagnosticsWorkflow(IGameStatusRegistry games)
         return (selected, status);
     }
 
-    private static async Task<string> ResolveInstanceAsync(
+    private static async Task<ResolvedInstance> ResolveInstanceAsync(
         IDiagnostics game,
         IGameStatus? statusContribution,
         string? requested,
@@ -145,6 +272,7 @@ public sealed class DiagnosticsWorkflow(IGameStatusRegistry games)
             }
         }
 
+        string instanceId;
         if (!string.IsNullOrWhiteSpace(requested))
         {
             if (status is { Instances.Count: > 0 }
@@ -155,21 +283,32 @@ public sealed class DiagnosticsWorkflow(IGameStatusRegistry games)
                     DiagnosticErrorCodes.NoInstance,
                     $"Game '{game.GameId}' has no instance '{requested}'.");
             }
-            return requested;
+            instanceId = requested;
         }
-
-        if (status is not null)
+        else if (status is not null)
         {
             var resolved = GameInstanceResolver.ResolveDefault(status);
             if (!string.IsNullOrWhiteSpace(resolved))
-                return resolved;
-            throw new DiagnosticException(
-                DiagnosticErrorCodes.NoInstance,
-                $"Game '{game.GameId}' has multiple instances and none is selected; "
-                + "pass --instance to choose one.");
+                instanceId = resolved;
+            else
+                throw new DiagnosticException(
+                    DiagnosticErrorCodes.NoInstance,
+                    $"Game '{game.GameId}' has multiple instances and none is selected; "
+                    + "pass --instance to choose one.");
+        }
+        else
+        {
+            instanceId = ContentInstanceIds.Single;
         }
 
-        return ContentInstanceIds.Single;
+        var instance = status?.Instances?.FirstOrDefault(candidate =>
+            candidate is not null
+            && string.Equals(candidate.Id, instanceId, StringComparison.OrdinalIgnoreCase));
+        var targetVersion = status?.Targets?.FirstOrDefault(candidate =>
+            candidate is not null
+            && string.Equals(candidate.Id, instanceId, StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(candidate.Version))?.Version;
+        return new ResolvedInstance(instanceId, instance, targetVersion, status?.Facts);
     }
 
     private static void ValidateSources(IReadOnlyList<DiagnosticSource> sources)
@@ -189,31 +328,33 @@ public sealed class DiagnosticsWorkflow(IGameStatusRegistry games)
         }
     }
 
-    private static IReadOnlyList<DiagnosticFinding> Normalize(
-        IReadOnlyList<DiagnosticFinding> findings)
+    private static IReadOnlyList<NormalizedCandidate> Normalize(
+        IReadOnlyList<DiagnosticCandidate> findings)
     {
         return findings
-            .Where(finding => !string.IsNullOrWhiteSpace(finding.Code))
-            .GroupBy(finding => finding.Code, StringComparer.Ordinal)
+            .Where(finding => !string.IsNullOrWhiteSpace(finding.Finding.Code))
+            .GroupBy(finding => finding.Finding.Code, StringComparer.Ordinal)
             .Select(group => group
-                .OrderByDescending(finding => SeverityRank(finding.Severity))
-                .ThenByDescending(finding => Math.Clamp(finding.Confidence, 0, 1))
+                .OrderByDescending(finding => SeverityRank(finding.Finding.Severity))
+                .ThenByDescending(finding => Math.Clamp(finding.Finding.Confidence, 0, 1))
                 .First())
-            .OrderByDescending(finding => SeverityRank(finding.Severity))
-            .ThenByDescending(finding => Math.Clamp(finding.Confidence, 0, 1))
-            .ThenBy(finding => finding.Code, StringComparer.Ordinal)
+            .OrderByDescending(finding => SeverityRank(finding.Finding.Severity))
+            .ThenByDescending(finding => Math.Clamp(finding.Finding.Confidence, 0, 1))
+            .ThenBy(finding => finding.Finding.Code, StringComparer.Ordinal)
             .Take(MaximumFindings)
-            .Select(finding => finding with
-            {
-                Confidence = Math.Clamp(finding.Confidence, 0, 1),
-                Evidence = (finding.Evidence ?? [])
-                    .Take(MaximumEvidencePerFinding)
-                    .Select(evidence => evidence with
-                    {
-                        Excerpt = Bound(evidence.Excerpt),
-                    })
-                    .ToArray(),
-            })
+            .Select(finding => new NormalizedCandidate(
+                finding.Finding with
+                {
+                    Confidence = Math.Clamp(finding.Finding.Confidence, 0, 1),
+                    Evidence = (finding.Finding.Evidence ?? [])
+                        .Take(MaximumEvidencePerFinding)
+                        .Select(evidence => evidence with
+                        {
+                            Excerpt = Bound(evidence.Excerpt),
+                        })
+                        .ToArray(),
+                },
+                finding.Metadata))
             .ToArray();
     }
 
@@ -234,4 +375,18 @@ public sealed class DiagnosticsWorkflow(IGameStatusRegistry games)
             ? singleLine
             : singleLine[..MaximumExcerptCharacters] + "…";
     }
+
+    private sealed record ResolvedInstance(
+        string InstanceId,
+        LauncherInstanceView? Instance,
+        string? TargetVersion,
+        IReadOnlyDictionary<string, string>? GameFacts);
+
+    private sealed record DiagnosticCandidate(
+        DiagnosticFinding Finding,
+        DiagnosticFindingMetadata Metadata);
+
+    private sealed record NormalizedCandidate(
+        DiagnosticFinding Finding,
+        DiagnosticFindingMetadata Metadata);
 }

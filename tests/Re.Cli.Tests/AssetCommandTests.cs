@@ -1,12 +1,13 @@
-using Re.LauncherHost;
 using System.IO.Compression;
-using System.Text.Json;
 using System.Security.Cryptography;
+using System.Text.Json;
 using FluentAssertions;
 using Re.Abi;
 using Re.Contracts.Commands;
 using Re.Host;
+using Re.LauncherHost;
 using Re.Modules;
+using Re.Modules.Assets;
 using Re.Modules.Management;
 using Re.Product;
 using Re.Testing;
@@ -183,6 +184,70 @@ public sealed class AssetCommandTests
             result.Succeeded.Should().BeFalse();
             result.Error!.Code.Should().Be("asset.digest-mismatch");
             Directory.Exists(deployment.AssetRoot).Should().BeFalse();
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task DiagnosticsPackInstallsListsRefusesApplyAndRemoves()
+    {
+        var directory = Directory.CreateTempSubdirectory("rl-asset-diag-");
+        try
+        {
+            var archive = Path.Combine(directory.FullName, "rules.zip");
+            CreateZip(
+                archive,
+                ("assets.json", """
+                    {"schemaVersion":1,"id":"library.diagnostics","version":"1.0.0",
+                     "kind":"diagnostics","displayName":"Library rules","entry":"rules.json"}
+                    """),
+                ("rules.json", """
+                    {"schemaVersion":1,"kind":"diagnostics-rule-pack","id":"library.diagnostics",
+                     "version":"1.0.0","displayName":"Library rules","namespace":"library",
+                     "gameIds":["eco:example"],
+                     "rules":[{"id":"log.boom","severity":"error","title":"Boom","detail":"Boom detail",
+                       "match":[{"all":[{"literal":"BOOM"}]}]}]}
+                    """));
+            var deployment = new ModuleDeployment(
+                Path.Combine(directory.FullName, "user-modules"),
+                ModuleTrustPolicy.Permissive);
+            var host = new PluginHost(
+                new InMemoryStore(), new InMemoryEvents(), new InMemoryJobs(), new InMemorySecretVault());
+            host.AddPlugin(
+                AssetManagementPlugin.Id,
+                new AssetManagementPlugin(deployment),
+                TrustLevel.Trusted);
+            await host.BuildAsync();
+
+            var installed = await Dispatch<AssetInstallInput>(
+                host,
+                "re.modules/asset.install",
+                new AssetInstallInput(archive, await Sha256Async(archive)));
+            installed.Succeeded.Should().BeTrue(installed.Error?.Message);
+
+            var listed = await Dispatch<AssetListInput>(
+                host, "re.modules/asset.list", new AssetListInput());
+            listed.Succeeded.Should().BeTrue();
+
+            var applied = await Dispatch<AssetApplyInput>(
+                host, "re.modules/asset.apply",
+                new AssetApplyInput("library.diagnostics"));
+            applied.Succeeded.Should().BeFalse();
+            applied.Error!.Code.Should().Be(AssetPackageErrorCodes.NotApplicable);
+            File.Exists(Path.Combine(deployment.AssetRoot, "current.json")).Should().BeFalse();
+
+            var current = await Dispatch<AssetCurrentInput>(
+                host, "re.modules/asset.current", new AssetCurrentInput());
+            current.Succeeded.Should().BeTrue();
+            current.Payload.Should().BeOfType<AssetCurrentView>().Which.Current.Should().BeNull();
+
+            var removed = await Dispatch<AssetRemoveInput>(
+                host, "re.modules/asset.remove", new AssetRemoveInput("library.diagnostics"));
+            removed.Succeeded.Should().BeTrue(removed.Error?.Message);
+            Directory.Exists(Path.Combine(deployment.AssetRoot, "library.diagnostics")).Should().BeFalse();
         }
         finally
         {

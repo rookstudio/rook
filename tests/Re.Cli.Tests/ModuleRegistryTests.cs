@@ -523,6 +523,234 @@ public sealed class ModuleRegistryTests
     }
 
     [Fact]
+    public async Task RegistryInstall_InstallsSignedDiagnosticsAssetWithVerifiedRevocation()
+    {
+        using var fixture = new RegistryFixture();
+        var archive = fixture.WriteAssetPackage(
+            "library.diagnostics",
+            "1.0.0",
+            "library.diagnostics",
+            "1.0.0",
+            "diagnostics",
+            "rules.json",
+            DiagnosticsRules("library.diagnostics"));
+        var entry = fixture.Entry(
+            "library.diagnostics",
+            "1.0.0",
+            packageId: "library.diagnostics") with
+        { Kind = "assets" };
+        var path = fixture.WriteRegistry(signed: true, entry);
+        var revocationPath = WriteRevocation(fixture);
+        var policy = new ModuleTrustPolicy(ModuleTrustMode.Permissive, fixture.KeyPath)
+        {
+            RevocationPath = revocationPath,
+        };
+        var rl = await fixture.HarnessAsync(path, trustPolicy: policy);
+
+        var installed = await rl.RunAsync(
+            "--json", "module", "registry", "install", "library.diagnostics", "--registry", path);
+
+        installed.Exit.Should().Be(0, Because(installed));
+        using var document = JsonDocument.Parse(installed.Written.Trim());
+        var data = document.RootElement.GetProperty("data");
+        var asset = data.GetProperty("assets").EnumerateArray().Single();
+        asset.GetProperty("id").GetString().Should().Be("library.diagnostics");
+        asset.GetProperty("kind").GetString().Should().Be("diagnostics");
+        data.GetProperty("revocation").GetString().Should().Be("fresh");
+
+        var assetRoot = Path.Combine(fixture.Base, "assets");
+        File.Exists(Path.Combine(
+                assetRoot, "library.diagnostics", "1.0.0", "rules.json"))
+            .Should().BeTrue();
+        var receiptPath = Path.Combine(assetRoot, ".receipts", "library.diagnostics.json");
+        File.Exists(receiptPath).Should().BeTrue();
+        using var receipt = JsonDocument.Parse(File.ReadAllText(receiptPath));
+        receipt.RootElement.GetProperty("origin").GetString().Should().Be("registry");
+        receipt.RootElement.GetProperty("registrySigned").GetBoolean().Should().BeTrue();
+        receipt.RootElement.GetProperty("sha256").GetString()
+            .Should().Be(entry.Package.Sha256.ToLowerInvariant());
+        receipt.RootElement.GetProperty("sha256").GetString()
+            .Should().Be(ModuleTrustVerifier.ComputeSha256(archive));
+    }
+
+    [Fact]
+    public async Task RegistryInstall_SignedIndexSignedChildAssetFailsClosedWithoutRevocationEvidence()
+    {
+        using var fixture = new RegistryFixture();
+        fixture.WriteAssetPackage(
+            "library.diagnostics",
+            "1.0.0",
+            "library.diagnostics",
+            "1.0.0",
+            "diagnostics",
+            "rules.json",
+            DiagnosticsRules("library.diagnostics"));
+        var child = fixture.WriteRegistry(
+            signed: true,
+            fixture.Entry(
+                "library.diagnostics",
+                "1.0.0",
+                packageId: "library.diagnostics") with
+            { Kind = "assets" });
+        var index = fixture.WriteSignedIndex(("child", "Child registry", child));
+        var rl = await fixture.HarnessAsync(index);
+
+        var installed = await rl.RunAsync(
+            "module", "registry", "install", "library.diagnostics", "--registry", index);
+
+        installed.Exit.Should().NotBe(0);
+        installed.Written.Should().Contain("verified revocation");
+        var assetRoot = Path.Combine(fixture.Base, "assets");
+        Directory.Exists(Path.Combine(assetRoot, "library.diagnostics")).Should().BeFalse();
+        File.Exists(Path.Combine(assetRoot, ".receipts", "library.diagnostics.json")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task RegistryInstall_SignedIndexSignedChildAssetRecordsRegistrySignedReceipt()
+    {
+        using var fixture = new RegistryFixture();
+        fixture.WriteAssetPackage(
+            "library.diagnostics",
+            "1.0.0",
+            "library.diagnostics",
+            "1.0.0",
+            "diagnostics",
+            "rules.json",
+            DiagnosticsRules("library.diagnostics"));
+        var entry = fixture.Entry(
+            "library.diagnostics",
+            "1.0.0",
+            packageId: "library.diagnostics") with
+        { Kind = "assets" };
+        var child = fixture.WriteRegistry(signed: true, entry);
+        var index = fixture.WriteSignedIndex(("child", "Child registry", child));
+        var policy = new ModuleTrustPolicy(ModuleTrustMode.Permissive, fixture.KeyPath)
+        {
+            RevocationPath = WriteRevocation(fixture),
+        };
+        var rl = await fixture.HarnessAsync(index, trustPolicy: policy);
+
+        var installed = await rl.RunAsync(
+            "module", "registry", "install", "library.diagnostics", "--registry", index);
+
+        installed.Exit.Should().Be(0, Because(installed));
+        var assetRoot = Path.Combine(fixture.Base, "assets");
+        var receiptPath = Path.Combine(assetRoot, ".receipts", "library.diagnostics.json");
+        File.Exists(receiptPath).Should().BeTrue();
+        using var receipt = JsonDocument.Parse(File.ReadAllText(receiptPath));
+        receipt.RootElement.GetProperty("registrySigned").GetBoolean().Should().BeTrue();
+        receipt.RootElement.GetProperty("origin").GetString().Should().Be("registry");
+        receipt.RootElement.GetProperty("sha256").GetString()
+            .Should().Be(entry.Package.Sha256.ToLowerInvariant());
+    }
+
+    [Fact]
+    public async Task RegistryInstall_RefusesDiagnosticsAssetWithMismatchedManifestIdentity()
+    {
+        using var fixture = new RegistryFixture();
+        fixture.WriteAssetPackage(
+            "library.expected",
+            "1.0.0",
+            "library.other",
+            "1.0.0",
+            "diagnostics",
+            "rules.json",
+            DiagnosticsRules("library.other"));
+        var entry = fixture.Entry(
+            "library.expected",
+            "1.0.0",
+            packageId: "library.expected") with
+        { Kind = "assets" };
+        var path = fixture.WriteRegistry(signed: true, entry);
+        var policy = new ModuleTrustPolicy(ModuleTrustMode.Permissive, fixture.KeyPath)
+        {
+            RevocationPath = WriteRevocation(fixture),
+        };
+        var rl = await fixture.HarnessAsync(path, trustPolicy: policy);
+
+        var installed = await rl.RunAsync(
+            "module", "registry", "install", "library.expected", "--registry", path);
+
+        installed.Exit.Should().NotBe(0);
+        installed.Written.Should().Contain("identifies");
+        var assetRoot = Path.Combine(fixture.Base, "assets");
+        Directory.Exists(Path.Combine(assetRoot, "library.other")).Should().BeFalse();
+        Directory.Exists(Path.Combine(assetRoot, "library.expected")).Should().BeFalse();
+        File.Exists(Path.Combine(assetRoot, ".receipts", "library.expected.json")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task RegistryInstall_RefusesRevokedDiagnosticsAsset()
+    {
+        using var fixture = new RegistryFixture();
+        fixture.WriteAssetPackage(
+            "library.diagnostics",
+            "1.0.0",
+            "library.diagnostics",
+            "1.0.0",
+            "diagnostics",
+            "rules.json",
+            DiagnosticsRules("library.diagnostics"));
+        var entry = fixture.Entry(
+            "library.diagnostics",
+            "1.0.0",
+            packageId: "library.diagnostics") with
+        { Kind = "assets" };
+        var path = fixture.WriteRegistry(signed: true, entry);
+        var revocationPath = WriteRevocation(
+            fixture,
+            new ModuleRevocationEntry(
+                "library.diagnostics",
+                "1.0.0",
+                entry.Package.Sha256,
+                "withdrawn"));
+        var policy = new ModuleTrustPolicy(ModuleTrustMode.Permissive, fixture.KeyPath)
+        {
+            RevocationPath = revocationPath,
+        };
+        var rl = await fixture.HarnessAsync(path, trustPolicy: policy);
+
+        var installed = await rl.RunAsync(
+            "module", "registry", "install", "library.diagnostics", "--registry", path);
+
+        installed.Exit.Should().NotBe(0);
+        installed.Written.Should().Contain("revoked");
+        var assetRoot = Path.Combine(fixture.Base, "assets");
+        Directory.Exists(Path.Combine(assetRoot, "library.diagnostics")).Should().BeFalse();
+        File.Exists(Path.Combine(assetRoot, ".receipts", "library.diagnostics.json")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task RegistryInstall_SignedAssetFailsClosedWithoutRevocationEvidence()
+    {
+        using var fixture = new RegistryFixture();
+        fixture.WriteAssetPackage(
+            "library.diagnostics",
+            "1.0.0",
+            "library.diagnostics",
+            "1.0.0",
+            "diagnostics",
+            "rules.json",
+            DiagnosticsRules("library.diagnostics"));
+        var path = fixture.WriteRegistry(
+            signed: true,
+            fixture.Entry(
+                "library.diagnostics",
+                "1.0.0",
+                packageId: "library.diagnostics") with
+            { Kind = "assets" });
+        var rl = await fixture.HarnessAsync(path);
+
+        var installed = await rl.RunAsync(
+            "module", "registry", "install", "library.diagnostics", "--registry", path);
+
+        installed.Exit.Should().NotBe(0);
+        installed.Written.Should().Contain("verified revocation");
+        var assetRoot = Path.Combine(fixture.Base, "assets");
+        Directory.Exists(Path.Combine(assetRoot, "library.diagnostics")).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task RegistryInstall_RefusesAPackageWhoseArchiveDigestDoesNotMatch()
     {
         using var fixture = new RegistryFixture();
@@ -1351,6 +1579,28 @@ public sealed class ModuleRegistryTests
         return document.RootElement.GetProperty("version").GetString()!;
     }
 
+    private static string DiagnosticsRules(string id) =>
+        $$"""
+        {"schemaVersion":1,"kind":"diagnostics-rule-pack","id":"{{id}}","version":"1.0.0",
+         "displayName":"Library rules","namespace":"library","gameIds":["eco:example"],
+         "rules":[{"id":"log.boom","severity":"error","title":"Boom","detail":"Boom detail",
+           "match":[{"all":[{"literal":"BOOM"}]}]}]}
+        """;
+
+    private static string WriteRevocation(
+        RegistryFixture fixture,
+        params ModuleRevocationEntry[] entries)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var document = new ModuleRevocationDocument(
+            IssuedAt: now,
+            ExpiresAt: now.AddDays(30),
+            Revoked: entries);
+        var path = Path.Combine(fixture.Base, "revocations.json");
+        File.WriteAllText(path, document.Sign(fixture.Key).ToSignedJson());
+        return path;
+    }
+
     private static string Because(SurfaceFixture.Captured captured) =>
         captured.Exit == 0
             ? string.Empty
@@ -1417,6 +1667,45 @@ public sealed class ModuleRegistryTests
             IReadOnlyList<string>? after = null) =>
             WriteSource(
                 id, version, entry, assemblyType, after, registryDistribution: false);
+
+        public string WriteAssetPackage(
+            string id,
+            string version,
+            string manifestId,
+            string manifestVersion,
+            string kind,
+            string entry,
+            string payload,
+            string? extraName = null)
+        {
+            var source = Path.Combine(Base, "asset-source-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(source);
+            File.WriteAllText(
+                Path.Combine(source, "assets.json"),
+                JsonSerializer.Serialize(new
+                {
+                    schemaVersion = 1,
+                    id = manifestId,
+                    version = manifestVersion,
+                    kind,
+                    displayName = "Asset package",
+                    entry,
+                }));
+            File.WriteAllText(Path.Combine(source, entry), payload);
+            if (extraName is not null)
+                File.WriteAllText(Path.Combine(source, extraName), "extra");
+            var archive = Path.Combine(Packages, $"{id}-{version}.tar.gz");
+            var tar = archive + ".tar";
+            TarFile.CreateFromDirectory(source, tar, includeBaseDirectory: true);
+            using (var input = File.OpenRead(tar))
+            using (var output = File.Create(archive))
+            using (var gzip = new GZipStream(output, CompressionLevel.SmallestSize))
+            {
+                input.CopyTo(gzip);
+            }
+            File.Delete(tar);
+            return archive;
+        }
 
         public string WriteBundledModule(string id, string version)
         {
@@ -1566,6 +1855,31 @@ public sealed class ModuleRegistryTests
                     .ToArray());
         }
 
+        public string WriteSignedIndex(
+            params (string Id, string Name, string RegistryPath)[] registries)
+        {
+            var now = DateTimeOffset.UtcNow;
+            var entries = registries
+                .Select(registry => new ModuleRegistryIndexEntry(
+                    registry.Id,
+                    registry.Name,
+                    Path.GetRelativePath(Base, registry.RegistryPath)
+                        .Replace(Path.DirectorySeparatorChar, '/'),
+                    "Test publisher",
+                    Sha256: Convert.ToHexStringLower(
+                        SHA256.HashData(File.ReadAllBytes(registry.RegistryPath)))))
+                .ToArray();
+            var document = new ModuleRegistryIndexDocument(
+                Name: "Test signed index",
+                IssuedAt: now,
+                ExpiresAt: now.AddDays(30),
+                Registries: entries);
+            var signed = document with { Signature = SignIndex(document) };
+            var path = Path.Combine(Base, "signed-index.json");
+            File.WriteAllText(path, JsonSerializer.Serialize(signed));
+            return path;
+        }
+
         public string WriteIndex(
             params (string Id, string Name, string RegistryPath)[] registries)
         {
@@ -1620,14 +1934,15 @@ public sealed class ModuleRegistryTests
 
         public async Task<SurfaceFixture.CliHarness> HarnessAsync(
             string registry,
-            string? bundledRoot = null)
+            string? bundledRoot = null,
+            ModuleTrustPolicy? trustPolicy = null)
         {
             var services = new ModuleServices();
             services.Provide(new ProductPaths(Base, Base, Base));
             var plugin = new ModuleManagementPlugin(
                 new ModuleDeployment(
                     Root,
-                    new ModuleTrustPolicy(ModuleTrustMode.Permissive, KeyPath),
+                    trustPolicy ?? new ModuleTrustPolicy(ModuleTrustMode.Permissive, KeyPath),
                     bundledRoot is null ? null : [bundledRoot]),
                 services);
             return await SurfaceFixture.BuildCliAsync(

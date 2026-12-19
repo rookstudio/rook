@@ -1,9 +1,14 @@
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Re.Abi;
 using Re.Application.Diagnostics;
 using Re.Cli.App;
+using Re.Module.Sdk;
+using Re.Modules.Assets;
 using Re.Product;
 
 namespace Re.Cli.Tests;
@@ -172,6 +177,134 @@ public sealed class DiagnoseCommandTests
 
         result.Succeeded.Should().BeFalse();
         result.Error!.Code.Should().Be(DiagnosticErrorCodes.InvalidReport);
+    }
+
+    [Fact]
+    public async Task CliDiagnoseMergesInstalledPackFindingsWithCompiledFindings()
+    {
+        var directory = Directory.CreateTempSubdirectory("rl-diagnose-pack-");
+        try
+        {
+            var instanceRoot = Path.Combine(directory.FullName, "instance");
+            Directory.CreateDirectory(Path.Combine(instanceRoot, "logs"));
+            var log = Path.Combine(instanceRoot, "logs", "latest.log");
+            await File.WriteAllTextAsync(
+                log,
+                "ERROR BOOM Authorization: Bearer abcdefghijklmnop\n");
+            var assetRoot = Path.Combine(directory.FullName, "assets");
+            var archive = Path.Combine(directory.FullName, "pack.zip");
+            using (var stream = File.Create(archive))
+            using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
+            {
+                WriteZipEntry(zip, "assets.json", """
+                    {"schemaVersion":1,"id":"library.diagnostics","version":"1.0.0",
+                     "kind":"diagnostics","displayName":"Library rules","entry":"rules.json"}
+                    """);
+                WriteZipEntry(zip, "rules.json", """
+                    {"schemaVersion":1,"kind":"diagnostics-rule-pack","id":"library.diagnostics",
+                     "version":"1.0.0","displayName":"Library rules","namespace":"library",
+                     "gameIds":["eco:example"],
+                     "rules":[{"id":"log.boom","severity":"error","title":"Pack boom",
+                       "detail":"Pack boom detail",
+                       "match":[{"all":[{"literal":"BOOM"}]}],
+                       "next":{"kind":"view-source","sourceKind":"session-log"}}]}
+                    """);
+            }
+            await using (var hashStream = File.OpenRead(archive))
+            {
+                var sha = Convert.ToHexString(await SHA256.HashDataAsync(hashStream))
+                    .ToLowerInvariant();
+                await new AssetPackageInstaller(assetRoot).InstallAsync(archive, sha);
+            }
+
+            var game = new PackGame(
+                [
+                    new DiagnosticSource(
+                        "log",
+                        DiagnosticSourceKinds.SessionLog,
+                        log,
+                        "latest.log")
+                    {
+                        Root = instanceRoot,
+                    },
+                ]);
+            var registry = new GameStatusRegistry();
+            registry.Add(game);
+            var harness = await SurfaceFixture.BuildCliAsync(
+                SurfaceFixture.ConfigDir(),
+                (DiagnosticsProductPlugin.Id,
+                    new DiagnosticsProductPlugin(
+                        registry,
+                        new DiagnosticPackCatalog(assetRoot, DiagnosticPackRevocation.None)),
+                    TrustLevel.Trusted));
+
+            var result = await harness.RunAsync(
+                "--json", "diagnose", "--game", "eco:example", "--instance", "main");
+
+            result.Exit.Should().Be(0, result.Written);
+            using var document = JsonDocument.Parse(result.Written.Trim());
+            var data = document.RootElement.GetProperty("data");
+            var findings = data.GetProperty("findings").EnumerateArray().ToArray();
+            findings.Select(finding => finding.GetProperty("code").GetString())
+                .Should().Equal("library.log.boom", "test.compiled");
+            var packFinding = findings[0];
+            packFinding.GetProperty("title").GetString().Should().Be("Pack boom");
+            var excerpt = packFinding.GetProperty("evidence").EnumerateArray().Single()
+                .GetProperty("excerpt").GetString();
+            excerpt.Should().NotContain("abcdefghijklmnop").And.Contain("[redacted]");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private static void WriteZipEntry(ZipArchive zip, string name, string content)
+    {
+        var entry = zip.CreateEntry(name);
+        using var writer = new StreamWriter(entry.Open());
+        writer.Write(content);
+    }
+
+    private sealed class PackGame(IReadOnlyList<DiagnosticSource> sources) : IGameStatus, IDiagnostics
+    {
+        public string Id => "eco:example";
+
+        public string GameId => Id;
+
+        public string DisplayName => "Example";
+
+        public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
+            Task.FromResult(new GameStatus(Id, DisplayName, true, "ready", [])
+            {
+                Instances =
+                [
+                    new LauncherInstanceView(
+                        "main", "Main", Id, "1.20.4",
+                        Selected: true, Installed: true, PendingInstall: false, AccountId: null),
+                ],
+                SelectedInstanceId = "main",
+            });
+
+        public Task<IReadOnlyList<DiagnosticSource>> ListSourcesAsync(
+            string instanceId,
+            CancellationToken ct = default) => Task.FromResult(sources);
+
+        public Task<DiagnosticReport> DiagnoseAsync(
+            DiagnosticRequest request,
+            CancellationToken ct = default) =>
+            Task.FromResult(new DiagnosticReport(
+                Id,
+                request.InstanceId,
+                "2026-01-01T00:00:00Z",
+                [
+                    new DiagnosticFinding(
+                        "test.compiled",
+                        DiagnosticSeverities.Warning,
+                        "Compiled warning",
+                        "Compiled detail"),
+                ],
+                []));
     }
 
     private static LauncherInstanceView Instance(string id) => new(

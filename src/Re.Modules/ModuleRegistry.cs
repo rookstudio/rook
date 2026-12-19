@@ -1,9 +1,9 @@
 using System.Globalization;
-using Re.GameKit;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Re.GameKit;
 using Re.Module.Sdk;
 
 namespace Re.Modules;
@@ -162,16 +162,38 @@ public sealed class ModuleRegistry
     /// registry has one source; a federated index has one per child registry.</summary>
     public IReadOnlyList<ModuleRegistrySource> Sources { get; }
 
+    /// <summary>True when this registry document itself carried a verified signature, or for a
+    /// combined catalog when every child registry did. A combined catalog's own document has no
+    /// signature field, so surfaces must read this verified provenance instead of re-deriving
+    /// signedness from <see cref="Document"/>.</summary>
+    public bool Signed { get; }
+
+    private readonly IReadOnlyDictionary<string, bool> _sourceSigned;
+
     private ModuleRegistry(
         ModuleRegistryDocument document,
         string source,
         bool stale,
-        IReadOnlyList<ModuleRegistrySource>? sources = null)
+        bool signed,
+        IReadOnlyList<ModuleRegistrySource>? sources = null,
+        IReadOnlyDictionary<string, bool>? sourceSigned = null)
     {
         Document = document;
         Source = source;
         Stale = stale;
+        Signed = signed;
         Sources = sources ?? [new ModuleRegistrySource(document.Name, source, stale, null)];
+        _sourceSigned = sourceSigned
+            ?? new Dictionary<string, bool>(StringComparer.Ordinal) { [source] = signed };
+    }
+
+    /// <summary>True when <paramref name="entry"/> came from a registry document whose signature
+    /// was verified. A federated catalog keeps signedness per child source.</summary>
+    public bool IsSigned(ModuleRegistryEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        var origin = entry.Origin ?? Source;
+        return _sourceSigned.TryGetValue(origin, out var signed) ? signed : Signed;
     }
 
     /// <summary>Builds a transport-only registry from a local lockfile. The lock is not a trust
@@ -208,7 +230,7 @@ public sealed class ModuleRegistry
             IssuedAt: DateTimeOffset.UnixEpoch,
             ExpiresAt: DateTimeOffset.MaxValue,
             Modules: entries);
-        return new ModuleRegistry(locked, source, stale: false);
+        return new ModuleRegistry(locked, source, stale: false, signed: false);
     }
 
     /// <summary>Merges verified registries into one catalog. The index is the trust boundary:
@@ -229,8 +251,12 @@ public sealed class ModuleRegistry
         var entries = new List<ModuleRegistryEntry>();
         var seen = new Dictionary<string, ModuleRegistryEntry>(StringComparer.Ordinal);
         var sources = new List<ModuleRegistrySource>();
+        var sourceSigned = new Dictionary<string, bool>(StringComparer.Ordinal);
         foreach (var registry in registries)
         {
+            sourceSigned[registry.Source] = sourceSigned.TryGetValue(registry.Source, out var prior)
+                ? prior && registry.Signed
+                : registry.Signed;
             sources.Add(new ModuleRegistrySource(
                 registry.Document.Name,
                 registry.Source,
@@ -273,7 +299,8 @@ public sealed class ModuleRegistry
             IssuedAt: issued,
             ExpiresAt: expires,
             Modules: entries);
-        return new ModuleRegistry(document, source, stale, sources);
+        var signed = registries.Count > 0 && registries.All(registry => registry.Signed);
+        return new ModuleRegistry(document, source, stale, signed, sources, sourceSigned);
     }
 
     /// <summary>Loads a registry from a file. The source path is retained for relative package URLs.</summary>
@@ -467,7 +494,8 @@ public sealed class ModuleRegistry
             return null;
         }
 
-        return new ModuleRegistry(document, source, stale);
+        var signed = !string.IsNullOrWhiteSpace(document.Signature);
+        return new ModuleRegistry(document, source, stale, signed);
     }
 
     /// <summary>Parses and verifies a registry document against a single key.</summary>

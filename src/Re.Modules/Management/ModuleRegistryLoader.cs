@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
-using Re.GameKit;
 using System.Text;
 using System.Text.Json;
+using Re.GameKit;
 using Re.Module.Sdk;
 using Re.Modules;
 using Re.Platform.Local;
@@ -14,7 +14,8 @@ internal sealed record ModuleRegistryLoad(
     ModuleRegistry? Registry,
     string Source,
     string? Warning,
-    string? Error);
+    string? Error,
+    bool Signed = false);
 
 /// <summary>A verified package archive on disk, or the reason it could not be obtained.</summary>
 internal sealed record ModulePackageDownload(string? Path, string? Error);
@@ -134,7 +135,7 @@ internal sealed class ModuleRegistryLoader
         var warning = read.FromCache && read.Error is not null
             ? $"{read.Error} Using the cached registry."
             : UnsignedWarning(registry);
-        return new ModuleRegistryLoad(registry, source, warning, null);
+        return new ModuleRegistryLoad(registry, source, warning, null, registry.Signed);
     }
 
     private async Task<ModuleRegistryLoad> LoadIndexAsync(
@@ -248,7 +249,7 @@ internal sealed class ModuleRegistryLoader
         }
 
         var warning = warnings.Count == 0 ? null : string.Join(" ", warnings);
-        return new ModuleRegistryLoad(combined, source, warning, null);
+        return new ModuleRegistryLoad(combined, source, warning, null, combined.Signed);
     }
 
     /// <summary>Downloads one registry package, verifying its whole-archive digest before returning

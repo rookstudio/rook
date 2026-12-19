@@ -352,7 +352,24 @@ internal sealed class AcmeGameStatus(...) : IGameStatus, IDiagnostics
 
 `DiagnosticsWorkflow` validates the declared paths, clamps the request and normalizes the report.
 `rl diagnose --game <id> --instance <id>` is the neutral surface; `--strict` makes error findings
-fail the command. The game owns the rules and excerpts; the platform owns the report shape.
+fail the command. The game owns the compiled rules and excerpts; the platform owns the report shape
+and also evaluates installed data-only diagnostics rule packs over the same declared sources.
+
+Set `DiagnosticSource.Root` to the absolute instance or game directory that contains each declared
+path. Host rule evaluation accepts a source only when its path is strictly inside `Root` and the
+source and its parent chain contain no link or reparse point; a source without a root is skipped
+with a bounded warning (compiled game findings still run). A `session-output` source may omit
+`Root` only when its path equals the latest verified `ILaunchSessionOutputs` file under the runtime
+launch-output root. Rule packs never name files: only declared sources of text kinds (`session-log`,
+`game-log`, `crash-report`, `system`, `session-output`) are read, and `config` is never evaluated by
+rules. Source reads are bounded to the newest 2000 lines, 512 KiB and 2000 characters per line.
+
+For pack filters, publish the standard instance `Facts` keys `loader` and `side` on
+`LauncherInstanceView` (`side` is `client` or `server`; `loader` is a lowercase token such as
+`fabric`; a game may keep its display label in `loaderSummary`). `gameVersion` comes from `LauncherInstanceView.GameVersion` (or the matching target
+version), and `os`/`arch` are host-computed. A rule with a loader, side or version filter does not
+match when the corresponding fact is absent: the platform fails closed and never guesses from a
+display label or path.
 
 A game may also implement `ICaptureSource` on the same status object. It declares the absolute
 directories that hold screenshots or clips, the instance each directory belongs to, and the

@@ -6,15 +6,17 @@ using Re.Vocab.Core;
 
 namespace Re.Cli.App;
 
-/// <summary>Runs a game's diagnostic capability. The game owns the files and rules; this adapter
-/// resolves the one game, validates the bounded request through <see cref="DiagnosticsWorkflow"/>,
-/// and projects stable findings into a table and typed payload.</summary>
+/// <summary>Runs a game's diagnostic capability and installed diagnostics rule packs. The game
+/// owns its compiled rules and declared files; this adapter resolves the one game, validates the
+/// bounded request and pack evaluation through <see cref="DiagnosticsWorkflow"/>, and projects
+/// stable findings into a table and typed payload.</summary>
 [Payload(typeof(DiagnosticReport))]
 [Command("re.platform/diagnose", Summary = "Diagnose a game instance",
     Description =
-        "Reads only the diagnostic sources the game declares for one instance and returns stable "
-        + "cause ids with bounded evidence. It never launches the game, writes a file or reaches "
-        + "the network.",
+        "Reads only the diagnostic sources the game declares for one instance plus installed "
+        + "diagnostics rule packs filtered by game, loader, side, design and source kind. Returns "
+        + "stable cause ids with bounded redacted evidence. It never launches the game, writes a "
+        + "file or reaches the network.",
     Examples = new[] { "rl diagnose --game eco:example --instance main",
         "rl diagnose --game eco:example --instance main --strict --json" })]
 internal sealed class DiagnoseCommand(IDiagnosticOperations service)
@@ -32,14 +34,19 @@ internal sealed record DiagnoseInput(
     [property: Flag("--strict", help: "Fail the command when any finding has error severity.")]
     bool Strict = false);
 
-internal sealed class DiagnosticsProductPlugin(IGameStatusRegistry games) : IPlugin
+internal sealed class DiagnosticsProductPlugin(
+    IGameStatusRegistry games,
+    DiagnosticPackCatalog? packs = null,
+    ILaunchSessionOutputs? launchOutputs = null,
+    string? launchOutputRoot = null) : IPlugin
 {
     internal static readonly PluginId Id = new("re.platform.diagnostics");
 
     public void Configure(IPluginBuilder builder)
     {
         builder.Export<IDiagnosticOperations>(_ =>
-            new DiagnosticOperationsAdapter(new DiagnosticsWorkflow(games)));
+            new DiagnosticOperationsAdapter(
+                new DiagnosticsWorkflow(games, packs, launchOutputs, launchOutputRoot)));
         builder.AddCommand<DiagnoseCommand, DiagnoseInput, ProductCommandResult>();
     }
 

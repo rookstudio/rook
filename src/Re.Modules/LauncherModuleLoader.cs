@@ -244,6 +244,15 @@ public sealed class LauncherModuleSet : IDisposable
     /// probed. Empty on the legacy authority-null path.</summary>
     internal List<ModuleReleaseRefusal> ReleaseRefusals { get; } = [];
 
+    /// <summary>Typed official add-on refusals recorded before any candidate was deduped,
+    /// ordered, snapshotted, loaded or probed. Kept separate from host release refusals so the
+    /// host-owned official store is never treated as a legacy user folder.</summary>
+    internal List<OfficialAddonRefusal> OfficialAddonRefusals { get; } = [];
+
+    /// <summary>Non-fatal official add-on observations, such as a malformed active record or a
+    /// disabled add-on snapshot, while the bundled modules keep loading.</summary>
+    internal List<string> OfficialAddonWarnings { get; } = [];
+
     /// <summary>Non-fatal load observations that are worth surfacing but must not keep the
     /// platform from starting, such as a module carrying a <c>Re.*</c> assembly the loader could
     /// not classify as shared or module-owned. The copy keeps loading from the module directory.</summary>
@@ -541,9 +550,10 @@ public static class LauncherModuleLoader
         ModuleRevocationList? revocations = null,
         string? snapshotCacheRoot = null,
         string? activeCommandRoot = null,
-        IModuleRevocationAdmissionGate? revocationGate = null) =>
+        IModuleRevocationAdmissionGate? revocationGate = null,
+        OfficialAddonAuthority? officialAddonAuthority = null) =>
         LoadCore([root], services, trustPolicy, now, availableModuleIds, revocations,
-            snapshotCacheRoot, activeCommandRoot, authority, revocationGate);
+            snapshotCacheRoot, activeCommandRoot, authority, revocationGate, officialAddonAuthority);
 
     /// <summary>Release-authority admission seam over multiple roots. Root order never authorizes
     /// a directory: every candidate must independently match its exact release inventory entry
@@ -558,9 +568,10 @@ public static class LauncherModuleLoader
         ModuleRevocationList? revocations = null,
         string? snapshotCacheRoot = null,
         string? activeCommandRoot = null,
-        IModuleRevocationAdmissionGate? revocationGate = null) =>
+        IModuleRevocationAdmissionGate? revocationGate = null,
+        OfficialAddonAuthority? officialAddonAuthority = null) =>
         LoadCore(roots, services, trustPolicy, now, availableModuleIds, revocations,
-            snapshotCacheRoot, activeCommandRoot, authority, revocationGate);
+            snapshotCacheRoot, activeCommandRoot, authority, revocationGate, officialAddonAuthority);
 
     private static LauncherModuleSet LoadCore(
         IReadOnlyList<string> roots,
@@ -572,7 +583,8 @@ public static class LauncherModuleLoader
         string? snapshotCacheRoot,
         string? activeCommandRoot,
         ModuleReleaseAuthority? authority,
-        IModuleRevocationAdmissionGate? revocationGate)
+        IModuleRevocationAdmissionGate? revocationGate,
+        OfficialAddonAuthority? officialAddonAuthority = null)
     {
         StartupTrace.Mark("loader: start");
         if (services.Find<AccountProviderRegistry>() is null)
@@ -591,6 +603,8 @@ public static class LauncherModuleLoader
         var result = new LauncherModuleSet { GenerationId = Guid.NewGuid().ToString("n") };
         var dynamicSources = services.Find<DynamicCommandSourceRegistry>();
         result.AttachDynamicSourceRegistry(dynamicSources);
+        var policy = trustPolicy ?? ModuleTrustPolicy.Permissive;
+        var effectiveNow = now ?? DateTimeOffset.UtcNow;
         var manifests = new List<ModuleManifest>();
         var candidateDirectories = new List<string>();
         foreach (var root in roots)
@@ -608,7 +622,11 @@ public static class LauncherModuleLoader
             }
         }
 
-        if (authority is null)
+        var admittedHostEntries = new Dictionary<string, ModuleReleaseInventoryEntry>(StringComparer.Ordinal);
+        var admittedAddonEntries = new Dictionary<string, OfficialAddonInventoryEntry>(StringComparer.Ordinal);
+        var hostDirectories = new Dictionary<string, string>(StringComparer.Ordinal);
+        var addonDirectories = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (authority is null && officialAddonAuthority is null)
         {
             foreach (var directory in candidateDirectories)
             {
@@ -623,84 +641,233 @@ public static class LauncherModuleLoader
         }
         else
         {
-            // Release admission is decided before dedupe, ordering, dependency resolution,
-            // snapshot lookup or any PE/CLR probing. A directory enters the candidate set only
-            // when its manifest id resolves to an exact host release entry whose bytes match and
-            // whose physical path is inside the verified release image.
-            var classified = new List<(string Directory, ModuleReleaseInventoryEntry Entry)>();
-            foreach (var directory in candidateDirectories)
+            // Host release admission and official add-on admission are decided before dedupe,
+            // ordering, dependency resolution, snapshot lookup or any PE/CLR probing. A host
+            // candidate enters only with an exact protected release entry inside the verified
+            // release root; an official add-on enters only from the host-owned
+            // content-addressed store with an exact signed inventory entry.
+            if (authority is not null)
             {
-                var match = authority.CheckDirectory(directory);
-                if (!match.IsReleaseMember
-                    || match.Entry is null
-                    || !string.Equals(
-                        match.Entry.Role,
-                        ModuleReleaseInventoryEntry.HostRole,
-                        StringComparison.Ordinal))
+                var classified = new List<(string Directory, ModuleReleaseInventoryEntry Entry)>();
+                foreach (var directory in candidateDirectories)
                 {
-                    if (match.IsReleaseMember)
+                    var match = authority.CheckDirectory(directory);
+                    if (!match.IsReleaseMember
+                        || match.Entry is null
+                        || !string.Equals(
+                            match.Entry.Role,
+                            ModuleReleaseInventoryEntry.HostRole,
+                            StringComparison.Ordinal))
                     {
-                        match = new ModuleReleaseInventoryMatch(
-                            ReleaseInventoryStatus.Reserved,
-                            ReleaseInventoryReason.NonHostRole,
-                            match.Entry,
-                            match.Entry is null
-                                ? $"Module directory '{directory}' has no release inventory entry."
-                                : $"Module '{match.Entry.Id}' is recorded in the release inventory "
-                                  + $"with role '{match.Entry.Role}', not "
-                                  + $"'{ModuleReleaseInventoryEntry.HostRole}'.");
+                        if (match.IsReleaseMember)
+                        {
+                            match = new ModuleReleaseInventoryMatch(
+                                ReleaseInventoryStatus.Reserved,
+                                ReleaseInventoryReason.NonHostRole,
+                                match.Entry,
+                                match.Entry is null
+                                    ? $"Module directory '{directory}' has no release inventory entry."
+                                    : $"Module '{match.Entry.Id}' is recorded in the release inventory "
+                                      + $"with role '{match.Entry.Role}', not "
+                                      + $"'{ModuleReleaseInventoryEntry.HostRole}'.");
+                        }
+                        RecordReleaseRefusal(result, authority, directory, match);
+                        if (officialAddonAuthority is not null
+                            && officialAddonAuthority.TryReservePlainCopy(directory, out var reserve)
+                            && reserve.Entry is not null)
+                        {
+                            result.OfficialAddonRefusals.Add(new OfficialAddonRefusal(
+                                directory,
+                                reserve.Entry.Id,
+                                reserve.Entry,
+                                reserve.Status,
+                                reserve.Reason,
+                                reserve.Error
+                                ?? $"Official add-on '{reserve.Entry.Id}' must load from the "
+                                   + "host-owned content-addressed store."));
+                        }
+                        continue;
                     }
-                    RecordReleaseRefusal(result, authority, directory, match);
-                    continue;
+
+                    classified.Add((directory, match.Entry));
                 }
 
-                classified.Add((directory, match.Entry));
-            }
-
-            // One inventory id reserves exactly one host directory. If two directories match the
-            // same exact entry, refuse both rather than admitting whichever root or name came
-            // first.
-            var admittedDirectories = new List<(string Directory, ModuleReleaseInventoryEntry Entry)>();
-            foreach (var group in classified.GroupBy(item => item.Entry.Id, StringComparer.Ordinal))
-            {
-                var items = group.ToArray();
-                if (items.Length > 1)
+                // One inventory id reserves exactly one host directory. If two directories match
+                // the same exact entry, refuse both rather than admitting whichever root or name
+                // came first.
+                var admittedDirectories = new List<(string Directory, ModuleReleaseInventoryEntry Entry)>();
+                foreach (var group in classified.GroupBy(item => item.Entry.Id, StringComparer.Ordinal))
                 {
-                    foreach (var item in items)
+                    var items = group.ToArray();
+                    if (items.Length > 1)
+                    {
+                        foreach (var item in items)
+                        {
+                            RecordReleaseRefusal(
+                                result,
+                                authority,
+                                item.Directory,
+                                new ModuleReleaseInventoryMatch(
+                                    ReleaseInventoryStatus.Mismatch,
+                                    ReleaseInventoryReason.EntryMismatch,
+                                    item.Entry,
+                                    $"Module '{item.Entry.Id}' matches more than one release "
+                                    + $"directory; '{item.Directory}' is refused because a reserved "
+                                    + "release id admits one directory."));
+                        }
+                        continue;
+                    }
+                    admittedDirectories.Add(items[0]);
+                }
+
+                foreach (var (directory, entry) in admittedDirectories)
+                {
+                    if (!ModuleManifestReader.TryRead(directory, out var manifest, out var error))
                     {
                         RecordReleaseRefusal(
                             result,
                             authority,
-                            item.Directory,
+                            directory,
                             new ModuleReleaseInventoryMatch(
-                                ReleaseInventoryStatus.Mismatch,
-                                ReleaseInventoryReason.EntryMismatch,
-                                item.Entry,
-                                $"Module '{item.Entry.Id}' matches more than one release "
-                                + $"directory; '{item.Directory}' is refused because a reserved "
-                                + "release id admits one directory."));
+                                ReleaseInventoryStatus.Invalid,
+                                ReleaseInventoryReason.InvalidManifest,
+                                entry,
+                                error));
+                        continue;
                     }
-                    continue;
+                    manifests.Add(manifest);
+                    admittedHostEntries[manifest.Id] = entry;
+                    hostDirectories[manifest.Id] = directory;
                 }
-                admittedDirectories.Add(items[0]);
+            }
+            else if (officialAddonAuthority is not null)
+            {
+                // Mixed development composition without a host inventory still refuses plain
+                // copies of ids the verified official add-on snapshot reserves.
+                foreach (var directory in candidateDirectories)
+                {
+                    if (!ModuleManifestReader.TryRead(directory, out var manifest, out var error))
+                    {
+                        result.Errors.Add(error);
+                        continue;
+                    }
+                    if (officialAddonAuthority.TryReservePlainCopy(directory, out var reserve)
+                        && reserve.Entry is not null)
+                    {
+                        RecordOfficialAddonRefusal(result, directory, reserve, addError: true);
+                        continue;
+                    }
+                    manifests.Add(manifest);
+                }
             }
 
-            foreach (var (directory, entry) in admittedDirectories)
+            if (officialAddonAuthority is not null)
             {
-                if (!ModuleManifestReader.TryRead(directory, out var manifest, out var error))
+                var active = officialAddonAuthority.DiscoverActiveDirectories(out var activeErrors);
+                foreach (var activeError in activeErrors)
                 {
-                    RecordReleaseRefusal(
-                        result,
-                        authority,
-                        directory,
-                        new ModuleReleaseInventoryMatch(
-                            ReleaseInventoryStatus.Invalid,
-                            ReleaseInventoryReason.InvalidManifest,
-                            entry,
-                            error));
-                    continue;
+                    result.OfficialAddonWarnings.Add(activeError);
+                    result.Warnings.Add(activeError);
                 }
-                manifests.Add(manifest);
+                foreach (var (_, directory) in active)
+                {
+                    var match = officialAddonAuthority.CheckDirectory(
+                        directory,
+                        policy,
+                        effectiveNow,
+                        revocations);
+                    if (!match.IsAdmitted || match.Entry is null)
+                    {
+                        RecordOfficialAddonRefusal(result, directory, match, addError: true);
+                        continue;
+                    }
+                    if (!ModuleManifestReader.TryRead(
+                            directory,
+                            out var manifest,
+                            out var manifestError))
+                    {
+                        RecordOfficialAddonRefusal(
+                            result,
+                            directory,
+                            new OfficialAddonMatch(
+                                OfficialAddonAdmissionStatus.Invalid,
+                                OfficialAddonAdmissionReason.InvalidManifest,
+                                match.Entry,
+                                match.SignerSha256,
+                                manifestError),
+                            addError: true);
+                        continue;
+                    }
+                    if (!string.Equals(manifest.Id, match.Entry.Id, StringComparison.Ordinal))
+                    {
+                        RecordOfficialAddonRefusal(
+                            result,
+                            directory,
+                            new OfficialAddonMatch(
+                                OfficialAddonAdmissionStatus.Mismatch,
+                                OfficialAddonAdmissionReason.EntryMismatch,
+                                match.Entry,
+                                match.SignerSha256,
+                                $"Official add-on store directory '{directory}' declares id "
+                                + $"'{manifest.Id}', not '{match.Entry.Id}'."),
+                            addError: true);
+                        continue;
+                    }
+                    if (admittedAddonEntries.ContainsKey(manifest.Id))
+                    {
+                        RecordOfficialAddonRefusal(
+                            result,
+                            directory,
+                            new OfficialAddonMatch(
+                                OfficialAddonAdmissionStatus.Reserved,
+                                OfficialAddonAdmissionReason.DuplicateId,
+                                match.Entry,
+                                match.SignerSha256,
+                                $"Official add-on '{manifest.Id}' is active more than once; "
+                                + $"'{directory}' is refused."),
+                            addError: true);
+                        continue;
+                    }
+                    manifests.Add(manifest);
+                    admittedAddonEntries[manifest.Id] = match.Entry;
+                    addonDirectories[manifest.Id] = directory;
+                }
+            }
+
+            foreach (var duplicateId in admittedHostEntries.Keys
+                         .Intersect(admittedAddonEntries.Keys, StringComparer.Ordinal)
+                         .ToArray())
+            {
+                var hostEntry = admittedHostEntries[duplicateId];
+                var addonEntry = admittedAddonEntries[duplicateId];
+                var hostDirectory = hostDirectories[duplicateId];
+                var addonDirectory = addonDirectories[duplicateId];
+                RecordReleaseRefusal(
+                    result,
+                    authority!,
+                    hostDirectory,
+                    new ModuleReleaseInventoryMatch(
+                        ReleaseInventoryStatus.Reserved,
+                        ReleaseInventoryReason.EntryMismatch,
+                        hostEntry,
+                        $"Module '{duplicateId}' is admitted by both the host release inventory and "
+                        + "the official add-on inventory; both are refused."));
+                RecordOfficialAddonRefusal(
+                    result,
+                    addonDirectory,
+                    new OfficialAddonMatch(
+                        OfficialAddonAdmissionStatus.Reserved,
+                        OfficialAddonAdmissionReason.ReservedId,
+                        addonEntry,
+                        null,
+                        $"Official add-on '{duplicateId}' collides with a reserved host release "
+                        + "id; both are refused."),
+                    addError: true);
+                manifests.RemoveAll(manifest => string.Equals(manifest.Id, duplicateId, StringComparison.Ordinal));
+                admittedHostEntries.Remove(duplicateId);
+                admittedAddonEntries.Remove(duplicateId);
+                hostDirectories.Remove(duplicateId);
+                addonDirectories.Remove(duplicateId);
             }
         }
 
@@ -755,15 +922,6 @@ public static class LauncherModuleLoader
             StartupTrace.Mark($"loader: manifests {manifests.Count}");
         if (manifests.Count == 0)
             return result;
-
-        // A declared command root can be served without registering every other module. Roots
-        // live in contributes.games[].roots and contributes.commandRoots; unknown and platform
-        // roots keep the full composition.
-        var activeModuleIds = ActiveModuleIds(manifests, activeCommandRoot);
-        if (activeModuleIds is not null && StartupTrace.IsEnabled)
-            StartupTrace.Mark($"loader: active modules {activeModuleIds.Count}");
-
-        var policy = trustPolicy ?? ModuleTrustPolicy.Permissive;
         if (!string.IsNullOrWhiteSpace(policy.ConfigurationError))
             result.Errors.Add(policy.ConfigurationError);
 
@@ -841,6 +999,26 @@ public static class LauncherModuleLoader
         }
 
         StartupTrace.Mark("loader: policy/revocation");
+        if (officialAddonAuthority is not null && admittedAddonEntries.Count > 0)
+        {
+            ValidateOfficialAddonDependencies(
+                manifests,
+                admittedHostEntries,
+                admittedAddonEntries,
+                result);
+        }
+        if (manifests.Count == 0)
+            return result;
+        if (StartupTrace.IsEnabled)
+            StartupTrace.Mark($"loader: manifests {manifests.Count}");
+
+        // A declared command root can be served without registering every other module. Roots
+        // live in contributes.games[].roots and contributes.commandRoots; unknown and platform
+        // roots keep the full composition.
+        var activeModuleIds = ActiveModuleIds(manifests, activeCommandRoot);
+        if (activeModuleIds is not null && StartupTrace.IsEnabled)
+            StartupTrace.Mark($"loader: active modules {activeModuleIds.Count}");
+
         var unique = new List<ModuleManifest>(manifests.Count);
         var seenIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var manifest in manifests)
@@ -858,9 +1036,12 @@ public static class LauncherModuleLoader
         foreach (var manifest in unique)
             ReportUnclassifiedAssemblies(manifest, result.Warnings);
 
-        // With release authority, the dependency closure may only see admitted release members;
-        // externally-declared availability cannot substitute for a refused or unlisted module.
-        var dependencyAvailability = authority is null ? availableModuleIds : null;
+        // With a host release or official add-on authority, the dependency closure may only see
+        // admitted authority members; externally-declared availability cannot substitute for a
+        // refused or unlisted module.
+        var dependencyAvailability = authority is null && officialAddonAuthority is null
+            ? availableModuleIds
+            : null;
         var ordered = Order(unique, result.Errors, dependencyAvailability);
         var seenPluginIds = new HashSet<PluginId>();
         var seenProbeIds = new HashSet<string>(StringComparer.Ordinal);
@@ -1028,6 +1209,40 @@ public static class LauncherModuleLoader
                 result.Errors.Add(snapshotTrust.Error);
                 LauncherModuleSet.TryDeleteDirectory(snapshot);
                 continue;
+            }
+
+            if (officialAddonAuthority is not null
+                && admittedAddonEntries.TryGetValue(manifest.Id, out var officialEntry))
+            {
+                var snapshotOfficial = officialAddonAuthority.MatchPackage(
+                    snapshot,
+                    policy,
+                    effectiveNow,
+                    revocations);
+                if (!snapshotOfficial.IsAdmitted
+                    || snapshotOfficial.Entry is null
+                    || !string.Equals(
+                        snapshotOfficial.Entry.TreeDigest,
+                        officialEntry.TreeDigest,
+                        StringComparison.Ordinal))
+                {
+                    result.Errors.Add(
+                        snapshotOfficial.Error
+                        ?? $"Official add-on '{manifest.Id}' snapshot no longer matches the "
+                           + "verified official add-on inventory entry; refusing before load.");
+                    if (snapshotOfficial.Entry is not null)
+                    {
+                        result.OfficialAddonRefusals.Add(new OfficialAddonRefusal(
+                            manifest.Directory,
+                            manifest.Id,
+                            snapshotOfficial.Entry,
+                            snapshotOfficial.Status,
+                            snapshotOfficial.Reason,
+                            snapshotOfficial.Error ?? "Official add-on snapshot verification failed."));
+                    }
+                    LauncherModuleSet.TryDeleteDirectory(snapshot);
+                    continue;
+                }
             }
 
             var abi = ModuleAbi.Inspect(snapshotPath);
@@ -1686,6 +1901,149 @@ public static class LauncherModuleLoader
 
     /// <summary>Records one refused directory as both a concise startup error and a typed refusal
     /// entry, without touching snapshots or loading any assembly.</summary>
+    /// <summary>Resolves every official add-on dependency pin to an admitted host release member
+    /// or admitted official add-on with the exact version and descriptor digest. A manifest
+    /// requirement must be pinned unless it is an optional dependency with no admitted provider.
+    /// Failures remove the dependent and repeat so a refused transitive target cannot stay
+    /// reachable through another add-on.</summary>
+    private static void ValidateOfficialAddonDependencies(
+        List<ModuleManifest> manifests,
+        IReadOnlyDictionary<string, ModuleReleaseInventoryEntry> hostEntries,
+        Dictionary<string, OfficialAddonInventoryEntry> addonEntries,
+        LauncherModuleSet result)
+    {
+        var changed = true;
+        while (changed)
+        {
+            changed = false;
+            var manifestById = manifests
+                .GroupBy(manifest => manifest.Id, StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+            var available = new Dictionary<string, (string Version, string DescriptorDigest)>(
+                StringComparer.Ordinal);
+            foreach (var (id, entry) in hostEntries)
+            {
+                if (manifestById.ContainsKey(id))
+                    available[id] = (entry.Version, entry.DescriptorDigest);
+            }
+            foreach (var (id, entry) in addonEntries)
+            {
+                if (manifestById.ContainsKey(id))
+                    available[id] = (entry.Version, entry.DescriptorDigest);
+            }
+
+            foreach (var id in addonEntries.Keys.OrderBy(id => id, StringComparer.Ordinal).ToArray())
+            {
+                var entry = addonEntries[id];
+                if (!manifestById.TryGetValue(id, out var manifest))
+                {
+                    addonEntries.Remove(id);
+                    changed = true;
+                    continue;
+                }
+                string? failure = null;
+                var pinnedIds = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var pin in entry.Dependencies)
+                {
+                    if (!OfficialAddonInventory.TryParseDependency(
+                            pin,
+                            out var dependencyId,
+                            out var dependencyVersion,
+                            out var dependencyDigest))
+                    {
+                        failure = $"Official add-on '{id}' has invalid dependency pin '{pin}'.";
+                        break;
+                    }
+                    pinnedIds.Add(dependencyId);
+                    if (!available.TryGetValue(dependencyId, out var target))
+                    {
+                        failure = $"Official add-on '{id}' dependency pin '{pin}' does not resolve "
+                            + "to an admitted release or official add-on entry.";
+                        break;
+                    }
+                    if (!string.Equals(target.Version, dependencyVersion, StringComparison.Ordinal)
+                        || !string.Equals(
+                            target.DescriptorDigest,
+                            dependencyDigest,
+                            StringComparison.Ordinal))
+                    {
+                        failure = $"Official add-on '{id}' dependency pin '{pin}' does not match "
+                            + $"the admitted version/descriptor for '{dependencyId}'.";
+                        break;
+                    }
+                }
+                if (failure is null)
+                {
+                    foreach (var requirement in manifest.Requirements())
+                    {
+                        if (pinnedIds.Contains(requirement.Id))
+                            continue;
+                        if (requirement.Optional && !available.ContainsKey(requirement.Id))
+                            continue;
+                        failure = $"Official add-on '{id}' dependency '{requirement.Id}' is not "
+                            + "pinned by its approved official add-on inventory closure.";
+                        break;
+                    }
+                }
+                if (failure is null)
+                    continue;
+                manifests.RemoveAll(candidate =>
+                    string.Equals(candidate.Id, id, StringComparison.Ordinal));
+                addonEntries.Remove(id);
+                result.Errors.Add(failure);
+                result.OfficialAddonRefusals.Add(new OfficialAddonRefusal(
+                    manifest.Directory,
+                    id,
+                    entry,
+                    OfficialAddonAdmissionStatus.Mismatch,
+                    OfficialAddonAdmissionReason.DependencyMismatch,
+                    failure));
+                changed = true;
+            }
+        }
+    }
+
+    /// <summary>Records one official add-on refusal as a concise diagnostic and a typed refusal
+    /// without touching snapshots or loading any assembly.</summary>
+    private static void RecordOfficialAddonRefusal(
+        LauncherModuleSet result,
+        string directory,
+        OfficialAddonMatch match,
+        bool addError)
+    {
+        var error = match.Error;
+        if (string.IsNullOrWhiteSpace(error))
+        {
+            error = match.Status switch
+            {
+                OfficialAddonAdmissionStatus.NotListed =>
+                    $"Official add-on directory '{directory}' is not listed in the verified "
+                    + "official add-on inventory; refused.",
+                OfficialAddonAdmissionStatus.Reserved =>
+                    $"Official add-on directory '{directory}' is reserved or is a plain copy; refused.",
+                OfficialAddonAdmissionStatus.OutsideStore =>
+                    $"Official add-on directory '{directory}' is outside the host-owned official "
+                    + "add-on store; refused.",
+                OfficialAddonAdmissionStatus.Mismatch =>
+                    $"Official add-on directory '{directory}' does not match its official add-on "
+                    + "inventory entry; refused.",
+                OfficialAddonAdmissionStatus.Invalid =>
+                    $"Official add-on directory '{directory}' could not be validated against the "
+                    + "official add-on inventory; refused.",
+                _ => $"Official add-on directory '{directory}' is not an admitted official add-on; refused.",
+            };
+        }
+        if (addError)
+            result.Errors.Add(error);
+        result.OfficialAddonRefusals.Add(new OfficialAddonRefusal(
+            directory,
+            match.Entry?.Id,
+            match.Entry,
+            match.Status,
+            match.Reason,
+            error));
+    }
+
     private static void RecordReleaseRefusal(
         LauncherModuleSet result,
         ModuleReleaseAuthority authority,

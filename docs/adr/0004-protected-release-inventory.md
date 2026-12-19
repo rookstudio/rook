@@ -33,6 +33,48 @@ Status: accepted · Owner: rook · Read next: [Module isolation](../module-sandb
    separate disposable profile with fixtures and the same runner, limits and broker. Release
    members are replaced by launcher update and restart; in-process revocation cannot recall
    executed code.
+6. Signed first-party optional modules may execute in-process only when a detached,
+   independently versioned, update-key-signed `official-addons` snapshot authorizes their exact
+   bytes. The snapshot is a strict canonical JSON document for one channel with an explicit
+   `rid`, `hostContractVersion` and `kind: rook.official-addons`; every entry declares the exact
+   `official-addon` role, id, version, assembly, entry, package digest, canonical descriptor
+   digest, sealed file-tree digest/count/bytes, transitive dependency closure pins and minimum host
+   API. It is signed over its canonical unsigned body by the existing update-role key
+   (`OfficialTrust.UpdatePublicKeyPem` or `RL_UPDATE_TRUST_KEY`, with one previous anchor from
+   `RL_UPDATE_PREVIOUS_TRUST_KEY` during a rotation window). Module, registry and enrollment keys
+   never authorize this snapshot. Generation and verification run from an explicit package
+   allowlist (`Re.ReleaseInventory official-addons build|sign|verify`), never a directory
+   auto-discovery.
+7. The accepted snapshot and its independent monotonic watermark live in durable profile trust
+   state below `trust/official-addons/<channel>/` (snapshot, detached `.sig`/optional `.sig.next`
+   and watermark recording channel, generation and canonical digest), separate from revocation
+   state and user modules. Acceptance verifies signature, canonical shape, RID/contract, freshness
+   and reserved-id overlap before promotion, serializes through a cross-process lock and writes
+   the watermark last. Equal-generation conflicting digests, older generations and rollbacks are
+   refused; the cached signature is re-verified at every startup/generation. Missing, corrupt,
+   expired or unavailable evidence disables only the official add-on branch while the bundled
+   composition continues; there is no embedded add-on seed. No cross-document generation floor is
+   invented between this snapshot and the revocation format.
+8. Admission requires the candidate to sit in the host-owned content-addressed store
+   `<user-modules>/.official/store/<treeDigest>/<id>`, match one exact inventory entry, carry a
+   valid signature-version-6 package signature whose verified signer matches an official
+   enrollment domain (`authority: official`) whose namespace contains the id, pass the existing
+   revocation gate, resolve every dependency pin to an admitted release or official add-on entry
+   with the exact version/descriptor digest, and match the exact descriptor, file tree, byte
+   counts, entry metadata, RID and host API. Plain `<user-modules>/<id>` copies, symlinks/traversal,
+   unlisted files, duplicates across roots, revoked or stale evidence and role substitution are
+   refused before CLR probing or loading. Discovery, registry rows, manifest distribution, trust
+   history and receipts never grant authority; they remain audit and discovery data.
+9. Official add-on registry installs require an offer from a signed registry
+   (`ModuleRegistry.IsSigned`) and stage/verify the archive digest, package signature, descriptor,
+   file tree and exact inventory entry before atomically promoting verified bytes into the
+   content-addressed store; local directory/archive installs for an approved add-on id are refused
+   because they cannot prove registry provenance. Updates and rollbacks install only an exact
+   inventory-approved version, and failed installs/updates leave the previous active pointer and
+   bytes intact. Withdrawing an approved version requires publishing a higher-generation signed
+   snapshot; it disables admission on the next generation/startup, and already-executed in-process
+   code is recalled only by process replacement/restart. Receipts record archive, descriptor,
+   tree, inventory generation and signer for audit only.
 
 ## Ownership and custody
 
@@ -44,6 +86,8 @@ ownership assignments in [key custody](../key-custody.md#sandbox-plan-ownership-
 ## Consequences
 
 First-party and third-party executable packages share the guest threat model unless a small,
-reviewed release member is needed. Any capability that needs host execution must be added to the
-protected release image through launcher review; packaging metadata and signing keys never
-promote a package to host privilege.
+reviewed release member is needed. A signed official add-on snapshot is a narrow, update-key
+approved positive allowlist for exact first-party optional package bytes; it does not turn an
+arbitrary registry package, local directory copy or publisher signature into host authority.
+Any capability that needs host execution must be added to the protected release image through
+launcher review; packaging metadata and signing keys never promote a package to host privilege.

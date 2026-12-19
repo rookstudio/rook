@@ -45,7 +45,7 @@ contracts; a game name does not appear in core or in the launcher's shared compo
 | `src/Re.Daemon` | internal, not a standalone package | Typed daemon process host: per-run authentication and handshake, session dispatch over the application core and generation manager, bounded streams and daemon control. |
 | `src/Re.Daemon.Client` | internal, not a standalone package | Typed daemon client: connection/reconnect, operation handles, `IApplicationApi` proxy, control lifecycle and detached process launcher. |
 | `src/Re.Cli.App` | executable (`rl`) | Thin entrypoint: runs `Re.LauncherHost` and contributes the CLI platform product plugin set; references no game. |
-| `src/Re.Modules` | internal | Host-side module loader, manifest trust verification, local deployment, registry client and the `rl module *` management surface. The module contract itself lives in `Re.Module.Contracts`. |
+| `src/Re.Modules` | internal | Host-side module loader, manifest trust verification, release-inventory and signed official-add-on admission authority, content-addressed add-on store, local deployment, registry client and the `rl module *` management surface. The module contract itself lives in `Re.Module.Contracts`. |
 | `src/Re.Module.Contracts` | packable | Module contract assembly and thin package: entry contract, conformance, product/account/share seams, progress and operation contracts. No host or native dependencies. |
 | `src/Re.Module.Testing` | packable test host | Deterministic test host and contract-dispatch surface over an in-memory platform for a module's own acceptance suite. The package carries its private host/CLI/test assemblies and depends on `Re.Module.Contracts`; it is not a second launcher and not a sandbox. |
 | `src/Re.Module.Sdk` | packable authoring facade | Thin authoring package: contract facade plus manifest schema. It carries no host, kernel, application, UI, rendering, database or native implementation dependency. |
@@ -62,7 +62,11 @@ contracts; a game name does not appear in core or in the launcher's shared compo
 
 1. The host discovers modules from bundled, user and registry roots.
 2. The loader verifies the manifest, the declared host API generation, the assembly stamp, the file
-   digests and, under pinned trust, the signature and revocation state.
+   digests and, under pinned trust, the signature and revocation state. Bundled release members
+   are admitted by the protected release inventory; optional first-party official add-ons are
+   admitted only from the host-owned content-addressed store under `<user-modules>/.official/`
+   when an exact update-key-signed snapshot entry approves them. Other external executable
+   packages remain guest-only.
 3. A module's `Configure` runs in the launcher process and contributes commands, product plugins,
    game status and adapters.
 4. The kernel executes declared filesystem, network and process effects with a journal and

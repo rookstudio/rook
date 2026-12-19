@@ -10,7 +10,7 @@ linked specifications; ADRs record choices, not status.
 | [0001](0001-local-first-identity.md) | Local identity is product data; Rook ID is reserved for an optional account |
 | [0002](0002-module-isolation.md) | Discover modules as data and execute them on demand |
 | [0003](0003-generated-contract-and-descriptors.md) | One generated contract and canonical descriptor for guests and release members |
-| [0004](0004-protected-release-inventory.md) | Protected release inventory is the sole in-process authority; external packages are guest-only |
+| [0004](0004-protected-release-inventory.md) | Protected release inventory and update-key-signed official add-on allowlist are the in-process execution authorities; external packages are guest-only |
 | [0005](0005-catalog-generations-and-read-models.md) | Versioned catalog generations and host-owned read models |
 | [0006](0006-host-owned-authority-and-broker.md) | Host-owned authority, broker, approval tickets and shared revocation ordering |
 | [0007](0007-linux-first-platform-qualification.md) | Qualify Linux x86-64 first and report unavailable profiles honestly |

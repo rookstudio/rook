@@ -3,11 +3,13 @@
 Status: current · Owner: rook · Read next: [key-custody.md](key-custody.md), [proposed isolation boundary](module-sandbox.md)
 
 Rook modules are trusted startup code. This page is the authoritative boundary. Signatures,
-manifests, the protected release inventory and scoped services decide admission and accidental
-sharing; they are not a sandbox. Contract 5 accepts only `in-process` execution: the legacy
-`ModuleExecution.Isolated` / `RL_MODULE_WORKER` self-hosted worker path is removed. In production,
-only exact members of the protected release inventory may enter the in-process host; external
-executable packages are guest-only and remain unopened until a qualified sandbox runner admits them.
+manifests, the protected release inventory, the signed official add-on allowlist and scoped
+services decide admission and accidental sharing; they are not a sandbox. Contract 5 accepts only
+`in-process` execution: the legacy `ModuleExecution.Isolated` / `RL_MODULE_WORKER` self-hosted
+worker path is removed. In production, only exact members of the protected release inventory or
+exact store members approved by the update-key-signed official add-on snapshot may enter the
+in-process host; other external executable packages are guest-only and remain unopened until a
+qualified sandbox runner admits them.
 
 Private-key custody and CI-only release signing are covered in [key-custody.md](key-custody.md).
 
@@ -39,6 +41,29 @@ Private-key custody and CI-only release signing are covered in [key-custody.md](
   unreadable configured anchor fails closed before any entry is trusted. A missing, tampered or
   expired-beyond-grace list refuses pinned startup. Startup itself never fetches; audit, verify and
   registry install do.
+- An official first-party optional module executes in-process only from the host-owned
+  content-addressed store below `<user-modules>/.official/store/<treeDigest>/<id>` and only when
+  an exact `official-addon` entry in a verified update-key-signed snapshot approves its id,
+  version, package digest, canonical descriptor digest, sealed file tree, host contract/RID,
+  host API and full dependency closure. The detached signature verifies with
+  `OfficialTrust.UpdatePublicKeyPem` / `RL_UPDATE_TRUST_KEY` (plus one previous anchor from
+  `RL_UPDATE_PREVIOUS_TRUST_KEY` during rotation); module, registry and enrollment keys never
+  authorize the snapshot. The verified package signature must also match an enrolled official
+  domain (`authority: official`) publisher fingerprint and namespace, and the existing revocation
+  gate still clears the manifest. The cached snapshot lives under
+  `trust/official-addons/<channel>/inventory.v1.json` with its detached signatures and an
+  independent monotonic `watermark.json` (channel, generation, canonical digest); acceptance is
+  locked, verified before promotion, rejects rollbacks and same-generation conflicts, reverifies
+  the signature on startup and has no embedded seed. Missing, corrupt or expired add-on evidence
+  disables only the add-on branch while bundled modules continue; production requires the
+  protected release inventory and the existing revocation/enrollment fail-closed behavior is
+  unchanged. The signed snapshot is never derived from directory scanning, registry metadata,
+  manifest distribution, trust history or receipts. Plain `<user-modules>/<id>` copies, symlinks,
+  unlisted files, duplicates and reserved bundled-id collisions are refused before CLR probing.
+  Registry installs for an approved add-on require a signed registry offer and promote verified
+  bytes into the content-addressed store; local installs of an approved add-on id are refused.
+  Withdrawal disables admission on the next generation/startup; already-executed in-process code
+  is recalled only by process replacement.
 - The loader records what it actually verified (`unsigned`, `digest-only`, `signed`, `revoked`) and
   does not call an invalid package "signed" because a field says so.
 - `ModuleOptions.Configuration` exposes only names declared in the manifest's `settings` list.
@@ -122,5 +147,6 @@ only code you trust. Contract 5 has no isolated-mode label or self-hosted worker
 sandbox still requires an OS-confined worker with a typed capability RPC and must not be described
 as present; external executable packages stay guest-only.
 
-The signed revocation and trust-history surfaces reduce accidental and stale admissions. They do not
-turn a trusted extension into a sandbox.
+The signed revocation, official add-on allowlist and trust-history surfaces reduce accidental and
+stale admissions. They do not turn a trusted extension into a sandbox; a withdrawn official
+add-on is refused on the next generation/startup, not revoked from already-running code.

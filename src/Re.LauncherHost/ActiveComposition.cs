@@ -58,6 +58,11 @@ internal static class ActiveComposition
             runtime.StartupRevocationError,
             moduleLaunchExtensions: runtime.LaunchExtensions);
         StartupTrace.Mark("pre-load");
+        var officialAddons = runtime.LoadOfficialAddons(
+            moduleTrust,
+            DateTimeOffset.UtcNow,
+            runtime.StartupEnrollment,
+            runtime.RevocationGate);
         var modules = runtime.ReleaseInventoryError is null
             ? LauncherModuleLoader.Load(
                 runtime.ModuleDeployment.LoadRoots,
@@ -67,8 +72,10 @@ internal static class ActiveComposition
                 revocations: runtime.StartupRevocations,
                 revocationGate: runtime.RevocationGate,
                 snapshotCacheRoot: Path.Combine(paths.Cache, "module-snapshots"),
-                activeCommandRoot: ActiveCommandRoot(args))
+                activeCommandRoot: ActiveCommandRoot(args),
+                officialAddonAuthority: officialAddons.Authority)
             : HostRuntime.RefusedModuleSet(runtime.ReleaseInventoryError);
+        HostRuntime.RecordOfficialAddonState(modules, officialAddons);
         await using var moduleLifetime = new ActiveModuleLifetime(runtime, modules);
         StartupTrace.Mark("modules loaded");
         // Passive readers pin the catalog generation derived only from admitted manifests. A failed

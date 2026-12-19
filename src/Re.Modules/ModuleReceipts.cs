@@ -31,6 +31,19 @@ internal sealed record ModuleReceipt(
 
     /// <summary>The whole-archive SHA-256 named by the signed registry, when available.</summary>
     public string? ArchiveSha256 { get; init; }
+
+    /// <summary>The canonical descriptor digest bound by an official add-on inventory entry, when
+    /// this install is an approved official add-on. Audit evidence only.</summary>
+    public string? DescriptorDigest { get; init; }
+
+    /// <summary>The sealed file-tree digest bound by an official add-on inventory entry.</summary>
+    public string? TreeDigest { get; init; }
+
+    /// <summary>The official add-on inventory generation that approved this exact install.</summary>
+    public long? InventoryGeneration { get; init; }
+
+    /// <summary>The enrolled official publisher signer fingerprint verified for the package.</summary>
+    public string? Signer { get; init; }
 }
 
 /// <summary>Reads and writes the writable root's receipt directory and names the delivery

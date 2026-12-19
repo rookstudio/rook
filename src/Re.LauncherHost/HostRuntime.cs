@@ -29,6 +29,12 @@ namespace Re.LauncherHost;
 
 internal sealed record HostRuntimeCreation(HostRuntime? Runtime, string? RecoveryError);
 
+internal sealed record OfficialAddonRuntimeState(
+    OfficialAddonAuthority? Authority,
+    string? Error,
+    string? Warning,
+    string Channel);
+
 /// <summary>The process-scoped launcher services shared by the active CLI, the daemon host and
 /// every daemon module generation. Constructing it never loads module code; compositions build
 /// their own plugin hosts and module services over these one-per-process services.</summary>
@@ -81,6 +87,16 @@ internal sealed class HostRuntime : IDisposable
     internal ModuleRevocationList? StartupRevocations { get; init; }
     internal IModuleRevocationAdmissionGate? RevocationGate { get; init; }
     internal string? StartupRevocationError { get; init; }
+    internal ModuleDomainEnrollmentDocument? StartupEnrollment { get; init; }
+    internal OfficialAddonAuthority? OfficialAddons { get; init; }
+    internal string? OfficialAddonError { get; init; }
+    internal string? OfficialAddonWarning { get; init; }
+    internal OfficialAddonUpdateAnchors? OfficialAddonAnchors { get; init; }
+    internal string OfficialAddonChannel { get; init; } = "stable";
+    internal string? OfficialAddonSource { get; init; }
+    internal IReadOnlySet<string> OfficialAddonReservedIds { get; init; } =
+        new HashSet<string>(StringComparer.Ordinal);
+    internal IOfficialAddonRefresh? OfficialAddonRefresh { get; init; }
     internal bool MachineReadable { get; init; }
     internal IProgress<OperationProgress>? OperationProgress { get; init; }
     internal required Func<PluginId, TrustLevel, TrustLevel> ClampTrust { get; init; }
@@ -209,7 +225,7 @@ internal sealed class HostRuntime : IDisposable
         // a cache exists, a missing, stale or unreadable list refuses modules rather than silently running
         // a withdrawn one.
         var revocationCache = Path.Combine(paths.Cache, ModuleRevocationFeed.CacheFileName);
-        var (startupRevocations, startupRevocationGate, startupRevocationError) =
+        var (startupRevocations, startupRevocationGate, startupEnrollment, startupRevocationError) =
             ReadRevocationAdmission(moduleTrust, revocationCache);
         if (File.Exists(revocationCache) || moduleTrust.Mode == ModuleTrustMode.Pinned)
             moduleTrust = moduleTrust with { RequireRevocation = true };
@@ -274,6 +290,49 @@ internal sealed class HostRuntime : IDisposable
                 + "development/test run.";
         }
 
+        var officialChannelText = Environment.GetEnvironmentVariable(
+            OfficialAddonEnvironment.ChannelVariable);
+        if (string.IsNullOrWhiteSpace(officialChannelText))
+            officialChannelText = Setting(ProductSettingKeys.UpdateChannel) ?? "stable";
+        var officialChannel = officialChannelText.Trim().ToLowerInvariant();
+        var officialChannelValid = OfficialAddonInventory.IsChannel(officialChannel);
+        var officialSource = ResolveOfficialAddonSource(officialChannelValid ? officialChannel : "stable");
+        var officialAnchors = OfficialAddonUpdateAnchors.Load();
+        var officialReservedIds = releaseAuthority?.Inventory.Entries
+            .Select(entry => entry.Id)
+            .ToHashSet(StringComparer.Ordinal)
+            ?? new HashSet<string>(StringComparer.Ordinal);
+        var officialState = officialChannelValid
+            ? ComputeOfficialAddonState(
+                paths,
+                moduleDeployment.Root,
+                officialChannel,
+                officialReservedIds,
+                officialAnchors,
+                startupEnrollment,
+                startupRevocationGate,
+                DateTimeOffset.UtcNow)
+            : new OfficialAddonRuntimeState(
+                null,
+                $"Official add-on channel '{officialChannelText}' is not a canonical channel token.",
+                null,
+                officialChannel);
+        moduleDeployment = moduleDeployment with { OfficialAddons = officialState.Authority };
+        OfficialAddonRefreshService? officialRefresh = null;
+        if (officialChannelValid)
+        {
+            officialRefresh = new OfficialAddonRefreshService(
+                paths.Data,
+                officialChannel,
+                officialSource,
+                OfficialAddonHost.Rid,
+                OfficialAddonHost.ContractVersion,
+                officialReservedIds,
+                officialAnchors.Keys,
+                officialAnchors.Error,
+                feedHttp);
+        }
+
         var runtime = new HostRuntime
         {
             Args = args,
@@ -312,6 +371,15 @@ internal sealed class HostRuntime : IDisposable
             StartupRevocations = startupRevocations,
             RevocationGate = startupRevocationGate,
             StartupRevocationError = startupRevocationError,
+            StartupEnrollment = startupEnrollment,
+            OfficialAddons = officialState.Authority,
+            OfficialAddonError = officialState.Error,
+            OfficialAddonWarning = officialState.Warning,
+            OfficialAddonAnchors = officialAnchors,
+            OfficialAddonChannel = officialChannel,
+            OfficialAddonSource = officialSource,
+            OfficialAddonReservedIds = officialReservedIds,
+            OfficialAddonRefresh = officialRefresh,
             MachineReadable = machineReadable,
             OperationProgress = operationProgress,
             ClampTrust = environment.ClampTrust,
@@ -360,7 +428,8 @@ internal sealed class HostRuntime : IDisposable
     private static bool HasFlag(string[] arguments, string flag) =>
         arguments.TakeWhile(arg => arg != "--").Contains(flag, StringComparer.Ordinal);
 
-    private static (ModuleRevocationList? List, IModuleRevocationAdmissionGate? Gate, string? Error)
+    private static (ModuleRevocationList? List, IModuleRevocationAdmissionGate? Gate,
+        ModuleDomainEnrollmentDocument? Enrollment, string? Error)
         ReadRevocationAdmission(ModuleTrustPolicy moduleTrust, string revocationCache)
     {
         var configured = moduleTrust.RevocationPath;
@@ -373,15 +442,15 @@ internal sealed class HostRuntime : IDisposable
             {
                 const string orphan =
                     "A module enrollment document is configured without a revocation document.";
-                return (null, new ModuleRevocationDeniedGate(orphan), orphan);
+                return (null, new ModuleRevocationDeniedGate(orphan), null, orphan);
             }
-            return (null, null, null);
+            return (null, null, null, null);
         }
 
         if (!File.Exists(source))
         {
             var missing = $"Module revocation document '{source}' is missing.";
-            return (null, new ModuleRevocationDeniedGate(missing), missing);
+            return (null, new ModuleRevocationDeniedGate(missing), null, missing);
         }
 
         var cacheDirectory = Path.GetDirectoryName(revocationCache)!;
@@ -389,7 +458,7 @@ internal sealed class HostRuntime : IDisposable
         var enrollmentPath = !string.IsNullOrWhiteSpace(moduleTrust.EnrollmentPath)
             ? moduleTrust.EnrollmentPath
             : ResolveDefaultEnrollment(source, cacheDirectory);
-        if (!ModuleRevocationStartupLoad.TryLoad(
+        if (!ModuleRevocationStartupLoad.TryLoadWithEnrollment(
                 source,
                 enrollmentPath,
                 moduleTrust,
@@ -397,14 +466,148 @@ internal sealed class HostRuntime : IDisposable
                 DateTimeOffset.UtcNow,
                 out var list,
                 out var gate,
+                out var enrollment,
                 out var error))
         {
             var detail = error ?? "Module revocation admission evidence could not be built.";
-            return (null, new ModuleRevocationDeniedGate(detail), detail);
+            return (null, new ModuleRevocationDeniedGate(detail), null, detail);
         }
 
-        return (list, gate, null);
+        return (list, gate, enrollment, null);
     }
+
+    private static string ResolveOfficialAddonSource(string channel)
+    {
+        var local = Environment.GetEnvironmentVariable(
+            OfficialAddonEnvironment.InventoryPathVariable);
+        if (!string.IsNullOrWhiteSpace(local))
+            return local.Trim();
+        var url = Environment.GetEnvironmentVariable(OfficialAddonEnvironment.UrlVariable);
+        if (!string.IsNullOrWhiteSpace(url))
+            return url.Trim();
+        return OfficialAddonEnvironment.DefaultInventoryUrl(channel);
+    }
+
+    private static OfficialAddonRuntimeState ComputeOfficialAddonState(
+        ProductPaths paths,
+        string moduleRoot,
+        string channel,
+        IReadOnlySet<string> reservedIds,
+        OfficialAddonUpdateAnchors anchors,
+        ModuleDomainEnrollmentDocument? enrollment,
+        IModuleRevocationAdmissionGate? revocationGate,
+        DateTimeOffset now)
+    {
+        if (!string.IsNullOrWhiteSpace(anchors.Error))
+        {
+            return new OfficialAddonRuntimeState(
+                null,
+                anchors.Error,
+                null,
+                channel);
+        }
+        var cache = OfficialAddonCache.ReadCached(
+            paths.Data,
+            channel,
+            OfficialAddonHost.Rid,
+            OfficialAddonHost.ContractVersion,
+            reservedIds,
+            anchors.Keys,
+            now);
+        if (cache.State == OfficialAddonCacheState.Missing)
+        {
+            return new OfficialAddonRuntimeState(
+                null,
+                null,
+                $"No cached official add-on inventory exists for channel '{channel}'; "
+                + "official add-ons are disabled while the bundled launcher continues.",
+                channel);
+        }
+        if (!cache.IsValid || cache.Inventory is null)
+        {
+            var detail = cache.Error ?? "Cached official add-on inventory is invalid.";
+            if (!string.IsNullOrWhiteSpace(anchors.Error))
+                detail += " " + anchors.Error;
+            return new OfficialAddonRuntimeState(null, detail, null, channel);
+        }
+        if (enrollment is null)
+        {
+            return new OfficialAddonRuntimeState(
+                null,
+                "Official add-ons require a verified official domain enrollment statement; "
+                + "the add-on branch is disabled.",
+                null,
+                channel);
+        }
+        if (revocationGate is null)
+        {
+            return new OfficialAddonRuntimeState(
+                null,
+                "Official add-ons require verified revocation admission evidence; the add-on "
+                + "branch is disabled.",
+                null,
+                channel);
+        }
+        if (!OfficialAddonAuthority.TryCreate(
+                cache.Inventory,
+                moduleRoot,
+                enrollment,
+                reservedIds,
+                out var authority,
+                out var authorityError))
+        {
+            return new OfficialAddonRuntimeState(
+                null,
+                authorityError ?? "Official add-on authority could not be built.",
+                null,
+                channel);
+        }
+        return new OfficialAddonRuntimeState(authority, null, null, channel);
+    }
+
+    internal OfficialAddonRuntimeState LoadOfficialAddons(
+        ModuleTrustPolicy trust,
+        DateTimeOffset now,
+        ModuleDomainEnrollmentDocument? enrollment,
+        IModuleRevocationAdmissionGate? revocationGate)
+    {
+        _ = trust;
+        if (OfficialAddonAnchors is null)
+        {
+            return new OfficialAddonRuntimeState(
+                null,
+                "Official add-on update anchors are unavailable; the add-on branch is disabled.",
+                null,
+                OfficialAddonChannel);
+        }
+        if (!OfficialAddonInventory.IsChannel(OfficialAddonChannel))
+        {
+            return new OfficialAddonRuntimeState(
+                null,
+                $"Official add-on channel '{OfficialAddonChannel}' is not a canonical channel token.",
+                null,
+                OfficialAddonChannel);
+        }
+        return ComputeOfficialAddonState(
+            Paths,
+            ModuleDeployment.Root,
+            OfficialAddonChannel,
+            OfficialAddonReservedIds,
+            OfficialAddonAnchors,
+            enrollment,
+            revocationGate,
+            now);
+    }
+
+    internal Task<OfficialAddonRefreshResult> RefreshOfficialAddonsAsync(
+        CancellationToken ct = default) =>
+        OfficialAddonRefresh is { } refresh
+            ? refresh.RefreshAsync(ct)
+            : Task.FromResult(new OfficialAddonRefreshResult(
+                false,
+                null,
+                false,
+                OfficialAddonError ?? "Official add-on refresh is not configured."));
 
     private static string? ResolveDefaultEnrollment(string revocationSource, string cacheDirectory)
     {
@@ -426,11 +629,12 @@ internal sealed class HostRuntime : IDisposable
 
     internal (ModuleRevocationList? List, string? Error) ReadRevocations(ModuleTrustPolicy trust)
     {
-        var (list, _, error) = ReadRevocationAdmission(trust, RevocationCache);
+        var (list, _, _, error) = ReadRevocationAdmission(trust, RevocationCache);
         return (list, error);
     }
 
-    internal (ModuleRevocationList? List, IModuleRevocationAdmissionGate? Gate, string? Error)
+    internal (ModuleRevocationList? List, IModuleRevocationAdmissionGate? Gate,
+        ModuleDomainEnrollmentDocument? Enrollment, string? Error)
         ReadRevocationAdmission(ModuleTrustPolicy trust) =>
         ReadRevocationAdmission(trust, RevocationCache);
 
@@ -550,6 +754,8 @@ internal sealed class HostRuntime : IDisposable
         services.Provide(ExternalPlay);
         services.Provide<Re.Kernel.Contracts.IManagedProcessHost>(ManagedProcesses);
         services.Provide<IJavaRuntimeProbe>(new JavaVersionProbe());
+        if (OfficialAddonRefresh is { } officialAddonRefresh)
+            services.Provide<IOfficialAddonRefresh>(officialAddonRefresh);
         services.Provide(
             new ModuleOptions(
                 daemonMode ? false : MachineReadable,
@@ -667,6 +873,21 @@ internal sealed class HostRuntime : IDisposable
             error.WriteLine($"module: warning: {ModuleReleaseRefusalSummary.Warning(ignored.Count)}");
         foreach (var warning in set.Warnings)
             error.WriteLine($"module: warning: {warning}");
+    }
+
+    internal static void RecordOfficialAddonState(
+        LauncherModuleSet set,
+        OfficialAddonRuntimeState state)
+    {
+        var message = state.Error is { Length: > 0 } error
+            ? $"Official add-ons are disabled: {error}"
+            : state.Warning is { Length: > 0 } warning
+                ? warning
+                : null;
+        if (message is null)
+            return;
+        set.Warnings.Add(message);
+        set.OfficialAddonWarnings.Add(message);
     }
 
     internal string ResolveCommandExecutable()
@@ -813,6 +1034,17 @@ internal sealed class HostRuntime : IDisposable
     {
         if (Interlocked.Exchange(ref _resourcesDisposed, 1) != 0)
             return;
+        if (OfficialAddonRefresh is IDisposable refresh)
+        {
+            try
+            {
+                refresh.Dispose();
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+            }
+        }
+        OfficialAddonAnchors?.Dispose();
         FeedHttp.Dispose();
         Http.Dispose();
         Fetcher.Dispose();

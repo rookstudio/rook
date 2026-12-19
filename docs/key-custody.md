@@ -30,7 +30,7 @@ HSM/KMS and dual control are **process** controls.
 
 | Role | Anchor | Signs | Deployment override | Rotation shape |
 |---|---|---|---|---|
-| update | `OfficialTrust.UpdatePublicKeyPem`, SHA-256 `64f1259f2da2c12e68ea52d6bf5d1b06d99bae6d8e3420ead546b15d2bac8a59` | `SHA256SUMS`, `update.json` | `RL_UPDATE_TRUST_KEY` + `RL_UPDATE_PREVIOUS_TRUST_KEY` | current + previous window, `.sig` / `.sig.next` |
+| update | `OfficialTrust.UpdatePublicKeyPem`, SHA-256 `64f1259f2da2c12e68ea52d6bf5d1b06d99bae6d8e3420ead546b15d2bac8a59` | `SHA256SUMS`, `update.json`, detached `official-addons` inventory signatures (`.sig`/`.sig.next`) | `RL_UPDATE_TRUST_KEY` + `RL_UPDATE_PREVIOUS_TRUST_KEY` | current + previous window, `.sig` / `.sig.next` |
 | registry | `rook-registry/keys/official-registry-public.pem`, SHA-256 `a22393037c961f0c3066d21d07c73ad275f1a38e30c1a3b7bdc5b245454e7f6f` | `index.json`, every `registries/*/registry.json`, `relays.json`, `relay-revocations.json` | `RL_REGISTRY_TRUST_KEY` (registry-role anchor only) | single registry-role anchor; one branch signature set |
 | module | `OfficialTrust.ModulePublicKeyPem`, fingerprint pinned in `.github/workflows/release.yml` of `rook`, `rook-modules` and `rook-games` | `module.json` v4/v5 signatures over every package file and declarations (v5 adds declared platforms) | `RL_MODULE_TRUST_KEY` / ordered `RL_MODULE_TRUST_KEYS` | ordered key set, no previous variable |
 | revocation | `rook-registry/keys/official-revocation-public.pem`, SHA-256 `1531b7d1a51d3df8b67071f4dfff87ff09b58015958d49f3fec1e940febda11e` | `revocations.json` | `RL_REVOCATION_TRUST_KEY` + `RL_REVOCATION_PREVIOUS_TRUST_KEY` | current + previous window |
@@ -239,9 +239,18 @@ operator controls.
 Never delete or rewrite a published asset, tag or generated branch document; immutable assets are history.
 
 - Registry discovery: republish the `registry` branch at the previous document commit, or publish corrected documents.
+- Official add-on inventory: generate from an explicit package allowlist with
+  `Re.ReleaseInventory official-addons build`, sign with the update-role key
+  (`official-addons sign`), and publish the snapshot, `.sig` and optional `.sig.next`;
+  `verify` checks it against an explicit anchor. Pass `--host-release` to `build`/`sign`/`verify`
+  when an add-on pins a bundled release member. No new key or role is introduced; module,
+  registry and enrollment keys never authorize the snapshot.
 - Module withdrawal: edit the revocation builder to add an entry (`id`, optional
   `version`/`sha256`, `reason`), run it, and publish a new registry release; the package remains,
   the signed feed refuses it.
+- Official add-on withdrawal: publish a higher-generation signed inventory snapshot that drops
+  the entry; the next generation/startup disables admission, and already-executed code is
+  recalled only by process replacement.
 - Launcher: no revocation feed and `rl update` never downgrades; publish a higher signed version, and rotate the update anchor on compromise.
 - Relay: add the URL to `relays/revoked.json`, rebuild/re-sign `relay-revocations.json`, and publish.
 

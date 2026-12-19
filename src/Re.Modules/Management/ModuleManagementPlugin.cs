@@ -71,6 +71,7 @@ public sealed class ModuleManagementPlugin(
         builder.AddCommand<ModuleLockCommand, ModuleLockInput, ProductCommandResult>();
         builder.AddCommand<ModuleRestoreCommand, ModuleRestoreInput, ProductCommandResult>();
         builder.AddCommand<ModuleTrustAcceptCommand, ModuleTrustAcceptInput, ProductCommandResult>();
+        builder.AddCommand<ModuleOfficialRefreshCommand, ModuleOfficialRefreshInput, ProductCommandResult>();
     }
 
     /// <inheritdoc />
@@ -594,6 +595,24 @@ internal sealed class ModuleLockCommand(IModuleManagement service)
 
 /// <summary>Input for <see cref="ModuleLockCommand"/>: it takes none.</summary>
 internal sealed record ModuleLockInput();
+
+/// <summary>Refreshes the signed official add-on inventory in the foreground. Startup never
+/// fetches; this explicit surface verifies the update-key signature and accepts the snapshot
+/// through the independent monotonic watermark before a later generation can admit add-ons.</summary>
+[Command("re.modules/module.official.refresh", Summary = "Refresh the signed official add-on inventory",
+    Execution = CommandExecution.LongRunning,
+    Description =
+        "Fetch or read the configured signed official add-on snapshot, verify it with the update "
+        + "role anchor and accept it into the profile trust cache through the monotonic watermark. "
+        + "Startup itself never fetches; missing, corrupt or expired evidence keeps official add-ons "
+        + "disabled while bundled modules continue.",
+    Examples = new[] { "rl module official refresh" })]
+internal sealed class ModuleOfficialRefreshCommand(IModuleManagement service)
+    : ProductCommand<IModuleManagement, ModuleOfficialRefreshInput>(
+        service, "module.official.refresh");
+
+/// <summary>Input for <see cref="ModuleOfficialRefreshCommand"/>: it takes none.</summary>
+internal sealed record ModuleOfficialRefreshInput();
 
 /// <summary>Restores the exact module set named by a lockfile.</summary>
 [Command("re.modules/module.restore", Summary = "Restore modules from a lockfile",

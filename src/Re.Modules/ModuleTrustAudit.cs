@@ -184,7 +184,13 @@ public static class ModuleTrustAudit
         if (!Directory.Exists(root))
             return new ModuleTrustAuditResult(trustMode, entries, errors);
 
-        foreach (var directory in Directory.EnumerateDirectories(root).Order(StringComparer.Ordinal))
+        var activeAddons = OfficialAddonStore.ActiveDirectories(root, out var activeErrors);
+        errors.AddRange(activeErrors);
+        var auditDirectories = Directory.EnumerateDirectories(root)
+            .Order(StringComparer.Ordinal)
+            .Concat(activeAddons.Select(item => item.Directory))
+            .ToArray();
+        foreach (var directory in auditDirectories)
         {
             if (ignoredDirectories is not null
                 && ignoredDirectories.Contains(

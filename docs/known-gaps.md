@@ -203,10 +203,20 @@ supported.
   atomic path so their stored version is never bypassed. The local-library repository uses it, so
   two CLI processes cannot both create the same id or lose a launch-count update. A store that does
   not expose `IStoreAtomic` still falls back to the repository's process-local gate.
-- No plugin isolation path is supported at contract 5. External executable modules are guest-only;
+- No plugin isolation path is supported at contract 5. External executable modules are guest-only
+  unless an exact approved official-addon entry admits them as trusted first-party code;
   the production worker admission gate is closed and refuses guest execution with
   `sandbox.unavailable` until sandbox qualification is complete. Bundled release members run as
-  trusted in-process code. One module generation uses one collectible `AssemblyLoadContext`, so
+  trusted in-process code. Official first-party add-ons are executable only from the host-owned
+  content-addressed store under `<user-modules>/.official/store/` when an exact entry in the
+  update-key-signed `official-addons` snapshot approves the bytes, role, RID, contract/API,
+  descriptor, file tree and dependency closure. The verified cache/watermark lives under
+  `trust/official-addons/<channel>/`; missing, corrupt or expired evidence disables only the add-on
+  branch while bundled modules continue. The explicit foreground `rl module official refresh`
+  command and signed-registry install/update/rollback store path exist, but no background refresh
+  scheduler is registered yet; withdrawal takes effect on the next generation/startup, not in
+  already-executed code. One module
+  generation uses one collectible `AssemblyLoadContext`, so
   modules can share private dependencies; unloading is all-or-nothing and modules in one generation
   remain able to see each other's types and services.
   A running daemon drains command and operation sessions, swaps to a fresh generation and unloads

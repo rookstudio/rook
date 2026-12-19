@@ -22,6 +22,12 @@ public sealed record ModuleDeployment(
     /// legacy behavior of verifying registries with the module trust set.</summary>
     public string? RegistryTrustKeyPem { get; init; }
 
+    /// <summary>The verified official add-on authority for this deployment, when one is loaded.
+    /// Install, update, rollback and remove use it to require signed-registry provenance, an
+    /// exact inventory entry and the host-owned content-addressed store; it never replaces the
+    /// loader's own startup re-verification.</summary>
+    internal OfficialAddonAuthority? OfficialAddons { get; init; }
+
     /// <summary>The data-only package directory. It sits beside the writable module root so a
     /// launcher update never owns a user's theme or locale.</summary>
     public string AssetRoot => Path.Combine(

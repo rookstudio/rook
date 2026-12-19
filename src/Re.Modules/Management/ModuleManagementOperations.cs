@@ -113,6 +113,8 @@ internal sealed partial class ModuleManagementOperations(
                     await RestoreAsync(restore, ct).ConfigureAwait(false),
                 "module.trust.accept" when input is ModuleTrustAcceptInput accept =>
                     await AcceptTrustRotationAsync(accept, ct).ConfigureAwait(false),
+                "module.official.refresh" when input is ModuleOfficialRefreshInput =>
+                    await RefreshOfficialAddonsAsync(ct).ConfigureAwait(false),
                 _ => ProductCommandResult.Failure(
                     $"Module operation '{operation}' is not available in this build."),
             };
@@ -250,7 +252,8 @@ internal sealed partial class ModuleManagementOperations(
         "module.install" or "module.update" or "module.rollback" or "module.remove"
         or "module.cleanup"
         or "module.index.install" or "module.registry.install"
-        or "module.registry.update" or "module.restore" or "module.trust.accept";
+        or "module.registry.update" or "module.restore" or "module.trust.accept"
+        or "module.official.refresh";
 
     private ProductCommandResult RefreshLock(string operation, ProductCommandResult result)
     {
@@ -445,7 +448,8 @@ internal sealed partial class ModuleManagementOperations(
         if (!result.Succeeded || operation is not (
                 "module.install" or "module.update" or "module.rollback" or "module.remove"
                 or "module.index.install" or "module.registry.install"
-                or "module.registry.update" or "module.restore" or "module.trust.accept"))
+                or "module.registry.update" or "module.restore" or "module.trust.accept"
+                or "module.official.refresh"))
             return result;
 
         if (services.Find<IDaemonReloadNotifier>() is not { } daemon)
@@ -1164,6 +1168,9 @@ internal sealed partial class ModuleManagementOperations(
                     + "letter or digit).");
             }
 
+            if (OfficialAddonLocalInstallRefusal(manifest.Id) is { } officialAddonRefusal)
+                return ProductCommandResult.Failure(officialAddonRefusal);
+
             if (BundledModulePath(manifest.Id) is { } bundled)
             {
                 return ProductCommandResult.Failure(
@@ -1322,6 +1329,13 @@ internal sealed partial class ModuleManagementOperations(
         }
 
         var root = RootPath();
+        if (!OfficialAddonStore.TryReadActive(root, input.Id, out var officialActive, out var officialActiveError))
+        {
+            return ProductCommandResult.Failure(
+                officialActiveError ?? $"Official add-on '{input.Id}' active record is invalid.");
+        }
+        if (officialActive is not null || IsOfficialAddonId(input.Id))
+            return await RollbackOfficialAddonAsync(input, officialActive, ct).ConfigureAwait(false);
         var target = Path.Combine(root, input.Id);
         if (!PathExists(target))
         {
@@ -1976,6 +1990,17 @@ internal sealed partial class ModuleManagementOperations(
     {
         var registry = load.Registry
             ?? throw new InvalidOperationException("The registry was not loaded.");
+        if (resolution.Packages.Any(selection => IsOfficialAddonId(selection.Id)))
+        {
+            if (deployment.OfficialAddons is not { } officialAuthority)
+            {
+                return ProductCommandResult.Failure(
+                    "The registry resolution includes an official add-on id, but the verified "
+                    + "official add-on inventory is unavailable; refusing the install or update.");
+            }
+            return await ApplyOfficialAddonRegistryResolutionAsync(
+                loader, load, feed, input, resolution, officialAuthority, ct).ConfigureAwait(false);
+        }
         if (resolution.Packages.Any(selection => selection.Entry.Kind == "assets"))
         {
             return resolution.Packages.All(selection => selection.Entry.Kind == "assets")
@@ -2335,6 +2360,12 @@ internal sealed partial class ModuleManagementOperations(
                 manifest.Version,
                 manifest.IsRegistryOnly);
         }
+        foreach (var (record, _) in OfficialAddonStore.ActiveDirectories(root, out _))
+        {
+            modules[record.Id] = new InstalledModuleState(
+                record.Version,
+                Registry: true);
+        }
 
         return modules;
     }
@@ -2399,6 +2430,8 @@ internal sealed partial class ModuleManagementOperations(
 
         foreach (var package in resolution.Packages)
         {
+            if (OfficialAddonLocalInstallRefusal(package.Id) is { } officialAddonRefusal)
+                return ProductCommandResult.Failure(officialAddonRefusal);
             if (BundledModulePath(package.Id) is { } bundled)
             {
                 return ProductCommandResult.Failure(
@@ -2833,6 +2866,13 @@ internal sealed partial class ModuleManagementOperations(
         }
 
         var root = RootPath();
+        if (!OfficialAddonStore.TryReadActive(root, input.Id, out var officialActive, out var officialActiveError))
+        {
+            return ProductCommandResult.Failure(
+                officialActiveError ?? $"Official add-on '{input.Id}' active record is invalid.");
+        }
+        if (officialActive is not null)
+            return RemoveOfficialAddon(root, input.Id, officialActive, input);
         var target = Path.Combine(root, input.Id);
         if (!IsUnder(root, target))
         {
@@ -3033,6 +3073,8 @@ internal sealed partial class ModuleManagementOperations(
                     continue;
                 ids.Add(manifest.Id);
             }
+            foreach (var (record, _) in OfficialAddonStore.ActiveDirectories(root, out _))
+                ids.Add(record.Id);
         }
 
         return ids;

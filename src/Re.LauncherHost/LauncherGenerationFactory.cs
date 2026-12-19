@@ -159,13 +159,19 @@ internal static class LauncherGenerationFactory
         ArgumentNullException.ThrowIfNull(time);
         ct.ThrowIfCancellationRequested();
         var paths = runtime.Paths;
-        var (revocations, revocationGate, revocationError) = runtime.ReadRevocationAdmission(trust);
+        var (revocations, revocationGate, enrollment, revocationError) =
+            runtime.ReadRevocationAdmission(trust);
         if (revocationError is not null)
             Console.Error.WriteLine($"module: revocation: {revocationError}");
         var generationTrust = File.Exists(runtime.RevocationCache)
             || trust.Mode == ModuleTrustMode.Pinned
                 ? trust with { RequireRevocation = true }
                 : trust;
+        var officialAddons = runtime.LoadOfficialAddons(
+            generationTrust,
+            time.GetUtcNow(),
+            enrollment,
+            revocationGate);
 
         var moduleHost = new PluginHost(
             runtime.Store,
@@ -211,8 +217,10 @@ internal static class LauncherGenerationFactory
                     trustPolicy: generationTrust,
                     revocations: revocations,
                     revocationGate: revocationGate,
-                    snapshotCacheRoot: Path.Combine(paths.Cache, "module-snapshots"))
+                    snapshotCacheRoot: Path.Combine(paths.Cache, "module-snapshots"),
+                    officialAddonAuthority: officialAddons.Authority)
                 : HostRuntime.RefusedModuleSet(runtime.ReleaseInventoryError);
+            HostRuntime.RecordOfficialAddonState(loaded, officialAddons);
             // Publish the load observation before diagnostics, contribution application and plugin
             // registration can add rejection/error state. Observing afterwards would overwrite a
             // plugin rejection's degraded state with a fresh loaded/resolved view.

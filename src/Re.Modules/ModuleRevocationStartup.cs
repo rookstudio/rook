@@ -34,11 +34,33 @@ internal static class ModuleRevocationStartupLoad
         DateTimeOffset now,
         out ModuleRevocationList? list,
         out ModuleRevocationV2AdmissionGate? gate,
+        out string? error) =>
+        TryLoadWithEnrollment(
+            revocationPath,
+            enrollmentPath,
+            policy,
+            watermarkPath,
+            now,
+            out list,
+            out gate,
+            out _,
+            out error);
+
+    internal static bool TryLoadWithEnrollment(
+        string revocationPath,
+        string? enrollmentPath,
+        ModuleTrustPolicy policy,
+        string watermarkPath,
+        DateTimeOffset now,
+        out ModuleRevocationList? list,
+        out ModuleRevocationV2AdmissionGate? gate,
+        out ModuleDomainEnrollmentDocument? enrollment,
         out string? error)
     {
         ArgumentNullException.ThrowIfNull(policy);
         list = null;
         gate = null;
+        enrollment = null;
         error = null;
 
         string revocationJson;
@@ -114,8 +136,8 @@ internal static class ModuleRevocationStartupLoad
             return false;
         }
 
-        var enrollment = ModuleRevocationV2.LoadEnrollment(enrollmentJson, out var enrollmentError);
-        if (enrollment is null)
+        var enrollmentDocument = ModuleRevocationV2.LoadEnrollment(enrollmentJson, out var enrollmentError);
+        if (enrollmentDocument is null)
         {
             error = enrollmentError ?? "Enrollment document is not canonically valid.";
             return false;
@@ -154,7 +176,7 @@ internal static class ModuleRevocationStartupLoad
             var expectedSigner = enrollmentKey.Sha256;
             verification = ModuleRevocationV2.Verify(
                 document,
-                enrollment,
+                enrollmentDocument,
                 revocationKey,
                 enrollmentKey.Key,
                 expectedSigner,
@@ -173,7 +195,7 @@ internal static class ModuleRevocationStartupLoad
         }
 
         if (!ModuleRevocationV2AdmissionGate.TryCreate(
-                [new ModuleVerifiedRevocationEvidence(enrollment, verification)],
+                [new ModuleVerifiedRevocationEvidence(enrollmentDocument, verification)],
                 TimeSpan.FromMinutes(5),
                 out gate,
                 out var gateError,
@@ -212,6 +234,7 @@ internal static class ModuleRevocationStartupLoad
             return false;
         }
 
+        enrollment = enrollmentDocument;
         return true;
     }
 }

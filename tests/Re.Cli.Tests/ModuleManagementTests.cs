@@ -129,6 +129,28 @@ public sealed class ModuleManagementTests
     }
 
     [Fact]
+    public async Task OfficialAddonRefresh_ReportsDaemonReloadingAfterThisCommand()
+    {
+        using var layout = new Layout();
+        var notifier = new FakeDaemonReloadNotifier(_ => Task.FromResult(true));
+        var refresh = new FakeOfficialAddonRefresh();
+        var rl = await HarnessAsync(
+            layout.Root,
+            configureServices: services =>
+            {
+                services.Provide<IOfficialAddonRefresh>(refresh);
+                services.Provide<IDaemonReloadNotifier>(notifier);
+            });
+
+        var refreshed = await rl.RunAsync("module", "official", "refresh");
+
+        refreshed.Exit.Should().Be(0, Because(refreshed));
+        refreshed.Written.Should().Contain("Daemon").And.Contain("reloading after this command");
+        refresh.Calls.Should().Be(1);
+        notifier.Calls.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Install_ReportsLockWarningInPayloadWhenLockCannotBeRefreshed()
     {
         using var layout = new Layout();
@@ -1301,6 +1323,17 @@ public sealed class ModuleManagementTests
 
         public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
             Task.FromResult(new GameStatus(id, id, true, "ready", []));
+    }
+
+    private sealed class FakeOfficialAddonRefresh : IOfficialAddonRefresh
+    {
+        public int Calls { get; private set; }
+
+        public Task<OfficialAddonRefreshResult> RefreshAsync(CancellationToken ct = default)
+        {
+            Calls++;
+            return Task.FromResult(new OfficialAddonRefreshResult(true, null, true, null));
+        }
     }
 
     /// <summary>A throwaway module layout: a root plus a source package built from the external

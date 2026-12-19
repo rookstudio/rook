@@ -99,7 +99,7 @@ internal sealed class ProductUpdateService(
     private const int MaximumSignatureBytes = 16 * 1024;
     private const long MaximumArchiveBytes = 4L * 1024 * 1024 * 1024;
     private readonly string _currentVersion = Normalize(
-        currentVersion ?? Assembly.GetEntryAssembly()?.GetName().Version?.ToString() ?? "0.1.0-pre");
+        currentVersion ?? Assembly.GetEntryAssembly()?.GetName().Version?.ToString() ?? "0.2.0-pre");
     private readonly string _releaseKeyPem = releaseKeyPem ?? string.Empty;
     private readonly string _previousReleaseKeyPem = previousReleaseKeyPem ?? string.Empty;
 

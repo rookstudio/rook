@@ -50,7 +50,7 @@ A game becomes available by installing a module from a registry or a local packa
 - **Mods and instances.** Native integrations own their loader and mod lifecycle; family packs cover closed BepInEx/Thunderstore and MelonLoader families as data.
 - **Isolated profiles.** Named launch profiles, managed Wine/Proton prefixes, runners, DXVK/VKD3D components and per-profile environment or arguments.
 - **Multiplayer.** `RLPARTY1` invites over an iroh tunnel, TCP and UDP, optional admission, reconnect and a signed community relay directory. Game joins stay per-game.
-- **CLI first.** `rl` is the primary, scriptable interface. The typed daemon API is the transport for a future separate C# desktop client; no desktop client is packaged in this tree yet.
+- **CLI and desktop.** `rl` is the primary, scriptable interface. The in-tree Avalonia desktop client (`apps/desktop/`) consumes the same typed daemon API and ships no business logic of its own; it runs from source while desktop packaging is still pending.
 - **Local state.** XDG-aware files, SQLite product state and Linux Secret Service credentials. Nothing is uploaded by default.
 
 ## Install and run
@@ -73,6 +73,17 @@ rl module registry install minecraft
 ```
 
 `rl --help` lists the commands; `--json` returns structured output; `--no-color` removes styling. The full surface is in [`docs/cli.md`](docs/cli.md), and packaging and install details are in [`docs/install.md`](docs/install.md).
+
+### Desktop client
+
+The Avalonia client is in `apps/desktop/Rook.Desktop.App` (thin shell over toolkit-neutral `Rook.Desktop.Core`). It is runnable from source but is **not packaged or distributed yet**. Start a daemon, then launch the shell:
+
+```bash
+rl daemon start
+dotnet run --project apps/desktop/Rook.Desktop.App -c Release
+```
+
+The app accepts `--profile PATH` and `--root PATH` like the CLI. Use its Start/Restart/Retry controls if the daemon endpoint is unavailable or incompatible; closing the window performs an explicit ordered shutdown and never cancels running operations. Desktop packaging, tray integration, UI localization and asset-package theme/locale consumption remain future work.
 
 ## Ecosystem
 

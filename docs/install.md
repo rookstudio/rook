@@ -12,8 +12,9 @@ bundled `modules/`, `sdk-feed/`, the passive help seed `catalog/v1/read-models/c
 and the prototype confinement helper `native/rook-sandbox`. Games are separate module packages
 and are not in the launcher archive. No system .NET runtime is required.
 
-The CLI is the primary and supported interface. A separate C# desktop client over the typed daemon
-API is planned, but no desktop client is packaged in this tree yet.
+The CLI is the primary and supported interface. An in-tree Avalonia desktop client lives under
+`apps/desktop/` and consumes the same typed daemon API; it is runnable from source, but no desktop
+client is packaged or installed by the CLI installer yet.
 
 Platform policy: Linux x86-64 is the supported and gated distribution target. Windows now has a
 native loopback daemon endpoint, detached `rl daemon start`, native `rl` builds, a full native test
@@ -334,9 +335,13 @@ staging or community channel.
 
 ## Desktop client
 
-No desktop client is packaged in this tree. The typed daemon protocol and `Re.Daemon.Client` are
-ready for a separate C# desktop client to build on. The daemon client authenticates its handshake
-with the daemon's per-run token. On Unix the
+The Avalonia desktop client is in `apps/desktop/Rook.Desktop.App` with its toolkit-neutral core in
+`apps/desktop/Rook.Desktop.Core`. It is runnable from source (`rl daemon start`, then
+`dotnet run --project apps/desktop/Rook.Desktop.App -c Release`; `--profile PATH` and `--root PATH`
+are accepted). It is **not packaged** in this tree: the signed desktop bundle and `rl update desktop`
+archive flow remain future work. The typed daemon protocol and `Re.Daemon.Client` are the transport
+for both the desktop client and other clients. The daemon client authenticates its handshake with
+the daemon's per-run token. On Unix the
 endpoint is `$XDG_RUNTIME_DIR/rook/daemon.sock` with `daemon.token` beside it (or under
 `$XDG_DATA_HOME/rook/run` when no runtime dir exists); `ROOK_RL_DAEMON_SOCKET` overrides the
 endpoint path. Start the daemon with `rl daemon start` before connecting. The token is `0600` in a

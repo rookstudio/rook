@@ -5,8 +5,8 @@ Read next: [Installation](install.md)
 # CLI guide
 
 `rl` is the primary and supported interface. The typed daemon protocol and client library expose
-the same product surface for a future separate C# desktop client; no desktop client is packaged in
-this tree yet.
+the same product surface as the in-tree Avalonia desktop client; the typed daemon API is the shared
+transport, and desktop packaging is not yet available.
 
 ## First screen
 

@@ -115,9 +115,9 @@ existed.
 
 ## Version line
 
-The launcher, SDK and official modules use the pre-stabilization line `0.1.0-pre`.
-`scripts/release.sh prepare` updates the launcher version carrier only; registry and module
-manifests are a separate staging step.
+The launcher uses the current pre-stabilization version `0.2.0-pre`; the SDK package line and
+official module manifests remain on `0.1.0-pre`. `scripts/release.sh prepare` updates the launcher
+version carrier only; registry and module manifests are a separate staging step.
 
 ## SDK release
 

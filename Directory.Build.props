@@ -6,7 +6,7 @@
     <!-- One Version owner: this line is the release identity scripts/release.sh reads. The module
          override for a project packaged with ModuleVersion lives in Directory.Build.targets, which
          is imported after the project body. -->
-    <Version>0.1.0-pre</Version>
+    <Version>0.2.0-pre</Version>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

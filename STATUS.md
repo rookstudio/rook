@@ -6,22 +6,23 @@ Rook is pre-release. There is no supported public release; build from source. Th
 extension contracts, storage formats and integration boundaries are still being stabilized, so
 breaking changes are expected. This page is the source of truth for maturity.
 
-## Version `0.1.0-pre`
+## Version `0.2.0-pre`
 
 - Workspace contract mode is `stabilizing` (`workspace/workspace.json`). Public surface changes
   update the approval baseline and `contracts.lock.json` with a recorded reason; a decision also
   gets an ADR. Freezing is a later, explicit step.
-- `ModuleContract.Version` is `4`, the current host API generation. A module built against another
+- `ModuleContract.Version` is `5`, the current host API generation. A module built against another
   generation is refused before load and must be rebuilt.
-- `Re.Module.Contracts` and `Re.Module.Sdk` are `0.1.0-pre` with assembly version `4.0.0.0`.
-  Package version and host API generation are different numbers on purpose.
+- The launcher version is `0.2.0-pre`. `Re.Module.Contracts` and `Re.Module.Sdk` remain on the
+  separate `0.1.0-pre` package line with assembly version `5.0.0.0`. Package version and host API
+  generation are different numbers on purpose.
 
 ## Platforms
 
 | Platform | Status |
 |---|---|
 | Linux x86-64 CLI | Primary source build target and supported interface. Built and gated. |
-| Desktop client | No client in this tree. The typed daemon API is ready for a separate C# client to be added later. |
+| Desktop client | In-tree Avalonia source under `apps/desktop/` with headless and real-daemon integration tests; runnable from source, not yet packaged or distributed. |
 | Windows x86-64 | Experimental: native builds, CI and a per-user CLI installer; no signed public installer, no full live game journey. |
 | macOS | Experimental: native CLI/daemon build and smoke CI; live game journey, Keychain and notarization are unverified. |
 

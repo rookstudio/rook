@@ -1,0 +1,80 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Rook.Desktop.App.ViewModels"
+             xmlns:views="using:Rook.Desktop.App.Views"
+             x:Class="Rook.Desktop.App.Views.OverviewView"
+             x:DataType="vm:OverviewScreenViewModel"
+             x:CompileBindings="True">
+  <ScrollViewer>
+    <StackPanel Spacing="10">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Content="Refresh" Command="{Binding RefreshCommand}" />
+        <TextBlock Text="Overview" Classes="rook-heading" />
+      </DockPanel>
+      <TextBlock Text="{Binding SnapshotStamp}" Classes="rook-muted" />
+      <Border Classes="rook-subtle" IsVisible="{Binding HasError}">
+        <views:ErrorDetailView DataContext="{Binding Error}" />
+      </Border>
+      <TextBlock Text="Loading overview..." IsVisible="{Binding IsLoading}" />
+      <TextBlock Text="No games are installed yet." IsVisible="{Binding IsEmpty}" />
+      <ItemsControl ItemsSource="{Binding Games}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:OverviewGameCardViewModel">
+            <Border Classes="rook-card" Margin="0,4">
+              <StackPanel Spacing="6">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Content="Open" Command="{Binding OpenCommand}" />
+                  <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="16" />
+                </DockPanel>
+                <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" />
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                  <TextBlock Text="{Binding InstallState}" FontWeight="SemiBold" />
+                  <TextBlock Text="{Binding InstallDetail}" Classes="rook-muted" />
+                  <TextBlock Text="Not ready" IsVisible="{Binding !Ready}" />
+                </StackPanel>
+                <TextBlock Text="{Binding UnavailableText}" IsVisible="{Binding HasUnavailableReason}" TextWrapping="Wrap" />
+                <ItemsControl ItemsSource="{Binding Facts}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:OverviewFactViewModel">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Text="{Binding Key}" Classes="rook-muted" />
+                        <TextBlock Text="{Binding Value}" TextWrapping="Wrap" />
+                      </StackPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <ItemsControl ItemsSource="{Binding Steps}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:OverviewStepViewModel">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Text="{Binding Label}" />
+                        <TextBlock Text="done" IsVisible="{Binding Done}" FontWeight="SemiBold" />
+                        <TextBlock Text="pending" IsVisible="{Binding !Done}" Classes="rook-muted" />
+                      </StackPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <TextBlock Text="Accounts" FontWeight="SemiBold" IsVisible="{Binding HasAccounts}" />
+      <ItemsControl ItemsSource="{Binding Accounts}" IsVisible="{Binding HasAccounts}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:OverviewAccountViewModel">
+            <Border Classes="rook-card" Margin="0,3">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <TextBlock Text="{Binding Provider}" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding Username}" />
+                <TextBlock Text="{Binding HealthText}" Classes="rook-muted" />
+                <TextBlock Text="selected" IsVisible="{Binding Selected}" FontWeight="SemiBold" />
+                <TextBlock Text="offline" IsVisible="{Binding Offline}" Classes="rook-muted" />
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

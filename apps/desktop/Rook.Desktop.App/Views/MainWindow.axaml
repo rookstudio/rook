@@ -1,0 +1,118 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Rook.Desktop.App.ViewModels"
+        xmlns:views="using:Rook.Desktop.App.Views"
+        xmlns:dialogs="using:Rook.Desktop.App.Views.Dialogs"
+        x:Class="Rook.Desktop.App.Views.MainWindow"
+        x:DataType="vm:ShellWindowViewModel"
+        x:CompileBindings="True"
+        Title="Rook"
+        Width="{Binding WindowWidth, Mode=OneWay}"
+        Height="{Binding WindowHeight, Mode=OneWay}"
+        MinWidth="900"
+        MinHeight="600">
+  <Grid RowDefinitions="Auto,Auto,*,Auto">
+    <Border Grid.Row="0" Background="{DynamicResource RookSurfaceBrush}"
+            BorderBrush="{DynamicResource RookBorderBrush}" BorderThickness="0,0,0,1" Padding="10,6">
+      <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <TextBlock Text="Rook" FontWeight="Bold" FontSize="16" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding ConnectionText}" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding ConnectionDaemonVersion}" Classes="rook-muted" VerticalAlignment="Center" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="12,0,0,0"
+                    IsVisible="{Binding ShowConnectionActions}">
+          <Button Content="Start" Command="{Binding StartDaemonCommand}" IsVisible="{Binding CanStartDaemon}" />
+          <Button Content="Restart" Command="{Binding RestartDaemonCommand}" IsVisible="{Binding CanRestartDaemon}" />
+          <Button Content="Retry" Command="{Binding RetryConnectionCommand}" />
+        </StackPanel>
+        <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <Button Content="Back" Command="{Binding BackCommand}" />
+          <Button Content="Forward" Command="{Binding ForwardCommand}" />
+        </StackPanel>
+        <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6" Margin="12,0,0,0" VerticalAlignment="Center">
+          <TextBlock Text="Theme" VerticalAlignment="Center" Classes="rook-muted" />
+          <ComboBox ItemsSource="{Binding AvailableThemes}" SelectedItem="{Binding SelectedTheme, Mode=TwoWay}" MinWidth="100" />
+          <Button Content="Dock" Command="{Binding ToggleOperationDockCommand}" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <Border Grid.Row="1" Background="{DynamicResource RookSurfaceAltBrush}"
+            BorderBrush="{DynamicResource RookBorderBrush}" BorderThickness="0,0,0,1" Padding="10,6"
+            IsVisible="{Binding HasErrorBanner}">
+      <StackPanel Spacing="4">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Content="Dismiss" Command="{Binding DismissErrorCommand}" />
+          <views:ErrorDetailView DataContext="{Binding ErrorBanner}" />
+        </DockPanel>
+      </StackPanel>
+    </Border>
+
+    <Grid Grid.Row="2" ColumnDefinitions="230,*">
+      <Border Grid.Column="0" Background="{DynamicResource RookSurfaceAltBrush}"
+              BorderBrush="{DynamicResource RookBorderBrush}" BorderThickness="0,0,1,0" Padding="8">
+        <ScrollViewer>
+          <StackPanel Spacing="6">
+            <Button Classes="rook-nav" Content="Overview" Command="{Binding NavigateOverviewCommand}" />
+            <Button Classes="rook-nav" Content="Modules" Command="{Binding NavigateModulesCommand}" />
+            <Button Classes="rook-nav" Content="Operations" Command="{Binding NavigateOperationsCommand}" />
+            <Button Classes="rook-nav" Content="Settings" Command="{Binding NavigateSettingsCommand}" />
+            <Button Classes="rook-nav" Content="Doctor" Command="{Binding NavigateDiagnosticsCommand}" />
+            <Separator Margin="0,6" />
+            <TextBlock Text="Connection" FontWeight="SemiBold" />
+            <TextBlock Text="{Binding ConnectionText}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding ConnectionEndpoint}" Classes="rook-muted" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding ConnectionObservedAt}" Classes="rook-muted" TextWrapping="Wrap" />
+            <Border Classes="rook-subtle" IsVisible="{Binding HasConnectionError}">
+              <views:ErrorDetailView DataContext="{Binding ConnectionError}" />
+            </Border>
+            <TextBlock Text="State watch" FontWeight="SemiBold" Margin="0,8,0,0" />
+            <TextBlock Text="{Binding StateWatchText}" Classes="rook-muted" />
+            <TextBlock Text="Resync acknowledgement pending" Classes="rook-muted"
+                       IsVisible="{Binding ResyncPending}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding StateErrorText}" Classes="rook-muted" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding RouteToken}" Classes="rook-muted" Margin="0,8,0,0" />
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+      <Panel Grid.Column="1" Margin="12">
+        <Panel IsVisible="{Binding IsOverviewActive}">
+          <views:OverviewView DataContext="{Binding Overview}" />
+        </Panel>
+        <Panel IsVisible="{Binding IsGameActive}">
+          <views:GameWorkspaceView DataContext="{Binding Workspace}" />
+        </Panel>
+        <Panel IsVisible="{Binding IsOperationsActive}">
+          <views:OperationsView DataContext="{Binding Operations}" />
+        </Panel>
+        <Panel IsVisible="{Binding IsModulesActive}">
+          <views:ModulesView DataContext="{Binding Modules}" />
+        </Panel>
+        <Panel IsVisible="{Binding IsSettingsActive}">
+          <views:SettingsView DataContext="{Binding Settings}" />
+        </Panel>
+        <Panel IsVisible="{Binding IsDiagnosticsActive}">
+          <views:DoctorView DataContext="{Binding Doctor}" />
+        </Panel>
+      </Panel>
+    </Grid>
+
+    <Border Grid.Row="3" Background="{DynamicResource RookSurfaceBrush}"
+            BorderBrush="{DynamicResource RookBorderBrush}" BorderThickness="0,1,0,0"
+            MaxHeight="260" IsVisible="{Binding IsOperationDockOpen}">
+      <views:OperationDockView DataContext="{Binding OperationDock}" />
+    </Border>
+
+    <Panel Grid.Row="0" Grid.RowSpan="4" Background="#99000000" IsVisible="{Binding HasPromptDialog}"
+           ZIndex="10">
+      <dialogs:PromptDialog DataContext="{Binding PromptDialog}"
+                            HorizontalAlignment="Center" VerticalAlignment="Center" />
+    </Panel>
+    <Panel Grid.Row="0" Grid.RowSpan="4" Background="#99000000" IsVisible="{Binding HasConsentDialog}"
+           ZIndex="11">
+      <dialogs:ConsentDialog DataContext="{Binding ConsentDialog}"
+                             HorizontalAlignment="Center" VerticalAlignment="Center" />
+    </Panel>
+  </Grid>
+</Window>

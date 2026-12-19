@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Rook.Desktop.App\Rook.Desktop.App.csproj" />
+    <ProjectReference Include="..\Rook.Desktop.Core\Rook.Desktop.Core.csproj" />
+    <ProjectReference Include="..\..\..\src\Re.Product\Re.Product.csproj" />
+    <ProjectReference Include="..\..\..\src\Re.Daemon.Client\Re.Daemon.Client.csproj" />
+    <ProjectReference Include="..\..\..\src\Re.Module.Contracts\Re.Module.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\modules\Re.Module.Accounts\Re.Module.Accounts.csproj" />
+    <ProjectReference Include="..\..\..\src\Re.Cli.App\Re.Cli.App.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="FixtureModule\Rook.Desktop.App.Integration.Tests.FixtureModule.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Remove="FixtureModule/**" />
+    <None Remove="FixtureModule/**" />
+    <EmbeddedResource Remove="FixtureModule/**" />
+    <AvaloniaResource Remove="FixtureModule/**" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="FluentAssertions" />
+  </ItemGroup>
+</Project>

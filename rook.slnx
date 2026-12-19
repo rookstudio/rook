@@ -6,6 +6,9 @@
   <Folder Name="/Desktop/">
     <Project Path="apps/desktop/Rook.Desktop.Core/Rook.Desktop.Core.csproj" />
     <Project Path="apps/desktop/Rook.Desktop.Core.Tests/Rook.Desktop.Core.Tests.csproj" />
+    <Project Path="apps/desktop/Rook.Desktop.App/Rook.Desktop.App.csproj" />
+    <Project Path="apps/desktop/Rook.Desktop.App.Headless.Tests/Rook.Desktop.App.Headless.Tests.csproj" />
+    <Project Path="apps/desktop/Rook.Desktop.App.Integration.Tests/Rook.Desktop.App.Integration.Tests.csproj" />
   </Folder>
   <Folder Name="/Launcher/">
     <Project Path="src/Re.Module.Analyzers/Re.Module.Analyzers.csproj" />

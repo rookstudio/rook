@@ -1,0 +1,86 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Rook.Desktop.App.ViewModels"
+             xmlns:views="using:Rook.Desktop.App.Views"
+             x:Class="Rook.Desktop.App.Views.Dialogs.ConsentDialog"
+             x:DataType="vm:ConsentDialogViewModel"
+             x:CompileBindings="True">
+  <Border Classes="rook-dialog" MinWidth="520">
+    <ScrollViewer MaxHeight="620">
+      <StackPanel Spacing="10">
+        <TextBlock Text="{Binding Title}" Classes="rook-heading" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Description}" Classes="rook-muted" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding PhaseText}" Classes="rook-muted" />
+        <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding IsPlanning}">
+          <TextBlock Text="Planning..." />
+        </StackPanel>
+        <StackPanel Spacing="2">
+          <TextBlock Text="Declared effects" FontWeight="SemiBold" />
+          <ItemsControl ItemsSource="{Binding Effects}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ConsentEffectViewModel">
+                <StackPanel Spacing="2" Margin="0,2">
+                  <TextBlock Text="{Binding KindToken}" FontWeight="SemiBold" />
+                  <TextBlock Text="{Binding Scope}" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" IsVisible="{Binding HasDetail}" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+        <StackPanel Spacing="4">
+          <TextBlock Text="Required grants (confirm each explicitly)" FontWeight="SemiBold" />
+          <ItemsControl ItemsSource="{Binding Grants}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ConsentGrantItemViewModel">
+                <CheckBox IsChecked="{Binding IsConfirmed, Mode=TwoWay}">
+                  <StackPanel>
+                    <TextBlock Text="{Binding KindToken}" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding Scope}" Classes="rook-muted" TextWrapping="Wrap" />
+                  </StackPanel>
+                </CheckBox>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+        <StackPanel Spacing="2" IsVisible="{Binding HasPlanIdentity}">
+          <TextBlock Text="Plan id" Classes="rook-muted" />
+          <TextBlock Text="{Binding PlanId}" TextWrapping="Wrap" />
+          <TextBlock Text="Plan hash" Classes="rook-muted" />
+          <TextBlock Text="{Binding PlanHash}" TextWrapping="Wrap" />
+        </StackPanel>
+        <StackPanel IsVisible="{Binding IsStale}">
+          <TextBlock Text="The plan is stale and must be planned again before applying." TextWrapping="Wrap" />
+          <TextBlock Text="{Binding StaleReason}" Classes="rook-muted" />
+        </StackPanel>
+        <StackPanel IsVisible="{Binding PlanCannotApply}">
+          <TextBlock Text="The host reported that this plan cannot be applied." TextWrapping="Wrap" />
+        </StackPanel>
+        <ItemsControl ItemsSource="{Binding Diagnostics}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:DiagnosticRowViewModel">
+              <StackPanel Spacing="2" Margin="0,2">
+                <TextBlock Text="{Binding Code}" Classes="rook-muted" />
+                <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Hint}" TextWrapping="Wrap" IsVisible="{Binding HasHint}" />
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Border Classes="rook-subtle" IsVisible="{Binding HasError}">
+          <views:ErrorDetailView DataContext="{Binding Error}" />
+        </Border>
+        <StackPanel IsVisible="{Binding IsComplete}">
+          <TextBlock Text="Action completed" FontWeight="SemiBold" />
+          <TextBlock Text="{Binding ResultText}" TextWrapping="Wrap" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+          <Button Content="{Binding PlanButtonLabel}" Command="{Binding PlanCommand}" IsVisible="{Binding CanReplan}" />
+          <Button Content="Retry" Command="{Binding RetryCommand}" IsVisible="{Binding CanRetry}" />
+          <Button Content="Cancel" Command="{Binding CloseCommand}" />
+          <Button Content="Apply" Command="{Binding ApplyCommand}" IsEnabled="{Binding CanApply}" IsVisible="{Binding NeedsConsent}" />
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+  </Border>
+</UserControl>

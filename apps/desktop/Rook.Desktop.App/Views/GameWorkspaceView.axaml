@@ -1,0 +1,169 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Rook.Desktop.App.ViewModels"
+             xmlns:views="using:Rook.Desktop.App.Views"
+             x:Class="Rook.Desktop.App.Views.GameWorkspaceView"
+             x:DataType="vm:GameWorkspaceScreenViewModel"
+             x:CompileBindings="True">
+  <ScrollViewer>
+    <StackPanel Spacing="10">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+          <Button Content="Refresh" Command="{Binding RefreshCommand}" />
+          <Button Content="Preview launch" Command="{Binding PreviewLaunchCommand}" />
+          <Button Content="Launch..." Command="{Binding LaunchCommand}" IsEnabled="{Binding CanLaunch}" />
+        </StackPanel>
+        <TextBlock Text="{Binding GameTitle}" Classes="rook-heading" TextWrapping="Wrap" />
+      </DockPanel>
+      <TextBlock Text="{Binding GameSummary}" TextWrapping="Wrap" />
+      <StackPanel Orientation="Horizontal" Spacing="10">
+        <TextBlock Text="{Binding GameInstallState}" FontWeight="SemiBold" />
+        <TextBlock Text="Ready" IsVisible="{Binding GameReady}" />
+        <TextBlock Text="{Binding SelectedTargetId}" Classes="rook-muted" />
+        <TextBlock Text="{Binding SelectedInstanceId}" Classes="rook-muted" />
+      </StackPanel>
+      <Border Classes="rook-subtle" IsVisible="{Binding HasGameError}">
+        <views:ErrorDetailView DataContext="{Binding GameError}" />
+      </Border>
+      <TextBlock Text="Loading workspace..." IsVisible="{Binding IsLoadingWorkspace}" />
+
+      <Border Classes="rook-card">
+        <StackPanel Spacing="6">
+          <TextBlock Text="Targets" FontWeight="SemiBold" />
+          <Border Classes="rook-subtle" IsVisible="{Binding HasTargetsError}">
+            <views:ErrorDetailView DataContext="{Binding TargetsError}" />
+          </Border>
+          <ItemsControl ItemsSource="{Binding Targets}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:WorkspaceTargetViewModel">
+                <Border Classes="rook-subtle" Margin="0,2">
+                  <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Select" Command="{Binding SelectCommand}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                      <TextBlock Text="{Binding Kind}" Classes="rook-muted" />
+                      <TextBlock Text="{Binding Version}" Classes="rook-muted" />
+                      <TextBlock Text="active" IsVisible="{Binding Active}" />
+                      <TextBlock Text="selected" IsVisible="{Binding IsSelected}" FontWeight="SemiBold" />
+                    </StackPanel>
+                  </DockPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Button Content="Load more targets" Command="{Binding LoadMoreTargetsCommand}" IsVisible="{Binding TargetsHasMore}" />
+        </StackPanel>
+      </Border>
+
+      <Border Classes="rook-card">
+        <StackPanel Spacing="6">
+          <TextBlock Text="Launch preview" FontWeight="SemiBold" />
+          <TextBlock Text="{Binding PreviewSummary}" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding PreviewPlanId}" Classes="rook-muted" />
+          <TextBlock Text="{Binding PreviewPlanHash}" Classes="rook-muted" />
+          <TextBlock Text="{Binding PreviewRequiredGrants}" TextWrapping="Wrap" />
+          <TextBlock Text="Preview is stale; request a fresh preview." IsVisible="{Binding IsLaunchPreviewStale}" />
+          <TextBlock Text="Loading preview..." IsVisible="{Binding IsLoadingPreview}" />
+          <Border Classes="rook-subtle" IsVisible="{Binding HasPreviewError}">
+            <views:ErrorDetailView DataContext="{Binding PreviewError}" />
+          </Border>
+          <ItemsControl ItemsSource="{Binding PreviewDiagnostics}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:DiagnosticRowViewModel">
+                <StackPanel Margin="0,2">
+                  <TextBlock Text="{Binding Code}" Classes="rook-muted" />
+                  <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="rook-card">
+        <StackPanel Spacing="6">
+          <TextBlock Text="Content profiles" FontWeight="SemiBold" />
+          <ItemsControl ItemsSource="{Binding ContentProfiles}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:WorkspaceContentProfileViewModel">
+                <Border Classes="rook-subtle" Margin="0,2">
+                  <StackPanel Spacing="4">
+                    <DockPanel>
+                      <Button DockPanel.Dock="Right" Content="Select" Command="{Binding SelectCommand}" />
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" />
+                        <TextBlock Text="{Binding InstanceId}" Classes="rook-muted" />
+                        <TextBlock Text="selected" IsVisible="{Binding IsSelected}" FontWeight="SemiBold" />
+                      </StackPanel>
+                    </DockPanel>
+                    <ItemsControl ItemsSource="{Binding Entries}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:WorkspaceContentEntryViewModel">
+                          <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Text="{Binding Name}" />
+                            <TextBlock Text="{Binding Kind}" Classes="rook-muted" />
+                            <TextBlock Text="{Binding Version}" Classes="rook-muted" />
+                            <TextBlock Text="enabled" IsVisible="{Binding Enabled}" />
+                            <TextBlock Text="disabled" IsVisible="{Binding !Enabled}" Classes="rook-muted" />
+                          </StackPanel>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Button Content="Load more content profiles" Command="{Binding LoadMoreContentProfilesCommand}" IsVisible="{Binding ContentProfilesHasMore}" />
+        </StackPanel>
+      </Border>
+
+      <Border Classes="rook-card">
+        <StackPanel Spacing="6">
+          <TextBlock Text="Deployment" FontWeight="SemiBold" />
+          <TextBlock Text="{Binding DeploymentSummary}" TextWrapping="Wrap" />
+          <TextBlock Text="Loading deployment..." IsVisible="{Binding IsLoadingDeployment}" />
+          <Border Classes="rook-subtle" IsVisible="{Binding HasDeploymentError}">
+            <views:ErrorDetailView DataContext="{Binding DeploymentError}" />
+          </Border>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="rook-card">
+        <StackPanel Spacing="6">
+          <TextBlock Text="Checkpoints" FontWeight="SemiBold" />
+          <ItemsControl ItemsSource="{Binding Checkpoints}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:WorkspaceCheckpointViewModel">
+                <StackPanel Margin="0,2">
+                  <TextBlock Text="{Binding Reason}" />
+                  <TextBlock Text="{Binding Summary}" Classes="rook-muted" />
+                  <TextBlock Text="{Binding CreatedAt}" Classes="rook-muted" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Button Content="Load more checkpoints" Command="{Binding LoadMoreCheckpointsCommand}" IsVisible="{Binding CheckpointsHasMore}" />
+        </StackPanel>
+      </Border>
+
+      <Border Classes="rook-card">
+        <StackPanel Spacing="6">
+          <TextBlock Text="Content updates" FontWeight="SemiBold" />
+          <ItemsControl ItemsSource="{Binding ContentUpdates}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:WorkspaceContentUpdateViewModel">
+                <StackPanel Margin="0,2">
+                  <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding Mode}" Classes="rook-muted" />
+                  <TextBlock Text="{Binding Warning}" TextWrapping="Wrap" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Button Content="Load more content updates" Command="{Binding LoadMoreContentUpdatesCommand}" IsVisible="{Binding ContentUpdatesHasMore}" />
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

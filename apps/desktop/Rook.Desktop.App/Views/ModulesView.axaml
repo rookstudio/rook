@@ -1,0 +1,119 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Rook.Desktop.App.ViewModels"
+             xmlns:views="using:Rook.Desktop.App.Views"
+             x:Class="Rook.Desktop.App.Views.ModulesView"
+             x:DataType="vm:ModulesScreenViewModel"
+             x:CompileBindings="True">
+  <ScrollViewer>
+    <StackPanel Spacing="10">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+          <Button Content="Installed" Command="{Binding ShowInstalledTabCommand}" />
+          <Button Content="Registry" Command="{Binding ShowRegistryTabCommand}" />
+          <Button Content="Refresh" Command="{Binding RefreshCommand}" />
+        </StackPanel>
+        <TextBlock Text="Modules" Classes="rook-heading" />
+      </DockPanel>
+      <Border Classes="rook-subtle">
+        <StackPanel Spacing="2">
+          <TextBlock Text="Read-only module surface" FontWeight="SemiBold" />
+          <TextBlock Text="{Binding ReadOnlyNotice}" TextWrapping="Wrap" Classes="rook-muted" />
+        </StackPanel>
+      </Border>
+
+      <Border Classes="rook-card" IsVisible="{Binding IsInstalledTab}">
+        <StackPanel Spacing="6">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Text="{Binding TrustMode}" FontWeight="SemiBold" />
+            <TextBlock Text="{Binding ModulesRoot}" Classes="rook-muted" />
+            <TextBlock Text="{Binding AuditHealthy}" Classes="rook-muted" />
+            <TextBlock Text="{Binding HealthAvailable}" Classes="rook-muted" />
+            <TextBlock Text="{Binding ObservedAt}" Classes="rook-muted" />
+          </StackPanel>
+          <TextBlock Text="{Binding AuditErrors}" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding AuditNotes}" TextWrapping="Wrap" Classes="rook-muted" />
+          <Border Classes="rook-subtle" IsVisible="{Binding HasInstalledError}">
+            <views:ErrorDetailView DataContext="{Binding InstalledError}" />
+          </Border>
+          <TextBlock Text="Loading installed modules..." IsVisible="{Binding IsLoadingInstalled}" />
+          <TextBlock Text="No installed modules." IsVisible="{Binding IsInstalledEmpty}" />
+          <ItemsControl ItemsSource="{Binding InstalledModules}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ModuleInstalledItemViewModel">
+                <Border Classes="rook-subtle" Margin="0,2">
+                  <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Details" Command="{Binding SelectCommand}" />
+                    <StackPanel Spacing="2">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="{Binding Id}" FontWeight="SemiBold" />
+                        <TextBlock Text="{Binding Version}" Classes="rook-muted" />
+                        <TextBlock Text="{Binding Kind}" Classes="rook-muted" />
+                        <TextBlock Text="{Binding Origin}" Classes="rook-muted" />
+                        <TextBlock Text="selected" IsVisible="{Binding IsSelected}" FontWeight="SemiBold" />
+                      </StackPanel>
+                      <TextBlock Text="{Binding Verification}" Classes="rook-muted" />
+                      <TextBlock Text="{Binding HealthState}" Classes="rook-muted" />
+                      <TextBlock Text="{Binding HealthErrors}" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </DockPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Button Content="Load more" Command="{Binding LoadMoreInstalledCommand}" IsVisible="{Binding InstalledHasMore}" />
+          <Border Classes="rook-card" IsVisible="{Binding HasSelectedModule}">
+            <StackPanel Spacing="4">
+              <TextBlock Text="{Binding SelectedModuleTitle}" FontWeight="SemiBold" />
+              <TextBlock Text="{Binding SelectedModuleVersion}" Classes="rook-muted" />
+              <TextBlock Text="{Binding SelectedModuleDescription}" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding SelectedAuditSummary}" Classes="rook-muted" />
+              <TextBlock Text="{Binding SelectedHealthState}" Classes="rook-muted" />
+              <TextBlock Text="{Binding SelectedHealthErrors}" TextWrapping="Wrap" />
+              <Border Classes="rook-subtle" IsVisible="{Binding HasDetailError}">
+                <views:ErrorDetailView DataContext="{Binding DetailError}" />
+              </Border>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="rook-card" IsVisible="{Binding IsRegistryTab}">
+        <StackPanel Spacing="6">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Text="{Binding RegistryName}" FontWeight="SemiBold" />
+            <TextBlock Text="{Binding RegistrySource}" Classes="rook-muted" />
+            <TextBlock Text="{Binding RegistryIssuedAt}" Classes="rook-muted" />
+            <TextBlock Text="{Binding RegistryExpiresAt}" Classes="rook-muted" />
+            <TextBlock Text="stale" IsVisible="{Binding RegistryStale}" />
+          </StackPanel>
+          <TextBlock Text="{Binding RegistryWarning}" TextWrapping="Wrap" />
+          <Border Classes="rook-subtle" IsVisible="{Binding HasRegistryError}">
+            <views:ErrorDetailView DataContext="{Binding RegistryError}" />
+          </Border>
+          <TextBlock Text="Loading registry offers..." IsVisible="{Binding IsLoadingRegistry}" />
+          <TextBlock Text="No registry offers." IsVisible="{Binding IsRegistryEmpty}" />
+          <ItemsControl ItemsSource="{Binding RegistryOffers}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ModuleRegistryOfferViewModel">
+                <Border Classes="rook-subtle" Margin="0,2">
+                  <StackPanel Spacing="2">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" />
+                      <TextBlock Text="{Binding Id}" Classes="rook-muted" />
+                      <TextBlock Text="{Binding Version}" Classes="rook-muted" />
+                      <TextBlock Text="installed" IsVisible="{Binding Installed}" />
+                      <TextBlock Text="update available" IsVisible="{Binding UpdateAvailable}" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Button Content="Load more" Command="{Binding LoadMoreRegistryCommand}" IsVisible="{Binding RegistryHasMore}" />
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

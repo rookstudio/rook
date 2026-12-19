@@ -1,0 +1,37 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Rook.Desktop.App.ViewModels"
+             x:Class="Rook.Desktop.App.Views.ErrorDetailView"
+             x:DataType="vm:ErrorViewModel"
+             x:CompileBindings="True">
+  <StackPanel Spacing="4">
+    <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontWeight="SemiBold" />
+    <TextBlock Text="{Binding Code}" Classes="rook-muted" />
+    <TextBlock Text="{Binding Hint}" TextWrapping="Wrap" IsVisible="{Binding HasHint}" />
+    <ItemsControl ItemsSource="{Binding Actions}">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <StackPanel Orientation="Horizontal" Spacing="6" />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:ErrorActionViewModel">
+          <Button Content="{Binding Label}" Command="{Binding Command}" />
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <ItemsControl ItemsSource="{Binding Diagnostics}">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:DiagnosticRowViewModel">
+          <StackPanel Spacing="2" Margin="0,2">
+            <TextBlock Text="{Binding Code}" Classes="rook-muted" />
+            <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding Hint}" TextWrapping="Wrap" IsVisible="{Binding HasHint}" />
+            <TextBlock Text="{Binding DetailsText}" Classes="rook-muted" TextWrapping="Wrap"
+                       IsVisible="{Binding HasDetails}" />
+          </StackPanel>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+  </StackPanel>
+</UserControl>

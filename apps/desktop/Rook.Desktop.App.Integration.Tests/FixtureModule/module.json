@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 5,
+  "packageFormat": 2,
+  "id": "desktop-fixture-provider",
+  "version": "1.0.0",
+  "kind": "game",
+  "assembly": "Rook.Desktop.App.Integration.Tests.FixtureModule.dll",
+  "entry": "Rook.Desktop.App.Integration.Tests.FixtureModule.PromptProviderModule",
+  "minHostApi": 5,
+  "capabilities": [
+    "desktop:fixture-provider"
+  ],
+  "contributes": {
+    "games": [
+      {
+        "id": "eco:fixture",
+        "name": "Fixture Game"
+      }
+    ]
+  }
+}

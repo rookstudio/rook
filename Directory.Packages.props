@@ -5,6 +5,11 @@
   <ItemGroup>
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.10" />
+    <PackageVersion Include="Avalonia" Version="12.2.2" />
+    <PackageVersion Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageVersion Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <PackageVersion Include="Avalonia.Headless" Version="12.2.2" />
+    <PackageVersion Include="Avalonia.Headless.XUnit" Version="12.2.2" />
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.11" />
     <!-- Microsoft.Data.Sqlite pulls SQLitePCLRaw transitively, and 2.1.11 carries GHSA-2m69-gcr7-jv3q
          (high severity). Pinned forward explicitly rather than suppressed: the journal is the single
@@ -31,6 +36,7 @@
   </ItemGroup>
   <ItemGroup>
     <PackageVersion Include="xunit" Version="2.4.2" />
+    <PackageVersion Include="xunit.v3" Version="3.2.2" />
     <PackageVersion Include="FluentAssertions" Version="7.1.0" />
     <PackageVersion Include="NSubstitute" Version="5.3.0" />
     <PackageVersion Include="PublicApiGenerator" Version="11.5.4" />

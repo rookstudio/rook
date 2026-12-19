@@ -1,0 +1,53 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Rook.Desktop.App.ViewModels"
+             xmlns:views="using:Rook.Desktop.App.Views"
+             x:Class="Rook.Desktop.App.Views.SettingsView"
+             x:DataType="vm:SettingsScreenViewModel"
+             x:CompileBindings="True">
+  <ScrollViewer>
+    <StackPanel Spacing="10">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Content="Refresh" Command="{Binding RefreshCommand}" />
+        <TextBlock Text="Settings" Classes="rook-heading" />
+      </DockPanel>
+      <TextBlock Text="Read-only effective product settings and local identity." Classes="rook-muted" />
+      <Border Classes="rook-subtle" IsVisible="{Binding HasError}">
+        <views:ErrorDetailView DataContext="{Binding Error}" />
+      </Border>
+      <Border Classes="rook-card" IsVisible="{Binding HasIdentity}">
+        <StackPanel Spacing="4">
+          <TextBlock Text="Local identity" FontWeight="SemiBold" />
+          <TextBlock Text="{Binding IdentityDisplayName}" />
+          <TextBlock Text="{Binding IdentityId}" Classes="rook-muted" />
+        </StackPanel>
+      </Border>
+      <StackPanel Orientation="Horizontal" Spacing="10">
+        <TextBlock Text="{Binding CatalogGeneration}" Classes="rook-muted" />
+        <TextBlock Text="{Binding StateRevision}" Classes="rook-muted" />
+        <TextBlock Text="{Binding DaemonEpoch}" Classes="rook-muted" />
+      </StackPanel>
+      <TextBlock Text="Loading settings..." IsVisible="{Binding IsLoading}" />
+      <TextBlock Text="No settings are available." IsVisible="{Binding IsEmpty}" />
+      <ItemsControl ItemsSource="{Binding Settings}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:SettingRowViewModel">
+            <Border Classes="rook-card" Margin="0,3">
+              <StackPanel Spacing="2">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <TextBlock Text="{Binding Key}" FontWeight="SemiBold" />
+                  <TextBlock Text="{Binding Value}" />
+                  <TextBlock Text="{Binding Source}" Classes="rook-muted" />
+                  <TextBlock Text="{Binding ValueKind}" Classes="rook-muted" />
+                </StackPanel>
+                <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Classes="rook-muted" />
+                <TextBlock Text="{Binding Default}" Classes="rook-muted" />
+                <TextBlock Text="{Binding Allowed}" Classes="rook-muted" TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

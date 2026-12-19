@@ -608,7 +608,7 @@ public sealed class OperationSession : ObservableObject, IAsyncDisposable
         catch (ApiException exception) when (IsPromptGone(exception.Error.Code))
         {
             await RemovePromptAsync(promptId, refreshSummary: true, ct).ConfigureAwait(false);
-            throw;
+            throw WithPromptContext(exception, promptId);
         }
 
         if (result.Accepted)
@@ -804,6 +804,17 @@ public sealed class OperationSession : ObservableObject, IAsyncDisposable
         ApiErrorCodes.PromptStale
         or ApiErrorCodes.PromptNotFound
         or ApiErrorCodes.OperationFinished;
+
+    private ApiException WithPromptContext(ApiException exception, string promptId)
+    {
+        var error = exception.Error;
+        var details = error.Details is null
+            ? new Dictionary<string, string>(StringComparer.Ordinal)
+            : new Dictionary<string, string>(error.Details, StringComparer.Ordinal);
+        details["operationId"] = OperationId;
+        details["promptId"] = promptId;
+        return new ApiException(error with { Details = details });
+    }
 
     private Task DelayAsync(int failures, CancellationToken ct) =>
         Task.Delay(

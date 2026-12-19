@@ -41,7 +41,7 @@ public sealed record DaemonSessionOptions
     public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
 }
 
-/// <summary>Coordinates daemon status/start policy, maps lifecycle outcomes to explicit
+/// <summary>Coordinates daemon status/start/restart policy, maps lifecycle outcomes to explicit
 /// connection state and restarts the state-watch subscription when a ready daemon epoch changes.
 /// It owns no operation ledger and never executes application work locally.</summary>
 public sealed class DaemonSessionCoordinator
@@ -136,15 +136,61 @@ public sealed class DaemonSessionCoordinator
     }
 
     /// <summary>Explicitly starts the daemon through the control surface, then re-probes status.
-    /// A restart-required endpoint is reported and never stopped or restarted implicitly.</summary>
+    /// A restart-required endpoint is reported and never stopped or restarted implicitly; call
+    /// <see cref="RestartAsync"/> for an explicit safe restart.</summary>
     public Task<DaemonConnectionState> StartAsync(CancellationToken ct = default) =>
         RunLifecycleAsync(_control.StartAsync, ct);
 
     /// <summary>Runs the control surface's single-flight ensure-running policy, then re-probes
     /// status. A launched process that does not become ready or an already-spent one-shot policy is
-    /// reported explicitly instead of being retried silently.</summary>
+    /// reported explicitly instead of being retried silently. This never stops or restarts an
+    /// existing daemon.</summary>
     public Task<DaemonConnectionState> EnsureRunningAsync(CancellationToken ct = default) =>
         RunLifecycleAsync(_control.EnsureRunningAsync, ct);
+
+    /// <summary>Explicitly restarts the daemon for a user-requested restart or a
+    /// restart-required/unavailable endpoint. It performs a graceful stop through
+    /// <see cref="IDaemonControl.StopAsync"/> with <c>cancelActive: false</c>, starts the daemon
+    /// again through <see cref="IDaemonControl.StartAsync"/> and re-probes/synchronizes state.
+    /// Stop, start, no-launcher and incompatible outcomes are returned as explicit typed states
+    /// and presented errors without loops or implicit retries. Normal start/ensure/probe flows
+    /// never call this method.</summary>
+    public async Task<DaemonConnectionState> RestartAsync(CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        SetState(DaemonConnectionState.Connecting);
+        DaemonLifecycle stopped;
+        try
+        {
+            stopped = await _control.StopAsync(
+                graceSeconds: 10,
+                cancelActive: false,
+                ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (ApiException exception)
+        {
+            return ApplyRestartStopException(exception);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            return ApplyRestartStopFailure(new ApiError(
+                DaemonErrorCodes.Unavailable,
+                "The daemon could not be stopped for an explicit restart.",
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["reason"] = ApiRedaction.RedactText(exception.Message),
+                }));
+        }
+
+        if (stopped is not (DaemonLifecycle.Stopped or DaemonLifecycle.Signalled or DaemonLifecycle.NotRunning))
+            return ApplyRestartStopFailure(stopped);
+
+        return await RunLifecycleAsync(_control.StartAsync, ct).ConfigureAwait(false);
+    }
 
     private async Task<DaemonConnectionState> RunLifecycleAsync(
         Func<CancellationToken, Task<DaemonLifecycle>> action,
@@ -345,11 +391,11 @@ public sealed class DaemonSessionCoordinator
             SetState(DaemonConnectionState.Connecting);
         var previousState = State;
         var previousEpoch = Status?.Snapshot?.DaemonEpoch;
-        ApplyOutcome(target, status, error);
         if (target is not (DaemonConnectionState.Ready or DaemonConnectionState.Draining)
             || _state is null
             || status?.Snapshot is not { } statusSnapshot)
         {
+            ApplyOutcome(target, status, error);
             return (target, false);
         }
 
@@ -406,8 +452,56 @@ public sealed class DaemonSessionCoordinator
                 return (failed, false);
             }
         }
+        ApplyOutcome(target, status, error);
         return (target, false);
     }
+
+    private DaemonConnectionState ApplyRestartStopException(ApiException exception)
+    {
+        var failed = IsRestartCode(exception.Error.Code)
+            ? DaemonConnectionState.RestartRequired
+            : DaemonConnectionState.Unavailable;
+        ApplyOutcome(failed, null, ErrorPresenter.Present(exception));
+        return failed;
+    }
+
+    private DaemonConnectionState ApplyRestartStopFailure(DaemonLifecycle lifecycle)
+    {
+        var restartRequired = lifecycle == DaemonLifecycle.RestartRequired;
+        return ApplyRestartStopFailure(new ApiError(
+            restartRequired ? DaemonErrorCodes.RestartRequired : DaemonErrorCodes.Unavailable,
+            restartRequired
+                ? "The daemon could not be stopped automatically because the endpoint requires a manual restart."
+                : "The daemon could not be stopped safely for an explicit restart.",
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["reason"] = "stop-failed",
+                ["lifecycle"] = LifecycleToken(lifecycle),
+            }));
+    }
+
+    private DaemonConnectionState ApplyRestartStopFailure(ApiError error)
+    {
+        var failed = error.Code == DaemonErrorCodes.RestartRequired
+            || IsRestartCode(error.Code)
+            ? DaemonConnectionState.RestartRequired
+            : DaemonConnectionState.Unavailable;
+        ApplyOutcome(failed, null, ErrorPresenter.Present(error));
+        return failed;
+    }
+
+    private static string LifecycleToken(DaemonLifecycle lifecycle) => lifecycle switch
+    {
+        DaemonLifecycle.AlreadyRunning => "already-running",
+        DaemonLifecycle.Started => "started",
+        DaemonLifecycle.StartTimedOut => "start-timeout",
+        DaemonLifecycle.NotRunning => "not-running",
+        DaemonLifecycle.Stopped => "stopped",
+        DaemonLifecycle.Signalled => "signalled",
+        DaemonLifecycle.StalePid => "stale-pid",
+        DaemonLifecycle.RestartRequired => "restart-required",
+        _ => "unknown",
+    };
 
     private void SetState(DaemonConnectionState state) =>
         ApplyOutcome(state, Status, state == DaemonConnectionState.Connecting ? null : Error);

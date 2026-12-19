@@ -2,6 +2,7 @@ using System.Text.Json;
 using FluentAssertions;
 using Re.Application;
 using Re.Product.Api;
+using Rook.Desktop.Core.Errors;
 using Rook.Desktop.Core.Operations;
 using Rook.Desktop.Core.Tests.Support;
 
@@ -119,8 +120,20 @@ public sealed class PromptAndCancelTests
             },
             AnswerPrompt = (_, answer, _) => mode switch
             {
-                "stale" => throw new ApiException(new ApiError(ApiErrorCodes.PromptStale, "already answered")),
-                "missing" => throw new ApiException(new ApiError(ApiErrorCodes.PromptNotFound, "missing")),
+                "stale" => throw new ApiException(new ApiError(
+                    ApiErrorCodes.PromptStale,
+                    "already answered password=stale-message-secret",
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["secretAnswer"] = "stale-detail-secret",
+                    })),
+                "missing" => throw new ApiException(new ApiError(
+                    ApiErrorCodes.PromptNotFound,
+                    "missing password=missing-message-secret",
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["secretAnswer"] = "missing-detail-secret",
+                    })),
                 _ => Task.FromResult(new PromptAnswerResult(true)),
             },
         };
@@ -146,6 +159,16 @@ public sealed class PromptAndCancelTests
                 new PromptAnswer("op-q:p1", Text: "alice")))
             .Should().ThrowAsync<ApiException>();
         stale.Which.Error.Code.Should().Be(ApiErrorCodes.PromptStale);
+        stale.Which.Error.Details!["operationId"].Should().Be("op-q");
+        stale.Which.Error.Details!["promptId"].Should().Be("op-q:p1");
+        var stalePresented = ErrorPresenter.Present(stale.Which);
+        var staleDismiss = stalePresented.SuggestedActions.Should()
+            .ContainSingle(action => action.Kind == PresentedActionKinds.DismissPrompt).Subject;
+        staleDismiss.OperationId.Should().Be("op-q");
+        staleDismiss.Parameters!["promptId"].Should().Be("op-q:p1");
+        JsonSerializer.Serialize(stalePresented).Should()
+            .NotContain("stale-message-secret")
+            .And.NotContain("stale-detail-secret");
         board.PromptQueue.Count.Should().Be(0);
         session.PendingPrompts.Should().BeEmpty();
         refreshCalls.Should().Be(1);
@@ -157,7 +180,67 @@ public sealed class PromptAndCancelTests
                 new PromptAnswer("op-q:not-there", Text: "x")))
             .Should().ThrowAsync<ApiException>();
         missing.Which.Error.Code.Should().Be(ApiErrorCodes.PromptNotFound);
+        missing.Which.Error.Details!["operationId"].Should().Be("op-q");
+        missing.Which.Error.Details!["promptId"].Should().Be("op-q:not-there");
+        var missingPresented = ErrorPresenter.Present(missing.Which);
+        var missingDismiss = missingPresented.SuggestedActions.Should()
+            .ContainSingle(action => action.Kind == PresentedActionKinds.DismissPrompt).Subject;
+        missingDismiss.OperationId.Should().Be("op-q");
+        missingDismiss.Parameters!["promptId"].Should().Be("op-q:not-there");
+        JsonSerializer.Serialize(missingPresented).Should()
+            .NotContain("missing-message-secret")
+            .And.NotContain("missing-detail-secret");
         refreshCalls.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Finished_prompt_error_offers_structured_dismiss_and_refresh_without_secret_leak()
+    {
+        var feed = new OperationFeed();
+        var api = new ScriptedApplicationApi
+        {
+            WatchOperation = (id, after, ct) => feed.Watch(id, after, ct),
+            GetOperation = (id, _) => Task.FromResult<OperationSummary?>(Summary(id)),
+            AnswerPrompt = (_, answer, _) => throw new ApiException(new ApiError(
+                ApiErrorCodes.OperationFinished,
+                "operation ended password=finished-message-secret",
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["secretAnswer"] = "finished-detail-secret",
+                })),
+        };
+        await using var board = new OperationBoard(api, FastOptions());
+        var session = await board.AttachExistingAsync(Summary("op-finished"));
+        feed.Emit(new OperationPromptEvent(
+            "op-finished",
+            1,
+            At,
+            new OperationPrompt("op-finished:p9", PromptKind.Secret, "API key", RequiresAnswer: true)));
+        await AsyncWait.UntilAsync(() => board.PromptQueue.Count == 1);
+
+        var finished = await FluentActions.Awaiting(() => board.AnswerPromptAsync(
+                "op-finished",
+                "op-finished:p9",
+                new PromptAnswer("op-finished:p9", Text: "very-secret-answer")))
+            .Should().ThrowAsync<ApiException>();
+
+        finished.Which.Error.Code.Should().Be(ApiErrorCodes.OperationFinished);
+        finished.Which.Error.Details!["operationId"].Should().Be("op-finished");
+        finished.Which.Error.Details!["promptId"].Should().Be("op-finished:p9");
+        board.PromptQueue.Count.Should().Be(0);
+        session.PendingPrompts.Should().BeEmpty();
+        var presented = ErrorPresenter.Present(finished.Which);
+        var refresh = presented.SuggestedActions.Should()
+            .ContainSingle(action => action.Kind == PresentedActionKinds.RefreshState).Subject;
+        refresh.OperationId.Should().Be("op-finished");
+        var dismiss = presented.SuggestedActions.Should()
+            .ContainSingle(action => action.Kind == PresentedActionKinds.DismissPrompt).Subject;
+        dismiss.OperationId.Should().Be("op-finished");
+        dismiss.Parameters!["promptId"].Should().Be("op-finished:p9");
+        JsonSerializer.Serialize(presented).Should()
+            .NotContain("finished-message-secret")
+            .And.NotContain("finished-detail-secret")
+            .And.NotContain("very-secret-answer");
     }
 
     [Fact]

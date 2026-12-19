@@ -12,6 +12,7 @@ using Rook.Desktop.Core.Errors;
 using Rook.Desktop.Core.Navigation;
 using Rook.Desktop.Core.Operations;
 using Rook.Desktop.Core.Preferences;
+using Rook.Desktop.Core.Session;
 using Rook.Desktop.Core.Settings;
 using Rook.Desktop.Core.State;
 
@@ -321,6 +322,24 @@ catch (OperationCanceledException)
 if (settingsView.HasLoaded || settingsView.IsLoading || settingsView.Settings.Count != 0)
 {
     Console.Error.WriteLine("desktop-core-aot-probe: settings view cancellation state failed");
+    return 1;
+}
+
+var restartSession = new DaemonSessionCoordinator(client, client);
+using var restartProbeCts = new CancellationTokenSource();
+restartProbeCts.Cancel();
+try
+{
+    await restartSession.RestartAsync(restartProbeCts.Token);
+    Console.Error.WriteLine("desktop-core-aot-probe: restart ignored cancellation");
+    return 1;
+}
+catch (OperationCanceledException)
+{
+}
+if (restartSession.State != DaemonConnectionState.Stopped || restartSession.Error is not null)
+{
+    Console.Error.WriteLine("desktop-core-aot-probe: restart cancellation state failed");
     return 1;
 }
 

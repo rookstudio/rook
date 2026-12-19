@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Re.Accounts;
 using Re.Application;
@@ -146,6 +147,56 @@ public sealed class ErrorPresenterTests
         fallback.Severity.Should().Be(ApiSeverity.Error);
         fallback.Message.Should().NotContain("fallback-secret");
         fallback.Diagnostics.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(ApiErrorCodes.PromptStale)]
+    [InlineData(ApiErrorCodes.PromptNotFound)]
+    public void Prompt_gone_errors_offer_structured_dismiss_with_operation_and_prompt_ids(string code)
+    {
+        var presented = ErrorPresenter.Present(new ApiError(
+            code,
+            "already answered password=prompt-message-secret",
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["operationId"] = "op-1",
+                ["promptId"] = "op-1:p1",
+                ["secretAnswer"] = "prompt-detail-secret",
+            }));
+
+        var dismiss = presented.SuggestedActions.Should().ContainSingle(action =>
+            action.Kind == PresentedActionKinds.DismissPrompt).Subject;
+        dismiss.OperationId.Should().Be("op-1");
+        dismiss.Parameters.Should().ContainSingle();
+        dismiss.Parameters!["promptId"].Should().Be("op-1:p1");
+        JsonSerializer.Serialize(presented).Should()
+            .NotContain("prompt-message-secret")
+            .And.NotContain("prompt-detail-secret");
+    }
+
+    [Fact]
+    public void Finished_operation_with_prompt_context_offers_refresh_and_structured_dismiss()
+    {
+        var presented = ErrorPresenter.Present(new ApiError(
+            ApiErrorCodes.OperationFinished,
+            "ended password=finished-message-secret",
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["operationId"] = "op-1",
+                ["promptId"] = "op-1:p2",
+                ["secretAnswer"] = "finished-detail-secret",
+            }));
+
+        var refresh = presented.SuggestedActions.Should().ContainSingle(action =>
+            action.Kind == PresentedActionKinds.RefreshState).Subject;
+        refresh.OperationId.Should().Be("op-1");
+        var dismiss = presented.SuggestedActions.Should().ContainSingle(action =>
+            action.Kind == PresentedActionKinds.DismissPrompt).Subject;
+        dismiss.OperationId.Should().Be("op-1");
+        dismiss.Parameters!["promptId"].Should().Be("op-1:p2");
+        JsonSerializer.Serialize(presented).Should()
+            .NotContain("finished-message-secret")
+            .And.NotContain("finished-detail-secret");
     }
 
     [Fact]

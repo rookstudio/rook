@@ -12,7 +12,8 @@ public static class PresentedActionKinds
     /// <summary>Start the daemon through the configured launcher.</summary>
     public const string StartDaemon = "daemon.start";
 
-    /// <summary>Restart an incompatible daemon; the core never does this implicitly.</summary>
+    /// <summary>Explicitly restart an incompatible daemon through
+    /// <c>DaemonSessionCoordinator.RestartAsync</c>; Core never restarts implicitly.</summary>
     public const string RestartDaemon = "daemon.restart";
 
     /// <summary>Refresh state snapshots after a reload-required or resync signal.</summary>

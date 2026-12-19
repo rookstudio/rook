@@ -92,6 +92,15 @@ public static class ErrorPresenter
         var operationId = details.TryGetValue("operationId", out var id) && !string.IsNullOrWhiteSpace(id)
             ? id
             : null;
+        var promptId = details.TryGetValue("promptId", out var prompt) && !string.IsNullOrWhiteSpace(prompt)
+            ? prompt
+            : null;
+        IReadOnlyDictionary<string, string>? PromptParameters() => promptId is null
+            ? null
+            : new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["promptId"] = promptId,
+            };
         var actions = new List<PresentedAction>();
         switch (code)
         {
@@ -132,12 +141,20 @@ public static class ErrorPresenter
             case ApiErrorCodes.PromptNotFound:
                 actions.Add(new PresentedAction(
                     PresentedActionKinds.DismissPrompt,
-                    OperationId: operationId));
+                    OperationId: operationId,
+                    Parameters: PromptParameters()));
                 break;
             case ApiErrorCodes.OperationFinished:
                 actions.Add(new PresentedAction(
                     PresentedActionKinds.RefreshState,
                     OperationId: operationId));
+                if (promptId is not null)
+                {
+                    actions.Add(new PresentedAction(
+                        PresentedActionKinds.DismissPrompt,
+                        OperationId: operationId,
+                        Parameters: PromptParameters()));
+                }
                 break;
             case ApiErrorCodes.OperationNotFound:
                 actions.Add(new PresentedAction(PresentedActionKinds.RefreshState));
@@ -185,7 +202,29 @@ public static class ErrorPresenter
     private static bool SameAction(PresentedAction left, PresentedAction right) =>
         string.Equals(left.Kind, right.Kind, StringComparison.Ordinal)
         && string.Equals(left.Subject, right.Subject, StringComparison.Ordinal)
-        && string.Equals(left.OperationId, right.OperationId, StringComparison.Ordinal);
+        && string.Equals(left.OperationId, right.OperationId, StringComparison.Ordinal)
+        && SameParameters(left.Parameters, right.Parameters);
+
+    private static bool SameParameters(
+        IReadOnlyDictionary<string, string>? left,
+        IReadOnlyDictionary<string, string>? right)
+    {
+        var leftCount = left?.Count ?? 0;
+        var rightCount = right?.Count ?? 0;
+        if (leftCount != rightCount)
+            return false;
+        if (leftCount == 0)
+            return true;
+        foreach (var pair in left!)
+        {
+            if (!right!.TryGetValue(pair.Key, out var value)
+                || !string.Equals(pair.Value, value, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
 
     private static ApiSeverity SeverityFor(string code) => code switch
     {

@@ -317,4 +317,77 @@ public sealed class ShellRouteViewTests
         await shell.LastRouteRefresh.TimeoutAsync();
         overviewCalls.Should().Be(3);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Ready_or_draining_transition_is_published_after_state_initialization_and_refreshes_without_premature_error(
+        bool draining)
+    {
+        ApplicationStateCoordinator? stateCoordinator = null;
+        var overviewCalls = 0;
+        var routeLoadStamps = new List<StateStamp?>();
+        var api = new ScriptedApplicationApi();
+        var stateEvents = new StateFeed();
+        api.WatchState = (_, _, ct) => stateEvents.Watch(ct);
+        api.GetOverview = (_, ct) =>
+        {
+            ct.ThrowIfCancellationRequested();
+            Interlocked.Increment(ref overviewCalls);
+            lock (routeLoadStamps)
+                routeLoadStamps.Add(stateCoordinator!.CurrentStamp);
+            return Task.FromResult(OverviewSnapshot());
+        };
+        var control = new FakeDaemonControl
+        {
+            GetStatus = _ => Task.FromResult(TestStatus.Running(draining: draining)),
+        };
+        await using var state = new ApplicationStateCoordinator(
+            api,
+            control,
+            new ApplicationStateCoordinatorOptions
+            {
+                ReconnectBaseDelay = TimeSpan.FromMilliseconds(1),
+                ReconnectMaxDelay = TimeSpan.FromMilliseconds(5),
+                MaxReconnectAttempts = 2,
+            });
+        stateCoordinator = state;
+        await using var board = new OperationBoard(api);
+        var session = new DaemonSessionCoordinator(api, control, state: state);
+        var observedTransitions = new List<DaemonConnectionState>();
+        var transitionStamps = new List<StateStamp?>();
+        session.StateChanged += transition =>
+        {
+            if (transition is not (DaemonConnectionState.Ready or DaemonConnectionState.Draining))
+                return;
+            observedTransitions.Add(transition);
+            transitionStamps.Add(state.CurrentStamp);
+        };
+        using var navigation = new NavigationCoordinator(preferences: null);
+        using var shell = new ShellViewModel(
+            session,
+            board,
+            navigation,
+            new PlanConsentCoordinator(),
+            state: state);
+
+        await shell.LastOverviewActivation.TimeoutAsync();
+        state.CurrentStamp.Should().BeNull();
+        overviewCalls.Should().Be(0, "no cached route load can run before the state cursor exists");
+        shell.Overview.HasLoaded.Should().BeFalse();
+        shell.Overview.Error.Should().NotBeNull();
+
+        var transition = await session.ProbeAsync().TimeoutAsync();
+
+        transition.Should().Be(draining ? DaemonConnectionState.Draining : DaemonConnectionState.Ready);
+        observedTransitions.Should().Equal(transition);
+        transitionStamps.Should().ContainSingle().Which.Should().Be(Stamp);
+        state.CurrentStamp.Should().Be(Stamp);
+        await shell.LastRouteRefresh.TimeoutAsync();
+        shell.Overview.HasLoaded.Should().BeTrue();
+        shell.Overview.Error.Should().BeNull("the post-connect route refresh runs after state initialization");
+        overviewCalls.Should().Be(1);
+        lock (routeLoadStamps)
+            routeLoadStamps.Should().Equal(Stamp);
+    }
 }

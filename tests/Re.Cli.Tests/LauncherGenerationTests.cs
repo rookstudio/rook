@@ -321,27 +321,22 @@ public sealed class LauncherGenerationTests
     }
 
     [Fact]
-    public async Task PlacementDispatcherExecutesTrustedAndRefusesSandboxedWithoutFallback()
+    public async Task PlacementDispatcherExecutesAllAdmittedModulesInProcessAndRefusesUnknown()
     {
         var moduleSet = new LauncherModuleSet();
         moduleSet.Modules.Add(new LoadedModule(new PlacementTestModule("trusted.mod"), [])
         {
             Execution = ModuleExecution.InProcess,
         });
-        moduleSet.Modules.Add(new LoadedModule(new PlacementTestModule("isolated.mod"), [])
-        {
-            Execution = ModuleExecution.Isolated,
-        });
         var map = ModulePlacementMap.FromModules(moduleSet);
         map.Resolve("trusted.mod").Should().Be(ModuleOperationPlacement.TrustedInProcess);
-        map.Resolve("isolated.mod").Should().Be(ModuleOperationPlacement.Sandboxed);
         map.Resolve("missing.mod").Should().Be(ModuleOperationPlacement.Unavailable);
         map.Resolve(null).Should().Be(ModuleOperationPlacement.TrustedInProcess);
 
         var dispatcher = new ModuleOperationDispatcher(
             map, Re.Platform.Local.Sandbox.FailClosedSandboxModuleDispatcher.Instance);
         var trustedCalls = 0;
-        var isolatedCalls = 0;
+        var untrustedCalls = 0;
         var value = await dispatcher.DispatchAsync(
             "trusted.mod",
             "test.op",
@@ -353,30 +348,17 @@ public sealed class LauncherGenerationTests
         value.Should().Be(42);
         trustedCalls.Should().Be(1);
 
-        var sandboxed = () => dispatcher.DispatchAsync(
-            "isolated.mod",
-            "test.op",
-            ct =>
-            {
-                isolatedCalls++;
-                return Task.FromResult(42);
-            });
-        var refusal = (await sandboxed.Should().ThrowAsync<ApiException>()).Which;
-        refusal.Error.Code.Should().Be("sandbox.unavailable");
-        refusal.Error.Details!["moduleId"].Should().Be("isolated.mod");
-        isolatedCalls.Should().Be(0, "a sandbox refusal must never fall back to in-process work");
-
         var unknown = () => dispatcher.DispatchAsync(
             "missing.mod",
             "test.op",
             ct =>
             {
-                isolatedCalls++;
+                untrustedCalls++;
                 return Task.FromResult(42);
             });
         (await unknown.Should().ThrowAsync<ApiException>())
             .Which.Error.Code.Should().Be("module.operation.unavailable");
-        isolatedCalls.Should().Be(0);
+        untrustedCalls.Should().Be(0);
     }
 
     [Fact]
@@ -563,10 +545,12 @@ public sealed class LauncherGenerationTests
                 Path.Combine(moduleDirectory, "module.json"),
                 """
                 {
-                  "schemaVersion": 1,
+                  "schemaVersion": 5,
+                  "packageFormat": 2,
                   "id": "external-sample",
                   "assembly": "Re.Sample.ExternalModule.dll",
-                  "entry": "Re.Sample.ExternalModule.ExternalModule"
+                  "entry": "Re.Sample.ExternalModule.ExternalModule",
+                  "minHostApi": 5
                 }
                 """);
             await using var fixture = await LauncherGenerationFixture.CreateAsync(
@@ -990,7 +974,8 @@ public sealed class LauncherGenerationTests
                 new KernelWorkspace(paths.KernelWorkspace),
                 new SqliteAppStore(paths.Store),
                 new LauncherHostOptions(),
-                configurePlatformPlugins: null);
+                configurePlatformPlugins: null,
+                allowDevelopmentWithoutInventory: true);
             creation.RecoveryError.Should().BeNull();
             using var runtime = creation.Runtime!;
             File.ReadAllText(targetFile).Should().Be("new",
@@ -1377,60 +1362,6 @@ public sealed class LauncherGenerationTests
         }
     }
 
-    [Fact]
-    public async Task TypedApiAndSchedulerRefuseIsolatedModuleWithoutInProcessFallback()
-    {
-        FixtureGame? game = null;
-        var moduleSet = new LauncherModuleSet();
-        moduleSet.Modules.Add(new LoadedModule(new PlacementTestModule("isolated.game"), [])
-        {
-            Execution = ModuleExecution.Isolated,
-        });
-        var placement = ModulePlacementMap.FromModules(moduleSet);
-        await using var fixture = await LauncherGenerationFixture.CreateAsync(
-            (launcher, trust, ct) =>
-            {
-                game ??= new FixtureGame();
-                return Task.FromResult(LauncherGenerationTestFactory.Pending(
-                    launcher, trust, "gen-isolated-api", game, placement));
-            });
-        game!.InspectEntered = null;
-        game.InspectRelease = null;
-        var query = () => fixture.Current.Api.QueryTargetsAsync(
-            new TargetsQuery(GameId: FixtureGame.GameIdValue));
-        (await query.Should().ThrowAsync<ApiException>())
-            .Which.Error.Code.Should().Be("sandbox.unavailable");
-        var plan = () => fixture.Current.Api.PlanTargetSwitchAsync(
-            FixtureGame.GameIdValue, "alt");
-        (await plan.Should().ThrowAsync<ApiException>())
-            .Which.Error.Code.Should().Be("sandbox.unavailable");
-        var select = () => fixture.Current.Api.SelectTargetAsync(
-            new TargetSelectCommand(
-                FixtureGame.GameIdValue,
-                "alt",
-                new ConsentGrant("plan", "hash", [EffectKind.Write])),
-            idempotencyKey: "isolated-select");
-        (await select.Should().ThrowAsync<ApiException>())
-            .Which.Error.Code.Should().Be("sandbox.unavailable");
-        game.SelectCalls.Should().Be(0);
-
-        var updates = fixture.Current.Services.Require<ContentUpdateWorkflow>();
-        await updates.SetPolicyAsync(FixtureGame.GameIdValue, new ContentUpdatePolicy(ContentUpdateModes.Always));
-        var scheduler = new DaemonOperationScheduler(
-            fixture.Current,
-            fixture.Launcher.Core,
-            new GenerationTestClock(new DateTimeOffset(2026, 12, 17, 10, 0, 0, TimeSpan.Zero)));
-        var due = () => scheduler.RunDueOnceAsync();
-        (await due.Should().ThrowAsync<ApiException>())
-            .Which.Error.Code.Should().Be("sandbox.unavailable");
-        game.InspectCalls.Should().Be(0,
-            "the scheduler refuses before inspecting an isolated module game in-process");
-        game.ApplyCalls.Should().Be(0);
-        var operations = await fixture.Launcher.Core.Operations.QueryOperationsAsync(
-            new OperationsQuery(GameId: FixtureGame.GameIdValue, IncludeFinished: true));
-        operations.Items.Should().BeEmpty(
-            "placement refusal happens before an in-process operation/effect runs");
-    }
 
     [Fact]
     public async Task PlacementMapResolvesSecondaryAssemblyAndRefusesDynamicOwnership()
@@ -1455,7 +1386,7 @@ public sealed class LauncherGenerationTests
             var modules = new LauncherModuleSet();
             modules.Modules.Add(new LoadedModule(module, [])
             {
-                Execution = ModuleExecution.Isolated,
+                Execution = ModuleExecution.InProcess,
             });
             var map = ModulePlacementMap.FromModules(modules);
             map.ResolveOwner(secondaryType).Should().Be(
@@ -1463,7 +1394,7 @@ public sealed class LauncherGenerationTests
             var dispatcher = new ModuleOperationDispatcher(
                 map, Re.Platform.Local.Sandbox.FailClosedSandboxModuleDispatcher.Instance);
             var calls = 0;
-            var secondaryDispatch = () => dispatcher.DispatchContributionAsync(
+            var secondaryValue = await dispatcher.DispatchContributionAsync(
                 secondaryType,
                 "test.secondary",
                 ct =>
@@ -1471,9 +1402,8 @@ public sealed class LauncherGenerationTests
                     calls++;
                     return Task.FromResult(1);
                 });
-            (await secondaryDispatch.Should().ThrowAsync<ApiException>())
-                .Which.Error.Code.Should().Be("sandbox.unavailable");
-            calls.Should().Be(0);
+            secondaryValue.Should().Be(1);
+            calls.Should().Be(1);
 
             var dynamicAssembly = AssemblyBuilder.DefineDynamicAssembly(
                 new AssemblyName("DynamicPlacementTest"), AssemblyBuilderAccess.Run);
@@ -1492,7 +1422,7 @@ public sealed class LauncherGenerationTests
                 });
             (await dynamicDispatch.Should().ThrowAsync<ApiException>())
                 .Which.Error.Code.Should().Be("module.operation.unavailable");
-            calls.Should().Be(0);
+            calls.Should().Be(1);
         }
         finally
         {
@@ -1744,6 +1674,6 @@ public sealed class LauncherGenerationTests
     {
         public string Id { get; } = id;
         public IReadOnlyList<ModuleCommandGroup> Groups => [];
-        public void Register(IModuleBuilder builder) { }
+        public void Configure(IModuleConfiguration builder) { }
     }
 }

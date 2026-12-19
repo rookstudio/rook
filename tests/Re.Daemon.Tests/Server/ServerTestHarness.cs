@@ -90,7 +90,8 @@ internal sealed class ServerFixture : IAsyncDisposable
             new SqliteAppStore(paths.Store),
             new LauncherHostOptions(),
             configurePlatformPlugins: null,
-            bundledRoots: bundledRoot is null ? null : [bundledRoot]).ConfigureAwait(false);
+            bundledRoots: bundledRoot is null ? null : [bundledRoot],
+            allowDevelopmentWithoutInventory: true).ConfigureAwait(false);
         if (creation.RecoveryError is not null)
             throw new InvalidOperationException(creation.RecoveryError);
         var runtime = creation.Runtime
@@ -261,7 +262,7 @@ internal sealed class ServerFixture : IAsyncDisposable
                         new string('b', 64))))
             .ToArray();
         var document = new ModuleRegistryDocument(
-            SchemaVersion: 1,
+            SchemaVersion: ModuleRegistry.CurrentSchemaVersion,
             Kind: ModuleRegistry.Kind,
             Name: "Fixture Registry",
             IssuedAt: now.AddHours(-1),
@@ -310,11 +311,12 @@ internal sealed class ServerFixture : IAsyncDisposable
             Path.Combine(directory, "module.json"),
             """
             {
-              "schemaVersion": 1,
+              "schemaVersion": 5,
+              "packageFormat": 2,
               "id": "external-conflict",
               "version": "1.0.0",
               "assembly": "Re.Sample.ExternalModule.dll",
-              "minHostApi": 4,
+              "minHostApi": 5,
               "entry": "Re.Sample.ExternalModule.ConflictingPluginModule"
             }
             """);

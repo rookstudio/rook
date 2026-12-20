@@ -265,6 +265,9 @@ type Re.Product.Api.ApplicationApiJsonContext
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ModuleDetail> ModuleDetail
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ModuleHealthState> ModuleHealthState
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ModuleInfo> ModuleInfo
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ModuleInstallOutcome> ModuleInstallOutcome
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ModuleInstallPlanView> ModuleInstallPlanView
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ModuleInstallRequest> ModuleInstallRequest
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ModuleOffer> ModuleOffer
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ModuleOfferDependency> ModuleOfferDependency
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ModuleRegistryPage> ModuleRegistryPage
@@ -282,6 +285,7 @@ type Re.Product.Api.ApplicationApiJsonContext
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationOutcome<Re.Product.Api.ContentApplyOutcome>> OperationOutcomeContentApplyOutcome
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationOutcome<Re.Product.Api.ContentUpdateCheckOutcome>> OperationOutcomeContentUpdateCheckOutcome
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationOutcome<Re.Product.Api.LaunchOutcome>> OperationOutcomeLaunchOutcome
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationOutcome<Re.Product.Api.ModuleInstallOutcome>> OperationOutcomeModuleInstallOutcome
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationOutcome<Re.Product.ContentDeploymentIngestResult>> OperationOutcomeContentDeploymentIngestResult
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationOutcome<Re.Product.ContentDeploymentResult>> OperationOutcomeContentDeploymentResult
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.OperationOutcome<Re.Product.ContentPackResult>> OperationOutcomeContentPackResult
@@ -433,7 +437,7 @@ type Re.Product.Api.ApplicationApiJsonContext
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.UInt16> UInt16
 type Re.Product.Api.ApplicationApiVersion
   field System.Int32 Major = 2
-  field System.Int32 Minor = 1
+  field System.Int32 Minor = 2
   field System.String Contract = re.application
 type Re.Product.Api.CancelResult
   ctor(System.Boolean, System.String, System.String)
@@ -859,6 +863,7 @@ type Re.Product.Api.Effect
   property System.String Scope
 type Re.Product.Api.EffectKind
   field Re.Product.Api.EffectKind Delete = 2
+  field Re.Product.Api.EffectKind Execute = 7
   field Re.Product.Api.EffectKind Network = 3
   field Re.Product.Api.EffectKind Process = 4
   field Re.Product.Api.EffectKind Prompt = 6
@@ -1015,8 +1020,10 @@ type Re.Product.Api.IGamesApi
   method System.Threading.Tasks.Task<Re.Product.GameTarget> GetTargetAsync(System.String, System.String, System.Threading.CancellationToken)
 type Re.Product.Api.IModulesApi
   method System.Threading.Tasks.Task<Re.Product.Api.ModuleDetail> GetModuleAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.ModuleInstallPlanView> PlanModuleInstallAsync(Re.Product.Api.ModuleInstallRequest, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.ModuleRegistryPage> QueryModuleRegistryAsync(Re.Product.Api.ModuleRegistryQuery, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.ModulesPage> QueryModulesAsync(Re.Product.Api.ModulesQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.OperationHandle<Re.Product.Api.ModuleInstallOutcome>> InstallModuleAsync(Re.Product.Api.ModuleInstallRequest, Re.Product.Api.ConsentGrant, System.String, System.Threading.CancellationToken)
 type Re.Product.Api.IOperationsApi
   method System.Collections.Generic.IAsyncEnumerable<Re.Product.Api.OperationEvent> WatchOperationAsync(System.String, System.Int64, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.CancelResult> CancelOperationAsync(System.String, System.Threading.CancellationToken)
@@ -1275,10 +1282,30 @@ type Re.Product.Api.ModuleDetail
   property System.String DaemonEpoch
   property System.String TrustMode
 type Re.Product.Api.ModuleErrorCodes
+  field System.String ActivationFailed = module.activation-failed
+  field System.String Bundled = module.bundled
   field System.String CatalogUnavailable = module.catalog-unavailable
+  field System.String Downgrade = module.downgrade
   field System.String DuplicateId = module.duplicate-id
+  field System.String GuestOnly = module.guest-only
+  field System.String Incompatible = module.incompatible
+  field System.String InstallFailed = module.install-failed
   field System.String NotFound = module.not-found
+  field System.String OfferNotFound = module.offer-not-found
+  field System.String OfficialInventoryUnavailable = module.official-inventory-unavailable
+  field System.String OfficialNotApproved = module.official-not-approved
+  field System.String OfficialPackageRejected = module.official-package-rejected
+  field System.String OfficialVersionUnmatched = module.official-version-unmatched
+  field System.String PackageTampered = module.package-tampered
+  field System.String PackageUnsigned = module.package-unsigned
+  field System.String PlatformUnsupported = module.platform-unsupported
   field System.String RegistryUnavailable = module.registry-unavailable
+  field System.String RegistryUnsigned = module.registry-unsigned
+  field System.String ReloadFailed = module.reload-failed
+  field System.String ReservedId = module.reserved-id
+  field System.String RevocationUnavailable = module.revocation-unavailable
+  field System.String Revoked = module.revoked
+  field System.String UnsupportedKind = module.unsupported-kind
 type Re.Product.Api.ModuleHealthState
   ctor(System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
   method Re.Product.Api.ModuleHealthState <Clone>$()
@@ -1319,6 +1346,58 @@ type Re.Product.Api.ModuleInfo
   property System.String Origin
   property System.String Root
   property System.String Verification
+  property System.String Version
+type Re.Product.Api.ModuleInstallOutcome
+  ctor(System.String, System.String, System.String, System.Boolean, System.Boolean, System.Boolean, System.Boolean, System.Boolean, System.String, System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.Api.ModuleInstallOutcome <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.ModuleInstallOutcome)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.ModuleInstallOutcome, Re.Product.Api.ModuleInstallOutcome)
+  method System.Boolean op_Inequality(Re.Product.Api.ModuleInstallOutcome, Re.Product.Api.ModuleInstallOutcome)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Boolean Activated
+  property System.Boolean Changed
+  property System.Boolean Installed
+  property System.Boolean OfficialAddon
+  property System.Boolean RestartRequired
+  property System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic> ReloadDiagnostics
+  property System.Collections.Generic.IReadOnlyList<System.String> Warnings
+  property System.String CatalogGeneration
+  property System.String ModuleId
+  property System.String PreviousVersion
+  property System.String Version
+type Re.Product.Api.ModuleInstallPlanView
+  ctor(System.String, System.String, System.Boolean, System.Collections.Generic.IReadOnlyList<Re.Product.Api.Effect>, System.Collections.Generic.IReadOnlyList<Re.Product.Api.EffectKind>, System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>, System.String, System.String, System.String, System.Boolean, System.Boolean, System.String, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.Api.ModuleInstallPlanView <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.EffectPlanView)
+  method System.Boolean Equals(Re.Product.Api.ModuleInstallPlanView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.ModuleInstallPlanView, Re.Product.Api.ModuleInstallPlanView)
+  method System.Boolean op_Inequality(Re.Product.Api.ModuleInstallPlanView, Re.Product.Api.ModuleInstallPlanView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.Effect>, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.EffectKind>, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>, ref System.String, ref System.String, ref System.String, ref System.Boolean, ref System.Boolean, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Boolean AlreadyInstalled
+  property System.Boolean OfficialAddon
+  property System.Collections.Generic.IReadOnlyList<System.String> Warnings
+  property System.String InstalledVersion
+  property System.String ModuleId
+  property System.String PackageSha256
+  property System.String ResolvedVersion
+type Re.Product.Api.ModuleInstallRequest
+  ctor(System.String, System.String, System.String)
+  method Re.Product.Api.ModuleInstallRequest <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.ModuleInstallRequest)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.ModuleInstallRequest, Re.Product.Api.ModuleInstallRequest)
+  method System.Boolean op_Inequality(Re.Product.Api.ModuleInstallRequest, Re.Product.Api.ModuleInstallRequest)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String)
+  property System.String ModuleId
+  property System.String Range
   property System.String Version
 type Re.Product.Api.ModuleOffer
   ctor(System.String, System.String, System.String, System.String, System.String, System.Boolean, System.Boolean, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<Re.Product.Api.ModuleOfferDependency>, System.String, System.String, System.String, System.String, System.String, System.Boolean, System.String, System.Boolean)
@@ -2018,6 +2097,9 @@ type Re.Product.ILocalIdentities
 type Re.Product.IModuleCatalogSource
   method System.Threading.Tasks.Task<Re.Product.ModuleCatalogObservation> ReadModulesAsync(System.Boolean, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.ModuleRegistryObservation> ReadRegistryAsync(System.Boolean, System.Threading.CancellationToken)
+type Re.Product.IModuleMutationSource
+  method System.Threading.Tasks.Task<Re.Product.ModuleInstallExecution> InstallAsync(Re.Product.Api.ModuleInstallRequest, Re.Product.ModuleInstallObservation, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ModuleInstallObservation> PlanInstallAsync(Re.Product.Api.ModuleInstallRequest, System.Threading.CancellationToken)
 type Re.Product.ISettingsService
   method System.Threading.Tasks.Task<Re.Product.LauncherSettingView> GetAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.LauncherSettingView> SetAsync(System.String, System.String, System.Threading.CancellationToken)
@@ -3263,6 +3345,56 @@ type Re.Product.ModuleCatalogObservation
   property System.DateTimeOffset ObservedAt
   property System.String Root
   property System.String TrustMode
+type Re.Product.ModuleInstallExecution
+  ctor(Re.Product.Api.ModuleInstallOutcome, Re.Product.Api.ApiError)
+  method Re.Product.ModuleInstallExecution <Clone>$()
+  method System.Boolean Equals(Re.Product.ModuleInstallExecution)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ModuleInstallExecution, Re.Product.ModuleInstallExecution)
+  method System.Boolean op_Inequality(Re.Product.ModuleInstallExecution, Re.Product.ModuleInstallExecution)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Product.Api.ModuleInstallOutcome, ref Re.Product.Api.ApiError)
+  property Re.Product.Api.ApiError Error
+  property Re.Product.Api.ModuleInstallOutcome Outcome
+type Re.Product.ModuleInstallObservation
+  ctor(System.String, System.String, System.String, System.Boolean, System.Boolean, System.String, System.Boolean, System.Boolean, System.Boolean, System.String, System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.ModuleInstallObservation <Clone>$()
+  method System.Boolean Equals(Re.Product.ModuleInstallObservation)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ModuleInstallObservation, Re.Product.ModuleInstallObservation)
+  method System.Boolean op_Inequality(Re.Product.ModuleInstallObservation, Re.Product.ModuleInstallObservation)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Boolean, ref System.Boolean, ref System.String, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic>, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Boolean AlreadyInstalled
+  property System.Boolean OfficialAddon
+  property System.Boolean RequiresActivation
+  property System.Boolean RequiresNetwork
+  property System.Boolean RequiresWrite
+  property System.Collections.Generic.IReadOnlyList<Re.Product.Api.ApiDiagnostic> Diagnostics
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ModuleInstallSelection> Selections
+  property System.Collections.Generic.IReadOnlyList<System.String> Warnings
+  property System.String Fingerprint
+  property System.String InstalledVersion
+  property System.String ModuleId
+  property System.String PackageSha256
+  property System.String ResolvedVersion
+type Re.Product.ModuleInstallSelection
+  ctor(System.String, System.String, System.String, System.Boolean, System.Boolean)
+  method Re.Product.ModuleInstallSelection <Clone>$()
+  method System.Boolean Equals(Re.Product.ModuleInstallSelection)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ModuleInstallSelection, Re.Product.ModuleInstallSelection)
+  method System.Boolean op_Inequality(Re.Product.ModuleInstallSelection, Re.Product.ModuleInstallSelection)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Boolean, ref System.Boolean)
+  property System.Boolean ActivateInProcess
+  property System.Boolean OfficialAddon
+  property System.String ModuleId
+  property System.String PackageSha256
+  property System.String Version
 type Re.Product.ModuleRegistryObservation
   ctor(System.String, System.String, System.DateTimeOffset, System.DateTimeOffset, System.Boolean, System.String, System.Collections.Generic.IReadOnlyList<Re.Product.Api.ModuleOffer>, System.Collections.Generic.IReadOnlyList<Re.Product.Api.ModuleRegistrySourceInfo>, System.Int32)
   method Re.Product.ModuleRegistryObservation <Clone>$()

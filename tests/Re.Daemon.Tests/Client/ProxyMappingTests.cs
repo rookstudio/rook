@@ -577,6 +577,37 @@ public sealed class ProxyMappingTests
                 client => client.QueryModuleRegistryAsync(query),
                 page);
         }
+        {
+            var request = new ModuleInstallRequest(
+                "external-sample",
+                Version: "2.0.0",
+                Range: ">=1.0.0");
+            var plan = new ModuleInstallPlanView(
+                "module-plan:0123456789abcdef",
+                "plan-hash",
+                true,
+                [
+                    new Effect(EffectKind.Network, "module:external-sample/registry"),
+                    new Effect(EffectKind.Write, "module:external-sample/store"),
+                    new Effect(EffectKind.Execute, "module:external-sample/activation"),
+                ],
+                [EffectKind.Write, EffectKind.Network, EffectKind.Execute],
+                [],
+                "external-sample",
+                "2.0.0",
+                new string('a', 64),
+                OfficialAddon: true,
+                AlreadyInstalled: false,
+                InstalledVersion: "1.0.0",
+                Warnings: ["warning"]);
+            await ReplyCaseAsync<ModuleInstallPlanReply, ModuleInstallPlanView>(
+                covered,
+                nameof(DaemonClient.PlanModuleInstallAsync),
+                new PlanModuleInstallCall(request),
+                new ModuleInstallPlanReply(plan),
+                client => client.PlanModuleInstallAsync(request),
+                plan);
+        }
     }
 
     private static async Task RunStartMappingsAsync(List<string> covered)
@@ -721,6 +752,15 @@ public sealed class ProxyMappingTests
             nameof(DaemonClient.RemoveAccountAsync),
             new RemoveAccountCall("account-1", consent, "key-remove-account"),
             client => client.RemoveAccountAsync("account-1", consent, "key-remove-account"));
+
+        var installModule = new ModuleInstallRequest("external-sample", Version: "2.0.0");
+        var installConsent = new ConsentGrant(
+            "module-plan", "module-hash", [EffectKind.Write, EffectKind.Network, EffectKind.Execute]);
+        await StartCaseAsync<ModuleInstallOutcome>(
+            covered,
+            nameof(DaemonClient.InstallModuleAsync),
+            new InstallModuleCall(installModule, installConsent, "key-install-module"),
+            client => client.InstallModuleAsync(installModule, installConsent, "key-install-module"));
     }
 
     private static async Task RunSpecialMappingsAsync(List<string> covered)

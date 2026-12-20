@@ -108,6 +108,7 @@ internal static class DaemonOutcomeMapper
         AccountLoginOutcome login => new AccountLoginOutcomeValue(login),
         AccountRefreshOutcome refresh => new AccountRefreshOutcomeValue(refresh),
         AccountRemoveOutcome remove => new AccountRemoveOutcomeValue(remove),
+        ModuleInstallOutcome moduleInstall => new ModuleInstallOutcomeValue(moduleInstall),
         int number => new Int32Value(number),
         long number => new Int64Value(number),
         bool flag => new BooleanValue(flag),

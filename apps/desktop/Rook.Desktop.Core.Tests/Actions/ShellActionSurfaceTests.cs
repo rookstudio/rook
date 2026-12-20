@@ -32,6 +32,7 @@ public sealed class ShellActionSurfaceTests
 
         shell.GameActions.Should().NotBeNull();
         shell.ContentActions.Should().NotBeNull();
+        shell.ModuleActions.Should().NotBeNull();
         shell.AccountActions.Should().NotBeNull();
         shell.SettingsActions.Should().NotBeNull();
         shell.Doctor.Should().NotBeNull();

@@ -53,6 +53,7 @@ namespace Re.Daemon.Protocol;
 [JsonDerivedType(typeof(QueryModulesCall), "query-modules")]
 [JsonDerivedType(typeof(GetModuleCall), "get-module")]
 [JsonDerivedType(typeof(QueryModuleRegistryCall), "query-module-registry")]
+[JsonDerivedType(typeof(PlanModuleInstallCall), "plan-module-install")]
 // Operation starts, each carrying a client-supplied idempotency key.
 [JsonDerivedType(typeof(SelectTargetCall), "select-target")]
 [JsonDerivedType(typeof(CreateTargetCall), "create-target")]
@@ -72,6 +73,7 @@ namespace Re.Daemon.Protocol;
 [JsonDerivedType(typeof(StartLoginCall), "start-login")]
 [JsonDerivedType(typeof(RefreshAccountCall), "refresh-account")]
 [JsonDerivedType(typeof(RemoveAccountCall), "remove-account")]
+[JsonDerivedType(typeof(InstallModuleCall), "install-module")]
 // Outcome read and stream opens.
 [JsonDerivedType(typeof(GetOperationOutcomeCall), "get-operation-outcome")]
 [JsonDerivedType(typeof(WatchOperationCall), "watch-operation")]
@@ -352,3 +354,13 @@ public sealed record GetModuleCall([property: JsonRequired] string ModuleId) : D
 
 /// <summary>Reads and verifies signed module registry offers without installing.</summary>
 public sealed record QueryModuleRegistryCall(ModuleRegistryQuery? Query) : DaemonCall;
+
+/// <summary>Plans one typed module install without committing package state.</summary>
+public sealed record PlanModuleInstallCall(
+    [property: JsonRequired] ModuleInstallRequest Request) : DaemonCall;
+
+/// <summary>Starts a typed module install operation after explicit consent.</summary>
+public sealed record InstallModuleCall(
+    [property: JsonRequired] ModuleInstallRequest Request,
+    [property: JsonRequired] ConsentGrant Consent,
+    [property: JsonRequired] string IdempotencyKey) : DaemonCall;

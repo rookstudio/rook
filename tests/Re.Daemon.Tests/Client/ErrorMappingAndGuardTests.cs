@@ -215,6 +215,7 @@ public sealed class ErrorMappingAndGuardTests
             nameof(SetAccountBindingCall),
             nameof(SetSettingCall),
             nameof(RenameLocalIdentityCall),
+            nameof(InstallModuleCall),
         });
     }
 

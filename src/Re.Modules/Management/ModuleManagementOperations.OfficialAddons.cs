@@ -83,7 +83,7 @@ internal sealed partial class ModuleManagementOperations
         || _refreshedOfficialInventory?.FindEntry(id) is not null
         || HasOfficialAddonHistory(RootPath(), id);
 
-    private static bool HasOfficialAddonHistory(string root, string id)
+    internal static bool HasOfficialAddonHistory(string root, string id)
     {
         if (!OfficialAddonInventory.IsIdentifier(id, 128))
             return false;
@@ -121,6 +121,7 @@ internal sealed partial class ModuleManagementOperations
         ModuleRegistryInstallInput input,
         ModuleRegistryResolution resolution,
         OfficialAddonAuthority authority,
+        bool requireSignedPackages,
         CancellationToken ct)
     {
         var registry = load.Registry
@@ -247,6 +248,23 @@ internal sealed partial class ModuleManagementOperations
                     return ProductCommandResult.Failure(
                         "The staged registry packages changed or failed their post-validation trust "
                         + "audit: " + string.Join("; ", audit.Errors));
+                }
+                if (requireSignedPackages)
+                {
+                    foreach (var selection in selections)
+                    {
+                        if (authority.FindEntry(selection.Id) is not null)
+                            continue;
+                        var audited = audit.Modules.FirstOrDefault(candidate =>
+                            string.Equals(candidate.Id, selection.Id, StringComparison.Ordinal));
+                        if (audited is null
+                            || audited.Verification != ModuleVerification.Signed)
+                        {
+                            return ProductCommandResult.Failure(
+                                $"Module '{selection.Id}' {selection.Version} is not signed; a signed "
+                                + "package signature is required for a typed registry install.");
+                        }
+                    }
                 }
                 var signer = ModuleTrustStore.ComputeSigner(deployment.TrustPolicy);
                 var resolvedVersions = new Dictionary<string, string>(installed, StringComparer.Ordinal);

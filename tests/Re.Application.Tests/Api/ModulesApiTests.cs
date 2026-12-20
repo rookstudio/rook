@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FluentAssertions;
+using Re.Application;
 using Re.Application.Api;
 using Re.Module.Sdk;
 using Re.Product;
@@ -363,6 +364,299 @@ public sealed class ModulesApiTests
                 dependencies.Settings = new ApiFakeSettings();
             });
 
+    private static ApplicationRuntime MutationRuntime(IModuleMutationSource? source) =>
+        ApiFixtures.Runtime(
+            [],
+            configure: dependencies =>
+            {
+                dependencies.ModuleMutations = source;
+                dependencies.Settings = new ApiFakeSettings();
+            });
+
+    [Fact]
+    public async Task Plan_module_install_surfaces_resolved_offer_effects_and_capability_refusal()
+    {
+        var source = new FakeModuleMutationSource
+        {
+            Observation = SampleInstallObservation(),
+        };
+        var runtime = MutationRuntime(source);
+
+        var request = new ModuleInstallRequest(
+            " module-a ",
+            Version: " 2.0.0 ",
+            Range: " >=1.0.0 ");
+        var plan = await runtime.Api.PlanModuleInstallAsync(request);
+
+        source.LastRequest.Should().Be(new ModuleInstallRequest("module-a", "2.0.0", ">=1.0.0"));
+        plan.PlanId.Should().StartWith("module.install:");
+        plan.PlanHash.Should().NotBeNullOrWhiteSpace();
+        plan.CanApply.Should().BeTrue();
+        plan.ModuleId.Should().Be("module-a");
+        plan.ResolvedVersion.Should().Be("2.0.0");
+        plan.PackageSha256.Should().Be(new string('a', 64));
+        plan.OfficialAddon.Should().BeTrue();
+        plan.AlreadyInstalled.Should().BeFalse();
+        plan.InstalledVersion.Should().Be("1.0.0");
+        plan.Warnings.Should().Equal(ApiRedaction.RedactText("registry warning token=secret-value"));
+        plan.Effects.Select(effect => effect.Kind).Should().BeEquivalentTo(
+            [EffectKind.Network, EffectKind.Write, EffectKind.Execute]);
+        plan.Effects.Should().Contain(effect =>
+            effect.Kind == EffectKind.Execute
+            && effect.Scope == "module:module-a/activation");
+        plan.RequiredGrants.Should().Equal(
+            EffectKind.Write, EffectKind.Network, EffectKind.Execute);
+        plan.Diagnostics.Should().ContainSingle()
+            .Which.Code.Should().Be("module.install.warning");
+
+        source.Observation = SampleInstallObservation(official: false);
+        var guestPlan = await runtime.Api.PlanModuleInstallAsync(
+            new ModuleInstallRequest("module-a"));
+        guestPlan.OfficialAddon.Should().BeFalse();
+        guestPlan.RequiredGrants.Should().Equal(EffectKind.Write, EffectKind.Network);
+        guestPlan.Effects.Should().NotContain(effect => effect.Kind == EffectKind.Execute);
+
+        source.Observation = SampleInstallObservation(
+            alreadyInstalled: true,
+            installedVersion: "2.0.0",
+            requiresNetwork: false,
+            requiresWrite: false,
+            requiresActivation: false);
+        var noOpPlan = await runtime.Api.PlanModuleInstallAsync(
+            new ModuleInstallRequest("module-a", Version: "2.0.0"));
+        noOpPlan.AlreadyInstalled.Should().BeTrue();
+        noOpPlan.Effects.Should().BeEmpty();
+        noOpPlan.RequiredGrants.Should().BeEmpty();
+
+        var missing = MutationRuntime(source: null);
+        var missingPlan = () => missing.Api.PlanModuleInstallAsync(new ModuleInstallRequest("module-a"));
+        var planError = (await missingPlan.Should().ThrowAsync<ApiException>()).Which;
+        planError.Error.Code.Should().Be(ApiErrorCodes.CapabilityUnavailable);
+        planError.Error.Details!["capability"].Should().Be("modules");
+
+        var missingInstall = () => missing.Api.InstallModuleAsync(
+            new ModuleInstallRequest("module-a"),
+            new ConsentGrant(Granted: [EffectKind.Write, EffectKind.Network, EffectKind.Execute]));
+        var installError = (await missingInstall.Should().ThrowAsync<ApiException>()).Which;
+        installError.Error.Code.Should().Be(ApiErrorCodes.CapabilityUnavailable);
+        installError.Error.Details!["capability"].Should().Be("modules");
+    }
+
+    [Fact]
+    public async Task Install_module_validates_consent_replans_stale_plans_and_roundtrips_outcome()
+    {
+        var source = new FakeModuleMutationSource
+        {
+            Observation = SampleInstallObservation(),
+        };
+        var runtime = MutationRuntime(source);
+        var request = new ModuleInstallRequest("module-a", Version: "2.0.0");
+        var plan = await runtime.Api.PlanModuleInstallAsync(request);
+
+        source.PlanCalls.Should().Be(1);
+        var missingConsent = () => runtime.Api.InstallModuleAsync(request, new ConsentGrant());
+        (await missingConsent.Should().ThrowAsync<ApiException>())
+            .Which.Error.Code.Should().Be(ApiErrorCodes.ConsentRequired);
+
+        var missingGrant = () => runtime.Api.InstallModuleAsync(
+            request,
+            new ConsentGrant(plan.PlanId, plan.PlanHash, [EffectKind.Write, EffectKind.Network]));
+        var grantError = (await missingGrant.Should().ThrowAsync<ApiException>()).Which;
+        grantError.Error.Code.Should().Be(ApiErrorCodes.ConsentRequired);
+        grantError.Error.Details!["missing"].Should().Contain("execute");
+
+        var wrongPlan = () => runtime.Api.InstallModuleAsync(
+            request,
+            new ConsentGrant("other-plan", plan.PlanHash, plan.RequiredGrants));
+        (await wrongPlan.Should().ThrowAsync<ApiException>())
+            .Which.Error.Code.Should().Be(ApiErrorCodes.ConsentPlanMismatch);
+        source.InstallCalls.Should().Be(0);
+
+        var consent = new ConsentGrant(plan.PlanId, plan.PlanHash, plan.RequiredGrants);
+        var handle = await runtime.Api.InstallModuleAsync(request, consent, idempotencyKey: "install-module-1");
+        var outcome = await handle.WaitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        outcome.Status.Should().Be(OperationStatus.Succeeded);
+        outcome.IsSuccess.Should().BeTrue();
+        outcome.Error.Should().BeNull();
+        outcome.Value.Should().NotBeNull();
+        var value = outcome.Value!;
+        value.ModuleId.Should().Be("module-a");
+        value.Version.Should().Be("2.0.0");
+        value.PreviousVersion.Should().Be("1.0.0");
+        value.Installed.Should().BeTrue();
+        value.Changed.Should().BeTrue();
+        value.Activated.Should().BeTrue();
+        value.RestartRequired.Should().BeFalse();
+        value.OfficialAddon.Should().BeTrue();
+        value.CatalogGeneration.Should().Be("gen-2");
+        value.ReloadDiagnostics.Should().ContainSingle()
+            .Which.Code.Should().Be("module.install.reload-completed");
+        value.Warnings.Should().Equal("installed warning");
+        source.InstallCalls.Should().Be(1);
+        source.LastObservation!.Fingerprint.Should().Be("fingerprint-1");
+
+        var summary = await runtime.Api.GetOperationAsync(handle.OperationId);
+        summary.Should().NotBeNull();
+        summary!.Kind.Should().Be("module.install");
+        summary.ModuleId.Should().Be("module-a");
+        summary.IdempotencyKey.Should().Be("install-module-1");
+        summary.ResultContract.Should().Be(OperationResultContracts.For(typeof(ModuleInstallOutcome)));
+        var stored = await runtime.Api.GetOperationOutcomeAsync<ModuleInstallOutcome>(handle.OperationId);
+        stored.Should().NotBeNull();
+        stored!.Value.Should().BeEquivalentTo(value);
+
+        var duplicate = await runtime.Api.InstallModuleAsync(request, consent, idempotencyKey: "install-module-1");
+        duplicate.AlreadyRunning.Should().BeTrue();
+        duplicate.OperationId.Should().Be(handle.OperationId);
+        source.InstallCalls.Should().Be(1);
+
+        var json = JsonSerializer.SerializeToUtf8Bytes(
+            value, ApplicationApiJsonContext.Default.ModuleInstallOutcome);
+        var decoded = JsonSerializer.Deserialize(
+            json, ApplicationApiJsonContext.Default.ModuleInstallOutcome);
+        decoded.Should().BeEquivalentTo(value);
+        OperationResultContracts.TryGet(typeof(ModuleInstallOutcome), out var contract)
+            .Should().BeTrue();
+        contract!.Id.Should().Be("re.application.result.module-install-outcome");
+        OperationResultContracts.TrySerialize(
+                value, typeof(ModuleInstallOutcome), out var payload, out var serializeError)
+            .Should().BeTrue(serializeError?.Message);
+        OperationResultContracts.TryDeserialize<ModuleInstallOutcome>(
+                payload, contract, out var roundTrip, out var deserializeError)
+            .Should().BeTrue(deserializeError?.Message);
+        roundTrip.Should().BeEquivalentTo(value);
+
+        // A state change after the reviewed plan is re-planned under the host lock and refused
+        // before any operation starts.
+        runtime.NotifyCatalogChanged("gen-2", "digest-2", "permissive", "4");
+        var stale = () => runtime.Api.InstallModuleAsync(request, consent, idempotencyKey: "stale-plan");
+        (await stale.Should().ThrowAsync<ApiException>())
+            .Which.Error.Code.Should().Be(ApiErrorCodes.ConsentPlanMismatch);
+        source.InstallCalls.Should().Be(1);
+
+        // A changed source observation changes the payload fingerprint and is likewise refused.
+        var freshPlan = await runtime.Api.PlanModuleInstallAsync(request);
+        source.Observation = SampleInstallObservation(fingerprint: "fingerprint-2");
+        var changedObservation = () => runtime.Api.InstallModuleAsync(
+            request,
+            new ConsentGrant(freshPlan.PlanId, freshPlan.PlanHash, freshPlan.RequiredGrants),
+            idempotencyKey: "changed-observation");
+        (await changedObservation.Should().ThrowAsync<ApiException>())
+            .Which.Error.Code.Should().Be(ApiErrorCodes.ConsentPlanMismatch);
+        source.InstallCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Install_module_preserves_reload_failure_outcome_and_domain_refusals()
+    {
+        var failedOutcome = new ModuleInstallOutcome(
+            "module-a",
+            "2.0.0",
+            "1.0.0",
+            Installed: true,
+            Changed: true,
+            Activated: false,
+            RestartRequired: true,
+            OfficialAddon: true,
+            CatalogGeneration: "gen-1",
+            ReloadDiagnostics:
+            [
+                new ApiDiagnostic(
+                    ModuleErrorCodes.ReloadFailed,
+                    ApiSeverity.Error,
+                    "reload failed"),
+            ],
+            Warnings: ["installed warning"]);
+        var reloadError = new ApiError(
+            ModuleErrorCodes.ReloadFailed,
+            "The module was installed but the catalog reload failed.",
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["installed"] = "true",
+                ["activated"] = "false",
+            },
+            failedOutcome.ReloadDiagnostics);
+        var source = new FakeModuleMutationSource
+        {
+            Observation = SampleInstallObservation(),
+            Execution = new ModuleInstallExecution(failedOutcome, reloadError),
+        };
+        var runtime = MutationRuntime(source);
+        var request = new ModuleInstallRequest("module-a", Version: "2.0.0");
+        var plan = await runtime.Api.PlanModuleInstallAsync(request);
+        var handle = await runtime.Api.InstallModuleAsync(
+            request,
+            new ConsentGrant(plan.PlanId, plan.PlanHash, plan.RequiredGrants),
+            idempotencyKey: "reload-failure");
+
+        var outcome = await handle.WaitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        outcome.Status.Should().Be(OperationStatus.Failed);
+        outcome.IsSuccess.Should().BeFalse();
+        outcome.Error.Should().NotBeNull();
+        outcome.Error!.Code.Should().Be(ModuleErrorCodes.ReloadFailed);
+        outcome.Error.Details!["installed"].Should().Be("true");
+        outcome.Value.Should().NotBeNull();
+        outcome.Value!.Installed.Should().BeTrue();
+        outcome.Value.Changed.Should().BeTrue();
+        outcome.Value.Activated.Should().BeFalse();
+        outcome.Value.RestartRequired.Should().BeTrue();
+        outcome.Value.CatalogGeneration.Should().Be("gen-1");
+        outcome.Value.ReloadDiagnostics.Should().ContainSingle()
+            .Which.Code.Should().Be(ModuleErrorCodes.ReloadFailed);
+        outcome.Diagnostics.Should().Contain(item => item.Code == ModuleErrorCodes.ReloadFailed);
+
+        var sourceFailure = new FakeModuleMutationSource
+        {
+            Observation = SampleInstallObservation(),
+            InstallError = new ApiException(new ApiError(
+                ModuleErrorCodes.Revoked,
+                "Module 'module-a' 2.0.0 is revoked.")),
+        };
+        var failing = MutationRuntime(sourceFailure);
+        var failingPlan = await failing.Api.PlanModuleInstallAsync(request);
+        var failingHandle = await failing.Api.InstallModuleAsync(
+            request,
+            new ConsentGrant(failingPlan.PlanId, failingPlan.PlanHash, failingPlan.RequiredGrants));
+        var refusal = await failingHandle.WaitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        refusal.Status.Should().Be(OperationStatus.Failed);
+        refusal.Error!.Code.Should().Be(ModuleErrorCodes.Revoked);
+        refusal.Value.Should().BeNull();
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        source.PlanError = new OperationCanceledException(cts.Token);
+        var cancelled = () => failing.Api.PlanModuleInstallAsync(request, cts.Token);
+        await cancelled.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    private static ModuleInstallObservation SampleInstallObservation(
+        bool official = true,
+        bool alreadyInstalled = false,
+        string? installedVersion = "1.0.0",
+        bool requiresNetwork = true,
+        bool requiresWrite = true,
+        bool requiresActivation = true,
+        string fingerprint = "fingerprint-1") =>
+        new(
+            "module-a",
+            "2.0.0",
+            new string('a', 64),
+            OfficialAddon: official,
+            AlreadyInstalled: alreadyInstalled,
+            InstalledVersion: installedVersion,
+            RequiresNetwork: requiresNetwork,
+            RequiresWrite: requiresWrite,
+            RequiresActivation: requiresActivation && official,
+            Fingerprint: fingerprint,
+            Diagnostics:
+            [
+                new ApiDiagnostic(
+                    "module.install.warning",
+                    ApiSeverity.Warning,
+                    "install warning token=secret-value"),
+            ],
+            Warnings: ["registry warning token=secret-value"]);
+
     private static ModuleInfo SampleInfo(string id = "module-a") =>
         new(
             id,
@@ -506,6 +800,61 @@ public sealed class ModulesApiTests
             if (RegistryError is not null)
                 return Task.FromException<ModuleRegistryObservation>(RegistryError);
             return Task.FromResult(Registry);
+        }
+    }
+
+    private sealed class FakeModuleMutationSource : IModuleMutationSource
+    {
+        public ModuleInstallObservation Observation { get; set; } = SampleInstallObservation();
+        public ModuleInstallExecution? Execution { get; set; }
+        public ApiException? InstallError { get; set; }
+        public Exception? PlanError { get; set; }
+        public ModuleInstallRequest? LastRequest { get; private set; }
+        public ModuleInstallObservation? LastObservation { get; private set; }
+        public int PlanCalls { get; private set; }
+        public int InstallCalls { get; private set; }
+
+        public Task<ModuleInstallObservation> PlanInstallAsync(
+            ModuleInstallRequest request, CancellationToken ct = default)
+        {
+            ct.ThrowIfCancellationRequested();
+            PlanCalls++;
+            LastRequest = request;
+            if (PlanError is not null)
+                return Task.FromException<ModuleInstallObservation>(PlanError);
+            return Task.FromResult(Observation);
+        }
+
+        public Task<ModuleInstallExecution> InstallAsync(
+            ModuleInstallRequest request,
+            ModuleInstallObservation observation,
+            CancellationToken ct = default)
+        {
+            ct.ThrowIfCancellationRequested();
+            InstallCalls++;
+            LastObservation = observation;
+            if (InstallError is not null)
+                return Task.FromException<ModuleInstallExecution>(InstallError);
+            return Task.FromResult(Execution ?? new ModuleInstallExecution(
+                new ModuleInstallOutcome(
+                    request.ModuleId,
+                    observation.ResolvedVersion,
+                    observation.InstalledVersion,
+                    Installed: true,
+                    Changed: true,
+                    Activated: observation.OfficialAddon,
+                    RestartRequired: false,
+                    OfficialAddon: observation.OfficialAddon,
+                    CatalogGeneration: "gen-2",
+                    ReloadDiagnostics:
+                    [
+                        new ApiDiagnostic(
+                            "module.install.reload-completed",
+                            ApiSeverity.Info,
+                            "Catalog generation 'gen-2' was published."),
+                    ],
+                    Warnings: ["installed warning"]),
+                null));
         }
     }
 }

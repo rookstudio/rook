@@ -68,7 +68,9 @@ contracts; a game name does not appear in core or in the launcher's shared compo
    when an exact update-key-signed snapshot entry approves them. Other external executable
    packages remain guest-only.
 3. A module's `Configure` runs in the launcher process and contributes commands, product plugins,
-   game status and adapters.
+   game status and adapters. A typed module install is planned under a reviewed consent grant for
+   its applicable network, store-write and in-process execution effects; after a durable install
+   the host swaps generations while the previous generation keeps serving until its leases drain.
 4. The kernel executes declared filesystem, network and process effects with a journal and
    capability handles. A module that performs its own effects owns their recovery.
 

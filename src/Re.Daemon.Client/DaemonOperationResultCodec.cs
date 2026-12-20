@@ -110,6 +110,7 @@ internal static class DaemonOperationResultCodec
             AccountLoginOutcomeValue typed => typed.Value,
             AccountRefreshOutcomeValue typed => typed.Value,
             AccountRemoveOutcomeValue typed => typed.Value,
+            ModuleInstallOutcomeValue typed => typed.Value,
             Int32Value typed => typed.Value,
             Int64Value typed => typed.Value,
             BooleanValue typed => typed.Value,

@@ -47,6 +47,7 @@ internal sealed class HostRuntime : IDisposable
     private readonly List<Task> _teardownTasks = [];
     private readonly SemaphoreSlim _daemonHostGate = new(1, 1);
     private readonly SemaphoreSlim _moduleRecoveryGate = new(1, 1);
+    private readonly SemaphoreSlim _moduleMutationGate = new(1, 1);
     private bool _daemonHostPrepared;
     private bool _moduleRecoveryAttempted;
     private string? _moduleRecoveryResult;
@@ -76,6 +77,11 @@ internal sealed class HostRuntime : IDisposable
     internal required HttpClient FeedHttp { get; init; }
     internal required ProductSettingsService ProductSettings { get; init; }
     internal required ModuleTrustPolicy ModuleTrust { get; init; }
+
+    /// <summary>Process-wide gate serializing typed module install mutations across generations so
+    /// a re-plan/consent check, durable package commit and generation reload never interleave with
+    /// another install.</summary>
+    internal SemaphoreSlim ModuleMutationGate => _moduleMutationGate;
     internal required string ModuleRoot { get; init; }
     internal bool HasConfiguredModuleRoot { get; init; }
     internal required string BundledModuleRoot { get; init; }

@@ -251,39 +251,59 @@ internal sealed class OfficialAddonHostFixture : IDisposable
         WriteRevocation(now ?? DateTimeOffset.UtcNow);
     }
 
-    internal string WriteRegistry(string name, string packageDirectory)
+    internal string WriteRegistry(string name, string packageDirectory) =>
+        WriteRegistry(name, [packageDirectory]);
+
+    internal string WriteRegistry(
+        string name,
+        IReadOnlyList<string> packageDirectories,
+        bool signed = true,
+        IReadOnlyList<string>? platforms = null,
+        IReadOnlyDictionary<string, IReadOnlyList<ModuleRegistryDependency>>? dependencies = null)
     {
-        if (!ModuleManifestReader.TryRead(packageDirectory, out var manifest, out var error))
-            throw new InvalidOperationException(error);
         var directory = Path.Combine(Work, "registries", name);
         var packages = Path.Combine(directory, "packages");
         Directory.CreateDirectory(packages);
-        var archiveName = manifest.Id + "-" + manifest.Version + ".tar.gz";
-        var archive = Path.Combine(packages, archiveName);
-        CreateArchive(packageDirectory, archive);
-        var entry = new ModuleRegistryEntry(
-            manifest.Id,
-            manifest.Version,
-            ModuleKinds.Extension,
-            manifest.Id,
-            "Official add-on test package",
-            new ModuleRegistryPackage(
-                "packages/" + archiveName,
-                ModuleTrustVerifier.ComputeSha256(archive)));
+        var entries = new List<ModuleRegistryEntry>();
+        foreach (var packageDirectory in packageDirectories)
+        {
+            if (!ModuleManifestReader.TryRead(packageDirectory, out var manifest, out var error))
+                throw new InvalidOperationException(error);
+            var archiveName = manifest.Id + "-" + manifest.Version + ".tar.gz";
+            var archive = Path.Combine(packages, archiveName);
+            CreateArchive(packageDirectory, archive);
+            entries.Add(new ModuleRegistryEntry(
+                manifest.Id,
+                manifest.Version,
+                ModuleKinds.Extension,
+                manifest.Id,
+                "Official add-on test package",
+                new ModuleRegistryPackage(
+                    "packages/" + archiveName,
+                    ModuleTrustVerifier.ComputeSha256(archive)),
+                Dependencies: dependencies is not null
+                    && dependencies.TryGetValue(manifest.Id, out var declaredDependencies)
+                        ? declaredDependencies
+                        : null,
+                Platforms: platforms));
+        }
         var now = DateTimeOffset.UtcNow;
         var document = new ModuleRegistryDocument(
             SchemaVersion: ModuleRegistry.CurrentSchemaVersion,
             Name: "Test signed registry",
             IssuedAt: now.AddHours(-1),
             ExpiresAt: now.AddDays(1),
-            Modules: [entry]);
-        document = document with
+            Modules: entries);
+        if (signed)
         {
-            Signature = Convert.ToBase64String(RegistryKey.SignData(
-                document.CanonicalBytes(),
-                HashAlgorithmName.SHA256,
-                DSASignatureFormat.IeeeP1363FixedFieldConcatenation)),
-        };
+            document = document with
+            {
+                Signature = Convert.ToBase64String(RegistryKey.SignData(
+                    document.CanonicalBytes(),
+                    HashAlgorithmName.SHA256,
+                    DSASignatureFormat.IeeeP1363FixedFieldConcatenation)),
+            };
+        }
         var path = Path.Combine(directory, "registry.json");
         File.WriteAllText(path, JsonSerializer.Serialize(document));
         return path;
@@ -356,7 +376,9 @@ internal sealed class OfficialAddonHostFixture : IDisposable
             ModuleRevocationV2.CanonicalDocumentBytes(enrollment));
     }
 
-    private void WriteRevocation(DateTimeOffset now)
+    private void WriteRevocation(DateTimeOffset now) => WriteRevocation(now, []);
+
+    internal void WriteRevocation(DateTimeOffset now, IReadOnlyList<ModuleRevocationV2Entry> revoked)
     {
         var unsigned = new ModuleRevocationV2Document(
             ModuleRevocationV2.RevocationSchemaVersion,
@@ -366,7 +388,7 @@ internal sealed class OfficialAddonHostFixture : IDisposable
             now.AddHours(-1),
             now.AddDays(1),
             ModuleRevocationV2.ComputeFingerprint(RevocationKey),
-            [],
+            revoked,
             ModuleRevocationV2.SignatureAlgorithm);
         var document = unsigned with
         {

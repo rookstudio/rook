@@ -180,6 +180,69 @@ internal sealed class GenerationManager : IAsyncDisposable
         }
     }
 
+    /// <summary>Builds and swaps the next generation after a durable module install committed to
+    /// disk, publishing a typed <see cref="CatalogChangedEvent"/> through the shared state hub
+    /// while holding the switch gate. This is distinct from the trust-mode reload: it keeps the
+    /// current trust policy, never updates it and never rolls back a stored setting. On failure the
+    /// previous generation, disk catalog pointer, inventory bytes and advertised state identity all
+    /// remain current. The returned observation captures whether the installed module actually
+    /// loaded and its health before the switch gate is released.</summary>
+    internal async Task<ModuleInstallReloadObservation> ReloadForModuleInstallAsync(
+        string moduleId,
+        string expectedVersion,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(moduleId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(expectedVersion);
+        await _switchGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            ThrowIfDisposed();
+            var (generation, changed) = await ReloadCoreAsync(
+                _trust,
+                publishCatalogEvent: true,
+                updateTrust: false,
+                restoreSnapshot: null,
+                ct).ConfigureAwait(false);
+            generation = RejectIfShutdownAbandoned(generation);
+            var healthSnapshot = generation.Services.Find<ModuleHealthRegistry>()?.Snapshot() ?? [];
+            var observed = generation.Modules.Modules
+                .Select(item =>
+                {
+                    var health = healthSnapshot.FirstOrDefault(candidate =>
+                        string.Equals(candidate.ModuleId, item.Module.Id, StringComparison.Ordinal));
+                    return new ModuleActivationObservation(
+                        item.Module.Id,
+                        item.ManifestVersion,
+                        health?.State,
+                        health?.Errors.ToArray() ?? []);
+                })
+                .ToArray();
+            var module = observed.FirstOrDefault(item =>
+                string.Equals(item.ModuleId, moduleId, StringComparison.Ordinal));
+            var loadedVersion = module?.Version;
+            var loaded = module is not null
+                && string.Equals(loadedVersion, expectedVersion, StringComparison.Ordinal);
+            return new ModuleInstallReloadObservation(
+                generation.CatalogGeneration,
+                generation.CatalogDigest,
+                generation.TrustMode,
+                generation.ModuleContractVersion,
+                changed,
+                loaded,
+                loadedVersion,
+                module?.HealthState,
+                module?.HealthErrors ?? [])
+            {
+                Modules = observed,
+            };
+        }
+        finally
+        {
+            _switchGate.Release();
+        }
+    }
+
     /// <summary>The trust-mode reload contract exposed to <c>SettingsApi</c>. It builds/swaps and
     /// publishes the generation identity atomically under the switch gate (so a concurrent reload
     /// can never be overwritten by an older trust result). A compensating rollback signaled through
@@ -414,7 +477,13 @@ internal sealed class GenerationManager : IAsyncDisposable
     {
         var dispatcher = new ModuleOperationDispatcher(pending.Placement);
         var dependencies = LauncherGenerationFactory.BuildDependencies(
-            _launcher, pending, ReloadForTrustAsync, dispatcher);
+            _launcher,
+            pending,
+            ReloadForTrustAsync,
+            dispatcher,
+            (moduleId, expectedVersion, ct) =>
+                ReloadForModuleInstallAsync(moduleId, expectedVersion, ct),
+            IsModuleLoadedInCurrentGeneration);
         if (dependencies.Games is GameStatusRegistry registry)
         {
             registry.ConfigureContributionAuthorization(
@@ -425,6 +494,32 @@ internal sealed class GenerationManager : IAsyncDisposable
             launch.ConfigureExtensionAuthorization((extension, operation) =>
                 dispatcher.AuthorizeContribution(extension, operation));
         return (core.CreateApi(dependencies), dispatcher);
+    }
+
+    internal bool IsModuleLoadedInCurrentGeneration(string moduleId, string expectedVersion)
+    {
+        HostGeneration? current;
+        lock (_gate)
+            current = Volatile.Read(ref _current);
+        if (current is null || current.IsRetired || current.IsDisposed)
+            return false;
+        try
+        {
+            var module = current.Modules.Modules.FirstOrDefault(candidate =>
+                string.Equals(candidate.Module.Id, moduleId, StringComparison.Ordinal)
+                && string.Equals(candidate.ManifestVersion, expectedVersion, StringComparison.Ordinal));
+            if (module is null)
+                return false;
+            var health = current.Services.Find<ModuleHealthRegistry>()?.Snapshot()
+                .FirstOrDefault(item =>
+                    string.Equals(item.ModuleId, moduleId, StringComparison.Ordinal));
+            return health is null or { State: "loaded" };
+        }
+        catch (Exception exception) when (exception is ObjectDisposedException
+            or InvalidOperationException or ArgumentException)
+        {
+            return false;
+        }
     }
 
     private HostGeneration CreateGeneration(ApplicationCore core, PendingGeneration pending)

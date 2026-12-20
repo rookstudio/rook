@@ -21,6 +21,8 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
     public Func<ModulesQuery, CancellationToken, Task<ModulesPage>>? QueryModules { get; set; }
     public Func<string, CancellationToken, Task<ModuleDetail>>? GetModule { get; set; }
     public Func<ModuleRegistryQuery, CancellationToken, Task<ModuleRegistryPage>>? QueryModuleRegistry { get; set; }
+    public Func<ModuleInstallRequest, CancellationToken, Task<ModuleInstallPlanView>>? PlanModuleInstall { get; set; }
+    public Func<ModuleInstallRequest, ConsentGrant, string?, CancellationToken, Task<OperationHandle<ModuleInstallOutcome>>>? InstallModule { get; set; }
     public Func<OverviewQuery?, CancellationToken, Task<OverviewSnapshot>>? GetOverview { get; set; }
     public Func<string, CancellationToken, Task<GameCard>>? GetGame { get; set; }
     public Func<TargetsQuery, CancellationToken, Task<Page<GameTarget>>>? QueryTargets { get; set; }
@@ -376,4 +378,26 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
         ModuleRegistryQuery? query = null, CancellationToken ct = default) =>
         QueryModuleRegistry?.Invoke(query ?? new ModuleRegistryQuery(), ct)
         ?? throw new NotSupportedException("QueryModuleRegistryAsync is not configured.");
+
+    public Task<ModuleInstallPlanView> PlanModuleInstallAsync(
+        ModuleInstallRequest request, CancellationToken ct = default) =>
+        PlanModuleInstall?.Invoke(request, ct)
+        ?? throw ModuleInstallUnavailable();
+
+    public Task<OperationHandle<ModuleInstallOutcome>> InstallModuleAsync(
+        ModuleInstallRequest request,
+        ConsentGrant consent,
+        string? idempotencyKey = null,
+        CancellationToken ct = default) =>
+        InstallModule?.Invoke(request, consent, idempotencyKey, ct)
+        ?? throw ModuleInstallUnavailable();
+
+    private static ApiException ModuleInstallUnavailable() =>
+        new(new ApiError(
+            ApiErrorCodes.CapabilityUnavailable,
+            "Typed module installation is not provided by this scripted application API.",
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["capability"] = "modules",
+            }));
 }

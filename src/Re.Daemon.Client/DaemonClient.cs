@@ -797,6 +797,30 @@ public sealed partial class DaemonClient : IApplicationApi, IDaemonControl, IAsy
     }
 
     /// <inheritdoc />
+    public async Task<ModuleInstallPlanView> PlanModuleInstallAsync(
+        ModuleInstallRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var reply = await CallAsync<ModuleInstallPlanReply>(
+            new PlanModuleInstallCall(request), retryable: true, _options.CallTimeout, ct)
+            .ConfigureAwait(false);
+        return reply.Plan;
+    }
+
+    /// <inheritdoc />
+    public Task<OperationHandle<ModuleInstallOutcome>> InstallModuleAsync(
+        ModuleInstallRequest request,
+        ConsentGrant consent,
+        string? idempotencyKey = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(consent);
+        return StartOperationAsync<ModuleInstallOutcome>(
+            key => new InstallModuleCall(request, consent, key), idempotencyKey, ct);
+    }
+
+    /// <inheritdoc />
     public async IAsyncEnumerable<StateEvent> WatchStateAsync(
         StateCursor cursor,
         StateQuery? filter = null,

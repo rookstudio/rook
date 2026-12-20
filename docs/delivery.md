@@ -209,6 +209,19 @@ generation in place. The acknowledgement is observed before the command ends; th
 including a one-shot CLI, sees the new manifests immediately. A reload failure is reported but does
 not turn a completed on-disk install into a failed one.
 
+**Typed module install.** Over the typed application API, `IModulesApi.PlanModuleInstallAsync`
+and `InstallModuleAsync` accept only a module id plus optional exact version/range, resolve the
+offer from a signed registry, and require explicit grants for the applicable `Network`
+(registry/inventory fetch), `Write` (module store/receipts) and `Execute` (in-process activation)
+effects before a journaled install and daemon generation reload. An official add-on must match the
+current verified official-addon inventory and is promoted into the host-owned content-addressed
+store; a missing or stale inventory is refreshed through the host single-flight service as part of
+the consent-visible network preflight. Third-party executable packages remain guest-only and are
+never activated in-process. After durable commit, the daemon reload runs under the operation lease
+while the previous generation keeps serving; a reload failure leaves the previous generation,
+state identity and disk catalog pointer current and returns a typed installed-but-not-activated
+outcome.
+
 ## Version axes
 
 | Axis | Owner | Rule |

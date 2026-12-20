@@ -1031,6 +1031,15 @@ rl module registry verify --registry ./index.json
 rl module registry check registries/acme --trust-key keys/acme-public.pem
 ```
 
+The typed daemon application API also exposes a plan-first official module install:
+`IModulesApi.PlanModuleInstallAsync` resolves the signed registry offer and reports the applicable
+`Network` (registry/inventory fetch), `Write` (content-addressed module store and receipts) and
+`Execute` (in-process module activation) effects, while `InstallModuleAsync` validates the matching
+consent grant, reuses the journaled management staging/commit path and reloads the daemon
+generation. Installs accept only a module id plus optional version/range, never a local path or
+arbitrary URL.
+Third-party executable packages stay guest-only and are refused from in-process activation.
+
 `check` is the publisher gate, not an install: it validates every source entry against the exact
 archive bytes, manifest, ABI, provenance and signature without loading module code. The official
 registry release uses it with the official module key and refuses unsigned packages.

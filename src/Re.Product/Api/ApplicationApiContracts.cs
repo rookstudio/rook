@@ -15,10 +15,11 @@ public static class ApplicationApiVersion
     /// wire-incompatible with major 1.</summary>
     public const int Major = 2;
 
-    /// <summary>Minor contract version understood by this assembly. Minor 1 adds the read-only
-    /// typed diagnostics surface (<see cref="IDiagnosticsApi"/>); the addition is wire-compatible
-    /// with earlier minor 0 readers.</summary>
-    public const int Minor = 1;
+    /// <summary>Minor contract version understood by this assembly. Minor 1 added the read-only
+    /// typed diagnostics surface (<see cref="IDiagnosticsApi"/>); minor 2 adds the typed module
+    /// install plan and operation surface over signed registry and verified official-addon
+    /// inventory authorities. Both additions are wire-compatible with earlier minor readers.</summary>
+    public const int Minor = 2;
 
     /// <summary>The stable contract id a daemon handshake carries.</summary>
     public const string Contract = "re.application";
@@ -199,6 +200,8 @@ public enum EffectKind
     Secret,
     /// <summary>Waits for a person to answer a prompt.</summary>
     Prompt,
+    /// <summary>Loads and activates executable module code in-process.</summary>
+    Execute,
 }
 
 /// <summary>One declared effect of an operation, addressed by a neutral scope token.</summary>

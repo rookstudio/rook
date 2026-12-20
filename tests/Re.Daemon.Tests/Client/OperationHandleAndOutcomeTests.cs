@@ -70,6 +70,74 @@ public sealed class OperationHandleAndOutcomeTests
     }
 
     [Fact]
+    public async Task Module_install_operation_roundtrips_typed_outcome_over_the_client()
+    {
+        await using var daemon = new TestDaemon();
+        var contract = OperationResultContracts.For(typeof(ModuleInstallOutcome));
+        var outcome = new ModuleInstallOutcome(
+            "external-sample",
+            "1.0.0",
+            null,
+            Installed: true,
+            Changed: true,
+            Activated: true,
+            RestartRequired: false,
+            OfficialAddon: true,
+            CatalogGeneration: "catalog-2",
+            ReloadDiagnostics:
+            [
+                new ApiDiagnostic(
+                    "module.install.reload-completed",
+                    ApiSeverity.Info,
+                    "Catalog generation 'catalog-2' was published."),
+            ],
+            Warnings: ["installed warning"]);
+        GetOperationOutcomeCall? outcomeCall = null;
+        daemon.CallHandler = async (connection, call, correlation, ct) =>
+        {
+            switch (call)
+            {
+                case InstallModuleCall install:
+                    await connection.SendReplyAsync(
+                        correlation,
+                        ClientTestData.Started("op-module-install"),
+                        ct);
+                    break;
+                case GetOperationOutcomeCall request:
+                    outcomeCall = request;
+                    await connection.SendReplyAsync(
+                        correlation,
+                        ClientTestData.OutcomeReply<ModuleInstallOutcome>(
+                            request.OperationId,
+                            OperationStatus.Succeeded,
+                            new ModuleInstallOutcomeValue(outcome),
+                            contract),
+                        ct);
+                    break;
+            }
+        };
+        await using var client = daemon.CreateClient();
+        var request = new ModuleInstallRequest("external-sample", Version: "1.0.0");
+        var consent = new ConsentGrant(
+            "module-plan", "module-hash", [EffectKind.Write, EffectKind.Network, EffectKind.Execute]);
+
+        var handle = await client.InstallModuleAsync(request, consent, "module-key")
+            .WaitAsync(Timeout);
+        var result = await handle.WaitAsync().WaitAsync(Timeout);
+
+        result.Status.Should().Be(OperationStatus.Succeeded);
+        result.IsSuccess.Should().BeTrue();
+        result.Error.Should().BeNull();
+        result.Value.Should().BeEquivalentTo(outcome);
+        outcomeCall.Should().NotBeNull();
+        outcomeCall!.ExpectedContract.Should().Be(contract);
+        var direct = await client.GetOperationOutcomeAsync<ModuleInstallOutcome>("op-module-install")
+            .WaitAsync(Timeout);
+        direct.Should().NotBeNull();
+        direct!.Value.Should().BeEquivalentTo(outcome);
+    }
+
+    [Fact]
     public async Task Start_failure_maps_domain_error_without_creating_a_handle()
     {
         await using var daemon = new TestDaemon();
@@ -448,29 +516,29 @@ public sealed class OperationHandleAndOutcomeTests
                         ct);
                     break;
                 case WatchOperationCall watch:
-                {
-                    var stream = connection.NextStreamId();
-                    await connection.OpenStreamAsync(correlation, stream, ct);
-                    await connection.SendOperationEventAsync(
-                        stream,
-                        new OperationLogEvent(
-                            watch.OperationId, 1, ClientTestData.At, "info", "started"),
-                        ct);
-                    await connection.SendOperationEventAsync(
-                        stream,
-                        new OperationFinishedEvent(
-                            watch.OperationId,
-                            2,
-                            ClientTestData.At,
-                            OperationStatus.Succeeded,
-                            "done",
-                            null,
-                            targetContract,
-                            []),
-                        ct);
-                    await connection.SendStreamEndAsync(stream, ct);
-                    break;
-                }
+                    {
+                        var stream = connection.NextStreamId();
+                        await connection.OpenStreamAsync(correlation, stream, ct);
+                        await connection.SendOperationEventAsync(
+                            stream,
+                            new OperationLogEvent(
+                                watch.OperationId, 1, ClientTestData.At, "info", "started"),
+                            ct);
+                        await connection.SendOperationEventAsync(
+                            stream,
+                            new OperationFinishedEvent(
+                                watch.OperationId,
+                                2,
+                                ClientTestData.At,
+                                OperationStatus.Succeeded,
+                                "done",
+                                null,
+                                targetContract,
+                                []),
+                            ct);
+                        await connection.SendStreamEndAsync(stream, ct);
+                        break;
+                    }
             }
         };
         await using var client = daemon.CreateClient();
@@ -542,17 +610,17 @@ public sealed class OperationHandleAndOutcomeTests
                         ct);
                     break;
                 case WatchOperationCall watch:
-                {
-                    var stream = connection.NextStreamId();
-                    await connection.OpenStreamAsync(correlation, stream, ct);
-                    await connection.SendOperationEventAsync(
-                        stream,
-                        new OperationLogEvent(
-                            watch.OperationId, 1, ClientTestData.At, "info", "line"),
-                        ct);
-                    await connection.SendStreamEndAsync(stream, ct);
-                    break;
-                }
+                    {
+                        var stream = connection.NextStreamId();
+                        await connection.OpenStreamAsync(correlation, stream, ct);
+                        await connection.SendOperationEventAsync(
+                            stream,
+                            new OperationLogEvent(
+                                watch.OperationId, 1, ClientTestData.At, "info", "line"),
+                            ct);
+                        await connection.SendStreamEndAsync(stream, ct);
+                        break;
+                    }
             }
         };
         await using var client = daemon.CreateClient();

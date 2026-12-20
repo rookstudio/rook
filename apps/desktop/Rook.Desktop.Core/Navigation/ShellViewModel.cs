@@ -61,6 +61,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         Settings = new SettingsViewModel(session.Api, state);
         GameActions = new GameActionsViewModel(session.Api, _consent, operations);
         ContentActions = new ContentActionsViewModel(session.Api, _consent, operations);
+        ModuleActions = new ModuleActionsViewModel(session.Api, _consent, operations);
         AccountActions = new AccountActionsViewModel(session.Api, operations);
         SettingsActions = new SettingsActionsViewModel(session.Api, operations);
         Doctor = new DoctorViewModel(session.Api);
@@ -115,6 +116,9 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
 
     /// <summary>Typed effectful content actions: apply, edits, deployment, packs and updates.</summary>
     public ContentActionsViewModel ContentActions { get; }
+
+    /// <summary>Typed effectful module actions: plan-first signed-registry install.</summary>
+    public ModuleActionsViewModel ModuleActions { get; }
 
     /// <summary>Typed effectful account actions: bind, sign-in, refresh and removal.</summary>
     public AccountActionsViewModel AccountActions { get; }

@@ -16,7 +16,7 @@ public sealed class DtoRoundTripTests
     [Fact]
     public async Task Every_daemon_call_roundtrips_with_its_stable_discriminator()
     {
-        ProtocolTestData.Calls.Should().HaveCount(72, "66 API calls plus 6 control calls");
+        ProtocolTestData.Calls.Should().HaveCount(74, "68 API calls plus 6 control calls");
         ProtocolTestData.Calls.Select(entry => entry.Type).Should().OnlyHaveUniqueItems();
         ProtocolTestData.Calls.Select(entry => entry.Call.GetType()).Should().OnlyHaveUniqueItems();
 
@@ -35,7 +35,7 @@ public sealed class DtoRoundTripTests
     [Fact]
     public async Task Every_daemon_reply_roundtrips_with_its_stable_discriminator()
     {
-        ProtocolTestData.Replies.Should().HaveCount(44);
+        ProtocolTestData.Replies.Should().HaveCount(45);
         ProtocolTestData.Replies.Select(entry => entry.Type).Should().OnlyHaveUniqueItems();
         ProtocolTestData.Replies.Select(entry => entry.Reply.GetType()).Should().OnlyHaveUniqueItems();
 
@@ -76,8 +76,8 @@ public sealed class DtoRoundTripTests
     public async Task Every_registered_result_contract_has_one_value_union_member_that_roundtrips()
     {
         var contracts = OperationResultContracts.All;
-        contracts.Should().HaveCount(17);
-        ProtocolTestData.ResultValues.Should().HaveCount(17);
+        contracts.Should().HaveCount(18);
+        ProtocolTestData.ResultValues.Should().HaveCount(18);
         ProtocolTestData.ResultValues.Select(entry => entry.Type).Should().OnlyHaveUniqueItems();
         contracts.Select(contract => contract.Id).Should().OnlyHaveUniqueItems();
         // Every registered contract is represented by a union member whose short suffix matches the

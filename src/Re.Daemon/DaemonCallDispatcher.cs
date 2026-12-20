@@ -57,26 +57,26 @@ internal sealed class DaemonCallDispatcher
                     await core.Operations.GetOperationOutcomeRecordAsync(outcome.OperationId, ct)
                         .ConfigureAwait(false)));
             case WatchOperationCall watch:
-            {
-                if (watch.AfterSequence < 0)
-                    throw InvalidArgument("The operation replay sequence must not be negative.");
-                // The stream pump owns the watch lifetime token; the call token ends when the
-                // stream-open acknowledgement is sent and must not cancel the tail. Defer the
-                // coordinator call until the stream is opened so a missing operation ends the
-                // opened stream with StreamError(operation.not-found), matching trimmed history,
-                // instead of failing the call with a unary ErrorFrame.
-                var events = WatchOperationDeferredAsync(
-                    core.Operations, watch.OperationId, watch.AfterSequence);
-                return new DaemonOperationStreamResult(events);
-            }
+                {
+                    if (watch.AfterSequence < 0)
+                        throw InvalidArgument("The operation replay sequence must not be negative.");
+                    // The stream pump owns the watch lifetime token; the call token ends when the
+                    // stream-open acknowledgement is sent and must not cancel the tail. Defer the
+                    // coordinator call until the stream is opened so a missing operation ends the
+                    // opened stream with StreamError(operation.not-found), matching trimmed history,
+                    // instead of failing the call with a unary ErrorFrame.
+                    var events = WatchOperationDeferredAsync(
+                        core.Operations, watch.OperationId, watch.AfterSequence);
+                    return new DaemonOperationStreamResult(events);
+                }
             case WatchStateCall watchState:
-            {
-                var cursor = watchState.Cursor
-                    ?? throw InvalidArgument("A state watch requires a cursor.");
-                if (string.IsNullOrWhiteSpace(cursor.CatalogGeneration))
-                    throw InvalidArgument("The state cursor requires a catalog generation.");
-                return new DaemonStateStreamResult(cursor, watchState.Filter);
-            }
+                {
+                    var cursor = watchState.Cursor
+                        ?? throw InvalidArgument("A state watch requires a cursor.");
+                    if (string.IsNullOrWhiteSpace(cursor.CatalogGeneration))
+                        throw InvalidArgument("The state cursor requires a catalog generation.");
+                    return new DaemonStateStreamResult(cursor, watchState.Filter);
+                }
             case CancelOperationCall cancel:
                 return Reply(new CancelReply(
                     await core.Operations.CancelOperationAsync(cancel.OperationId, ct)
@@ -295,6 +295,9 @@ internal sealed class DaemonCallDispatcher
             case QueryModuleRegistryCall registry:
                 return Reply(new ModuleRegistryReply(
                     await api.QueryModuleRegistryAsync(registry.Query, ct).ConfigureAwait(false)));
+            case PlanModuleInstallCall planInstall:
+                return Reply(new ModuleInstallPlanReply(
+                    await api.PlanModuleInstallAsync(planInstall.Request, ct).ConfigureAwait(false)));
 
             // ---- Operation starts: client-supplied idempotency key, typed handle ----
             case SelectTargetCall start:
@@ -371,6 +374,11 @@ internal sealed class DaemonCallDispatcher
                 return await StartedAsync(
                     api.RemoveAccountAsync(
                         start.AccountId, start.Consent, start.IdempotencyKey, ct), ct)
+                    .ConfigureAwait(false);
+            case InstallModuleCall start:
+                return await StartedAsync(
+                    api.InstallModuleAsync(
+                        start.Request, start.Consent, start.IdempotencyKey, ct), ct)
                     .ConfigureAwait(false);
 
             default:

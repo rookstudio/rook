@@ -334,11 +334,15 @@ internal static class LauncherGenerationFactory
         LauncherRuntime launcher,
         PendingGeneration generation,
         Func<CatalogReloadRequest, CancellationToken, Task<CatalogReloadResult>> reloadCatalog,
-        ModuleOperationDispatcher? dispatcher = null)
+        ModuleOperationDispatcher? dispatcher,
+        Func<string, string, CancellationToken, Task<ModuleInstallReloadObservation>> reloadModuleInstall,
+        Func<string, string, bool> isModuleLoadedInCurrentGeneration)
     {
         ArgumentNullException.ThrowIfNull(launcher);
         ArgumentNullException.ThrowIfNull(generation);
         ArgumentNullException.ThrowIfNull(reloadCatalog);
+        ArgumentNullException.ThrowIfNull(reloadModuleInstall);
+        ArgumentNullException.ThrowIfNull(isModuleLoadedInCurrentGeneration);
         var services = generation.Services;
         dispatcher ??= new ModuleOperationDispatcher(generation.Placement);
         try
@@ -407,6 +411,9 @@ internal static class LauncherGenerationFactory
             probes.AddRange(generation.Modules.DoctorProbes);
             doctor = new ProductDoctor(probes);
         }
+        var moduleDeployment = launcher.Runtime.ModuleDeployment
+            with
+        { TrustPolicy = generation.TrustPolicy };
         var launch = services.Find<LaunchWorkflow>();
         launch?.ConfigureSessionStopObserver(
             (stop, token) => diagnostics.CaptureSessionStopAsync(stop, token),
@@ -430,12 +437,21 @@ internal static class LauncherGenerationFactory
             ContentPacks = services.Find<ContentPackWorkflow>(),
             Modules = new GenerationModuleCatalogSource(
                 launcher.Runtime.Paths,
-                launcher.Runtime.ModuleDeployment with { TrustPolicy = generation.TrustPolicy },
+                moduleDeployment,
                 generation.Services,
                 generation.Modules,
                 generation.CatalogSnapshot,
                 generation.Revocations,
                 generation.RevocationError),
+            ModuleMutations = new GenerationModuleMutationSource(
+                launcher.Runtime,
+                moduleDeployment,
+                generation.Services,
+                generation.CatalogSnapshot,
+                launcher.Time,
+                () => launcher.Core.State.Snapshot().CatalogGeneration,
+                reloadModuleInstall,
+                isModuleLoadedInCurrentGeneration),
             CatalogGeneration = generation.CatalogSnapshot.Generation,
             CatalogDigest = generation.CatalogSnapshot.Digest,
             TrustMode = generation.TrustMode,

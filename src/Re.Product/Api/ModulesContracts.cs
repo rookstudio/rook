@@ -158,8 +158,8 @@ public sealed record ModuleRegistryPage(
     IReadOnlyList<ModuleRegistrySourceInfo> Sources,
     int HiddenForPlatform);
 
-/// <summary>Stable domain refusal codes for read-only module queries. They keep their own
-/// identity instead of collapsing into generic API errors.</summary>
+/// <summary>Stable domain refusal codes for module queries and typed installation. They keep
+/// their own identity instead of collapsing into generic API errors.</summary>
 public static class ModuleErrorCodes
 {
     /// <summary>No installed module owns the requested id.</summary>
@@ -173,11 +173,120 @@ public static class ModuleErrorCodes
 
     /// <summary>The signed module registry could not be loaded or verified.</summary>
     public const string RegistryUnavailable = "module.registry-unavailable";
+
+    /// <summary>The configured registry is unsigned; typed install accepts signed registries only.</summary>
+    public const string RegistryUnsigned = "module.registry-unsigned";
+
+    /// <summary>The signed registry has no offer for the requested module or version range.</summary>
+    public const string OfferNotFound = "module.offer-not-found";
+
+    /// <summary>A registry offer has a kind or shape typed module install does not accept.</summary>
+    public const string UnsupportedKind = "module.unsupported-kind";
+
+    /// <summary>The install would replace an installed module with an older version.</summary>
+    public const string Downgrade = "module.downgrade";
+
+    /// <summary>The requested module cannot be resolved for this host or dependency set.</summary>
+    public const string Incompatible = "module.incompatible";
+
+    /// <summary>The signed registry offers no version for this host platform.</summary>
+    public const string PlatformUnsupported = "module.platform-unsupported";
+
+    /// <summary>The module or package is revoked by the verified revocation authority.</summary>
+    public const string Revoked = "module.revoked";
+
+    /// <summary>The requested id is reserved by the launcher release and cannot be installed.</summary>
+    public const string ReservedId = "module.reserved-id";
+
+    /// <summary>The requested id is bundled with the launcher and is managed by a launcher update.</summary>
+    public const string Bundled = "module.bundled";
+
+    /// <summary>The package is not signed; typed install accepts signed packages only.</summary>
+    public const string PackageUnsigned = "module.package-unsigned";
+
+    /// <summary>The package bytes do not match the signed registry offer or verified inventory.</summary>
+    public const string PackageTampered = "module.package-tampered";
+
+    /// <summary>Third-party executable packages are guest-only and cannot activate in-process.</summary>
+    public const string GuestOnly = "module.guest-only";
+
+    /// <summary>The verified official add-on inventory is missing or stale and cannot be refreshed.</summary>
+    public const string OfficialInventoryUnavailable = "module.official-inventory-unavailable";
+
+    /// <summary>An official add-on id is not approved by the current verified inventory.</summary>
+    public const string OfficialNotApproved = "module.official-not-approved";
+
+    /// <summary>The requested official add-on version is not the approved inventory version.</summary>
+    public const string OfficialVersionUnmatched = "module.official-version-unmatched";
+
+    /// <summary>The staged official add-on package failed exact inventory or signature admission.</summary>
+    public const string OfficialPackageRejected = "module.official-package-rejected";
+
+    /// <summary>The signed revocation feed could not be verified for the install decision.</summary>
+    public const string RevocationUnavailable = "module.revocation-unavailable";
+
+    /// <summary>The module packages were installed but the new generation did not activate them.</summary>
+    public const string ActivationFailed = "module.activation-failed";
+
+    /// <summary>The module was installed but the catalog reload failed; the previous generation stayed current.</summary>
+    public const string ReloadFailed = "module.reload-failed";
+
+    /// <summary>The module install failed before any durable change was committed.</summary>
+    public const string InstallFailed = "module.install-failed";
 }
 
-/// <summary>Read-only installed module, audit and registry queries added in application API minor
-/// 1. Implementations without module support inherit the fail-closed default methods so additive
-/// interface growth never invents data.</summary>
+/// <summary>Typed request to install one module from the configured signed registry. Only the
+/// catalog identity, exact version or range are accepted; local paths and arbitrary URLs are not
+/// part of this contract.</summary>
+/// <param name="ModuleId">Registry module id; must be a safe module identifier.</param>
+/// <param name="Version">Optional exact version. When omitted the newest compatible registry
+/// offer in <paramref name="Range"/> is selected.</param>
+/// <param name="Range">Optional version range constraining the selected offer.</param>
+public sealed record ModuleInstallRequest(
+    string ModuleId,
+    string? Version = null,
+    string? Range = null);
+
+/// <summary>Read-only preflight of one typed module install. The host resolves the signed
+/// registry offer, refreshes a missing or stale official-addon inventory when needed and reports
+/// the exact module identity and effects a consent grant authorizes.</summary>
+public sealed record ModuleInstallPlanView(
+    string PlanId,
+    string PlanHash,
+    bool CanApply,
+    IReadOnlyList<Effect> Effects,
+    IReadOnlyList<EffectKind> RequiredGrants,
+    IReadOnlyList<ApiDiagnostic> Diagnostics,
+    string ModuleId,
+    string ResolvedVersion,
+    string PackageSha256,
+    bool OfficialAddon,
+    bool AlreadyInstalled,
+    string? InstalledVersion,
+    IReadOnlyList<string> Warnings)
+    : EffectPlanView(PlanId, PlanHash, CanApply, Effects, RequiredGrants, Diagnostics);
+
+/// <summary>Typed terminal outcome of a planned module install. It is truthful about durable
+/// state and activation: <see cref="Installed"/> and <see cref="Changed"/> describe committed
+/// package state, <see cref="Activated"/> is true only when the reloaded generation loaded the
+/// module and its health is loaded, and <see cref="RestartRequired"/> notes when the installed
+/// change did not take effect in the current generation.</summary>
+public sealed record ModuleInstallOutcome(
+    string ModuleId,
+    string Version,
+    string? PreviousVersion,
+    bool Installed,
+    bool Changed,
+    bool Activated,
+    bool RestartRequired,
+    bool OfficialAddon,
+    string CatalogGeneration,
+    IReadOnlyList<ApiDiagnostic> ReloadDiagnostics,
+    IReadOnlyList<string> Warnings);
+
+/// <summary>Installed module, audit, registry and typed install surface added across application
+/// API minors 1–2. Implementations without module support inherit the fail-closed default methods
+/// so additive interface growth never invents data or executes code.</summary>
 public interface IModulesApi
 {
     /// <summary>Reads one bounded page of the installed module inventory, trust audit and
@@ -202,9 +311,29 @@ public interface IModulesApi
         ModuleRegistryQuery? query = null, CancellationToken ct = default) =>
         throw Unavailable();
 
+    /// <summary>Plans one typed module install against the configured signed registry and the
+    /// verified official-addon authority. Refusals use stable <see cref="ModuleErrorCodes"/>
+    /// identities; the returned plan binds the resolved offer and all effects a consent grant must
+    /// authorize.</summary>
+    Task<ModuleInstallPlanView> PlanModuleInstallAsync(
+        ModuleInstallRequest request, CancellationToken ct = default) =>
+        throw Unavailable();
+
+    /// <summary>Starts one planned module install operation after validating a matching consent
+    /// grant, idempotency key and re-planned host state under lock. Installation commits package
+    /// state through the existing journaled management path and then reloads the daemon
+    /// generation; a reload failure keeps the previous generation current and returns a typed
+    /// installed-but-not-activated failure.</summary>
+    Task<OperationHandle<ModuleInstallOutcome>> InstallModuleAsync(
+        ModuleInstallRequest request,
+        ConsentGrant consent,
+        string? idempotencyKey = null,
+        CancellationToken ct = default) =>
+        throw Unavailable();
+
     private static ApiException Unavailable() => new(new ApiError(
         ApiErrorCodes.CapabilityUnavailable,
-        "This application API implementation does not provide read-only module queries.",
+        "This application API implementation does not provide module queries or typed module installation.",
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["capability"] = "modules",

@@ -197,6 +197,32 @@ public sealed class ApplicationApiRoundTripTests
     }
 
     [Fact]
+    public async Task Daemon_dispatches_typed_module_install_plan_and_start_to_typed_refusal()
+    {
+        await using var fixture = await ServerFixture.CreateAsync();
+        await fixture.StartServerAsync();
+        await using var client = fixture.CreateClient();
+
+        var request = new ModuleInstallRequest("external-sample", Version: "2.0.0");
+        var planError = await ClientTestData.CaptureApiExceptionAsync(
+            () => client.PlanModuleInstallAsync(request).WaitAsync(Timeout));
+        planError.Error.Code.Should().Be(ModuleErrorCodes.RegistryUnsigned);
+
+        await using var raw = await RawDaemonClient.ConnectAsync(fixture.EndpointPaths);
+        raw.Hello.Should().NotBeNull();
+        var consent = new ConsentGrant(
+            "module-plan", "module-hash", [EffectKind.Write, EffectKind.Network, EffectKind.Execute]);
+        var installError = await ClientTestData.CaptureApiExceptionAsync(
+            () => raw.CallAsync(
+                901,
+                new InstallModuleCall(request, consent, "module-install-key")));
+        installError.Error.Code.Should().Be(ModuleErrorCodes.RegistryUnsigned);
+        var operations = await client.QueryOperationsAsync(new OperationsQuery()).WaitAsync(Timeout);
+        operations.Items.Should().BeEmpty(
+            "a refused preflight must not start an operation");
+    }
+
+    [Fact]
     public async Task Daemon_client_roundtrips_read_only_module_inventory_detail_and_registry()
     {
         await using var fixture = await ServerFixture.CreateAsync(seedModule: true);

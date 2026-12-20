@@ -1858,7 +1858,10 @@ internal sealed partial class ModuleManagementOperations(
         ModuleRevocationFeedResult feed,
         ModuleRegistryInstallInput input,
         CancellationToken ct,
-        bool includeRequested = true)
+        bool includeRequested = true,
+        Func<ModuleRegistryResolution, string?>? validateResolution = null,
+        bool requireSignedProvenance = false,
+        bool requireSignedPackages = false)
     {
         var optional = ParseOptionalIds(input.With);
         var provided = InstalledVersions();
@@ -1872,8 +1875,18 @@ internal sealed partial class ModuleManagementOperations(
             out var error);
         if (resolution is null)
             return ProductCommandResult.Failure(error!);
+        if (validateResolution?.Invoke(resolution) is { } invalidResolution)
+            return ProductCommandResult.Failure(invalidResolution);
 
-        return await ApplyRegistryResolutionAsync(loader, load, feed, input, resolution, ct)
+        return await ApplyRegistryResolutionAsync(
+                loader,
+                load,
+                feed,
+                input,
+                resolution,
+                ct,
+                requireSignedProvenance,
+                requireSignedPackages)
             .ConfigureAwait(false);
     }
 
@@ -1986,10 +1999,23 @@ internal sealed partial class ModuleManagementOperations(
         ModuleRevocationFeedResult feed,
         ModuleRegistryInstallInput input,
         ModuleRegistryResolution resolution,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool requireSignedProvenance = false,
+        bool requireSignedPackages = false)
     {
         var registry = load.Registry
             ?? throw new InvalidOperationException("The registry was not loaded.");
+        if (requireSignedProvenance)
+        {
+            var unsigned = resolution.Packages.FirstOrDefault(selection =>
+                !registry.IsSigned(selection.Entry));
+            if (unsigned is not null)
+            {
+                return ProductCommandResult.Failure(
+                    $"Registry offer for '{unsigned.Id}' {unsigned.Version} is not from a signed "
+                    + "registry source; refusing the install.");
+            }
+        }
         if (resolution.Packages.Any(selection => IsOfficialAddonId(selection.Id)))
         {
             if (deployment.OfficialAddons is not { } officialAuthority)
@@ -1999,7 +2025,15 @@ internal sealed partial class ModuleManagementOperations(
                     + "official add-on inventory is unavailable; refusing the install or update.");
             }
             return await ApplyOfficialAddonRegistryResolutionAsync(
-                loader, load, feed, input, resolution, officialAuthority, ct).ConfigureAwait(false);
+                    loader,
+                    load,
+                    feed,
+                    input,
+                    resolution,
+                    officialAuthority,
+                    requireSignedPackages,
+                    ct)
+                .ConfigureAwait(false);
         }
         if (resolution.Packages.Any(selection => selection.Entry.Kind == "assets"))
         {
@@ -2124,6 +2158,21 @@ internal sealed partial class ModuleManagementOperations(
                     return ProductCommandResult.Failure(
                         "The staged registry packages changed or failed their post-validation trust "
                         + "audit: " + string.Join("; ", audit.Errors));
+                }
+                if (requireSignedPackages)
+                {
+                    foreach (var selection in selections)
+                    {
+                        var audited = audit.Modules.FirstOrDefault(candidate =>
+                            string.Equals(candidate.Id, selection.Id, StringComparison.Ordinal));
+                        if (audited is null
+                            || audited.Verification != ModuleVerification.Signed)
+                        {
+                            return ProductCommandResult.Failure(
+                                $"Module '{selection.Id}' {selection.Version} is not signed; a signed "
+                                + "package signature is required for a typed registry install.");
+                        }
+                    }
                 }
                 var signer = ModuleTrustStore.ComputeSigner(deployment.TrustPolicy);
                 var resolvedVersions = new Dictionary<string, string>(installed, StringComparer.Ordinal);
@@ -3159,7 +3208,7 @@ internal sealed partial class ModuleManagementOperations(
 
     /// <summary>A conservative id grammar: the id becomes a directory name, so separators and
     /// traversal spellings are never accepted.</summary>
-    private static bool IsSafeModuleId(string id) =>
+    internal static bool IsSafeModuleId(string id) =>
         id.Length is > 0 and <= MaximumIdLength
         && char.IsAsciiLetterOrDigit(id[0])
         && id.All(character => char.IsAsciiLetterOrDigit(character)

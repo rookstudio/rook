@@ -47,6 +47,7 @@ namespace Re.Daemon.Protocol;
 [JsonDerivedType(typeof(ModulesReply), "modules")]
 [JsonDerivedType(typeof(ModuleDetailReply), "module-detail")]
 [JsonDerivedType(typeof(ModuleRegistryReply), "module-registry")]
+[JsonDerivedType(typeof(ModuleInstallPlanReply), "module-install-plan")]
 // Operation start, outcome and stream-open replies.
 [JsonDerivedType(typeof(OperationStartedReply), "operation-started")]
 [JsonDerivedType(typeof(OperationOutcomeReply), "operation-outcome")]
@@ -177,6 +178,10 @@ public sealed record ModuleDetailReply([property: JsonRequired] ModuleDetail Val
 /// <summary>One bounded page of verified signed module registry offers and install/update comparison.</summary>
 public sealed record ModuleRegistryReply(
     [property: JsonRequired] ModuleRegistryPage Value) : DaemonReply;
+
+/// <summary>Read-only typed module install preflight and its resolved offer identity.</summary>
+public sealed record ModuleInstallPlanReply(
+    [property: JsonRequired] ModuleInstallPlanView Plan) : DaemonReply;
 
 /// <summary>Acknowledgement of an operation start; <c>AlreadyRunning</c> is true when an existing
 /// operation matched the idempotency key and fingerprint.</summary>

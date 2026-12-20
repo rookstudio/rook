@@ -10,11 +10,12 @@ public static class DesktopActionSeams
     /// <summary>Operation token for a module mutation.</summary>
     public const string ModuleMutationOperation = "module.mutate";
 
-    /// <summary>Exact missing surface for module mutations: <see cref="IModulesApi"/> exposes only
-    /// read-only inventory, detail, audit and registry queries, with no typed install, update,
-    /// remove or rollback operation.</summary>
+    /// <summary>Exact missing surface for the remaining module mutations: <see cref="IModulesApi"/>
+    /// exposes typed official module install only when the host wires a module mutation source;
+    /// update, remove and rollback remain unexposed.</summary>
     public const string MissingModuleMutationApi =
-        "IModulesApi exposes read-only module inventory, audit and registry queries only";
+        "IModulesApi exposes typed install only when the host wires a module mutation source; "
+        + "update, remove and rollback remain unavailable";
 
     /// <summary>Builds a typed capability-unavailable diagnostic naming the unsupported operation
     /// and the exact missing API surface.</summary>

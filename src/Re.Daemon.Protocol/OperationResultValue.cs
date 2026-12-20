@@ -21,6 +21,7 @@ namespace Re.Daemon.Protocol;
 [JsonDerivedType(typeof(AccountLoginOutcomeValue), "account-login-outcome")]
 [JsonDerivedType(typeof(AccountRefreshOutcomeValue), "account-refresh-outcome")]
 [JsonDerivedType(typeof(AccountRemoveOutcomeValue), "account-remove-outcome")]
+[JsonDerivedType(typeof(ModuleInstallOutcomeValue), "module-install-outcome")]
 [JsonDerivedType(typeof(Int32Value), "int32")]
 [JsonDerivedType(typeof(Int64Value), "int64")]
 [JsonDerivedType(typeof(BooleanValue), "boolean")]
@@ -76,6 +77,10 @@ public sealed record AccountRefreshOutcomeValue(
 /// <summary>Typed account removal outcome result.</summary>
 public sealed record AccountRemoveOutcomeValue(
     [property: JsonRequired] AccountRemoveOutcome Value) : OperationResultValue;
+
+/// <summary>Typed module install outcome result.</summary>
+public sealed record ModuleInstallOutcomeValue(
+    [property: JsonRequired] ModuleInstallOutcome Value) : OperationResultValue;
 
 /// <summary>Typed 32-bit integer result.</summary>
 public sealed record Int32Value([property: JsonRequired] int Value) : OperationResultValue;

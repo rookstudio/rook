@@ -73,6 +73,7 @@ internal static class DaemonCallFrameReader
             "query-modules",
             "get-module",
             "query-module-registry",
+            "plan-module-install",
             // Operation starts.
             "select-target",
             "create-target",
@@ -92,6 +93,7 @@ internal static class DaemonCallFrameReader
             "start-login",
             "refresh-account",
             "remove-account",
+            "install-module",
             // Outcome read and stream opens.
             "get-operation-outcome",
             "watch-operation",

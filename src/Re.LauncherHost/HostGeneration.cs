@@ -784,6 +784,18 @@ internal sealed class HostGeneration : IAsyncDisposable
             ModuleRegistryQuery? query = null, CancellationToken ct = default) =>
             Call(inner => inner.QueryModuleRegistryAsync(query, ct));
 
+        public Task<ModuleInstallPlanView> PlanModuleInstallAsync(
+            ModuleInstallRequest request, CancellationToken ct = default) =>
+            Call(inner => inner.PlanModuleInstallAsync(request, ct));
+
+        public Task<OperationHandle<ModuleInstallOutcome>> InstallModuleAsync(
+            ModuleInstallRequest request,
+            ConsentGrant consent,
+            string? idempotencyKey = null,
+            CancellationToken ct = default) =>
+            _generation.TrackOperation(
+                () => Inner.InstallModuleAsync(request, consent, idempotencyKey, ct));
+
         // ---- IDiagnosticsApi ----
         public Task<InstanceDiagnosticsReport> QueryInstanceDiagnosticsAsync(
             InstanceDiagnosticsQuery query, CancellationToken ct = default) =>

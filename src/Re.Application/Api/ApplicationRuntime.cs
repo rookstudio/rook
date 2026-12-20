@@ -58,6 +58,11 @@ public sealed record ApplicationApiDependencies
     /// Missing fails closed with <c>api.capability-unavailable</c>.</summary>
     public IModuleCatalogSource? Modules { get; set; }
 
+    /// <summary>Typed module installation over the host's signed registry authority, existing
+    /// module management staging/commit path and generation reload. Missing fails closed with
+    /// <c>api.capability-unavailable</c>.</summary>
+    public IModuleMutationSource? ModuleMutations { get; set; }
+
     /// <summary>The managed content-update workflow.</summary>
     public Re.Application.ContentUpdates.ContentUpdateWorkflow? ContentUpdates { get; set; }
 

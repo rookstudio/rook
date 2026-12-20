@@ -162,6 +162,110 @@ public sealed class GuestHostServiceBridgeTests
     }
 
     [Fact]
+    public async Task ProcessSessionsAreOwnerScopedAndExecutableMustBeInGrantedRoot()
+    {
+        var root = Directory.CreateTempSubdirectory("rook-guest-process-").FullName;
+        try
+        {
+            var executable = Path.Combine(root, "launcher");
+            File.WriteAllBytes(executable, [1]);
+            var sessions = new FakeProcessSessions();
+            var services = new ModuleServices();
+            services.Provide<IProcessSessions>(sessions);
+            var resolvedRoots = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["game"] = root,
+            };
+            var bridge = CreateBridge(
+                services,
+                grantsJson: """
+                    {"schemaVersion":1,"roots":[{"name":"game","role":"game","access":"read"}]}
+                    """,
+                ownedGames: [],
+                resolvedRoots: resolvedRoots);
+
+            var started = await Call(
+                bridge,
+                "process-session.start",
+                JsonSerializer.Serialize(new
+                {
+                    executable,
+                    arguments = new[] { "--flag" },
+                    workingDirectory = root,
+                    environment = new Dictionary<string, string> { ["FOO"] = "bar" },
+                }));
+            started.Succeeded.Should().BeTrue($"{started.Code}: {started.Message}");
+            var reply = GuestHostReplyCodec.Parse(started.Value!);
+            reply.Value!.Value.GetProperty("id").GetString().Should().Be("proc-1");
+            reply.Value!.Value.GetProperty("processId").GetInt32().Should().Be(123);
+            sessions.LastSpec!.Executable.Should().Be(Path.GetFullPath(executable));
+            sessions.LastSpec.ScrubSensitiveEnvironment.Should().BeTrue();
+            sessions.LastSpec.Arguments.Should().Equal("--flag");
+            sessions.LastSpec.Environment.Should().ContainKey("FOO");
+
+            var stopped = await Call(
+                bridge,
+                "process-session.stop",
+                """{"sessionId":"proc-1"}""");
+            stopped.Succeeded.Should().BeTrue();
+            sessions.Session.Stopped.Should().BeTrue();
+
+            var foreign = await Call(
+                bridge,
+                "process-session.stop",
+                """{"sessionId":"proc-other"}""");
+            foreign.Succeeded.Should().BeFalse();
+            foreign.Code.Should().Be("host.grant-denied");
+
+            var outside = await Call(
+                bridge,
+                "process-session.start",
+                JsonSerializer.Serialize(new
+                {
+                    executable = "/bin/sh",
+                    arguments = Array.Empty<string>(),
+                    workingDirectory = root,
+                    environment = new Dictionary<string, string>(),
+                }));
+            outside.Succeeded.Should().BeFalse();
+            outside.Code.Should().Be("host.grant-denied");
+
+            var dangerousEnv = await Call(
+                bridge,
+                "process-session.start",
+                JsonSerializer.Serialize(new
+                {
+                    executable,
+                    arguments = Array.Empty<string>(),
+                    workingDirectory = root,
+                    environment = new Dictionary<string, string>
+                    {
+                        ["LD_PRELOAD"] = "/tmp/evil.so",
+                    },
+                }));
+            dangerousEnv.Succeeded.Should().BeFalse();
+            dangerousEnv.Code.Should().Be("host.grant-denied");
+
+            var workingDir = await Call(
+                bridge,
+                "process-session.start",
+                JsonSerializer.Serialize(new
+                {
+                    executable,
+                    arguments = Array.Empty<string>(),
+                    workingDirectory = Path.GetTempPath(),
+                    environment = new Dictionary<string, string>(),
+                }));
+            workingDir.Succeeded.Should().BeFalse();
+            workingDir.Code.Should().Be("host.grant-denied");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task PromptRequiresBridgeAndAccountSelectIsDenied()
     {
         var services = new ModuleServices();
@@ -225,6 +329,60 @@ public sealed class GuestHostServiceBridgeTests
         bridge.HandleAsync(
             new SandboxHostCallRequest(operation, null, arguments),
             CancellationToken.None);
+
+    private sealed class FakeProcessSessions : IProcessSessions
+    {
+        public FakeProcessSession Session { get; } = new();
+
+        public ProcessSessionSpec? LastSpec { get; private set; }
+
+        public Task<IProcessSession> StartAsync(
+            ProcessSessionSpec spec,
+            CancellationToken ct = default)
+        {
+            LastSpec = spec;
+            return Task.FromResult<IProcessSession>(Session);
+        }
+
+        public IReadOnlyList<IProcessSession> List() => [Session];
+
+        public IProcessSession? Find(string id) =>
+            string.Equals(id, Session.Id, StringComparison.Ordinal) ? Session : null;
+    }
+
+    private sealed class FakeProcessSession : IProcessSession
+    {
+        public string Id => "proc-1";
+
+        public int? ProcessId => 123;
+
+        public bool HasExited => Stopped;
+
+        public int? ExitCode => Stopped ? 0 : null;
+
+        public string? OutputPath => null;
+
+        public bool Stopped { get; private set; }
+
+        public Task<ProcessSessionResult> WaitAsync(CancellationToken ct = default) =>
+            Task.FromResult(new ProcessSessionResult(
+                Started: true,
+                Successful: true,
+                ExitCode: 0,
+                Error: null,
+                Duration: TimeSpan.FromSeconds(1)));
+
+        public Task StopAsync(CancellationToken ct = default)
+        {
+            Stopped = true;
+            return Task.CompletedTask;
+        }
+
+        public Task<string> ReadOutputAsync(int maxChars = 64 * 1024, CancellationToken ct = default) =>
+            Task.FromResult("output");
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
 
     private sealed class FakeLaunchGate : IGameLaunchGate
     {

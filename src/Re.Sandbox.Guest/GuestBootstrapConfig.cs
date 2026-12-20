@@ -53,6 +53,9 @@ public sealed record GuestBootstrapConfig
     [JsonRequired]
     public required GuestHostInfoSnapshot HostInfo { get; init; }
 
+    /// <summary>Exact host product layout exposed through <see cref="ProductPaths"/>.</summary>
+    public GuestProductPathsSnapshot? ProductPaths { get; init; }
+
     /// <summary>Optional loader provenance recorded on plugins.</summary>
     public GuestOriginSnapshot? Origin { get; init; }
 
@@ -138,6 +141,7 @@ public sealed record GuestBootstrapConfig
         ValidatePlatform(Platform);
         var paths = ValidatePaths(Paths);
         ValidateHostInfo(HostInfo);
+        var productPaths = ProductPaths is null ? null : ValidateProductPaths(ProductPaths);
         ValidateOrigin(Origin);
 
         return this with
@@ -149,6 +153,7 @@ public sealed record GuestBootstrapConfig
             StateRoot = stateRoot,
             CacheRoot = cacheRoot,
             Paths = paths,
+            ProductPaths = productPaths,
         };
     }
 
@@ -182,7 +187,7 @@ public sealed record GuestBootstrapConfig
         if (!EnsureOnlyFields(
                 root,
                 ["moduleId", "modulePath", "assembly", "entry", "stateRoot", "cacheRoot",
-                 "moduleOptions", "platform", "paths", "hostInfo", "origin"],
+                 "moduleOptions", "platform", "paths", "hostInfo", "productPaths", "origin"],
                 "bootstrap",
                 out error))
         {
@@ -211,6 +216,14 @@ public sealed record GuestBootstrapConfig
             return false;
         }
 
+        GuestProductPathsSnapshot? productPaths = null;
+        if (root.TryGetProperty("productPaths", out var productElement)
+            && productElement.ValueKind != JsonValueKind.Null)
+        {
+            if (!TryReadProductPaths(productElement, out productPaths, out error))
+                return false;
+        }
+
         GuestOriginSnapshot? origin = null;
         if (root.TryGetProperty("origin", out var originElement)
             && originElement.ValueKind != JsonValueKind.Null)
@@ -231,8 +244,103 @@ public sealed record GuestBootstrapConfig
             Platform = platform,
             Paths = paths,
             HostInfo = hostInfo,
+            ProductPaths = productPaths,
             Origin = origin,
         };
+        return true;
+    }
+
+    private static bool TryReadProductPaths(
+        JsonElement element,
+        out GuestProductPathsSnapshot? productPaths,
+        out string? error)
+    {
+        productPaths = null;
+        error = null;
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            error = "Bootstrap productPaths must be an object.";
+            return false;
+        }
+
+        if (!EnsureOnlyFields(
+                element,
+                ["data", "config", "cache", "runtimeRoot", "portableRoot", "profileRoot",
+                 "installRoot", "resolveEndpointFromEnvironment"],
+                "productPaths",
+                out error)
+            || !TryReadRequiredString(element, "data", 4096, "productPaths", out var data, out error)
+            || !TryReadRequiredString(element, "config", 4096, "productPaths", out var config, out error)
+            || !TryReadRequiredString(element, "cache", 4096, "productPaths", out var cache, out error)
+            || !TryReadRequiredString(element, "runtimeRoot", 4096, "productPaths", out var runtimeRoot, out error))
+        {
+            return false;
+        }
+
+        if (!TryReadOptionalNullableString(element, "portableRoot", "productPaths", out var portableRoot, out error)
+            || !TryReadOptionalNullableString(element, "profileRoot", "productPaths", out var profileRoot, out error)
+            || !TryReadOptionalNullableString(element, "installRoot", "productPaths", out var installRoot, out error))
+        {
+            return false;
+        }
+
+        var resolveEndpointFromEnvironment = false;
+        if (element.TryGetProperty("resolveEndpointFromEnvironment", out var resolveElement))
+        {
+            if (resolveElement.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            {
+                error = "Bootstrap productPaths.resolveEndpointFromEnvironment must be a boolean.";
+                return false;
+            }
+
+            resolveEndpointFromEnvironment = resolveElement.GetBoolean();
+        }
+
+        productPaths = new GuestProductPathsSnapshot
+        {
+            Data = data,
+            Config = config,
+            Cache = cache,
+            RuntimeRoot = runtimeRoot,
+            PortableRoot = portableRoot,
+            ProfileRoot = profileRoot,
+            InstallRoot = installRoot,
+            ResolveEndpointFromEnvironment = resolveEndpointFromEnvironment,
+        };
+        return true;
+    }
+
+    private static bool TryReadOptionalNullableString(
+        JsonElement parent,
+        string field,
+        string context,
+        out string? value,
+        out string? error)
+    {
+        value = null;
+        error = null;
+        if (!parent.TryGetProperty(field, out var element)
+            || element.ValueKind == JsonValueKind.Null)
+        {
+            return true;
+        }
+
+        if (element.ValueKind != JsonValueKind.String)
+        {
+            error = $"Bootstrap {context}.{field} must be a string or null.";
+            return false;
+        }
+
+        value = element.GetString();
+        if (string.IsNullOrEmpty(value)
+            || GuestJson.HasControl(value)
+            || !GuestJson.TryGetUtf8ByteCount(value, out var bytes)
+            || bytes > 4096)
+        {
+            error = $"Bootstrap {context}.{field} is empty, too long or contains control characters.";
+            return false;
+        }
+
         return true;
     }
 
@@ -754,6 +862,27 @@ public sealed record GuestBootstrapConfig
         ValidateBoundedString("hostInfo.daemonSocket", hostInfo.DaemonSocket, 4096);
     }
 
+    private static GuestProductPathsSnapshot ValidateProductPaths(GuestProductPathsSnapshot paths)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        return paths with
+        {
+            Data = NormalizeAbsolutePath("productPaths.data", paths.Data),
+            Config = NormalizeAbsolutePath("productPaths.config", paths.Config),
+            Cache = NormalizeAbsolutePath("productPaths.cache", paths.Cache),
+            RuntimeRoot = NormalizeAbsolutePath("productPaths.runtimeRoot", paths.RuntimeRoot),
+            PortableRoot = paths.PortableRoot is null
+                ? null
+                : NormalizeAbsolutePath("productPaths.portableRoot", paths.PortableRoot),
+            ProfileRoot = paths.ProfileRoot is null
+                ? null
+                : NormalizeAbsolutePath("productPaths.profileRoot", paths.ProfileRoot),
+            InstallRoot = paths.InstallRoot is null
+                ? null
+                : NormalizeAbsolutePath("productPaths.installRoot", paths.InstallRoot),
+        };
+    }
+
     private static void ValidateOrigin(GuestOriginSnapshot? origin)
     {
         if (origin is null)
@@ -1168,6 +1297,35 @@ public sealed record GuestHostInfoSnapshot
 
     /// <summary>True when the host process is the operation daemon.</summary>
     public bool IsDaemon { get; init; }
+}
+
+/// <summary>The host product layout sent in a bootstrap document. Values are absolute paths or
+/// null for the layouts that omit the corresponding roots.</summary>
+public sealed record GuestProductPathsSnapshot
+{
+    /// <summary>Durable product data root.</summary>
+    public required string Data { get; init; }
+
+    /// <summary>User configuration root.</summary>
+    public required string Config { get; init; }
+
+    /// <summary>Rebuildable cache root.</summary>
+    public required string Cache { get; init; }
+
+    /// <summary>Ephemeral runtime root.</summary>
+    public required string RuntimeRoot { get; init; }
+
+    /// <summary>Portable installation root, when active.</summary>
+    public string? PortableRoot { get; init; }
+
+    /// <summary>Developer profile root, when active.</summary>
+    public string? ProfileRoot { get; init; }
+
+    /// <summary>Installed bundle root, when active.</summary>
+    public string? InstallRoot { get; init; }
+
+    /// <summary>Whether daemon endpoint resolution should honor ambient endpoint overrides.</summary>
+    public bool ResolveEndpointFromEnvironment { get; init; }
 }
 
 /// <summary>Optional loader provenance for the loaded module generation.</summary>

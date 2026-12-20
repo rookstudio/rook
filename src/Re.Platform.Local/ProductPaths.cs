@@ -222,6 +222,31 @@ public sealed record ProductPaths
             profileRoot: full);
     }
 
+    /// <summary>Restores the exact host layout inside a guest worker bootstrap. Host-only; the
+    /// values are validated by the bootstrap document before this is called.</summary>
+    internal static ProductPaths RestoreForGuest(
+        string data,
+        string config,
+        string cache,
+        string? runtimeRoot,
+        string? portableRoot,
+        string? installRoot,
+        string? profileRoot,
+        bool resolveEndpointFromEnvironment) =>
+        new(
+            data,
+            config,
+            cache,
+            runtimeRoot,
+            portableRoot,
+            installRoot,
+            profileRoot,
+            resolveEndpointFromEnvironment);
+
+    internal string? InstallRoot => _installRoot;
+
+    internal bool ResolveEndpointFromEnvironment => _resolveEndpointFromEnvironment;
+
     /// <summary>Creates the per-user Windows layout. Binaries live under
     /// <c>%LOCALAPPDATA%\Programs\Rook</c>, durable and rebuildable state under
     /// <c>%LOCALAPPDATA%\rook</c>, and only small configuration roams under

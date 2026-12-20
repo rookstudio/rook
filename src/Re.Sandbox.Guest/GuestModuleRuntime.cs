@@ -7,6 +7,7 @@ using Re.Accounts;
 using Re.Contracts.Commands;
 using Re.Host;
 using Re.Platform;
+using Re.Platform.Local;
 using Re.Module.Sdk;
 using Re.Product;
 using Re.Product.Sharing;
@@ -283,6 +284,18 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         }.WithSettings(config.ModuleOptions.DeclaredSettings);
 
         services.Provide<IStore>(store);
+        if (config.ProductPaths is { } productPaths)
+        {
+            services.Provide(ProductPaths.RestoreForGuest(
+                productPaths.Data,
+                productPaths.Config,
+                productPaths.Cache,
+                productPaths.RuntimeRoot,
+                productPaths.PortableRoot,
+                productPaths.InstallRoot,
+                productPaths.ProfileRoot,
+                productPaths.ResolveEndpointFromEnvironment));
+        }
         services.Provide<IEvents>(events);
         services.Provide<IJobs>(jobs);
         services.Provide<ISecretVault>(secrets);
@@ -296,6 +309,7 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         services.Provide<IHostInfo>(new GuestHostInfo(config.HostInfo));
         services.Provide<TimeProvider>(TimeProvider.System);
         services.Provide<IProcessQuery>(new GuestProcessQuery(caller));
+        services.Provide<IProcessSessions>(new GuestProcessSessions(caller));
         services.Provide<IGameLaunchGate>(new GuestLaunchGate(caller));
         services.Provide<IGameUpdateGate>(new GuestUpdateGate(caller));
         services.Provide<IExternalPlaySessions>(new GuestExternalPlaySessions(caller));

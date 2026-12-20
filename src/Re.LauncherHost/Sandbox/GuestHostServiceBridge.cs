@@ -72,6 +72,8 @@ internal sealed class GuestHostServiceBridge
     private readonly IPrompt? _prompt;
     private readonly bool _promptBridge;
     private readonly HttpClient _http;
+    private readonly HashSet<string> _ownedProcessSessions = new(StringComparer.Ordinal);
+    private readonly object _processSessionGate = new();
 
     internal GuestHostServiceBridge(
         ModuleServices services,
@@ -110,6 +112,19 @@ internal sealed class GuestHostServiceBridge
                 "external-play.stop" => await ExternalPlayStopAsync(request.Arguments, ct)
                     .ConfigureAwait(false),
                 "process.query" => QueryProcesses(request.Arguments),
+                "process-session.start" => await ProcessSessionStartAsync(request.Arguments, ct)
+                    .ConfigureAwait(false),
+                "process-session.status" => ProcessSessionStatus(request.Arguments),
+                "process-session.find" => ProcessSessionFind(request.Arguments),
+                "process-session.list" => ProcessSessionList(request.Arguments),
+                "process-session.wait" => await ProcessSessionWaitAsync(request.Arguments, ct)
+                    .ConfigureAwait(false),
+                "process-session.stop" => await ProcessSessionStopAsync(request.Arguments, ct)
+                    .ConfigureAwait(false),
+                "process-session.read-output" => await ProcessSessionReadOutputAsync(
+                        request.Arguments,
+                        ct)
+                    .ConfigureAwait(false),
                 "java.inspect" => await InspectJavaAsync(request.Arguments, ct).ConfigureAwait(false),
                 "account.get" => await AccountGetAsync(request.Arguments, ct).ConfigureAwait(false),
                 "account.resolve" => await AccountResolveAsync(request.Arguments, ct)
@@ -426,6 +441,265 @@ internal sealed class GuestHostServiceBridge
         return Reply(processes.Find(query));
     }
 
+    private async Task<SandboxHostCallOutcome> ProcessSessionStartAsync(
+        string arguments,
+        CancellationToken ct)
+    {
+        var spec = ReadArguments<ProcessSessionSpec>(arguments);
+        var safe = ValidateProcessSessionSpec(spec);
+        var sessions = RequireService<IProcessSessions>();
+        var session = await sessions.StartAsync(safe, ct).ConfigureAwait(false);
+        lock (_processSessionGate)
+            _ownedProcessSessions.Add(session.Id);
+        return Reply(Snapshot(session));
+    }
+
+    private SandboxHostCallOutcome ProcessSessionStatus(string arguments)
+    {
+        var input = ReadArguments<SessionIdInput>(arguments);
+        var session = RequireOwnedProcessSession(input.SessionId);
+        return Reply(Snapshot(session));
+    }
+
+    private SandboxHostCallOutcome ProcessSessionFind(string arguments)
+    {
+        var input = ReadArguments<SessionIdInput>(arguments);
+        if (string.IsNullOrWhiteSpace(input.SessionId)
+            || input.SessionId.Length > 128
+            || !IsOwnedProcessSession(input.SessionId))
+        {
+            return ReplyElement(OptionalSnapshot(null));
+        }
+
+        var sessions = RequireService<IProcessSessions>();
+        var session = sessions.Find(input.SessionId);
+        return ReplyElement(OptionalSnapshot(session));
+    }
+
+    private SandboxHostCallOutcome ProcessSessionList(string arguments)
+    {
+        _ = ReadArguments<EmptyInput>(arguments);
+        var sessions = RequireService<IProcessSessions>();
+        string[] owned;
+        lock (_processSessionGate)
+            owned = [.. _ownedProcessSessions];
+        var snapshots = new List<ProcessSessionSnapshotOutput>(owned.Length);
+        foreach (var id in owned)
+        {
+            var session = sessions.Find(id);
+            if (session is not null)
+                snapshots.Add(Snapshot(session));
+        }
+
+        return Reply(snapshots);
+    }
+
+    private async Task<SandboxHostCallOutcome> ProcessSessionWaitAsync(
+        string arguments,
+        CancellationToken ct)
+    {
+        var input = ReadArguments<SessionIdInput>(arguments);
+        var session = RequireOwnedProcessSession(input.SessionId);
+        var result = await session.WaitAsync(ct).ConfigureAwait(false);
+        return Reply(result);
+    }
+
+    private async Task<SandboxHostCallOutcome> ProcessSessionStopAsync(
+        string arguments,
+        CancellationToken ct)
+    {
+        var input = ReadArguments<SessionIdInput>(arguments);
+        var session = RequireOwnedProcessSession(input.SessionId);
+        await session.StopAsync(ct).ConfigureAwait(false);
+        return ReplyElement(null);
+    }
+
+    private async Task<SandboxHostCallOutcome> ProcessSessionReadOutputAsync(
+        string arguments,
+        CancellationToken ct)
+    {
+        var input = ReadArguments<ProcessSessionReadInput>(arguments);
+        if (input.MaxChars is <= 0 or > 64 * 1024)
+            throw Refuse("host.invalid-request", "Process output read length is out of range.");
+        var session = RequireOwnedProcessSession(input.SessionId);
+        var output = await session.ReadOutputAsync(input.MaxChars, ct).ConfigureAwait(false);
+        return Reply(output);
+    }
+
+    private IProcessSession RequireOwnedProcessSession(string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id)
+            || id.Length > 128
+            || !IsOwnedProcessSession(id))
+        {
+            throw Refuse("host.grant-denied", "The process session is not owned by this guest.");
+        }
+
+        var sessions = RequireService<IProcessSessions>();
+        return sessions.Find(id)
+            ?? throw Refuse("host.process-session-not-found", "The process session no longer exists.");
+    }
+
+    private bool IsOwnedProcessSession(string id)
+    {
+        lock (_processSessionGate)
+            return _ownedProcessSessions.Contains(id);
+    }
+
+    private static ProcessSessionSnapshotOutput Snapshot(IProcessSession session) =>
+        new(
+            session.Id,
+            session.ProcessId,
+            session.HasExited,
+            session.ExitCode);
+
+    private static JsonElement? OptionalSnapshot(IProcessSession? session) =>
+        session is null
+            ? null
+            : JsonSerializer.SerializeToElement(
+                Snapshot(session),
+                GuestModuleSession.JsonOptions);
+
+    private ProcessSessionSpec ValidateProcessSessionSpec(ProcessSessionSpec spec)
+    {
+        if (string.IsNullOrWhiteSpace(spec.Executable)
+            || spec.Executable.Length > 4096
+            || HasControl(spec.Executable)
+            || !Path.IsPathFullyQualified(spec.Executable))
+        {
+            throw Refuse("host.invalid-request", "Process executable must be a safe absolute path.");
+        }
+
+        var executable = ResolveSafePath(spec.Executable);
+        if (!IsUnderGrantedReadRoot(executable, ["game", "runtime"]))
+        {
+            throw Refuse(
+                "host.grant-denied",
+                "Process executable must be inside a granted game or runtime root.");
+        }
+
+        var workingDirectory = string.IsNullOrWhiteSpace(spec.WorkingDirectory)
+            ? Path.GetDirectoryName(executable) ?? string.Empty
+            : spec.WorkingDirectory;
+        if (workingDirectory.Length > 4096
+            || HasControl(workingDirectory)
+            || !Path.IsPathFullyQualified(workingDirectory))
+        {
+            throw Refuse("host.invalid-request", "Process working directory is invalid.");
+        }
+
+        workingDirectory = Path.GetFullPath(workingDirectory);
+        if (!IsUnderGrantedReadRoot(workingDirectory, allowedRoles: null, directory: true))
+        {
+            throw Refuse(
+                "host.grant-denied",
+                "Process working directory must be inside a granted read-only root.");
+        }
+
+        var arguments = spec.Arguments ?? [];
+        if (arguments.Count > 128)
+            throw Refuse("host.invalid-request", "Process arguments exceed the bound.");
+        foreach (var argument in arguments)
+        {
+            if (argument is null
+                || argument.Length > 4096
+                || argument.Contains('\0', StringComparison.Ordinal))
+            {
+                throw Refuse("host.invalid-request", "Process argument is invalid.");
+            }
+        }
+
+        var environment = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (key, value) in spec.Environment ?? new Dictionary<string, string>())
+        {
+            if (!IsProcessEnvironmentKey(key)
+                || value is null
+                || value.Length > 8192
+                || value.Contains('\0', StringComparison.Ordinal)
+                || IsDangerousProcessEnvironment(key))
+            {
+                throw Refuse("host.grant-denied", "Process environment contains a refused variable.");
+            }
+
+            environment[key] = value;
+        }
+
+        if (environment.Count > 32)
+            throw Refuse("host.invalid-request", "Process environment exceeds the bound.");
+
+        var censor = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (key, value) in spec.Censor ?? new Dictionary<string, string>())
+        {
+            if (key is null || value is null
+                || key.Length > 4096 || value.Length > 4096
+                || key.Contains('\0', StringComparison.Ordinal)
+                || value.Contains('\0', StringComparison.Ordinal))
+            {
+                throw Refuse("host.invalid-request", "Process censor map is invalid.");
+            }
+
+            censor[key] = value;
+        }
+
+        if (censor.Count > 32)
+            throw Refuse("host.invalid-request", "Process censor map exceeds the bound.");
+
+        return new ProcessSessionSpec(
+            executable,
+            [.. arguments],
+            workingDirectory,
+            environment)
+        {
+            Censor = censor,
+            ScrubSensitiveEnvironment = true,
+        };
+    }
+
+    private static string ResolveSafePath(string path)
+    {
+        var full = Path.GetFullPath(path);
+        var current = new FileInfo(full);
+        if (current.LinkTarget is not null)
+        {
+            var final = current.ResolveLinkTarget(returnFinalTarget: true)
+                ?? throw new HostCallRefusal(
+                    "host.grant-denied",
+                    "Process path symlink could not be resolved.");
+            return Path.GetFullPath(final.FullName);
+        }
+
+        return full;
+    }
+
+    private static bool IsProcessEnvironmentKey(string? key)
+    {
+        if (string.IsNullOrEmpty(key) || key.Length > 128)
+            return false;
+        if (key[0] is not ((>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or '_'))
+            return false;
+        for (var index = 1; index < key.Length; index++)
+        {
+            var character = key[index];
+            if (character is not ((>= 'A' and <= 'Z') or (>= 'a' and <= 'z')
+                or (>= '0' and <= '9') or '_'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsDangerousProcessEnvironment(string key) =>
+        key is "LD_PRELOAD" or "LD_LIBRARY_PATH" or "LD_AUDIT" or "LD_DEBUG"
+            or "DYLD_INSERT_LIBRARIES" or "DYLD_LIBRARY_PATH" or "DYLD_FRAMEWORK_PATH"
+            or "DOTNET_STARTUP_HOOKS" or "DOTNET_STARTUP_HOOK"
+            or "DOTNET_PROFILER" or "DOTNET_PROFILER_PATH"
+            or "CORECLR_ENABLE_PROFILING" or "CORECLR_PROFILER" or "CORECLR_PROFILER_PATH"
+            or "DOTNET_DiagnosticPorts" or "DOTNET_DbgEnableMiniDump"
+            or "DOTNET_DbgMiniDumpName" or "COMPlus_DbgEnableMiniDump"
+            or "COMPlus_DbgMiniDumpName" or "DOTNET_ROOT";
+
     private static void EnsureProcessQueryBounds(ProcessQuerySpec query)
     {
         if (query.Names is null || query.Names.Count > 128)
@@ -498,56 +772,62 @@ internal sealed class GuestHostServiceBridge
         return Reply(info);
     }
 
-    private bool IsUnderGrantedReadRoot(string executable)
+    private bool IsUnderGrantedReadRoot(
+        string path,
+        IReadOnlyCollection<string>? allowedRoles = null,
+        bool directory = false)
     {
-        foreach (var (name, root) in _resolvedRoots)
+        try
         {
-            var grant = _grants.Roots.FirstOrDefault(item =>
-                string.Equals(item.Name, name, StringComparison.Ordinal));
-            if (grant is null || !string.Equals(grant.Access, "read", StringComparison.Ordinal))
-                continue;
-            var fullRoot = Path.GetFullPath(root);
-            var relative = Path.GetRelativePath(fullRoot, executable);
-            if (relative == ".."
-                || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
-                || Path.IsPathRooted(relative))
-            {
-                continue;
-            }
+            var full = Path.GetFullPath(path);
+            var resolved = ResolveLinkPath(full, directory);
+            if (!directory && !File.Exists(resolved))
+                return false;
+            if (directory && !Directory.Exists(resolved))
+                return false;
 
-            try
+            foreach (var (name, root) in _resolvedRoots)
             {
-                var resolved = Path.GetFullPath(executable);
-                var current = new FileInfo(resolved);
-                if (current.LinkTarget is not null)
+                var grant = _grants.Roots.FirstOrDefault(item =>
+                    string.Equals(item.Name, name, StringComparison.Ordinal));
+                if (grant is null
+                    || !string.Equals(grant.Access, "read", StringComparison.Ordinal)
+                    || (allowedRoles is not null && !allowedRoles.Contains(grant.Role)))
                 {
-                    var finalPath = current.ResolveLinkTarget(returnFinalTarget: true);
-                    if (finalPath is null)
-                        continue;
-                    resolved = Path.GetFullPath(finalPath.FullName);
+                    continue;
                 }
 
-                if (!File.Exists(resolved))
-                    continue;
-                var finalRelative = Path.GetRelativePath(fullRoot, resolved);
-                if (finalRelative == ".."
-                    || finalRelative.StartsWith(
+                var fullRoot = ResolveLinkPath(Path.GetFullPath(root), directory: true);
+                var relative = Path.GetRelativePath(fullRoot, resolved);
+                if (relative == ".."
+                    || relative.StartsWith(
                         ".." + Path.DirectorySeparatorChar,
                         StringComparison.Ordinal)
-                    || Path.IsPathRooted(finalRelative))
+                    || Path.IsPathRooted(relative))
                 {
                     continue;
                 }
 
                 return true;
             }
-            catch (Exception exception) when (
-                exception is IOException or UnauthorizedAccessException or ArgumentException)
-            {
-            }
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
         }
 
         return false;
+    }
+
+    private static string ResolveLinkPath(string fullPath, bool directory)
+    {
+        FileSystemInfo entry = directory
+            ? new DirectoryInfo(fullPath)
+            : new FileInfo(fullPath);
+        if (entry.LinkTarget is null)
+            return fullPath;
+        var final = entry.ResolveLinkTarget(returnFinalTarget: true);
+        return final is null ? fullPath : Path.GetFullPath(final.FullName);
     }
 
     private async Task<SandboxHostCallOutcome> AccountGetAsync(
@@ -913,6 +1193,15 @@ internal sealed class GuestHostServiceBridge
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record SessionIdInput(string SessionId);
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record ProcessSessionReadInput(string SessionId, int MaxChars);
+
+    public sealed record ProcessSessionSnapshotOutput(
+        string Id,
+        int? ProcessId,
+        bool HasExited,
+        int? ExitCode);
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record JavaInspectInput(string Executable, int MinimumMajor);

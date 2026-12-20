@@ -23,6 +23,7 @@
     <InternalsVisibleTo Include="Re.Modules" />
     <InternalsVisibleTo Include="rl" />
     <InternalsVisibleTo Include="Re.LauncherHost" />
+    <InternalsVisibleTo Include="Re.Sandbox.Guest" />
     <InternalsVisibleTo Include="Re.Daemon" />
     <InternalsVisibleTo Include="Re.Daemon.Client" />
     <InternalsVisibleTo Include="Re.Daemon.Tests" />

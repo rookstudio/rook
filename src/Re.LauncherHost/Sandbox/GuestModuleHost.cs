@@ -214,6 +214,23 @@ internal sealed class GuestModuleHost : IModuleGuestHost
                 DaemonSocket = RequireBounded(_hostInfo.DaemonSocket, "host daemon socket"),
                 IsDaemon = _hostInfo.IsDaemon,
             },
+            ProductPaths = new GuestProductPathsSnapshot
+            {
+                Data = RequireAbsolutePath(_paths.Data, "product data"),
+                Config = RequireAbsolutePath(_paths.Config, "product config"),
+                Cache = RequireAbsolutePath(_paths.Cache, "product cache"),
+                RuntimeRoot = RequireAbsolutePath(_paths.RuntimeRoot, "product runtime"),
+                PortableRoot = _paths.PortableRoot is { Length: > 0 } portableRoot
+                    ? RequireAbsolutePath(portableRoot, "portable root")
+                    : null,
+                ProfileRoot = _paths.ProfileRoot is { Length: > 0 } profileRoot
+                    ? RequireAbsolutePath(profileRoot, "profile root")
+                    : null,
+                InstallRoot = _paths.InstallRoot is { Length: > 0 } installRoot
+                    ? RequireAbsolutePath(installRoot, "install root")
+                    : null,
+                ResolveEndpointFromEnvironment = _paths.ResolveEndpointFromEnvironment,
+            },
             Origin = new GuestOriginSnapshot
             {
                 ManifestVersion = manifest.Version,

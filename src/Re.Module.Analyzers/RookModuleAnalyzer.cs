@@ -19,18 +19,24 @@ namespace Re.Module.Analyzers;
 /// grammar.</description></item>
 /// <item><description><c>ROOK1010</c>: an <c>ILauncherModule</c> implementation exists but the
 /// assembly lacks a matching <c>[assembly: LauncherModuleContract(...)]</c> stamp.</description></item>
+/// <item><description><c>ROOK2001</c>: when <c>RookSandboxGuest=true</c>, a sandboxed guest module
+/// references an ambient filesystem, network, process or registry API instead of declaring a
+/// sandbox grant and using the host broker.</description></item>
 /// </list>
 /// <para>The forbidden host-reference rule (<c>ROOK0001</c>) is an MSBuild target in the same
 /// package, because Roslyn cannot distinguish a direct reference from a transitive one.</para>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class RookModuleAnalyzer : DiagnosticAnalyzer
 {
+    private const string SandboxGuestOption = "build_property.RookSandboxGuest";
+
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
         ImmutableArray.Create(
             RookDiagnostics.MissingCommandAttribute,
             RookDiagnostics.InvalidCommandId,
-            RookDiagnostics.ContractStamp);
+            RookDiagnostics.ContractStamp,
+            RookDiagnostics.AmbientApiInGuestModule);
 
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)
@@ -50,7 +56,59 @@ public sealed class RookModuleAnalyzer : DiagnosticAnalyzer
                 SyntaxKind.ClassDeclaration,
                 SyntaxKind.RecordDeclaration);
             start.RegisterCompilationEndAction(end => AnalyzeContractStamp(end, symbols));
+
+            if (!IsSandboxGuest(start.Options))
+                return;
+
+            var reportedAmbient = new ConcurrentDictionary<string, byte>();
+            start.RegisterOperationAction(
+                operation => AnalyzeAmbientApi(operation, reportedAmbient),
+                OperationKind.ObjectCreation,
+                OperationKind.Invocation,
+                OperationKind.PropertyReference,
+                OperationKind.FieldReference,
+                OperationKind.TypeOf);
         });
+    }
+
+    private static bool IsSandboxGuest(AnalyzerOptions options)
+    {
+        if (!options.AnalyzerConfigOptionsProvider.GlobalOptions
+                .TryGetValue(SandboxGuestOption, out var raw)
+            || raw is null)
+        {
+            return false;
+        }
+
+        var value = raw.Trim();
+        return string.Equals(value, "true", System.StringComparison.OrdinalIgnoreCase)
+            || string.Equals(value, "1", System.StringComparison.Ordinal);
+    }
+
+    private static void AnalyzeAmbientApi(
+        OperationAnalysisContext context,
+        ConcurrentDictionary<string, byte> reported)
+    {
+        var type = context.Operation switch
+        {
+            IObjectCreationOperation creation => creation.Type,
+            IInvocationOperation invocation => invocation.TargetMethod.ContainingType,
+            IPropertyReferenceOperation property => property.Property.ContainingType,
+            IFieldReferenceOperation field => field.Field.ContainingType,
+            ITypeOfOperation typeOf => typeOf.TypeOperand,
+            _ => null,
+        };
+        if (!RookSymbols.IsForbiddenAmbientType(type))
+            return;
+
+        var location = context.Operation.Syntax.GetLocation();
+        if (!reported.TryAdd(LocationKey(location), 0))
+            return;
+
+        context.ReportDiagnostic(Diagnostic.Create(
+            RookDiagnostics.AmbientApiInGuestModule,
+            location,
+            type!.ToDisplayString()));
     }
 
     private static void AnalyzeInvocation(OperationAnalysisContext context, RookSymbols symbols)

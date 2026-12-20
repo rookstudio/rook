@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -14,7 +15,20 @@ internal static class AnalyzerTestHost
 {
     private static readonly ImmutableArray<MetadataReference> References = CreateReferences();
 
-    public static ImmutableArray<Diagnostic> Analyze(string source)
+    public static ImmutableArray<Diagnostic> Analyze(string source, bool sandboxGuest = false)
+    {
+        var globalOptions = sandboxGuest
+            ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["build_property.RookSandboxGuest"] = "true",
+            }
+            : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        return Analyze(source, globalOptions);
+    }
+
+    public static ImmutableArray<Diagnostic> Analyze(
+        string source,
+        IReadOnlyDictionary<string, string> globalOptions)
     {
         source = "global using System;\n"
             + "global using System.Collections.Generic;\n"
@@ -44,8 +58,13 @@ internal static class AnalyzerTestHost
                 + source);
         }
 
-        return compilation
-            .WithAnalyzers(ImmutableArray.Create<DiagnosticAnalyzer>(new RookModuleAnalyzer()))
+        var options = new AnalyzerOptions(
+            ImmutableArray<AdditionalText>.Empty,
+            new TestAnalyzerConfigOptionsProvider(globalOptions));
+        return new CompilationWithAnalyzers(
+                compilation,
+                ImmutableArray.Create<DiagnosticAnalyzer>(new RookModuleAnalyzer()),
+                options)
             .GetAnalyzerDiagnosticsAsync()
             .GetAwaiter()
             .GetResult();
@@ -99,6 +118,55 @@ internal static class AnalyzerTestHost
         }
 
         return (process.ExitCode, output.ToString());
+    }
+
+    private sealed class TestAnalyzerConfigOptionsProvider : AnalyzerConfigOptionsProvider
+    {
+        private readonly AnalyzerConfigOptions _globalOptions;
+
+        public TestAnalyzerConfigOptionsProvider(IReadOnlyDictionary<string, string> values)
+        {
+            _globalOptions = new TestAnalyzerConfigOptions(values);
+        }
+
+        public override AnalyzerConfigOptions GlobalOptions => _globalOptions;
+
+        public override AnalyzerConfigOptions GetOptions(SyntaxTree tree) =>
+            TestAnalyzerConfigOptions.Empty;
+
+        public override AnalyzerConfigOptions GetOptions(AdditionalText textFile) =>
+            TestAnalyzerConfigOptions.Empty;
+    }
+
+    private sealed class TestAnalyzerConfigOptions : AnalyzerConfigOptions
+    {
+        private readonly IReadOnlyDictionary<string, string> _values;
+
+        public TestAnalyzerConfigOptions(IReadOnlyDictionary<string, string> values)
+        {
+            _values = values;
+        }
+
+        private TestAnalyzerConfigOptions()
+        {
+            _values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        public static AnalyzerConfigOptions Empty { get; } = new TestAnalyzerConfigOptions();
+
+        public override IEnumerable<string> Keys => _values.Keys;
+
+        public override bool TryGetValue(string key, [NotNullWhen(true)] out string? value)
+        {
+            if (_values.TryGetValue(key, out var found))
+            {
+                value = found;
+                return true;
+            }
+
+            value = null;
+            return false;
+        }
     }
 
     private static ImmutableArray<MetadataReference> CreateReferences()

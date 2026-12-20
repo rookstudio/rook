@@ -77,8 +77,9 @@ were unavailable (fail-closed); `1` means a failed or surprising check.
 ## Scope and limits
 
 - The worker is a test-only fixture; it does not change the product sandbox, module format,
-  solution, or grant/approval policy. The grant JSON is a lab-local config read from a
-  read-only mounted grant directory, not a production grant object.
+  solution, or grant/approval policy. The grant JSON is a lab-local config with resolved host
+  paths read from a read-only mounted grant directory; it is not the production
+  `sandbox.grants.json` declaration schema.
 - Audit parsing is bounded and deterministic but only inspects the metadata needed for the
   inventory; it does not validate game content, hashes of game files, or run game binaries.
 - Load numbers are wall-clock measurements of the whole worker launch on this host and include

@@ -247,6 +247,13 @@ internal static class ModuleManifestReader
                 return false;
             }
 
+            if (!ModuleSandboxGrantsReader.TryRead(directory, out _, out var grantsError))
+            {
+                manifest = new ModuleManifest();
+                error = $"Module manifest '{path}' has invalid sandbox grants: {grantsError}";
+                return false;
+            }
+
             manifest = parsed with { Directory = directory };
             error = string.Empty;
             return true;

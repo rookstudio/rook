@@ -28,13 +28,21 @@ public sealed class ModuleTemplateTests
             result.ModuleId.Should().Be("acme-game");
             result.Group.Should().Be("acme-game");
             result.EntryType.Should().Be("Acme.Game.GameModule");
-            result.Files.Should().HaveCount(8);
+            result.Files.Should().HaveCount(9);
             result.Files.Should().Contain(path => path.EndsWith("ModuleHostTests.cs", StringComparison.Ordinal));
             File.Exists(result.Project).Should().BeTrue();
             File.Exists(result.TestProject).Should().BeTrue();
             File.Exists(Path.Combine(result.Root, "AGENTS.md")).Should().BeTrue();
             File.ReadAllText(Path.Combine(result.Root, "AGENTS.md"))
-                .Should().Contain("Non-negotiables");
+                .Should().Contain("Non-negotiables")
+                .And.Contain("sandbox.grants.json");
+            var grantsPath = Path.Combine(result.Root, "sandbox.grants.json");
+            File.Exists(grantsPath).Should().BeTrue();
+            File.ReadAllText(grantsPath).Should().Be("{\n  \"schemaVersion\": 1\n}\n");
+            using (var grants = System.Text.Json.JsonDocument.Parse(File.ReadAllText(grantsPath)))
+            {
+                grants.RootElement.GetProperty("schemaVersion").GetInt32().Should().Be(1);
+            }
 
             var manifest = System.Text.Json.JsonDocument.Parse(
                 File.ReadAllText(Path.Combine(result.Root, "module.json"))).RootElement;
@@ -59,6 +67,8 @@ public sealed class ModuleTemplateTests
             project.Should().Contain("Re.Contracts.Commands.csproj");
             project.Should().NotContain("Re.Product.csproj");
             project.Should().Contain("<Compile Remove=\"tests/**/*.cs\" />");
+            project.Should().Contain(
+                "<None Include=\"sandbox.grants.json\" CopyToOutputDirectory=\"PreserveNewest\" />");
             project.Should().Contain("Re.Module.Analyzers.csproj");
             project.Should().Contain("OutputItemType=\"Analyzer\"");
             project.Should().Contain("ReferenceOutputAssembly=\"false\"");
@@ -220,7 +230,9 @@ public sealed class ModuleTemplateTests
             File.ReadAllText(Path.Combine(result.Root, "tests", "Acme.Plugin.Tests", "ModuleTests.cs"))
                 .Should().Contain("ModuleKind.Extension");
             File.ReadAllText(result.Root + "/README.md")
-                .Should().Contain("kind: \"extension\"");
+                .Should().Contain("kind: \"extension\"")
+                .And.Contain("sandbox.grants.json");
+            File.Exists(Path.Combine(result.Root, "sandbox.grants.json")).Should().BeTrue();
         }
         finally
         {

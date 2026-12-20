@@ -116,6 +116,22 @@ internal sealed partial class ModuleManagementOperations
             }
 
             StripPackage(moduleStage);
+            if (!fromPublish)
+            {
+                if (!ModuleSandboxGrantsReader.TryRead(
+                        moduleDirectory, out var sourceGrants, out var sourceGrantsError))
+                {
+                    return ProductCommandResult.Failure(
+                        $"Module '{manifest.Id}' sandbox grants invalid: {sourceGrantsError}");
+                }
+                if (sourceGrants is not null)
+                {
+                    File.Copy(
+                        Path.Combine(moduleDirectory, ModuleSandboxGrantsFile.FileName),
+                        Path.Combine(moduleStage, ModuleSandboxGrantsFile.FileName),
+                        overwrite: true);
+                }
+            }
             var files = WriteProvenance(moduleStage, manifest.Id);
             var entry = Path.GetFullPath(Path.Combine(moduleStage, manifest.Assembly));
             if (!IsUnder(moduleStage, entry) || !File.Exists(entry))

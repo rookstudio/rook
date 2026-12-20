@@ -248,6 +248,40 @@ Keep unported features explicitly unavailable.
 
 Run the [executable policy model](../workspace/sandbox-model.py) with
 `python3 workspace/sandbox-model.py` from rook. The workspace verifier runs it too. It checks
-finite examples of placement, passive requests, one-use workers, delegation and recovery.
-It assumes verified inputs and serialized transitions. Only the production inspector, broker,
-OS suite and measurements can establish real isolation and performance.
+finite examples of placement, passive requests, one-use workers, delegation and recovery. It
+assumes verified inputs and serialized transitions. Only the production inspector, broker, OS
+suite and measurements can establish real isolation and performance.
+
+## Declared sandbox grants (noun-scoped v1)
+
+A module may ship a data-only `sandbox.grants.json` declaration beside its manifest. The file is
+declaration only: host consent, admission and runtime policy decide which declared grants, if
+any, become authority. It cannot grant itself access, name secret values or use wildcard, IP
+literal or localhost origins.
+
+The v1 contract is `ModuleSandboxGrants.TryParse` in
+[`src/Re.Module.Contracts/Sandbox/SandboxGrants.cs`](../src/Re.Module.Contracts/Sandbox/SandboxGrants.cs)
+and the matching draft 2020-12 schema
+[`protocol/module-grants.schema.json`](../protocol/module-grants.schema.json). The SDK package
+ships the schema at `contentFiles/any/any/sandbox.grants.schema.json`.
+
+The root requires exact `schemaVersion` `1`; unknown or duplicate JSON properties anywhere are
+refused. Every list is optional (default empty), names are unique lowercase tokens
+`[a-z][a-z0-9-]{0,47}` within their list, each list holds at most 32 grants and all lists
+together at most 96. The parser enforces a 64 KiB file limit, strict JSON (no comments or
+trailing commas, depth at most 8, no non-integer numbers) and returns a concise bounded error
+without echoing untrusted content.
+
+| List | Fields | Rules |
+|---|---|---|
+| `state`, `cache` | `name`, `maxBytes` | `maxBytes` is 1 to 1073741824 (1 GiB). |
+| `roots` | `name`, `role`, `access`, `optional?` | `role`: `game`, `instance`, `library`, `runtime`, `user-config`, `content-store`; `access`: `read`, `stage`. |
+| `origins` | `name`, `host`, `port?`, `pathPrefix?`, `optional?` | Implicit `https`. `host` is a lowercase DNS hostname with at least one dot and no wildcard, IP literal or `localhost` label; `port` defaults to 443; `pathPrefix` defaults to `/`, is at most 256 characters and excludes `..`, `?`, `#`, `*`, backslash, whitespace and control characters. |
+| `credentials` | `name`, `origins`, `usage`, `optional?` | `origins` is 1 to 8 unique names that exist in this document's `origins` list; `usage`: `http`, `launch`, `tool`. |
+| `launchables` | `name`, `target`, `schemes?`, `optional?` | `target`: `game`, `tool`, `store-app`, `external-uri`. `schemes` is allowed only for `external-uri` and is then required: 1 to 8 unique lowercase scheme tokens `[a-z][a-z0-9+.-]{0,31}`, excluding `file`, `http`, `https`, `javascript`, `data`, `smb`, `ftp`, `ws`, `wss` and `mailto`. |
+| `endpoints` | `name`, `access`, `optional?` | `access`: `read`, `invoke`. |
+| `exports` | `name`, `kind`, `maxBytes?`, `optional?` | `kind`: `data`, `blob`, `root`. `data` and `blob` require `maxBytes` in 1 to 1073741824; `root` forbids it. |
+
+`ModuleSandboxGrants.Summarize()` returns deterministic, bounded noun-only lines for passive
+inspection, such as `state settings (1048576 bytes)`, `origin api -> https://example.com:443/v1`
+or `export install-root -> root`, appending `(optional)` when declared optional.

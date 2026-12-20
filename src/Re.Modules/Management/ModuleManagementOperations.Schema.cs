@@ -82,6 +82,31 @@ internal static class ModuleManifestSchema
     }
 }
 
+/// <summary>The embedded sandbox grants schema. The bytes are the one copy in
+/// <c>protocol/module-grants.schema.json</c>; this reader never regenerates or edits them.</summary>
+internal static class ModuleSandboxGrantsSchema
+{
+    /// <summary>The JSON Schema dialect the document declares.</summary>
+    internal const string Dialect = "https://json-schema.org/draft/2020-12/schema";
+
+    private const string ResourceName = "Re.Modules.sandbox.grants.schema.json";
+
+    private static readonly Lazy<string> Cached = new(Read, isThreadSafe: true);
+
+    /// <summary>The schema document exactly as shipped.</summary>
+    internal static string Text => Cached.Value;
+
+    private static string Read()
+    {
+        using var stream = typeof(ModuleSandboxGrantsSchema).Assembly.GetManifestResourceStream(ResourceName)
+            ?? throw new InvalidOperationException(
+                $"Embedded sandbox grants schema '{ResourceName}' is missing from Re.Modules.");
+        using var reader = new StreamReader(
+            stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd();
+    }
+}
+
 /// <summary>The typed payload of <c>module schema</c>. It names the manifest schema versions the
 /// host supports, the dialect and, when the document was written, its absolute path.</summary>
 internal sealed record ModuleSchemaView(

@@ -39,4 +39,14 @@ internal static class RookDiagnostics
         description: "The loader refuses a module assembly whose [assembly: LauncherModuleContract(ModuleContract.Version)] attribute is missing or names a different contract version.",
         helpLinkUri: HelpLink + "#rook1010",
         customTags: new[] { WellKnownDiagnosticTags.CompilationEnd });
+
+    public static readonly DiagnosticDescriptor AmbientApiInGuestModule = new(
+        id: "ROOK2001",
+        title: "Ambient OS or network API is forbidden in a sandboxed guest module",
+        messageFormat: "Sandboxed guest module references ambient API type '{0}'; declare sandbox.grants.json and use the host broker instead",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "In a sandboxed guest module, ambient filesystem, network, process and registry APIs bypass host-issued noun scopes. Declare the required grants in sandbox.grants.json and route the operation through the host broker instead. This rule is active only when the project sets build_property.RookSandboxGuest=true.",
+        helpLinkUri: HelpLink + "#rook2001");
 }

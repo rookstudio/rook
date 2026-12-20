@@ -11,6 +11,13 @@
     <RookAnalyzerHelpLink>https://github.com/rookstudio/rook/blob/main/docs/module-analyzers.md#rook0001</RookAnalyzerHelpLink>
   </PropertyGroup>
 
+  <!-- ROOK2001: opt-in guest authoring check. Setting RookSandboxGuest=true in the module
+       project makes the analyzer reject ambient file/network/process/registry APIs. The
+       property must be in CompilerVisibleProperty for Roslyn to read it as an analyzer option. -->
+  <ItemGroup>
+    <CompilerVisibleProperty Include="RookSandboxGuest" />
+  </ItemGroup>
+
   <Target Name="RookCheckForbiddenHostReferences"
           BeforeTargets="PrepareForBuild"
           Condition="'$(DesignTimeBuild)' != 'true'">

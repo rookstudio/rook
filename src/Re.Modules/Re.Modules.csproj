@@ -17,6 +17,8 @@
   <ItemGroup>
     <EmbeddedResource Include="..\..\protocol\module.schema.json"
                       LogicalName="Re.Modules.module.schema.json" />
+    <EmbeddedResource Include="..\..\protocol\module-grants.schema.json"
+                      LogicalName="Re.Modules.sandbox.grants.schema.json" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Re.Cli.Tests" />

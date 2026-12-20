@@ -89,7 +89,8 @@ Private-key custody and CI-only release signing are covered in [key-custody.md](
   requires re-signing. Every admitted module still gets the full trust,
   revocation, ABI and dependency checks, and the declared root must be registered as a command
   group. `--help`/`-h`, `module list`, `module show`, `module audit`, `module schema`,
-  `library list`, `library show`, the `completion` shell script commands, `cache status`, default
+  `module grants`, `library list`, `library show`, the `completion` shell script commands,
+  `cache status`, default
   `status` and fresh-snapshot `completion complete` queries use the passive data-only path before
   product setup and never load module code. `rl status` and passive library queries read only
   host-published snapshots; unknown/stale output never invokes a provider, and explicit `--refresh`

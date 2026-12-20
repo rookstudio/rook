@@ -28,6 +28,11 @@ internal enum SandboxRefusalReason
     DiagnosticsNotDisabled,
     EnvironmentRuntimeMismatch,
 
+    // Sandbox grant declarations.
+    GrantInvalid,
+    GrantDenied,
+    GrantUnsupported,
+
     // Executor, helper location and helper lifecycle.
     HelperMissing,
     HelperInvalid,
@@ -57,6 +62,9 @@ internal static class SandboxRefusals
     internal const string PlanRuntime = "sandbox.plan.runtime";
     internal const string PlanEnvironment = "sandbox.plan.environment";
     internal const string PlanInvalid = "sandbox.plan.invalid";
+    internal const string GrantInvalid = "sandbox.grant.invalid";
+    internal const string GrantDenied = "sandbox.grant.denied";
+    internal const string GrantUnsupported = "sandbox.grant.unsupported";
 
     internal static string CodeFor(SandboxRefusalReason reason) => reason switch
     {
@@ -82,6 +90,10 @@ internal static class SandboxRefusals
         SandboxRefusalReason.EnvironmentUnsafe or
         SandboxRefusalReason.DiagnosticsNotDisabled or
         SandboxRefusalReason.EnvironmentRuntimeMismatch => PlanEnvironment,
+
+        SandboxRefusalReason.GrantInvalid => GrantInvalid,
+        SandboxRefusalReason.GrantDenied => GrantDenied,
+        SandboxRefusalReason.GrantUnsupported => GrantUnsupported,
 
         SandboxRefusalReason.HelperMissing or
         SandboxRefusalReason.HelperInvalid or

@@ -27,6 +27,10 @@ internal sealed record ModulePackageInspection(
     /// <summary>The manifest's normalized dependency declarations (required and optional) as
     /// declared, before release-inventory closure expansion.</summary>
     internal IReadOnlyList<ModuleRequirement> Dependencies { get; init; } = [];
+
+    /// <summary>The validated noun-scoped sandbox declaration, or null when the module carries no
+    /// <c>sandbox.grants.json</c> file.</summary>
+    internal ModuleSandboxGrants? SandboxGrants { get; init; }
 }
 
 /// <summary>Admission inspection for a candidate module package. It combines the existing
@@ -74,6 +78,12 @@ internal static class ModulePackageInspector
                 []);
         }
 
+        if (!ModuleSandboxGrantsReader.TryRead(directory, out var sandboxGrants, out var grantsError))
+        {
+            errors.Add($"Module '{manifest.Id}' sandbox grants invalid: {grantsError}");
+            sandboxGrants = null;
+        }
+
         verification ??= StructuralVerification(
             directory,
             manifest,
@@ -97,7 +107,10 @@ internal static class ModulePackageInspector
                 descriptorDigest,
                 tree,
                 entryAbi,
-                dependencyErrors);
+                dependencyErrors) with
+            {
+                SandboxGrants = sandboxGrants,
+            };
         }
 
         if (!File.Exists(assemblyPath))
@@ -144,6 +157,7 @@ internal static class ModulePackageInspector
         {
             CanonicalDescriptorDigest = canonicalDescriptorDigest,
             Dependencies = dependencies,
+            SandboxGrants = sandboxGrants,
         };
 
         static ModulePackageInspection Failure(

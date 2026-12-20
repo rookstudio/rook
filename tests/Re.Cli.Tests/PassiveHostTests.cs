@@ -112,6 +112,14 @@ public sealed class PassiveHostTests
             .Should().BeTrue();
         PassiveHost.MatchesModuleSchema(["module", "show", "accounts"]).Should().BeFalse();
         PassiveHost.MatchesModuleSchema(["cache", "status"]).Should().BeFalse();
+
+        PassiveHost.Matches(["module", "grants"]).Should().BeTrue();
+        PassiveHost.Matches(["--json", "module", "grants", "--schema"]).Should().BeTrue();
+        PassiveHost.Matches(["--no-color", "module", "grants", "some-module"]).Should().BeTrue();
+        PassiveHost.MatchesModuleGrants(["module", "grants", "some-module"]).Should().BeTrue();
+        PassiveHost.MatchesModuleGrants(["module", "grants", "--schema"]).Should().BeTrue();
+        PassiveHost.MatchesModuleGrants(["module", "grants", "--help"]).Should().BeFalse();
+        PassiveHost.Matches(["module", "grants", "one", "two"]).Should().BeFalse();
     }
 
     [Fact]
@@ -192,6 +200,66 @@ public sealed class PassiveHostTests
         active.Exit.Should().Be(0, active.Error);
         passive.Output.Should().Be(active.Output);
         passive.Error.Should().Be(active.Error);
+    }
+
+    [Fact]
+    public async Task ModuleGrantsPassivelyMatchesActiveOutputWithoutStoreOrCatalog()
+    {
+        using var layout = new Layout();
+        var module = Path.Combine(layout.Root, "grant-module");
+        Directory.CreateDirectory(module);
+        File.WriteAllText(Path.Combine(module, "module.json"), """
+            {
+              "schemaVersion": 5,
+              "packageFormat": 2,
+              "id": "external-sample",
+              "version": "1.0.0",
+              "assembly": "Re.Sample.ExternalModule.dll",
+              "entry": "Re.Sample.ExternalModule.ExternalModule",
+              "minHostApi": 5
+            }
+            """);
+        File.WriteAllText(Path.Combine(module, "sandbox.grants.json"), """
+            {
+              "schemaVersion": 1,
+              "roots": [{"name": "game", "role": "game", "access": "read"}]
+            }
+            """);
+
+        string[] args = ["--json", "module", "grants", module];
+        var passive = await RunPassiveAsync(layout.Paths, args);
+        passive.Exit.Should().Be(0, passive.Error);
+        passive.Error.Should().BeEmpty();
+        AssertNoProductState(layout);
+
+        using (var document = JsonDocument.Parse(passive.Output.Trim()))
+        {
+            var payload = document.RootElement.GetProperty("data");
+            payload.GetProperty("module").GetString().Should().Be("external-sample");
+            payload.GetProperty("grantCount").GetInt32().Should().Be(1);
+            payload.GetProperty("summary").EnumerateArray().Select(item => item.GetString())
+                .Should().Equal(["root game read -> game"]);
+        }
+
+        var active = await RunActiveAsync(layout.Paths, args);
+        active.Exit.Should().Be(0, active.Error);
+        passive.Output.Should().Be(active.Output);
+        passive.Error.Should().Be(active.Error);
+
+        string[] schemaArgs = ["--json", "module", "grants", "--schema"];
+        var passiveSchema = await RunPassiveAsync(layout.Paths, schemaArgs);
+        passiveSchema.Exit.Should().Be(0, passiveSchema.Error);
+        passiveSchema.Error.Should().BeEmpty();
+        AssertNoProductState(layout);
+        using (var document = JsonDocument.Parse(passiveSchema.Output.Trim()))
+        {
+            document.RootElement.GetProperty("data").GetProperty("schema").GetString()
+                .Should().Be(ModuleSandboxGrantsSchema.Text);
+        }
+        var activeSchema = await RunActiveAsync(layout.Paths, schemaArgs);
+        activeSchema.Exit.Should().Be(0, activeSchema.Error);
+        passiveSchema.Output.Should().Be(activeSchema.Output);
+        passiveSchema.Error.Should().Be(activeSchema.Error);
     }
 
     [Fact]

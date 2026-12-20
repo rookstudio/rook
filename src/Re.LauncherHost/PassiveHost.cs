@@ -40,7 +40,8 @@ internal static class PassiveHost
         {
             return positional[1] is "show" or "audit"
                 || (positional[1] == "list" && positional.Count == 2)
-                || (positional[1] == "schema" && positional.Count == 2);
+                || (positional[1] == "schema" && positional.Count == 2)
+                || (positional[1] == "grants" && positional.Count is 2 or 3);
         }
         return IsCacheStatus(positional) || IsCompletionScript(positional);
     }
@@ -149,6 +150,10 @@ internal static class PassiveHost
         !PassiveArguments.HasEarlyHelpOrVersion(remaining)
         && IsModuleSchema(PassiveArguments.Positionals(remaining));
 
+    internal static bool MatchesModuleGrants(IReadOnlyList<string> remaining) =>
+        !PassiveArguments.HasEarlyHelpOrVersion(remaining)
+        && IsModuleGrants(PassiveArguments.Positionals(remaining));
+
     internal static bool MatchesCompletionScript(IReadOnlyList<string> remaining) =>
         !PassiveArguments.HasEarlyHelpOrVersion(remaining)
         && IsCompletionScript(PassiveArguments.Positionals(remaining));
@@ -190,6 +195,7 @@ internal static class PassiveHost
             && Matches(remaining)
             && (MatchesCacheStatus(remaining)
                 || MatchesModuleSchema(remaining)
+                || MatchesModuleGrants(remaining)
                 || MatchesCompletionScript(remaining)
                 || MatchesStatus(remaining)
                 || CanReadWithoutStore(paths)))
@@ -391,6 +397,18 @@ internal static class PassiveHost
                     });
                 return await RunAppAsync(args, version, command).ConfigureAwait(false);
             }
+            case "grants":
+            {
+                var command = new PassiveCommand(
+                    Declaration<ModuleGrantsCommand, ModuleGrantsInput>(),
+                    "module",
+                    (context, _) => Task.FromResult<object?>(
+                        ModuleManagementOperations.ExecuteGrants(new ModuleGrantsInput(
+                            OptionalString(context, "module"),
+                            Flag(context, "schema"),
+                            OptionalString(context, "output")))));
+                return await RunAppAsync(args, version, command).ConfigureAwait(false);
+            }
             default:
             {
                 var command = new PassiveCommand(
@@ -584,6 +602,9 @@ internal static class PassiveHost
             case "schema":
                 operation = "schema";
                 return true;
+            case "grants":
+                operation = "grants";
+                return true;
             default:
                 return false;
         }
@@ -657,6 +678,11 @@ internal static class PassiveHost
         positional.Count == 2
         && string.Equals(positional[0], "module", StringComparison.Ordinal)
         && positional[1] == "schema";
+
+    private static bool IsModuleGrants(IReadOnlyList<string> positional) =>
+        positional.Count is 2 or 3
+        && string.Equals(positional[0], "module", StringComparison.Ordinal)
+        && positional[1] == "grants";
 
     private static bool IsCompletionScript(IReadOnlyList<string> positional)
     {

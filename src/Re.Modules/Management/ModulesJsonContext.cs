@@ -17,6 +17,7 @@ namespace Re.Modules.Management;
 [JsonSerializable(typeof(ModuleAuditView))]
 [JsonSerializable(typeof(ModuleNewView))]
 [JsonSerializable(typeof(ModuleSchemaView))]
+[JsonSerializable(typeof(ModuleGrantsView))]
 [JsonSerializable(typeof(ModuleInstallView))]
 [JsonSerializable(typeof(ModuleRollbackView))]
 [JsonSerializable(typeof(ModuleVerifyView))]

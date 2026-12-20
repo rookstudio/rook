@@ -1,0 +1,411 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/rookstudio/rook/main/protocol/module-grants.schema.json",
+  "title": "Rook module sandbox grants",
+  "description": "The noun-scoped sandbox.grants.json declaration read from a module package. This file is a declaration only: host consent, admission and runtime policy decide which declared grants, if any, become authority. The reader also enforces rules JSON Schema cannot express directly: grant names are unique within each list, credential origins must exist in the same document's origins list, and the total number of grants across every list is at most 96.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1,
+      "description": "Required exact declaration schema version 1."
+    },
+    "state": {
+      "$ref": "#/$defs/storageList",
+      "description": "State storage grants."
+    },
+    "cache": {
+      "$ref": "#/$defs/storageList",
+      "description": "Cache storage grants."
+    },
+    "roots": {
+      "$ref": "#/$defs/rootList",
+      "description": "Filesystem root grants."
+    },
+    "origins": {
+      "$ref": "#/$defs/originList",
+      "description": "HTTPS origin grants."
+    },
+    "credentials": {
+      "$ref": "#/$defs/credentialList",
+      "description": "Credential usage grants bound to origins in this document."
+    },
+    "launchables": {
+      "$ref": "#/$defs/launchableList",
+      "description": "Launchable grants."
+    },
+    "endpoints": {
+      "$ref": "#/$defs/endpointList",
+      "description": "Endpoint grants."
+    },
+    "exports": {
+      "$ref": "#/$defs/exportList",
+      "description": "Export grants."
+    }
+  },
+  "$defs": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 48,
+      "pattern": "^[a-z][a-z0-9-]{0,47}$",
+      "description": "Lowercase grant name token."
+    },
+    "storageList": {
+      "type": "array",
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/storageGrant"
+      }
+    },
+    "storageGrant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "maxBytes"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "maxBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1073741824
+        }
+      }
+    },
+    "rootList": {
+      "type": "array",
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/rootGrant"
+      }
+    },
+    "rootGrant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "role",
+        "access"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "game",
+            "instance",
+            "library",
+            "runtime",
+            "user-config",
+            "content-store"
+          ]
+        },
+        "access": {
+          "type": "string",
+          "enum": [
+            "read",
+            "stage"
+          ]
+        },
+        "optional": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "originList": {
+      "type": "array",
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/originGrant"
+      }
+    },
+    "originGrant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "host"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "host": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 253,
+          "pattern": "^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$",
+          "not": {
+            "pattern": "(^|\\.)localhost(\\.|$)"
+          },
+          "description": "Lowercase DNS hostname with at least one dot, valid labels, no wildcard, no IP literal and no localhost label. The scheme is implicitly https."
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "default": 443
+        },
+        "pathPrefix": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "default": "/",
+          "pattern": "^/(?!.*\\.\\.)[^?#*\\\\\\s\\u0000-\\u001F\\u007F]*$",
+          "description": "Path prefix starting with /, with no .., ?, #, *, backslash, whitespace or control characters."
+        },
+        "optional": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "credentialList": {
+      "type": "array",
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/credentialGrant"
+      }
+    },
+    "credentialGrant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "origins",
+        "usage"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "origins": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/name"
+          },
+          "description": "One to eight unique origin names that must exist in this document's origins list."
+        },
+        "usage": {
+          "type": "string",
+          "enum": [
+            "http",
+            "launch",
+            "tool"
+          ]
+        },
+        "optional": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "launchableList": {
+      "type": "array",
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/launchableGrant"
+      }
+    },
+    "launchableGrant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "target"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "target": {
+          "type": "string",
+          "enum": [
+            "game",
+            "tool",
+            "store-app",
+            "external-uri"
+          ]
+        },
+        "schemes": {
+          "$ref": "#/$defs/schemes"
+        },
+        "optional": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "target"
+            ],
+            "properties": {
+              "target": {
+                "const": "external-uri"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "schemes"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "schemes"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "schemes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/scheme"
+      }
+    },
+    "scheme": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "pattern": "^[a-z][a-z0-9+.-]{0,31}$",
+      "not": {
+        "enum": [
+          "file",
+          "http",
+          "https",
+          "javascript",
+          "data",
+          "smb",
+          "ftp",
+          "ws",
+          "wss",
+          "mailto"
+        ]
+      },
+      "description": "Lowercase URI scheme token, excluding dangerous or ambiguous local/network schemes."
+    },
+    "endpointList": {
+      "type": "array",
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/endpointGrant"
+      }
+    },
+    "endpointGrant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "access"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "access": {
+          "type": "string",
+          "enum": [
+            "read",
+            "invoke"
+          ]
+        },
+        "optional": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "exportList": {
+      "type": "array",
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/exportGrant"
+      }
+    },
+    "exportGrant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "kind"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "data",
+            "blob",
+            "root"
+          ]
+        },
+        "maxBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1073741824
+        },
+        "optional": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "const": "root"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "maxBytes"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "maxBytes"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

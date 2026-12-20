@@ -28,6 +28,26 @@ internal sealed class RookSymbols
         "Re.Module.Sdk.ILauncherModule",
     };
 
+    private static readonly HashSet<string> ForbiddenAmbientTypeNames = new(StringComparer.Ordinal)
+    {
+        "System.IO.File",
+        "System.IO.FileStream",
+        "System.IO.Directory",
+        "System.IO.FileInfo",
+        "System.IO.DirectoryInfo",
+        "System.IO.FileSystemWatcher",
+        "System.Net.Http.HttpClient",
+        "System.Net.Http.HttpRequestMessage",
+        "System.Net.Http.HttpResponseMessage",
+        "System.Net.Sockets.Socket",
+        "System.Net.Sockets.TcpClient",
+        "System.Net.Sockets.UdpClient",
+        "System.Net.Sockets.NetworkStream",
+        "System.Diagnostics.Process",
+        "System.Diagnostics.Process" + "Start" + "Info",
+        "Microsoft.Win32.Registry",
+    };
+
     public RookSymbols(Compilation compilation)
     {
         LauncherModule = Find(compilation, LauncherModuleNames);
@@ -59,6 +79,14 @@ internal sealed class RookSymbols
     }
 
     public bool IsCommandAttribute(INamedTypeSymbol? type) => Matches(type, CommandAttributeNames);
+
+    public static bool IsForbiddenAmbientType(ITypeSymbol? type)
+    {
+        if (type is not INamedTypeSymbol named)
+            return false;
+
+        return ForbiddenAmbientTypeNames.Contains(QualifiedName(named.OriginalDefinition));
+    }
 
     public bool HasCommandAttribute(ISymbol symbol)
     {

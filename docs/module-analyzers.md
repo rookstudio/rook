@@ -34,6 +34,7 @@ the rules describe module source, not test doubles.
 | `ROOK1001` | Error | `IPluginBuilder.AddCommand<TCommand, TIn, TOut>()` where `TCommand` has no `[Command]`. | `PluginBuilder.AddCommand` throws during registration, so the whole module fails to load. |
 | `ROOK1002` | Error | `[Command]` id fails the host's `CommandIdRules` grammar. | The host rejects the malformed id while building the command declaration, before the command can route. |
 | `ROOK1010` | Error | The assembly defines an `ILauncherModule` implementation but has no `[assembly: LauncherModuleContract(ModuleContract.Version)]`, or the stamped constant differs. | The loader refuses the assembly after loading it, before any module type is constructed. |
+| `ROOK2001` | Error (opt-in) | A sandboxed guest module (`RookSandboxGuest=true`) references an ambient filesystem, network, process or registry API. | Ambient calls bypass host-issued noun scopes; declare `sandbox.grants.json` and use the host broker instead. |
 
 ### ROOK0001
 
@@ -67,6 +68,35 @@ The analyzer uses the contract symbols by metadata name and never references a h
 stays silent when the relevant symbol is unavailable (for example a project that references only
 `Re.Module.Analyzers` and not the contracts) and bails instead of guessing on type parameters or
 unresolved types.
+
+### ROOK2001
+
+The ambient API rule is opt-in so trusted in-process modules keep building unchanged. It is active
+only when the project supplies the MSBuild property `RookSandboxGuest=true`:
+
+```xml
+<PropertyGroup>
+  <RookSandboxGuest>true</RookSandboxGuest>
+</PropertyGroup>
+```
+
+MSBuild exposes that property to Roslyn as the global analyzer option
+`build_property.RookSandboxGuest`. `true` (case-insensitive) and `1` enable the rule; a missing
+property, `false` and `0` leave it disabled while the analyzer still loads and its other rules run.
+
+For a sandboxed guest module the analyzer reports object creation, invocation, property or field
+access and `typeof` whose target is one of these ambient types:
+
+- `System.IO`: `File`, `FileStream`, `Directory`, `FileInfo`, `DirectoryInfo`,
+  `FileSystemWatcher`
+- `System.Net.Http`: `HttpClient`, `HttpRequestMessage`, `HttpResponseMessage`
+- `System.Net.Sockets`: `Socket`, `TcpClient`, `UdpClient`, `NetworkStream`
+- `System.Diagnostics`: `Process`, `ProcessStartInfo`
+- `Microsoft.Win32`: `Registry`
+
+These APIs bypass host-issued noun scopes. Declare the needed grants in `sandbox.grants.json` and
+route filesystem, network, process or registry operations through the host broker instead. The
+rule reports at most once per source location and skips generated code.
 
 ## What is deliberately not here
 

@@ -674,6 +674,36 @@ type Re.Module.Sdk.ModuleOptions
   property System.Collections.Generic.IReadOnlySet<System.String> DeclaredSettings
   property System.IProgress<Re.Application.GameProgress> GameProgress
   property System.IProgress<Re.Application.OperationProgress> Progress
+type Re.Module.Sdk.ModuleSandboxGrants
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.SandboxStorageGrant>, System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.SandboxStorageGrant>, System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.SandboxRootGrant>, System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.SandboxOriginGrant>, System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.SandboxCredentialGrant>, System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.SandboxLaunchableGrant>, System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.SandboxEndpointGrant>, System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.SandboxExportGrant>)
+  method Re.Module.Sdk.ModuleSandboxGrants <Clone>$()
+  method System.Boolean Equals(Re.Module.Sdk.ModuleSandboxGrants)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean TryParse(System.String, ref Re.Module.Sdk.ModuleSandboxGrants, ref System.String)
+  method System.Boolean op_Equality(Re.Module.Sdk.ModuleSandboxGrants, Re.Module.Sdk.ModuleSandboxGrants)
+  method System.Boolean op_Inequality(Re.Module.Sdk.ModuleSandboxGrants, Re.Module.Sdk.ModuleSandboxGrants)
+  method System.Collections.Generic.IReadOnlyList<System.String> Summarize()
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.SandboxStorageGrant>, ref System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.SandboxStorageGrant>, ref System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.SandboxRootGrant>, ref System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.SandboxOriginGrant>, ref System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.SandboxCredentialGrant>, ref System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.SandboxLaunchableGrant>, ref System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.SandboxEndpointGrant>, ref System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.SandboxExportGrant>)
+  property Re.Module.Sdk.ModuleSandboxGrants Empty
+  property System.Boolean IsEmpty
+  property System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.SandboxCredentialGrant> Credentials
+  property System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.SandboxEndpointGrant> Endpoints
+  property System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.SandboxExportGrant> Exports
+  property System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.SandboxLaunchableGrant> Launchables
+  property System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.SandboxOriginGrant> Origins
+  property System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.SandboxRootGrant> Roots
+  property System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.SandboxStorageGrant> Cache
+  property System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.SandboxStorageGrant> State
+  property System.Int32 Count
+type Re.Module.Sdk.ModuleSandboxGrantsFile
+  field System.Int32 MaxFileBytes = 65536
+  field System.Int32 MaxGrantsPerKind = 32
+  field System.Int32 MaxTotalGrants = 96
+  field System.Int32 SchemaVersion = 1
+  field System.Int64 MaxStorageBytes = 1073741824
+  field System.String FileName = sandbox.grants.json
 type Re.Module.Sdk.ModuleServices
   ctor()
   method System.Void Provide(System.Type, System.Object)
@@ -716,6 +746,102 @@ type Re.Module.Sdk.NetplayJoinResult
   property System.Boolean Started
   property System.String Error
   property System.String Next
+type Re.Module.Sdk.SandboxCredentialGrant
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.String, System.Boolean)
+  method Re.Module.Sdk.SandboxCredentialGrant <Clone>$()
+  method System.Boolean Equals(Re.Module.Sdk.SandboxCredentialGrant)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Module.Sdk.SandboxCredentialGrant, Re.Module.Sdk.SandboxCredentialGrant)
+  method System.Boolean op_Inequality(Re.Module.Sdk.SandboxCredentialGrant, Re.Module.Sdk.SandboxCredentialGrant)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.String, ref System.Boolean)
+  property System.Boolean Optional
+  property System.Collections.Generic.IReadOnlyList<System.String> Origins
+  property System.String Name
+  property System.String Usage
+type Re.Module.Sdk.SandboxEndpointGrant
+  ctor(System.String, System.String, System.Boolean)
+  method Re.Module.Sdk.SandboxEndpointGrant <Clone>$()
+  method System.Boolean Equals(Re.Module.Sdk.SandboxEndpointGrant)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Module.Sdk.SandboxEndpointGrant, Re.Module.Sdk.SandboxEndpointGrant)
+  method System.Boolean op_Inequality(Re.Module.Sdk.SandboxEndpointGrant, Re.Module.Sdk.SandboxEndpointGrant)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean)
+  property System.Boolean Optional
+  property System.String Access
+  property System.String Name
+type Re.Module.Sdk.SandboxExportGrant
+  ctor(System.String, System.String, System.Nullable<System.Int64>, System.Boolean)
+  method Re.Module.Sdk.SandboxExportGrant <Clone>$()
+  method System.Boolean Equals(Re.Module.Sdk.SandboxExportGrant)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Module.Sdk.SandboxExportGrant, Re.Module.Sdk.SandboxExportGrant)
+  method System.Boolean op_Inequality(Re.Module.Sdk.SandboxExportGrant, Re.Module.Sdk.SandboxExportGrant)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Nullable<System.Int64>, ref System.Boolean)
+  property System.Boolean Optional
+  property System.Nullable<System.Int64> MaxBytes
+  property System.String Kind
+  property System.String Name
+type Re.Module.Sdk.SandboxLaunchableGrant
+  ctor(System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Boolean)
+  method Re.Module.Sdk.SandboxLaunchableGrant <Clone>$()
+  method System.Boolean Equals(Re.Module.Sdk.SandboxLaunchableGrant)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Module.Sdk.SandboxLaunchableGrant, Re.Module.Sdk.SandboxLaunchableGrant)
+  method System.Boolean op_Inequality(Re.Module.Sdk.SandboxLaunchableGrant, Re.Module.Sdk.SandboxLaunchableGrant)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Boolean)
+  property System.Boolean Optional
+  property System.Collections.Generic.IReadOnlyList<System.String> Schemes
+  property System.String Name
+  property System.String Target
+type Re.Module.Sdk.SandboxOriginGrant
+  ctor(System.String, System.String, System.Int32, System.String, System.Boolean)
+  method Re.Module.Sdk.SandboxOriginGrant <Clone>$()
+  method System.Boolean Equals(Re.Module.Sdk.SandboxOriginGrant)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Module.Sdk.SandboxOriginGrant, Re.Module.Sdk.SandboxOriginGrant)
+  method System.Boolean op_Inequality(Re.Module.Sdk.SandboxOriginGrant, Re.Module.Sdk.SandboxOriginGrant)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Int32, ref System.String, ref System.Boolean)
+  property System.Boolean Optional
+  property System.Int32 Port
+  property System.String Host
+  property System.String Name
+  property System.String PathPrefix
+type Re.Module.Sdk.SandboxRootGrant
+  ctor(System.String, System.String, System.String, System.Boolean)
+  method Re.Module.Sdk.SandboxRootGrant <Clone>$()
+  method System.Boolean Equals(Re.Module.Sdk.SandboxRootGrant)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Module.Sdk.SandboxRootGrant, Re.Module.Sdk.SandboxRootGrant)
+  method System.Boolean op_Inequality(Re.Module.Sdk.SandboxRootGrant, Re.Module.Sdk.SandboxRootGrant)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Boolean)
+  property System.Boolean Optional
+  property System.String Access
+  property System.String Name
+  property System.String Role
+type Re.Module.Sdk.SandboxStorageGrant
+  ctor(System.String, System.Int64)
+  method Re.Module.Sdk.SandboxStorageGrant <Clone>$()
+  method System.Boolean Equals(Re.Module.Sdk.SandboxStorageGrant)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Module.Sdk.SandboxStorageGrant, Re.Module.Sdk.SandboxStorageGrant)
+  method System.Boolean op_Inequality(Re.Module.Sdk.SandboxStorageGrant, Re.Module.Sdk.SandboxStorageGrant)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Int64)
+  property System.Int64 MaxBytes
+  property System.String Name
 type Re.Platform.IHostInfo
   property System.Boolean IsDaemon
   property System.String ActiveRoot

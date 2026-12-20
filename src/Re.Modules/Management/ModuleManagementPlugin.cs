@@ -52,6 +52,7 @@ public sealed class ModuleManagementPlugin(
         builder.AddCommand<ModuleAuditCommand, ModuleAuditInput, ProductCommandResult>();
         builder.AddCommand<ModuleNewCommand, ModuleNewInput, ProductCommandResult>();
         builder.AddCommand<ModuleSchemaCommand, ModuleSchemaInput, ProductCommandResult>();
+        builder.AddCommand<ModuleGrantsCommand, ModuleGrantsInput, ProductCommandResult>();
         builder.AddCommand<ModuleInstallCommand, ModuleInstallInput, ProductCommandResult>();
         builder.AddCommand<ModuleUpdateCommand, ModuleUpdateInput, ProductCommandResult>();
         builder.AddCommand<ModuleRollbackCommand, ModuleRollbackInput, ProductCommandResult>();
@@ -205,6 +206,38 @@ internal sealed class ModuleSchemaCommand(IModuleManagement service)
 
 /// <summary>Input for <see cref="ModuleSchemaCommand"/>.</summary>
 internal sealed record ModuleSchemaInput(
+    [property: Option("--output", help: "Write the schema document to this file instead of stdout.",
+        Effect = ParamEffect.Write)]
+    string? Output = null);
+
+/// <summary>Shows or prints the noun-scoped sandbox.grants.json declaration schema without
+/// loading module code. The declaration is not authority: the current launcher still runs trusted
+/// in-process modules and grants are declarations for the future guest host.</summary>
+[Payload(typeof(ModuleGrantsView))]
+[Command("re.modules/module.grants", Summary = "Show a module's declared sandbox grants",
+    Execution = CommandExecution.ReadOnly,
+    Description =
+        "Read one module's optional sandbox.grants.json declaration without loading its assembly. "
+        + "Report the declared grant count and noun-scoped summary lines, or use --schema to print "
+        + "the embedded module-grants JSON Schema (draft 2020-12) to stdout or write the same bytes "
+        + "with --schema --output. The declaration is not authority: the current launcher still runs "
+        + "trusted in-process modules, and grants are declarations for the future guest host.",
+    Examples = new[]
+    {
+        "rl module grants ./Acme.Game",
+        "rl module grants --schema",
+        "rl module grants --schema --output sandbox.grants.schema.json",
+        "rl --json module grants ./Acme.Game",
+    })]
+internal sealed class ModuleGrantsCommand(IModuleManagement service)
+    : ProductCommand<IModuleManagement, ModuleGrantsInput>(service, "module.grants");
+
+/// <summary>Input for <see cref="ModuleGrantsCommand"/>.</summary>
+internal sealed record ModuleGrantsInput(
+    [property: Argument("module", required: false, help: "Module directory or .csproj.")]
+    string? Module = null,
+    [property: Flag("--schema", help: "Print the embedded sandbox.grants.json JSON Schema.")]
+    bool Schema = false,
     [property: Option("--output", help: "Write the schema document to this file instead of stdout.",
         Effect = ParamEffect.Write)]
     string? Output = null);

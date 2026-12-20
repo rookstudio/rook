@@ -110,8 +110,9 @@ moves them to the hidden `.stale/cleanup-*` backup directory and removes their s
 `Re.LauncherHost` owns the passive router and the host-owned read models; `rl` is a thin
 entrypoint over it, and the passive path constructs no `PluginHost` and loads no module code.
 `rl --help`, group/command `--help`, `rl module list`, `rl module show`, `rl module audit`,
-`rl module schema`, `rl library list`, `rl library show`, `rl cache status`, default `rl status`,
-shell completion script generation (`rl completion bash|zsh|fish|powershell`) and fresh-snapshot
+`rl module schema`, `rl module grants`, `rl library list`, `rl library show`,
+`rl cache status`, default `rl status`, shell completion script generation
+(`rl completion bash|zsh|fish|powershell`) and fresh-snapshot
 `rl completion complete -- <line>` queries render without a product store or module loading.
 `rl status --refresh` and `rl library list|show --refresh` are explicit live refreshes that
 republish their snapshots; missing or stale snapshots report `unknown`/`stale` and never start a

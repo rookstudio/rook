@@ -24,5 +24,10 @@
           PackagePath="contentFiles/any/any/module.schema.json"
           PackageCopyToOutput="true"
           Visible="false" />
+    <None Include="..\..\protocol\module-grants.schema.json"
+          Pack="true"
+          PackagePath="contentFiles/any/any/sandbox.grants.schema.json"
+          PackageCopyToOutput="true"
+          Visible="false" />
   </ItemGroup>
 </Project>

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using Re.Module.Sdk;
 
 namespace Re.Modules;
 
@@ -209,6 +210,8 @@ public static partial class ModuleTemplate
             [Path.Combine(root, "module.json")] = game
                 ? GameManifest(name, id, entryType)
                 : ExtensionManifest(name, id, entryType),
+            [Path.Combine(root, ModuleSandboxGrantsFile.FileName)] =
+                "{\n  \"schemaVersion\": 1\n}\n",
             [Path.Combine(root, $"{className}.cs")] = game
                 ? GameModuleSource(name, className, id, group)
                 : ExtensionModuleSource(name, className, id, group),
@@ -279,6 +282,10 @@ public static partial class ModuleTemplate
           `Re.Module.Sdk`. A base change is a separate reviewed change.
         - Keep `distribution: "registry"`, schema 5 and `minHostApi: {{MinimumHostApi}}`.
         - Register commands only under `{{group}}`; do not claim another module's root.
+        - Keep `sandbox.grants.json` explicit and declare nouns only (`state`, `cache`, `roots`,
+          `origins`, `credentials`, `launchables`, `endpoints`, `exports`), with no wildcards.
+          The current launcher still runs trusted in-process modules; grants are declarations for
+          the future guest host, not authority.
         - A test must prove the conformance surface and at least one host journey. A refusal path
           is part of the behavior, not an afterthought.
         - Never commit a secret or a machine path. A generated `nuget.config` points at the
@@ -478,6 +485,7 @@ public static partial class ModuleTemplate
           <ItemGroup>
             <Compile Remove="tests/**/*.cs" />
             <None Include="module.json" CopyToOutputDirectory="PreserveNewest" />
+            <None Include="sandbox.grants.json" CopyToOutputDirectory="PreserveNewest" />
           </ItemGroup>
         </Project>
         """;
@@ -740,6 +748,11 @@ public static partial class ModuleTemplate
         command, and has no reference to the launcher app or GUI. The manifest uses schema 5 (package format 2, signature version 6) and
         declares the game catalog entry `eco:{{id}}`; keep those aligned with `GameStatus.Id`.
 
+        `sandbox.grants.json` is an explicit, noun-scoped declaration. Keep it limited to the
+        nouns `state`, `cache`, `roots`, `origins`, `credentials`, `launchables`, `endpoints`
+        and `exports`, with no wildcards. The current launcher still runs trusted in-process
+        modules; grants are declarations for the future guest host, not authority.
+
         ## Build and test
 
         ```bash
@@ -790,6 +803,11 @@ public static partial class ModuleTemplate
         `{{group}}`. It implements `ILauncherModule`, contributes one example product command and
         no game card, and has no reference to the launcher app or GUI. The manifest uses schema 5 (package format 2, signature version 6),
         `kind: "extension"` and no `contributes.games` block.
+
+        `sandbox.grants.json` is an explicit, noun-scoped declaration. Keep it limited to the
+        nouns `state`, `cache`, `roots`, `origins`, `credentials`, `launchables`, `endpoints`
+        and `exports`, with no wildcards. The current launcher still runs trusted in-process
+        modules; grants are declarations for the future guest host, not authority.
 
         ## Build and test
 

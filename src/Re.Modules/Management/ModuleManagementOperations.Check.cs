@@ -22,6 +22,14 @@ internal sealed partial class ModuleManagementOperations
         var moduleDirectory = Path.GetDirectoryName(project)!;
         if (!ModuleManifestReader.TryRead(moduleDirectory, out var manifest, out var manifestError))
             return ProductCommandResult.Failure(manifestError!);
+        if (!ModuleSandboxGrantsReader.TryRead(moduleDirectory, out var grants, out var grantsError))
+        {
+            return ProductCommandResult.Failure(
+                $"Module '{manifest.Id}' sandbox grants invalid: {grantsError}");
+        }
+        var grantsText = grants is null
+            ? "not declared"
+            : $"{grants.Count.ToString(CultureInfo.InvariantCulture)} declared";
         if (!IsSafeModuleId(manifest.Id))
         {
             return ProductCommandResult.Failure(
@@ -102,6 +110,7 @@ internal sealed partial class ModuleManagementOperations
                 new ResultField("Module", manifest.Id),
                 new ResultField("Project", project),
                 new ResultField("Assembly", assembly),
+                new ResultField("Grants", grantsText),
                 new ResultField("ABI", $"{ModuleAbi.ContractAssembly} {abi.ActualText}"),
                 new ResultField("Tests", input.Tests ? "passed" : "not run (pass --tests)"),
                 new ResultField("Load", input.Load

@@ -5,3 +5,4 @@
 
 Rule ID | Category | Severity | Notes
 --------|----------|----------|-------
+ROOK2001 | Rook.Module | Error | Sandboxed guest module references an ambient OS/network/process/registry API; opt in with RookSandboxGuest=true.

@@ -308,18 +308,30 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         services.Provide<IPlatformPaths>(new GuestPlatformPaths(config.Paths));
         services.Provide<IHostInfo>(new GuestHostInfo(config.HostInfo));
         services.Provide<TimeProvider>(TimeProvider.System);
-        services.Provide<IProcessQuery>(new GuestProcessQuery(caller));
-        services.Provide<IProcessSessions>(new GuestProcessSessions(caller));
-        services.Provide<IPlayStats>(new GuestPlayStats(caller));
-        services.Provide<ISettingsService>(new GuestSettingsService(caller));
-        services.Provide<ILaunchSessionOutputs>(new GuestLaunchSessionOutputs(caller));
-        services.Provide<IContentReferences>(new GuestContentReferences(caller));
-        services.Provide<IGameLaunchGate>(new GuestLaunchGate(caller));
-        services.Provide<IGameUpdateGate>(new GuestUpdateGate(caller));
-        services.Provide<IExternalPlaySessions>(new GuestExternalPlaySessions(caller));
-        services.Provide<IAccountDirectory>(new GuestAccountDirectory(caller));
-        services.Provide<IAccountSessionBroker>(new GuestAccountSessionBroker(caller));
-        services.Provide<IJavaRuntimeProbe>(new GuestJavaRuntimeProbe(caller));
+        if (config.HasService("process-query"))
+            services.Provide<IProcessQuery>(new GuestProcessQuery(caller));
+        if (config.HasService("process-sessions"))
+            services.Provide<IProcessSessions>(new GuestProcessSessions(caller));
+        if (config.HasService("play-stats"))
+            services.Provide<IPlayStats>(new GuestPlayStats(caller));
+        if (config.HasService("settings"))
+            services.Provide<ISettingsService>(new GuestSettingsService(caller));
+        if (config.HasService("launch-session-outputs"))
+            services.Provide<ILaunchSessionOutputs>(new GuestLaunchSessionOutputs(caller));
+        if (config.HasService("content-references"))
+            services.Provide<IContentReferences>(new GuestContentReferences(caller));
+        if (config.HasService("game-launch-gate"))
+            services.Provide<IGameLaunchGate>(new GuestLaunchGate(caller));
+        if (config.HasService("game-update-gate"))
+            services.Provide<IGameUpdateGate>(new GuestUpdateGate(caller));
+        if (config.HasService("external-play-sessions"))
+            services.Provide<IExternalPlaySessions>(new GuestExternalPlaySessions(caller));
+        if (config.HasService("account.directory"))
+            services.Provide<IAccountDirectory>(new GuestAccountDirectory(caller));
+        if (config.HasService("account.session-broker"))
+            services.Provide<IAccountSessionBroker>(new GuestAccountSessionBroker(caller));
+        if (config.HasService("java-runtime-probe"))
+            services.Provide<IJavaRuntimeProbe>(new GuestJavaRuntimeProbe(caller));
         services.Provide(accountProviders);
         services.Provide(contentSortProviders);
         services.Provide(partyInvites);

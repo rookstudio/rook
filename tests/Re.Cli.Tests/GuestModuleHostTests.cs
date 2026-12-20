@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using FluentAssertions;
 using Re.Abi;
+using Re.Accounts;
 using Re.Contracts.Commands;
 using Re.LauncherHost;
 using Re.Module.Sdk;
@@ -86,6 +87,13 @@ public sealed class GuestModuleHostTests
             services.Provide<IPlatformEnvironment>(new FakePlatformEnvironment());
             services.Provide<IPlatformPaths>(new FakePlatformPaths(root));
             services.Provide<IHostInfo>(new FakeHostInfo(paths, root));
+            services.Provide<IGameLaunchGate>(new StubLaunchGate());
+            services.Provide<IGameUpdateGate>(new StubUpdateGate());
+            services.Provide<IExternalPlaySessions>(new StubExternalPlays());
+            services.Provide<IProcessQuery>(new StubProcessQuery());
+            services.Provide<IAccountDirectory>(new StubAccountDirectory());
+            services.Provide<IAccountSessionBroker>(new StubAccountSessionBroker());
+            services.Provide<IJavaRuntimeProbe>(new StubJavaProbe());
 
             var dispatcher = new InProcessGuestDispatcher();
             var guestHost = new GuestModuleHost(
@@ -198,6 +206,15 @@ public sealed class GuestModuleHostTests
             dispatcher.LastBootstrap.Should().NotBeNull();
             var bootstrap = dispatcher.LastBootstrap!.Value;
             bootstrap.GetProperty("moduleId").GetString().Should().Be("fixture");
+            bootstrap.GetProperty("availableServices").EnumerateArray()
+                .Select(item => item.GetString())
+                .Should().Contain(["game-launch-gate", "account.directory", "java-runtime-probe"]);
+            bootstrap.GetProperty("productPaths").GetProperty("data").GetString()
+                .Should().Be(Path.GetDirectoryName(
+                    dispatcher.LastLaunch!.HostWritableRoots[0]));
+            bootstrap.GetProperty("productPaths").GetProperty("cache").GetString()
+                .Should().Be(Path.GetDirectoryName(
+                    dispatcher.LastLaunch.HostWritableRoots[1]));
             bootstrap.GetProperty("moduleOptions").GetProperty("declaredSettings")
                 .EnumerateArray().Select(item => item.GetString())
                 .Should().Equal("fixture.greeting");
@@ -240,6 +257,104 @@ public sealed class GuestModuleHostTests
         catch (UnauthorizedAccessException)
         {
         }
+    }
+
+    private sealed class StubLaunchGate : IGameLaunchGate
+    {
+        public Task<LaunchGateDecision> PrepareLaunchAsync(
+            string gameId,
+            string? instanceId,
+            CancellationToken ct = default) =>
+            Task.FromResult(new LaunchGateDecision(true));
+    }
+
+    private sealed class StubUpdateGate : IGameUpdateGate
+    {
+        public Task<GameUpdateGate> PrepareLaunchAsync(
+            string gameId,
+            string? instanceId,
+            CancellationToken ct = default) =>
+            Task.FromResult(new GameUpdateGate(false, true));
+    }
+
+    private sealed class StubExternalPlays : IExternalPlaySessions
+    {
+        public Task<PlaySession> BeginAsync(
+            ExternalPlayWatch watch,
+            CancellationToken ct = default) =>
+            Task.FromException<PlaySession>(new NotSupportedException());
+
+        public Task<bool> StopAsync(string sessionId, CancellationToken ct = default) =>
+            Task.FromResult(false);
+    }
+
+    private sealed class StubProcessQuery : IProcessQuery
+    {
+        public ProcessQueryResult Find(string processName) => new(false, []);
+    }
+
+    private sealed class StubAccountDirectory : IAccountDirectory
+    {
+        public Task<Account?> GetAsync(string accountId, CancellationToken ct = default) =>
+            Task.FromResult<Account?>(null);
+
+        public Task<Account?> ResolveAsync(string reference, CancellationToken ct = default) =>
+            Task.FromResult<Account?>(null);
+
+        public Task<IReadOnlyList<Account>> ListAsync(CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<Account>>([]);
+
+        public Task<Account?> GetSelectedAsync(
+            string consumerId = "default",
+            CancellationToken ct = default) =>
+            Task.FromResult<Account?>(null);
+
+        public Task SelectAsync(
+            string accountId,
+            string consumerId = "default",
+            CancellationToken ct = default) =>
+            Task.CompletedTask;
+
+        public Task<AccountBinding?> GetBindingAsync(
+            string consumerId,
+            CancellationToken ct = default) =>
+            Task.FromResult<AccountBinding?>(null);
+
+        public Task<IReadOnlyList<AccountBinding>> ListBindingsAsync(
+            CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<AccountBinding>>([]);
+    }
+
+    private sealed class StubAccountSessionBroker : IAccountSessionBroker
+    {
+        public Task<AccountSession> AcquireAsync(
+            Account account,
+            IReadOnlyCollection<string> capabilities,
+            CancellationToken ct = default) =>
+            Task.FromException<AccountSession>(new NotSupportedException());
+
+        public bool Supports(Account account, string capability) => false;
+
+        public Task<string> ReadAccessTokenAsync(
+            AccountSession session,
+            CancellationToken ct = default) =>
+            Task.FromException<string>(new NotSupportedException());
+
+        public Task<AccountSessionLease> AcquireMaterialAsync(
+            Account account,
+            string capability,
+            IReadOnlyDictionary<string, string>? parameters = null,
+            CancellationToken ct = default) =>
+            Task.FromException<AccountSessionLease>(new NotSupportedException());
+    }
+
+    private sealed class StubJavaProbe : IJavaRuntimeProbe
+    {
+        public Task<JavaRuntimeInfo> InspectAsync(
+            string executable,
+            int minimumMajor,
+            CancellationToken ct = default) =>
+            Task.FromResult(new JavaRuntimeInfo(executable, false, false, null, "stub"));
     }
 
     private sealed class AllowAllGrantConsent : IGuestGrantConsent

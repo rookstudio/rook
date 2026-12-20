@@ -56,6 +56,15 @@ public sealed record GuestBootstrapConfig
     /// <summary>Exact host product layout exposed through <see cref="ProductPaths"/>.</summary>
     public GuestProductPathsSnapshot? ProductPaths { get; init; }
 
+    /// <summary>Stable names of optional host services actually present in the live host
+    /// composition. Null means the legacy fixture assumption that every core proxy exists.</summary>
+    public IReadOnlyList<string>? AvailableServices { get; init; }
+
+    /// <summary>Whether a named host service was reported present in this host composition.</summary>
+    public bool HasService(string name) =>
+        AvailableServices is null
+        || AvailableServices.Contains(name, StringComparer.Ordinal);
+
     /// <summary>Optional loader provenance recorded on plugins.</summary>
     public GuestOriginSnapshot? Origin { get; init; }
 
@@ -142,6 +151,9 @@ public sealed record GuestBootstrapConfig
         var paths = ValidatePaths(Paths);
         ValidateHostInfo(HostInfo);
         var productPaths = ProductPaths is null ? null : ValidateProductPaths(ProductPaths);
+        var availableServices = AvailableServices is null
+            ? null
+            : ValidateAvailableServices(AvailableServices);
         ValidateOrigin(Origin);
 
         return this with
@@ -154,6 +166,7 @@ public sealed record GuestBootstrapConfig
             CacheRoot = cacheRoot,
             Paths = paths,
             ProductPaths = productPaths,
+            AvailableServices = availableServices,
         };
     }
 
@@ -187,7 +200,8 @@ public sealed record GuestBootstrapConfig
         if (!EnsureOnlyFields(
                 root,
                 ["moduleId", "modulePath", "assembly", "entry", "stateRoot", "cacheRoot",
-                 "moduleOptions", "platform", "paths", "hostInfo", "productPaths", "origin"],
+                 "moduleOptions", "platform", "paths", "hostInfo", "productPaths",
+                 "availableServices", "origin"],
                 "bootstrap",
                 out error))
         {
@@ -224,6 +238,29 @@ public sealed record GuestBootstrapConfig
                 return false;
         }
 
+        List<string>? availableServices = null;
+        if (root.TryGetProperty("availableServices", out var servicesElement)
+            && servicesElement.ValueKind != JsonValueKind.Null)
+        {
+            if (servicesElement.ValueKind != JsonValueKind.Array
+                || servicesElement.GetArrayLength() > 32)
+            {
+                error = "Bootstrap availableServices must be a bounded string array.";
+                return false;
+            }
+            availableServices = [];
+            foreach (var serviceElement in servicesElement.EnumerateArray())
+            {
+                if (serviceElement.ValueKind != JsonValueKind.String
+                    || serviceElement.GetString() is not { } serviceName)
+                {
+                    error = "Bootstrap availableServices entries must be strings.";
+                    return false;
+                }
+                availableServices.Add(serviceName);
+            }
+        }
+
         GuestOriginSnapshot? origin = null;
         if (root.TryGetProperty("origin", out var originElement)
             && originElement.ValueKind != JsonValueKind.Null)
@@ -245,6 +282,7 @@ public sealed record GuestBootstrapConfig
             Paths = paths,
             HostInfo = hostInfo,
             ProductPaths = productPaths,
+            AvailableServices = availableServices,
             Origin = origin,
         };
         return true;
@@ -881,6 +919,28 @@ public sealed record GuestBootstrapConfig
                 ? null
                 : NormalizeAbsolutePath("productPaths.installRoot", paths.InstallRoot),
         };
+    }
+
+    private static IReadOnlyList<string> ValidateAvailableServices(IReadOnlyList<string> services)
+    {
+        if (services.Count > 32)
+            throw new InvalidDataException("Guest bootstrap availableServices exceeds 32 entries.");
+        var result = new List<string>(services.Count);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var service in services)
+        {
+            if (string.IsNullOrWhiteSpace(service)
+                || service.Length > 128
+                || !service.All(character =>
+                    character is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '-' or '.'))
+            {
+                throw new InvalidDataException(
+                    "Guest bootstrap availableServices contains an invalid service name.");
+            }
+            if (seen.Add(service))
+                result.Add(service);
+        }
+        return result;
     }
 
     private static void ValidateOrigin(GuestOriginSnapshot? origin)

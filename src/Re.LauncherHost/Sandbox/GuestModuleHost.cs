@@ -1,8 +1,10 @@
 using System.Collections.Immutable;
 using Re.Abi;
+using Re.Accounts;
 using Re.Module.Sdk;
 using Re.Modules;
 using Re.Platform;
+using Re.Product;
 using Re.Platform.Local;
 using Re.Platform.Local.Sandbox;
 using Re.Sandbox.Guest;
@@ -226,9 +228,17 @@ internal sealed class GuestModuleHost : IModuleGuestHost
             },
             ProductPaths = new GuestProductPathsSnapshot
             {
-                Data = RequireAbsolutePath(_paths.Data, "product data"),
+                // Modules conventionally derive their writable area from <Data>/<id> and
+                // <Cache>/<id>. A guest only owns its two per-module roots, so point the shared
+                // layout at the module-state/module-cache parents; <Data>/<id> then resolves to
+                // the host-granted state root and sibling module directories stay inaccessible.
+                Data = RequireAbsolutePath(
+                    Path.GetDirectoryName(stateRoot),
+                    "product data"),
                 Config = RequireAbsolutePath(_paths.Config, "product config"),
-                Cache = RequireAbsolutePath(_paths.Cache, "product cache"),
+                Cache = RequireAbsolutePath(
+                    Path.GetDirectoryName(cacheRoot),
+                    "product cache"),
                 RuntimeRoot = RequireAbsolutePath(_paths.RuntimeRoot, "product runtime"),
                 PortableRoot = _paths.PortableRoot is { Length: > 0 } portableRoot
                     ? RequireAbsolutePath(portableRoot, "portable root")
@@ -241,6 +251,7 @@ internal sealed class GuestModuleHost : IModuleGuestHost
                     : null,
                 ResolveEndpointFromEnvironment = _paths.ResolveEndpointFromEnvironment,
             },
+            AvailableServices = DescribeAvailableServices(),
             Origin = new GuestOriginSnapshot
             {
                 ManifestVersion = manifest.Version,
@@ -268,6 +279,36 @@ internal sealed class GuestModuleHost : IModuleGuestHost
             _dispatcher,
             trust.Verification.ToString(),
             hostServices);
+    }
+
+    private IReadOnlyList<string> DescribeAvailableServices()
+    {
+        var services = new List<string>();
+        if (_services.Find<IProcessQuery>() is not null)
+            services.Add("process-query");
+        if (_services.Find<IProcessSessions>() is not null)
+            services.Add("process-sessions");
+        if (_services.Find<IPlayStats>() is not null)
+            services.Add("play-stats");
+        if (_services.Find<ISettingsService>() is not null)
+            services.Add("settings");
+        if (_services.Find<ILaunchSessionOutputs>() is not null)
+            services.Add("launch-session-outputs");
+        if (_services.Find<IContentReferences>() is not null)
+            services.Add("content-references");
+        if (_services.Find<IGameLaunchGate>() is not null)
+            services.Add("game-launch-gate");
+        if (_services.Find<IGameUpdateGate>() is not null)
+            services.Add("game-update-gate");
+        if (_services.Find<IExternalPlaySessions>() is not null)
+            services.Add("external-play-sessions");
+        if (_services.Find<IAccountDirectory>() is not null)
+            services.Add("account.directory");
+        if (_services.Find<IAccountSessionBroker>() is not null)
+            services.Add("account.session-broker");
+        if (_services.Find<IJavaRuntimeProbe>() is not null)
+            services.Add("java-runtime-probe");
+        return services;
     }
 
     private string? ResolveRoot(

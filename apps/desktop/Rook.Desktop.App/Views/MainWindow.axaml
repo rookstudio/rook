@@ -55,6 +55,7 @@
         <ScrollViewer>
           <StackPanel Spacing="6">
             <Button Classes="rook-nav" Content="Overview" Command="{Binding NavigateOverviewCommand}" />
+            <Button Classes="rook-nav" Content="Library" Command="{Binding NavigateLibraryCommand}" />
             <Button Classes="rook-nav" Content="Modules" Command="{Binding NavigateModulesCommand}" />
             <Button Classes="rook-nav" Content="Operations" Command="{Binding NavigateOperationsCommand}" />
             <Button Classes="rook-nav" Content="Settings" Command="{Binding NavigateSettingsCommand}" />
@@ -82,6 +83,9 @@
         </Panel>
         <Panel IsVisible="{Binding IsGameActive}">
           <views:GameWorkspaceView DataContext="{Binding Workspace}" />
+        </Panel>
+        <Panel IsVisible="{Binding IsLibraryActive}">
+          <views:LibraryView DataContext="{Binding Library}" />
         </Panel>
         <Panel IsVisible="{Binding IsOperationsActive}">
           <views:OperationsView DataContext="{Binding Operations}" />

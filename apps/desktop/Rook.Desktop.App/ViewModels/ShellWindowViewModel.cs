@@ -9,6 +9,7 @@ using Rook.Desktop.App.Platform;
 using Rook.Desktop.App.Theme;
 using Rook.Desktop.App.Threading;
 using Rook.Desktop.Core.Errors;
+using Rook.Desktop.Core.Library;
 using Rook.Desktop.Core.Navigation;
 using Rook.Desktop.Core.Operations;
 using Rook.Desktop.Core.Preferences;
@@ -55,6 +56,7 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
     private bool _canGoForward;
     private bool _isOverviewActive;
     private bool _isGameActive;
+    private bool _isLibraryActive;
     private bool _isModulesActive;
     private bool _isOperationsActive;
     private bool _isSettingsActive;
@@ -122,6 +124,13 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
             ScheduleRefresh,
             ReportErrorAsync,
             CreateError);
+        Library = new LibraryScreenViewModel(
+            shell.Library,
+            OpenLibraryRow,
+            () => _shell.RefreshCurrentRouteAsync(),
+            ScheduleRefresh,
+            ReportErrorAsync,
+            CreateError);
         Settings = new SettingsScreenViewModel(
             shell.Settings,
             ScheduleRefresh,
@@ -143,6 +152,7 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         _promptDialog = new PromptDialogViewModel(AnswerPromptAsync, CreateError);
 
         NavigateOverviewCommand = new RelayCommand(() => Navigate(new OverviewRoute()));
+        NavigateLibraryCommand = new RelayCommand(() => Navigate(new LibraryRoute()));
         NavigateOperationsCommand = new RelayCommand(() => Navigate(new OperationsRoute()));
         NavigateModulesCommand = new RelayCommand(() => Navigate(new ModulesRoute()));
         NavigateSettingsCommand = new RelayCommand(() => Navigate(new SettingsRoute()));
@@ -158,6 +168,8 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         shell.PropertyChanged += OnShellPropertyChanged;
         shell.Overview.Changed += OnCoreChanged;
         shell.GameWorkspace.Changed += OnCoreChanged;
+        shell.Library.Changed += OnCoreChanged;
+        shell.Library.InstallRequested += OnLibraryInstallRequested;
         shell.Modules.Changed += OnCoreChanged;
         shell.OperationsList.Changed += OnCoreChanged;
         shell.Settings.Changed += OnCoreChanged;
@@ -194,6 +206,9 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
 
     /// <summary>Game workspace screen adapter.</summary>
     public GameWorkspaceScreenViewModel Workspace { get; }
+
+    /// <summary>Library and search screen adapter.</summary>
+    public LibraryScreenViewModel Library { get; }
 
     /// <summary>Operations screen adapter.</summary>
     public OperationsScreenViewModel Operations { get; }
@@ -400,6 +415,13 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         private set => SetProperty(ref _isGameActive, value);
     }
 
+    /// <summary>Whether the library/search route is active.</summary>
+    public bool IsLibraryActive
+    {
+        get => _isLibraryActive;
+        private set => SetProperty(ref _isLibraryActive, value);
+    }
+
     /// <summary>Whether the modules route is active.</summary>
     public bool IsModulesActive
     {
@@ -507,6 +529,9 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
     /// <summary>Route commands.</summary>
     public RelayCommand NavigateOverviewCommand { get; }
 
+    /// <summary>Library/search route command.</summary>
+    public RelayCommand NavigateLibraryCommand { get; }
+
     /// <summary>Operations route command.</summary>
     public RelayCommand NavigateOperationsCommand { get; }
 
@@ -613,6 +638,44 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
     {
         _shell.Overview.OpenGame(gameId);
         ScheduleRefresh();
+    }
+
+    private bool OpenLibraryRow(LibraryGameRow row)
+    {
+        var opened = _shell.OpenLibraryRow(row);
+        if (opened)
+            ScheduleRefresh();
+        return opened;
+    }
+
+    private void OnLibraryInstallRequested(LibraryInstallRequest request)
+    {
+        if (_disposed)
+            return;
+        if (_gate.CheckAccess)
+        {
+            ShowLibraryInstall(request);
+            return;
+        }
+        _gate.Post(() =>
+        {
+            if (!_disposed)
+                ShowLibraryInstall(request);
+        });
+    }
+
+    private void ShowLibraryInstall(LibraryInstallRequest request)
+    {
+        if (_disposed || ConsentDialog is not null)
+            return;
+        var action = _shell.CreateLibraryInstall(request);
+        var dialog = ConsentDialogViewModel.ForPlanned(
+            action,
+            _gate,
+            CreateError,
+            title: $"Install {request.DisplayName}",
+            description: "Review the signed module install plan and confirm each required effect explicitly before applying.");
+        ShowConsentDialog(dialog);
     }
 
     /// <summary>Starts explicit daemon start; Core maps missing launcher/incompatible outcome to typed state.</summary>
@@ -835,6 +898,8 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         _shell.PropertyChanged -= OnShellPropertyChanged;
         _shell.Overview.Changed -= OnCoreChanged;
         _shell.GameWorkspace.Changed -= OnCoreChanged;
+        _shell.Library.Changed -= OnCoreChanged;
+        _shell.Library.InstallRequested -= OnLibraryInstallRequested;
         _shell.Modules.Changed -= OnCoreChanged;
         _shell.OperationsList.Changed -= OnCoreChanged;
         _shell.Settings.Changed -= OnCoreChanged;
@@ -920,6 +985,7 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         RouteToken = ShellRouteCodec.ToToken(_shell.CurrentRoute);
         IsOverviewActive = _shell.CurrentRoute is OverviewRoute;
         IsGameActive = _shell.CurrentRoute is GameRoute or GameContentRoute;
+        IsLibraryActive = _shell.CurrentRoute is LibraryRoute;
         IsModulesActive = _shell.CurrentRoute is ModulesRoute;
         IsOperationsActive = _shell.CurrentRoute is OperationsRoute;
         IsSettingsActive = _shell.CurrentRoute is SettingsRoute;
@@ -943,6 +1009,7 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
 
         Overview.Refresh();
         Workspace.Refresh();
+        Library.Refresh();
         Operations.Refresh();
         Modules.Refresh();
         Settings.Refresh();

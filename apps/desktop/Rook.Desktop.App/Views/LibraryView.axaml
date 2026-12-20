@@ -1,0 +1,75 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Rook.Desktop.App.ViewModels"
+             xmlns:views="using:Rook.Desktop.App.Views"
+             x:Class="Rook.Desktop.App.Views.LibraryView"
+             x:DataType="vm:LibraryScreenViewModel"
+             x:CompileBindings="True">
+  <UserControl.Resources>
+    <DataTemplate x:Key="LibraryRowTemplate" x:DataType="vm:LibraryRowViewModel">
+      <Border Classes="rook-card" Margin="0,4">
+        <StackPanel Spacing="6">
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6"
+                        VerticalAlignment="Center">
+              <Button Content="Open" Command="{Binding OpenCommand}" IsVisible="{Binding CanOpen}" />
+              <Button Content="Install" Command="{Binding InstallCommand}" IsVisible="{Binding CanInstall}" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="16" />
+              <TextBlock Text="{Binding VersionText}" Classes="rook-muted" VerticalAlignment="Center" />
+              <Border Classes="rook-badge" IsVisible="{Binding IsSuggested}">
+                <TextBlock Text="Suggested" />
+              </Border>
+            </StackPanel>
+          </DockPanel>
+          <TextBlock Text="{Binding Summary}" IsVisible="{Binding HasSummary}" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding SuggestedText}" IsVisible="{Binding HasSuggestedText}"
+                     Classes="rook-muted" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding TagsText}" IsVisible="{Binding HasTagsText}"
+                     Classes="rook-muted" TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+  </UserControl.Resources>
+  <ScrollViewer>
+    <StackPanel Spacing="10">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Content="Refresh" Command="{Binding RefreshCommand}" />
+        <TextBlock Text="Library" Classes="rook-heading" />
+      </DockPanel>
+      <TextBlock Text="Search installed games and signed registry offers. Installing a game asks for the required module plan and consent before any download or activation."
+                 Classes="rook-muted" TextWrapping="Wrap" />
+      <TextBox Text="{Binding SearchText, Mode=TwoWay}"
+               PlaceholderText="Search games, offers and tags..." />
+      <StackPanel Orientation="Horizontal" Spacing="12">
+        <TextBlock Text="{Binding SnapshotStamp}" Classes="rook-muted" />
+        <TextBlock Text="{Binding RegistryText}" Classes="rook-muted" />
+      </StackPanel>
+      <TextBlock Text="{Binding RegistryWarning}" IsVisible="{Binding HasRegistryWarning}"
+                 TextWrapping="Wrap" />
+      <TextBlock Text="{Binding ActiveTriggersText}" IsVisible="{Binding HasActiveTriggers}"
+                 Classes="rook-muted" TextWrapping="Wrap" />
+      <Border Classes="rook-subtle" IsVisible="{Binding HasError}">
+        <views:ErrorDetailView DataContext="{Binding Error}" />
+      </Border>
+      <TextBlock Text="Loading library..." IsVisible="{Binding IsLoading}" />
+      <TextBlock Text="No games are installed yet. Refresh to load available signed registry offers."
+                 IsVisible="{Binding IsEmpty}" Classes="rook-muted" TextWrapping="Wrap" />
+      <TextBlock Text="No games match the current search." IsVisible="{Binding HasNoMatches}"
+                 Classes="rook-muted" />
+
+      <TextBlock Text="Installed" FontWeight="SemiBold" FontSize="16" />
+      <TextBlock Text="No installed games yet." IsVisible="{Binding !HasInstalledGames}"
+                 Classes="rook-muted" />
+      <ItemsControl ItemsSource="{Binding InstalledGames}"
+                    ItemTemplate="{StaticResource LibraryRowTemplate}" />
+
+      <TextBlock Text="Available games" FontWeight="SemiBold" FontSize="16" Margin="0,8,0,0" />
+      <TextBlock Text="No available game offers." IsVisible="{Binding !HasAvailableGames}"
+                 Classes="rook-muted" />
+      <ItemsControl ItemsSource="{Binding AvailableGames}"
+                    ItemTemplate="{StaticResource LibraryRowTemplate}" />
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

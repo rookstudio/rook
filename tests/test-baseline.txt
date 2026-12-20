@@ -1,7 +1,7 @@
+Rook.Desktop.Core.Tests=324+0
 Re.Cli.Tests=903+0
 Re.Application.Tests=549+0
 Re.Daemon.Tests=214+0
-Rook.Desktop.Core.Tests=313+0
 Re.Platform.Local.Tests=148+0
 Re.Modules.Tests=257+0
 Rook.Desktop.App.Headless.Tests=40+0

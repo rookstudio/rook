@@ -1,0 +1,133 @@
+{
+  "schemaVersion": 1,
+  "modules": [
+    {
+      "id": "sample-game",
+      "groups": [
+        {
+          "name": "sample",
+          "summary": "Re.Sample.Game commands",
+          "rank": 500
+        }
+      ],
+      "manifest": {
+        "id": "sample-game",
+        "kind": "game",
+        "version": "1.0.0",
+        "schemaVersion": 5,
+        "minHostApi": 5,
+        "packageFormat": 2,
+        "assembly": "Re.Sample.Game.dll",
+        "entry": "Re.Sample.Game.GameModule",
+        "settings": [],
+        "permissions": [],
+        "capabilities": [
+          "sample:status"
+        ],
+        "platforms": [],
+        "contributes": {
+          "commandRoots": [],
+          "games": [
+            {
+              "id": "eco:sample",
+              "name": "Re.Sample.Game",
+              "roots": [],
+              "tools": [],
+              "storeIds": []
+            }
+          ]
+        }
+      },
+      "settings": [],
+      "permissions": [],
+      "capabilities": [
+        "sample:status"
+      ],
+      "plugins": [
+        {
+          "id": "re.sample",
+          "type": "Re.Sample.Game.GamePlugin",
+          "trust": "Signed",
+          "state": "Active",
+          "commands": [
+            {
+              "id": "re.product/sample.status",
+              "name": "StatusCommand",
+              "type": "Re.Sample.Game.StatusCommand",
+              "inputType": "Re.Sample.Game.StatusInput",
+              "outputType": "Re.Product.ProductCommandResult",
+              "payloadName": "SampleStatus",
+              "payloadContract": "Re.Sample.Game.SampleStatus",
+              "declaration": {
+                "id": "re.product/sample.status",
+                "summary": "Show Re.Sample.Game status",
+                "stability": "Stable",
+                "params": [],
+                "examples": [
+                  "rl sample status"
+                ],
+                "execution": "Standard",
+                "payloadType": "SampleStatus",
+                "visibility": "Normal"
+              }
+            }
+          ],
+          "exports": [
+            "Re.Sample.Game.IGameOperations"
+          ],
+          "imports": [],
+          "components": [],
+          "declaredExtensionPoints": [],
+          "grantedPermissions": [],
+          "diagnostics": []
+        }
+      ],
+      "games": [
+        {
+          "id": "eco:sample",
+          "displayName": "Re.Sample.Game",
+          "type": "Re.Sample.Game.SampleGameStatus",
+          "capabilities": []
+        }
+      ],
+      "accountProviders": [],
+      "shareGames": [],
+      "contentSortProviders": [],
+      "launchExtensions": [],
+      "storeIntegrations": [],
+      "daemonHandlers": [],
+      "doctorProbes": [],
+      "attachments": [],
+      "dynamicSources": [],
+      "directRegistrations": []
+    }
+  ],
+  "extensionPoints": [],
+  "cliSurface": {
+    "commands": [
+      {
+        "plugin": "re.sample",
+        "id": "re.product/sample.status",
+        "route": "re.product.sample.status",
+        "path": [
+          "sample",
+          "status"
+        ],
+        "declaration": {
+          "id": "re.product/sample.status",
+          "summary": "Show Re.Sample.Game status",
+          "stability": "Stable",
+          "params": [],
+          "examples": [
+            "rl sample status"
+          ],
+          "execution": "Standard",
+          "payloadType": "SampleStatus",
+          "visibility": "Normal"
+        }
+      }
+    ],
+    "dynamicCommands": [],
+    "diagnostics": []
+  }
+}

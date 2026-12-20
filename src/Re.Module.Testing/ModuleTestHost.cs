@@ -497,6 +497,7 @@ public sealed class TestJavaRuntimeProbe : IJavaRuntimeProbe
 public sealed class ModuleTestHost : IAsyncDisposable
 {
     private readonly CommandLineApplication _application;
+    private readonly ReCliSurface _surface;
     private readonly StringWriter _output;
     private readonly StringWriter _error;
     private readonly PluginHost _host;
@@ -505,6 +506,7 @@ public sealed class ModuleTestHost : IAsyncDisposable
     private ModuleTestHost(
         PluginHost host,
         CommandLineApplication application,
+        ReCliSurface surface,
         StringWriter output,
         StringWriter error,
         string? tempRoot,
@@ -533,6 +535,7 @@ public sealed class ModuleTestHost : IAsyncDisposable
     {
         _host = host;
         _application = application;
+        _surface = surface;
         _output = output;
         _error = error;
         _tempRoot = tempRoot;
@@ -562,6 +565,10 @@ public sealed class ModuleTestHost : IAsyncDisposable
 
     /// <summary>The live plugin host. Useful for diagnostics and direct dispatch assertions.</summary>
     public PluginHost Host => _host;
+
+    /// <summary>The admitted surface built once while this host was created; reusing it avoids
+    /// querying dynamic command sources a second time.</summary>
+    internal ReCliSurface Surface => _surface;
 
     /// <summary>The shared service registry passed to the module.</summary>
     public ModuleServices Services { get; }
@@ -763,6 +770,10 @@ public sealed class ModuleTestHost : IAsyncDisposable
                 Path.Combine(tempRoot, "run"));
             services.Provide(paths);
         }
+        // Covers Configure, plugin build/activation and CLI creation failures: the guard deletes
+        // the host-owned temp tree unless startup reaches the returned host, which owns it from
+        // then on.
+        using var tempRootGuard = new TempRootGuard(tempRoot);
         if (services.Find<IGameTargetCheckpoints>() is null)
             services.Provide<IGameTargetCheckpoints>(new GameTargetCheckpoints(
                 services.Require<IGameTargetRegistry>(),
@@ -955,8 +966,9 @@ public sealed class ModuleTestHost : IAsyncDisposable
         var error = new StringWriter();
         IReadOnlyList<IDynamicCommandSource>? dynamicSources =
             dynamicRegistry is { Sources.Count: > 0 } registry ? registry.Sources : null;
-        var application = ReCliApplication.Create(
+        var application = ReCliApplication.CreateWithSurface(
             host,
+            out var admittedSurface,
             new ApplicationOptions
             {
                 Name = "rl",
@@ -967,9 +979,11 @@ public sealed class ModuleTestHost : IAsyncDisposable
             groups,
             dynamicSources: dynamicSources);
 
+        tempRootGuard.Keep();
         return new ModuleTestHost(
             host,
             application,
+            admittedSurface,
             output,
             error,
             tempRoot,
@@ -1067,15 +1081,44 @@ public sealed class ModuleTestHost : IAsyncDisposable
 
     private static IReadOnlyList<string> ReadManifestSettings(string path)
     {
+        const int maxManifestBytes = 256 * 1024;
+        const int maxManifestDepth = 64;
+        const int maxSettings = 256;
         var manifestPath = Directory.Exists(path)
             ? Path.Combine(path, "module.json")
             : path;
         if (!File.Exists(manifestPath))
             throw new FileNotFoundException(
                 $"Module manifest not found: {manifestPath}", manifestPath);
+        var info = new FileInfo(manifestPath);
+        if (info.Length > maxManifestBytes)
+            throw new ModuleRegistrationBoundException(
+                "$.manifest", "MaxManifestBytes", maxManifestBytes, info.Length);
+        var text = File.ReadAllText(manifestPath);
+        if (text.Length > maxManifestBytes)
+            throw new ModuleRegistrationBoundException(
+                "$.manifest", "MaxManifestBytes", maxManifestBytes, text.Length);
 
-        using var document = JsonDocument.Parse(File.ReadAllText(manifestPath));
-        if (!document.RootElement.TryGetProperty("settings", out var settings))
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(
+                text,
+                new JsonDocumentOptions
+                {
+                    MaxDepth = maxManifestDepth,
+                    CommentHandling = JsonCommentHandling.Disallow,
+                    AllowTrailingCommas = false,
+                });
+        }
+        catch (JsonException exception) when (
+            exception.Message.Contains("depth", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ModuleRegistrationBoundException(
+                "$.manifest", "MaxManifestDepth", maxManifestDepth, maxManifestDepth + 1);
+        }
+        using var parsed = document;
+        if (!parsed.RootElement.TryGetProperty("settings", out var settings))
             return [];
         if (settings.ValueKind != JsonValueKind.Array)
             throw new InvalidOperationException(
@@ -1090,6 +1133,9 @@ public sealed class ModuleTestHost : IAsyncDisposable
                 throw new InvalidOperationException(
                     $"Module manifest '{manifestPath}' has an invalid setting name.");
             }
+            if (names.Count >= maxSettings)
+                throw new ModuleRegistrationBoundException(
+                    "$.manifest.settings", "MaxManifestSettings", maxSettings, names.Count + 1);
             names.Add(item.GetString()!);
         }
         return names;
@@ -1182,6 +1228,134 @@ public sealed class ModuleTestHost : IAsyncDisposable
             ArgumentNullException.ThrowIfNull(handler);
             if (!DaemonKinds.Contains(kind, StringComparer.Ordinal))
                 DaemonKinds.Add(kind);
+        }
+    }
+}
+
+/// <summary>Receives each module-level registration as it is forwarded to the real test host
+/// builder. Used by the registration parity oracle without changing the registration path.</summary>
+internal interface IModuleRegistrationObserver
+{
+    void Plugin(PluginId id, IPlugin plugin);
+
+    void DoctorProbe(IDoctorProbe probe);
+
+    void Game(IGameStatus game, PluginId? owner);
+
+    void Attachment(PluginId plugin, IPluginAttachment attachment);
+
+    void AccountProvider(IAccountProvider provider);
+
+    void ShareGame(IShareGame game);
+
+    void ContentSortProvider(IContentSortProvider provider);
+
+    void LaunchExtension(ILaunchExtension extension);
+
+    void StoreIntegration(IStoreIntegration integration);
+
+    void DaemonKind(string kind);
+}
+
+/// <summary>Forwards every <see cref="IModuleConfiguration"/> call to the real builder and to an
+/// observer. Lives beside the test host so the daemon contract allowlist stays exact.</summary>
+internal sealed class ModuleRegistrationObserverConfiguration(
+    IModuleConfiguration inner,
+    IModuleRegistrationObserver observer) : IModuleConfiguration
+{
+    public ModuleServices Services => inner.Services;
+
+    public void AddPlugin(PluginId id, IPlugin plugin)
+    {
+        inner.AddPlugin(id, plugin);
+        observer.Plugin(id, plugin);
+    }
+
+    public void AddDoctorProbe(IDoctorProbe probe)
+    {
+        inner.AddDoctorProbe(probe);
+        observer.DoctorProbe(probe);
+    }
+
+    public void AddGame(IGameStatus game)
+    {
+        inner.AddGame(game);
+        observer.Game(game, owner: null);
+    }
+
+    public void AddGame(IGameStatus game, PluginId owner)
+    {
+        inner.AddGame(game, owner);
+        observer.Game(game, owner);
+    }
+
+    public void Attach(PluginId plugin, IPluginAttachment attachment)
+    {
+        inner.Attach(plugin, attachment);
+        observer.Attachment(plugin, attachment);
+    }
+
+    public void AddAccountProvider(IAccountProvider provider)
+    {
+        inner.AddAccountProvider(provider);
+        observer.AccountProvider(provider);
+    }
+
+    public void AddShareGame(IShareGame game)
+    {
+        inner.AddShareGame(game);
+        observer.ShareGame(game);
+    }
+
+    public void AddContentSortProvider(IContentSortProvider provider)
+    {
+        inner.AddContentSortProvider(provider);
+        observer.ContentSortProvider(provider);
+    }
+
+    public void AddLaunchExtension(ILaunchExtension extension)
+    {
+        inner.AddLaunchExtension(extension);
+        observer.LaunchExtension(extension);
+    }
+
+    public void AddStoreIntegration(IStoreIntegration integration)
+    {
+        inner.AddStoreIntegration(integration);
+        observer.StoreIntegration(integration);
+    }
+
+    public void AddDaemonHandler(
+        string kind,
+        Func<DaemonRequest, CancellationToken, Task<SubmitResolution>> handler)
+    {
+        inner.AddDaemonHandler(kind, handler);
+        observer.DaemonKind(kind);
+    }
+}
+
+
+/// <summary>Deletes a host-owned temporary root unless ownership was transferred to a started
+/// host. A failed <c>ModuleTestHost.StartAsync</c> therefore leaves no temp tree behind.</summary>
+internal sealed class TempRootGuard(string? path) : IDisposable
+{
+    private bool _kept;
+
+    public void Keep() => _kept = true;
+
+    public void Dispose()
+    {
+        if (_kept || string.IsNullOrEmpty(path))
+            return;
+        try
+        {
+            Directory.Delete(path, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
         }
     }
 }

@@ -1,0 +1,1626 @@
+{
+  "schemaVersion": 1,
+  "modules": [
+    {
+      "id": "sharing",
+      "groups": [
+        {
+          "name": "share",
+          "summary": "Create, join and keep shared game profiles current",
+          "rank": 40
+        }
+      ],
+      "manifest": {
+        "id": "sharing",
+        "kind": "extension",
+        "distribution": "bundled",
+        "version": "0.1.0-pre",
+        "schemaVersion": 5,
+        "minHostApi": 5,
+        "packageFormat": 2,
+        "assembly": "Re.Module.Sharing.dll",
+        "entry": "Re.Module.Sharing.SharingModule",
+        "settings": [],
+        "permissions": [],
+        "capabilities": [],
+        "platforms": [],
+        "contributes": {
+          "commandRoots": [
+            "share"
+          ],
+          "games": []
+        }
+      },
+      "settings": [],
+      "permissions": [],
+      "capabilities": [],
+      "plugins": [
+        {
+          "id": "re.product.sharing",
+          "type": "Re.Module.Sharing.ShareProductPlugin",
+          "trust": "Signed",
+          "state": "Active",
+          "commands": [
+            {
+              "id": "re.product/share.code",
+              "name": "ShareCodeCommand",
+              "type": "Re.Module.Sharing.ShareCodeCommand",
+              "inputType": "Re.Module.Sharing.ShareCodeInput",
+              "outputType": "Re.Product.ProductCommandResult",
+              "payloadName": "LauncherShareCodeView",
+              "payloadContract": "Re.Product.LauncherShareCodeView",
+              "declaration": {
+                "id": "re.product/share.code",
+                "summary": "Print a shared profile's transfer code",
+                "stability": "Stable",
+                "params": [
+                  {
+                    "name": "profile",
+                    "kind": "Argument",
+                    "wireType": "String",
+                    "required": true,
+                    "position": 0,
+                    "help": "Profile name or id.",
+                    "effect": "None",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "out",
+                    "kind": "Option",
+                    "wireType": "String",
+                    "required": false,
+                    "longName": "--out",
+                    "help": "Write the code to this file instead of only printing it. '-' writes the bare code to stdout.",
+                    "effect": "None",
+                    "control": "File"
+                  }
+                ],
+                "description": "The code is self-contained and immutable. Send it through any chat or write it to a .rlshare file with --out. A file or URL also works as a feed for '--follow'. When stdout is redirected and --out is omitted, stdout carries only the bare code and the metadata goes to stderr; '--out -' does the same on a terminal.",
+                "examples": [
+                  "rl share code Coop",
+                  "rl share code Coop --out Coop.rlshare",
+                  "rl share code Coop --out - > Coop.rlshare"
+                ],
+                "execution": "ReadOnly",
+                "payloadType": "LauncherShareCodeView",
+                "visibility": "Normal"
+              }
+            },
+            {
+              "id": "re.product/share.create",
+              "name": "ShareCreateCommand",
+              "type": "Re.Module.Sharing.ShareCreateCommand",
+              "inputType": "Re.Module.Sharing.ShareCreateInput",
+              "outputType": "Re.Product.ProductCommandResult",
+              "payloadName": "LauncherShareProfileView",
+              "payloadContract": "Re.Product.LauncherShareProfileView",
+              "declaration": {
+                "id": "re.product/share.create",
+                "summary": "Create a shared game profile from a local target",
+                "stability": "Stable",
+                "params": [
+                  {
+                    "name": "target",
+                    "kind": "Argument",
+                    "wireType": "String",
+                    "required": true,
+                    "position": 0,
+                    "help": "Local instance id, profile name or load-order name; see 'rl share targets'.",
+                    "effect": "None",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "game",
+                    "kind": "Option",
+                    "wireType": "String",
+                    "required": false,
+                    "longName": "--game",
+                    "help": "Game module id, e.g. eco:example. Omit when the target id is unique across games.",
+                    "effect": "None",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "name",
+                    "kind": "Option",
+                    "wireType": "String",
+                    "required": false,
+                    "longName": "--name",
+                    "help": "Profile name shown to other players.",
+                    "effect": "None",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "description",
+                    "kind": "Option",
+                    "wireType": "String",
+                    "required": false,
+                    "longName": "--description",
+                    "help": "A short description for the profile.",
+                    "effect": "None",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "author",
+                    "kind": "Option",
+                    "wireType": "String",
+                    "required": false,
+                    "longName": "--author",
+                    "help": "The name to show as the profile's author.",
+                    "effect": "None",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "include-user-files",
+                    "kind": "Flag",
+                    "wireType": "Boolean",
+                    "required": false,
+                    "longName": "--include-user-files",
+                    "help": "Include user-owned configs or other small files the adapter can share. Off by default.",
+                    "effect": "None",
+                    "control": "Text"
+                  }
+                ],
+                "description": "Reads one local instance, mod profile or load order and records a portable profile. Nothing is uploaded; the code is produced by 'rl share code' or written by 'rl share publish'. User-owned configs are included only with --include-user-files.",
+                "examples": [
+                  "rl share create MyInstance --game eco:example --name Coop",
+                  "rl share targets",
+                  "rl share create default --game eco:example --name Vikings --include-user-files"
+                ],
+                "execution": "Standard",
+                "payloadType": "LauncherShareProfileView",
+                "visibility": "Normal"
+              }
+            },
+            {
+              "id": "re.product/share.import",
+              "name": "ShareImportCommand",
+              "type": "Re.Module.Sharing.ShareImportCommand",
+              "inputType": "Re.Module.Sharing.ShareImportInput",
+              "outputType": "Re.Product.ProductCommandResult",
+              "payloadName": "LauncherShareImportView",
+              "payloadContract": "Re.Product.LauncherShareImportView",
+              "declaration": {
+                "id": "re.product/share.import",
+                "summary": "Import a shared game profile",
+                "stability": "Stable",
+                "params": [
+                  {
+                    "name": "code",
+                    "kind": "Argument",
+                    "wireType": "String",
+                    "required": true,
+                    "position": 0,
+                    "help": "A share code, a .rlshare file, a folder or an http(s) URL.",
+                    "effect": "None",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "name",
+                    "kind": "Option",
+                    "wireType": "String",
+                    "required": false,
+                    "longName": "--name",
+                    "help": "Local display name; defaults to the profile's own name.",
+                    "effect": "None",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "follow",
+                    "kind": "Flag",
+                    "wireType": "Boolean",
+                    "required": false,
+                    "longName": "--follow",
+                    "help": "Track the file, folder or URL for newer revisions. Refused for a one-shot code.",
+                    "effect": "None",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "auto-apply",
+                    "kind": "Flag",
+                    "wireType": "Boolean",
+                    "required": false,
+                    "longName": "--auto-apply",
+                    "help": "With --follow, let the background timer apply newer revisions without asking. Off by default; local edits still stop an automatic apply.",
+                    "effect": "None",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "allow-sources",
+                    "kind": "Option",
+                    "wireType": "String",
+                    "required": false,
+                    "longName": "--allow-sources",
+                    "help": "Comma-separated source prefixes exactly as 'rl share preview' printed them, or 'all'. Downloads are refused without it; a prefix added by a later revision needs a new grant.",
+                    "effect": "Network",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "expect-plan",
+                    "kind": "Option",
+                    "wireType": "String",
+                    "required": false,
+                    "longName": "--expect-plan",
+                    "help": "Refuse unless the import plan still matches this id from 'rl share preview'.",
+                    "effect": "None",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "expect-revision",
+                    "kind": "Option",
+                    "wireType": "String",
+                    "required": false,
+                    "longName": "--expect-revision",
+                    "help": "Refuse unless the decoded document still has this revision id.",
+                    "effect": "None",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "yes",
+                    "kind": "Flag",
+                    "wireType": "Boolean",
+                    "required": false,
+                    "longName": "--yes",
+                    "help": "Confirm creating and writing the local game target.",
+                    "effect": "Write",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "force",
+                    "kind": "Flag",
+                    "wireType": "Boolean",
+                    "required": false,
+                    "longName": "--force",
+                    "help": "Apply despite local edits or an older revision for this run only; later syncs do not inherit it.",
+                    "effect": "Write",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "allow-user-data",
+                    "kind": "Flag",
+                    "wireType": "Boolean",
+                    "required": false,
+                    "longName": "--allow-user-data",
+                    "help": "Allow the profile to place files under user-owned data paths.",
+                    "effect": "Write",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "replace",
+                    "kind": "Flag",
+                    "wireType": "Boolean",
+                    "required": false,
+                    "longName": "--replace",
+                    "help": "Allow replacing files that already exist.",
+                    "effect": "Write",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "only",
+                    "kind": "Option",
+                    "wireType": "String",
+                    "required": false,
+                    "longName": "--only",
+                    "help": "Comma-separated content entry ids to include from the manifest. Use 'rl share preview' to list them.",
+                    "effect": "None",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "skip",
+                    "kind": "Option",
+                    "wireType": "String",
+                    "required": false,
+                    "longName": "--skip",
+                    "help": "Comma-separated content entry ids to leave out of the manifest. Cannot be combined with --only.",
+                    "effect": "None",
+                    "control": "Text"
+                  }
+                ],
+                "description": "Materializes the profile through the game module's own installer. Requires --yes for local writes and the exact source prefixes the profile declares. With --follow from a file, folder or URL, later revisions can be applied by 'rl share sync'. Pass the plan id from 'rl share preview' with --expect-plan to refuse a source that changed in between.",
+                "examples": [
+                  "rl share import RLSHARE1:... --yes --allow-sources all",
+                  "rl share import Coop.rlshare --yes --allow-sources all --follow",
+                  "rl share import https://example.invalid/coop.rlshare --yes --allow-sources all --follow --auto-apply"
+                ],
+                "execution": "LongRunning",
+                "payloadType": "LauncherShareImportView",
+                "visibility": "Normal"
+              }
+            },
+            {
+              "id": "re.product/share.list",
+              "name": "ShareListCommand",
+              "type": "Re.Module.Sharing.ShareListCommand",
+              "inputType": "Re.Module.Sharing.ShareListInput",
+              "outputType": "Re.Product.ProductCommandResult",
+              "payloadName": "LauncherShareProfileList",
+              "payloadContract": "Re.Product.LauncherShareProfileList",
+              "declaration": {
+                "id": "re.product/share.list",
+                "summary": "List shared game profiles",
+                "stability": "Stable",
+                "params": [],
+                "examples": [
+                  "rl share list",
+                  "rl --json share list"
+                ],
+                "execution": "ReadOnly",
+                "payloadType": "LauncherShareProfileList",
+                "visibility": "Normal"
+              }
+            },
+            {
+              "id": "re.product/share.policy",
+              "name": "SharePolicyCommand",
+              "type": "Re.Module.Sharing.SharePolicyCommand",
+              "inputType": "Re.Module.Sharing.SharePolicyInput",
+              "outputType": "Re.Product.ProductCommandResult",
+              "payloadName": "LauncherShareProfileView",
+              "payloadContract": "Re.Product.LauncherShareProfileView",
+              "declaration": {
+                "id": "re.product/share.policy",
+                "summary": "Set a followed profile's auto-apply policy",
+                "stability": "Stable",
+                "params": [
+                  {
+                    "name": "profile",
+                    "kind": "Argument",
+                    "wireType": "String",
+                    "required": true,
+                    "position": 0,
+                    "help": "Followed profile name or id.",
+                    "effect": "None",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "auto-apply",
+                    "kind": "Flag",
+                    "wireType": "Boolean",
+                    "required": false,
+                    "longName": "--auto-apply",
+                    "help": "Allow the background timer to apply newer revisions without a person running an update.",
+                    "effect": "Write",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "no-auto-apply",
+                    "kind": "Flag",
+                    "wireType": "Boolean",
+                    "required": false,
+                    "longName": "--no-auto-apply",
+                    "help": "Keep checking the feed but never apply automatically.",
+                    "effect": "Write",
+                    "control": "Text"
+                  }
+                ],
+                "description": "Following a feed checks it but never writes a newer revision unless auto-apply is on for that profile. The timer always reports the newer revision either way; local edits still stop an automatic apply.",
+                "examples": [
+                  "rl share policy Coop --auto-apply",
+                  "rl share policy Coop --no-auto-apply"
+                ],
+                "execution": "Standard",
+                "payloadType": "LauncherShareProfileView",
+                "visibility": "Normal"
+              }
+            },
+            {
+              "id": "re.product/share.preview",
+              "name": "SharePreviewCommand",
+              "type": "Re.Module.Sharing.SharePreviewCommand",
+              "inputType": "Re.Module.Sharing.SharePreviewInput",
+              "outputType": "Re.Product.ProductCommandResult",
+              "payloadName": "LauncherSharePreviewView",
+              "payloadContract": "Re.Product.LauncherSharePreviewView",
+              "declaration": {
+                "id": "re.product/share.preview",
+                "summary": "Preview importing a shared profile",
+                "stability": "Stable",
+                "params": [
+                  {
+                    "name": "code",
+                    "kind": "Argument",
+                    "wireType": "String",
+                    "required": true,
+                    "position": 0,
+                    "help": "A share code, a .rlshare file, a folder or an http(s) URL.",
+                    "effect": "None",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "replace",
+                    "kind": "Flag",
+                    "wireType": "Boolean",
+                    "required": false,
+                    "longName": "--replace",
+                    "help": "Preview with the replacement consent an import would use; it participates in the plan id.",
+                    "effect": "None",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "only",
+                    "kind": "Option",
+                    "wireType": "String",
+                    "required": false,
+                    "longName": "--only",
+                    "help": "Comma-separated content entry ids to include. The selection participates in the plan id.",
+                    "effect": "None",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "skip",
+                    "kind": "Option",
+                    "wireType": "String",
+                    "required": false,
+                    "longName": "--skip",
+                    "help": "Comma-separated content entry ids to leave out. Cannot be combined with --only.",
+                    "effect": "None",
+                    "control": "Text"
+                  }
+                ],
+                "description": "Decodes and verifies the profile, inspects what its game adapter would do, and lists every outside source, per-file row and byte count. It writes nothing and downloads nothing. --only/--skip bind the selection into the plan id that 'rl share import --expect-plan' can require.",
+                "examples": [
+                  "rl share preview RLSHARE1:...",
+                  "rl share preview Coop.rlshare",
+                  "rl share preview https://example.invalid/coop.rlshare"
+                ],
+                "execution": "ReadOnly",
+                "payloadType": "LauncherSharePreviewView",
+                "visibility": "Normal"
+              }
+            },
+            {
+              "id": "re.product/share.publish",
+              "name": "SharePublishCommand",
+              "type": "Re.Module.Sharing.SharePublishCommand",
+              "inputType": "Re.Module.Sharing.SharePublishInput",
+              "outputType": "Re.Product.ProductCommandResult",
+              "payloadName": "LauncherSharePublishView",
+              "payloadContract": "Re.Product.LauncherSharePublishView",
+              "declaration": {
+                "id": "re.product/share.publish",
+                "summary": "Publish a shared profile's code to a feed",
+                "stability": "Stable",
+                "params": [
+                  {
+                    "name": "profile",
+                    "kind": "Argument",
+                    "wireType": "String",
+                    "required": true,
+                    "position": 0,
+                    "help": "Owned profile name or id.",
+                    "effect": "None",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "to",
+                    "kind": "Option",
+                    "wireType": "String",
+                    "required": true,
+                    "longName": "--to",
+                    "help": "A destination file or folder.",
+                    "effect": "None",
+                    "control": "Text"
+                  }
+                ],
+                "description": "Captures the current local target first when its fingerprint changed, then writes the code atomically into a folder (as <name>.rlshare) or to one file. A cloud-synced folder or a static web root is then the transport; the launcher needs no server of its own.",
+                "examples": [
+                  "rl share publish Coop --to ~/Sync/rl-profiles",
+                  "rl share publish Coop --to ~/public_html/coop.rlshare"
+                ],
+                "execution": "Standard",
+                "payloadType": "LauncherSharePublishView",
+                "visibility": "Normal"
+              }
+            },
+            {
+              "id": "re.product/share.refresh",
+              "name": "ShareRefreshCommand",
+              "type": "Re.Module.Sharing.ShareRefreshCommand",
+              "inputType": "Re.Module.Sharing.ShareRefreshInput",
+              "outputType": "Re.Product.ProductCommandResult",
+              "payloadName": "LauncherShareProfileView",
+              "payloadContract": "Re.Product.LauncherShareProfileView",
+              "declaration": {
+                "id": "re.product/share.refresh",
+                "summary": "Refresh an owned profile from its local target",
+                "stability": "Stable",
+                "params": [
+                  {
+                    "name": "profile",
+                    "kind": "Argument",
+                    "wireType": "String",
+                    "required": true,
+                    "position": 0,
+                    "help": "Owned profile name or id.",
+                    "effect": "None",
+                    "control": "Text"
+                  }
+                ],
+                "description": "Reads the local instance/profile again, increments the revision and stores the new generation. Publish it afterwards so followers see it.",
+                "examples": [
+                  "rl share refresh Coop",
+                  "rl share publish Coop --to ~/Sync/rl-profiles"
+                ],
+                "execution": "Standard",
+                "payloadType": "LauncherShareProfileView",
+                "visibility": "Normal"
+              }
+            },
+            {
+              "id": "re.product/share.remove",
+              "name": "ShareRemoveCommand",
+              "type": "Re.Module.Sharing.ShareRemoveCommand",
+              "inputType": "Re.Module.Sharing.ShareRemoveInput",
+              "outputType": "Re.Product.ProductCommandResult",
+              "declaration": {
+                "id": "re.product/share.remove",
+                "summary": "Remove a shared profile record",
+                "stability": "Stable",
+                "params": [
+                  {
+                    "name": "profile",
+                    "kind": "Argument",
+                    "wireType": "String",
+                    "required": true,
+                    "position": 0,
+                    "help": "Profile name or id.",
+                    "effect": "None",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "yes",
+                    "kind": "Flag",
+                    "wireType": "Boolean",
+                    "required": false,
+                    "longName": "--yes",
+                    "help": "Confirm forgetting the sharing record.",
+                    "effect": "Delete",
+                    "control": "Text"
+                  }
+                ],
+                "description": "Forgets the profile on this machine. The imported instance or game profile is left untouched; use the game's own delete command to remove it.",
+                "examples": [
+                  "rl share remove Coop --yes"
+                ],
+                "execution": "Standard",
+                "visibility": "Normal"
+              }
+            },
+            {
+              "id": "re.product/share.rollback",
+              "name": "ShareRollbackCommand",
+              "type": "Re.Module.Sharing.ShareRollbackCommand",
+              "inputType": "Re.Module.Sharing.ShareRollbackInput",
+              "outputType": "Re.Product.ProductCommandResult",
+              "payloadName": "LauncherShareRollbackView",
+              "payloadContract": "Re.Product.LauncherShareRollbackView",
+              "declaration": {
+                "id": "re.product/share.rollback",
+                "summary": "Restore an earlier applied shared-profile revision",
+                "stability": "Stable",
+                "params": [
+                  {
+                    "name": "profile",
+                    "kind": "Argument",
+                    "wireType": "String",
+                    "required": true,
+                    "position": 0,
+                    "help": "Followed profile name or id.",
+                    "effect": "None",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "revision",
+                    "kind": "Option",
+                    "wireType": "Int32",
+                    "required": false,
+                    "longName": "--revision",
+                    "help": "The stored revision to restore. Omit for the previous distinct generation.",
+                    "effect": "None",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "yes",
+                    "kind": "Flag",
+                    "wireType": "Boolean",
+                    "required": false,
+                    "longName": "--yes",
+                    "help": "Confirm rewriting the local target.",
+                    "effect": "Write",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "force",
+                    "kind": "Flag",
+                    "wireType": "Boolean",
+                    "required": false,
+                    "longName": "--force",
+                    "help": "Pass the adapter's one-shot force flag while restoring this generation.",
+                    "effect": "Write",
+                    "control": "Text"
+                  }
+                ],
+                "description": "Restores a locally stored generation without reading the feed. The default is the previous distinct generation; name one with --revision. Rollback turns auto-apply off so the next background check does not immediately undo it.",
+                "examples": [
+                  "rl share rollback Coop --yes",
+                  "rl share rollback Coop --revision 3 --yes"
+                ],
+                "execution": "LongRunning",
+                "payloadType": "LauncherShareRollbackView",
+                "visibility": "Normal"
+              }
+            },
+            {
+              "id": "re.product/share.show",
+              "name": "ShareShowCommand",
+              "type": "Re.Module.Sharing.ShareShowCommand",
+              "inputType": "Re.Module.Sharing.ShareShowInput",
+              "outputType": "Re.Product.ProductCommandResult",
+              "payloadName": "LauncherShareProfileView",
+              "payloadContract": "Re.Product.LauncherShareProfileView",
+              "declaration": {
+                "id": "re.product/share.show",
+                "summary": "Show one shared profile",
+                "stability": "Stable",
+                "params": [
+                  {
+                    "name": "profile",
+                    "kind": "Argument",
+                    "wireType": "String",
+                    "required": true,
+                    "position": 0,
+                    "help": "Profile name or id.",
+                    "effect": "None",
+                    "control": "Text"
+                  }
+                ],
+                "examples": [
+                  "rl share show Coop"
+                ],
+                "execution": "ReadOnly",
+                "payloadType": "LauncherShareProfileView",
+                "visibility": "Normal"
+              }
+            },
+            {
+              "id": "re.product/share.sync",
+              "name": "ShareSyncCommand",
+              "type": "Re.Module.Sharing.ShareSyncCommand",
+              "inputType": "Re.Module.Sharing.ShareSyncInput",
+              "outputType": "Re.Product.ProductCommandResult",
+              "payloadName": "LauncherShareSyncView",
+              "payloadContract": "Re.Product.LauncherShareSyncView",
+              "declaration": {
+                "id": "re.product/share.sync",
+                "summary": "Keep every tracked shared profile current",
+                "stability": "Stable",
+                "params": [
+                  {
+                    "name": "profile",
+                    "kind": "Argument",
+                    "wireType": "String",
+                    "required": false,
+                    "position": 0,
+                    "help": "Optional profile name or id; defaults to every tracked profile.",
+                    "effect": "None",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "check",
+                    "kind": "Flag",
+                    "wireType": "Boolean",
+                    "required": false,
+                    "longName": "--check",
+                    "help": "Only report what would change; write nothing. Exit 0 when every feed was read, 1 only when a feed could not be read.",
+                    "effect": "None",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "force",
+                    "kind": "Flag",
+                    "wireType": "Boolean",
+                    "required": false,
+                    "longName": "--force",
+                    "help": "Apply despite local edits or a feed rollback for this run only.",
+                    "effect": "Write",
+                    "control": "Text"
+                  }
+                ],
+                "description": "Reads each tracked feed, applies newer revisions under the consent recorded at follow time, and reports per-profile outcomes. This is the explicit manual run, so it applies every tracked profile; the background timer applies only profiles with auto-apply on. A failed profile keeps its previous generation. The desktop shell runs 'share sync --check' when its page opens.",
+                "examples": [
+                  "rl share sync",
+                  "rl share sync --check",
+                  "rl share sync Coop --force"
+                ],
+                "execution": "LongRunning",
+                "payloadType": "LauncherShareSyncView",
+                "visibility": "Normal"
+              }
+            },
+            {
+              "id": "re.product/share.targets",
+              "name": "ShareTargetsCommand",
+              "type": "Re.Module.Sharing.ShareTargetsCommand",
+              "inputType": "Re.Module.Sharing.ShareTargetsInput",
+              "outputType": "Re.Product.ProductCommandResult",
+              "payloadName": "LauncherShareTargetList",
+              "payloadContract": "Re.Product.LauncherShareTargetList",
+              "declaration": {
+                "id": "re.product/share.targets",
+                "summary": "List local targets a shared profile can capture",
+                "stability": "Stable",
+                "params": [],
+                "examples": [
+                  "rl share targets"
+                ],
+                "execution": "ReadOnly",
+                "payloadType": "LauncherShareTargetList",
+                "visibility": "Normal"
+              }
+            },
+            {
+              "id": "re.product/share.update",
+              "name": "ShareUpdateCommand",
+              "type": "Re.Module.Sharing.ShareUpdateCommand",
+              "inputType": "Re.Module.Sharing.ShareUpdateInput",
+              "outputType": "Re.Product.ProductCommandResult",
+              "payloadName": "LauncherShareCheckView",
+              "payloadContract": "Re.Product.LauncherShareCheckView",
+              "declaration": {
+                "id": "re.product/share.update",
+                "summary": "Check or apply a followed profile's next revision",
+                "stability": "Stable",
+                "params": [
+                  {
+                    "name": "profile",
+                    "kind": "Argument",
+                    "wireType": "String",
+                    "required": true,
+                    "position": 0,
+                    "help": "Profile name or id.",
+                    "effect": "None",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "check",
+                    "kind": "Flag",
+                    "wireType": "Boolean",
+                    "required": false,
+                    "longName": "--check",
+                    "help": "Only read the feed and report the relative state; exit 0 when the check completed, 1 only when the feed could not be read.",
+                    "effect": "None",
+                    "control": "Text"
+                  },
+                  {
+                    "name": "force",
+                    "kind": "Flag",
+                    "wireType": "Boolean",
+                    "required": false,
+                    "longName": "--force",
+                    "help": "Apply despite local edits or a feed rollback for this run only.",
+                    "effect": "Write",
+                    "control": "Text"
+                  }
+                ],
+                "description": "Without --check this reads the feed and applies a newer revision using the consent recorded at follow time. Local edits stop an automatic apply unless --force is passed for this run.",
+                "examples": [
+                  "rl share update Coop --check",
+                  "rl share update Coop"
+                ],
+                "execution": "LongRunning",
+                "payloadType": "LauncherShareCheckView",
+                "visibility": "Normal"
+              }
+            }
+          ],
+          "exports": [
+            "Re.Module.Sharing.IShareOperations"
+          ],
+          "imports": [],
+          "components": [
+            {
+              "id": "re.sharing/profile",
+              "type": "Re.Sharing.ShareRecord",
+              "version": 1,
+              "repair": false,
+              "silentRepair": false,
+              "hasMigration": false
+            }
+          ],
+          "declaredExtensionPoints": [],
+          "grantedPermissions": [],
+          "diagnostics": []
+        }
+      ],
+      "games": [],
+      "accountProviders": [],
+      "shareGames": [],
+      "contentSortProviders": [],
+      "launchExtensions": [],
+      "storeIntegrations": [],
+      "daemonHandlers": [],
+      "doctorProbes": [],
+      "attachments": [],
+      "dynamicSources": [],
+      "directRegistrations": []
+    }
+  ],
+  "extensionPoints": [],
+  "cliSurface": {
+    "commands": [
+      {
+        "plugin": "re.product.sharing",
+        "id": "re.product/share.code",
+        "route": "re.product.share.code",
+        "path": [
+          "share",
+          "code"
+        ],
+        "declaration": {
+          "id": "re.product/share.code",
+          "summary": "Print a shared profile's transfer code",
+          "stability": "Stable",
+          "params": [
+            {
+              "name": "profile",
+              "kind": "Argument",
+              "wireType": "String",
+              "required": true,
+              "position": 0,
+              "help": "Profile name or id.",
+              "effect": "None",
+              "control": "Text"
+            },
+            {
+              "name": "out",
+              "kind": "Option",
+              "wireType": "String",
+              "required": false,
+              "longName": "--out",
+              "help": "Write the code to this file instead of only printing it. '-' writes the bare code to stdout.",
+              "effect": "None",
+              "control": "File"
+            }
+          ],
+          "description": "The code is self-contained and immutable. Send it through any chat or write it to a .rlshare file with --out. A file or URL also works as a feed for '--follow'. When stdout is redirected and --out is omitted, stdout carries only the bare code and the metadata goes to stderr; '--out -' does the same on a terminal.",
+          "examples": [
+            "rl share code Coop",
+            "rl share code Coop --out Coop.rlshare",
+            "rl share code Coop --out - > Coop.rlshare"
+          ],
+          "execution": "ReadOnly",
+          "payloadType": "LauncherShareCodeView",
+          "visibility": "Normal"
+        }
+      },
+      {
+        "plugin": "re.product.sharing",
+        "id": "re.product/share.create",
+        "route": "re.product.share.create",
+        "path": [
+          "share",
+          "create"
+        ],
+        "declaration": {
+          "id": "re.product/share.create",
+          "summary": "Create a shared game profile from a local target",
+          "stability": "Stable",
+          "params": [
+            {
+              "name": "target",
+              "kind": "Argument",
+              "wireType": "String",
+              "required": true,
+              "position": 0,
+              "help": "Local instance id, profile name or load-order name; see 'rl share targets'.",
+              "effect": "None",
+              "control": "Text"
+            },
+            {
+              "name": "game",
+              "kind": "Option",
+              "wireType": "String",
+              "required": false,
+              "longName": "--game",
+              "help": "Game module id, e.g. eco:example. Omit when the target id is unique across games.",
+              "effect": "None",
+              "control": "Text"
+            },
+            {
+              "name": "name",
+              "kind": "Option",
+              "wireType": "String",
+              "required": false,
+              "longName": "--name",
+              "help": "Profile name shown to other players.",
+              "effect": "None",
+              "control": "Text"
+            },
+            {
+              "name": "description",
+              "kind": "Option",
+              "wireType": "String",
+              "required": false,
+              "longName": "--description",
+              "help": "A short description for the profile.",
+              "effect": "None",
+              "control": "Text"
+            },
+            {
+              "name": "author",
+              "kind": "Option",
+              "wireType": "String",
+              "required": false,
+              "longName": "--author",
+              "help": "The name to show as the profile's author.",
+              "effect": "None",
+              "control": "Text"
+            },
+            {
+              "name": "include-user-files",
+              "kind": "Flag",
+              "wireType": "Boolean",
+              "required": false,
+              "longName": "--include-user-files",
+              "help": "Include user-owned configs or other small files the adapter can share. Off by default.",
+              "effect": "None",
+              "control": "Text"
+            }
+          ],
+          "description": "Reads one local instance, mod profile or load order and records a portable profile. Nothing is uploaded; the code is produced by 'rl share code' or written by 'rl share publish'. User-owned configs are included only with --include-user-files.",
+          "examples": [
+            "rl share create MyInstance --game eco:example --name Coop",
+            "rl share targets",
+            "rl share create default --game eco:example --name Vikings --include-user-files"
+          ],
+          "execution": "Standard",
+          "payloadType": "LauncherShareProfileView",
+          "visibility": "Normal"
+        }
+      },
+      {
+        "plugin": "re.product.sharing",
+        "id": "re.product/share.import",
+        "route": "re.product.share.import",
+        "path": [
+          "share",
+          "import"
+        ],
+        "declaration": {
+          "id": "re.product/share.import",
+          "summary": "Import a shared game profile",
+          "stability": "Stable",
+          "params": [
+            {
+              "name": "code",
+              "kind": "Argument",
+              "wireType": "String",
+              "required": true,
+              "position": 0,
+              "help": "A share code, a .rlshare file, a folder or an http(s) URL.",
+              "effect": "None",
+              "control": "Text"
+            },
+            {
+              "name": "name",
+              "kind": "Option",
+              "wireType": "String",
+              "required": false,
+              "longName": "--name",
+              "help": "Local display name; defaults to the profile's own name.",
+              "effect": "None",
+              "control": "Text"
+            },
+            {
+              "name": "follow",
+              "kind": "Flag",
+              "wireType": "Boolean",
+              "required": false,
+              "longName": "--follow",
+              "help": "Track the file, folder or URL for newer revisions. Refused for a one-shot code.",
+              "effect": "None",
+              "control": "Text"
+            },
+            {
+              "name": "auto-apply",
+              "kind": "Flag",
+              "wireType": "Boolean",
+              "required": false,
+              "longName": "--auto-apply",
+              "help": "With --follow, let the background timer apply newer revisions without asking. Off by default; local edits still stop an automatic apply.",
+              "effect": "None",
+              "control": "Text"
+            },
+            {
+              "name": "allow-sources",
+              "kind": "Option",
+              "wireType": "String",
+              "required": false,
+              "longName": "--allow-sources",
+              "help": "Comma-separated source prefixes exactly as 'rl share preview' printed them, or 'all'. Downloads are refused without it; a prefix added by a later revision needs a new grant.",
+              "effect": "Network",
+              "control": "Text"
+            },
+            {
+              "name": "expect-plan",
+              "kind": "Option",
+              "wireType": "String",
+              "required": false,
+              "longName": "--expect-plan",
+              "help": "Refuse unless the import plan still matches this id from 'rl share preview'.",
+              "effect": "None",
+              "control": "Text"
+            },
+            {
+              "name": "expect-revision",
+              "kind": "Option",
+              "wireType": "String",
+              "required": false,
+              "longName": "--expect-revision",
+              "help": "Refuse unless the decoded document still has this revision id.",
+              "effect": "None",
+              "control": "Text"
+            },
+            {
+              "name": "yes",
+              "kind": "Flag",
+              "wireType": "Boolean",
+              "required": false,
+              "longName": "--yes",
+              "help": "Confirm creating and writing the local game target.",
+              "effect": "Write",
+              "control": "Text"
+            },
+            {
+              "name": "force",
+              "kind": "Flag",
+              "wireType": "Boolean",
+              "required": false,
+              "longName": "--force",
+              "help": "Apply despite local edits or an older revision for this run only; later syncs do not inherit it.",
+              "effect": "Write",
+              "control": "Text"
+            },
+            {
+              "name": "allow-user-data",
+              "kind": "Flag",
+              "wireType": "Boolean",
+              "required": false,
+              "longName": "--allow-user-data",
+              "help": "Allow the profile to place files under user-owned data paths.",
+              "effect": "Write",
+              "control": "Text"
+            },
+            {
+              "name": "replace",
+              "kind": "Flag",
+              "wireType": "Boolean",
+              "required": false,
+              "longName": "--replace",
+              "help": "Allow replacing files that already exist.",
+              "effect": "Write",
+              "control": "Text"
+            },
+            {
+              "name": "only",
+              "kind": "Option",
+              "wireType": "String",
+              "required": false,
+              "longName": "--only",
+              "help": "Comma-separated content entry ids to include from the manifest. Use 'rl share preview' to list them.",
+              "effect": "None",
+              "control": "Text"
+            },
+            {
+              "name": "skip",
+              "kind": "Option",
+              "wireType": "String",
+              "required": false,
+              "longName": "--skip",
+              "help": "Comma-separated content entry ids to leave out of the manifest. Cannot be combined with --only.",
+              "effect": "None",
+              "control": "Text"
+            }
+          ],
+          "description": "Materializes the profile through the game module's own installer. Requires --yes for local writes and the exact source prefixes the profile declares. With --follow from a file, folder or URL, later revisions can be applied by 'rl share sync'. Pass the plan id from 'rl share preview' with --expect-plan to refuse a source that changed in between.",
+          "examples": [
+            "rl share import RLSHARE1:... --yes --allow-sources all",
+            "rl share import Coop.rlshare --yes --allow-sources all --follow",
+            "rl share import https://example.invalid/coop.rlshare --yes --allow-sources all --follow --auto-apply"
+          ],
+          "execution": "LongRunning",
+          "payloadType": "LauncherShareImportView",
+          "visibility": "Normal"
+        }
+      },
+      {
+        "plugin": "re.product.sharing",
+        "id": "re.product/share.list",
+        "route": "re.product.share.list",
+        "path": [
+          "share",
+          "list"
+        ],
+        "declaration": {
+          "id": "re.product/share.list",
+          "summary": "List shared game profiles",
+          "stability": "Stable",
+          "params": [],
+          "examples": [
+            "rl share list",
+            "rl --json share list"
+          ],
+          "execution": "ReadOnly",
+          "payloadType": "LauncherShareProfileList",
+          "visibility": "Normal"
+        }
+      },
+      {
+        "plugin": "re.product.sharing",
+        "id": "re.product/share.policy",
+        "route": "re.product.share.policy",
+        "path": [
+          "share",
+          "policy"
+        ],
+        "declaration": {
+          "id": "re.product/share.policy",
+          "summary": "Set a followed profile's auto-apply policy",
+          "stability": "Stable",
+          "params": [
+            {
+              "name": "profile",
+              "kind": "Argument",
+              "wireType": "String",
+              "required": true,
+              "position": 0,
+              "help": "Followed profile name or id.",
+              "effect": "None",
+              "control": "Text"
+            },
+            {
+              "name": "auto-apply",
+              "kind": "Flag",
+              "wireType": "Boolean",
+              "required": false,
+              "longName": "--auto-apply",
+              "help": "Allow the background timer to apply newer revisions without a person running an update.",
+              "effect": "Write",
+              "control": "Text"
+            },
+            {
+              "name": "no-auto-apply",
+              "kind": "Flag",
+              "wireType": "Boolean",
+              "required": false,
+              "longName": "--no-auto-apply",
+              "help": "Keep checking the feed but never apply automatically.",
+              "effect": "Write",
+              "control": "Text"
+            }
+          ],
+          "description": "Following a feed checks it but never writes a newer revision unless auto-apply is on for that profile. The timer always reports the newer revision either way; local edits still stop an automatic apply.",
+          "examples": [
+            "rl share policy Coop --auto-apply",
+            "rl share policy Coop --no-auto-apply"
+          ],
+          "execution": "Standard",
+          "payloadType": "LauncherShareProfileView",
+          "visibility": "Normal"
+        }
+      },
+      {
+        "plugin": "re.product.sharing",
+        "id": "re.product/share.preview",
+        "route": "re.product.share.preview",
+        "path": [
+          "share",
+          "preview"
+        ],
+        "declaration": {
+          "id": "re.product/share.preview",
+          "summary": "Preview importing a shared profile",
+          "stability": "Stable",
+          "params": [
+            {
+              "name": "code",
+              "kind": "Argument",
+              "wireType": "String",
+              "required": true,
+              "position": 0,
+              "help": "A share code, a .rlshare file, a folder or an http(s) URL.",
+              "effect": "None",
+              "control": "Text"
+            },
+            {
+              "name": "replace",
+              "kind": "Flag",
+              "wireType": "Boolean",
+              "required": false,
+              "longName": "--replace",
+              "help": "Preview with the replacement consent an import would use; it participates in the plan id.",
+              "effect": "None",
+              "control": "Text"
+            },
+            {
+              "name": "only",
+              "kind": "Option",
+              "wireType": "String",
+              "required": false,
+              "longName": "--only",
+              "help": "Comma-separated content entry ids to include. The selection participates in the plan id.",
+              "effect": "None",
+              "control": "Text"
+            },
+            {
+              "name": "skip",
+              "kind": "Option",
+              "wireType": "String",
+              "required": false,
+              "longName": "--skip",
+              "help": "Comma-separated content entry ids to leave out. Cannot be combined with --only.",
+              "effect": "None",
+              "control": "Text"
+            }
+          ],
+          "description": "Decodes and verifies the profile, inspects what its game adapter would do, and lists every outside source, per-file row and byte count. It writes nothing and downloads nothing. --only/--skip bind the selection into the plan id that 'rl share import --expect-plan' can require.",
+          "examples": [
+            "rl share preview RLSHARE1:...",
+            "rl share preview Coop.rlshare",
+            "rl share preview https://example.invalid/coop.rlshare"
+          ],
+          "execution": "ReadOnly",
+          "payloadType": "LauncherSharePreviewView",
+          "visibility": "Normal"
+        }
+      },
+      {
+        "plugin": "re.product.sharing",
+        "id": "re.product/share.publish",
+        "route": "re.product.share.publish",
+        "path": [
+          "share",
+          "publish"
+        ],
+        "declaration": {
+          "id": "re.product/share.publish",
+          "summary": "Publish a shared profile's code to a feed",
+          "stability": "Stable",
+          "params": [
+            {
+              "name": "profile",
+              "kind": "Argument",
+              "wireType": "String",
+              "required": true,
+              "position": 0,
+              "help": "Owned profile name or id.",
+              "effect": "None",
+              "control": "Text"
+            },
+            {
+              "name": "to",
+              "kind": "Option",
+              "wireType": "String",
+              "required": true,
+              "longName": "--to",
+              "help": "A destination file or folder.",
+              "effect": "None",
+              "control": "Text"
+            }
+          ],
+          "description": "Captures the current local target first when its fingerprint changed, then writes the code atomically into a folder (as <name>.rlshare) or to one file. A cloud-synced folder or a static web root is then the transport; the launcher needs no server of its own.",
+          "examples": [
+            "rl share publish Coop --to ~/Sync/rl-profiles",
+            "rl share publish Coop --to ~/public_html/coop.rlshare"
+          ],
+          "execution": "Standard",
+          "payloadType": "LauncherSharePublishView",
+          "visibility": "Normal"
+        }
+      },
+      {
+        "plugin": "re.product.sharing",
+        "id": "re.product/share.refresh",
+        "route": "re.product.share.refresh",
+        "path": [
+          "share",
+          "refresh"
+        ],
+        "declaration": {
+          "id": "re.product/share.refresh",
+          "summary": "Refresh an owned profile from its local target",
+          "stability": "Stable",
+          "params": [
+            {
+              "name": "profile",
+              "kind": "Argument",
+              "wireType": "String",
+              "required": true,
+              "position": 0,
+              "help": "Owned profile name or id.",
+              "effect": "None",
+              "control": "Text"
+            }
+          ],
+          "description": "Reads the local instance/profile again, increments the revision and stores the new generation. Publish it afterwards so followers see it.",
+          "examples": [
+            "rl share refresh Coop",
+            "rl share publish Coop --to ~/Sync/rl-profiles"
+          ],
+          "execution": "Standard",
+          "payloadType": "LauncherShareProfileView",
+          "visibility": "Normal"
+        }
+      },
+      {
+        "plugin": "re.product.sharing",
+        "id": "re.product/share.remove",
+        "route": "re.product.share.remove",
+        "path": [
+          "share",
+          "remove"
+        ],
+        "declaration": {
+          "id": "re.product/share.remove",
+          "summary": "Remove a shared profile record",
+          "stability": "Stable",
+          "params": [
+            {
+              "name": "profile",
+              "kind": "Argument",
+              "wireType": "String",
+              "required": true,
+              "position": 0,
+              "help": "Profile name or id.",
+              "effect": "None",
+              "control": "Text"
+            },
+            {
+              "name": "yes",
+              "kind": "Flag",
+              "wireType": "Boolean",
+              "required": false,
+              "longName": "--yes",
+              "help": "Confirm forgetting the sharing record.",
+              "effect": "Delete",
+              "control": "Text"
+            }
+          ],
+          "description": "Forgets the profile on this machine. The imported instance or game profile is left untouched; use the game's own delete command to remove it.",
+          "examples": [
+            "rl share remove Coop --yes"
+          ],
+          "execution": "Standard",
+          "visibility": "Normal"
+        }
+      },
+      {
+        "plugin": "re.product.sharing",
+        "id": "re.product/share.rollback",
+        "route": "re.product.share.rollback",
+        "path": [
+          "share",
+          "rollback"
+        ],
+        "declaration": {
+          "id": "re.product/share.rollback",
+          "summary": "Restore an earlier applied shared-profile revision",
+          "stability": "Stable",
+          "params": [
+            {
+              "name": "profile",
+              "kind": "Argument",
+              "wireType": "String",
+              "required": true,
+              "position": 0,
+              "help": "Followed profile name or id.",
+              "effect": "None",
+              "control": "Text"
+            },
+            {
+              "name": "revision",
+              "kind": "Option",
+              "wireType": "Int32",
+              "required": false,
+              "longName": "--revision",
+              "help": "The stored revision to restore. Omit for the previous distinct generation.",
+              "effect": "None",
+              "control": "Text"
+            },
+            {
+              "name": "yes",
+              "kind": "Flag",
+              "wireType": "Boolean",
+              "required": false,
+              "longName": "--yes",
+              "help": "Confirm rewriting the local target.",
+              "effect": "Write",
+              "control": "Text"
+            },
+            {
+              "name": "force",
+              "kind": "Flag",
+              "wireType": "Boolean",
+              "required": false,
+              "longName": "--force",
+              "help": "Pass the adapter's one-shot force flag while restoring this generation.",
+              "effect": "Write",
+              "control": "Text"
+            }
+          ],
+          "description": "Restores a locally stored generation without reading the feed. The default is the previous distinct generation; name one with --revision. Rollback turns auto-apply off so the next background check does not immediately undo it.",
+          "examples": [
+            "rl share rollback Coop --yes",
+            "rl share rollback Coop --revision 3 --yes"
+          ],
+          "execution": "LongRunning",
+          "payloadType": "LauncherShareRollbackView",
+          "visibility": "Normal"
+        }
+      },
+      {
+        "plugin": "re.product.sharing",
+        "id": "re.product/share.show",
+        "route": "re.product.share.show",
+        "path": [
+          "share",
+          "show"
+        ],
+        "declaration": {
+          "id": "re.product/share.show",
+          "summary": "Show one shared profile",
+          "stability": "Stable",
+          "params": [
+            {
+              "name": "profile",
+              "kind": "Argument",
+              "wireType": "String",
+              "required": true,
+              "position": 0,
+              "help": "Profile name or id.",
+              "effect": "None",
+              "control": "Text"
+            }
+          ],
+          "examples": [
+            "rl share show Coop"
+          ],
+          "execution": "ReadOnly",
+          "payloadType": "LauncherShareProfileView",
+          "visibility": "Normal"
+        }
+      },
+      {
+        "plugin": "re.product.sharing",
+        "id": "re.product/share.sync",
+        "route": "re.product.share.sync",
+        "path": [
+          "share",
+          "sync"
+        ],
+        "declaration": {
+          "id": "re.product/share.sync",
+          "summary": "Keep every tracked shared profile current",
+          "stability": "Stable",
+          "params": [
+            {
+              "name": "profile",
+              "kind": "Argument",
+              "wireType": "String",
+              "required": false,
+              "position": 0,
+              "help": "Optional profile name or id; defaults to every tracked profile.",
+              "effect": "None",
+              "control": "Text"
+            },
+            {
+              "name": "check",
+              "kind": "Flag",
+              "wireType": "Boolean",
+              "required": false,
+              "longName": "--check",
+              "help": "Only report what would change; write nothing. Exit 0 when every feed was read, 1 only when a feed could not be read.",
+              "effect": "None",
+              "control": "Text"
+            },
+            {
+              "name": "force",
+              "kind": "Flag",
+              "wireType": "Boolean",
+              "required": false,
+              "longName": "--force",
+              "help": "Apply despite local edits or a feed rollback for this run only.",
+              "effect": "Write",
+              "control": "Text"
+            }
+          ],
+          "description": "Reads each tracked feed, applies newer revisions under the consent recorded at follow time, and reports per-profile outcomes. This is the explicit manual run, so it applies every tracked profile; the background timer applies only profiles with auto-apply on. A failed profile keeps its previous generation. The desktop shell runs 'share sync --check' when its page opens.",
+          "examples": [
+            "rl share sync",
+            "rl share sync --check",
+            "rl share sync Coop --force"
+          ],
+          "execution": "LongRunning",
+          "payloadType": "LauncherShareSyncView",
+          "visibility": "Normal"
+        }
+      },
+      {
+        "plugin": "re.product.sharing",
+        "id": "re.product/share.targets",
+        "route": "re.product.share.targets",
+        "path": [
+          "share",
+          "targets"
+        ],
+        "declaration": {
+          "id": "re.product/share.targets",
+          "summary": "List local targets a shared profile can capture",
+          "stability": "Stable",
+          "params": [],
+          "examples": [
+            "rl share targets"
+          ],
+          "execution": "ReadOnly",
+          "payloadType": "LauncherShareTargetList",
+          "visibility": "Normal"
+        }
+      },
+      {
+        "plugin": "re.product.sharing",
+        "id": "re.product/share.update",
+        "route": "re.product.share.update",
+        "path": [
+          "share",
+          "update"
+        ],
+        "declaration": {
+          "id": "re.product/share.update",
+          "summary": "Check or apply a followed profile's next revision",
+          "stability": "Stable",
+          "params": [
+            {
+              "name": "profile",
+              "kind": "Argument",
+              "wireType": "String",
+              "required": true,
+              "position": 0,
+              "help": "Profile name or id.",
+              "effect": "None",
+              "control": "Text"
+            },
+            {
+              "name": "check",
+              "kind": "Flag",
+              "wireType": "Boolean",
+              "required": false,
+              "longName": "--check",
+              "help": "Only read the feed and report the relative state; exit 0 when the check completed, 1 only when the feed could not be read.",
+              "effect": "None",
+              "control": "Text"
+            },
+            {
+              "name": "force",
+              "kind": "Flag",
+              "wireType": "Boolean",
+              "required": false,
+              "longName": "--force",
+              "help": "Apply despite local edits or a feed rollback for this run only.",
+              "effect": "Write",
+              "control": "Text"
+            }
+          ],
+          "description": "Without --check this reads the feed and applies a newer revision using the consent recorded at follow time. Local edits stop an automatic apply unless --force is passed for this run.",
+          "examples": [
+            "rl share update Coop --check",
+            "rl share update Coop"
+          ],
+          "execution": "LongRunning",
+          "payloadType": "LauncherShareCheckView",
+          "visibility": "Normal"
+        }
+      }
+    ],
+    "dynamicCommands": [],
+    "diagnostics": []
+  }
+}

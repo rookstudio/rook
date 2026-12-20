@@ -9,7 +9,7 @@ namespace Re.Host;
 /// <summary>The extension-point broker: registers plugins, resolves contributions against
 /// per-point policy and trust, and activates plugins. Re.Host is internal to the platform —
 /// plugins never reference it.</summary>
-public sealed class PluginHost
+public sealed partial class PluginHost
 {
     private readonly ComponentStore _store;
     private readonly IEvents _events;

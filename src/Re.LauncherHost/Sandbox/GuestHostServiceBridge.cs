@@ -1,6 +1,8 @@
 using System.Collections.Immutable;
 using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -22,10 +24,13 @@ internal sealed class GuestHostServiceBridge
 {
     internal const int MaxArgumentBytes = 256 * 1024;
     internal const int MaxHttpRequestBodyBytes = 24 * 1024;
-    internal const int MaxHttpResponseBodyBytes = 32 * 1024;
+    internal const int MaxHttpResponseBodyBytes = 4 * 1024 * 1024;
+    internal const int HttpResponseChunkBytes = 16 * 1024;
     internal const int MaxHttpHeaders = 128;
     internal const int MaxHttpHeaderValueBytes = 8 * 1024;
+    internal const int MaxHttpHeaderBytes = 16 * 1024;
     internal const int MaxHttpUrlBytes = 8 * 1024;
+    internal const int MaxHttpContinuations = 4;
     internal const int MaxErrorMessageBytes = 512;
 
     private static readonly TimeSpan HttpTimeout = TimeSpan.FromSeconds(15);
@@ -40,6 +45,7 @@ internal sealed class GuestHostServiceBridge
         PooledConnectionIdleTimeout = TimeSpan.FromSeconds(30),
         MaxConnectionsPerServer = 4,
         MaxResponseHeadersLength = 64,
+        ConnectCallback = ConnectPublicAddressAsync,
     })
     {
         Timeout = Timeout.InfiniteTimeSpan,
@@ -74,6 +80,9 @@ internal sealed class GuestHostServiceBridge
     private readonly HttpClient _http;
     private readonly HashSet<string> _ownedProcessSessions = new(StringComparer.Ordinal);
     private readonly object _processSessionGate = new();
+    private readonly Dictionary<string, HttpContinuation> _httpContinuations =
+        new(StringComparer.Ordinal);
+    private readonly object _httpContinuationGate = new();
 
     internal GuestHostServiceBridge(
         ModuleServices services,
@@ -105,6 +114,8 @@ internal sealed class GuestHostServiceBridge
             return request.Operation switch
             {
                 "http.request" => await HttpRequestAsync(request.Arguments, ct).ConfigureAwait(false),
+                "http.read" => HttpRead(request.Arguments),
+                "http.close" => HttpClose(request.Arguments),
                 "gate.launch" => await LaunchGateAsync(request.Arguments, ct).ConfigureAwait(false),
                 "gate.update" => await UpdateGateAsync(request.Arguments, ct).ConfigureAwait(false),
                 "external-play.begin" => await ExternalPlayBeginAsync(request.Arguments, ct)
@@ -142,6 +153,32 @@ internal sealed class GuestHostServiceBridge
                 "account.select" => throw Refuse(
                     "host.grant-denied",
                     "Account selection changes are host-owned and require an explicit host action."),
+                "play-stats.current" => await PlayStatsCurrentAsync(request.Arguments, ct)
+                    .ConfigureAwait(false),
+                "play-stats.running" => await PlayStatsRunningAsync(request.Arguments, ct)
+                    .ConfigureAwait(false),
+                "play-stats.running-for" => await PlayStatsRunningForAsync(request.Arguments, ct)
+                    .ConfigureAwait(false),
+                "play-stats.session" => await PlayStatsSessionAsync(request.Arguments, ct)
+                    .ConfigureAwait(false),
+                "play-stats.sessions" => await PlayStatsSessionsAsync(request.Arguments, ct)
+                    .ConfigureAwait(false),
+                "play-stats.game" => await PlayStatsGameAsync(request.Arguments, ct)
+                    .ConfigureAwait(false),
+                "play-stats.games" => await PlayStatsGamesAsync(request.Arguments, ct)
+                    .ConfigureAwait(false),
+                "play-stats.summary" => await PlayStatsSummaryAsync(request.Arguments, ct)
+                    .ConfigureAwait(false),
+                "settings.list" => await SettingsListAsync(request.Arguments, ct)
+                    .ConfigureAwait(false),
+                "settings.get" => await SettingsGetAsync(request.Arguments, ct)
+                    .ConfigureAwait(false),
+                "launch-output.latest" => await LaunchOutputLatestAsync(request.Arguments, ct)
+                    .ConfigureAwait(false),
+                "content-references.list" => await ContentReferencesListAsync(
+                        request.Arguments,
+                        ct)
+                    .ConfigureAwait(false),
                 "prompt.confirm" => await PromptConfirmAsync(request.Arguments, ct)
                     .ConfigureAwait(false),
                 "prompt.ask" => await PromptAskAsync(request.Arguments, ct).ConfigureAwait(false),
@@ -280,10 +317,173 @@ internal sealed class GuestHostServiceBridge
                 .ConfigureAwait(false);
         }
 
-        return Reply(new HttpResponseOutput(
+        return Reply(CreateHttpResponseOutput(status, responseHeaders, responseBody));
+    }
+
+    private SandboxHostCallOutcome HttpRead(string arguments)
+    {
+        var input = ReadArguments<HttpChunkInput>(arguments);
+        if (string.IsNullOrWhiteSpace(input.ContinuationId)
+            || input.ContinuationId.Length > 128
+            || HasControl(input.ContinuationId))
+        {
+            throw Refuse("host.invalid-request", "HTTP continuation id is invalid.");
+        }
+
+        byte[] chunk;
+        bool more;
+        lock (_httpContinuationGate)
+        {
+            if (!_httpContinuations.TryGetValue(input.ContinuationId, out var state))
+                throw Refuse("host.http-stream-not-found", "HTTP response continuation no longer exists.");
+            var remaining = state.Body.Length - state.Offset;
+            var take = Math.Min(HttpResponseChunkBytes, remaining);
+            chunk = state.Body.AsSpan(state.Offset, take).ToArray();
+            state.Offset += take;
+            more = state.Offset < state.Body.Length;
+            if (!more)
+                _httpContinuations.Remove(input.ContinuationId);
+        }
+
+        return Reply(new HttpChunkOutput(Convert.ToBase64String(chunk), more));
+    }
+
+    private SandboxHostCallOutcome HttpClose(string arguments)
+    {
+        var input = ReadArguments<HttpChunkInput>(arguments);
+        if (string.IsNullOrWhiteSpace(input.ContinuationId)
+            || input.ContinuationId.Length > 128
+            || HasControl(input.ContinuationId))
+        {
+            throw Refuse("host.invalid-request", "HTTP continuation id is invalid.");
+        }
+
+        lock (_httpContinuationGate)
+            _httpContinuations.Remove(input.ContinuationId);
+        return ReplyElement(null);
+    }
+
+    private HttpResponseOutput CreateHttpResponseOutput(
+        int status,
+        IReadOnlyList<HttpHeaderOutput> headers,
+        byte[] body)
+    {
+        if (body.Length <= HttpResponseChunkBytes)
+        {
+            return new HttpResponseOutput(
+                status,
+                headers,
+                body.Length == 0 ? null : Convert.ToBase64String(body));
+        }
+
+        var continuationId = Convert.ToHexString(RandomNumberGenerator.GetBytes(16))
+            .ToLowerInvariant();
+        var firstChunk = body.AsSpan(0, HttpResponseChunkBytes).ToArray();
+        lock (_httpContinuationGate)
+        {
+            while (_httpContinuations.Count >= MaxHttpContinuations)
+            {
+                var oldest = _httpContinuations.Keys.First();
+                _httpContinuations.Remove(oldest);
+            }
+
+            _httpContinuations[continuationId] = new HttpContinuation(
+                body,
+                HttpResponseChunkBytes);
+        }
+
+        return new HttpResponseOutput(
             status,
-            responseHeaders,
-            responseBody.Length == 0 ? null : Convert.ToBase64String(responseBody)));
+            headers,
+            Convert.ToBase64String(firstChunk),
+            continuationId);
+    }
+
+    private sealed class HttpContinuation(byte[] body, int offset)
+    {
+        internal byte[] Body { get; } = body;
+
+        internal int Offset { get; set; } = offset;
+    }
+
+    private static async ValueTask<Stream> ConnectPublicAddressAsync(
+        SocketsHttpConnectionContext context,
+        CancellationToken cancellationToken)
+    {
+        var host = context.DnsEndPoint.Host;
+        var port = context.DnsEndPoint.Port;
+        IPAddress[] addresses;
+        try
+        {
+            addresses = IPAddress.TryParse(host, out var literal)
+                ? [literal]
+                : await Dns.GetHostAddressesAsync(host, cancellationToken).ConfigureAwait(false);
+        }
+        catch (SocketException exception)
+        {
+            throw new HttpRequestException("The granted HTTP origin host could not be resolved.", exception);
+        }
+
+        foreach (var address in addresses)
+        {
+            if (!IsPublicAddress(address))
+                continue;
+            var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp)
+            {
+                NoDelay = true,
+            };
+            try
+            {
+                await socket.ConnectAsync(new IPEndPoint(address, port), cancellationToken)
+                    .ConfigureAwait(false);
+                return new NetworkStream(socket, ownsSocket: true);
+            }
+            catch
+            {
+                socket.Dispose();
+            }
+        }
+
+        throw new HttpRequestException(
+            "The granted HTTP origin did not resolve to a public routable address.");
+    }
+
+    internal static bool IsPublicAddress(IPAddress address)
+    {
+        if (address.AddressFamily == AddressFamily.InterNetworkV6
+            && address.IsIPv4MappedToIPv6)
+        {
+            address = address.MapToIPv4();
+        }
+
+        if (address.AddressFamily == AddressFamily.InterNetwork)
+        {
+            var bytes = address.GetAddressBytes();
+            return !(bytes[0] == 0
+                || bytes[0] == 10
+                || (bytes[0] == 100 && bytes[1] is >= 64 and <= 127)
+                || bytes[0] == 127
+                || (bytes[0] == 169 && bytes[1] == 254)
+                || (bytes[0] == 172 && bytes[1] is >= 16 and <= 31)
+                || (bytes[0] == 192 && bytes[1] == 0 && bytes[2] is 0 or 2)
+                || (bytes[0] == 192 && bytes[1] == 168)
+                || (bytes[0] == 198 && bytes[1] == 51 && bytes[2] == 100)
+                || (bytes[0] == 203 && bytes[1] == 0 && bytes[2] == 113)
+                || bytes[0] >= 224);
+        }
+
+        if (address.AddressFamily != AddressFamily.InterNetworkV6)
+            return false;
+        if (address.Equals(IPAddress.IPv6Any) || address.Equals(IPAddress.IPv6Loopback))
+            return false;
+        var v6 = address.GetAddressBytes();
+        return !((v6[0] == 0xFC || v6[0] == 0xFD)
+            || (v6[0] == 0xFE && (v6[1] & 0xC0) == 0x80)
+            || (v6[0] == 0xFF)
+            || (v6[0] == 0x20 && v6[1] == 0x01 && (v6[2] == 0x0D && v6[3] == 0xB8
+                || v6[2] == 0x00 && v6[3] == 0x00))
+            || (v6[0] == 0x20 && v6[1] == 0x02)
+            || v6[0] == 0x01 && v6[1] == 0x00 && v6[2] == 0 && v6[3] == 0);
     }
 
     private bool IsOriginGranted(Uri uri)
@@ -321,6 +521,7 @@ internal sealed class GuestHostServiceBridge
         System.Net.Http.Headers.HttpHeaders source,
         List<HttpHeaderOutput> target)
     {
+        var totalBytes = 0;
         foreach (var header in source)
         {
             if (ForbiddenHttpResponseHeaders.Contains(header.Key))
@@ -331,6 +532,16 @@ internal sealed class GuestHostServiceBridge
             if (target.Count >= MaxHttpHeaders)
                 throw Refuse("host.operation-failed", "HTTP response has too many headers.");
             ValidateHeader(new HttpHeaderInput(header.Key, values), requestHeaders: false);
+            totalBytes += Encoding.UTF8.GetByteCount(header.Key);
+            foreach (var value in values)
+                totalBytes += Encoding.UTF8.GetByteCount(value);
+            if (totalBytes > MaxHttpHeaderBytes)
+            {
+                throw Refuse(
+                    "host.operation-failed",
+                    "HTTP response headers exceed the guest bound.");
+            }
+
             target.Add(new HttpHeaderOutput(header.Key, values));
         }
     }
@@ -830,6 +1041,133 @@ internal sealed class GuestHostServiceBridge
         return final is null ? fullPath : Path.GetFullPath(final.FullName);
     }
 
+    private async Task<SandboxHostCallOutcome> PlayStatsCurrentAsync(
+        string arguments,
+        CancellationToken ct)
+    {
+        var input = ReadArguments<OptionalGameInput>(arguments);
+        ValidateOptionalEntityId(input.GameId, "gameId");
+        var stats = RequireService<IPlayStats>();
+        return OptionalReply(
+            await stats.CurrentAsync(input.GameId, ct).ConfigureAwait(false));
+    }
+
+    private async Task<SandboxHostCallOutcome> PlayStatsRunningAsync(
+        string arguments,
+        CancellationToken ct)
+    {
+        _ = ReadArguments<EmptyInput>(arguments);
+        var stats = RequireService<IPlayStats>();
+        return Reply(await stats.RunningAsync(ct).ConfigureAwait(false));
+    }
+
+    private async Task<SandboxHostCallOutcome> PlayStatsRunningForAsync(
+        string arguments,
+        CancellationToken ct)
+    {
+        var input = ReadArguments<RunningForInput>(arguments);
+        RequireText(input.GameId, "gameId", 256);
+        ValidateOptionalEntityId(input.InstanceId, "instanceId");
+        var stats = RequireService<IPlayStats>();
+        return OptionalReply(
+            await stats.RunningForAsync(input.GameId, input.InstanceId, ct).ConfigureAwait(false));
+    }
+
+    private async Task<SandboxHostCallOutcome> PlayStatsSessionAsync(
+        string arguments,
+        CancellationToken ct)
+    {
+        var input = ReadArguments<SessionIdInput>(arguments);
+        RequireText(input.SessionId, "sessionId", 256);
+        var stats = RequireService<IPlayStats>();
+        return OptionalReply(
+            await stats.GetSessionAsync(input.SessionId, ct).ConfigureAwait(false));
+    }
+
+    private async Task<SandboxHostCallOutcome> PlayStatsSessionsAsync(
+        string arguments,
+        CancellationToken ct)
+    {
+        var query = ReadArguments<PlaySessionQuery>(arguments);
+        var stats = RequireService<IPlayStats>();
+        return Reply(await stats.SessionsAsync(query, ct).ConfigureAwait(false));
+    }
+
+    private async Task<SandboxHostCallOutcome> PlayStatsGameAsync(
+        string arguments,
+        CancellationToken ct)
+    {
+        var input = ReadArguments<GameIdInput>(arguments);
+        RequireText(input.GameId, "gameId", 256);
+        var stats = RequireService<IPlayStats>();
+        return OptionalReply(
+            await stats.GetGameAsync(input.GameId, ct).ConfigureAwait(false));
+    }
+
+    private async Task<SandboxHostCallOutcome> PlayStatsGamesAsync(
+        string arguments,
+        CancellationToken ct)
+    {
+        _ = ReadArguments<EmptyInput>(arguments);
+        var stats = RequireService<IPlayStats>();
+        return Reply(await stats.ListGamesAsync(ct).ConfigureAwait(false));
+    }
+
+    private async Task<SandboxHostCallOutcome> PlayStatsSummaryAsync(
+        string arguments,
+        CancellationToken ct)
+    {
+        _ = ReadArguments<EmptyInput>(arguments);
+        var stats = RequireService<IPlayStats>();
+        return Reply(await stats.SummaryAsync(ct).ConfigureAwait(false));
+    }
+
+    private async Task<SandboxHostCallOutcome> SettingsListAsync(
+        string arguments,
+        CancellationToken ct)
+    {
+        _ = ReadArguments<EmptyInput>(arguments);
+        var settings = RequireService<ISettingsService>();
+        return Reply(await settings.ListAsync(ct).ConfigureAwait(false));
+    }
+
+    private async Task<SandboxHostCallOutcome> SettingsGetAsync(
+        string arguments,
+        CancellationToken ct)
+    {
+        var input = ReadArguments<SettingsKeyInput>(arguments);
+        RequireText(input.Key, "key", 128);
+        var settings = RequireService<ISettingsService>();
+        return Reply(await settings.GetAsync(input.Key, ct).ConfigureAwait(false));
+    }
+
+    private async Task<SandboxHostCallOutcome> LaunchOutputLatestAsync(
+        string arguments,
+        CancellationToken ct)
+    {
+        var input = ReadArguments<RunningForInput>(arguments);
+        RequireText(input.GameId, "gameId", 256);
+        ValidateOptionalEntityId(input.InstanceId, "instanceId");
+        var outputs = RequireService<ILaunchSessionOutputs>();
+        return OptionalReply(
+            await outputs.LatestAsync(input.GameId, input.InstanceId, ct).ConfigureAwait(false));
+    }
+
+    private async Task<SandboxHostCallOutcome> ContentReferencesListAsync(
+        string arguments,
+        CancellationToken ct)
+    {
+        _ = ReadArguments<EmptyInput>(arguments);
+        var references = RequireService<IContentReferences>();
+        return Reply(await references.ListReferencedAsync(ct).ConfigureAwait(false));
+    }
+
+    private static void ValidateOptionalEntityId(string? value, string label)
+    {
+        if (value is not null)
+            RequireText(value, label, 256);
+    }
+
     private async Task<SandboxHostCallOutcome> AccountGetAsync(
         string arguments,
         CancellationToken ct)
@@ -1186,10 +1524,28 @@ internal sealed class GuestHostServiceBridge
     public sealed record HttpResponseOutput(
         int Status,
         IReadOnlyList<HttpHeaderOutput> Headers,
-        string? BodyBase64);
+        string? BodyBase64,
+        string? ContinuationId = null);
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record HttpChunkInput(string ContinuationId);
+
+    public sealed record HttpChunkOutput(string? BodyBase64, bool More);
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record GameGateInput(string GameId, string? InstanceId);
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record OptionalGameInput(string? GameId);
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record GameIdInput(string GameId);
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record RunningForInput(string GameId, string? InstanceId);
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record SettingsKeyInput(string Key);
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record SessionIdInput(string SessionId);

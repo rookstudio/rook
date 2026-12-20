@@ -20,7 +20,13 @@ internal sealed record GuestHttpRequest(
 internal sealed record GuestHttpResponse(
     int Status,
     IReadOnlyList<GuestHttpHeader> Headers,
-    string? BodyBase64 = null);
+    string? BodyBase64 = null,
+    string? ContinuationId = null);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record GuestHttpChunk(
+    string? BodyBase64,
+    bool More);
 
 /// <summary><see cref="HttpMessageHandler"/> that sends every request through the host transport
 /// operation <c>http.request</c>. No ambient socket, proxy, cookie container or DNS lookup is
@@ -29,7 +35,7 @@ internal sealed record GuestHttpResponse(
 internal sealed class GuestHttpMessageHandler : HttpMessageHandler
 {
     internal const int MaxRequestBodyBytes = 24 * 1024;
-    internal const int MaxResponseBodyBytes = 32 * 1024;
+    internal const int MaxResponseBodyBytes = 4 * 1024 * 1024;
     internal const int MaxHeaders = 128;
     internal const int MaxHeaderNameBytes = 256;
     internal const int MaxHeaderValueBytes = 8 * 1024;
@@ -143,49 +149,164 @@ internal sealed class GuestHttpMessageHandler : HttpMessageHandler
             throw new HttpRequestException("The host HTTP response status or headers are invalid.");
         }
 
-        byte[] bytes;
+        var continuationId = response.ContinuationId;
+        var continuationActive = !string.IsNullOrEmpty(continuationId);
         try
         {
+            byte[] bytes;
             if (string.IsNullOrEmpty(response.BodyBase64))
             {
                 bytes = [];
             }
             else
             {
-                var maxEncoded = ((_maxResponseBodyBytes + 2) / 3) * 4;
-                if (response.BodyBase64.Length > maxEncoded)
-                    throw new HttpRequestException(
-                        $"Guest HTTP response body exceeds {_maxResponseBodyBytes} bytes.");
-                bytes = Convert.FromBase64String(response.BodyBase64);
+                bytes = DecodeBody(response.BodyBase64, _maxResponseBodyBytes);
             }
+
+            if (continuationActive)
+            {
+                if (continuationId is not { Length: > 0 and <= 128 }
+                    || GuestJson.HasControl(continuationId))
+                {
+                    throw new HttpRequestException("The host HTTP continuation id is invalid.");
+                }
+
+                using var buffer = new MemoryStream(bytes.Length + 1024);
+                buffer.Write(bytes, 0, bytes.Length);
+                while (true)
+                {
+                    JsonElement? chunkValue;
+                    try
+                    {
+                        chunkValue = await _caller.CallAsync(
+                                "http.read",
+                                null,
+                                new { continuationId },
+                                timeoutCts.Token)
+                            .ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException exception) when (
+                        !cancellationToken.IsCancellationRequested
+                        && timeoutCts.IsCancellationRequested)
+                    {
+                        throw new TaskCanceledException(
+                            $"Guest HTTP request timed out after {_timeout.TotalSeconds:0.###} seconds.",
+                            exception,
+                            timeoutCts.Token);
+                    }
+                    catch (GuestHostCallException exception)
+                    {
+                        throw new HttpRequestException(
+                            $"Host refused the HTTP response chunk ({exception.ErrorCode}): {exception.ErrorMessage}",
+                            exception);
+                    }
+
+                    if (chunkValue is null)
+                        throw new HttpRequestException("The host HTTP response chunk is missing.");
+                    GuestHttpChunk? chunk;
+                    try
+                    {
+                        chunk = JsonSerializer.Deserialize<GuestHttpChunk>(
+                            chunkValue.Value,
+                            GuestJson.Options);
+                    }
+                    catch (JsonException exception)
+                    {
+                        throw new HttpRequestException("The host HTTP response chunk is malformed.", exception);
+                    }
+
+                    if (chunk is null)
+                        throw new HttpRequestException("The host HTTP response chunk is malformed.");
+                    if (!string.IsNullOrEmpty(chunk.BodyBase64))
+                    {
+                        var remaining = _maxResponseBodyBytes - checked((int)buffer.Length);
+                        if (remaining < 0)
+                        {
+                            throw new HttpRequestException(
+                                $"Guest HTTP response body exceeds {_maxResponseBodyBytes} bytes.");
+                        }
+
+                        var part = DecodeBody(chunk.BodyBase64, remaining);
+                        buffer.Write(part, 0, part.Length);
+                    }
+
+                    if (!chunk.More)
+                    {
+                        continuationActive = false;
+                        break;
+                    }
+                }
+
+                bytes = buffer.ToArray();
+            }
+
+            var message = new HttpResponseMessage((HttpStatusCode)response.Status)
+            {
+                Content = new ByteArrayContent(bytes),
+                RequestMessage = request,
+                Version = request.Version,
+            };
+            foreach (var header in response.Headers)
+            {
+                ValidateHeader(header);
+                if (string.Equals(header.Name, "Content-Length", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (!message.Headers.TryAddWithoutValidation(header.Name, header.Values)
+                    && !message.Content.Headers.TryAddWithoutValidation(header.Name, header.Values))
+                {
+                    throw new HttpRequestException($"Host HTTP response header '{header.Name}' is invalid.");
+                }
+            }
+
+            return message;
+        }
+        finally
+        {
+            if (continuationActive && !string.IsNullOrEmpty(continuationId))
+                await CloseContinuationAsync(continuationId).ConfigureAwait(false);
+        }
+    }
+
+    private async Task CloseContinuationAsync(string continuationId)
+    {
+        try
+        {
+            using var closeCts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            await _caller.CallDiscardAsync(
+                    "http.close",
+                    null,
+                    new { continuationId },
+                    closeCts.Token)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (
+            exception is GuestHostCallException
+                or OperationCanceledException
+                or HttpRequestException)
+        {
+        }
+    }
+
+    private static byte[] DecodeBody(string? bodyBase64, int maxBytes)
+    {
+        if (string.IsNullOrEmpty(bodyBase64))
+            return [];
+        try
+        {
+            var maxEncoded = ((maxBytes + 2) / 3) * 4;
+            if (bodyBase64.Length > maxEncoded)
+                throw new HttpRequestException(
+                    $"Guest HTTP response body exceeds {maxBytes} bytes.");
+            var bytes = Convert.FromBase64String(bodyBase64);
+            if (bytes.Length > maxBytes)
+                throw new HttpRequestException(
+                    $"Guest HTTP response body exceeds {maxBytes} bytes.");
+            return bytes;
         }
         catch (FormatException exception)
         {
             throw new HttpRequestException("The host HTTP response body is not valid base64.", exception);
         }
-
-        if (bytes.Length > _maxResponseBodyBytes)
-            throw new HttpRequestException($"Guest HTTP response body exceeds {_maxResponseBodyBytes} bytes.");
-
-        var message = new HttpResponseMessage((HttpStatusCode)response.Status)
-        {
-            Content = new ByteArrayContent(bytes),
-            RequestMessage = request,
-            Version = request.Version,
-        };
-        foreach (var header in response.Headers)
-        {
-            ValidateHeader(header);
-            if (string.Equals(header.Name, "Content-Length", StringComparison.OrdinalIgnoreCase))
-                continue;
-            if (!message.Headers.TryAddWithoutValidation(header.Name, header.Values)
-                && !message.Content.Headers.TryAddWithoutValidation(header.Name, header.Values))
-            {
-                throw new HttpRequestException($"Host HTTP response header '{header.Name}' is invalid.");
-            }
-        }
-
-        return message;
     }
 
     private static async Task<byte[]> ReadContentBoundedAsync(

@@ -285,3 +285,10 @@ without echoing untrusted content.
 `ModuleSandboxGrants.Summarize()` returns deterministic, bounded noun-only lines for passive
 inspection, such as `state settings (1048576 bytes)`, `origin api -> https://example.com:443/v1`
 or `export install-root -> root`, appending `(optional)` when declared optional.
+
+Guest admission does not treat the declaration as authority. Every non-empty declaration is
+fingerprinted with the verified package snapshot, resolved read-only root paths and host-owned
+storage roots; an interactive session asks the operator to approve that exact fingerprint and
+stores the decision under the profile's `data/rook/sandbox/grant-approvals.json` with owner-only
+permissions. Non-interactive and daemon runs fail closed until the same fingerprint was approved,
+and any package, grant or resolved-path change requires a new approval.

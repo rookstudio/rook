@@ -97,6 +97,26 @@ public sealed class GuestHostServiceBridgeTests
         plainHttp.Code.Should().Be("host.grant-denied");
     }
 
+    [Theory]
+    [InlineData("127.0.0.1", false)]
+    [InlineData("10.1.2.3", false)]
+    [InlineData("172.16.0.1", false)]
+    [InlineData("192.168.1.1", false)]
+    [InlineData("169.254.169.254", false)]
+    [InlineData("100.64.0.1", false)]
+    [InlineData("224.0.0.1", false)]
+    [InlineData("::1", false)]
+    [InlineData("fc00::1", false)]
+    [InlineData("fe80::1", false)]
+    [InlineData("::ffff:127.0.0.1", false)]
+    [InlineData("93.184.216.34", true)]
+    [InlineData("2606:2800:220:1:248:1893:25c8:1946", true)]
+    public void GuestHttpGuardRejectsPrivateAndLocalTargets(string address, bool expected)
+    {
+        GuestHostServiceBridge.IsPublicAddress(IPAddress.Parse(address))
+            .Should().Be(expected);
+    }
+
     [Fact]
     public async Task JavaInspectRequiresJavaInsideGrantedReadRoot()
     {
@@ -136,6 +156,105 @@ public sealed class GuestHostServiceBridgeTests
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task LargeHttpResponsesStreamThroughBoundedChunks()
+    {
+        var payload = new byte[40_000];
+        for (var index = 0; index < payload.Length; index++)
+            payload[index] = (byte)(index % 251);
+        var handler = new RecordingHttpHandler(payload);
+        var services = new ModuleServices();
+        var bridge = CreateBridge(
+            services,
+            grantsJson: """
+                {"schemaVersion":1,"origins":[{"name":"api","host":"api.example.com"}]}
+                """,
+            ownedGames: [],
+            http: new HttpClient(handler));
+
+        var first = await Call(
+            bridge,
+            "http.request",
+            """{"method":"GET","url":"https://api.example.com/data","headers":[]}""");
+        first.Succeeded.Should().BeTrue();
+        var firstReply = GuestHostReplyCodec.Parse(first.Value!);
+        var continuation = firstReply.Value!.Value.GetProperty("continuationId").GetString();
+        continuation.Should().NotBeNullOrWhiteSpace();
+        using var stream = new MemoryStream();
+        var firstChunk = Convert.FromBase64String(
+            firstReply.Value!.Value.GetProperty("bodyBase64").GetString()!);
+        stream.Write(firstChunk);
+
+        var reads = 0;
+        while (true)
+        {
+            var chunkReply = await Call(
+                bridge,
+                "http.read",
+                JsonSerializer.Serialize(new { continuationId = continuation }));
+            chunkReply.Succeeded.Should().BeTrue();
+            var chunk = GuestHostReplyCodec.Parse(chunkReply.Value!);
+            var body = chunk.Value!.Value.GetProperty("bodyBase64").GetString();
+            if (body is not null)
+                stream.Write(Convert.FromBase64String(body));
+            reads++;
+            if (!chunk.Value!.Value.GetProperty("more").GetBoolean())
+                break;
+            reads.Should().BeLessThan(16);
+        }
+
+        reads.Should().BeGreaterThan(0);
+        stream.ToArray().Should().Equal(payload);
+        var closed = await Call(
+            bridge,
+            "http.close",
+            JsonSerializer.Serialize(new { continuationId = continuation }));
+        closed.Succeeded.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ReadOnlyHostServicesForwardWithoutMutation()
+    {
+        var services = new ModuleServices();
+        services.Provide<IPlayStats>(new FakePlayStats());
+        services.Provide<ISettingsService>(new FakeSettings());
+        services.Provide<ILaunchSessionOutputs>(new FakeLaunchOutputs());
+        services.Provide<IContentReferences>(new FakeContentReferences());
+        var bridge = CreateBridge(
+            services,
+            grantsJson: """{"schemaVersion":1}""",
+            ownedGames: []);
+
+        var running = await Call(bridge, "play-stats.running", "{}");
+        running.Succeeded.Should().BeTrue();
+        GuestHostReplyCodec.Parse(running.Value!).Value!.Value.GetArrayLength()
+            .Should().Be(0);
+
+        var current = await Call(bridge, "play-stats.current", """{"gameId":"eco:test"}""");
+        current.Succeeded.Should().BeTrue();
+        GuestHostReplyCodec.Parse(current.Value!).Value.Should().BeNull();
+
+        var settings = await Call(bridge, "settings.list", "{}");
+        settings.Succeeded.Should().BeTrue();
+        GuestHostReplyCodec.Parse(settings.Value!).Value!.Value
+            .GetProperty("settings")[0].GetProperty("key").GetString()
+            .Should().Be("launch.consent");
+
+        var output = await Call(bridge, "launch-output.latest", """{"gameId":"eco:test","instanceId":null}""");
+        output.Succeeded.Should().BeTrue();
+        GuestHostReplyCodec.Parse(output.Value!).Value!.Value
+            .GetProperty("sessionId").GetString().Should().Be("ses-1");
+
+        var refs = await Call(bridge, "content-references.list", "{}");
+        refs.Succeeded.Should().BeTrue();
+        GuestHostReplyCodec.Parse(refs.Value!).Value!.Value[0].GetString()
+            .Should().Be("blob-a");
+
+        var invalid = await Call(bridge, "settings.get", """{"key":""}""");
+        invalid.Succeeded.Should().BeFalse();
+        invalid.Code.Should().Be("host.invalid-request");
     }
 
     [Fact]
@@ -330,6 +449,94 @@ public sealed class GuestHostServiceBridgeTests
             new SandboxHostCallRequest(operation, null, arguments),
             CancellationToken.None);
 
+    private sealed class FakePlayStats : IPlayStats
+    {
+        public Task<PlaySession?> CurrentAsync(string? gameId = null, CancellationToken ct = default) =>
+            Task.FromResult<PlaySession?>(null);
+
+        public Task<IReadOnlyList<PlaySession>> RunningAsync(CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<PlaySession>>([]);
+
+        public Task<PlaySession?> RunningForAsync(
+            string gameId,
+            string? instanceId = null,
+            CancellationToken ct = default) =>
+            Task.FromResult<PlaySession?>(null);
+
+        public Task<PlaySession?> GetSessionAsync(string sessionId, CancellationToken ct = default) =>
+            Task.FromResult<PlaySession?>(null);
+
+        public Task<PlaySessionList> SessionsAsync(
+            PlaySessionQuery query,
+            CancellationToken ct = default) =>
+            Task.FromException<PlaySessionList>(new NotSupportedException());
+
+        public Task<GameStats?> GetGameAsync(string gameId, CancellationToken ct = default) =>
+            Task.FromResult<GameStats?>(null);
+
+        public Task<IReadOnlyList<GameStats>> ListGamesAsync(CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<GameStats>>([]);
+
+        public Task<PlayStatsSummary> SummaryAsync(CancellationToken ct = default) =>
+            Task.FromException<PlayStatsSummary>(new NotSupportedException());
+
+        public Task<int> ReconcileAsync(CancellationToken ct = default) =>
+            Task.FromResult(0);
+
+        public Task ClearAsync(CancellationToken ct = default) => Task.CompletedTask;
+    }
+
+    private sealed class FakeSettings : ISettingsService
+    {
+        public Task<LauncherSettingsList> ListAsync(CancellationToken ct) =>
+            Task.FromResult(new LauncherSettingsList(
+            [
+                new LauncherSettingView(
+                    "launch.consent",
+                    "required",
+                    "default",
+                    "required",
+                    null,
+                    ["required", "off"]),
+            ]));
+
+        public Task<LauncherSettingView> GetAsync(string key, CancellationToken ct) =>
+            Task.FromResult(new LauncherSettingView(
+                key,
+                "required",
+                "default",
+                "required",
+                null,
+                ["required", "off"]));
+
+        public Task<LauncherSettingView> SetAsync(
+            string key,
+            string value,
+            CancellationToken ct) =>
+            Task.FromException<LauncherSettingView>(new NotSupportedException());
+    }
+
+    private sealed class FakeLaunchOutputs : ILaunchSessionOutputs
+    {
+        public Task<LaunchSessionOutput?> LatestAsync(
+            string gameId,
+            string? instanceId = null,
+            CancellationToken ct = default) =>
+            Task.FromResult<LaunchSessionOutput?>(new LaunchSessionOutput(
+                gameId,
+                instanceId,
+                "ses-1",
+                "/tmp/output.log",
+                0,
+                DateTimeOffset.UnixEpoch));
+    }
+
+    private sealed class FakeContentReferences : IContentReferences
+    {
+        public Task<IReadOnlyList<string>> ListReferencedAsync(CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<string>>(["blob-a"]);
+    }
+
     private sealed class FakeProcessSessions : IProcessSessions
     {
         public FakeProcessSession Session { get; } = new();
@@ -434,8 +641,10 @@ public sealed class GuestHostServiceBridgeTests
         }
     }
 
-    private sealed class RecordingHttpHandler : HttpMessageHandler
+    private sealed class RecordingHttpHandler(byte[]? body = null) : HttpMessageHandler
     {
+        private readonly byte[] _body = body ?? [1, 2, 3];
+
         public string? Method { get; private set; }
 
         public string? Uri { get; private set; }
@@ -463,7 +672,7 @@ public sealed class GuestHostServiceBridgeTests
                 : await request.Content.ReadAsStringAsync(cancellationToken);
             var response = new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = new ByteArrayContent([1, 2, 3]),
+                Content = new ByteArrayContent(_body),
             };
             response.Headers.TryAddWithoutValidation("X-Test", "ok");
             return response;

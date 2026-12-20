@@ -1,6 +1,6 @@
-Re.Cli.Tests=923+0
+Re.Cli.Tests=949+0
+Re.Sandbox.Guest.Tests=32+0
 Re.Platform.Local.Tests=186+0
-Re.Sandbox.Guest.Tests=28+0
 Re.Module.Sdk.Tests=273+0
 Re.Modules.Tests=277+0
 Re.Module.Analyzers.Tests=70+0

@@ -42,7 +42,7 @@ internal sealed class GuestModuleShim(
 
         foreach (var game in snapshot.Games)
         {
-            var proxy = new GuestGameStatusProxy(_session, game.Id, game.DisplayName);
+            var proxy = GuestGameStatusProxyFactory.Create(_session, game);
             if (!string.IsNullOrWhiteSpace(game.OwnerPluginId)
                 && pluginIds.Contains(game.OwnerPluginId))
             {
@@ -135,20 +135,447 @@ internal sealed class GuestPluginProxy : IPlugin
 }
 
 /// <summary>Host game-status proxy backed by the latest host-owned snapshot from the guest
-/// registration worker. Passive reads never launch a worker.</summary>
-internal sealed class GuestGameStatusProxy(
-    GuestModuleSession session,
-    string id,
-    string displayName) : IGameStatus
+/// registration worker. Passive status reads never launch a worker; optional capability members
+/// dispatch fresh confined workers per call.</summary>
+internal class GuestGameStatusProxy(GuestGameCapabilityCore core) : IGameStatus, IGuestCapabilityProxy
 {
-    public string Id { get; } = id;
+    public string Id => Core.GameId;
 
-    public string DisplayName { get; } = displayName;
+    public string DisplayName => Core.DisplayName;
+
+    public GuestGameCapabilityCore Core { get; } = core;
 
     public Task<GameStatus> InspectAsync(CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        return Task.FromResult(session.StatusOrPlaceholder(Id));
+        return Task.FromResult(Core.InspectCached());
+    }
+}
+
+/// <summary>Metadata and worker-call core shared by every capability proxy shape. Properties
+/// come from the registration snapshot; interface methods start one fresh worker each.</summary>
+internal sealed class GuestGameCapabilityCore
+{
+    private readonly GuestModuleSession _session;
+    private readonly string _gameId;
+
+    internal GuestGameCapabilityCore(GuestModuleSession session, GuestGameSummary summary)
+    {
+        _session = session ?? throw new ArgumentNullException(nameof(session));
+        ArgumentNullException.ThrowIfNull(summary);
+        _gameId = summary.Id;
+        DisplayName = summary.DisplayName;
+        RequiresCurrentVersion = summary.RequiresCurrentVersion;
+        ExternalStores = summary.ExternalStores is { Count: > 0 } stores
+            ? [.. stores]
+            : [];
+    }
+
+    internal string GameId => _gameId;
+
+    internal string DisplayName { get; }
+
+    internal bool RequiresCurrentVersion { get; }
+
+    internal IReadOnlyList<string> ExternalStores { get; }
+
+    internal GameStatus InspectCached() => _session.StatusOrPlaceholder(_gameId);
+
+    internal Task<GameUpdateCheck> UpdateCheckAsync(string? instanceId, CancellationToken ct) =>
+        InvokeAsync<GameUpdateCheck>(GuestCapabilityNames.Update, "check", ct, instanceId);
+
+    internal Task<GameUpdateResult> UpdateApplyAsync(GameUpdateRequest request, CancellationToken ct) =>
+        InvokeAsync<GameUpdateResult>(GuestCapabilityNames.Update, "apply", ct, request);
+
+    internal Task<GameVerifyResult> VerifyAsync(string? instanceId, CancellationToken ct) =>
+        InvokeAsync<GameVerifyResult>(GuestCapabilityNames.Verify, "verify", ct, instanceId);
+
+    internal Task<GameVerifyResult> RepairAsync(GameRepairRequest request, CancellationToken ct) =>
+        InvokeAsync<GameVerifyResult>(GuestCapabilityNames.Verify, "repair", ct, request);
+
+    internal Task<IReadOnlyList<DiagnosticSource>> ListSourcesAsync(
+        string instanceId,
+        CancellationToken ct) =>
+        InvokeAsync<IReadOnlyList<DiagnosticSource>>(
+            GuestCapabilityNames.Diagnostics, "listSources", ct, instanceId);
+
+    internal Task<DiagnosticReport> DiagnoseAsync(DiagnosticRequest request, CancellationToken ct) =>
+        InvokeAsync<DiagnosticReport>(GuestCapabilityNames.Diagnostics, "diagnose", ct, request);
+
+    internal Task<IReadOnlyList<CaptureRoot>> ListRootsAsync(
+        CaptureSourceRequest request,
+        CancellationToken ct) =>
+        InvokeAsync<IReadOnlyList<CaptureRoot>>(
+            GuestCapabilityNames.Capture, "listRoots", ct, request);
+
+    private async Task<T> InvokeAsync<T>(
+        string capability,
+        string method,
+        CancellationToken ct,
+        params object?[] arguments)
+        where T : class
+    {
+        var elements = new JsonElement[arguments.Length];
+        for (var index = 0; index < arguments.Length; index++)
+        {
+            elements[index] = JsonSerializer.SerializeToElement(
+                arguments[index],
+                arguments[index]?.GetType() ?? typeof(object),
+                GuestModuleSession.JsonOptions);
+        }
+
+        var reply = await _session.InvokeGameCapabilityAsync(
+                _gameId,
+                capability,
+                method,
+                elements,
+                ct)
+            .ConfigureAwait(false);
+        if (!reply.Ok)
+            throw MapFailure(reply, capability);
+        if (reply.Value is not { } value || value.ValueKind == JsonValueKind.Null)
+        {
+            throw new GuestModuleFailure(
+                "guest.invalid-result",
+                $"The guest game capability '{capability}.{method}' returned no result.");
+        }
+
+        try
+        {
+            return value.Deserialize<T>(GuestModuleSession.JsonOptions)
+                ?? throw new GuestModuleFailure(
+                    "guest.invalid-result",
+                    $"The guest game capability '{capability}.{method}' returned an empty result.");
+        }
+        catch (Exception exception) when (exception is JsonException or NotSupportedException)
+        {
+            throw new GuestModuleFailure(
+                "guest.invalid-result",
+                $"The guest game capability '{capability}.{method}' result is invalid: {exception.Message}");
+        }
+    }
+
+    private static Exception MapFailure(GuestHostCallReply reply, string capability)
+    {
+        var code = string.IsNullOrWhiteSpace(reply.ErrorCode)
+            ? "game.capability-failed"
+            : reply.ErrorCode;
+        var message = string.IsNullOrWhiteSpace(reply.ErrorMessage)
+            ? "The guest game capability failed."
+            : reply.ErrorMessage;
+        if ((capability is GuestCapabilityNames.Update or GuestCapabilityNames.Verify)
+            && code.StartsWith("game-update.", StringComparison.Ordinal))
+        {
+            return new GameUpdateException(code, message);
+        }
+        if (string.Equals(capability, GuestCapabilityNames.Diagnostics, StringComparison.Ordinal)
+            && code.StartsWith("diagnostics.", StringComparison.Ordinal))
+        {
+            return new DiagnosticException(code, message);
+        }
+        if (string.Equals(capability, GuestCapabilityNames.Capture, StringComparison.Ordinal)
+            && code.StartsWith("captures.", StringComparison.Ordinal))
+        {
+            return new CaptureException(code, message);
+        }
+        return new GuestModuleFailure(code, message);
+    }
+}
+
+/// <summary>Shared accessor used by the host-only default capability implementations.</summary>
+internal interface IGuestCapabilityProxy
+{
+    GuestGameCapabilityCore Core { get; }
+}
+
+internal interface IGuestUpdateProxy : IGameUpdate, IGuestCapabilityProxy
+{
+    string IGameUpdate.GameId => Core.GameId;
+
+    bool IGameUpdate.RequiresCurrentVersion => Core.RequiresCurrentVersion;
+
+    Task<GameUpdateCheck> IGameUpdate.CheckAsync(string? instanceId, CancellationToken ct) =>
+        Core.UpdateCheckAsync(instanceId, ct);
+
+    Task<GameUpdateResult> IGameUpdate.ApplyAsync(
+        GameUpdateRequest request,
+        IProgress<GameUpdateProgress>? progress,
+        CancellationToken ct)
+    {
+        // Progress updates are not streamed across the worker boundary; the result still returns.
+        _ = progress;
+        return Core.UpdateApplyAsync(request, ct);
+    }
+}
+
+internal interface IGuestVerifyProxy : IGameVerify, IGuestCapabilityProxy
+{
+    string IGameVerify.GameId => Core.GameId;
+
+    Task<GameVerifyResult> IGameVerify.VerifyAsync(string? instanceId, CancellationToken ct) =>
+        Core.VerifyAsync(instanceId, ct);
+
+    Task<GameVerifyResult> IGameVerify.RepairAsync(
+        GameRepairRequest request,
+        IProgress<GameUpdateProgress>? progress,
+        CancellationToken ct)
+    {
+        // Progress updates are not streamed across the worker boundary; the result still returns.
+        _ = progress;
+        return Core.RepairAsync(request, ct);
+    }
+}
+
+internal interface IGuestDiagnosticsProxy : IDiagnostics, IGuestCapabilityProxy
+{
+    string IDiagnostics.GameId => Core.GameId;
+
+    Task<IReadOnlyList<DiagnosticSource>> IDiagnostics.ListSourcesAsync(
+        string instanceId,
+        CancellationToken ct) =>
+        Core.ListSourcesAsync(instanceId, ct);
+
+    Task<DiagnosticReport> IDiagnostics.DiagnoseAsync(
+        DiagnosticRequest request,
+        CancellationToken ct) =>
+        Core.DiagnoseAsync(request, ct);
+}
+
+internal interface IGuestCaptureProxy : ICaptureSource, IGuestCapabilityProxy
+{
+    string ICaptureSource.GameId => Core.GameId;
+
+    Task<IReadOnlyList<CaptureRoot>> ICaptureSource.ListRootsAsync(
+        CaptureSourceRequest request,
+        CancellationToken ct) =>
+        Core.ListRootsAsync(request, ct);
+}
+
+internal interface IGuestExternalStoreProxy : IExternalStoreGame, IGuestCapabilityProxy
+{
+    IReadOnlyList<string> IExternalStoreGame.ExternalStores => Core.ExternalStores;
+}
+
+internal sealed class GuestGameStatusProxyU(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestUpdateProxy
+{
+}
+
+internal sealed class GuestGameStatusProxyV(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestVerifyProxy
+{
+}
+
+internal sealed class GuestGameStatusProxyUV(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestUpdateProxy, IGuestVerifyProxy
+{
+}
+
+internal sealed class GuestGameStatusProxyD(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestDiagnosticsProxy
+{
+}
+
+internal sealed class GuestGameStatusProxyUD(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestUpdateProxy, IGuestDiagnosticsProxy
+{
+}
+
+internal sealed class GuestGameStatusProxyVD(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestVerifyProxy, IGuestDiagnosticsProxy
+{
+}
+
+internal sealed class GuestGameStatusProxyUVD(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestUpdateProxy, IGuestVerifyProxy, IGuestDiagnosticsProxy
+{
+}
+
+internal sealed class GuestGameStatusProxyC(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestCaptureProxy
+{
+}
+
+internal sealed class GuestGameStatusProxyUC(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestUpdateProxy, IGuestCaptureProxy
+{
+}
+
+internal sealed class GuestGameStatusProxyVC(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestVerifyProxy, IGuestCaptureProxy
+{
+}
+
+internal sealed class GuestGameStatusProxyUVC(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestUpdateProxy, IGuestVerifyProxy, IGuestCaptureProxy
+{
+}
+
+internal sealed class GuestGameStatusProxyDC(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestDiagnosticsProxy, IGuestCaptureProxy
+{
+}
+
+internal sealed class GuestGameStatusProxyUDC(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestUpdateProxy, IGuestDiagnosticsProxy, IGuestCaptureProxy
+{
+}
+
+internal sealed class GuestGameStatusProxyVDC(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestVerifyProxy, IGuestDiagnosticsProxy, IGuestCaptureProxy
+{
+}
+
+internal sealed class GuestGameStatusProxyUVDC(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestUpdateProxy, IGuestVerifyProxy,
+      IGuestDiagnosticsProxy, IGuestCaptureProxy
+{
+}
+
+internal sealed class GuestGameStatusProxyE(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestExternalStoreProxy
+{
+}
+
+internal sealed class GuestGameStatusProxyUE(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestUpdateProxy, IGuestExternalStoreProxy
+{
+}
+
+internal sealed class GuestGameStatusProxyVE(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestVerifyProxy, IGuestExternalStoreProxy
+{
+}
+
+internal sealed class GuestGameStatusProxyUVE(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestUpdateProxy, IGuestVerifyProxy, IGuestExternalStoreProxy
+{
+}
+
+internal sealed class GuestGameStatusProxyDE(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestDiagnosticsProxy, IGuestExternalStoreProxy
+{
+}
+
+internal sealed class GuestGameStatusProxyUDE(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestUpdateProxy, IGuestDiagnosticsProxy, IGuestExternalStoreProxy
+{
+}
+
+internal sealed class GuestGameStatusProxyVDE(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestVerifyProxy, IGuestDiagnosticsProxy, IGuestExternalStoreProxy
+{
+}
+
+internal sealed class GuestGameStatusProxyUVDE(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestUpdateProxy, IGuestVerifyProxy,
+      IGuestDiagnosticsProxy, IGuestExternalStoreProxy
+{
+}
+
+internal sealed class GuestGameStatusProxyCE(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestCaptureProxy, IGuestExternalStoreProxy
+{
+}
+
+internal sealed class GuestGameStatusProxyUCE(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestUpdateProxy, IGuestCaptureProxy, IGuestExternalStoreProxy
+{
+}
+
+internal sealed class GuestGameStatusProxyVCE(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestVerifyProxy, IGuestCaptureProxy, IGuestExternalStoreProxy
+{
+}
+
+internal sealed class GuestGameStatusProxyUVCE(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestUpdateProxy, IGuestVerifyProxy,
+      IGuestCaptureProxy, IGuestExternalStoreProxy
+{
+}
+
+internal sealed class GuestGameStatusProxyDCE(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestDiagnosticsProxy, IGuestCaptureProxy,
+      IGuestExternalStoreProxy
+{
+}
+
+internal sealed class GuestGameStatusProxyUDCE(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestUpdateProxy, IGuestDiagnosticsProxy,
+      IGuestCaptureProxy, IGuestExternalStoreProxy
+{
+}
+
+internal sealed class GuestGameStatusProxyVDCE(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestVerifyProxy, IGuestDiagnosticsProxy,
+      IGuestCaptureProxy, IGuestExternalStoreProxy
+{
+}
+
+internal sealed class GuestGameStatusProxyUVDCE(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestUpdateProxy, IGuestVerifyProxy,
+      IGuestDiagnosticsProxy, IGuestCaptureProxy, IGuestExternalStoreProxy
+{
+}
+
+/// <summary>Creates the one host proxy shape that implements exactly the guest game's
+/// registration-snapshot capabilities.</summary>
+internal static class GuestGameStatusProxyFactory
+{
+    internal static IGameStatus Create(GuestModuleSession session, GuestGameSummary summary)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(summary);
+        var mask = 0;
+        foreach (var capability in summary.Capabilities ?? [])
+        {
+            mask |= capability switch
+            {
+                GuestCapabilityNames.Update => 1,
+                GuestCapabilityNames.Verify => 2,
+                GuestCapabilityNames.Diagnostics => 4,
+                GuestCapabilityNames.Capture => 8,
+                GuestCapabilityNames.ExternalStore => 16,
+                _ => 0,
+            };
+        }
+
+        var core = new GuestGameCapabilityCore(session, summary);
+        return mask switch
+        {
+            0 => new GuestGameStatusProxy(core),
+            1 => new GuestGameStatusProxyU(core),
+            2 => new GuestGameStatusProxyV(core),
+            3 => new GuestGameStatusProxyUV(core),
+            4 => new GuestGameStatusProxyD(core),
+            5 => new GuestGameStatusProxyUD(core),
+            6 => new GuestGameStatusProxyVD(core),
+            7 => new GuestGameStatusProxyUVD(core),
+            8 => new GuestGameStatusProxyC(core),
+            9 => new GuestGameStatusProxyUC(core),
+            10 => new GuestGameStatusProxyVC(core),
+            11 => new GuestGameStatusProxyUVC(core),
+            12 => new GuestGameStatusProxyDC(core),
+            13 => new GuestGameStatusProxyUDC(core),
+            14 => new GuestGameStatusProxyVDC(core),
+            15 => new GuestGameStatusProxyUVDC(core),
+            16 => new GuestGameStatusProxyE(core),
+            17 => new GuestGameStatusProxyUE(core),
+            18 => new GuestGameStatusProxyVE(core),
+            19 => new GuestGameStatusProxyUVE(core),
+            20 => new GuestGameStatusProxyDE(core),
+            21 => new GuestGameStatusProxyUDE(core),
+            22 => new GuestGameStatusProxyVDE(core),
+            23 => new GuestGameStatusProxyUVDE(core),
+            24 => new GuestGameStatusProxyCE(core),
+            25 => new GuestGameStatusProxyUCE(core),
+            26 => new GuestGameStatusProxyVCE(core),
+            27 => new GuestGameStatusProxyUVCE(core),
+            28 => new GuestGameStatusProxyDCE(core),
+            29 => new GuestGameStatusProxyUDCE(core),
+            30 => new GuestGameStatusProxyVDCE(core),
+            _ => new GuestGameStatusProxyUVDCE(core),
+        };
     }
 }
 

@@ -209,6 +209,35 @@ internal sealed class GuestModuleSession
             .ConfigureAwait(false);
     }
 
+    /// <summary>Dispatches one fresh worker invocation of a game capability method. The worker's
+    /// closed transport catalog has no separate capability token, so the game-status operation
+    /// carries the <c>game-capability</c> invocation kind.</summary>
+    internal async Task<GuestHostCallReply> InvokeGameCapabilityAsync(
+        string gameId,
+        string capability,
+        string method,
+        IReadOnlyList<JsonElement> arguments,
+        CancellationToken ct)
+    {
+        var request = new Dictionary<string, object?>
+        {
+            ["gameId"] = gameId,
+            ["capability"] = capability,
+            ["method"] = method,
+            ["arguments"] = arguments,
+        };
+        var invocation = JsonSerializer.SerializeToElement(
+            new Dictionary<string, object?>
+            {
+                ["kind"] = "game-capability",
+                ["request"] = request,
+            },
+            JsonOptions);
+        var terminal = await DispatchAsync(SandboxGuestOperations.Status, invocation, ct)
+            .ConfigureAwait(false);
+        return ParseReply(terminal, "game capability");
+    }
+
     private async Task<string> DispatchAsync(
         string operation,
         JsonElement invocationSpec,

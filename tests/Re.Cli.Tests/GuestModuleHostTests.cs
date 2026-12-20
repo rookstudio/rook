@@ -88,7 +88,11 @@ public sealed class GuestModuleHostTests
             services.Provide<IHostInfo>(new FakeHostInfo(paths, root));
 
             var dispatcher = new InProcessGuestDispatcher();
-            var guestHost = new GuestModuleHost(dispatcher, services, paths);
+            var guestHost = new GuestModuleHost(
+                dispatcher,
+                services,
+                paths,
+                grantConsent: new AllowAllGrantConsent());
             using var loaded = LauncherModuleLoader.Load(
                 moduleRoot,
                 services,
@@ -234,6 +238,18 @@ public sealed class GuestModuleHostTests
         {
         }
         catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private sealed class AllowAllGrantConsent : IGuestGrantConsent
+    {
+        public void EnsureApproved(
+            ModuleManifest manifest,
+            string snapshotDirectory,
+            ModuleSandboxGrants grants,
+            IReadOnlyDictionary<string, string> resolvedRoots,
+            IReadOnlyDictionary<string, string> resolvedWritableRoots)
         {
         }
     }

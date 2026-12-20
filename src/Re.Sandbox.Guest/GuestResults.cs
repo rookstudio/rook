@@ -7,12 +7,104 @@ using Re.Vocab.Core;
 
 namespace Re.Sandbox.Guest;
 
+/// <summary>Stable capability tokens a guest game contribution can expose in the registration
+/// snapshot.</summary>
+public static class GuestCapabilityNames
+{
+    /// <summary><see cref="IGameUpdate"/>.</summary>
+    public const string Update = "update";
+
+    /// <summary><see cref="IGameVerify"/>.</summary>
+    public const string Verify = "verify";
+
+    /// <summary><see cref="IDiagnostics"/>.</summary>
+    public const string Diagnostics = "diagnostics";
+
+    /// <summary><see cref="ICaptureSource"/>.</summary>
+    public const string Capture = "capture";
+
+    /// <summary><see cref="IExternalStoreGame"/>.</summary>
+    public const string ExternalStore = "externalStore";
+}
+
 /// <summary>Metadata for one game contribution in the registration snapshot. The owner plugin id
 /// is the one passed to <c>AddGame(game, owner)</c>, or null for <c>AddGame(game)</c>.</summary>
 public sealed record GuestGameSummary(
     string Id,
     string DisplayName,
-    string? OwnerPluginId = null);
+    string? OwnerPluginId = null)
+{
+    /// <summary>Capability tokens the actual game object implements, in interface order.</summary>
+    public IReadOnlyList<string> Capabilities { get; init; } = [];
+
+    /// <summary>The game's <see cref="IGameUpdate.RequiresCurrentVersion"/> value when it
+    /// implements <see cref="IGameUpdate"/>; false otherwise.</summary>
+    public bool RequiresCurrentVersion { get; init; }
+
+    /// <summary>The game's <see cref="IExternalStoreGame.ExternalStores"/> value when it
+    /// implements <see cref="IExternalStoreGame"/>; empty otherwise.</summary>
+    public IReadOnlyList<string> ExternalStores { get; init; } = [];
+}
+
+/// <summary>Builds bounded game metadata from the actual registered game object.</summary>
+internal static class GuestGameSummaryBuilder
+{
+    internal const int MaxExternalStores = 16;
+    internal const int MaxExternalStoreNameLength = 128;
+
+    internal static GuestGameSummary Create(IGameStatus game, string? ownerPluginId)
+    {
+        var capabilities = new List<string>(5);
+        var requiresCurrentVersion = false;
+        IReadOnlyList<string> externalStores = [];
+        if (game is IGameUpdate update)
+        {
+            capabilities.Add(GuestCapabilityNames.Update);
+            requiresCurrentVersion = update.RequiresCurrentVersion;
+        }
+
+        if (game is IGameVerify)
+            capabilities.Add(GuestCapabilityNames.Verify);
+        if (game is IDiagnostics)
+            capabilities.Add(GuestCapabilityNames.Diagnostics);
+        if (game is ICaptureSource)
+            capabilities.Add(GuestCapabilityNames.Capture);
+        if (game is IExternalStoreGame externalStore)
+        {
+            capabilities.Add(GuestCapabilityNames.ExternalStore);
+            externalStores = BoundStores(externalStore.ExternalStores);
+        }
+
+        return new GuestGameSummary(game.Id, game.DisplayName, ownerPluginId)
+        {
+            Capabilities = capabilities,
+            RequiresCurrentVersion = requiresCurrentVersion,
+            ExternalStores = externalStores,
+        };
+    }
+
+    internal static IReadOnlyList<string> BoundStores(IReadOnlyList<string>? stores)
+    {
+        if (stores is null || stores.Count == 0)
+            return [];
+        var bounded = new List<string>(Math.Min(stores.Count, MaxExternalStores));
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var store in stores)
+        {
+            if (string.IsNullOrWhiteSpace(store))
+                continue;
+            var trimmed = store.Trim();
+            if (trimmed.Length > MaxExternalStoreNameLength || GuestJson.HasControl(trimmed))
+                continue;
+            if (seen.Add(trimmed))
+                bounded.Add(trimmed);
+            if (bounded.Count >= MaxExternalStores)
+                break;
+        }
+
+        return bounded;
+    }
+}
 
 /// <summary>One plugin and its active command declarations in the registration snapshot.</summary>
 public sealed record GuestPluginSnapshot(

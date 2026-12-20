@@ -18,6 +18,7 @@ internal sealed class GuestModuleHost : IModuleGuestHost
     private readonly ModuleServices _services;
     private readonly ProductPaths _paths;
     private readonly IPrompt? _prompt;
+    private readonly IGuestGrantConsent _grantConsent;
     private readonly IPlatformEnvironment _environment;
     private readonly IPlatformPaths _platformPaths;
     private readonly IHostInfo _hostInfo;
@@ -30,12 +31,14 @@ internal sealed class GuestModuleHost : IModuleGuestHost
         ISandboxModuleDispatcher dispatcher,
         ModuleServices services,
         ProductPaths paths,
-        IPrompt? prompt = null)
+        IPrompt? prompt = null,
+        IGuestGrantConsent? grantConsent = null)
     {
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _paths = paths ?? throw new ArgumentNullException(nameof(paths));
         _prompt = prompt;
+        _grantConsent = grantConsent ?? new PromptSandboxGrantConsent(paths, prompt);
         _environment = services.Find<IPlatformEnvironment>() ?? new SystemPlatformEnvironment();
         _platformPaths = services.Find<IPlatformPaths>() ?? SystemPlatformPaths.FromEnvironment();
         _hostInfo = services.Find<IHostInfo>()
@@ -146,6 +149,13 @@ internal sealed class GuestModuleHost : IModuleGuestHost
             resolvedWritableRoots[grant.Name] = stateRoot;
         foreach (var grant in grants.Cache)
             resolvedWritableRoots[grant.Name] = cacheRoot;
+
+        _grantConsent.EnsureApproved(
+            manifest,
+            moduleDirectory,
+            grants,
+            resolvedRoots,
+            resolvedWritableRoots);
 
         var launch = new SandboxGuestModule(
             manifest.Id,
@@ -268,6 +278,7 @@ internal sealed class GuestModuleHost : IModuleGuestHost
         switch (name)
         {
             case "home":
+            case "user-profile":
                 return _platformPaths.Home;
             case "data-home":
                 return _platformPaths.DataHome;
@@ -275,6 +286,14 @@ internal sealed class GuestModuleHost : IModuleGuestHost
                 return _platformPaths.ConfigHome;
             case "cache-home":
                 return _platformPaths.CacheHome;
+            case "local-app-data":
+                return EnvironmentFolder(Environment.SpecialFolder.LocalApplicationData);
+            case "application-data":
+                return EnvironmentFolder(Environment.SpecialFolder.ApplicationData);
+            case "program-files":
+                return EnvironmentFolder(Environment.SpecialFolder.ProgramFiles);
+            case "program-files-x86":
+                return EnvironmentFolder(Environment.SpecialFolder.ProgramFilesX86);
         }
 
         var setting = "RL_" + name
@@ -287,6 +306,12 @@ internal sealed class GuestModuleHost : IModuleGuestHost
             return value.Trim();
         }
         return null;
+    }
+
+    private string? EnvironmentFolder(Environment.SpecialFolder folder)
+    {
+        var path = _environment.GetFolderPath(folder);
+        return IsSafeAbsolutePath(path) ? Path.GetFullPath(path!) : null;
     }
 
     private static bool IsValidEnvironmentName(string key)

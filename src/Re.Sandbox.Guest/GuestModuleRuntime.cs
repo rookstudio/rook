@@ -32,7 +32,7 @@ public sealed record GuestModuleRuntimeOptions
     public int HttpMaxRequestBodyBytes { get; init; } = 24 * 1024;
 
     /// <summary>Maximum response body bytes accepted from one proxied HTTP request.</summary>
-    public int HttpMaxResponseBodyBytes { get; init; } = 32 * 1024;
+    public int HttpMaxResponseBodyBytes { get; init; } = 4 * 1024 * 1024;
 }
 
 /// <summary>A loaded guest module: its services, configured plugins and command/game status
@@ -310,6 +310,10 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         services.Provide<TimeProvider>(TimeProvider.System);
         services.Provide<IProcessQuery>(new GuestProcessQuery(caller));
         services.Provide<IProcessSessions>(new GuestProcessSessions(caller));
+        services.Provide<IPlayStats>(new GuestPlayStats(caller));
+        services.Provide<ISettingsService>(new GuestSettingsService(caller));
+        services.Provide<ILaunchSessionOutputs>(new GuestLaunchSessionOutputs(caller));
+        services.Provide<IContentReferences>(new GuestContentReferences(caller));
         services.Provide<IGameLaunchGate>(new GuestLaunchGate(caller));
         services.Provide<IGameUpdateGate>(new GuestUpdateGate(caller));
         services.Provide<IExternalPlaySessions>(new GuestExternalPlaySessions(caller));
@@ -402,7 +406,7 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         foreach (var (game, owner) in configuration.Games)
         {
             games[game.Id] = game;
-            summaries.Add(new GuestGameSummary(game.Id, game.DisplayName, owner?.Value));
+            summaries.Add(GuestGameSummaryBuilder.Create(game, owner?.Value));
         }
 
         var groups = module.Groups is null
@@ -618,6 +622,83 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         if (!TryReadGameStatusRequest(requestJson, out var gameId, out var error))
             return ErrorReply("request.invalid", error ?? "The game status request is invalid.");
         return await InvokeGameStatusAsync(gameId!, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Invokes one optional game capability method from a strict JSON request object
+    /// <c>{"gameId":"...","capability":"update|verify|diagnostics|capture|externalStore","method":"...","arguments":[...]}</c>.
+    /// Only the known capability interfaces and methods are dispatched; typed product exceptions
+    /// cross the boundary with their stable error code and message.</summary>
+    public async Task<string> InvokeGameCapabilityJsonAsync(
+        string requestJson,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var request = ParseGameCapabilityRequest(requestJson);
+            ct.ThrowIfCancellationRequested();
+            var result = await InvokeGameCapabilityAsync(
+                    request.GameId,
+                    request.Capability,
+                    request.Method,
+                    request.Arguments,
+                    ct)
+                .ConfigureAwait(false);
+            if (result is null)
+            {
+                return ErrorReply(
+                    "game.capability-failed",
+                    $"Game capability '{request.Capability}.{request.Method}' returned no result.");
+            }
+
+            JsonElement value;
+            try
+            {
+                value = JsonSerializer.SerializeToElement(
+                    result,
+                    result.GetType(),
+                    GuestJson.Options);
+                EnsureResultSize(value);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (GuestResultTooLargeException exception)
+            {
+                return ErrorReply("result.too-large", exception.Message);
+            }
+            catch (Exception exception) when (
+                exception is JsonException or NotSupportedException or InvalidOperationException)
+            {
+                return ErrorReply("result.serialization-failed", exception.Message);
+            }
+
+            return SuccessReply(value);
+        }
+        catch (GuestGameCapabilityFailure failure)
+        {
+            return ErrorReply(failure.Code, failure.Message);
+        }
+        catch (GameUpdateException exception)
+        {
+            return ErrorReply(exception.Code, exception.Message);
+        }
+        catch (DiagnosticException exception)
+        {
+            return ErrorReply(exception.Code, exception.Message);
+        }
+        catch (CaptureException exception)
+        {
+            return ErrorReply(exception.Code, exception.Message);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return ErrorReply("game.capability-failed", exception.Message);
+        }
     }
 
     /// <summary>Deactivates every activated plugin. Idempotent.</summary>
@@ -1002,6 +1083,357 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         }
     }
 
+    private static ParsedGameCapabilityRequest ParseGameCapabilityRequest(string? requestJson)
+    {
+        if (requestJson is null)
+            throw new GuestGameCapabilityFailure("request.invalid", "Game capability request JSON is missing.");
+        JsonDocument document;
+        try
+        {
+            document = GuestJson.ParseStrict(requestJson, MaxCommandInputBytes, maxDepth: 32);
+        }
+        catch (JsonException)
+        {
+            throw new GuestGameCapabilityFailure(
+                "request.invalid",
+                "Game capability request is not valid strict JSON or exceeds the bounded size.");
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                throw new GuestGameCapabilityFailure(
+                    "request.invalid",
+                    "Game capability request must be a JSON object.");
+            }
+
+            if (GuestJson.FindDuplicateProperty(root) is not null)
+            {
+                throw new GuestGameCapabilityFailure(
+                    "request.invalid",
+                    "Game capability request contains a duplicate property.");
+            }
+
+            foreach (var property in root.EnumerateObject())
+            {
+                if (property.Name is not ("gameId" or "capability" or "method" or "arguments"))
+                {
+                    throw new GuestGameCapabilityFailure(
+                        "request.invalid",
+                        $"Game capability request contains unknown field '{property.Name}'.");
+                }
+            }
+
+            if (!root.TryGetProperty("gameId", out var gameIdElement)
+                || gameIdElement.ValueKind != JsonValueKind.String)
+            {
+                throw new GuestGameCapabilityFailure(
+                    "request.invalid",
+                    "Game capability request requires a string 'gameId'.");
+            }
+
+            var gameId = gameIdElement.GetString()!;
+            if (string.IsNullOrWhiteSpace(gameId) || gameId.Length > 256 || GuestJson.HasControl(gameId))
+            {
+                throw new GuestGameCapabilityFailure(
+                    "request.invalid",
+                    "Game capability request 'gameId' is invalid.");
+            }
+
+            if (!root.TryGetProperty("capability", out var capabilityElement)
+                || capabilityElement.ValueKind != JsonValueKind.String)
+            {
+                throw new GuestGameCapabilityFailure(
+                    "request.invalid",
+                    "Game capability request requires a string 'capability'.");
+            }
+
+            var capability = capabilityElement.GetString()!;
+            if (capability is not (GuestCapabilityNames.Update
+                or GuestCapabilityNames.Verify
+                or GuestCapabilityNames.Diagnostics
+                or GuestCapabilityNames.Capture
+                or GuestCapabilityNames.ExternalStore))
+            {
+                throw new GuestGameCapabilityFailure(
+                    "game.capability-unknown",
+                    $"Game capability '{capability}' is not supported.");
+            }
+
+            if (!root.TryGetProperty("method", out var methodElement)
+                || methodElement.ValueKind != JsonValueKind.String)
+            {
+                throw new GuestGameCapabilityFailure(
+                    "request.invalid",
+                    "Game capability request requires a string 'method'.");
+            }
+
+            var method = methodElement.GetString()!;
+            if (string.IsNullOrWhiteSpace(method) || method.Length > 128 || GuestJson.HasControl(method))
+            {
+                throw new GuestGameCapabilityFailure(
+                    "request.invalid",
+                    "Game capability request 'method' is invalid.");
+            }
+
+            var arguments = new List<JsonElement>();
+            if (root.TryGetProperty("arguments", out var argumentsElement))
+            {
+                if (argumentsElement.ValueKind != JsonValueKind.Array)
+                {
+                    throw new GuestGameCapabilityFailure(
+                        "request.invalid",
+                        "Game capability request 'arguments' must be a JSON array.");
+                }
+
+                if (argumentsElement.GetArrayLength() > 8)
+                {
+                    throw new GuestGameCapabilityFailure(
+                        "request.invalid",
+                        "Game capability request has too many arguments.");
+                }
+
+                foreach (var argument in argumentsElement.EnumerateArray())
+                    arguments.Add(argument.Clone());
+            }
+
+            return new ParsedGameCapabilityRequest(gameId, capability, method, arguments);
+        }
+    }
+
+    private async Task<object?> InvokeGameCapabilityAsync(
+        string gameId,
+        string capability,
+        string method,
+        IReadOnlyList<JsonElement> arguments,
+        CancellationToken ct)
+    {
+        if (!_games.TryGetValue(gameId, out var game))
+        {
+            throw new GuestGameCapabilityFailure(
+                "game.not-found",
+                $"Game status '{gameId}' is not registered by module '{_moduleId}'.");
+        }
+
+        return capability switch
+        {
+            GuestCapabilityNames.Update =>
+                await InvokeUpdateCapabilityAsync(game, method, arguments, ct).ConfigureAwait(false),
+            GuestCapabilityNames.Verify =>
+                await InvokeVerifyCapabilityAsync(game, method, arguments, ct).ConfigureAwait(false),
+            GuestCapabilityNames.Diagnostics =>
+                await InvokeDiagnosticsCapabilityAsync(game, method, arguments, ct).ConfigureAwait(false),
+            GuestCapabilityNames.Capture =>
+                await InvokeCaptureCapabilityAsync(game, method, arguments, ct).ConfigureAwait(false),
+            GuestCapabilityNames.ExternalStore => InvokeExternalStoreCapability(game, method, arguments),
+            _ => throw new GuestGameCapabilityFailure(
+                "game.capability-unknown",
+                $"Game capability '{capability}' is not supported."),
+        };
+    }
+
+    private static async Task<object> InvokeUpdateCapabilityAsync(
+        IGameStatus game,
+        string method,
+        IReadOnlyList<JsonElement> arguments,
+        CancellationToken ct)
+    {
+        if (game is not IGameUpdate update)
+            throw MissingCapability(game.Id, GuestCapabilityNames.Update);
+        switch (method)
+        {
+            case "check":
+                RequireArgumentCount(arguments, 1, GuestCapabilityNames.Update, method);
+                var instanceId = ReadNullableString(arguments[0], method, "instanceId");
+                return await update.CheckAsync(instanceId, ct).ConfigureAwait(false);
+            case "apply":
+                RequireArgumentCount(arguments, 1, GuestCapabilityNames.Update, method);
+                var request = ReadRequired<GameUpdateRequest>(arguments[0], method, "request");
+                return await update.ApplyAsync(request, progress: null, ct).ConfigureAwait(false);
+            default:
+                throw UnsupportedCapabilityMethod(GuestCapabilityNames.Update, method);
+        }
+    }
+
+    private static async Task<object> InvokeVerifyCapabilityAsync(
+        IGameStatus game,
+        string method,
+        IReadOnlyList<JsonElement> arguments,
+        CancellationToken ct)
+    {
+        if (game is not IGameVerify verify)
+            throw MissingCapability(game.Id, GuestCapabilityNames.Verify);
+        switch (method)
+        {
+            case "verify":
+                RequireArgumentCount(arguments, 1, GuestCapabilityNames.Verify, method);
+                var instanceId = ReadNullableString(arguments[0], method, "instanceId");
+                return await verify.VerifyAsync(instanceId, ct).ConfigureAwait(false);
+            case "repair":
+                RequireArgumentCount(arguments, 1, GuestCapabilityNames.Verify, method);
+                var request = ReadRequired<GameRepairRequest>(arguments[0], method, "request");
+                return await verify.RepairAsync(request, progress: null, ct).ConfigureAwait(false);
+            default:
+                throw UnsupportedCapabilityMethod(GuestCapabilityNames.Verify, method);
+        }
+    }
+
+    private static async Task<object> InvokeDiagnosticsCapabilityAsync(
+        IGameStatus game,
+        string method,
+        IReadOnlyList<JsonElement> arguments,
+        CancellationToken ct)
+    {
+        if (game is not IDiagnostics diagnostics)
+            throw MissingCapability(game.Id, GuestCapabilityNames.Diagnostics);
+        switch (method)
+        {
+            case "listSources":
+                RequireArgumentCount(arguments, 1, GuestCapabilityNames.Diagnostics, method);
+                var instanceId = ReadRequiredString(arguments[0], method, "instanceId");
+                return await diagnostics.ListSourcesAsync(instanceId, ct).ConfigureAwait(false);
+            case "diagnose":
+                RequireArgumentCount(arguments, 1, GuestCapabilityNames.Diagnostics, method);
+                var request = ReadRequired<DiagnosticRequest>(arguments[0], method, "request");
+                return await diagnostics.DiagnoseAsync(request, ct).ConfigureAwait(false);
+            default:
+                throw UnsupportedCapabilityMethod(GuestCapabilityNames.Diagnostics, method);
+        }
+    }
+
+    private static async Task<object> InvokeCaptureCapabilityAsync(
+        IGameStatus game,
+        string method,
+        IReadOnlyList<JsonElement> arguments,
+        CancellationToken ct)
+    {
+        if (game is not ICaptureSource capture)
+            throw MissingCapability(game.Id, GuestCapabilityNames.Capture);
+        switch (method)
+        {
+            case "listRoots":
+                RequireArgumentCount(arguments, 1, GuestCapabilityNames.Capture, method);
+                var request = ReadRequired<CaptureSourceRequest>(arguments[0], method, "request");
+                return await capture.ListRootsAsync(request, ct).ConfigureAwait(false);
+            default:
+                throw UnsupportedCapabilityMethod(GuestCapabilityNames.Capture, method);
+        }
+    }
+
+    private static object InvokeExternalStoreCapability(
+        IGameStatus game,
+        string method,
+        IReadOnlyList<JsonElement> arguments)
+    {
+        if (game is not IExternalStoreGame externalStore)
+            throw MissingCapability(game.Id, GuestCapabilityNames.ExternalStore);
+        switch (method)
+        {
+            case "stores":
+                RequireArgumentCount(arguments, 0, GuestCapabilityNames.ExternalStore, method);
+                return GuestGameSummaryBuilder.BoundStores(externalStore.ExternalStores);
+            default:
+                throw UnsupportedCapabilityMethod(GuestCapabilityNames.ExternalStore, method);
+        }
+    }
+
+    private static GuestGameCapabilityFailure MissingCapability(string gameId, string capability) =>
+        new(
+            "game.capability-missing",
+            $"Game '{gameId}' does not implement the '{capability}' capability.");
+
+    private static GuestGameCapabilityFailure UnsupportedCapabilityMethod(
+        string capability,
+        string method) =>
+        new(
+            "game.capability-method",
+            $"Game capability '{capability}' has no method '{method}'.");
+
+    private static void RequireArgumentCount(
+        IReadOnlyList<JsonElement> arguments,
+        int expected,
+        string capability,
+        string method)
+    {
+        if (arguments.Count != expected)
+        {
+            throw new GuestGameCapabilityFailure(
+                "game.argument-invalid",
+                $"Game capability '{capability}.{method}' expects {expected} argument(s), got {arguments.Count}.");
+        }
+    }
+
+    private static string? ReadNullableString(JsonElement element, string method, string name)
+    {
+        if (element.ValueKind == JsonValueKind.Null)
+            return null;
+        if (element.ValueKind != JsonValueKind.String)
+        {
+            throw new GuestGameCapabilityFailure(
+                "game.argument-invalid",
+                $"Game capability method '{method}' argument '{name}' must be a string or null.");
+        }
+
+        var value = element.GetString()!;
+        if (value.Length > 256 || GuestJson.HasControl(value))
+        {
+            throw new GuestGameCapabilityFailure(
+                "game.argument-invalid",
+                $"Game capability method '{method}' argument '{name}' is invalid.");
+        }
+
+        return value;
+    }
+
+    private static string ReadRequiredString(JsonElement element, string method, string name)
+    {
+        if (element.ValueKind != JsonValueKind.String)
+        {
+            throw new GuestGameCapabilityFailure(
+                "game.argument-invalid",
+                $"Game capability method '{method}' argument '{name}' must be a string.");
+        }
+
+        var value = element.GetString()!;
+        if (string.IsNullOrWhiteSpace(value) || value.Length > 256 || GuestJson.HasControl(value))
+        {
+            throw new GuestGameCapabilityFailure(
+                "game.argument-invalid",
+                $"Game capability method '{method}' argument '{name}' is invalid.");
+        }
+
+        return value;
+    }
+
+    private static T ReadRequired<T>(JsonElement element, string method, string name)
+        where T : class
+    {
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            throw new GuestGameCapabilityFailure(
+                "game.argument-invalid",
+                $"Game capability method '{method}' argument '{name}' must be a JSON object.");
+        }
+
+        T? value;
+        try
+        {
+            value = element.Deserialize<T>(GuestJson.Options);
+        }
+        catch (Exception exception) when (exception is JsonException or NotSupportedException)
+        {
+            throw new GuestGameCapabilityFailure(
+                "game.argument-invalid",
+                $"Game capability method '{method}' argument '{name}' is invalid: {exception.Message}");
+        }
+
+        return value ?? throw new GuestGameCapabilityFailure(
+            "game.argument-invalid",
+            $"Game capability method '{method}' argument '{name}' is missing.");
+    }
+
     private static string SuccessReply(JsonElement value) =>
         GuestHostReplyCodec.Serialize(new GuestHostCallReply(true, value));
 
@@ -1042,6 +1474,17 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
     {
         public string Code { get; } = code;
     }
+
+    private sealed class GuestGameCapabilityFailure(string code, string message) : Exception(message)
+    {
+        public string Code { get; } = code;
+    }
+
+    private sealed record ParsedGameCapabilityRequest(
+        string GameId,
+        string Capability,
+        string Method,
+        IReadOnlyList<JsonElement> Arguments);
 
     private sealed class GuestResultTooLargeException(string message) : Exception(message);
 }

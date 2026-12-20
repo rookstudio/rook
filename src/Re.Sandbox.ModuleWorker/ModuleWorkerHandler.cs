@@ -115,6 +115,20 @@ internal static class ModuleWorkerHandler
 
                     return await InvokeStatusAsync(runtime, statusRequest.GetRawText(), ct)
                         .ConfigureAwait(false);
+                case "game-capability":
+                    if (!specElement.TryGetProperty("request", out var capabilityRequest)
+                        || capabilityRequest.ValueKind != JsonValueKind.Object)
+                    {
+                        return ErrorReply(
+                            "request.invalid",
+                            "Game capability invocation requires a 'request' object.");
+                    }
+
+                    return await InvokeGameCapabilityAsync(
+                            runtime,
+                            capabilityRequest.GetRawText(),
+                            ct)
+                        .ConfigureAwait(false);
                 default:
                     return ErrorReply("request.invalid", "Invocation kind is not supported.");
             }
@@ -245,6 +259,25 @@ internal static class ModuleWorkerHandler
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             return ErrorReply("game.inspect-failed", exception.Message);
+        }
+    }
+
+    private static async ValueTask<string> InvokeGameCapabilityAsync(
+        GuestModuleRuntime runtime,
+        string requestJson,
+        CancellationToken ct)
+    {
+        try
+        {
+            return await runtime.InvokeGameCapabilityJsonAsync(requestJson, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return ErrorReply("game.capability-failed", exception.Message);
         }
     }
 

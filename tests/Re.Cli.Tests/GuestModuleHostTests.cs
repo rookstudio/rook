@@ -53,7 +53,7 @@ public sealed class GuestModuleHostTests
                   "assembly": "Re.Sandbox.Guest.Fixture.dll",
                   "entry": "Re.Sandbox.Guest.Fixture.FixtureModule",
                   "minHostApi": 5,
-                  "settings": ["fixture.greeting"],
+                  "settings": ["fixture.greeting", "RL_FIXTURE_TOKEN"],
                   "packageFormat": 2
                 }
                 """);
@@ -83,6 +83,7 @@ public sealed class GuestModuleHostTests
                 {
                     ["fixture.greeting"] = "hello",
                     ["fixture.undeclared"] = "hidden",
+                    ["RL_FIXTURE_TOKEN"] = "fixture-secret-value",
                 }));
             services.Provide<IPlatformEnvironment>(new FakePlatformEnvironment());
             services.Provide<IPlatformPaths>(new FakePlatformPaths(root));
@@ -217,7 +218,12 @@ public sealed class GuestModuleHostTests
                     dispatcher.LastLaunch.HostWritableRoots[1]));
             bootstrap.GetProperty("moduleOptions").GetProperty("declaredSettings")
                 .EnumerateArray().Select(item => item.GetString())
-                .Should().Equal("fixture.greeting");
+                .Should().Equal("fixture.greeting", "RL_FIXTURE_TOKEN");
+            bootstrap.GetProperty("moduleOptions").GetProperty("configuration")
+                .TryGetProperty("RL_FIXTURE_TOKEN", out _).Should().BeFalse();
+            bootstrap.GetProperty("platform").GetProperty("environmentVariables")
+                .TryGetProperty("RL_FIXTURE_TOKEN", out _).Should().BeFalse();
+            bootstrap.GetRawText().Should().NotContain("fixture-secret-value");
             bootstrap.GetProperty("moduleOptions").GetProperty("configuration")
                 .GetProperty("fixture.greeting").GetString().Should().Be("hello");
             dispatcher.LastLaunch.Should().NotBeNull();

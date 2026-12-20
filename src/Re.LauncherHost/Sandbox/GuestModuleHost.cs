@@ -122,6 +122,8 @@ internal sealed class GuestModuleHost : IModuleGuestHost
         var configuration = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var setting in declaredSettings)
         {
+            if (IsSecretSettingName(setting))
+                continue;
             if (_configuration.TryGetValue(setting, out var value)
                 && !string.IsNullOrWhiteSpace(value))
             {
@@ -353,6 +355,21 @@ internal sealed class GuestModuleHost : IModuleGuestHost
     {
         var path = _environment.GetFolderPath(folder);
         return IsSafeAbsolutePath(path) ? Path.GetFullPath(path!) : null;
+    }
+
+    private static bool IsSecretSettingName(string name)
+    {
+        var upper = name.ToUpperInvariant();
+        if (upper.EndsWith("_PUBLIC_KEY", StringComparison.Ordinal))
+            return false;
+        return upper.EndsWith("_TOKEN", StringComparison.Ordinal)
+            || upper.EndsWith("_SECRET", StringComparison.Ordinal)
+            || upper.EndsWith("_PASSWORD", StringComparison.Ordinal)
+            || upper.EndsWith("_PASSWD", StringComparison.Ordinal)
+            || upper.EndsWith("_API_KEY", StringComparison.Ordinal)
+            || upper.EndsWith("_KEY", StringComparison.Ordinal)
+            || upper.Contains("_TOKEN_", StringComparison.Ordinal)
+            || upper.Contains("_SECRET_", StringComparison.Ordinal);
     }
 
     private static bool IsValidEnvironmentName(string key)

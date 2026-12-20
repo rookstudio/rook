@@ -7,7 +7,7 @@
              x:CompileBindings="True">
   <UserControl.Resources>
     <DataTemplate x:Key="ModuleBadgeTemplate" x:DataType="vm:ModuleBadgeViewModel">
-      <Border Classes="rook-badge"
+      <Border Classes="badge"
               Classes.positive="{Binding Positive}"
               Classes.warning="{Binding Warning}"
               Classes.error="{Binding Error}">
@@ -16,7 +16,7 @@
     </DataTemplate>
     <DataTemplate x:Key="ModuleFactTemplate" x:DataType="vm:ModuleFactViewModel">
       <Grid ColumnDefinitions="130,*" Margin="0,1">
-        <TextBlock Text="{Binding Label}" Classes="rook-muted" />
+        <TextBlock Text="{Binding Label}" Classes="muted" />
         <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap" />
       </Grid>
     </DataTemplate>
@@ -31,30 +31,30 @@
         </ItemsControl>
         <ItemsControl ItemsSource="{Binding Facts}" ItemTemplate="{StaticResource ModuleFactTemplate}" />
         <StackPanel Spacing="2">
-          <TextBlock Text="Games" Classes="rook-muted" FontWeight="SemiBold" />
+          <TextBlock Text="Games" Classes="muted" FontWeight="SemiBold" />
           <ItemsControl ItemsSource="{Binding Games}" IsVisible="{Binding HasGames}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:ModuleGameViewModel">
                 <StackPanel Margin="0,1">
                   <TextBlock Text="{Binding Display}" />
-                  <TextBlock Text="{Binding Details}" Classes="rook-muted" TextWrapping="Wrap"
+                  <TextBlock Text="{Binding Details}" Classes="muted" TextWrapping="Wrap"
                              IsVisible="{Binding HasDetails}" />
                 </StackPanel>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
-          <TextBlock Text="No declared games." Classes="rook-muted" IsVisible="{Binding !HasGames}" />
+          <TextBlock Text="No declared games." Classes="muted" IsVisible="{Binding !HasGames}" />
         </StackPanel>
         <Grid ColumnDefinitions="130,*" Margin="0,1">
-          <TextBlock Text="Capabilities" Classes="rook-muted" />
+          <TextBlock Text="Capabilities" Classes="muted" />
           <TextBlock Grid.Column="1" Text="{Binding CapabilitiesText}" TextWrapping="Wrap" />
         </Grid>
         <Grid ColumnDefinitions="130,*" Margin="0,1">
-          <TextBlock Text="Settings" Classes="rook-muted" />
+          <TextBlock Text="Settings" Classes="muted" />
           <TextBlock Grid.Column="1" Text="{Binding SettingsText}" TextWrapping="Wrap" />
         </Grid>
         <Grid ColumnDefinitions="130,*" Margin="0,1">
-          <TextBlock Text="Permissions" Classes="rook-muted" />
+          <TextBlock Text="Permissions" Classes="muted" />
           <TextBlock Grid.Column="1" Text="{Binding PermissionsText}" TextWrapping="Wrap" />
         </Grid>
       </StackPanel>
@@ -69,20 +69,20 @@
           <Button Content="Registry" Command="{Binding ShowRegistryTabCommand}" />
           <Button Content="Refresh" Command="{Binding RefreshCommand}" />
         </StackPanel>
-        <TextBlock Text="Module Manager" Classes="rook-heading" />
+        <TextBlock Text="Module Manager" Classes="heading" />
       </DockPanel>
       <TextBlock Text="Read-only inspection of installed modules and verified registry offers."
-                 Classes="rook-muted" TextWrapping="Wrap" />
+                 Classes="muted" TextWrapping="Wrap" />
       <Border Classes="rook-notice">
         <StackPanel Spacing="2">
           <TextBlock Text="Read-only module surface" FontWeight="SemiBold" />
           <TextBlock Text="{Binding ReadOnlyNotice}" TextWrapping="Wrap" />
           <TextBlock Text="Install, update, remove and enable/disable actions are unavailable until the typed module mutation API exists; this screen never invokes a CLI fallback."
-                     Classes="rook-muted" TextWrapping="Wrap" />
+                     Classes="muted" TextWrapping="Wrap" />
         </StackPanel>
       </Border>
 
-      <Border Classes="rook-card" IsVisible="{Binding IsInstalledTab}">
+      <Border Classes="card" IsVisible="{Binding IsInstalledTab}">
         <StackPanel Spacing="8">
           <TextBlock Text="Installed modules" FontWeight="SemiBold" FontSize="16" />
           <ItemsControl ItemsSource="{Binding InventoryBadges}" ItemTemplate="{StaticResource ModuleBadgeTemplate}">
@@ -94,9 +94,9 @@
           </ItemsControl>
           <TextBlock Text="{Binding AuditErrors}" TextWrapping="Wrap"
                      IsVisible="{Binding HasAuditErrors}" />
-          <TextBlock Text="{Binding AuditNotes}" Classes="rook-muted" TextWrapping="Wrap"
+          <TextBlock Text="{Binding AuditNotes}" Classes="muted" TextWrapping="Wrap"
                      IsVisible="{Binding HasAuditNotes}" />
-          <Border Classes="rook-subtle" IsVisible="{Binding HasWarnings}">
+          <Border Classes="subtle" IsVisible="{Binding HasWarnings}">
             <StackPanel Spacing="2">
               <TextBlock Text="Catalog warnings" FontWeight="SemiBold" />
               <ItemsControl ItemsSource="{Binding Warnings}">
@@ -108,7 +108,7 @@
               </ItemsControl>
             </StackPanel>
           </Border>
-          <Border Classes="rook-subtle" IsVisible="{Binding HasDuplicateIds}">
+          <Border Classes="subtle" IsVisible="{Binding HasDuplicateIds}">
             <StackPanel Spacing="2">
               <TextBlock Text="Duplicate module ids" FontWeight="SemiBold" />
               <ItemsControl ItemsSource="{Binding DuplicateIds}">
@@ -120,7 +120,7 @@
               </ItemsControl>
             </StackPanel>
           </Border>
-          <Border Classes="rook-subtle" IsVisible="{Binding HasBundledRoots}">
+          <Border Classes="subtle" IsVisible="{Binding HasBundledRoots}">
             <StackPanel Spacing="2">
               <TextBlock Text="Bundled module roots" FontWeight="SemiBold" />
               <ItemsControl ItemsSource="{Binding BundledRoots}">
@@ -132,11 +132,11 @@
               </ItemsControl>
             </StackPanel>
           </Border>
-          <Border Classes="rook-subtle" IsVisible="{Binding HasInstalledError}">
+          <Border Classes="subtle" IsVisible="{Binding HasInstalledError}">
             <views:ErrorDetailView DataContext="{Binding InstalledError}" />
           </Border>
           <TextBlock Text="Loading installed modules..." IsVisible="{Binding IsInitialLoadingInstalled}" />
-          <TextBlock Text="Refreshing installed modules..." Classes="rook-muted"
+          <TextBlock Text="Refreshing installed modules..." Classes="muted"
                      IsVisible="{Binding IsRefreshingInstalled}" />
           <TextBlock Text="No installed modules." IsVisible="{Binding IsInstalledEmpty}" />
 
@@ -148,14 +148,14 @@
                     <StackPanel Spacing="4" Margin="0,0,0,8" IsVisible="{Binding HasModules}">
                       <DockPanel>
                         <TextBlock DockPanel.Dock="Right" Text="{Binding CountText}"
-                                   Classes="rook-muted" VerticalAlignment="Center" />
+                                   Classes="muted" VerticalAlignment="Center" />
                         <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" />
                       </DockPanel>
-                      <TextBlock Text="{Binding Subtitle}" Classes="rook-muted" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding Subtitle}" Classes="muted" TextWrapping="Wrap" />
                       <ItemsControl ItemsSource="{Binding Modules}">
                         <ItemsControl.ItemTemplate>
                           <DataTemplate x:DataType="vm:ModuleInstalledItemViewModel">
-                            <Border Classes="rook-subtle" Margin="0,3">
+                            <Border Classes="subtle" Margin="0,3">
                               <StackPanel Spacing="6">
                                 <DockPanel>
                                   <Button DockPanel.Dock="Right" Content="Details"
@@ -165,11 +165,11 @@
                                     <WrapPanel Orientation="Horizontal">
                                       <TextBlock Text="{Binding Id}" FontWeight="SemiBold"
                                                  Margin="0,0,8,0" />
-                                      <TextBlock Text="{Binding Version}" Classes="rook-muted"
+                                      <TextBlock Text="{Binding Version}" Classes="muted"
                                                  Margin="0,0,8,0" />
-                                      <TextBlock Text="{Binding Kind}" Classes="rook-muted" />
+                                      <TextBlock Text="{Binding Kind}" Classes="muted" />
                                     </WrapPanel>
-                                    <TextBlock Text="{Binding Root}" Classes="rook-muted"
+                                    <TextBlock Text="{Binding Root}" Classes="muted"
                                                TextWrapping="Wrap" />
                                   </StackPanel>
                                 </DockPanel>
@@ -184,36 +184,36 @@
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
-              <TextBlock Text="Loading more installed modules..." Classes="rook-muted"
+              <TextBlock Text="Loading more installed modules..." Classes="muted"
                          IsVisible="{Binding IsLoadingMoreInstalled}" />
               <Button Content="Load more" Command="{Binding LoadMoreInstalledCommand}"
                       IsVisible="{Binding InstalledHasMore}" />
             </StackPanel>
 
             <Border x:Name="InstalledDetailPanel" Grid.Column="1" Grid.Row="0"
-                    Classes="rook-card" Margin="12,0,0,0">
+                    Classes="card" Margin="12,0,0,0">
               <StackPanel Spacing="6">
                 <TextBlock Text="Selected module" FontWeight="SemiBold" FontSize="14" />
                 <TextBlock Text="Select Details on an installed module to inspect its full projection."
-                           Classes="rook-muted" TextWrapping="Wrap"
+                           Classes="muted" TextWrapping="Wrap"
                            IsVisible="{Binding IsDetailPlaceholder}" />
                 <TextBlock Text="Loading module detail..." IsVisible="{Binding IsLoadingDetail}" />
-                <Border Classes="rook-subtle" IsVisible="{Binding HasDetailError}">
+                <Border Classes="subtle" IsVisible="{Binding HasDetailError}">
                   <views:ErrorDetailView DataContext="{Binding DetailError}" />
                 </Border>
                 <StackPanel Spacing="6" IsVisible="{Binding HasSelectedModule}">
                   <TextBlock Text="{Binding SelectedModuleTitle}" FontWeight="SemiBold"
                              FontSize="15" TextWrapping="Wrap" />
-                  <TextBlock Text="{Binding SelectedModuleVersion}" Classes="rook-muted" />
-                  <TextBlock Text="{Binding SelectedModuleDescription}" Classes="rook-muted"
+                  <TextBlock Text="{Binding SelectedModuleVersion}" Classes="muted" />
+                  <TextBlock Text="{Binding SelectedModuleDescription}" Classes="muted"
                              TextWrapping="Wrap" />
                   <ContentControl Content="{Binding SelectedModuleDetails}"
                                   ContentTemplate="{StaticResource InstalledModuleFactsTemplate}" />
-                  <TextBlock Text="{Binding SelectedAuditSummary}" Classes="rook-muted" />
-                  <TextBlock Text="{Binding SelectedHealthState}" Classes="rook-muted" />
+                  <TextBlock Text="{Binding SelectedAuditSummary}" Classes="muted" />
+                  <TextBlock Text="{Binding SelectedHealthState}" Classes="muted" />
                   <TextBlock Text="{Binding SelectedHealthErrors}" TextWrapping="Wrap" />
                   <StackPanel Spacing="2" IsVisible="{Binding HasSelectedWarnings}">
-                    <TextBlock Text="Warnings" Classes="rook-muted" FontWeight="SemiBold" />
+                    <TextBlock Text="Warnings" Classes="muted" FontWeight="SemiBold" />
                     <ItemsControl ItemsSource="{Binding SelectedWarnings}">
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="x:String">
@@ -229,17 +229,17 @@
         </StackPanel>
       </Border>
 
-      <Border Classes="rook-card" IsVisible="{Binding IsRegistryTab}">
+      <Border Classes="card" IsVisible="{Binding IsRegistryTab}">
         <StackPanel Spacing="8">
           <TextBlock Text="Registry offers" FontWeight="SemiBold" FontSize="16" />
           <Grid x:Name="RegistryGrid" ColumnDefinitions="3*,2*" RowDefinitions="Auto">
             <StackPanel Grid.Column="0" Grid.Row="0" Spacing="6">
-              <Border Classes="rook-subtle" IsVisible="{Binding HasRegistryError}">
+              <Border Classes="subtle" IsVisible="{Binding HasRegistryError}">
                 <views:ErrorDetailView DataContext="{Binding RegistryError}" />
               </Border>
               <TextBlock Text="Loading registry offers..."
                          IsVisible="{Binding IsInitialLoadingRegistry}" />
-              <TextBlock Text="Refreshing registry offers..." Classes="rook-muted"
+              <TextBlock Text="Refreshing registry offers..." Classes="muted"
                          IsVisible="{Binding IsRefreshingRegistry}" />
               <TextBlock Text="No registry offers." IsVisible="{Binding IsRegistryEmpty}" />
               <ItemsControl ItemsSource="{Binding RegistryGroups}">
@@ -248,21 +248,21 @@
                     <StackPanel Spacing="4" Margin="0,0,0,8" IsVisible="{Binding HasOffers}">
                       <DockPanel>
                         <TextBlock DockPanel.Dock="Right" Text="{Binding CountText}"
-                                   Classes="rook-muted" VerticalAlignment="Center" />
+                                   Classes="muted" VerticalAlignment="Center" />
                         <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" />
                       </DockPanel>
-                      <TextBlock Text="{Binding Subtitle}" Classes="rook-muted" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding Subtitle}" Classes="muted" TextWrapping="Wrap" />
                       <ItemsControl ItemsSource="{Binding Offers}">
                         <ItemsControl.ItemTemplate>
                           <DataTemplate x:DataType="vm:ModuleRegistryOfferViewModel">
-                            <Border Classes="rook-subtle" Margin="0,3">
+                            <Border Classes="subtle" Margin="0,3">
                               <StackPanel Spacing="6">
                                 <WrapPanel Orientation="Horizontal">
                                   <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold"
                                              Margin="0,0,8,0" />
-                                  <TextBlock Text="{Binding Id}" Classes="rook-muted"
+                                  <TextBlock Text="{Binding Id}" Classes="muted"
                                              Margin="0,0,8,0" />
-                                  <TextBlock Text="{Binding Version}" Classes="rook-muted" />
+                                  <TextBlock Text="{Binding Version}" Classes="muted" />
                                 </WrapPanel>
                                 <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" />
                                 <ItemsControl ItemsSource="{Binding Badges}"
@@ -276,7 +276,7 @@
                                 <ItemsControl ItemsSource="{Binding Facts}"
                                               ItemTemplate="{StaticResource ModuleFactTemplate}" />
                                 <StackPanel Spacing="2">
-                                  <TextBlock Text="Dependencies" Classes="rook-muted"
+                                  <TextBlock Text="Dependencies" Classes="muted"
                                              FontWeight="SemiBold" />
                                   <ItemsControl ItemsSource="{Binding Dependencies}"
                                                 IsVisible="{Binding HasDependencies}">
@@ -286,7 +286,7 @@
                                       </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                   </ItemsControl>
-                                  <TextBlock Text="None" Classes="rook-muted"
+                                  <TextBlock Text="None" Classes="muted"
                                              IsVisible="{Binding !HasDependencies}" />
                                 </StackPanel>
                               </StackPanel>
@@ -298,42 +298,42 @@
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
-              <TextBlock Text="Loading more registry offers..." Classes="rook-muted"
+              <TextBlock Text="Loading more registry offers..." Classes="muted"
                          IsVisible="{Binding IsLoadingMoreRegistry}" />
               <Button Content="Load more" Command="{Binding LoadMoreRegistryCommand}"
                       IsVisible="{Binding RegistryHasMore}" />
             </StackPanel>
 
             <Border x:Name="RegistryInfoPanel" Grid.Column="1" Grid.Row="0"
-                    Classes="rook-card" Margin="12,0,0,0">
+                    Classes="card" Margin="12,0,0,0">
               <StackPanel Spacing="4">
                 <TextBlock Text="Registry" FontWeight="SemiBold" FontSize="14" />
                 <Grid ColumnDefinitions="130,*">
-                  <TextBlock Text="Name" Classes="rook-muted" />
+                  <TextBlock Text="Name" Classes="muted" />
                   <TextBlock Grid.Column="1" Text="{Binding RegistryName}" TextWrapping="Wrap" />
                 </Grid>
                 <Grid ColumnDefinitions="130,*">
-                  <TextBlock Text="Source" Classes="rook-muted" />
+                  <TextBlock Text="Source" Classes="muted" />
                   <TextBlock Grid.Column="1" Text="{Binding RegistrySource}" TextWrapping="Wrap" />
                 </Grid>
                 <Grid ColumnDefinitions="130,*">
-                  <TextBlock Text="Issued" Classes="rook-muted" />
+                  <TextBlock Text="Issued" Classes="muted" />
                   <TextBlock Grid.Column="1" Text="{Binding RegistryIssuedAt}" TextWrapping="Wrap" />
                 </Grid>
                 <Grid ColumnDefinitions="130,*">
-                  <TextBlock Text="Expires" Classes="rook-muted" />
+                  <TextBlock Text="Expires" Classes="muted" />
                   <TextBlock Grid.Column="1" Text="{Binding RegistryExpiresAt}" TextWrapping="Wrap" />
                 </Grid>
                 <TextBlock Text="stale" FontWeight="SemiBold" IsVisible="{Binding RegistryStale}" />
-                <Border Classes="rook-subtle" IsVisible="{Binding HasRegistryWarning}">
+                <Border Classes="subtle" IsVisible="{Binding HasRegistryWarning}">
                   <TextBlock Text="{Binding RegistryWarning}" TextWrapping="Wrap" />
                 </Border>
                 <Grid ColumnDefinitions="130,*">
-                  <TextBlock Text="Hidden for platform" Classes="rook-muted" />
+                  <TextBlock Text="Hidden for platform" Classes="muted" />
                   <TextBlock Grid.Column="1" Text="{Binding RegistryHiddenForPlatform}" />
                 </Grid>
                 <StackPanel Spacing="2" IsVisible="{Binding HasRegistrySources}">
-                  <TextBlock Text="Registry sources" Classes="rook-muted" FontWeight="SemiBold" />
+                  <TextBlock Text="Registry sources" Classes="muted" FontWeight="SemiBold" />
                   <ItemsControl ItemsSource="{Binding RegistrySources}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:ModuleRegistrySourceViewModel">
@@ -343,7 +343,7 @@
                                        Margin="0,0,8,0" />
                             <TextBlock Text="{Binding StateText}" Margin="0,0,8,0" />
                           </WrapPanel>
-                          <TextBlock Text="{Binding Source}" Classes="rook-muted"
+                          <TextBlock Text="{Binding Source}" Classes="muted"
                                      TextWrapping="Wrap" />
                           <TextBlock Text="{Binding Warning}" TextWrapping="Wrap"
                                      IsVisible="{Binding HasWarning}" />

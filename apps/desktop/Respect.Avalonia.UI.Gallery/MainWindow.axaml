@@ -1,0 +1,112 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="using:Respect.Avalonia.UI" x:Class="Respect.Avalonia.UI.Gallery.MainWindow"
+        Title="Respect UI — Gallery" Width="1080" Height="760" MinWidth="740" MinHeight="540">
+  <Window.Styles>
+    <Style Selector="ComboBox">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="TextBlock.kicker">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="LetterSpacing" Value="1.5" />
+      <Setter Property="Foreground" Value="{DynamicResource RespectMutedTextBrush}" />
+    </Style>
+    <Style Selector="Border.sample">
+      <Setter Property="Padding" Value="22" />
+    </Style>
+  </Window.Styles>
+  <Grid ColumnDefinitions="232,*">
+    <Border BorderThickness="0,0,1,0" BorderBrush="{DynamicResource RespectBorderBrush}"
+            Background="{DynamicResource RespectSurfaceBrush}" Padding="24,28">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="12" Margin="0,0,0,40">
+          <PathIcon Width="26" Height="26" Foreground="{DynamicResource RespectAccentBrush}"
+                    Data="M0 0 H10 V10 H0 Z M13 0 H23 V10 H13 Z M0 13 H10 V23 H0 Z M13 13 H19 L24 23 H18 Z" />
+          <TextBlock Text="Respect UI" FontWeight="Bold" FontSize="20" LetterSpacing="-0.6" />
+        </StackPanel>
+        <StackPanel Spacing="10">
+          <TextBlock Classes="kicker" Text="APPEARANCE" Margin="0,0,0,6" />
+          <TextBlock Text="Theme" />
+          <ComboBox x:Name="ThemePicker" AutomationProperties.Name="Theme">
+            <ComboBoxItem>Dark</ComboBoxItem><ComboBoxItem>Light</ComboBoxItem><ComboBoxItem>System</ComboBoxItem>
+          </ComboBox>
+          <TextBlock Text="Accent" Margin="0,6,0,0" />
+          <ComboBox x:Name="AccentPicker" AutomationProperties.Name="Accent">
+            <ComboBoxItem>Default</ComboBoxItem><ComboBoxItem>Violet</ComboBoxItem><ComboBoxItem>Mint</ComboBoxItem>
+          </ComboBox>
+          <Separator Margin="0,12" />
+          <TextBlock Classes="kicker" Text="PREVIEW" />
+          <ComboBox x:Name="ScalePicker" AutomationProperties.Name="Preview scale">
+            <ComboBoxItem>100%</ComboBoxItem><ComboBoxItem>125%</ComboBoxItem>
+            <ComboBoxItem>150%</ComboBoxItem><ComboBoxItem>200%</ComboBoxItem>
+          </ComboBox>
+          <ToggleButton x:Name="LongContent" Content="Long labels" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+    <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Auto">
+      <LayoutTransformControl x:Name="Preview">
+        <StackPanel MinWidth="450" MaxWidth="960" Margin="30,28" Spacing="16">
+          <TextBlock Text="Control gallery" FontWeight="Bold" FontSize="30" LetterSpacing="-1" />
+          <Border Classes="sample card">
+            <StackPanel Spacing="16">
+              <TextBlock Classes="kicker" Text="01    /    TYPE &amp; COLOR" />
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="6" Margin="0,0,14,0">
+                  <TextBlock x:Name="SampleTitle" Classes="heading" TextWrapping="Wrap" />
+                  <TextBlock Classes="muted" Text="Inter  /  Aa Bb Cc  ·  0123456789" TextWrapping="Wrap" />
+                </StackPanel>
+                <TextBlock Grid.Column="1" Text="Aa" FontSize="48" FontWeight="Bold" LetterSpacing="-2" Foreground="{DynamicResource RespectAccentBrush}" />
+              </Grid>
+              <Grid Height="38" ColumnDefinitions="2*,*,*,*,*,*,*" ColumnSpacing="5">
+                <Border CornerRadius="8" Background="{DynamicResource RespectAccentBrush}" ToolTip.Tip="Accent" />
+                <Border Grid.Column="1" CornerRadius="8" Background="{DynamicResource RespectPositiveBrush}" ToolTip.Tip="Positive" />
+                <Border Grid.Column="2" CornerRadius="8" Background="{DynamicResource RespectWarningBrush}" ToolTip.Tip="Warning" />
+                <Border Grid.Column="3" CornerRadius="8" Background="{DynamicResource RespectDangerBrush}" ToolTip.Tip="Danger" />
+                <Border Grid.Column="4" CornerRadius="8" Background="{DynamicResource RespectTextBrush}" ToolTip.Tip="Text" />
+                <Border Grid.Column="5" CornerRadius="8" Background="{DynamicResource RespectMutedTextBrush}" ToolTip.Tip="Muted text" />
+                <Border Grid.Column="6" CornerRadius="8" Background="{DynamicResource RespectSurfaceAltBrush}" ToolTip.Tip="Raised surface" />
+              </Grid>
+            </StackPanel>
+          </Border>
+          <Border Classes="sample card">
+            <StackPanel Spacing="16">
+              <TextBlock Classes="kicker" Text="02    /    ACTIONS &amp; FEEDBACK" />
+              <WrapPanel>
+                <Button Classes="primary" Click="TryAction" Content="Try action" Margin="0,0,8,4" />
+                <Button Content="Reset" Click="ResetSample" Margin="0,0,8,4" />
+                <ToggleButton Content="Toggle" Margin="0,0,8,4" />
+                <Button IsEnabled="False" Content="Disabled" Margin="0,0,8,4" />
+                <Button Classes="icon" ToolTip.Tip="Focus search" Click="FocusSearch" Margin="0,0,0,4">
+                  <PathIcon Data="{StaticResource RespectSearchIcon}" />
+                </Button>
+              </WrapPanel>
+              <DockPanel>
+                <TextBlock x:Name="Feedback" Classes="caption" DockPanel.Dock="Right" VerticalAlignment="Center" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Border Classes="badge positive"><TextBlock Text="Ready" /></Border>
+                  <Border Classes="badge warning"><TextBlock Text="Pending" /></Border>
+                  <Border Classes="badge error"><TextBlock Text="Failed" /></Border>
+                </StackPanel>
+              </DockPanel>
+            </StackPanel>
+          </Border>
+          <Border Classes="sample card">
+            <StackPanel Spacing="16">
+              <TextBlock Classes="kicker" Text="03    /    INPUT &amp; NAVIGATION" />
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                <TextBox x:Name="Query" Classes="search clearButton" PlaceholderText="Search" />
+                <TextBox x:Name="LabelInput" Grid.Column="1" PlaceholderText="Type a label" />
+              </Grid>
+              <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="10">
+                <ui:NavigationItem x:Name="Collection" Icon="{StaticResource RespectLibraryIcon}" Content="Collection" IsCurrent="True" Click="SelectSample" />
+                <ui:NavigationItem x:Name="Explore" Grid.Column="1" Icon="{StaticResource RespectCompassIcon}" Content="Explore" Click="SelectSample" />
+                <ui:NavigationItem x:Name="Preferences" Grid.Column="2" Icon="{StaticResource RespectSettingsIcon}" Content="Preferences" IsCompact="True" Click="SelectSample" />
+              </Grid>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </LayoutTransformControl>
+    </ScrollViewer>
+  </Grid>
+</Window>

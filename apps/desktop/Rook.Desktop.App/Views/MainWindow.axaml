@@ -3,141 +3,258 @@
         xmlns:vm="using:Rook.Desktop.App.ViewModels"
         xmlns:views="using:Rook.Desktop.App.Views"
         xmlns:dialogs="using:Rook.Desktop.App.Views.Dialogs"
+        xmlns:ui="using:Respect.Avalonia.UI"
         x:Class="Rook.Desktop.App.Views.MainWindow"
         x:DataType="vm:ShellWindowViewModel"
         x:CompileBindings="True"
         Title="Rook"
+        WindowDecorations="BorderOnly" ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaTitleBarHeightHint="52"
         Width="{Binding WindowWidth, Mode=OneWay}"
         Height="{Binding WindowHeight, Mode=OneWay}"
         MinWidth="900"
         MinHeight="600">
-  <Grid RowDefinitions="Auto,Auto,*,Auto">
-    <Border Grid.Row="0" Background="{DynamicResource RookSurfaceBrush}"
-            BorderBrush="{DynamicResource RookBorderBrush}" BorderThickness="0,0,0,1" Padding="10,6">
-      <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto">
-        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-          <TextBlock Text="Rook" FontWeight="Bold" FontSize="16" VerticalAlignment="Center" />
-          <TextBlock Text="{Binding ConnectionText}" VerticalAlignment="Center" />
-          <TextBlock Text="{Binding ConnectionDaemonVersion}" Classes="rook-muted" VerticalAlignment="Center" />
-        </StackPanel>
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="12,0,0,0"
-                    IsVisible="{Binding ShowConnectionActions}">
-          <Button Content="Start" Command="{Binding StartDaemonCommand}" IsVisible="{Binding CanStartDaemon}" />
-          <Button Content="Restart" Command="{Binding RestartDaemonCommand}" IsVisible="{Binding CanRestartDaemon}" />
-          <Button Content="Retry" Command="{Binding RetryConnectionCommand}" />
-        </StackPanel>
-        <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-          <Button Content="Back" Command="{Binding BackCommand}" />
-          <Button Content="Forward" Command="{Binding ForwardCommand}" />
-        </StackPanel>
-        <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6" Margin="12,0,0,0" VerticalAlignment="Center">
-          <TextBlock Text="Theme" VerticalAlignment="Center" Classes="rook-muted" />
-          <ComboBox ItemsSource="{Binding AvailableThemes}" SelectedItem="{Binding SelectedTheme, Mode=TwoWay}" MinWidth="100" />
-          <Button Content="Dock" Command="{Binding ToggleOperationDockCommand}" />
-        </StackPanel>
-      </Grid>
-    </Border>
-
-    <Border Grid.Row="1" Background="{DynamicResource RookSurfaceAltBrush}"
-            BorderBrush="{DynamicResource RookBorderBrush}" BorderThickness="0,0,0,1" Padding="10,6"
-            IsVisible="{Binding HasErrorBanner}">
-      <StackPanel Spacing="4">
+  <Window.Resources>
+    <StreamGeometry x:Key="Tower">M2 3 H9 V9 H13 V3 H19 V9 H23 V3 H30 V13 L24 18 H8 L2 13 Z M8 20 H24 L28 29 H17.5 V26 A1.5 1.5 0 0 0 14.5 26 V29 H4 Z</StreamGeometry>
+  </Window.Resources>
+  <Window.Styles>
+    <Style Selector="Window.motion Panel#Routes > Panel[IsVisible=True]">
+      <Style.Animations>
+        <Animation Duration="0:0:0.14" Easing="CubicEaseOut">
+          <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0.35" /></KeyFrame>
+          <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /></KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
+    <Style Selector="Grid#ShellGrid.compact ui|NavigationItem">
+      <Setter Property="IsCompact" Value="True" />
+    </Style>
+    <Style Selector="Border#Rail">
+      <Setter Property="Width" Value="232" />
+    </Style>
+    <Style Selector="Grid#ShellGrid.wide Border#Rail">
+      <Setter Property="Width" Value="264" />
+    </Style>
+    <Style Selector="Grid#ShellGrid.compact Border#Rail">
+      <Setter Property="Width" Value="72" />
+    </Style>
+    <Style Selector="Grid#ShellGrid.compact Border#WorkspaceInset">
+      <Setter Property="Padding" Value="36,20" />
+    </Style>
+    <Style Selector="Border#WorkspaceInset">
+      <Setter Property="Padding" Value="30,26" />
+    </Style>
+  </Window.Styles>
+  <Panel>
+    <Grid x:Name="ShellGrid" ColumnDefinitions="Auto,*" RowDefinitions="52,Auto,*,Auto">
+      <Grid.IsEnabled>
+        <MultiBinding Converter="{x:Static BoolConverters.And}">
+          <Binding Path="!HasConsentDialog" />
+          <Binding Path="!HasPromptDialog" />
+        </MultiBinding>
+      </Grid.IsEnabled>
+      <Border x:Name="Rail" Grid.RowSpan="4" Background="{DynamicResource RespectSurfaceBrush}"
+              BorderBrush="{DynamicResource RespectBorderBrush}" BorderThickness="0,0,1,0">
+        <Grid RowDefinitions="52,*,Auto">
+          <Panel Background="Transparent" WindowDecorationProperties.ElementRole="TitleBar">
+            <Grid Classes="expanded" ColumnDefinitions="Auto,*,Auto" Margin="21,0,14,0">
+              <PathIcon Width="27" Height="25" Data="{StaticResource Tower}" Foreground="{DynamicResource RespectAccentBrush}" />
+              <TextBlock Grid.Column="1" Text="ROOK" FontSize="18" FontWeight="Black" FontStyle="Italic"
+                         LetterSpacing="1" VerticalAlignment="Center" Margin="11,0,0,0" />
+              <Button Grid.Column="2" Classes="icon" ToolTip.Tip="Collapse sidebar" Click="ToggleRail"
+                      WindowDecorationProperties.ElementRole="User">
+                <PathIcon Data="{StaticResource RespectPanelIcon}" />
+              </Button>
+            </Grid>
+            <Button Classes="collapsed icon" ToolTip.Tip="Expand sidebar" Click="ToggleRail"
+                    HorizontalAlignment="Center" Width="44" Height="44" WindowDecorationProperties.ElementRole="User">
+              <PathIcon Data="{StaticResource Tower}" Foreground="{DynamicResource RespectAccentBrush}" Width="26" Height="24" />
+            </Button>
+          </Panel>
+          <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Hidden">
+            <StackPanel Margin="13,16" Spacing="7">
+              <ui:NavigationItem Content="Overview" Icon="{StaticResource RespectHomeIcon}"
+                                 Command="{Binding NavigateOverviewCommand}" IsCurrent="{Binding IsOverviewActive}" />
+              <ui:NavigationItem Content="Library" Icon="{StaticResource RespectLibraryIcon}"
+                                 Command="{Binding NavigateLibraryCommand}">
+                <ui:NavigationItem.IsCurrent>
+                  <MultiBinding Converter="{x:Static BoolConverters.Or}">
+                    <Binding Path="IsLibraryActive" /><Binding Path="IsGameActive" />
+                  </MultiBinding>
+                </ui:NavigationItem.IsCurrent>
+              </ui:NavigationItem>
+              <ui:NavigationItem Content="Discover" Icon="{StaticResource RespectCompassIcon}"
+                                 Command="{Binding NavigateDiscoverCommand}" IsCurrent="{Binding IsDiscoverActive}" />
+              <Separator Margin="9,12" />
+              <TextBlock Text="MANAGE" Classes="expanded caption" FontSize="10" LetterSpacing="1.25" Margin="12,0,0,4" />
+              <ui:NavigationItem Content="Modules" Icon="{StaticResource RespectGridIcon}"
+                                 Command="{Binding NavigateModulesCommand}" IsCurrent="{Binding IsModulesActive}" />
+              <ui:NavigationItem Content="Operations" Icon="{StaticResource RespectDownloadIcon}"
+                                 Command="{Binding NavigateOperationsCommand}" IsCurrent="{Binding IsOperationsActive}" />
+              <ui:NavigationItem Content="Doctor" Icon="{StaticResource RespectActivityIcon}"
+                                 Command="{Binding NavigateDiagnosticsCommand}" IsCurrent="{Binding IsDiagnosticsActive}" />
+            </StackPanel>
+          </ScrollViewer>
+          <StackPanel Grid.Row="2" Margin="13,0,13,14" Spacing="7">
+            <Separator Margin="9,6" />
+            <ui:NavigationItem Content="Settings" Icon="{StaticResource RespectSettingsIcon}"
+                               Command="{Binding NavigateSettingsCommand}" IsCurrent="{Binding IsSettingsActive}" />
+            <Button Classes="quiet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    ToolTip.Tip="Connection details" AutomationProperties.Name="Connection details">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <Ellipse Width="8" Height="8" Classes="connection" Classes.connected="{Binding IsConnected}" />
+                <TextBlock Classes="expanded caption" Text="{Binding ConnectionText}" />
+              </StackPanel>
+              <Button.Flyout>
+                <Flyout Placement="RightEdgeAlignedBottom">
+                  <ScrollViewer MaxHeight="420" Width="320">
+                    <StackPanel Spacing="6">
+                      <TextBlock Text="{Binding ConnectionText}" FontWeight="SemiBold" />
+                      <TextBlock Text="{Binding ConnectionDaemonVersion}" />
+                      <TextBlock Text="{Binding ConnectionEndpoint}" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding ConnectionObservedAt}" Classes="caption" />
+                      <views:ErrorDetailView DataContext="{Binding ConnectionError}" />
+                      <Separator Margin="0,6" />
+                      <TextBlock Text="State watch" FontWeight="SemiBold" />
+                      <TextBlock Text="{Binding StateWatchText}" />
+                      <TextBlock Text="Resync acknowledgement pending" IsVisible="{Binding ResyncPending}" />
+                      <TextBlock Text="{Binding StateErrorText}" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding RouteToken}" Classes="caption" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </ScrollViewer>
+                </Flyout>
+              </Button.Flyout>
+            </Button>
+          </StackPanel>
+        </Grid>
+      </Border>
+      <Border Grid.Column="1" Background="{DynamicResource RespectSurfaceBrush}"
+              BorderBrush="{DynamicResource RespectBorderBrush}" BorderThickness="0,0,0,1" Padding="14,0,8,0">
+        <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
+          <StackPanel Orientation="Horizontal" Spacing="2">
+            <Button Classes="icon" ToolTip.Tip="Back (Alt+Left)" Command="{Binding BackCommand}">
+              <PathIcon Data="{StaticResource RespectBackIcon}" />
+            </Button>
+            <Button Classes="icon" ToolTip.Tip="Forward (Alt+Right)" Command="{Binding ForwardCommand}">
+              <PathIcon Data="{StaticResource RespectForwardIcon}" />
+            </Button>
+          </StackPanel>
+          <Grid Grid.Column="1" Background="Transparent" ColumnDefinitions="Auto,*" WindowDecorationProperties.ElementRole="TitleBar">
+            <TextBlock Text="{Binding RouteTitle}" FontWeight="SemiBold" VerticalAlignment="Center" IsVisible="{Binding !IsGameActive}" />
+            <Button Classes="quiet" Content="{Binding RouteTitle}" IsVisible="{Binding IsGameActive}" WindowDecorationProperties.ElementRole="User"
+                    Command="{Binding NavigateLibraryCommand}" Foreground="{DynamicResource RespectMutedTextBrush}" />
+            <DockPanel Grid.Column="1" IsVisible="{Binding IsGameActive}" VerticalAlignment="Center">
+              <TextBlock Text="›" Classes="muted" Margin="0,0,12,0" />
+              <TextBlock Text="{Binding Workspace.GameTitle}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+          </Grid>
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+            <Button Classes="icon" ToolTip.Tip="Appearance">
+              <PathIcon Data="{StaticResource RespectPaletteIcon}" />
+              <Button.Flyout>
+                <Flyout Placement="BottomEdgeAlignedRight">
+                  <StackPanel Spacing="10" Width="170">
+                    <TextBlock Text="Theme" FontWeight="SemiBold" />
+                    <ComboBox ItemsSource="{Binding AvailableThemes}" SelectedItem="{Binding SelectedTheme, Mode=TwoWay}"
+                              AutomationProperties.Name="Theme" HorizontalAlignment="Stretch" />
+                  </StackPanel>
+                </Flyout>
+              </Button.Flyout>
+            </Button>
+            <Button Classes="icon" Classes.active="{Binding IsOperationDockOpen}" ToolTip.Tip="Toggle operations dock"
+                    Command="{Binding ToggleOperationDockCommand}">
+              <PathIcon Data="{StaticResource RespectDownloadIcon}" />
+            </Button>
+          </StackPanel>
+          <StackPanel Grid.Column="3" x:Name="WindowButtons" Orientation="Horizontal" Spacing="2">
+            <Border Width="1" Height="20" Background="{DynamicResource RespectBorderBrush}" Margin="2,0,8,0" />
+            <Button Classes="icon" ToolTip.Tip="Minimize" Click="MinimizeWindow"><PathIcon Width="12" Height="1" Data="M0 0 H12 V1 H0 Z" /></Button>
+            <Button Classes="icon" ToolTip.Tip="Maximize or restore" Click="ToggleMaximized">
+              <PathIcon Width="12" Height="12" Data="M0 0 H12 V12 H0 Z M1.2 1.2 V10.8 H10.8 V1.2 Z" />
+            </Button>
+            <Button Classes="icon close" ToolTip.Tip="Close" Click="CloseWindow">
+              <PathIcon Width="12" Height="12" Data="M0 1 L1 0 6 5 11 0 12 1 7 6 12 11 11 12 6 7 1 12 0 11 5 6 Z" />
+            </Button>
+          </StackPanel>
+        </Grid>
+      </Border>
+      <Border Grid.Column="1" Grid.Row="1" Classes="rook-notice" Margin="24,14,24,0" IsVisible="{Binding HasErrorBanner}">
         <DockPanel>
           <Button DockPanel.Dock="Right" Content="Dismiss" Command="{Binding DismissErrorCommand}" />
-          <views:ErrorDetailView DataContext="{Binding ErrorBanner}" />
+          <ScrollViewer MaxHeight="120"><views:ErrorDetailView DataContext="{Binding ErrorBanner}" /></ScrollViewer>
         </DockPanel>
-      </StackPanel>
-    </Border>
-
-    <Grid Grid.Row="2" ColumnDefinitions="230,*">
-      <Border Grid.Column="0" Background="{DynamicResource RookSurfaceAltBrush}"
-              BorderBrush="{DynamicResource RookBorderBrush}" BorderThickness="0,0,1,0" Padding="8">
-        <ScrollViewer>
-          <StackPanel Spacing="6">
-            <Button Classes="rook-nav" Content="Overview" Command="{Binding NavigateOverviewCommand}" />
-            <Button Classes="rook-nav" Content="Library" Command="{Binding NavigateLibraryCommand}" />
-            <Button Classes="rook-nav" Content="Discover" Command="{Binding NavigateDiscoverCommand}" />
-            <Button Classes="rook-nav" Content="Modules" Command="{Binding NavigateModulesCommand}" />
-            <Button Classes="rook-nav" Content="Operations" Command="{Binding NavigateOperationsCommand}" />
-            <Button Classes="rook-nav" Content="Settings" Command="{Binding NavigateSettingsCommand}" />
-            <Button Classes="rook-nav" Content="Doctor" Command="{Binding NavigateDiagnosticsCommand}" />
-            <Separator Margin="0,6" />
-            <TextBlock Text="Connection" FontWeight="SemiBold" />
-            <TextBlock Text="{Binding ConnectionText}" TextWrapping="Wrap" />
-            <TextBlock Text="{Binding ConnectionEndpoint}" Classes="rook-muted" TextWrapping="Wrap" />
-            <TextBlock Text="{Binding ConnectionObservedAt}" Classes="rook-muted" TextWrapping="Wrap" />
-            <Border Classes="rook-subtle" IsVisible="{Binding HasConnectionError}">
-              <views:ErrorDetailView DataContext="{Binding ConnectionError}" />
-            </Border>
-            <TextBlock Text="State watch" FontWeight="SemiBold" Margin="0,8,0,0" />
-            <TextBlock Text="{Binding StateWatchText}" Classes="rook-muted" />
-            <TextBlock Text="Resync acknowledgement pending" Classes="rook-muted"
-                       IsVisible="{Binding ResyncPending}" TextWrapping="Wrap" />
-            <TextBlock Text="{Binding StateErrorText}" Classes="rook-muted" TextWrapping="Wrap" />
-            <TextBlock Text="{Binding RouteToken}" Classes="rook-muted" Margin="0,8,0,0" />
-          </StackPanel>
-        </ScrollViewer>
       </Border>
-      <Panel Grid.Column="1" Margin="12">
-        <Panel IsVisible="{Binding IsOverviewActive}">
-          <views:OverviewView DataContext="{Binding Overview}" />
-        </Panel>
-        <Panel IsVisible="{Binding IsGameActive}">
-          <views:GameWorkspaceView DataContext="{Binding Workspace}" />
-        </Panel>
-        <Panel IsVisible="{Binding IsLibraryActive}">
-          <views:LibraryView DataContext="{Binding Library}" />
-        </Panel>
-        <Panel IsVisible="{Binding IsDiscoverActive}">
-          <views:DiscoverView DataContext="{Binding Discover}" />
-        </Panel>
-        <Panel IsVisible="{Binding IsOperationsActive}">
-          <views:OperationsView DataContext="{Binding Operations}" />
-        </Panel>
-        <Panel IsVisible="{Binding IsModulesActive}">
-          <views:ModulesView DataContext="{Binding Modules}" />
-        </Panel>
-        <Panel IsVisible="{Binding IsSettingsActive}">
-          <views:SettingsView DataContext="{Binding Settings}" />
-        </Panel>
-        <Panel IsVisible="{Binding IsDiagnosticsActive}">
-          <views:DoctorView DataContext="{Binding Doctor}" />
-        </Panel>
-        <Border Background="{DynamicResource RookSurfaceBrush}"
-                BorderBrush="{DynamicResource RookBorderBrush}" BorderThickness="1"
-                CornerRadius="6" Padding="20" IsVisible="{Binding IsDaemonUnavailable}">
-          <StackPanel Spacing="10" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="460">
-            <TextBlock Text="{Binding ConnectionText}" Classes="rook-heading" HorizontalAlignment="Center" />
-            <TextBlock Text="The daemon is not available. Start or retry the connection to load games, modules and operations."
-                       Classes="rook-muted" TextWrapping="Wrap" TextAlignment="Center" />
-            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
-              <Button Content="Start" Command="{Binding StartDaemonCommand}" IsVisible="{Binding CanStartDaemon}" />
-              <Button Content="Restart" Command="{Binding RestartDaemonCommand}" IsVisible="{Binding CanRestartDaemon}" />
-              <Button Content="Retry" Command="{Binding RetryConnectionCommand}" IsVisible="{Binding CanRetryConnection}" />
-            </StackPanel>
-            <Border Classes="rook-subtle" IsVisible="{Binding HasConnectionError}">
-              <views:ErrorDetailView DataContext="{Binding ConnectionError}" />
-            </Border>
-          </StackPanel>
-        </Border>
+      <Panel Grid.Column="1" Grid.Row="2" Height="174" VerticalAlignment="Top" ClipToBounds="True"
+             IsHitTestVisible="False" IsVisible="{Binding !IsDaemonUnavailable}">
+        <Panel.OpacityMask>
+          <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Color="White" Offset="0" />
+            <GradientStop Color="Transparent" Offset="1" />
+          </LinearGradientBrush>
+        </Panel.OpacityMask>
+        <Path x:Name="Contours" Stretch="Fill" Margin="120,-65,-20,-20" Opacity="0.14"
+              Stroke="{DynamicResource RespectAccentBrush}" StrokeThickness="0.85" />
       </Panel>
-    </Grid>
-
-    <Border Grid.Row="3" Background="{DynamicResource RookSurfaceBrush}"
-            BorderBrush="{DynamicResource RookBorderBrush}" BorderThickness="0,1,0,0"
+      <Border x:Name="WorkspaceInset" Grid.Column="1" Grid.Row="2">
+        <Panel>
+          <Panel x:Name="Routes" IsVisible="{Binding !IsDaemonUnavailable}">
+            <Panel IsVisible="{Binding IsOverviewActive}">
+              <views:OverviewView DataContext="{Binding Overview}" />
+            </Panel>
+            <Panel IsVisible="{Binding IsGameActive}">
+              <views:GameWorkspaceView DataContext="{Binding Workspace}" />
+            </Panel>
+            <Panel IsVisible="{Binding IsLibraryActive}">
+              <views:LibraryView DataContext="{Binding Library}" />
+            </Panel>
+            <Panel IsVisible="{Binding IsDiscoverActive}">
+              <views:DiscoverView DataContext="{Binding Discover}" />
+            </Panel>
+            <Panel IsVisible="{Binding IsOperationsActive}">
+              <views:OperationsView DataContext="{Binding Operations}" />
+            </Panel>
+            <Panel IsVisible="{Binding IsModulesActive}">
+              <views:ModulesView DataContext="{Binding Modules}" />
+            </Panel>
+            <Panel IsVisible="{Binding IsSettingsActive}">
+              <views:SettingsView DataContext="{Binding Settings}" />
+            </Panel>
+            <Panel IsVisible="{Binding IsDiagnosticsActive}">
+              <views:DoctorView DataContext="{Binding Doctor}" />
+            </Panel>
+          </Panel>
+          <ScrollViewer IsVisible="{Binding IsDaemonUnavailable}">
+            <Border Classes="card" Padding="28" MaxWidth="520" VerticalAlignment="Center" HorizontalAlignment="Center">
+              <StackPanel Spacing="16">
+                <PathIcon Data="{StaticResource RespectActivityIcon}" Foreground="{DynamicResource RespectAccentBrush}" Width="32" Height="32" />
+                <TextBlock Text="{Binding ConnectionText}" Classes="heading" HorizontalAlignment="Center" />
+                <TextBlock Text="Connect to the daemon to load games, modules and operations."
+                           Classes="muted" TextWrapping="Wrap" TextAlignment="Center" IsVisible="{Binding !HasConnectionError}" />
+                <TextBlock Text="{Binding ConnectionError.Message}" Classes="muted" TextWrapping="Wrap"
+                           TextAlignment="Center" IsVisible="{Binding HasConnectionError}" />
+                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                  <Button Classes="primary" Content="Start" Command="{Binding StartDaemonCommand}" IsVisible="{Binding CanStartDaemon}" />
+                  <Button Classes="primary" Content="Restart" Command="{Binding RestartDaemonCommand}" IsVisible="{Binding CanRestartDaemon}" />
+                  <Button Content="Retry" Command="{Binding RetryConnectionCommand}" IsVisible="{Binding CanRetryConnection}" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+          </ScrollViewer>
+        </Panel>
+      </Border>
+      <Border Grid.Column="1" Grid.Row="3" Background="{DynamicResource RespectSurfaceBrush}"
+            BorderBrush="{DynamicResource RespectBorderBrush}" BorderThickness="0,1,0,0"
             MaxHeight="260" IsVisible="{Binding IsOperationDockOpen}">
-      <views:OperationDockView DataContext="{Binding OperationDock}" />
-    </Border>
-
-    <Panel Grid.Row="0" Grid.RowSpan="4" Background="#99000000" IsVisible="{Binding HasPromptDialog}"
-           ZIndex="10">
+        <views:OperationDockView DataContext="{Binding OperationDock}" />
+      </Border>
+    </Grid>
+    <Panel Background="{DynamicResource RespectScrimBrush}" IsVisible="{Binding HasPromptDialog}" ZIndex="10">
       <dialogs:PromptDialog DataContext="{Binding PromptDialog}"
                             HorizontalAlignment="Center" VerticalAlignment="Center" />
     </Panel>
-    <Panel Grid.Row="0" Grid.RowSpan="4" Background="#99000000" IsVisible="{Binding HasConsentDialog}"
-           ZIndex="11">
+    <Panel Background="{DynamicResource RespectScrimBrush}" IsVisible="{Binding HasConsentDialog}" ZIndex="11">
       <dialogs:ConsentDialog DataContext="{Binding ConsentDialog}"
                              HorizontalAlignment="Center" VerticalAlignment="Center" />
     </Panel>
-  </Grid>
+  </Panel>
 </Window>

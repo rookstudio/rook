@@ -8,9 +8,9 @@
              IsVisible="{Binding IsOpen}">
   <Border Classes="rook-dialog" MinWidth="420">
     <StackPanel Spacing="10">
-      <TextBlock Text="{Binding OperationTitle}" Classes="rook-muted" TextWrapping="Wrap" />
-      <TextBlock Text="{Binding Label}" Classes="rook-heading" TextWrapping="Wrap" />
-      <TextBlock Text="{Binding KindToken}" Classes="rook-muted" />
+      <TextBlock Text="{Binding OperationTitle}" Classes="muted" TextWrapping="Wrap" />
+      <TextBlock Text="{Binding Label}" Classes="heading" TextWrapping="Wrap" />
+      <TextBlock Text="{Binding KindToken}" Classes="muted" />
       <ItemsControl ItemsSource="{Binding Lines}" IsVisible="{Binding HasLines}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="x:String">
@@ -22,7 +22,7 @@
         <CheckBox Content="Confirm" IsChecked="{Binding ConfirmValue, Mode=TwoWay}" />
       </StackPanel>
       <StackPanel IsVisible="{Binding IsSelect}" Spacing="4">
-        <TextBlock Text="Select an option" Classes="rook-muted" />
+        <TextBlock Text="Select an option" Classes="muted" />
         <ComboBox ItemsSource="{Binding Options}" SelectedIndex="{Binding SelectedIndex, Mode=TwoWay}" MinWidth="260">
           <ComboBox.ItemTemplate>
             <DataTemplate x:DataType="vm:PromptOptionItem">
@@ -35,10 +35,10 @@
         <TextBox Text="{Binding PromptText, Mode=TwoWay}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" />
       </StackPanel>
       <StackPanel IsVisible="{Binding IsSecret}" Spacing="4">
-        <TextBlock Text="Secret value (cleared after submit and never stored)" Classes="rook-muted" TextWrapping="Wrap" />
+        <TextBlock Text="Secret value (cleared after submit and never stored)" Classes="muted" TextWrapping="Wrap" />
         <TextBox Text="{Binding SecretInput, Mode=TwoWay}" PasswordChar="●" />
       </StackPanel>
-      <Border Classes="rook-subtle" IsVisible="{Binding HasError}">
+      <Border Classes="subtle" IsVisible="{Binding HasError}">
         <views:ErrorDetailView DataContext="{Binding Error}" />
       </Border>
       <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">

@@ -9,10 +9,10 @@
     <StackPanel Spacing="10">
       <DockPanel>
         <Button DockPanel.Dock="Right" Content="Refresh" Command="{Binding RefreshCommand}" />
-        <TextBlock Text="Overview" Classes="rook-heading" />
+        <TextBlock Text="Overview" Classes="heading" />
       </DockPanel>
-      <TextBlock Text="{Binding SnapshotStamp}" Classes="rook-muted" />
-      <Border Classes="rook-subtle" IsVisible="{Binding HasError}">
+      <TextBlock Text="{Binding SnapshotStamp}" Classes="muted" />
+      <Border Classes="subtle" IsVisible="{Binding HasError}">
         <views:ErrorDetailView DataContext="{Binding Error}" />
       </Border>
       <TextBlock Text="Loading overview..." IsVisible="{Binding IsLoading}" />
@@ -20,16 +20,16 @@
       <ItemsControl ItemsSource="{Binding Games}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:OverviewGameCardViewModel">
-            <Border Classes="rook-card" Margin="0,4">
+            <Border Classes="card" Margin="0,4">
               <StackPanel Spacing="6">
                 <DockPanel>
-                  <Button DockPanel.Dock="Right" Content="Open" Command="{Binding OpenCommand}" />
+                  <Button DockPanel.Dock="Right" Classes="primary" Content="Open" Command="{Binding OpenCommand}" />
                   <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="16" />
                 </DockPanel>
                 <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" />
                 <StackPanel Orientation="Horizontal" Spacing="10">
                   <TextBlock Text="{Binding InstallState}" FontWeight="SemiBold" />
-                  <TextBlock Text="{Binding InstallDetail}" Classes="rook-muted" />
+                  <TextBlock Text="{Binding InstallDetail}" Classes="muted" />
                   <TextBlock Text="Not ready" IsVisible="{Binding !Ready}" />
                 </StackPanel>
                 <TextBlock Text="{Binding UnavailableText}" IsVisible="{Binding HasUnavailableReason}" TextWrapping="Wrap" />
@@ -37,7 +37,7 @@
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:OverviewFactViewModel">
                       <StackPanel Orientation="Horizontal" Spacing="6">
-                        <TextBlock Text="{Binding Key}" Classes="rook-muted" />
+                        <TextBlock Text="{Binding Key}" Classes="muted" />
                         <TextBlock Text="{Binding Value}" TextWrapping="Wrap" />
                       </StackPanel>
                     </DataTemplate>
@@ -49,7 +49,7 @@
                       <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock Text="{Binding Label}" />
                         <TextBlock Text="done" IsVisible="{Binding Done}" FontWeight="SemiBold" />
-                        <TextBlock Text="pending" IsVisible="{Binding !Done}" Classes="rook-muted" />
+                        <TextBlock Text="pending" IsVisible="{Binding !Done}" Classes="muted" />
                       </StackPanel>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
@@ -63,13 +63,13 @@
       <ItemsControl ItemsSource="{Binding Accounts}" IsVisible="{Binding HasAccounts}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:OverviewAccountViewModel">
-            <Border Classes="rook-card" Margin="0,3">
+            <Border Classes="card" Margin="0,3">
               <StackPanel Orientation="Horizontal" Spacing="10">
                 <TextBlock Text="{Binding Provider}" FontWeight="SemiBold" />
                 <TextBlock Text="{Binding Username}" />
-                <TextBlock Text="{Binding HealthText}" Classes="rook-muted" />
+                <TextBlock Text="{Binding HealthText}" Classes="muted" />
                 <TextBlock Text="selected" IsVisible="{Binding Selected}" FontWeight="SemiBold" />
-                <TextBlock Text="offline" IsVisible="{Binding Offline}" Classes="rook-muted" />
+                <TextBlock Text="offline" IsVisible="{Binding Offline}" Classes="muted" />
               </StackPanel>
             </Border>
           </DataTemplate>

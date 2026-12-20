@@ -63,6 +63,7 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
     private bool _isSettingsActive;
     private bool _isDiagnosticsActive;
     private string _routeToken = string.Empty;
+    private string _routeTitle = string.Empty;
     private bool _hasErrorBanner;
     private bool _hasConsentDialog;
     private bool _hasPromptDialog;
@@ -292,8 +293,15 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
     public DaemonConnectionState ConnectionState
     {
         get => _connectionState;
-        private set => SetProperty(ref _connectionState, value);
+        private set
+        {
+            if (SetProperty(ref _connectionState, value))
+                OnPropertyChanged(nameof(IsConnected));
+        }
     }
+
+    /// <summary>True only for a ready daemon, not while connecting or draining.</summary>
+    public bool IsConnected => ConnectionState == DaemonConnectionState.Ready;
 
     /// <summary>Connection status text.</summary>
     public string ConnectionText
@@ -475,6 +483,13 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
     {
         get => _routeToken;
         private set => SetProperty(ref _routeToken, value);
+    }
+
+    /// <summary>Human-readable location; route tokens remain for connection diagnostics.</summary>
+    public string RouteTitle
+    {
+        get => _routeTitle;
+        private set => SetProperty(ref _routeTitle, value);
     }
 
     /// <summary>Theme identifiers supported by the preferences surface.</summary>
@@ -1006,6 +1021,16 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         CanRetryConnection = session.State is not DaemonConnectionState.Connecting;
 
         RouteToken = ShellRouteCodec.ToToken(_shell.CurrentRoute);
+        RouteTitle = _shell.CurrentRoute switch
+        {
+            LibraryRoute or GameRoute or GameContentRoute => "Library",
+            DiscoverRoute => "Discover",
+            ModulesRoute => "Modules",
+            OperationsRoute => "Operations",
+            SettingsRoute => "Settings",
+            DiagnosticsRoute => "Doctor",
+            _ => "Overview",
+        };
         IsOverviewActive = _shell.CurrentRoute is OverviewRoute;
         IsGameActive = _shell.CurrentRoute is GameRoute or GameContentRoute;
         IsLibraryActive = _shell.CurrentRoute is LibraryRoute;

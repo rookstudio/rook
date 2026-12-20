@@ -1,8 +1,12 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Styling;
+using Avalonia.VisualTree;
 using FluentAssertions;
+using Respect.Avalonia.UI;
 using Rook.Desktop.App.Headless.Tests.Support;
 using Rook.Desktop.Core.Navigation;
 using Rook.Desktop.Core.Preferences;
@@ -13,16 +17,17 @@ public sealed class PreferencesThemeHeadlessTests
 {
     private static readonly string[] TokenKeys =
     [
-        "RookBackgroundBrush",
-        "RookSurfaceBrush",
-        "RookSurfaceAltBrush",
-        "RookBorderBrush",
-        "RookTextBrush",
-        "RookMutedTextBrush",
-        "RookAccentBrush",
-        "RookPositiveBrush",
-        "RookWarningBrush",
-        "RookDangerBrush",
+        "RespectBackgroundBrush",
+        "RespectSurfaceBrush",
+        "RespectSurfaceAltBrush",
+        "RespectBorderBrush",
+        "RespectTextBrush",
+        "RespectMutedTextBrush",
+        "RespectAccentBrush",
+        "RespectOnAccentBrush",
+        "RespectPositiveBrush",
+        "RespectWarningBrush",
+        "RespectDangerBrush",
     ];
 
     private static void AssertThemeTokensResolve()
@@ -34,6 +39,29 @@ public sealed class PreferencesThemeHeadlessTests
             application!.TryFindResource(key, out var value).Should().BeTrue($"token {key} must resolve");
             value.Should().NotBeNull($"token {key} must have a value");
         }
+    }
+
+    [AvaloniaFact]
+    public async Task Compact_navigation_keeps_the_current_route_when_expanded_and_after_back()
+    {
+        await using var host = await UiTestHost.CreateAsync();
+        var window = host.Window!;
+        var items = window.GetVisualDescendants().OfType<NavigationItem>().ToArray();
+        var initial = items.Single(item => item.IsCurrent);
+        var library = items.Single(item => item.Command == host.ViewModel.NavigateLibraryCommand);
+        await host.ViewModel.UpdateWindowPreferencesAsync(900, 600, "normal");
+        await host.PumpUntilAsync(() => library.IsCompact);
+        var center = library.TranslatePoint(new Point(library.Bounds.Width / 2, library.Bounds.Height / 2), window)!.Value;
+        window.MouseDown(center, MouseButton.Left);
+        window.MouseUp(center, MouseButton.Left);
+        await host.PumpUntilAsync(() => host.ViewModel.IsLibraryActive);
+        await host.ViewModel.UpdateWindowPreferencesAsync(1280, 800, "normal");
+        await host.PumpUntilAsync(() => !library.IsCompact);
+        items.Single(item => item.IsCurrent).Should().BeSameAs(library);
+        window.KeyPressQwerty(PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
+        window.KeyReleaseQwerty(PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
+        await host.PumpUntilAsync(() => initial.IsCurrent);
+        host.ViewModel.CanGoForward.Should().BeTrue();
     }
 
     [AvaloniaFact]
@@ -67,10 +95,14 @@ public sealed class PreferencesThemeHeadlessTests
                 () => host.ViewModel.IsGameActive && host.ViewModel.Workspace.HasLoadedWorkspace);
             host.Window!.Width.Should().Be(1024);
             host.Window.Height.Should().Be(700);
+            var darkBackground = host.Window.Background;
+            darkBackground.Should().NotBeNull();
 
             await host.ViewModel.SetThemeAsync("light");
             Application.Current.RequestedThemeVariant.Should().Be(ThemeVariant.Light);
             host.ViewModel.SelectedTheme.Should().Be("light");
+            await host.PumpAsync();
+            host.Window.Background.Should().NotBeNull().And.NotBe(darkBackground);
             await host.ViewModel.UpdateWindowPreferencesAsync(900, 640, "normal");
             await host.ViewModel.SetOperationDockOpenAsync(false);
             host.Window.WindowState = WindowState.Maximized;

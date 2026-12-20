@@ -157,10 +157,9 @@ public partial class App : Application
         Height = 180,
         Content = new TextBlock
         {
-            Text = "Starting the Rook desktop shell...",
+            Text = "Starting Rook…",
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
-            Foreground = Brushes.LightGray,
         },
     };
 
@@ -217,6 +216,7 @@ public partial class App : Application
                     {
                         DataContext = windowViewModel,
                     };
+                    window.Classes.Add("motion");
                     windowViewModel.AttachTopLevel(window);
                     desktop.MainWindow = window;
                     window.Show();

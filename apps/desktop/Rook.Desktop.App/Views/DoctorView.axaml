@@ -9,19 +9,19 @@
     <StackPanel Spacing="10">
       <DockPanel>
         <Button DockPanel.Dock="Right" Content="Refresh" Command="{Binding RefreshCommand}" />
-        <TextBlock Text="Doctor" Classes="rook-heading" />
+        <TextBlock Text="Doctor" Classes="heading" />
       </DockPanel>
-      <TextBlock Text="Read-only product health inspection. Findings never trigger automatic repairs." Classes="rook-muted" />
+      <TextBlock Text="Read-only product health inspection. Findings never trigger automatic repairs." Classes="muted" />
       <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" />
       <TextBlock Text="Loading doctor report..." IsVisible="{Binding IsLoading}" />
-      <Border Classes="rook-subtle" IsVisible="{Binding HasError}">
+      <Border Classes="subtle" IsVisible="{Binding HasError}">
         <views:ErrorDetailView DataContext="{Binding Error}" />
       </Border>
       <TextBlock Text="Errors" FontWeight="SemiBold" />
       <ItemsControl ItemsSource="{Binding Errors}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:DiagnosticRowViewModel">
-            <Border Classes="rook-subtle" Margin="0,2">
+            <Border Classes="subtle" Margin="0,2">
               <StackPanel Spacing="2">
                 <TextBlock Text="{Binding Code}" FontWeight="SemiBold" />
                 <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
@@ -37,7 +37,7 @@
       <ItemsControl ItemsSource="{Binding Warnings}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:DiagnosticRowViewModel">
-            <Border Classes="rook-subtle" Margin="0,2">
+            <Border Classes="subtle" Margin="0,2">
               <StackPanel Spacing="2">
                 <TextBlock Text="{Binding Code}" FontWeight="SemiBold" />
                 <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
@@ -51,7 +51,7 @@
       <ItemsControl ItemsSource="{Binding Info}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:DiagnosticRowViewModel">
-            <Border Classes="rook-subtle" Margin="0,2">
+            <Border Classes="subtle" Margin="0,2">
               <StackPanel Spacing="2">
                 <TextBlock Text="{Binding Code}" FontWeight="SemiBold" />
                 <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />

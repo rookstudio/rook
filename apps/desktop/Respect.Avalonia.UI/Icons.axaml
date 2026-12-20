@@ -1,0 +1,14 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <StreamGeometry x:Key="RespectSearchIcon">M10 2 A8 8 0 1 0 14.9 16.3 L21 22 22.4 20.6 16.3 14.9 A8 8 0 0 0 10 2 Z M10 4 A6 6 0 1 1 9.99 4 Z</StreamGeometry>
+  <StreamGeometry x:Key="RespectBackIcon">M10 3 L11.4 4.4 4.8 11 22 11 22 13 4.8 13 11.4 19.6 10 21 1 12 Z</StreamGeometry>
+  <StreamGeometry x:Key="RespectForwardIcon">M14 3 L23 12 14 21 12.6 19.6 19.2 13 2 13 2 11 19.2 11 12.6 4.4 Z</StreamGeometry>
+  <StreamGeometry x:Key="RespectPanelIcon">M4 3 H20 Q22 3 22 5 V19 Q22 21 20 21 H4 Q2 21 2 19 V5 Q2 3 4 3 Z M4 5 V19 H8 V5 Z M10 5 V19 H20 V5 Z</StreamGeometry>
+  <StreamGeometry x:Key="RespectHomeIcon">M2 10 L12 1 22 10 V20 Q22 22 20 22 H14 V15 H10 V22 H4 Q2 22 2 20 Z M4 11 V20 H8 V13 H16 V20 H20 V11 L12 3.8 Z</StreamGeometry>
+  <StreamGeometry x:Key="RespectLibraryIcon">M2 3 H4 V21 H2 Z M7 3 H9 V21 H7 Z M12 4 L17 2 23 20 18 22 Z M14.4 5.2 L19.2 19.6 20.6 19 15.8 4.6 Z</StreamGeometry>
+  <StreamGeometry x:Key="RespectCompassIcon">M12 1 A11 11 0 0 1 12 23 A11 11 0 0 1 12 1 Z M12 3 A9 9 0 0 1 12 21 A9 9 0 0 1 12 3 Z M17.6 6.4 L14 14 6.4 17.6 10 10 Z M12 10.7 A1.3 1.3 0 0 1 12 13.3 A1.3 1.3 0 0 1 12 10.7 Z</StreamGeometry>
+  <StreamGeometry x:Key="RespectGridIcon">M2 2 H11 V11 H2 Z M4 4 V9 H9 V4 Z M13 2 H22 V11 H13 Z M15 4 V9 H20 V4 Z M2 13 H11 V22 H2 Z M4 15 V20 H9 V15 Z M13 13 H22 V22 H13 Z M15 15 V20 H20 V15 Z</StreamGeometry>
+  <StreamGeometry x:Key="RespectActivityIcon">M1 11 H6 L10 1 H11.5 L15 18 17.5 11 H23 V13 H19 L15.6 23 H14 L10.4 6 7.4 13 H1 Z</StreamGeometry>
+  <StreamGeometry x:Key="RespectDownloadIcon">M11 2 H13 V13 L17.5 8.5 19 10 12 17 5 10 6.5 8.5 11 13 Z M2 15 H4 V20 H20 V15 H22 V20 Q22 22 20 22 H4 Q2 22 2 20 Z</StreamGeometry>
+  <StreamGeometry x:Key="RespectSettingsIcon">M10 1 H14 L15 4 17 5 20 4 22.5 8 20 10.5 V13.5 L22.5 16 20 20 17 19 15 20 14 23 H10 L9 20 7 19 4 20 1.5 16 4 13.5 V10.5 L1.5 8 4 4 7 5 9 4 Z M11.4 3 L10.6 5.5 7.2 7.2 4.9 6.4 4 7.8 6 9.7 V14.3 L4 16.2 4.9 17.6 7.2 16.8 10.6 18.5 11.4 21 H12.6 L13.4 18.5 16.8 16.8 19.1 17.6 20 16.2 18 14.3 V9.7 L20 7.8 19.1 6.4 16.8 7.2 13.4 5.5 12.6 3 Z M12 8 A4 4 0 0 1 12 16 A4 4 0 0 1 12 8 Z M12 10 A2 2 0 0 1 12 14 A2 2 0 0 1 12 10 Z</StreamGeometry>
+  <StreamGeometry x:Key="RespectPaletteIcon">M12 1 C-2 1 -3 20 10 23 Q15 24 15 19 V17 Q15 16 16 16 H18 C26 16 24 1 12 1 Z M12 3 C22 3 23 14 18 14 H16 Q13 14 13 17 V19 Q13 22 10 21 C0 19 0 3 12 3 Z M6 11 A1.5 1.5 0 1 0 6.01 11 Z M9 6 A1.5 1.5 0 1 0 9.01 6 Z M15 6 A1.5 1.5 0 1 0 15.01 6 Z</StreamGeometry>
+</ResourceDictionary>

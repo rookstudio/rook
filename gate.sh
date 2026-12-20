@@ -202,6 +202,9 @@ step 'trust anchors'
 step 'architecture'
 ./scripts/check-architecture.sh || fail 'architecture boundary violated'
 
+step 'design tokens'
+./scripts/design-sync.sh --check || fail 'design tokens are stale (run ./scripts/design-sync.sh)'
+
 step 'english-only content'
 # A rule about prose is the easiest rule to forget, so it is mechanical: no Cyrillic in a tracked
 # file. Other non-ASCII is deliberate and stays — this script prints » and some docs quote

@@ -7,24 +7,24 @@
              x:CompileBindings="True">
   <UserControl.Resources>
     <DataTemplate x:Key="DiscoverRowTemplate" x:DataType="vm:LibraryRowViewModel">
-      <Border Classes="rook-card" Margin="0,4">
+      <Border Classes="card" Margin="0,4">
         <StackPanel Spacing="6">
           <DockPanel>
             <Button DockPanel.Dock="Right" Content="Install" Command="{Binding InstallCommand}"
                     IsVisible="{Binding CanInstall}" />
             <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
               <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="16" />
-              <TextBlock Text="{Binding VersionText}" Classes="rook-muted" VerticalAlignment="Center" />
-              <Border Classes="rook-badge warning" IsVisible="{Binding IsSuggested}">
+              <TextBlock Text="{Binding VersionText}" Classes="muted" VerticalAlignment="Center" />
+              <Border Classes="badge warning" IsVisible="{Binding IsSuggested}">
                 <TextBlock Text="Suggested · advisory" />
               </Border>
             </StackPanel>
           </DockPanel>
           <TextBlock Text="{Binding Summary}" IsVisible="{Binding HasSummary}" TextWrapping="Wrap" />
           <TextBlock Text="{Binding SuggestedText}" IsVisible="{Binding HasSuggestedText}"
-                     Classes="rook-muted" TextWrapping="Wrap" />
+                     Classes="muted" TextWrapping="Wrap" />
           <TextBlock Text="{Binding TagsText}" IsVisible="{Binding HasTagsText}"
-                     Classes="rook-muted" TextWrapping="Wrap" />
+                     Classes="muted" TextWrapping="Wrap" />
         </StackPanel>
       </Border>
     </DataTemplate>
@@ -33,37 +33,37 @@
     <StackPanel Spacing="10">
       <DockPanel>
         <Button DockPanel.Dock="Right" Content="Refresh" Command="{Binding RefreshCommand}" />
-        <TextBlock Text="Discover" Classes="rook-heading" />
+        <TextBlock Text="Discover" Classes="heading" />
       </DockPanel>
       <TextBlock Text="Browse signed registry game offers. Host application suggestions are advisory only; installing always asks for a reviewed plan and explicit consent before any download or activation."
-                 Classes="rook-muted" TextWrapping="Wrap" />
-      <TextBox Text="{Binding SearchText, Mode=TwoWay}"
+                 Classes="muted" TextWrapping="Wrap" />
+      <TextBox Classes="search clearButton" Text="{Binding SearchText, Mode=TwoWay}"
                PlaceholderText="Search available games, offers and tags..." />
       <StackPanel Orientation="Horizontal" Spacing="12">
-        <TextBlock Text="{Binding SnapshotStamp}" Classes="rook-muted" />
-        <TextBlock Text="{Binding RegistryText}" Classes="rook-muted" />
+        <TextBlock Text="{Binding SnapshotStamp}" Classes="muted" />
+        <TextBlock Text="{Binding RegistryText}" Classes="muted" />
       </StackPanel>
       <TextBlock Text="{Binding RegistryWarning}" IsVisible="{Binding HasRegistryWarning}"
                  TextWrapping="Wrap" />
       <StackPanel Spacing="2" IsVisible="{Binding HasActiveTriggers}">
-        <TextBlock Text="{Binding ActiveTriggersText}" Classes="rook-muted" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding ActiveTriggersText}" Classes="muted" TextWrapping="Wrap" />
         <TextBlock Text="Suggestions come from applications detected on this device and are advisory only; they never authorize or start an install."
-                   Classes="rook-muted" TextWrapping="Wrap" />
+                   Classes="muted" TextWrapping="Wrap" />
       </StackPanel>
-      <Border Classes="rook-subtle" IsVisible="{Binding HasError}">
+      <Border Classes="subtle" IsVisible="{Binding HasError}">
         <views:ErrorDetailView DataContext="{Binding Error}" />
       </Border>
       <TextBlock Text="Loading discover..." IsVisible="{Binding IsInitialLoading}" />
-      <TextBlock Text="Refreshing discover..." Classes="rook-muted" IsVisible="{Binding IsRefreshing}" />
-      <Border Classes="rook-subtle" IsVisible="{Binding IsEmpty}">
+      <TextBlock Text="Refreshing discover..." Classes="muted" IsVisible="{Binding IsRefreshing}" />
+      <Border Classes="subtle" IsVisible="{Binding IsEmpty}">
         <StackPanel Spacing="2">
           <TextBlock Text="No available game offers." FontWeight="SemiBold" />
-          <TextBlock Text="Refresh to read the signed registry again." Classes="rook-muted"
+          <TextBlock Text="Refresh to read the signed registry again." Classes="muted"
                      TextWrapping="Wrap" />
         </StackPanel>
       </Border>
       <TextBlock Text="No available game offers match the current search."
-                 IsVisible="{Binding HasNoMatches}" Classes="rook-muted" />
+                 IsVisible="{Binding HasNoMatches}" Classes="muted" />
 
       <StackPanel Spacing="4" IsVisible="{Binding HasSuggestedGames}">
         <TextBlock Text="Suggested for you" FontWeight="SemiBold" FontSize="16" />

@@ -361,7 +361,17 @@ grep -qF '<PublishAot>true</PublishAot>' "$desktop_core_probe" || \
 grep -q 'Rook.Desktop.Core.AotProbe.csproj' gate.sh || \
     fail 'gate.sh must publish the desktop core AOT probe'
 
-# Future Rook.Desktop.App is allowed to use Avalonia but stays a thin shell over Core: it may not
+step 'Respect UI and its gallery are independent of the launcher'
+respect_ui=apps/desktop/Respect.Avalonia.UI
+respect_gallery=apps/desktop/Respect.Avalonia.UI.Gallery
+[ -f "$respect_ui/Respect.Avalonia.UI.csproj" ] && [ -f "$respect_gallery/Respect.Avalonia.UI.Gallery.csproj" ] || \
+    fail 'missing standalone Respect UI or gallery'
+[ -z "$(project_references "$respect_ui/Respect.Avalonia.UI.csproj")" ] || \
+    fail 'Respect.Avalonia.UI must not depend on launcher projects'
+[ "$(project_references "$respect_gallery/Respect.Avalonia.UI.Gallery.csproj")" = '../Respect.Avalonia.UI/Respect.Avalonia.UI.csproj' ] || \
+    fail 'the controls gallery must consume only the standalone UI project'
+
+# Rook.Desktop.App uses Avalonia but stays a thin shell over Core: it may not
 # reach into the CLI, host, application implementation or retired toolchains.
 desktop_app_project=apps/desktop/Rook.Desktop.App/Rook.Desktop.App.csproj
 if [ -f "$desktop_app_project" ]; then

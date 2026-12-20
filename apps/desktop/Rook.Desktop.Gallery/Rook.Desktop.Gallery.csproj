@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>false</IsTestProject>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Rook.Desktop.App\Rook.Desktop.App.csproj" />
+    <ProjectReference Include="..\Rook.Desktop.Core\Rook.Desktop.Core.csproj" />
+    <ProjectReference Include="..\Rook.Desktop.TestSupport\Rook.Desktop.TestSupport.csproj" />
+    <ProjectReference Include="..\..\..\src\Re.Product\Re.Product.csproj" />
+    <ProjectReference Include="..\..\..\src\Re.Daemon.Client\Re.Daemon.Client.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Headless" />
+  </ItemGroup>
+</Project>

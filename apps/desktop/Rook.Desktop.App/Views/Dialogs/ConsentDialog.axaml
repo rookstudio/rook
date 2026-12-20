@@ -8,9 +8,9 @@
   <Border Classes="rook-dialog" MinWidth="520">
     <ScrollViewer MaxHeight="620">
       <StackPanel Spacing="10">
-        <TextBlock Text="{Binding Title}" Classes="rook-heading" TextWrapping="Wrap" />
-        <TextBlock Text="{Binding Description}" Classes="rook-muted" TextWrapping="Wrap" />
-        <TextBlock Text="{Binding PhaseText}" Classes="rook-muted" />
+        <TextBlock Text="{Binding Title}" Classes="heading" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Description}" Classes="muted" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding PhaseText}" Classes="muted" />
         <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding IsPlanning}">
           <TextBlock Text="Planning..." />
         </StackPanel>
@@ -36,7 +36,7 @@
                 <CheckBox IsChecked="{Binding IsConfirmed, Mode=TwoWay}">
                   <StackPanel>
                     <TextBlock Text="{Binding KindToken}" FontWeight="SemiBold" />
-                    <TextBlock Text="{Binding Scope}" Classes="rook-muted" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding Scope}" Classes="muted" TextWrapping="Wrap" />
                   </StackPanel>
                 </CheckBox>
               </DataTemplate>
@@ -44,14 +44,14 @@
           </ItemsControl>
         </StackPanel>
         <StackPanel Spacing="2" IsVisible="{Binding HasPlanIdentity}">
-          <TextBlock Text="Plan id" Classes="rook-muted" />
+          <TextBlock Text="Plan id" Classes="muted" />
           <TextBlock Text="{Binding PlanId}" TextWrapping="Wrap" />
-          <TextBlock Text="Plan hash" Classes="rook-muted" />
+          <TextBlock Text="Plan hash" Classes="muted" />
           <TextBlock Text="{Binding PlanHash}" TextWrapping="Wrap" />
         </StackPanel>
         <StackPanel IsVisible="{Binding IsStale}">
           <TextBlock Text="The plan is stale and must be planned again before applying." TextWrapping="Wrap" />
-          <TextBlock Text="{Binding StaleReason}" Classes="rook-muted" />
+          <TextBlock Text="{Binding StaleReason}" Classes="muted" />
         </StackPanel>
         <StackPanel IsVisible="{Binding PlanCannotApply}">
           <TextBlock Text="The host reported that this plan cannot be applied." TextWrapping="Wrap" />
@@ -60,14 +60,14 @@
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:DiagnosticRowViewModel">
               <StackPanel Spacing="2" Margin="0,2">
-                <TextBlock Text="{Binding Code}" Classes="rook-muted" />
+                <TextBlock Text="{Binding Code}" Classes="muted" />
                 <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
                 <TextBlock Text="{Binding Hint}" TextWrapping="Wrap" IsVisible="{Binding HasHint}" />
               </StackPanel>
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
-        <Border Classes="rook-subtle" IsVisible="{Binding HasError}">
+        <Border Classes="subtle" IsVisible="{Binding HasError}">
           <views:ErrorDetailView DataContext="{Binding Error}" />
         </Border>
         <StackPanel IsVisible="{Binding IsComplete}">

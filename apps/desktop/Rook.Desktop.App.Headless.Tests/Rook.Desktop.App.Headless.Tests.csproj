@@ -13,6 +13,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Rook.Desktop.App\Rook.Desktop.App.csproj" />
+    <ProjectReference Include="..\Rook.Desktop.TestSupport\Rook.Desktop.TestSupport.csproj" />
     <ProjectReference Include="..\Rook.Desktop.Core\Rook.Desktop.Core.csproj" />
     <ProjectReference Include="..\..\..\src\Re.Product\Re.Product.csproj" />
     <ProjectReference Include="..\..\..\src\Re.Daemon.Client\Re.Daemon.Client.csproj" />

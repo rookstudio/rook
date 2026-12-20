@@ -5,27 +5,30 @@
              x:DataType="vm:OperationDockViewModel"
              x:CompileBindings="True">
   <ScrollViewer>
-    <StackPanel Margin="10" Spacing="8">
-      <TextBlock Text="Operations dock" FontWeight="SemiBold" />
-      <TextBlock Text="No tracked operations." IsVisible="{Binding !HasOperations}" Classes="rook-muted" />
-      <ItemsControl ItemsSource="{Binding Items}">
+    <StackPanel Margin="24,10" Spacing="8">
+      <StackPanel Orientation="Horizontal" Spacing="12">
+        <PathIcon Width="15" Height="15" Data="{StaticResource RespectDownloadIcon}" Foreground="{DynamicResource RespectMutedTextBrush}" />
+        <TextBlock Text="Operations" FontWeight="SemiBold" FontSize="13" />
+        <TextBlock Text="No tracked operations" IsVisible="{Binding !HasOperations}" Classes="caption" VerticalAlignment="Center" />
+      </StackPanel>
+      <ItemsControl ItemsSource="{Binding Items}" IsVisible="{Binding HasOperations}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:OperationItemViewModel">
-            <Border Classes="rook-card" Margin="0,3">
+            <Border Classes="card" Margin="0,3">
               <StackPanel Spacing="4">
                 <DockPanel>
                   <Button DockPanel.Dock="Right" Content="Cancel" Command="{Binding CancelCommand}"
                           IsEnabled="{Binding CanCancel}" />
                   <StackPanel Orientation="Horizontal" Spacing="8">
                     <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
-                    <TextBlock Text="{Binding Kind}" Classes="rook-muted" />
+                    <TextBlock Text="{Binding Kind}" Classes="muted" />
                     <TextBlock Text="{Binding StatusText}" FontWeight="SemiBold" />
-                    <TextBlock Text="{Binding FractionText}" Classes="rook-muted" />
+                    <TextBlock Text="{Binding FractionText}" Classes="muted" />
                   </StackPanel>
                 </DockPanel>
                 <ProgressBar Minimum="0" Maximum="1" Value="{Binding Fraction}" Height="8" />
-                <TextBlock Text="{Binding Stage}" Classes="rook-muted" />
-                <TextBlock Text="{Binding LastCancelText}" Classes="rook-muted" />
+                <TextBlock Text="{Binding Stage}" Classes="muted" />
+                <TextBlock Text="{Binding LastCancelText}" Classes="muted" />
                 <TextBlock Text="Cancellation requested" IsVisible="{Binding CancelRequested}" />
                 <TextBlock Text="History was truncated by the host." IsVisible="{Binding HistoryTruncated}" />
                 <TextBlock Text="Pending prompts were truncated by the host." IsVisible="{Binding PendingPromptsTruncated}" />
@@ -34,7 +37,7 @@
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:OperationLogLineViewModel">
                       <StackPanel Orientation="Horizontal" Spacing="6">
-                        <TextBlock Text="{Binding Level}" Classes="rook-muted" />
+                        <TextBlock Text="{Binding Level}" Classes="muted" />
                         <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
                       </StackPanel>
                     </DataTemplate>
@@ -43,7 +46,7 @@
                 <ItemsControl ItemsSource="{Binding InformationalPrompts}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:InformationalPromptViewModel">
-                      <Border Classes="rook-subtle" Margin="0,2">
+                      <Border Classes="subtle" Margin="0,2">
                         <StackPanel Spacing="2">
                           <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
                           <TextBlock Text="{Binding LinesText}" TextWrapping="Wrap" />

@@ -4,9 +4,13 @@
     <Project Path="modules/Re.Module.Sharing/Re.Module.Sharing.csproj" />
   </Folder>
   <Folder Name="/Desktop/">
+    <Project Path="apps/desktop/Respect.Avalonia.UI/Respect.Avalonia.UI.csproj" />
+    <Project Path="apps/desktop/Respect.Avalonia.UI.Gallery/Respect.Avalonia.UI.Gallery.csproj" />
     <Project Path="apps/desktop/Rook.Desktop.Core/Rook.Desktop.Core.csproj" />
     <Project Path="apps/desktop/Rook.Desktop.Core.Tests/Rook.Desktop.Core.Tests.csproj" />
     <Project Path="apps/desktop/Rook.Desktop.App/Rook.Desktop.App.csproj" />
+    <Project Path="apps/desktop/Rook.Desktop.Gallery/Rook.Desktop.Gallery.csproj" />
+    <Project Path="apps/desktop/Rook.Desktop.TestSupport/Rook.Desktop.TestSupport.csproj" />
     <Project Path="apps/desktop/Rook.Desktop.App.Headless.Tests/Rook.Desktop.App.Headless.Tests.csproj" />
     <Project Path="apps/desktop/Rook.Desktop.App.Integration.Tests/Rook.Desktop.App.Integration.Tests.csproj" />
   </Folder>

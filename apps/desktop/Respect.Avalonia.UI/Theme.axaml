@@ -1,0 +1,208 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="using:Respect.Avalonia.UI">
+  <Styles.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceInclude Source="avares://Respect.Avalonia.UI/Tokens.axaml" />
+        <ResourceInclude Source="avares://Respect.Avalonia.UI/Icons.axaml" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </Styles.Resources>
+  <Style Selector="Window">
+    <Setter Property="Background" Value="{DynamicResource RespectBackgroundBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource RespectTextBrush}" />
+    <Setter Property="FontFamily" Value="{DynamicResource RespectFontFamilyUi}" />
+    <Setter Property="FontSize" Value="{DynamicResource RespectFontSizeMd}" />
+  </Style>
+  <Style Selector="TextBlock.heading">
+    <Setter Property="FontSize" Value="{DynamicResource RespectFontSize2xl}" />
+    <Setter Property="FontWeight" Value="{DynamicResource RespectFontWeightBold}" />
+    <Setter Property="LetterSpacing" Value="-0.6" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="TextBlock.muted, TextBlock.caption">
+    <Setter Property="Foreground" Value="{DynamicResource RespectMutedTextBrush}" />
+  </Style>
+  <Style Selector="TextBlock.caption">
+    <Setter Property="FontSize" Value="{DynamicResource RespectFontSizeSm}" />
+    <Setter Property="FontWeight" Value="Medium" />
+  </Style>
+  <Style Selector="Border.card">
+    <Setter Property="Background" Value="{DynamicResource RespectSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RespectBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{DynamicResource RespectRadiusXl}" />
+    <Setter Property="Padding" Value="16" />
+  </Style>
+  <Style Selector="Border.subtle">
+    <Setter Property="Background" Value="{DynamicResource RespectHoverBrush}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource RespectRadiusMd}" />
+    <Setter Property="Padding" Value="10" />
+  </Style>
+  <Style Selector="Border.badge">
+    <Setter Property="Background" Value="{DynamicResource RespectHoverBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RespectBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{DynamicResource RespectRadiusSm}" />
+    <Setter Property="Padding" Value="8,3" />
+    <Setter Property="Margin" Value="0,0,6,2" />
+    <Setter Property="TextElement.FontSize" Value="{DynamicResource RespectFontSizeSm}" />
+    <Setter Property="TextElement.FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="Border.badge.positive">
+    <Setter Property="TextElement.Foreground" Value="{DynamicResource RespectPositiveBrush}" />
+  </Style>
+  <Style Selector="Border.badge.warning">
+    <Setter Property="TextElement.Foreground" Value="{DynamicResource RespectWarningBrush}" />
+  </Style>
+  <Style Selector="Border.badge.error">
+    <Setter Property="TextElement.Foreground" Value="{DynamicResource RespectDangerBrush}" />
+  </Style>
+  <Style Selector="Separator">
+    <Setter Property="Background" Value="{DynamicResource RespectBorderBrush}" />
+  </Style>
+  <Style Selector="ToolTip, FlyoutPresenter">
+    <Setter Property="Background" Value="{DynamicResource RespectSurfaceAltBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource RespectTextBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RespectBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{DynamicResource RespectRadiusLg}" />
+    <Setter Property="FontFamily" Value="{DynamicResource RespectFontFamilyUi}" />
+  </Style>
+  <Style Selector="ToolTip">
+    <Setter Property="Padding" Value="10,6" />
+    <Setter Property="FontSize" Value="{DynamicResource RespectFontSizeSm}" />
+  </Style>
+  <Style Selector="Button, ToggleButton, ComboBox">
+    <Setter Property="Foreground" Value="{DynamicResource RespectTextBrush}" />
+    <Setter Property="Background" Value="{DynamicResource RespectHoverBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RespectBorderBrush}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource RespectRadiusMd}" />
+    <Setter Property="MinHeight" Value="34" />
+    <Setter Property="Padding" Value="12,6" />
+    <Setter Property="FontWeight" Value="Medium" />
+  </Style>
+  <Style Selector="Button, ToggleButton">
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.quiet, Button.icon">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Button.icon">
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Width" Value="34" />
+    <Setter Property="Height" Value="34" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="AutomationProperties.Name" Value="{Binding (ToolTip.Tip), RelativeSource={RelativeSource Self}}" />
+  </Style>
+  <Style Selector="Button.icon PathIcon">
+    <Setter Property="Width" Value="17" />
+    <Setter Property="Height" Value="17" />
+  </Style>
+  <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource RespectPressedBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource RespectTextBrush}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Button.primary /template/ ContentPresenter#PART_ContentPresenter, ToggleButton:checked /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource RespectAccentBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource RespectOnAccentBrush}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Button.primary">
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="Button.primary:pointerover, ToggleButton:checked:pointerover">
+    <Setter Property="Opacity" Value="0.88" />
+  </Style>
+  <Style Selector="Button:pressed, ToggleButton:pressed">
+    <Setter Property="Opacity" Value="0.7" />
+  </Style>
+  <Style Selector="Button:disabled, ToggleButton:disabled">
+    <Setter Property="Opacity" Value="0.5" />
+  </Style>
+  <Style Selector="Button.icon:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource RespectMutedTextBrush}" />
+  </Style>
+  <Style Selector="Button:focus-visible /template/ ContentPresenter#PART_ContentPresenter, ToggleButton:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BorderBrush" Value="{DynamicResource RespectAccentBrush}" />
+  </Style>
+  <Style Selector="TextBox">
+    <Setter Property="MinHeight" Value="36" />
+    <Setter Property="Padding" Value="11,7" />
+    <Setter Property="Foreground" Value="{DynamicResource RespectTextBrush}" />
+    <Setter Property="Background" Value="{DynamicResource RespectHoverBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RespectBorderBrush}" />
+    <Setter Property="PlaceholderForeground" Value="{DynamicResource RespectMutedTextBrush}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource RespectRadiusMd}" />
+  </Style>
+  <Style Selector="TextBox.search">
+    <Setter Property="InnerLeftContent">
+      <Template>
+        <PathIcon Margin="12,0,0,0" Width="15" Height="15" Foreground="{DynamicResource RespectMutedTextBrush}"
+                  Data="{StaticResource RespectSearchIcon}" />
+      </Template>
+    </Setter>
+  </Style>
+  <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="{DynamicResource RespectSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RespectAccentBrush}" />
+  </Style>
+  <Style Selector="ui|NavigationItem">
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="Height" Value="44" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Foreground" Value="{DynamicResource RespectTextBrush}" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.14" />
+      </Transitions>
+    </Setter>
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="ToolTip.Placement" Value="Right" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border x:Name="Row" Background="Transparent" CornerRadius="{DynamicResource RespectRadiusXl}">
+          <Grid ColumnDefinitions="44,*">
+            <Border x:Name="Glyph" Width="36" Height="36" CornerRadius="{DynamicResource RespectRadiusLg}">
+              <PathIcon Width="19" Height="19" Data="{TemplateBinding Icon}" />
+            </Border>
+            <ContentPresenter x:Name="Label" Grid.Column="1" Margin="8,0,8,0" VerticalAlignment="Center"
+                              Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" />
+          </Grid>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^[IsCurrent=True]">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Style Selector="^ /template/ Border#Row">
+        <Setter Property="Background" Value="{DynamicResource RespectHoverBrush}" />
+      </Style>
+      <Style Selector="^ /template/ Border#Glyph">
+        <Setter Property="Background" Value="{DynamicResource RespectAccentBrush}" />
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource RespectOnAccentBrush}" />
+      </Style>
+    </Style>
+    <Style Selector="^[IsCompact=True]">
+      <Setter Property="Width" Value="44" />
+      <Setter Property="ToolTip.Tip" Value="{Binding Content, RelativeSource={RelativeSource Self}}" />
+      <Style Selector="^ /template/ ContentPresenter#Label">
+        <Setter Property="IsVisible" Value="False" />
+      </Style>
+      <Style Selector="^ /template/ Border#Glyph">
+        <Setter Property="Width" Value="44" />
+        <Setter Property="Height" Value="44" />
+        <Setter Property="CornerRadius" Value="{DynamicResource RespectRadiusXl}" />
+      </Style>
+    </Style>
+    <Style Selector="^:pointerover /template/ Border#Row, ^:focus-visible /template/ Border#Row">
+      <Setter Property="Background" Value="{DynamicResource RespectPressedBrush}" />
+    </Style>
+    <Style Selector="^:pressed, ^:disabled">
+      <Setter Property="Opacity" Value="0.6" />
+    </Style>
+  </Style>
+</Styles>

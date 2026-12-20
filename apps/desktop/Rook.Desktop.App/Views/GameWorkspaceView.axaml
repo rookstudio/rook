@@ -7,7 +7,7 @@
              x:CompileBindings="True">
   <UserControl.Resources>
     <DataTemplate x:Key="DiagnosticsFindingTemplate" x:DataType="vm:DiagnosticsFindingRowViewModel">
-      <Border Classes="rook-subtle" Margin="0,2">
+      <Border Classes="subtle" Margin="0,2">
         <StackPanel Spacing="4">
           <DockPanel>
             <Button DockPanel.Dock="Right" Content="{Binding ExpandLabel}"
@@ -15,7 +15,7 @@
             <Grid ColumnDefinitions="Auto,*,*">
               <TextBlock Grid.Column="0" Text="{Binding SeverityLabel}" FontWeight="SemiBold"
                          Margin="0,0,8,0" />
-              <TextBlock Grid.Column="1" Text="{Binding Code}" Classes="rook-muted"
+              <TextBlock Grid.Column="1" Text="{Binding Code}" Classes="muted"
                          TextWrapping="Wrap" Margin="0,0,8,0" />
               <TextBlock Grid.Column="2" Text="{Binding Title}" FontWeight="SemiBold"
                          TextWrapping="Wrap" />
@@ -23,24 +23,24 @@
           </DockPanel>
           <StackPanel Spacing="3" IsVisible="{Binding IsExpanded}">
             <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" />
-            <TextBlock Text="{Binding ConfidenceText}" Classes="rook-muted" />
+            <TextBlock Text="{Binding ConfidenceText}" Classes="muted" />
             <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding HasPackId}">
-              <TextBlock Grid.Column="0" Text="Rule pack:" Classes="rook-muted"
+              <TextBlock Grid.Column="0" Text="Rule pack:" Classes="muted"
                          Margin="0,0,8,0" />
-              <TextBlock Grid.Column="1" Text="{Binding PackId}" Classes="rook-muted"
+              <TextBlock Grid.Column="1" Text="{Binding PackId}" Classes="muted"
                          TextWrapping="Wrap" />
             </Grid>
             <StackPanel Spacing="2" IsVisible="{Binding HasEvidence}">
-              <TextBlock Text="Evidence" Classes="rook-muted" FontWeight="SemiBold" />
+              <TextBlock Text="Evidence" Classes="muted" FontWeight="SemiBold" />
               <ItemsControl ItemsSource="{Binding Evidence}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:DiagnosticsEvidenceRowViewModel">
-                    <Border Classes="rook-subtle" Margin="0,1">
+                    <Border Classes="subtle" Margin="0,1">
                       <StackPanel Spacing="2">
                         <Grid ColumnDefinitions="*,Auto">
                           <TextBlock Grid.Column="0" Text="{Binding SourceName}" FontWeight="SemiBold"
                                      TextWrapping="Wrap" />
-                          <TextBlock Grid.Column="1" Text="{Binding LineText}" Classes="rook-muted"
+                          <TextBlock Grid.Column="1" Text="{Binding LineText}" Classes="muted"
                                      IsVisible="{Binding HasLine}" Margin="8,0,0,0" />
                         </Grid>
                         <TextBlock Text="{Binding Excerpt}" TextWrapping="Wrap" />
@@ -68,16 +68,16 @@
       </Border>
     </DataTemplate>
     <DataTemplate x:Key="DiagnosticsNoticeTemplate" x:DataType="vm:DiagnosticsNoticeViewModel">
-      <TextBlock Text="{Binding Text}" TextWrapping="Wrap" Classes="rook-muted" Margin="0,1" />
+      <TextBlock Text="{Binding Text}" TextWrapping="Wrap" Classes="muted" Margin="0,1" />
     </DataTemplate>
     <DataTemplate x:Key="DiagnosticsSourceTemplate" x:DataType="vm:DiagnosticsSourceRowViewModel">
-      <Border Classes="rook-subtle" Margin="0,2">
+      <Border Classes="subtle" Margin="0,2">
         <DockPanel>
           <Button DockPanel.Dock="Right" Content="Select" Command="{Binding SelectCommand}" />
           <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,0,8,0">
             <TextBlock Grid.Column="0" Text="{Binding Label}" FontWeight="SemiBold"
                        TextWrapping="Wrap" Margin="0,0,8,0" />
-            <TextBlock Grid.Column="1" Text="{Binding DetailText}" Classes="rook-muted"
+            <TextBlock Grid.Column="1" Text="{Binding DetailText}" Classes="muted"
                        TextWrapping="Wrap" />
             <TextBlock Grid.Column="2" Text="selected" FontWeight="SemiBold"
                        IsVisible="{Binding IsSelected}" Margin="8,0,0,0" />
@@ -87,7 +87,7 @@
     </DataTemplate>
     <DataTemplate x:Key="DiagnosticsLogLineTemplate" x:DataType="vm:DiagnosticsLogLineViewModel">
       <Grid ColumnDefinitions="48,64,*" Margin="0,1">
-        <TextBlock Text="{Binding LineText}" Classes="rook-muted" />
+        <TextBlock Text="{Binding LineText}" Classes="muted" />
         <TextBlock Grid.Column="1" Text="{Binding Level}" FontWeight="SemiBold" />
         <TextBlock Grid.Column="2" Text="{Binding Text}" TextWrapping="Wrap" />
       </Grid>
@@ -99,38 +99,38 @@
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
           <Button Content="Refresh" Command="{Binding RefreshCommand}" />
           <Button Content="Preview launch" Command="{Binding PreviewLaunchCommand}" />
-          <Button Content="Launch..." Command="{Binding LaunchCommand}" IsEnabled="{Binding CanLaunch}" />
+          <Button Classes="primary" Content="Launch..." Command="{Binding LaunchCommand}" IsEnabled="{Binding CanLaunch}" />
         </StackPanel>
-        <TextBlock Text="{Binding GameTitle}" Classes="rook-heading" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding GameTitle}" Classes="heading" TextWrapping="Wrap" />
       </DockPanel>
       <TextBlock Text="{Binding GameSummary}" TextWrapping="Wrap" />
       <StackPanel Orientation="Horizontal" Spacing="10">
         <TextBlock Text="{Binding GameInstallState}" FontWeight="SemiBold" />
         <TextBlock Text="Ready" IsVisible="{Binding GameReady}" />
-        <TextBlock Text="{Binding SelectedTargetId}" Classes="rook-muted" />
-        <TextBlock Text="{Binding SelectedInstanceId}" Classes="rook-muted" />
+        <TextBlock Text="{Binding SelectedTargetId}" Classes="muted" />
+        <TextBlock Text="{Binding SelectedInstanceId}" Classes="muted" />
       </StackPanel>
-      <Border Classes="rook-subtle" IsVisible="{Binding HasGameError}">
+      <Border Classes="subtle" IsVisible="{Binding HasGameError}">
         <views:ErrorDetailView DataContext="{Binding GameError}" />
       </Border>
       <TextBlock Text="Loading workspace..." IsVisible="{Binding IsLoadingWorkspace}" />
 
-      <Border Classes="rook-card">
+      <Border Classes="card">
         <StackPanel Spacing="6">
           <TextBlock Text="Targets" FontWeight="SemiBold" />
-          <Border Classes="rook-subtle" IsVisible="{Binding HasTargetsError}">
+          <Border Classes="subtle" IsVisible="{Binding HasTargetsError}">
             <views:ErrorDetailView DataContext="{Binding TargetsError}" />
           </Border>
           <ItemsControl ItemsSource="{Binding Targets}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:WorkspaceTargetViewModel">
-                <Border Classes="rook-subtle" Margin="0,2">
+                <Border Classes="subtle" Margin="0,2">
                   <DockPanel>
                     <Button DockPanel.Dock="Right" Content="Select" Command="{Binding SelectCommand}" />
                     <StackPanel Orientation="Horizontal" Spacing="8">
                       <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
-                      <TextBlock Text="{Binding Kind}" Classes="rook-muted" />
-                      <TextBlock Text="{Binding Version}" Classes="rook-muted" />
+                      <TextBlock Text="{Binding Kind}" Classes="muted" />
+                      <TextBlock Text="{Binding Version}" Classes="muted" />
                       <TextBlock Text="active" IsVisible="{Binding Active}" />
                       <TextBlock Text="selected" IsVisible="{Binding IsSelected}" FontWeight="SemiBold" />
                     </StackPanel>
@@ -143,23 +143,23 @@
         </StackPanel>
       </Border>
 
-      <Border Classes="rook-card">
+      <Border Classes="card">
         <StackPanel Spacing="6">
           <TextBlock Text="Launch preview" FontWeight="SemiBold" />
           <TextBlock Text="{Binding PreviewSummary}" TextWrapping="Wrap" />
-          <TextBlock Text="{Binding PreviewPlanId}" Classes="rook-muted" />
-          <TextBlock Text="{Binding PreviewPlanHash}" Classes="rook-muted" />
+          <TextBlock Text="{Binding PreviewPlanId}" Classes="muted" />
+          <TextBlock Text="{Binding PreviewPlanHash}" Classes="muted" />
           <TextBlock Text="{Binding PreviewRequiredGrants}" TextWrapping="Wrap" />
           <TextBlock Text="Preview is stale; request a fresh preview." IsVisible="{Binding IsLaunchPreviewStale}" />
           <TextBlock Text="Loading preview..." IsVisible="{Binding IsLoadingPreview}" />
-          <Border Classes="rook-subtle" IsVisible="{Binding HasPreviewError}">
+          <Border Classes="subtle" IsVisible="{Binding HasPreviewError}">
             <views:ErrorDetailView DataContext="{Binding PreviewError}" />
           </Border>
           <ItemsControl ItemsSource="{Binding PreviewDiagnostics}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:DiagnosticRowViewModel">
                 <StackPanel Margin="0,2">
-                  <TextBlock Text="{Binding Code}" Classes="rook-muted" />
+                  <TextBlock Text="{Binding Code}" Classes="muted" />
                   <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
                 </StackPanel>
               </DataTemplate>
@@ -168,7 +168,7 @@
         </StackPanel>
       </Border>
 
-      <Border Classes="rook-card">
+      <Border Classes="card">
         <StackPanel Spacing="8">
           <DockPanel>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
@@ -178,11 +178,11 @@
             <TextBlock Text="Diagnostics &amp; logs" FontWeight="SemiBold" />
           </DockPanel>
           <TextBlock Text="Local data only; nothing is uploaded. Diagnostics reads declared sources without changing the instance."
-                     Classes="rook-muted" TextWrapping="Wrap" />
+                     Classes="muted" TextWrapping="Wrap" />
           <TextBlock Text="{Binding Diagnostics.StateMessage}" TextWrapping="Wrap"
                      IsVisible="{Binding Diagnostics.HasStateMessage}" />
           <TextBlock Text="Loading diagnostics..." IsVisible="{Binding Diagnostics.IsLoading}" />
-          <Border Classes="rook-subtle" IsVisible="{Binding Diagnostics.HasError}">
+          <Border Classes="subtle" IsVisible="{Binding Diagnostics.HasError}">
             <views:ErrorDetailView DataContext="{Binding Diagnostics.Error}" />
           </Border>
           <Grid ColumnDefinitions="Auto,Auto,*" IsVisible="{Binding Diagnostics.HasReport}">
@@ -192,11 +192,11 @@
                        IsVisible="{Binding Diagnostics.IsStale}" FontWeight="SemiBold"
                        TextWrapping="Wrap" Margin="0,0,10,0" />
             <TextBlock Grid.Column="2" Text="{Binding Diagnostics.SessionSummary}"
-                       Classes="rook-muted" IsVisible="{Binding Diagnostics.HasSessionSummary}"
+                       Classes="muted" IsVisible="{Binding Diagnostics.HasSessionSummary}"
                        TextWrapping="Wrap" />
           </Grid>
           <TextBlock Text="Results were truncated by host bounds."
-                     IsVisible="{Binding Diagnostics.Truncated}" Classes="rook-muted" />
+                     IsVisible="{Binding Diagnostics.Truncated}" Classes="muted" />
           <StackPanel Spacing="4" IsVisible="{Binding Diagnostics.HasErrorFindings}">
             <TextBlock Text="Errors" FontWeight="SemiBold" />
             <ItemsControl ItemsSource="{Binding Diagnostics.ErrorFindings}"
@@ -215,27 +215,27 @@
           <ItemsControl ItemsSource="{Binding Diagnostics.Warnings}"
                         ItemTemplate="{StaticResource DiagnosticsNoticeTemplate}"
                         IsVisible="{Binding Diagnostics.HasWarnings}" />
-          <Border Classes="rook-subtle" IsVisible="{Binding Diagnostics.HasSources}">
+          <Border Classes="subtle" IsVisible="{Binding Diagnostics.HasSources}">
             <StackPanel Spacing="6">
               <TextBlock Text="Logs" FontWeight="SemiBold" />
-              <TextBlock Text="{Binding Diagnostics.SelectedSourceText}" Classes="rook-muted"
+              <TextBlock Text="{Binding Diagnostics.SelectedSourceText}" Classes="muted"
                          TextWrapping="Wrap" />
               <ItemsControl ItemsSource="{Binding Diagnostics.Sources}"
                             ItemTemplate="{StaticResource DiagnosticsSourceTemplate}" />
-              <TextBlock Text="{Binding Diagnostics.LogSummary}" Classes="rook-muted"
+              <TextBlock Text="{Binding Diagnostics.LogSummary}" Classes="muted"
                          IsVisible="{Binding Diagnostics.HasLogLines}" />
             </StackPanel>
           </Border>
           <TextBlock Text="Loading log..." IsVisible="{Binding Diagnostics.IsLoadingLog}" />
-          <Border Classes="rook-subtle" IsVisible="{Binding Diagnostics.HasLogError}">
+          <Border Classes="subtle" IsVisible="{Binding Diagnostics.HasLogError}">
             <views:ErrorDetailView DataContext="{Binding Diagnostics.LogError}" />
           </Border>
           <TextBlock Text="{Binding Diagnostics.LogWindowNotice}"
                      IsVisible="{Binding Diagnostics.HasLogWindowNotice}"
-                     Classes="rook-muted" TextWrapping="Wrap" />
+                     Classes="muted" TextWrapping="Wrap" />
           <TextBlock Text="{Binding Diagnostics.LogStateMessage}"
                      IsVisible="{Binding Diagnostics.HasLogStateMessage}"
-                     Classes="rook-muted" TextWrapping="Wrap" />
+                     Classes="muted" TextWrapping="Wrap" />
           <ItemsControl ItemsSource="{Binding Diagnostics.LogLines}"
                         ItemTemplate="{StaticResource DiagnosticsLogLineTemplate}" />
           <ItemsControl ItemsSource="{Binding Diagnostics.LogWarnings}"
@@ -244,19 +244,19 @@
         </StackPanel>
       </Border>
 
-      <Border Classes="rook-card">
+      <Border Classes="card">
         <StackPanel Spacing="6">
           <TextBlock Text="Content profiles" FontWeight="SemiBold" />
           <ItemsControl ItemsSource="{Binding ContentProfiles}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:WorkspaceContentProfileViewModel">
-                <Border Classes="rook-subtle" Margin="0,2">
+                <Border Classes="subtle" Margin="0,2">
                   <StackPanel Spacing="4">
                     <DockPanel>
                       <Button DockPanel.Dock="Right" Content="Select" Command="{Binding SelectCommand}" />
                       <StackPanel Orientation="Horizontal" Spacing="8">
                         <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" />
-                        <TextBlock Text="{Binding InstanceId}" Classes="rook-muted" />
+                        <TextBlock Text="{Binding InstanceId}" Classes="muted" />
                         <TextBlock Text="selected" IsVisible="{Binding IsSelected}" FontWeight="SemiBold" />
                       </StackPanel>
                     </DockPanel>
@@ -265,10 +265,10 @@
                         <DataTemplate x:DataType="vm:WorkspaceContentEntryViewModel">
                           <StackPanel Orientation="Horizontal" Spacing="8">
                             <TextBlock Text="{Binding Name}" />
-                            <TextBlock Text="{Binding Kind}" Classes="rook-muted" />
-                            <TextBlock Text="{Binding Version}" Classes="rook-muted" />
+                            <TextBlock Text="{Binding Kind}" Classes="muted" />
+                            <TextBlock Text="{Binding Version}" Classes="muted" />
                             <TextBlock Text="enabled" IsVisible="{Binding Enabled}" />
-                            <TextBlock Text="disabled" IsVisible="{Binding !Enabled}" Classes="rook-muted" />
+                            <TextBlock Text="disabled" IsVisible="{Binding !Enabled}" Classes="muted" />
                           </StackPanel>
                         </DataTemplate>
                       </ItemsControl.ItemTemplate>
@@ -282,18 +282,18 @@
         </StackPanel>
       </Border>
 
-      <Border Classes="rook-card">
+      <Border Classes="card">
         <StackPanel Spacing="6">
           <TextBlock Text="Deployment" FontWeight="SemiBold" />
           <TextBlock Text="{Binding DeploymentSummary}" TextWrapping="Wrap" />
           <TextBlock Text="Loading deployment..." IsVisible="{Binding IsLoadingDeployment}" />
-          <Border Classes="rook-subtle" IsVisible="{Binding HasDeploymentError}">
+          <Border Classes="subtle" IsVisible="{Binding HasDeploymentError}">
             <views:ErrorDetailView DataContext="{Binding DeploymentError}" />
           </Border>
         </StackPanel>
       </Border>
 
-      <Border Classes="rook-card">
+      <Border Classes="card">
         <StackPanel Spacing="6">
           <TextBlock Text="Checkpoints" FontWeight="SemiBold" />
           <ItemsControl ItemsSource="{Binding Checkpoints}">
@@ -301,8 +301,8 @@
               <DataTemplate x:DataType="vm:WorkspaceCheckpointViewModel">
                 <StackPanel Margin="0,2">
                   <TextBlock Text="{Binding Reason}" />
-                  <TextBlock Text="{Binding Summary}" Classes="rook-muted" />
-                  <TextBlock Text="{Binding CreatedAt}" Classes="rook-muted" />
+                  <TextBlock Text="{Binding Summary}" Classes="muted" />
+                  <TextBlock Text="{Binding CreatedAt}" Classes="muted" />
                 </StackPanel>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
@@ -311,7 +311,7 @@
         </StackPanel>
       </Border>
 
-      <Border Classes="rook-card">
+      <Border Classes="card">
         <StackPanel Spacing="6">
           <TextBlock Text="Content updates" FontWeight="SemiBold" />
           <ItemsControl ItemsSource="{Binding ContentUpdates}">
@@ -319,7 +319,7 @@
               <DataTemplate x:DataType="vm:WorkspaceContentUpdateViewModel">
                 <StackPanel Margin="0,2">
                   <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" />
-                  <TextBlock Text="{Binding Mode}" Classes="rook-muted" />
+                  <TextBlock Text="{Binding Mode}" Classes="muted" />
                   <TextBlock Text="{Binding Warning}" TextWrapping="Wrap" />
                 </StackPanel>
               </DataTemplate>

@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <!-- Support types keep their historical namespace so existing headless tests need no churn. -->
+    <RootNamespace>Rook.Desktop.App.Headless.Tests.Support</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Rook.Desktop.App.Headless.Tests" />
+    <InternalsVisibleTo Include="Rook.Desktop.Gallery" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Rook.Desktop.App\Rook.Desktop.App.csproj" />
+    <ProjectReference Include="..\Rook.Desktop.Core\Rook.Desktop.Core.csproj" />
+    <ProjectReference Include="..\..\..\src\Re.Product\Re.Product.csproj" />
+    <ProjectReference Include="..\..\..\src\Re.Daemon.Client\Re.Daemon.Client.csproj" />
+    <ProjectReference Include="..\..\..\src\Re.Module.Contracts\Re.Module.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+  </ItemGroup>
+</Project>

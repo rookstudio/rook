@@ -85,6 +85,10 @@ dotnet run --project apps/desktop/Rook.Desktop.App -c Release
 
 The app accepts `--profile PATH` and `--root PATH` like the CLI. Use its Start/Restart/Retry controls if the daemon endpoint is unavailable or incompatible; closing the window performs an explicit ordered shutdown and never cancels running operations. Desktop packaging, tray integration, UI localization and asset-package theme/locale consumption remain future work.
 
+Use the tower to expand the compact sidebar, **Alt+Left / Alt+Right** for history, the palette for theme, and the download icon for the operations dock. Connection details are at the foot of the sidebar.
+
+Try the standalone controls with `dotnet run --project apps/desktop/Respect.Avalonia.UI.Gallery`. Change [design tokens](design/tokens.json), run `./scripts/design-sync.sh`, then preview the client with `./scripts/design-shots.sh --no-fig`. Add `--only library,library-empty --size 900x600 --scale 1.25` for compact snapshots.
+
 ## Ecosystem
 
 | Repository | What it owns |

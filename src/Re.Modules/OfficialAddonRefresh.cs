@@ -6,8 +6,10 @@ namespace Re.Modules;
 
 /// <summary>Deployment configuration names for the official add-on refresh workflow. The channel
 /// selects the cache directory; a local signed snapshot path wins over a URL. The default source
-/// is the official registry branch and never grants authority by itself: every fetched snapshot
-/// must verify under the update anchors and pass the cache watermark.</summary>
+/// is the official registry branch's per-RID feed
+/// <c>official-addons/&lt;channel&gt;/&lt;rid&gt;/inventory.v1.json</c> for this host's RID. Nothing
+/// here grants authority: every fetched snapshot must verify under the update anchors and pass
+/// the cache watermark and host RID/contract checks.</summary>
 internal static class OfficialAddonEnvironment
 {
     internal const string ChannelVariable = "RL_OFFICIAL_ADDONS_CHANNEL";
@@ -16,8 +18,14 @@ internal static class OfficialAddonEnvironment
     internal const string DefaultSourceBase =
         "https://raw.githubusercontent.com/rookstudio/rook-registry/registry/official-addons";
 
-    internal static string DefaultInventoryUrl(string channel) =>
-        $"{DefaultSourceBase}/{channel}/{OfficialAddonInventory.FileName}";
+    internal static string DefaultInventoryUrl(string channel, string rid)
+    {
+        if (!OfficialAddonInventory.IsChannel(channel))
+            throw new ArgumentException($"Channel '{channel}' is not a canonical channel token.", nameof(channel));
+        if (!OfficialAddonInventory.IsRid(rid))
+            throw new ArgumentException($"RID '{rid}' is not a canonical path-safe RID token.", nameof(rid));
+        return $"{DefaultSourceBase}/{channel}/{rid}/{OfficialAddonInventory.FileName}";
+    }
 }
 
 internal sealed record OfficialAddonRefreshResult(

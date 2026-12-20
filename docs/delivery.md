@@ -74,6 +74,9 @@ A complete update-anchor rotation is therefore:
 6. Keep `RL_UPDATE_PREVIOUS_TRUST_KEY` only while an operator needs to accept the old anchor on a
    deployment; remove it to end the window.
 
+**Official add-on feed.** The default snapshot URL is `https://raw.githubusercontent.com/rookstudio/rook-registry/registry/official-addons/stable/linux-x64/inventory.v1.json` for `linux-x64`; other platforms or channels set `RL_OFFICIAL_ADDONS_URL` to the published per-RID feed (for example `.../official-addons/stable/win-x64/inventory.v1.json`), still verified against the compiled update anchor(s).
+The `linux-x64` snapshot is built from a protected host release inventory and binds its `rid`, host contract and channel; missing, expired or tampered evidence refuses add-on admission while bundled modules continue, and another RID cannot use it as proof.
+
 ## Launcher update
 
 1. `rl update check` reads the manifest named by `updates.manifest` / `RL_UPDATE_MANIFEST`, or the

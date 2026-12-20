@@ -69,8 +69,14 @@ before it builds.
 A release without them is intentionally refused; the gate can still run unsigned on a development
 machine. The tag-triggered `rook-registry` path uses `REGISTRY_SIGNING_KEY`, which also signs the
 relay documents by default, and verifies the pre-signed `revocations.json`; only the manual path
-signs revocations with the offline revocation key. The manual registry script remains available
-for an offline release.
+signs revocations with the offline revocation key. It also consumes `UPDATE_SIGNING_KEY` (and
+during an update-anchor rotation `UPDATE_PREVIOUS_SIGNING_KEY` plus
+`UPDATE_PREVIOUS_ANCHOR_SHA256`) to build and sign `official-addons/<channel>/<rid>/inventory.v1.json`
+with its detached `.sig`/`.sig.next` for `linux-x64` by default; the workflow checks the update
+key against the anchor compiled in `rook/src/Re.LauncherHost/OfficialTrust.cs` and publishes the
+feed beside the index, child registries and recipe packs. Other RIDs are published with an
+explicit `--official-addons-rid` and selected on clients with `RL_OFFICIAL_ADDONS_URL`. The
+manual registry script remains available for an offline release.
 
 ## Key custody and CI-only signing
 

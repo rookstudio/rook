@@ -143,6 +143,7 @@ internal sealed class SandboxBrokerSession
         SandboxFlowRequest? flow,
         CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         var limits = SandboxChannelLimits.Default;
         var resource = request?.Resource;
         if (request is null
@@ -189,7 +190,18 @@ internal sealed class SandboxBrokerSession
                 "channel handshake is bound to another invocation or profile");
         }
 
-        var flowDecision = _broker.BeginFlowCall(_invocation.SessionId, flow);
+        ct.ThrowIfCancellationRequested();
+        SandboxFlowDecision flowDecision;
+        try
+        {
+            flowDecision = _broker.BeginFlowCall(_invocation.SessionId, flow, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            RetireFlowSessionQuietly(now);
+            throw;
+        }
+
         if (!flowDecision.Allowed)
         {
             return Refused(
@@ -197,6 +209,7 @@ internal sealed class SandboxBrokerSession
                 flowDecision.Detail ?? "data-flow labels refused this call");
         }
 
+        var cancelled = false;
         try
         {
             return await ExecuteFlowAdmittedAsync(
@@ -211,9 +224,27 @@ internal sealed class SandboxBrokerSession
                     ct)
                 .ConfigureAwait(false);
         }
+        catch (OperationCanceledException)
+        {
+            cancelled = true;
+            throw;
+        }
         finally
         {
             _broker.EndFlowCall(_invocation.SessionId);
+            if (cancelled)
+                RetireFlowSessionQuietly(now);
+        }
+    }
+
+    private void RetireFlowSessionQuietly(DateTimeOffset now)
+    {
+        try
+        {
+            _broker.RetireSessionAndPruneExpired(_invocation.SessionId, now);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
         }
     }
 
@@ -228,6 +259,7 @@ internal sealed class SandboxBrokerSession
         SandboxFlowLabels flowLabels,
         CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         var permitted = delegation is null
             ? _broker.EvaluateAuthority(
                 _invocation,
@@ -249,6 +281,7 @@ internal sealed class SandboxBrokerSession
                 Refusal: permitted.Refusal);
         }
 
+        ct.ThrowIfCancellationRequested();
         var dispatch = new SandboxWorkerDispatchRequest(
             _handshake.ProfileId,
             _handshake.ProfileVersion,
@@ -265,6 +298,7 @@ internal sealed class SandboxBrokerSession
 
         Task<SandboxWorkerDispatchResult>? dispatchTask = null;
         Exception? startException = null;
+        ct.ThrowIfCancellationRequested();
         var claim = _broker.BeginOperation(
             _invocation,
             request,
@@ -280,7 +314,8 @@ internal sealed class SandboxBrokerSession
                     startException = exception;
                 }
             },
-            flowLabels: flowLabels);
+            flowLabels: flowLabels,
+            ct: ct);
         if (!claim.Succeeded || claim.Value is null)
         {
             return new SandboxBrokerSessionResult(

@@ -82,6 +82,53 @@ points its `package.url` at another filename. `build-registry.py` then hashes th
 into `registry.json`. Generated `artifacts/`, `registry.json` and `packages/` outputs remain
 ignored by Git.
 
+## Official add-on packaging and inventory
+
+Official registry add-ons are packaged per explicit RID and never include bundled base modules or
+the developer-only `registries/dev` source. `rook-games/scripts/package-all.sh` packages every
+child registry under each game, and launcher-owned registry modules (for example `accounts`) use
+`rook/scripts/package-module.sh`; both strip host-owned assemblies and sign version-6 packages
+with the module key, while `scripts/publish-modules.sh` remains bundled-only for the host release
+inventory. The launcher orchestration is:
+
+```bash
+# Build the protected host release inventory over the bundled base modules for the RID.
+ROOK_MODULES_ROOT=../rook-modules ./scripts/build-host-release-inventory.sh \
+  --rid linux-x64 --out /secure/host-release-inventory.json
+
+# Package, stage, sign and verify every official registry add-on and its update-key snapshot.
+# Keys are explicit PEM paths; no private key is copied or printed into artifacts/official-addons.
+# Extract the compiled update public anchor, then use explicit key paths for the build.
+# Official module keys require RL_RELEASE_SIGNING=1 outside GitHub Actions; drills use a generated key.
+./scripts/update-anchor-public-key.sh > /secure/update-public.pem
+RL_RELEASE_SIGNING=1 ./scripts/build-official-addons.sh --rid linux-x64 \
+  --module-key /secure/module-private.pem \
+  --registry-key /secure/registry-private.pem \
+  --update-key /secure/update-private.pem \
+  --update-public-key /secure/update-public.pem \
+  --host-release /secure/host-release-inventory.json
+```
+
+The official build requires both `rook-modules/scripts/build-net.sh --locked` and the Windows
+`cargo xwin build --release --locked --manifest-path net/Cargo.toml --target
+x86_64-pc-windows-msvc` sidecars for `netplay` before staging archives (set
+`RL_NET_ALLOW_LINUX_ONLY=1` only for a deliberate development package). A registry release
+publishes the archives already staged in the tagged tree. `build-official-addons.sh`
+validates the key fingerprints against the compiled module/update
+anchors (or explicit public anchors for drills), runs the native `rl module registry check` and
+`rl module registry verify` gates on the generated schema-3 child registries and root index,
+extracts only the exact allowlisted module directories (`official-addons-allowlist.py`) after
+verifying child registry signatures, and
+builds/signs `official-addons/<channel>/<rid>/inventory.v1.json` through
+`scripts/official-addons-inventory.sh` / `Re.ReleaseInventory official-addons build|sign|verify`
+with pinned signature-version-6 package verification.
+The inventory binds `rid`, release/host contract and exact package/descriptor/file-tree digests;
+the detached `.sig` (and `.sig.next` during update-anchor rotation) verifies against the update
+anchor and is published by `rook-registry/scripts/release-registry.sh --official-addons`. The
+default feed is `official-addons/stable/linux-x64/inventory.v1.json` for `linux-x64`; other RIDs
+publish and select their per-RID path via `RL_OFFICIAL_ADDONS_URL` and pass the matching
+`--official-addons-rid` and host release inventory to the release.
+
 ## Authoring a module package
 
 An external author uses the launcher, not the official repository scripts:

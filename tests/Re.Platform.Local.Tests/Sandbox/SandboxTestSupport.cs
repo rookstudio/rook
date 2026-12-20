@@ -83,6 +83,20 @@ internal sealed class SandboxFixture : IDisposable
     internal string WriteHelper(string body, string fileName = "rook-sandbox") =>
         WriteHelperIn(HelperReleaseRoot, body, fileName);
 
+    /// <summary>Stages a syntactically valid release-owned helper and worker executable under the
+    /// fixture release root for admission/locator tests. The helper is never started when a fake
+    /// channel executor is injected.</summary>
+    internal string PrepareWorkerRelease()
+    {
+        WriteHelper("exit 0\n");
+        var workerRoot = Path.Combine(HelperReleaseRoot, "sandbox", "worker");
+        Directory.CreateDirectory(workerRoot);
+        var worker = Path.Combine(workerRoot, "Re.Sandbox.Worker");
+        File.Copy(Executable, worker, overwrite: true);
+        MakeExecutable(worker);
+        return worker;
+    }
+
     internal static string WriteHelperIn(string releaseRoot, string body, string fileName = "rook-sandbox")
     {
         var path = Path.Combine(releaseRoot, "native", fileName);

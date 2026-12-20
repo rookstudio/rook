@@ -514,14 +514,18 @@ internal sealed class SandboxBroker
         SandboxOperationRequest request,
         DateTimeOffset now,
         Action<SandboxOperationClaim>? startDispatch = null,
-        SandboxFlowLabels flowLabels = SandboxFlowLabels.Public)
+        SandboxFlowLabels flowLabels = SandboxFlowLabels.Public,
+        CancellationToken ct = default,
+        Action? beforeClaimCommit = null)
     {
+        ct.ThrowIfCancellationRequested();
         lock (_gate)
         {
             return WithPolicyLock(() =>
         {
             _journal?.Validate();
             _ledger.Refresh();
+            ct.ThrowIfCancellationRequested();
             if (!SandboxFlowPolicy.TryNormalize(flowLabels, out var normalizedFlowLabels))
             {
                 return SandboxBrokerResult<SandboxOperationClaim>.Denied(
@@ -588,12 +592,14 @@ internal sealed class SandboxBroker
                 }
             }
 
+            ct.ThrowIfCancellationRequested();
             approval!.Consumed = true;
             MarkPlanCommitted(approval!);
             _approvalsChanged = true;
             // A crash after the ledger claim or journal intent must not leave the single-use
             // ticket unconsumed; persist consumption before any durable operation intent exists.
             FlushApprovalStateLocked();
+            ThrowIfCancelledAfterApprovalConsumption(approval!, ct);
             var entry = new SandboxLedgerEntry(
                 request.Operation,
                 request.Step,
@@ -612,6 +618,8 @@ internal sealed class SandboxBroker
                 request.InputDigest,
                 request.PlanDigest,
                 invocation.InvocationId);
+            beforeClaimCommit?.Invoke();
+            ThrowIfCancelledAfterApprovalConsumption(approval!, ct);
             _ledger.CommitClaim(entry, operationBinding);
             _journal?.Append(new SandboxJournalRecord(
                 SandboxJournalKind.Intent,
@@ -749,9 +757,13 @@ internal sealed class SandboxBroker
         }
     }
 
-    /// <summary>Recovery hook: every unfinished intent becomes indeterminate and can never be
-    /// replayed as a fresh effect.</summary>
-    internal IReadOnlyList<SandboxLedgerEntry> RecoverLedger(DateTimeOffset now)
+    /// <summary>Recovery hook: every unfinished intent not claimed by a live dispatch becomes
+    /// indeterminate and can never be replayed as a fresh effect. The optional predicate lets a
+    /// coordinator skip intents whose active dispatch lease is still held by another live
+    /// process or broker instance; the whole recovery pass runs under the policy lock.</summary>
+    internal IReadOnlyList<SandboxLedgerEntry> RecoverLedger(
+        DateTimeOffset now,
+        Func<SandboxLedgerEntry, bool>? shouldRecover = null)
     {
         lock (_gate)
         {
@@ -759,7 +771,7 @@ internal sealed class SandboxBroker
             {
                 _journal?.Validate();
                 _ledger.Refresh();
-                var recovered = _ledger.MarkIndeterminate();
+                var recovered = _ledger.MarkIndeterminate(shouldRecover);
                 foreach (var entry in recovered)
                 {
                     _journal?.Append(new SandboxJournalRecord(
@@ -770,6 +782,71 @@ internal sealed class SandboxBroker
                 }
 
                 return recovered;
+            });
+        }
+    }
+
+    /// <summary>Retires a host-owned single-use session after its terminal dispatch outcome and
+    /// prunes expired approval tickets and plans that can no longer be used. Active sessions are
+    /// never retired; every change runs under the shared policy lock so multiple broker instances
+    /// cannot race. Returns true when the durable approval snapshot changed.</summary>
+    internal bool RetireSessionAndPruneExpired(
+        string? sessionId,
+        DateTimeOffset now)
+    {
+        lock (_gate)
+        {
+            return WithPolicyLock(() =>
+            {
+                var changed = false;
+                if (SandboxFieldValidation.IsField(
+                        sessionId,
+                        SandboxChannelLimits.Default.MaxFieldBytes)
+                    && !_activeFlowSessions.Contains(sessionId!))
+                {
+                    if (_flowSessions.Remove(sessionId!))
+                    {
+                        _approvalsChanged = true;
+                        changed = true;
+                    }
+                }
+
+                var expiredApprovals = _approvals
+                    .Where(pair => now >= pair.Value.ExpiresAt)
+                    .Select(pair => pair.Key)
+                    .ToArray();
+                foreach (var token in expiredApprovals)
+                {
+                    if (_approvals.Remove(token))
+                    {
+                        _approvalsChanged = true;
+                        changed = true;
+                    }
+                }
+
+                var expiredPlans = _plans
+                    .Where(pair => now >= pair.Value.ExpiresAt)
+                    .Select(pair => pair.Key)
+                    .ToArray();
+                foreach (var handle in expiredPlans)
+                {
+                    if (_approvals.Values.Any(approval =>
+                            string.Equals(
+                                approval.PlanToken,
+                                handle,
+                                StringComparison.Ordinal)))
+                    {
+                        continue;
+                    }
+
+                    if (_plans.Remove(handle))
+                    {
+                        _approvalsChanged = true;
+                        changed = true;
+                    }
+                }
+
+                return changed;
             });
         }
     }
@@ -1140,8 +1217,10 @@ internal sealed class SandboxBroker
     /// Denials never update or persist taint.</summary>
     internal SandboxFlowDecision BeginFlowCall(
         string? sessionId,
-        SandboxFlowRequest? request)
+        SandboxFlowRequest? request,
+        CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         var maxField = SandboxChannelLimits.Default.MaxFieldBytes;
         if (!SandboxFieldValidation.IsField(sessionId, maxField))
         {
@@ -1161,6 +1240,7 @@ internal sealed class SandboxBroker
 
             var decision = WithPolicyLock(() =>
             {
+                ct.ThrowIfCancellationRequested();
                 var hasExisting = _flowSessions.TryGetValue(sessionId!, out var stored);
                 var current = hasExisting ? stored!.Labels : SandboxFlowLabels.Public;
                 var evaluated = SandboxFlowPolicy.Evaluate(current, request);
@@ -1189,6 +1269,7 @@ internal sealed class SandboxBroker
 
                 return evaluated;
             });
+            ct.ThrowIfCancellationRequested();
             if (decision.Allowed)
                 _activeFlowSessions.Add(sessionId!);
             return decision;
@@ -1354,6 +1435,32 @@ internal sealed class SandboxBroker
         if (now >= plan.ExpiresAt)
             return new(SandboxBrokerRefusalReason.ApprovalExpired, "plan is expired");
         return null;
+    }
+
+    private void ThrowIfCancelledAfterApprovalConsumption(
+        ApprovalRecord approval,
+        CancellationToken ct)
+    {
+        if (!ct.IsCancellationRequested)
+            return;
+        // Cancellation arrived after the approval snapshot write consumed the ticket/committed
+        // the plan. Restore the unconsumed/approved snapshot before throwing so a pre-worker
+        // cancellation leaves no consumed ticket and no ledger claim.
+        RestoreApprovalLocked(approval);
+        _approvalsChanged = true;
+        FlushApprovalStateLocked();
+        ct.ThrowIfCancellationRequested();
+    }
+
+    private void RestoreApprovalLocked(ApprovalRecord approval)
+    {
+        approval.Consumed = false;
+        if (approval.PlanToken is { } token
+            && _plans.TryGetValue(token, out var plan)
+            && plan.State == SandboxPlanState.Committed)
+        {
+            plan.State = SandboxPlanState.Approved;
+        }
     }
 
     private void MarkPlanCommitted(ApprovalRecord approval)

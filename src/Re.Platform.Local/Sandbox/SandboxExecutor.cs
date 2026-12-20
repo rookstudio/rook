@@ -6,12 +6,25 @@ using Re.Host.Sandbox;
 
 namespace Re.Platform.Local.Sandbox;
 
+/// <summary>The narrow executor seam used by the host bridge. Production supplies the real
+/// <see cref="SandboxExecutor"/>; tests inject a fake channel executor to observe the exact plan,
+/// request and identity without starting a process.</summary>
+internal interface ISandboxChannelExecutor
+{
+    Task<SandboxChannelExecutionResult> ExecuteChannelAsync(
+        SandboxLaunchPlan? plan,
+        SandboxLaunchRequest? request,
+        SandboxHandshake? handshake,
+        string operation,
+        CancellationToken ct = default);
+}
+
 /// <summary>Launches one fresh confined worker through the release-owned native helper. The
 /// executor owns only the process boundary: it validates the plan and request shape, enforces the
 /// wall-time deadline and cancellation, kills and reaps the helper/worker tree, and caps output.
 /// It never starts the target directly, never composes product store or host module state, and
 /// returns a typed <c>sandbox.unavailable</c> refusal when evidence or controls are missing.</summary>
-internal sealed class SandboxExecutor
+internal sealed class SandboxExecutor : ISandboxChannelExecutor
 {
     private readonly SandboxHelperLocator _helperLocator;
 
@@ -22,6 +35,14 @@ internal sealed class SandboxExecutor
     }
 
     internal SandboxHelperLocator HelperLocator => _helperLocator;
+
+    Task<SandboxChannelExecutionResult> ISandboxChannelExecutor.ExecuteChannelAsync(
+        SandboxLaunchPlan? plan,
+        SandboxLaunchRequest? request,
+        SandboxHandshake? handshake,
+        string operation,
+        CancellationToken ct) =>
+        ExecuteChannelAsync(plan, request, handshake, operation, ct);
 
     /// <summary>Propagates a planner refusal unchanged instead of looking for a helper or starting
     /// anything when the plan was not allowed.</summary>

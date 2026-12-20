@@ -334,7 +334,7 @@ public sealed class LauncherGenerationTests
         map.Resolve(null).Should().Be(ModuleOperationPlacement.TrustedInProcess);
 
         var dispatcher = new ModuleOperationDispatcher(
-            map, Re.Platform.Local.Sandbox.FailClosedSandboxModuleDispatcher.Instance);
+            map, new NoSandboxModuleDispatcher());
         var trustedCalls = 0;
         var untrustedCalls = 0;
         var value = await dispatcher.DispatchAsync(
@@ -1392,7 +1392,7 @@ public sealed class LauncherGenerationTests
             map.ResolveOwner(secondaryType).Should().Be(
                 new ModuleOwnership(ModuleOwnershipKind.Module, "external-sample"));
             var dispatcher = new ModuleOperationDispatcher(
-                map, Re.Platform.Local.Sandbox.FailClosedSandboxModuleDispatcher.Instance);
+                map, new NoSandboxModuleDispatcher());
             var calls = 0;
             var secondaryValue = await dispatcher.DispatchContributionAsync(
                 secondaryType,

@@ -342,12 +342,14 @@ tar -C "$smoke_root/artifact" -xzf "$archive" || fail 'extract rl artifact'
 [ -x "$smoke_root/artifact/rl-complete" ] || fail 'archived rl-complete lost its executable mode'
 [ -f "$smoke_root/artifact/libSkiaSharp.so" ] || fail 'the archive is missing libSkiaSharp.so'
 [ -f "$smoke_root/artifact/libe_sqlite3.so" ] || fail 'the archive is missing libe_sqlite3.so'
-[ "$(find "$smoke_root/artifact" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 10 ] || \
-  fail 'the archive must contain rl, rl-complete, libSkiaSharp.so, libe_sqlite3.so, enrollment.json, modules/, release-inventory.json, sdk-feed/, native/ and catalog/'
+[ "$(find "$smoke_root/artifact" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 11 ] || \
+  fail 'the archive must contain rl, rl-complete, libSkiaSharp.so, libe_sqlite3.so, enrollment.json, modules/, release-inventory.json, sdk-feed/, native/, sandbox/ and catalog/'
 [ -s "$smoke_root/artifact/enrollment.json" ] || \
   fail 'the archive is missing its official domain enrollment statement'
 [ -x "$smoke_root/artifact/native/rook-sandbox" ] || \
   fail 'the archive is missing its executable native sandbox helper'
+[ -x "$smoke_root/artifact/sandbox/worker/Re.Sandbox.Worker" ] || \
+  fail 'the archive is missing its executable sandbox worker bootstrap'
 [ -s "$smoke_root/artifact/catalog/v1/read-models/command-surface.json" ] || \
   fail 'the archive is missing its packaged command-surface seed'
 [ -s "$smoke_root/artifact/release-inventory.json" ] || \

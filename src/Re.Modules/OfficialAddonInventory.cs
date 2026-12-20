@@ -100,7 +100,8 @@ internal sealed record OfficialAddonInventory(
 
     /// <summary>Builds a snapshot from an explicit allowlist of prepared package directories. It
     /// never scans a root or discovers directories implicitly; every directory is inspected
-    /// data-only and contributes exactly one entry.</summary>
+    /// data-only, must carry a valid signature-version-6 manifest under the pinned module trust
+    /// policy, and contributes exactly one entry.</summary>
     internal static OfficialAddonInventory GenerateFromDirectories(
         IReadOnlyList<string> moduleDirectories,
         string channel,
@@ -109,7 +110,8 @@ internal sealed record OfficialAddonInventory(
         DateTimeOffset expiresAt,
         string rid,
         IReadOnlySet<string>? reservedIds = null,
-        ModuleReleaseInventory? hostReleaseInventory = null)
+        ModuleReleaseInventory? hostReleaseInventory = null,
+        ModuleTrustPolicy? trustPolicy = null)
     {
         ArgumentNullException.ThrowIfNull(moduleDirectories);
         if (!IsChannel(channel))
@@ -118,13 +120,30 @@ internal sealed record OfficialAddonInventory(
             throw new ArgumentOutOfRangeException(nameof(generation), "Generation must be at least 1.");
         if (!IsTimestampValid(issuedAt, expiresAt))
             throw new ArgumentException("issuedAt and expiresAt must form an ordered UTC timestamp pair.", nameof(expiresAt));
-        if (!IsIdentifier(rid, 64))
-            throw new ArgumentException($"RID '{rid}' is not a canonical identifier.", nameof(rid));
+        if (!IsRid(rid))
+            throw new ArgumentException($"RID '{rid}' is not a canonical path-safe RID token.", nameof(rid));
+        if (trustPolicy is null
+            || trustPolicy.Mode != ModuleTrustMode.Pinned
+            || !trustPolicy.HasConfiguredKey
+            || !string.IsNullOrWhiteSpace(trustPolicy.ConfigurationError))
+        {
+            throw new ArgumentException(
+                "Official add-on inventory generation requires a pinned module trust policy with a public key.",
+                nameof(trustPolicy));
+        }
         if (moduleDirectories.Count > MaximumEntries)
             throw new InvalidDataException(
                 $"Official add-on allowlist contains more than {MaximumEntries} packages.");
 
-        var inspected = new List<(string Directory, ModuleManifest Manifest, ModulePackageInspection Inspection)>();
+        if (hostReleaseInventory is not null
+            && !string.Equals(hostReleaseInventory.Rid, rid, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException(
+                $"Host release inventory RID '{hostReleaseInventory.Rid}' does not match "
+                + $"the official add-on RID '{rid}'.");
+        }
+
+        var pending = new List<(string Directory, ModuleManifest Manifest)>();
         foreach (var directory in moduleDirectories)
         {
             if (string.IsNullOrWhiteSpace(directory))
@@ -137,7 +156,31 @@ internal sealed record OfficialAddonInventory(
             if (reservedIds is not null && reservedIds.Contains(manifest.Id))
                 throw new InvalidDataException(
                     $"Official add-on id '{manifest.Id}' collides with a reserved host release id.");
-            var inspection = ModulePackageInspector.InspectDirectory(full, verifyTrust: false);
+            if (!IsLowerHexDigest(manifest.Sha256))
+                throw new InvalidDataException(
+                    $"Official add-on package '{manifest.Id}' must declare a lowercase sha256 entry digest.");
+            if (!string.Equals(manifest.SignatureAlgorithm, ModuleTrustVerifier.SignatureAlgorithm, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException(
+                    $"Official add-on package '{manifest.Id}' uses signature algorithm '{manifest.SignatureAlgorithm}'.");
+            pending.Add((full, manifest));
+        }
+        var duplicatePending = pending
+            .GroupBy(item => item.Manifest.Id, StringComparer.Ordinal)
+            .FirstOrDefault(group => group.Count() > 1);
+        if (duplicatePending is not null)
+            throw new InvalidDataException(
+                $"Official add-on allowlist contains duplicate id '{duplicatePending.Key}'.");
+        var availableIds = pending.Select(item => item.Manifest.Id)
+            .Concat(hostReleaseInventory?.Entries.Select(entry => entry.Id) ?? [])
+            .ToHashSet(StringComparer.Ordinal);
+        var inspected = new List<(string Directory, ModuleManifest Manifest, ModulePackageInspection Inspection)>();
+        foreach (var (full, manifest) in pending)
+        {
+            var inspection = ModulePackageInspector.InspectDirectory(
+                full,
+                trustPolicy,
+                availableIds,
+                verifyTrust: true);
             if (!inspection.Valid
                 || inspection.Descriptor is null
                 || inspection.Tree is null
@@ -146,12 +189,11 @@ internal sealed record OfficialAddonInventory(
                 throw new InvalidDataException(
                     $"Official add-on package '{full}' cannot be inventoried: {inspection.Error}");
             }
-            if (!IsLowerHexDigest(manifest.Sha256))
+            if (inspection.Verification.Verification != ModuleVerification.Signed)
+            {
                 throw new InvalidDataException(
-                    $"Official add-on package '{manifest.Id}' must declare a lowercase sha256 entry digest.");
-            if (!string.Equals(manifest.SignatureAlgorithm, ModuleTrustVerifier.SignatureAlgorithm, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException(
-                    $"Official add-on package '{manifest.Id}' uses signature algorithm '{manifest.SignatureAlgorithm}'.");
+                    $"Official add-on package '{full}' must carry a valid signature-version-6 manifest signature.");
+            }
             inspected.Add((full, manifest, inspection));
         }
 
@@ -609,9 +651,9 @@ internal sealed record OfficialAddonInventory(
                 + $"contract version {ModuleContract.Version}.";
             return false;
         }
-        if (!IsIdentifier(inventory.Rid, 64))
+        if (!IsRid(inventory.Rid))
         {
-            error = $"rid '{inventory.Rid}' is not a canonical identifier.";
+            error = $"rid '{inventory.Rid}' is not a canonical path-safe RID token.";
             return false;
         }
         if (inventory.Entries is null)
@@ -962,6 +1004,11 @@ internal sealed record OfficialAddonInventory(
         }
         return !afterSeparator;
     }
+
+    /// <summary>A path-safe RID token for the per-RID official-addons feed directory. Unlike a
+    /// general identifier it never contains a slash or dot-only segment.</summary>
+    internal static bool IsRid(string? value) =>
+        IsIdentifier(value, 64) && value!.IndexOf('/') < 0;
 
     internal static bool IsChannel(string? value)
     {

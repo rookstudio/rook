@@ -40,7 +40,10 @@ internal sealed class OfficialAddonHostFixture : IDisposable
         RevocationPublicPath = WritePublic("revocation-public.pem", RevocationKey);
         RegistryPublicPath = WritePublic("registry-public.pem", RegistryKey);
         PackageDirectory = CreatePackage(AddonId, "1.0.0");
+        PinnedPolicy = new ModuleTrustPolicy(ModuleTrustMode.Pinned, ModulePublicPath);
     }
+
+    internal ModuleTrustPolicy PinnedPolicy { get; }
 
     internal string Root { get; }
 
@@ -172,7 +175,8 @@ internal sealed class OfficialAddonHostFixture : IDisposable
             generation,
             issuedAt ?? now.AddHours(-1),
             expiresAt ?? now.AddDays(1),
-            OfficialAddonHost.Rid);
+            OfficialAddonHost.Rid,
+            trustPolicy: PinnedPolicy);
         var signature = OfficialAddonSignatures.Sign(inventory, UpdateKey);
         var feedDirectory = Path.Combine(Work, "feed");
         Directory.CreateDirectory(feedDirectory);

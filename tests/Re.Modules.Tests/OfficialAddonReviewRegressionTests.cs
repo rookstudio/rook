@@ -16,6 +16,19 @@ public sealed class OfficialAddonReviewRegressionTests : IDisposable
     public void Dispose() => _support.Dispose();
 
     [Fact]
+    public void DefaultInventoryUrlBindsValidatedChannelAndHostRid()
+    {
+        OfficialAddonEnvironment.DefaultInventoryUrl("stable", OfficialAddonHost.Rid)
+            .Should().Be(
+                "https://raw.githubusercontent.com/rookstudio/rook-registry/registry/"
+                + $"official-addons/stable/{OfficialAddonHost.Rid}/inventory.v1.json");
+        Action badRid = () => OfficialAddonEnvironment.DefaultInventoryUrl("stable", "../escape");
+        badRid.Should().Throw<ArgumentException>().WithParameterName("rid");
+        Action badChannel = () => OfficialAddonEnvironment.DefaultInventoryUrl("bad/channel", "linux-x64");
+        badChannel.Should().Throw<ArgumentException>().WithParameterName("channel");
+    }
+
+    [Fact]
     public void InventoryAcceptsBundledHostDependencyWithContextAndRejectsUnknownPinWithoutThrowing()
     {
         var hostPackage = _support.CreatePackage(

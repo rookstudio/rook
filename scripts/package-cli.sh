@@ -8,7 +8,7 @@
 # Usage: scripts/package-cli.sh
 #
 # Output:
-#   artifacts/rl-publish/            rl + native libs, rl-complete, enrollment.json, modules/, release-inventory.json, sdk-feed/, native/rook-sandbox
+#   artifacts/rl-publish/            rl + native libs, rl-complete, enrollment.json, modules/, release-inventory.json, sdk-feed/, native/rook-sandbox, sandbox/worker/Re.Sandbox.Worker
 #   artifacts/rl-linux-x64.tar.gz    release archive
 #   artifacts/rl-linux-x64.tar.gz.sha256
 set -euo pipefail
@@ -132,6 +132,17 @@ step 'native sandbox helper'
 ./scripts/build-sandbox-helper.sh "$publish_dir/native" || fail 'native sandbox helper'
 [ -x "$publish_dir/native/rook-sandbox" ] || fail 'native sandbox helper is missing or not executable'
 
+step 'sandbox worker bootstrap'
+./scripts/build-sandbox-worker.sh "$publish_dir/sandbox/worker" || fail 'sandbox worker bootstrap'
+[ -x "$publish_dir/sandbox/worker/Re.Sandbox.Worker" ] || \
+  fail 'sandbox worker executable is missing or not executable'
+[ ! -L "$publish_dir/sandbox/worker/Re.Sandbox.Worker" ] || \
+  fail 'sandbox worker executable must not be a symbolic link'
+[ -s "$publish_dir/sandbox/worker/Re.Sandbox.Worker.dll" ] || \
+  fail 'sandbox worker assembly is missing'
+find "$publish_dir/sandbox" -type l -print -quit | grep -q . && \
+  fail 'sandbox worker publish contains a symbolic link'
+
 step 'public SDK package build'
 ./scripts/pack-sdk.sh || fail 'public SDK packages did not build'
 sdk_version=$(sed -n 's:.*<Version>\([^<]*\)</Version>.*:\1:p' \
@@ -143,18 +154,18 @@ for package in Re.Module.Contracts Re.Module.Sdk Re.Module.Testing Re.Module.Ana
     fail "release sdk-feed is missing $package.$sdk_version"
 done
 [ -s "$publish_dir/enrollment.json" ] || fail 'publish output lost the official enrollment statement'
-[ "$(find "$publish_dir" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 10 ] || \
-  fail 'publish output must contain rl, rl-complete, libSkiaSharp.so, libe_sqlite3.so, enrollment.json, modules/, release-inventory.json, sdk-feed/, native/ and catalog/'
+[ "$(find "$publish_dir" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 11 ] || \
+  fail 'publish output must contain rl, rl-complete, libSkiaSharp.so, libe_sqlite3.so, enrollment.json, modules/, release-inventory.json, sdk-feed/, native/, sandbox/ and catalog/'
 
 step 'archive'
 # A module publish can leave MSBuild copy/hardlink work settling for a moment after the command
 # returns. Archive the completed tree, and retry once if a stable tree was not yet observable.
 tar_args=(--sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner)
-release_entries=(rl rl-complete "${native_libraries[@]}" enrollment.json modules release-inventory.json sdk-feed native catalog)
+release_entries=(rl rl-complete "${native_libraries[@]}" enrollment.json modules release-inventory.json sdk-feed native sandbox catalog)
 if ! tar "${tar_args[@]}" -C "$publish_dir" -czf "$archive" "${release_entries[@]}"; then
   sleep 1
   tar "${tar_args[@]}" -C "$publish_dir" -czf "$archive" "${release_entries[@]}" \
-    || fail 'archive rl, rl-complete, native libraries, enrollment.json, modules, release-inventory.json, sdk-feed, native helper and catalog seed'
+    || fail 'archive rl, rl-complete, native libraries, enrollment.json, modules, release-inventory.json, sdk-feed, native helper, sandbox worker and catalog seed'
 fi
 sha256sum "$archive" >"$archive.sha256" || fail 'checksum the archive'
 [ -s "$archive.sha256" ] || fail 'archive checksum is empty'

@@ -73,7 +73,8 @@ public sealed class OfficialAddonHostTests
                 2,
                 now.AddMinutes(-30),
                 now.AddDays(1),
-                OfficialAddonHost.Rid);
+                OfficialAddonHost.Rid,
+                trustPolicy: fixture.PinnedPolicy);
             fixture.WriteFeed(nextInventory);
             var refreshed = await generation.Runtime.RefreshOfficialAddonsAsync();
             refreshed.Success.Should().BeTrue(refreshed.Error);
@@ -92,7 +93,8 @@ public sealed class OfficialAddonHostTests
                 3,
                 now.AddMinutes(-20),
                 now.AddDays(1),
-                OfficialAddonHost.Rid);
+                OfficialAddonHost.Rid,
+                trustPolicy: fixture.PinnedPolicy);
             fixture.WriteFeed(withdrawn);
             var withdrawnRefresh = await generation.Runtime.RefreshOfficialAddonsAsync();
             withdrawnRefresh.Success.Should().BeTrue(withdrawnRefresh.Error);
@@ -109,7 +111,8 @@ public sealed class OfficialAddonHostTests
                 4,
                 now.AddHours(-2),
                 now.AddMinutes(-1),
-                OfficialAddonHost.Rid);
+                OfficialAddonHost.Rid,
+                trustPolicy: fixture.PinnedPolicy);
             fixture.OverwriteCacheSnapshot(expired);
             var afterExpiry = await generation.Launcher.Generations.ReloadAsync();
             afterExpiry.Modules.Modules.Should().BeEmpty();
@@ -430,7 +433,8 @@ public sealed class OfficialAddonHostTests
                 2,
                 now.AddMinutes(-20),
                 now.AddDays(1),
-                OfficialAddonHost.Rid);
+                OfficialAddonHost.Rid,
+                trustPolicy: fixture.PinnedPolicy);
             fixture.WriteFeed(withdrawn);
             var options = new LauncherHostOptions
             {

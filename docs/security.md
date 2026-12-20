@@ -54,11 +54,14 @@ Private-key custody and CI-only release signing are covered in [key-custody.md](
   `trust/official-addons/<channel>/inventory.v1.json` with its detached signatures and an
   independent monotonic `watermark.json` (channel, generation, canonical digest); acceptance is
   locked, verified before promotion, rejects rollbacks and same-generation conflicts, reverifies
-  the signature on startup and has no embedded seed. Missing, corrupt or expired add-on evidence
-  disables only the add-on branch while bundled modules continue; production requires the
-  protected release inventory and the existing revocation/enrollment fail-closed behavior is
-  unchanged. The signed snapshot is never derived from directory scanning, registry metadata,
-  manifest distribution, trust history or receipts. Plain `<user-modules>/<id>` copies, symlinks,
+  the signature on startup and has no embedded seed. The default feed is
+  `https://raw.githubusercontent.com/rookstudio/rook-registry/registry/official-addons/stable/linux-x64/inventory.v1.json`
+  for `linux-x64`; other platforms or channels set `RL_OFFICIAL_ADDONS_URL` to the published
+  per-RID snapshot, which remains bound to the snapshot's `rid` and exact host contract. Missing,
+  corrupt or expired add-on evidence disables only the add-on branch while bundled modules
+  continue; production requires the protected release inventory and the existing
+  revocation/enrollment fail-closed behavior is unchanged. The signed snapshot is never derived
+  from directory scanning, registry metadata, manifest distribution, trust history or receipts. Plain `<user-modules>/<id>` copies, symlinks,
   unlisted files, duplicates and reserved bundled-id collisions are refused before CLR probing.
   Registry installs for an approved add-on require a signed registry offer and promote verified
   bytes into the content-addressed store; local installs of an approved add-on id are refused.

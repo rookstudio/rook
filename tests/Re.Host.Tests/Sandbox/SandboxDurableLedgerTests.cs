@@ -165,6 +165,58 @@ public sealed class SandboxDurableLedgerTests : IDisposable
     }
 
     [Fact]
+    public void PreClaimCancellationAfterConsumptionFlushRestoresApprovalPlanAndLeavesNoIntent()
+    {
+        var approvalPath = Path.Combine(_directory, "cancel-claim-approvals.json");
+        var ledgerPath = Path.Combine(_directory, "cancel-claim-ledger.json");
+        var journalPath = Path.Combine(_directory, "cancel-claim-journal.jsonl");
+        var epochPath = Path.Combine(_directory, "cancel-claim-epoch.json");
+        var broker = new SandboxBroker(
+            new SandboxFileOperationLedger(ledgerPath),
+            new SandboxFileOperationJournal(journalPath),
+            policyEpochStore: new SandboxFilePolicyEpochStore(epochPath),
+            approvalStore: new SandboxFileApprovalStore(approvalPath));
+        var invocation = Invocation();
+        var plan = Digest('a');
+        var prepared = Succeeded(broker.PreparePlan(
+            invocation,
+            plan,
+            Now,
+            TimeSpan.FromSeconds(60)));
+        var frozen = Succeeded(broker.FreezePlan(prepared, invocation, plan, Now));
+        var approved = Succeeded(broker.ApprovePlan(
+            frozen,
+            invocation,
+            Now,
+            TimeSpan.FromSeconds(30)));
+        var request = new SandboxOperationRequest(
+            "write",
+            "step-cancel-claim",
+            Digest('3'),
+            plan,
+            approved);
+        using var cts = new CancellationTokenSource();
+
+        Assert.Throws<OperationCanceledException>(() => broker.BeginOperation(
+            invocation,
+            request,
+            Now,
+            ct: cts.Token,
+            beforeClaimCommit: cts.Cancel));
+
+        Assert.True(cts.IsCancellationRequested);
+        var snapshot = new SandboxFileApprovalStore(approvalPath).Read();
+        Assert.False(Assert.Single(snapshot.Approvals.Values).Consumed);
+        Assert.Equal(SandboxPlanState.Approved, Assert.Single(snapshot.Plans.Values).State);
+        Assert.False(new SandboxFileOperationLedger(ledgerPath)
+            .TryGetEntry("write", "step-cancel-claim", out _));
+        Assert.Empty(new SandboxFileOperationJournal(journalPath).ReadAll());
+
+        var claimed = Succeeded(broker.BeginOperation(invocation, request, Now));
+        Assert.Equal(SandboxOperationClaimKind.Claimed, claimed.Kind);
+    }
+
+    [Fact]
     public void DurableResourceUsageSurvivesReloadAndStaleEpochInvalidatesIt()
     {
         var approvalPath = Path.Combine(_directory, "resource-approvals.json");

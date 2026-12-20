@@ -156,7 +156,8 @@ public sealed class OfficialAddonAuthorityTests : IDisposable
             2,
             DateTimeOffset.UtcNow.AddHours(-1),
             DateTimeOffset.UtcNow.AddDays(1),
-            OfficialAddonHost.Rid);
+            OfficialAddonHost.Rid,
+            trustPolicy: _support.PinnedPolicy);
         OfficialAddonSignatures.Verify(
                 rotated,
                 OfficialAddonSignatures.Sign(rotated, _support.PreviousUpdateKey),
@@ -259,7 +260,8 @@ public sealed class OfficialAddonAuthorityTests : IDisposable
             3,
             now.AddHours(-1),
             now.AddDays(1),
-            "win-x64");
+            "win-x64",
+            trustPolicy: _support.PinnedPolicy);
         var gen3 = _support.CreateInventory([alpha], generation: 3);
 
         OfficialAddonCache.Accept(
@@ -684,7 +686,8 @@ public sealed class OfficialAddonAuthorityTests : IDisposable
             1,
             DateTimeOffset.UtcNow.AddHours(-1),
             DateTimeOffset.UtcNow.AddDays(1),
-            "win-x64");
+            "win-x64",
+            trustPolicy: _support.PinnedPolicy);
         OfficialAddonAuthority.TryCreate(
                 wrongRid,
                 _support.BaseRoot,

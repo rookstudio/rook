@@ -150,25 +150,55 @@ internal static class Program
                 DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal);
             var rid = args[4];
             var output = args[5];
-            var rest = args[6..].ToList();
-            ModuleReleaseInventory? hostRelease = null;
-            if (rest.Count >= 2 && string.Equals(rest[0], "--host-release", StringComparison.Ordinal))
+            string? hostReleasePath = null;
+            string? moduleTrustKeyPath = null;
+            var moduleDirectories = new List<string>();
+            for (var index = 6; index < args.Length; index++)
             {
-                if (!ModuleReleaseInventory.TryRead(rest[1], out hostRelease, out var hostError))
-                    throw new InvalidDataException(hostError);
-                rest.RemoveRange(0, 2);
+                switch (args[index])
+                {
+                    case "--host-release":
+                        if (index + 1 >= args.Length)
+                            throw new ArgumentException("option '--host-release' needs a value.");
+                        hostReleasePath = args[++index];
+                        break;
+                    case "--module-trust-key":
+                        if (index + 1 >= args.Length)
+                            throw new ArgumentException("option '--module-trust-key' needs a value.");
+                        moduleTrustKeyPath = args[++index];
+                        break;
+                    default:
+                        if (args[index].StartsWith("--", StringComparison.Ordinal))
+                            throw new ArgumentException($"unknown option '{args[index]}'.");
+                        moduleDirectories.Add(args[index]);
+                        break;
+                }
             }
-            if (rest.Count == 0)
+            if (moduleDirectories.Count == 0)
                 throw new ArgumentException("An explicit module directory allowlist is required.");
+            var trustPolicy = LoadPinnedModuleTrustPolicy(moduleTrustKeyPath);
+            ModuleReleaseInventory? hostRelease = null;
+            if (hostReleasePath is not null)
+            {
+                if (!ModuleReleaseInventory.TryRead(hostReleasePath, out hostRelease, out var hostError))
+                    throw new InvalidDataException(hostError);
+                if (!string.Equals(hostRelease!.Rid, rid, StringComparison.Ordinal))
+                {
+                    throw new InvalidDataException(
+                        $"Host release inventory RID '{hostRelease.Rid}' does not match "
+                        + $"the official add-on RID '{rid}'.");
+                }
+            }
             var inventory = OfficialAddonInventory.GenerateFromDirectories(
-                rest,
+                moduleDirectories,
                 channel,
                 generation,
                 issuedAt,
                 expiresAt,
                 rid,
                 hostRelease?.Entries.Select(entry => entry.Id).ToHashSet(StringComparer.Ordinal),
-                hostRelease);
+                hostRelease,
+                trustPolicy);
             inventory.Write(output);
             Console.WriteLine(
                 $"official-addons: wrote {inventory.Entries.Count} entries "
@@ -192,6 +222,7 @@ internal static class Program
     {
         var positional = new List<string>();
         string? hostReleasePath = null;
+        string? hostRid = null;
         for (var index = 0; index < args.Length; index++)
         {
             if (string.Equals(args[index], "--host-release", StringComparison.Ordinal))
@@ -204,6 +235,16 @@ internal static class Program
                 hostReleasePath = args[++index];
                 continue;
             }
+            if (string.Equals(args[index], "--host-rid", StringComparison.Ordinal))
+            {
+                if (index + 1 >= args.Length)
+                {
+                    Usage();
+                    return 2;
+                }
+                hostRid = args[++index];
+                continue;
+            }
             positional.Add(args[index]);
         }
         if (positional.Count is not (2 or 3))
@@ -213,6 +254,9 @@ internal static class Program
         }
         try
         {
+            var expectedRid = hostRid ?? OfficialAddonHost.Rid;
+            if (!OfficialAddonInventory.IsIdentifier(expectedRid, 64))
+                throw new ArgumentException($"Host RID '{expectedRid}' is not a canonical identifier.");
             IReadOnlySet<string>? hostIds = null;
             if (hostReleasePath is not null)
             {
@@ -220,6 +264,12 @@ internal static class Program
                     || hostInventory is null)
                 {
                     throw new InvalidDataException(hostError ?? "Host release inventory is invalid.");
+                }
+                if (!string.Equals(hostInventory.Rid, expectedRid, StringComparison.Ordinal))
+                {
+                    throw new InvalidDataException(
+                        $"Host release inventory RID '{hostInventory.Rid}' does not match host RID "
+                        + $"'{expectedRid}'.");
                 }
                 hostIds = hostInventory.Entries.Select(entry => entry.Id)
                     .ToHashSet(StringComparer.Ordinal);
@@ -234,7 +284,7 @@ internal static class Program
             }
             if (OfficialAddonRules.ValidateForHost(
                     inventory,
-                    OfficialAddonHost.Rid,
+                    expectedRid,
                     OfficialAddonHost.ContractVersion,
                     hostIds,
                     DateTimeOffset.UtcNow) is { } hostValidationError)
@@ -248,6 +298,14 @@ internal static class Program
                 if (positional.Count == 3)
                 {
                     previous = LoadPrivateKey(positional[2]);
+                    if (string.Equals(
+                            ModuleTrustVerifier.ComputeSignerHash(current),
+                            ModuleTrustVerifier.ComputeSignerHash(previous),
+                            StringComparison.Ordinal))
+                    {
+                        throw new InvalidDataException(
+                            "The current and previous update keys must be distinct for a rotation release.");
+                    }
                     File.WriteAllBytes(
                         positional[0] + OfficialAddonInventory.SignatureSuffix,
                         OfficialAddonSignatures.Sign(inventory, previous));
@@ -295,9 +353,11 @@ internal static class Program
         var inventoryPath = args[0];
         string? signaturePath = null;
         string? nextPath = null;
+        string? moduleTrustKeyPath = null;
         var anchors = new List<string>();
         var modules = new List<string>();
         string? hostReleasePath = null;
+        string? hostRid = null;
         for (var index = 1; index < args.Length; index++)
         {
             var value = args[index];
@@ -321,8 +381,14 @@ internal static class Program
                 case "--module":
                     modules.Add(NextValue());
                     break;
+                case "--module-trust-key":
+                    moduleTrustKeyPath = NextValue();
+                    break;
                 case "--host-release":
                     hostReleasePath = NextValue();
+                    break;
+                case "--host-rid":
+                    hostRid = NextValue();
                     break;
                 default:
                     throw new ArgumentException($"unknown option '{value}'.");
@@ -331,13 +397,26 @@ internal static class Program
         var keys = new List<ECDsa>();
         try
         {
-            if (anchors.Count == 0)
-                throw new ArgumentException("At least one --anchor update public key is required.");
+            var expectedRid = hostRid ?? OfficialAddonHost.Rid;
+            if (!OfficialAddonInventory.IsRid(expectedRid))
+                throw new ArgumentException($"Host RID '{expectedRid}' is not a canonical path-safe RID token.");
+            if (anchors.Count is < 1 or > 2)
+                throw new ArgumentException("Pass one update anchor, or a current and one previous rotation anchor.");
             foreach (var path in anchors)
             {
                 if (!ModuleTrustVerifier.TryImportPublicKey(File.ReadAllText(path), out var key, out var keyError))
                     throw new InvalidDataException(keyError);
                 keys.Add(key!);
+            }
+            var rotation = keys.Count == 2;
+            if (rotation
+                && string.Equals(
+                    ModuleTrustVerifier.ComputeSignerHash(keys[0]),
+                    ModuleTrustVerifier.ComputeSignerHash(keys[1]),
+                    StringComparison.Ordinal))
+            {
+                throw new InvalidDataException(
+                    "The current and previous update anchors must be distinct for a rotation verification.");
             }
             IReadOnlySet<string>? hostIds = null;
             if (hostReleasePath is not null)
@@ -349,6 +428,12 @@ internal static class Program
                     || hostInventory is null)
                 {
                     throw new InvalidDataException(hostReadError ?? "Host release inventory is invalid.");
+                }
+                if (!string.Equals(hostInventory.Rid, expectedRid, StringComparison.Ordinal))
+                {
+                    throw new InvalidDataException(
+                        $"Host release inventory RID '{hostInventory.Rid}' does not match host RID "
+                        + $"'{expectedRid}'.");
                 }
                 hostIds = hostInventory.Entries.Select(entry => entry.Id)
                     .ToHashSet(StringComparer.Ordinal);
@@ -362,14 +447,31 @@ internal static class Program
                 throw new InvalidDataException(readError);
             }
             signaturePath ??= inventoryPath + OfficialAddonInventory.SignatureSuffix;
-            var primary = File.Exists(signaturePath) ? File.ReadAllBytes(signaturePath) : null;
             nextPath ??= inventoryPath + OfficialAddonInventory.NextSignatureSuffix;
-            var next = File.Exists(nextPath) ? File.ReadAllBytes(nextPath) : null;
-            if (OfficialAddonSignatures.Verify(inventory, primary, next, keys) is { } signatureError)
-                throw new InvalidDataException($"snapshot signature is invalid: {signatureError}");
+            var primary = ReadSignature(signaturePath);
+            var next = ReadSignature(nextPath);
+            if (rotation)
+            {
+                if (primary is null || primary.Length == 0)
+                    throw new InvalidDataException(
+                        "Rotation snapshot is missing the previous-key .sig signature.");
+                if (next is null || next.Length == 0)
+                    throw new InvalidDataException(
+                        "Rotation snapshot is missing the current-key .sig.next signature.");
+                VerifyRoleSignature(inventory, next, keys[0], "current update anchor", ".sig.next");
+                VerifyRoleSignature(inventory, primary, keys[1], "previous update anchor", ".sig");
+            }
+            else
+            {
+                if (primary is null || primary.Length == 0)
+                    throw new InvalidDataException("Snapshot signature .sig is missing.");
+                VerifyRoleSignature(inventory, primary, keys[0], "update anchor", ".sig");
+                if (next is not null && next.Length > 0)
+                    VerifyRoleSignature(inventory, next, keys[0], "update anchor", ".sig.next");
+            }
             if (OfficialAddonRules.ValidateForHost(
                     inventory,
-                    OfficialAddonHost.Rid,
+                    expectedRid,
                     OfficialAddonHost.ContractVersion,
                     hostIds,
                     DateTimeOffset.UtcNow) is { } hostError)
@@ -378,6 +480,12 @@ internal static class Program
             }
             if (modules.Count > 0)
             {
+                var trustPolicy = LoadPinnedModuleTrustPolicy(moduleTrustKeyPath);
+                var availableIds = new HashSet<string>(
+                    inventory.Entries.Select(entry => entry.Id),
+                    StringComparer.Ordinal);
+                if (hostIds is not null)
+                    availableIds.UnionWith(hostIds);
                 var found = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var directory in modules)
                 {
@@ -386,7 +494,11 @@ internal static class Program
                     var entry = inventory.FindEntry(manifest.Id)
                         ?? throw new InvalidDataException(
                             $"module '{manifest.Id}' is not listed in the official add-on snapshot.");
-                    var inspection = ModulePackageInspector.InspectDirectory(directory, verifyTrust: false);
+                    var inspection = ModulePackageInspector.InspectDirectory(
+                        directory,
+                        trustPolicy,
+                        availableIds,
+                        verifyTrust: true);
                     if (!inspection.Valid
                         || inspection.Descriptor is null
                         || inspection.Tree is null
@@ -394,6 +506,11 @@ internal static class Program
                     {
                         throw new InvalidDataException(
                             $"module '{manifest.Id}' failed inspection: {inspection.Error}");
+                    }
+                    if (inspection.Verification.Verification != ModuleVerification.Signed)
+                    {
+                        throw new InvalidDataException(
+                            $"module '{manifest.Id}' must carry a valid signature-version-6 manifest signature.");
                     }
                     if (!string.Equals(manifest.Sha256, entry.PackageDigest, StringComparison.Ordinal)
                         || !string.Equals(
@@ -438,6 +555,47 @@ internal static class Program
         }
     }
 
+    private static byte[]? ReadSignature(string path)
+    {
+        if (!File.Exists(path))
+            return null;
+        var info = new FileInfo(path);
+        if (info.Length < 0 || info.Length > OfficialAddonInventory.MaximumSignatureBytes)
+        {
+            throw new InvalidDataException(
+                $"signature '{path}' exceeds the {OfficialAddonInventory.MaximumSignatureBytes}-byte bound.");
+        }
+        return File.ReadAllBytes(path);
+    }
+
+    private static void VerifyRoleSignature(
+        OfficialAddonInventory inventory,
+        byte[] signature,
+        ECDsa anchor,
+        string role,
+        string suffix)
+    {
+        var error = ModuleTrustVerifier.VerifySignature(
+            anchor,
+            inventory.SignatureInputBytes(),
+            Convert.ToBase64String(signature));
+        if (error is not null)
+            throw new InvalidDataException($"snapshot {suffix} signature is invalid for the {role}: {error}");
+    }
+
+    private static ModuleTrustPolicy LoadPinnedModuleTrustPolicy(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            throw new ArgumentException("--module-trust-key <public-key.pem> is required for module verification.");
+        var full = Path.GetFullPath(path);
+        if (!File.Exists(full))
+            throw new InvalidDataException($"Module trust key '{path}' is missing.");
+        if (!ModuleTrustVerifier.TryLoadPublicKey(full, out var key, out var error) || key is null)
+            throw new InvalidDataException(error ?? $"Module trust key '{path}' could not be loaded.");
+        key.Dispose();
+        return new ModuleTrustPolicy(ModuleTrustMode.Pinned, full);
+    }
+
     private static ECDsa LoadPrivateKey(string path)
     {
         var pem = File.ReadAllText(path);
@@ -462,12 +620,14 @@ internal static class Program
             "usage: Re.ReleaseInventory build <modules-root> <release-id> <rid> <output>\n"
             + "       Re.ReleaseInventory verify <inventory.json> <modules-root>\n"
             + "       Re.ReleaseInventory official-addons build <channel> <generation> <issued-at> "
-            + "<expires-at> <rid> <output> [--host-release <release-inventory.json>] "
-            + "<module-directory>...\n"
+            + "<expires-at> <rid> <output> --module-trust-key <module-public.pem> "
+            + "[--host-release <release-inventory.json>] <module-directory>...\n"
             + "       Re.ReleaseInventory official-addons sign <inventory.json> <current-private-key.pem> "
-            + "[<previous-private-key.pem>] [--host-release <release-inventory.json>]\n"
-            + "       Re.ReleaseInventory official-addons verify <inventory.json> --anchor <update-public.pem>... "
-            + "[--signature <file>] [--next <file>] [--host-release <release-inventory.json>] "
-            + "[--module <directory>]...");
+            + "[<previous-private-key.pem>] [--host-release <release-inventory.json>] "
+            + "[--host-rid <rid>]\n"
+            + "       Re.ReleaseInventory official-addons verify <inventory.json> --anchor <current-public.pem> "
+            + "[--anchor <previous-public.pem>] [--signature <file>] [--next <file>] "
+            + "[--module-trust-key <module-public.pem>] [--host-release <release-inventory.json>] "
+            + "[--host-rid <rid>] [--module <directory>]...");
     }
 }

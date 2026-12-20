@@ -36,9 +36,8 @@ HSM/KMS and dual control are **process** controls.
 | revocation | `rook-registry/keys/official-revocation-public.pem`, SHA-256 `1531b7d1a51d3df8b67071f4dfff87ff09b58015958d49f3fec1e940febda11e` | `revocations.json` | `RL_REVOCATION_TRUST_KEY` + `RL_REVOCATION_PREVIOUS_TRUST_KEY` | current + previous window |
 
 The launcher, modules and games workflows check `MODULE_SIGNING_KEY` against the pinned module
-fingerprint before signing, and the launcher workflow also checks `UPDATE_SIGNING_KEY` against the
-compiled update anchor before the gate; the registry release verifies its key against
-`keys/official-registry-public.pem`. No role key signs another role's artifacts.
+fingerprint; the launcher and registry workflows check `UPDATE_SIGNING_KEY` against the compiled
+update anchor, and the registry verifies its key too. No role key signs another role's artifacts.
 
 ### Sandbox-plan ownership gaps (proposed, not implemented)
 
@@ -67,8 +66,8 @@ not new shipped keys or storage:
 3. **No developer-home copy.** `scripts/build-update-manifest.sh` falls back to
    `~/.config/rook-signing/update-private.pem` for rehearsals; the official key is never there.
 4. **Least privilege.** `rook` holds `UPDATE_SIGNING_KEY`/`MODULE_SIGNING_KEY`, `rook-modules`
-   and `rook-games` hold `MODULE_SIGNING_KEY`, and `rook-registry` holds `REGISTRY_SIGNING_KEY`;
-   tag rights spend them.
+   and `rook-games` hold `MODULE_SIGNING_KEY`, and `rook-registry` holds `REGISTRY_SIGNING_KEY`
+   and consumes the update key for official add-ons; tag rights spend them.
 5. **Two-person approval (repository setting + declared workflow).** The launcher, module, games
    and registry signing jobs declare `environment: production`; configure that environment with
    required reviewers and a short wait timer. SDK NuGet publication is separate: `sdk-release.yml`
@@ -90,8 +89,8 @@ not new shipped keys or storage:
 
 | Secret / variable | Workflow | Consumed by |
 |---|---|---|
-| `UPDATE_SIGNING_KEY` | `.github/workflows/release.yml` | `scripts/sign-release.sh`, `scripts/build-update-manifest.sh` |
-| `UPDATE_PREVIOUS_SIGNING_KEY` (secret), `UPDATE_PREVIOUS_ANCHOR_SHA256` (variable) | `.github/workflows/release.yml` | transition release only |
+| `UPDATE_SIGNING_KEY` | `.github/workflows/release.yml`, `rook-registry/.github/workflows/release.yml` | `scripts/sign-release.sh`, `scripts/build-update-manifest.sh`; `scripts/official-addons-inventory.sh` via `scripts/release-registry.sh --official-addons` |
+| `UPDATE_PREVIOUS_SIGNING_KEY` (secret), `UPDATE_PREVIOUS_ANCHOR_SHA256` (variable) | `.github/workflows/release.yml`, `rook-registry/.github/workflows/release.yml` | transition release / official-addons rotation only |
 | `MODULE_SIGNING_KEY` | `.github/workflows/release.yml`, `rook-modules/.github/workflows/release.yml`, `rook-games/.github/workflows/release.yml` | `scripts/publish-modules.sh` via `RL_MODULE_SIGNING_KEY`; `scripts/package-module.sh` / `scripts/sign-module.sh`; `rook-games/scripts/package-game-module.sh` -> `rook/scripts/sign-module.sh` |
 | `REGISTRY_SIGNING_KEY` | `rook-registry/.github/workflows/release.yml` | `scripts/release-registry.sh` |
 | `NUGET_PUBLISH_APPROVED` (variable) | `rook/.github/workflows/sdk-release.yml` | stable NuGet only; prereleases below 1.0.1 are unattended |
@@ -102,8 +101,9 @@ A matching tag triggers each workflow (launcher, modules and games accept a disp
 existing tag). The SDK workflow allows prereleases below 1.0.1 unattended; stable versions require
 `NUGET_PUBLISH_APPROVED=true` and `PLATFORM_RELEASED=true`. The launcher job compares the key
 with the compiled update anchor or pinned module fingerprint; the modules and games jobs compare
-the module key with the pinned module fingerprint; the registry job compares its key with
-`rook-registry/keys/official-registry-public.pem`.
+the module key with the pinned module fingerprint; the registry job verifies its key against
+`rook-registry/keys/official-registry-public.pem` and `UPDATE_SIGNING_KEY` against the compiled
+update anchor (rotation also checks `UPDATE_PREVIOUS_ANCHOR_SHA256`).
 Each release job runs `./gate.sh`, signs, and creates one immutable release; `rook-registry` also
 requires a signed `revocations.json`. The launcher, module and games release jobs compare their
 key's public half with the embedded anchor fingerprint before signing. The feed-signing workflow

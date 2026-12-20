@@ -475,7 +475,9 @@ internal sealed class GenerationManager : IAsyncDisposable
         ApplicationCore core,
         PendingGeneration pending)
     {
-        var dispatcher = new ModuleOperationDispatcher(pending.Placement);
+        var dispatcher = new ModuleOperationDispatcher(
+            pending.Placement,
+            _launcher.Runtime.SandboxModuleDispatcher);
         var dependencies = LauncherGenerationFactory.BuildDependencies(
             _launcher,
             pending,

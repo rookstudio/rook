@@ -207,7 +207,10 @@ that trust matters. A deployment that publishes its own release replaces the anc
 `SHA256SUMS.sig.next` signed by the replacement key; the installer tries the primary `.sig` and
 then `.sig.next` with every configured anchor. The registry, module and revocation anchors are
 replaced independently by `RL_REGISTRY_TRUST_KEY`, `RL_MODULE_TRUST_KEY`/`RL_MODULE_TRUST_KEYS` and
-`RL_REVOCATION_TRUST_KEY`.
+`RL_REVOCATION_TRUST_KEY`. The default official add-on feed is the `stable` `linux-x64` snapshot at
+`https://raw.githubusercontent.com/rookstudio/rook-registry/registry/official-addons/stable/linux-x64/inventory.v1.json`;
+other platforms or channels set `RL_OFFICIAL_ADDONS_URL` to the published per-RID
+`official-addons/<channel>/<rid>/inventory.v1.json` URL.
 
 The installer verifies `<archive>.sha256` when it exists and **fails closed** on a mismatch. To pin
 a digest explicitly, or to state that verification is deliberately skipped:

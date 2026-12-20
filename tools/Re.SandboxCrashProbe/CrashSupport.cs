@@ -200,10 +200,11 @@ internal sealed class CrashLedger : ISandboxOperationLedger
         return changed;
     }
 
-    public IReadOnlyList<SandboxLedgerEntry> MarkIndeterminate()
+    public IReadOnlyList<SandboxLedgerEntry> MarkIndeterminate(
+        Func<SandboxLedgerEntry, bool>? shouldRecover = null)
     {
         _crash.Fire("recovery-mark-before");
-        var recovered = _inner.MarkIndeterminate();
+        var recovered = _inner.MarkIndeterminate(shouldRecover);
         _crash.Fire("recovery-mark-after", new { count = recovered.Count });
         return recovered;
     }

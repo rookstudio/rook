@@ -148,6 +148,20 @@ internal sealed record SandboxInvocationBinding(
     }
 }
 
+/// <summary>Host factory for the channel handshake bound to one broker invocation. Keeping the
+/// construction here lets the composition layer pass identity strings without depending on the
+/// shared platform copy of the handshake type.</summary>
+internal static class SandboxBrokerHandshakes
+{
+    internal static SandboxHandshake Create(
+        string profileId,
+        int profileVersion,
+        string descriptorDigest,
+        string invocationId,
+        string sessionId) =>
+        new(profileId, profileVersion, descriptorDigest, invocationId, sessionId);
+}
+
 /// <summary>Typed broker outcome. A denial always carries a stable refusal.</summary>
 internal sealed record SandboxBrokerResult<T> where T : class
 {
@@ -333,7 +347,8 @@ internal interface ISandboxOperationLedger
 
     bool TrySetState(string operation, string step, SandboxLedgerState state, out SandboxLedgerEntry entry);
 
-    IReadOnlyList<SandboxLedgerEntry> MarkIndeterminate();
+    IReadOnlyList<SandboxLedgerEntry> MarkIndeterminate(
+        Func<SandboxLedgerEntry, bool>? shouldRecover = null);
 }
 
 internal sealed class SandboxInMemoryOperationLedger : ISandboxOperationLedger
@@ -399,13 +414,16 @@ internal sealed class SandboxInMemoryOperationLedger : ISandboxOperationLedger
         return true;
     }
 
-    public IReadOnlyList<SandboxLedgerEntry> MarkIndeterminate()
+    public IReadOnlyList<SandboxLedgerEntry> MarkIndeterminate(
+        Func<SandboxLedgerEntry, bool>? shouldRecover = null)
     {
         var recovered = new List<SandboxLedgerEntry>();
         foreach (var key in _entries.Keys.ToArray())
         {
             var existing = _entries[key];
             if (existing.State != SandboxLedgerState.Intent)
+                continue;
+            if (shouldRecover is not null && !shouldRecover(existing))
                 continue;
             var updated = existing with { State = SandboxLedgerState.Indeterminate };
             _entries[key] = updated;

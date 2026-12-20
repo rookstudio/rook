@@ -79,9 +79,16 @@ Status: accepted · Owner: rook · Read next: [Module isolation](../module-sandb
 ## Ownership and custody
 
 The `rook` release tooling generates the inventory; the existing update-role key custodian
-approves the release image that carries it. Namespace enrollment is owned by the `rook-registry`
-registry-role custodian; publisher keys remain under the module-role custodian. See the proposed
-ownership assignments in [key custody](../key-custody.md#sandbox-plan-ownership-gaps-proposed-not-implemented).
+approves the release image that carries it. The production pipeline is
+`rook/scripts/build-official-addons.sh` and `official-addons-inventory.sh`, invoked by
+`rook-registry/scripts/release-registry.sh --official-addons` from the registry release workflow
+with a protected host release inventory; it publishes `official-addons/<channel>/<rid>/inventory.v1.json`
+with `.sig` (and `.sig.next` during rotation) on the `registry` branch for an explicit RID
+(`linux-x64` is the default feed; other RIDs use `RL_OFFICIAL_ADDONS_URL`). Namespace enrollment
+is owned by the `rook-registry` registry-role custodian; publisher keys remain under the
+module-role custodian. Disabled/developer sources such as `registries/dev` are excluded from the
+release allowlist. See the proposed ownership assignments in
+[key custody](../key-custody.md#sandbox-plan-ownership-gaps-proposed-not-implemented).
 
 ## Consequences
 

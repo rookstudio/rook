@@ -123,7 +123,8 @@ internal sealed class SandboxFileOperationLedger : ISandboxOperationLedger
         }
     }
 
-    public IReadOnlyList<SandboxLedgerEntry> MarkIndeterminate()
+    public IReadOnlyList<SandboxLedgerEntry> MarkIndeterminate(
+        Func<SandboxLedgerEntry, bool>? shouldRecover = null)
     {
         lock (_gate)
         {
@@ -132,6 +133,8 @@ internal sealed class SandboxFileOperationLedger : ISandboxOperationLedger
             foreach (var pair in _entries)
             {
                 if (pair.Value.State != SandboxLedgerState.Intent)
+                    continue;
+                if (shouldRecover is not null && !shouldRecover(pair.Value))
                     continue;
                 var updated = pair.Value with { State = SandboxLedgerState.Indeterminate };
                 entries[pair.Key] = updated;

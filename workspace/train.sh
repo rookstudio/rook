@@ -101,6 +101,17 @@ if [ -x "$workspace_root/rook/artifacts/rl-publish/rl" ] && \
     ws_fail 'workspace registry enrollment integration failed'
 fi
 
+if [ -x "$workspace_root/rook/artifacts/rl-publish/rl" ] && \
+   [ -d "$workspace_root/rook/artifacts/rl-publish/modules" ] && \
+   [ -f "$workspace_root/rook-registry/scripts/build-registry-set.py" ] && \
+   [ -f "$workspace_root/rook/samples/Re.Sample.ExternalModule/Re.Sample.ExternalModule.csproj" ]; then
+  ws_step 'workspace official add-ons pipeline integration'
+  (cd "$workspace_root/rook" && \
+    RookRegistryRoot="$workspace_root/rook-registry" \
+    bash scripts/check-official-addons.sh) || \
+    ws_fail 'workspace official add-ons pipeline integration failed'
+fi
+
 out=$workspace_root/rook/artifacts/workspace
 mkdir -p "$out"
 jq -n --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson gates "$results" \

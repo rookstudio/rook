@@ -36,9 +36,12 @@ internal sealed class OfficialAddonTestSupport : IDisposable
         File.WriteAllText(
             PublisherPublicKeyPath,
             PublisherKey.ExportSubjectPublicKeyInfoPem());
+        PinnedPolicy = new ModuleTrustPolicy(ModuleTrustMode.Pinned, PublisherPublicKeyPath);
     }
 
     internal string PublisherPublicKeyPath { get; }
+
+    internal ModuleTrustPolicy PinnedPolicy { get; }
 
     internal ECDsa PublisherKey { get; }
 
@@ -212,7 +215,8 @@ internal sealed class OfficialAddonTestSupport : IDisposable
             expiresAt ?? now.AddDays(1),
             OfficialAddonHost.Rid,
             reservedIds,
-            hostReleaseInventory);
+            hostReleaseInventory,
+            PinnedPolicy);
     }
 
     internal byte[] SignInventory(OfficialAddonInventory inventory, ECDsa? key = null) =>

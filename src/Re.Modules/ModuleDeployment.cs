@@ -28,6 +28,12 @@ public sealed record ModuleDeployment(
     /// loader's own startup re-verification.</summary>
     internal OfficialAddonAuthority? OfficialAddons { get; init; }
 
+    /// <summary>Ids present in the verified cached official-addon snapshot, even when the
+    /// enrollment, revocation or namespace checks prevent building the official authority.
+    /// Registry installs refuse to move these ids into a plain guest install without a verified
+    /// official authority.</summary>
+    internal IReadOnlySet<string>? OfficialInventoryIds { get; init; }
+
     /// <summary>The data-only package directory. It sits beside the writable module root so a
     /// launcher update never owns a user's theme or locale.</summary>
     public string AssetRoot => Path.Combine(

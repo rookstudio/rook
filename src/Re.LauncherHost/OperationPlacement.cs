@@ -254,10 +254,10 @@ internal sealed class ModuleOperationDispatcher
 
     internal ModuleOperationDispatcher(
         ModulePlacementMap placements,
-        ISandboxModuleDispatcher? sandbox = null)
+        ISandboxModuleDispatcher sandbox)
     {
         _placements = placements ?? throw new ArgumentNullException(nameof(placements));
-        _sandbox = sandbox ?? FailClosedSandboxModuleDispatcher.Instance;
+        _sandbox = sandbox ?? throw new ArgumentNullException(nameof(sandbox));
     }
 
     internal ModulePlacementMap Placements => _placements;
@@ -290,7 +290,8 @@ internal sealed class ModuleOperationDispatcher
                 }
                 throw Refusal(
                     ModuleOperationErrorCodes.OperationUnavailable,
-                    "This host has no typed decoder for the sandboxed module operation result.",
+                    "This host has no typed decoder for the sandboxed module operation result; "
+                    + "arbitrary guest-module assembly execution is not defined.",
                     moduleId!,
                     operation);
             }
@@ -369,8 +370,9 @@ internal sealed class ModuleOperationDispatcher
                     throw Refusal(
                         ModuleOperationErrorCodes.SandboxUnavailable,
                         $"Module '{ownership.ModuleId}' contribution '{contributionType.FullName}' "
-                        + $"requires the sandbox for operation '{operation}'; sandbox worker "
-                        + "admission is closed in this build.",
+                        + $"requires the sandbox for operation '{operation}'; in-process "
+                        + "contribution execution is refused and no typed sandboxed contribution "
+                        + "path is admitted in this build.",
                         ownership.ModuleId!,
                         operation);
                 }

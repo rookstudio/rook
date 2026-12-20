@@ -22,9 +22,9 @@ internal sealed class SandboxWorkerBridge
     internal const string CancelledKind = "cancelled";
     internal const string TransportFailureKind = "transport-failure";
 
-    private readonly SandboxExecutor _executor;
+    private readonly ISandboxChannelExecutor _executor;
 
-    internal SandboxWorkerBridge(SandboxExecutor executor)
+    internal SandboxWorkerBridge(ISandboxChannelExecutor executor)
     {
         _executor = executor ?? throw new ArgumentNullException(nameof(executor));
     }

@@ -98,7 +98,8 @@ internal static class ActiveComposition
         // gate for dynamic game providers and launch extensions so an isolated module cannot run
         // contribution code here either.
         var activeDispatcher = new ModuleOperationDispatcher(
-            ModulePlacementMap.FromModules(modules));
+            ModulePlacementMap.FromModules(modules),
+            runtime.SandboxModuleDispatcher);
         if (moduleServices.Require<IGameStatusRegistry>() is GameStatusRegistry activeGames)
         {
             activeGames.ConfigureContributionAuthorization(

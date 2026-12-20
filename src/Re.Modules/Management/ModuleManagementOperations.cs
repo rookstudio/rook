@@ -2035,6 +2035,14 @@ internal sealed partial class ModuleManagementOperations(
                     ct)
                 .ConfigureAwait(false);
         }
+        if (deployment.OfficialInventoryIds is { Count: > 0 } cachedOfficialIds
+            && resolution.Packages.Any(selection => cachedOfficialIds.Contains(selection.Id)))
+        {
+            return ProductCommandResult.Failure(
+                "The registry resolution includes an id listed in the cached official add-on "
+                + "inventory, but verified official enrollment and revocation authority is "
+                + "unavailable; refusing a fallback guest install.");
+        }
         if (resolution.Packages.Any(selection => selection.Entry.Kind == "assets"))
         {
             return resolution.Packages.All(selection => selection.Entry.Kind == "assets")

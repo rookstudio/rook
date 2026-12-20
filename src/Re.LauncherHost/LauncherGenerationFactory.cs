@@ -345,7 +345,9 @@ internal static class LauncherGenerationFactory
         ArgumentNullException.ThrowIfNull(reloadModuleInstall);
         ArgumentNullException.ThrowIfNull(isModuleLoadedInCurrentGeneration);
         var services = generation.Services;
-        dispatcher ??= new ModuleOperationDispatcher(generation.Placement);
+        dispatcher ??= new ModuleOperationDispatcher(
+            generation.Placement,
+            launcher.Runtime.SandboxModuleDispatcher);
         try
         {
             launcher.Runtime.RegisterTeardown(generation.TeardownCompleted.Task);

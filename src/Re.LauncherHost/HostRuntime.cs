@@ -33,7 +33,13 @@ internal sealed record OfficialAddonRuntimeState(
     OfficialAddonAuthority? Authority,
     string? Error,
     string? Warning,
-    string Channel);
+    string Channel)
+{
+    /// <summary>Ids in the verified cached snapshot, even when enrollment or revocation evidence
+    /// prevents building the official authority. Registry installs use this to refuse falling
+    /// back to a guest install for a snapshot add-on whose authority did not approve it.</summary>
+    internal IReadOnlySet<string>? InventoryIds { get; init; }
+}
 
 /// <summary>The process-scoped launcher services shared by the active CLI, the daemon host and
 /// every daemon module generation. Constructing it never loads module code; compositions build
@@ -53,6 +59,8 @@ internal sealed class HostRuntime : IDisposable
     private string? _moduleRecoveryResult;
     private readonly object _installDetectorGate = new();
     private ApplicationInstallDetector? _applicationInstallDetector;
+    private readonly object _sandboxDispatcherGate = new();
+    private LinuxSandboxModuleDispatcher? _sandboxModuleDispatcher;
 
     internal required string[] Args { get; init; }
     internal required LauncherHostOptions Options { get; init; }
@@ -79,6 +87,25 @@ internal sealed class HostRuntime : IDisposable
     internal required HttpClient FeedHttp { get; init; }
     internal required ProductSettingsService ProductSettings { get; init; }
     internal required ModuleTrustPolicy ModuleTrust { get; init; }
+
+    /// <summary>Process-scoped production sandbox dispatcher. The platform host observes the
+    /// real Linux x86-64 controls, release-owned helper and closed worker runtime only when a
+    /// sandboxed operation is dispatched; durable broker state lives under the profile data root.</summary>
+    internal LinuxSandboxModuleDispatcher SandboxModuleDispatcher
+    {
+        get
+        {
+            var existing = Volatile.Read(ref _sandboxModuleDispatcher);
+            if (existing is not null)
+                return existing;
+            lock (_sandboxDispatcherGate)
+            {
+                return _sandboxModuleDispatcher ??= LinuxSandboxModuleDispatcher.Create(
+                    Path.Combine(Paths.Data, "sandbox"),
+                    AppContext.BaseDirectory);
+            }
+        }
+    }
 
     /// <summary>Process-wide gate serializing typed module install mutations across generations so
     /// a re-plan/consent check, durable package commit and generation reload never interleave with
@@ -325,7 +352,11 @@ internal sealed class HostRuntime : IDisposable
                 $"Official add-on channel '{officialChannelText}' is not a canonical channel token.",
                 null,
                 officialChannel);
-        moduleDeployment = moduleDeployment with { OfficialAddons = officialState.Authority };
+        moduleDeployment = moduleDeployment with
+        {
+            OfficialAddons = officialState.Authority,
+            OfficialInventoryIds = officialState.InventoryIds,
+        };
         OfficialAddonRefreshService? officialRefresh = null;
         if (officialChannelValid)
         {
@@ -493,7 +524,7 @@ internal sealed class HostRuntime : IDisposable
         var url = Environment.GetEnvironmentVariable(OfficialAddonEnvironment.UrlVariable);
         if (!string.IsNullOrWhiteSpace(url))
             return url.Trim();
-        return OfficialAddonEnvironment.DefaultInventoryUrl(channel);
+        return OfficialAddonEnvironment.DefaultInventoryUrl(channel, OfficialAddonHost.Rid);
     }
 
     private static OfficialAddonRuntimeState ComputeOfficialAddonState(
@@ -538,6 +569,9 @@ internal sealed class HostRuntime : IDisposable
                 detail += " " + anchors.Error;
             return new OfficialAddonRuntimeState(null, detail, null, channel);
         }
+        var inventoryIds = cache.Inventory.Entries
+            .Select(entry => entry.Id)
+            .ToHashSet(StringComparer.Ordinal);
         if (enrollment is null)
         {
             return new OfficialAddonRuntimeState(
@@ -545,7 +579,10 @@ internal sealed class HostRuntime : IDisposable
                 "Official add-ons require a verified official domain enrollment statement; "
                 + "the add-on branch is disabled.",
                 null,
-                channel);
+                channel)
+            {
+                InventoryIds = inventoryIds,
+            };
         }
         if (revocationGate is null)
         {
@@ -554,7 +591,10 @@ internal sealed class HostRuntime : IDisposable
                 "Official add-ons require verified revocation admission evidence; the add-on "
                 + "branch is disabled.",
                 null,
-                channel);
+                channel)
+            {
+                InventoryIds = inventoryIds,
+            };
         }
         if (!OfficialAddonAuthority.TryCreate(
                 cache.Inventory,
@@ -568,9 +608,15 @@ internal sealed class HostRuntime : IDisposable
                 null,
                 authorityError ?? "Official add-on authority could not be built.",
                 null,
-                channel);
+                channel)
+            {
+                InventoryIds = inventoryIds,
+            };
         }
-        return new OfficialAddonRuntimeState(authority, null, null, channel);
+        return new OfficialAddonRuntimeState(authority, null, null, channel)
+        {
+            InventoryIds = inventoryIds,
+        };
     }
 
     internal OfficialAddonRuntimeState LoadOfficialAddons(

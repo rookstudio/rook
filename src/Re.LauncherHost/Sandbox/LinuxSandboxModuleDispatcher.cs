@@ -87,6 +87,8 @@ internal sealed class LinuxSandboxModuleDispatcher : ISandboxModuleDispatcher
             if (!admitted.IsAllowed || admitted.Admission is null)
                 return RefuseAdmission(admitted.Refusals);
             admission = admitted.Admission;
+            if (admission.HostCalls is null && request.HostCalls is not null)
+                admission = admission with { HostCalls = request.HostCalls };
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

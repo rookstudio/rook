@@ -516,7 +516,8 @@ public static class LauncherModuleLoader
         string? snapshotCacheRoot = null,
         string? activeCommandRoot = null) =>
         LoadCore([root], services, trustPolicy, now, availableModuleIds, revocations,
-            snapshotCacheRoot, activeCommandRoot, authority: null, revocationGate: null);
+            snapshotCacheRoot, activeCommandRoot, authority: null, revocationGate: null,
+            guestHost: null);
 
     /// <summary>Loads every module under each root in order. Bundled roots belong before the
     /// writable user root; a duplicate id keeps the first manifest and reports the later one.
@@ -533,7 +534,8 @@ public static class LauncherModuleLoader
         string? snapshotCacheRoot = null,
         string? activeCommandRoot = null) =>
         LoadCore(roots, services, trustPolicy, now, availableModuleIds, revocations,
-            snapshotCacheRoot, activeCommandRoot, authority: null, revocationGate: null);
+            snapshotCacheRoot, activeCommandRoot, authority: null, revocationGate: null,
+            guestHost: null);
 
     /// <summary>Release-authority admission seam. When <paramref name="authority"/> is supplied,
     /// every manifest directory is classified against the verified protected release inventory
@@ -551,9 +553,11 @@ public static class LauncherModuleLoader
         string? snapshotCacheRoot = null,
         string? activeCommandRoot = null,
         IModuleRevocationAdmissionGate? revocationGate = null,
-        OfficialAddonAuthority? officialAddonAuthority = null) =>
+        OfficialAddonAuthority? officialAddonAuthority = null,
+        IModuleGuestHost? guestHost = null) =>
         LoadCore([root], services, trustPolicy, now, availableModuleIds, revocations,
-            snapshotCacheRoot, activeCommandRoot, authority, revocationGate, officialAddonAuthority);
+            snapshotCacheRoot, activeCommandRoot, authority, revocationGate, officialAddonAuthority,
+            guestHost);
 
     /// <summary>Release-authority admission seam over multiple roots. Root order never authorizes
     /// a directory: every candidate must independently match its exact release inventory entry
@@ -569,9 +573,11 @@ public static class LauncherModuleLoader
         string? snapshotCacheRoot = null,
         string? activeCommandRoot = null,
         IModuleRevocationAdmissionGate? revocationGate = null,
-        OfficialAddonAuthority? officialAddonAuthority = null) =>
+        OfficialAddonAuthority? officialAddonAuthority = null,
+        IModuleGuestHost? guestHost = null) =>
         LoadCore(roots, services, trustPolicy, now, availableModuleIds, revocations,
-            snapshotCacheRoot, activeCommandRoot, authority, revocationGate, officialAddonAuthority);
+            snapshotCacheRoot, activeCommandRoot, authority, revocationGate, officialAddonAuthority,
+            guestHost);
 
     private static LauncherModuleSet LoadCore(
         IReadOnlyList<string> roots,
@@ -584,7 +590,8 @@ public static class LauncherModuleLoader
         string? activeCommandRoot,
         ModuleReleaseAuthority? authority,
         IModuleRevocationAdmissionGate? revocationGate,
-        OfficialAddonAuthority? officialAddonAuthority = null)
+        OfficialAddonAuthority? officialAddonAuthority = null,
+        IModuleGuestHost? guestHost = null)
     {
         StartupTrace.Mark("loader: start");
         if (services.Find<AccountProviderRegistry>() is null)
@@ -607,6 +614,7 @@ public static class LauncherModuleLoader
         var effectiveNow = now ?? DateTimeOffset.UtcNow;
         var manifests = new List<ModuleManifest>();
         var candidateDirectories = new List<string>();
+        var externalGuestDirectories = new HashSet<string>(StringComparer.Ordinal);
         foreach (var root in roots)
         {
             if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
@@ -659,6 +667,21 @@ public static class LauncherModuleLoader
                             ModuleReleaseInventoryEntry.HostRole,
                             StringComparison.Ordinal))
                     {
+                        var reservedOfficial = officialAddonAuthority is not null
+                            && officialAddonAuthority.TryReservePlainCopy(directory, out var reserve)
+                            && reserve.Entry is not null;
+                        if (!reservedOfficial
+                            && guestHost is not null
+                            && match.Reason == ReleaseInventoryReason.OutsideReleaseRoot
+                            && TryReadExternalGuestDirectory(
+                                directory,
+                                out var externalGuestManifest))
+                        {
+                            manifests.Add(externalGuestManifest);
+                            externalGuestDirectories.Add(Path.GetFullPath(directory));
+                            continue;
+                        }
+
                         if (match.IsReleaseMember)
                         {
                             match = new ModuleReleaseInventoryMatch(
@@ -673,17 +696,17 @@ public static class LauncherModuleLoader
                         }
                         RecordReleaseRefusal(result, authority, directory, match);
                         if (officialAddonAuthority is not null
-                            && officialAddonAuthority.TryReservePlainCopy(directory, out var reserve)
-                            && reserve.Entry is not null)
+                            && officialAddonAuthority.TryReservePlainCopy(directory, out var plainReserve)
+                            && plainReserve.Entry is not null)
                         {
                             result.OfficialAddonRefusals.Add(new OfficialAddonRefusal(
                                 directory,
-                                reserve.Entry.Id,
-                                reserve.Entry,
-                                reserve.Status,
-                                reserve.Reason,
-                                reserve.Error
-                                ?? $"Official add-on '{reserve.Entry.Id}' must load from the "
+                                plainReserve.Entry.Id,
+                                plainReserve.Entry,
+                                plainReserve.Status,
+                                plainReserve.Reason,
+                                plainReserve.Error
+                                ?? $"Official add-on '{plainReserve.Entry.Id}' must load from the "
                                    + "host-owned content-addressed store."));
                         }
                         continue;
@@ -1063,7 +1086,7 @@ public static class LauncherModuleLoader
         // reachable as a sibling dependency: its bytes were never trusted, and a per-module
         // resolver would otherwise load them for an admitted module that names the same assembly.
         StartupTrace.Mark("loader: order/paths");
-        var admitted = new List<(ModuleManifest Manifest, string Path, ModuleTrustCheck Trust, ModuleAbiCheck Abi, bool Persistent)>();
+        var admitted = new List<(ModuleManifest Manifest, string Path, ModuleTrustCheck Trust, ModuleAbiCheck Abi, bool Persistent, bool Guest)>();
         var admissionStarted = StartupTrace.IsEnabled ? Stopwatch.GetTimestamp() : 0;
         var cacheHits = 0;
         var cacheFills = 0;
@@ -1266,9 +1289,38 @@ public static class LauncherModuleLoader
                 continue;
             }
 
+            var externalGuest = externalGuestDirectories.Contains(
+                Path.GetFullPath(manifest.Directory));
+            var guest = false;
+            if (guestHost is not null)
+            {
+                try
+                {
+                    guest = guestHost.ShouldRunAsGuest(
+                        manifest,
+                        snapshotTrust,
+                        Path.GetDirectoryName(snapshotPath)!);
+                }
+                catch (Exception exception) when (exception is not OutOfMemoryException)
+                {
+                    result.Errors.Add(
+                        $"Module '{manifest.Id}' guest placement could not be decided: "
+                        + exception.Message);
+                    LauncherModuleSet.TryDeleteDirectory(snapshot);
+                    continue;
+                }
+            }
+            if (externalGuest && !guest)
+            {
+                result.Errors.Add(
+                    $"Module '{manifest.Id}' is outside the release image and has no accepted "
+                    + "guest placement; external modules must be sandboxed registry packages.");
+                LauncherModuleSet.TryDeleteDirectory(snapshot);
+                continue;
+            }
             if (!persistent)
                 result.RecordSnapshot(snapshot);
-            admitted.Add((manifest, snapshotPath, snapshotTrust, abi, persistent));
+            admitted.Add((manifest, snapshotPath, snapshotTrust, abi, persistent, guest));
         }
         if (StartupTrace.IsEnabled)
         {
@@ -1282,14 +1334,25 @@ public static class LauncherModuleLoader
         // one of them; refuse the later module before the context exists so the conflict names
         // both owners instead of surfacing as an arbitrary type identity.
         StartupTrace.Mark("loader: conflicts");
-        var identityCache = LoadIdentityCache(admitted);
+        var inProcessAdmitted = admitted
+            .Where(admission => !admission.Guest)
+            .Select(admission => (
+                admission.Manifest,
+                admission.Path,
+                admission.Trust,
+                admission.Abi,
+                admission.Persistent))
+            .ToList();
+        var identityCache = LoadIdentityCache(inProcessAdmitted);
         var conflicting = ConflictingAssemblyModules(
-            admitted.Select(admission => (
-                admission.Manifest.Id,
-                Path.GetDirectoryName(admission.Path)!)).ToList(),
+            inProcessAdmitted
+                .Select(admission => (
+                    admission.Manifest.Id,
+                    Path.GetDirectoryName(admission.Path)!))
+                .ToList(),
             result.Errors,
             identityCache,
-            (directory, identities) => StoreIdentityCache(admitted, directory, identities));
+            (directory, identities) => StoreIdentityCache(inProcessAdmitted, directory, identities));
         if (conflicting.Count > 0)
         {
             foreach (var admission in admitted
@@ -1304,7 +1367,7 @@ public static class LauncherModuleLoader
         }
 
         StartupTrace.Mark("loader: context");
-        var context = new ModuleLoadContext([.. admitted.Select(item => item.Path)]);
+        var context = new ModuleLoadContext([.. inProcessAdmitted.Select(item => item.Path)]);
         if (admitted.Count > 0)
             result.AttachContext(context);
         else
@@ -1330,25 +1393,57 @@ public static class LauncherModuleLoader
 
             try
             {
-                var assembly = context.LoadFromAssemblyPath(path);
-                var contract = assembly.GetCustomAttribute<LauncherModuleContractAttribute>();
-                if (contract is null || contract.Version != ModuleContract.Version)
+                ILauncherModule module;
+                if (admission.Guest)
                 {
-                    result.Errors.Add(
-                        $"Module '{manifest.Id}' speaks contract "
-                        + $"{contract?.Version.ToString() ?? "none"}; this host speaks "
-                        + $"{ModuleContract.Version}.");
-                    continue;
-                }
+                    if (guestHost is null)
+                    {
+                        result.Errors.Add(
+                            $"Module '{manifest.Id}' requires guest placement but no guest host is "
+                            + "composed; the module is refused.");
+                        continue;
+                    }
 
-                if (assembly.GetType(manifest.Entry, throwOnError: false) is not { } entry
-                    || !typeof(ILauncherModule).IsAssignableFrom(entry)
-                    || Activator.CreateInstance(entry) is not ILauncherModule module)
+                    try
+                    {
+                        module = guestHost.CreateGuestModule(
+                            manifest,
+                            Path.GetDirectoryName(path)!,
+                            path,
+                            trust,
+                            result.GenerationId);
+                    }
+                    catch (Exception exception) when (exception is not OutOfMemoryException)
+                    {
+                        result.Errors.Add(
+                            $"Module '{manifest.Id}' guest registration failed: {exception.Message}");
+                        continue;
+                    }
+                }
+                else
                 {
-                    result.Errors.Add(
-                        $"Module '{manifest.Id}' entry '{manifest.Entry}' is not a constructible "
-                        + $"{nameof(ILauncherModule)}.");
-                    continue;
+                    var assembly = context.LoadFromAssemblyPath(path);
+                    var contract = assembly.GetCustomAttribute<LauncherModuleContractAttribute>();
+                    if (contract is null || contract.Version != ModuleContract.Version)
+                    {
+                        result.Errors.Add(
+                            $"Module '{manifest.Id}' speaks contract "
+                            + $"{contract?.Version.ToString() ?? "none"}; this host speaks "
+                            + $"{ModuleContract.Version}.");
+                        continue;
+                    }
+
+                    if (assembly.GetType(manifest.Entry, throwOnError: false) is not { } entry
+                        || !typeof(ILauncherModule).IsAssignableFrom(entry)
+                        || Activator.CreateInstance(entry) is not ILauncherModule loadedModule)
+                    {
+                        result.Errors.Add(
+                            $"Module '{manifest.Id}' entry '{manifest.Entry}' is not a constructible "
+                            + $"{nameof(ILauncherModule)}.");
+                        continue;
+                    }
+
+                    module = loadedModule;
                 }
 
                 if (!string.Equals(manifest.Id, module.Id, StringComparison.Ordinal))
@@ -1603,7 +1698,8 @@ public static class LauncherModuleLoader
                     }
 
                     var unownedDynamicRoots = addedSources
-                        .Where(source => !groupNames.Contains(source.CommandRoot))
+                        .Where(source => source is not IGuestDynamicCommandSource
+                            && !groupNames.Contains(source.CommandRoot))
                         .Select(source => $"'{source.Id}' -> '{source.CommandRoot}'")
                         .ToArray();
                     if (unownedDynamicRoots.Length > 0)
@@ -1618,6 +1714,7 @@ public static class LauncherModuleLoader
                     }
 
                     var conflictingDynamicRoots = addedSources
+                        .Where(source => source is not IGuestDynamicCommandSource)
                         .Select(source => (
                             Source: source,
                             Owner: result.DynamicRootOwner(source.CommandRoot)))
@@ -2003,6 +2100,33 @@ public static class LauncherModuleLoader
         }
     }
 
+    private static bool TryReadExternalGuestDirectory(
+        string directory,
+        out ModuleManifest manifest)
+    {
+        manifest = new ModuleManifest();
+        try
+        {
+            if (new DirectoryInfo(directory).LinkTarget is not null)
+                return false;
+            if (!ModuleManifestReader.TryRead(directory, out var parsed, out _))
+                return false;
+            if (!parsed.IsRegistryOnly
+                || !File.Exists(Path.Combine(directory, ModuleSandboxGrantsFile.FileName)))
+            {
+                return false;
+            }
+            manifest = parsed;
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or ArgumentException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Records one official add-on refusal as a concise diagnostic and a typed refusal
     /// without touching snapshots or loading any assembly.</summary>
     private static void RecordOfficialAddonRefusal(
@@ -2366,6 +2490,13 @@ public static class LauncherModuleLoader
     {
         if (string.IsNullOrWhiteSpace(manifest.Directory)
             || !Directory.Exists(manifest.Directory))
+        {
+            return;
+        }
+        // Guest packages are never loaded into the host load context; their dependencies resolve
+        // inside the module worker, so an in-process platform-copy warning does not apply.
+        if (manifest.IsRegistryOnly
+            && File.Exists(Path.Combine(manifest.Directory, ModuleSandboxGrantsFile.FileName)))
         {
             return;
         }

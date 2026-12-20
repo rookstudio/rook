@@ -382,3 +382,98 @@ internal static class SandboxFrameRules
     private static SandboxChannelError Mismatch() =>
         new(SandboxChannelErrorReason.InvalidFrame, "payload does not match frame kind");
 }
+
+/// <summary>One guest-to-host service call carried on a Request frame. The guest must send
+/// calls in strictly increasing call-id order; the host answers each with a Response carrying the
+/// same call id and its per-direction sequence number.</summary>
+internal sealed record SandboxHostCall(
+    string Operation,
+    string? ResourceId,
+    string Arguments)
+{
+    internal SandboxChannelError? Validate(SandboxChannelLimits? limits = null)
+    {
+        var effective = limits ?? SandboxChannelLimits.Default;
+        var operationError = SandboxFrameRules.ValidateField(
+            Operation,
+            "host call operation",
+            effective.MaxFieldBytes);
+        if (operationError is not null)
+            return operationError;
+        if (ResourceId is not null)
+        {
+            var resourceError = SandboxFrameRules.ValidateField(
+                ResourceId,
+                "host call resource id",
+                effective.MaxFieldBytes);
+            if (resourceError is not null)
+                return resourceError;
+        }
+
+        return SandboxFrameRules.ValidateBoundedString(
+            Arguments,
+            "host call arguments",
+            effective.MaxStringBytes);
+    }
+}
+
+/// <summary>Typed host reply to one <see cref="SandboxHostCall"/>. Success never carries a
+/// code or message; failure always carries a bounded code and never carries a value. The reply is
+/// encoded into a Response frame value as a small strict JSON envelope.</summary>
+internal sealed record SandboxHostCallReply(
+    bool Succeeded,
+    string? Value = null,
+    string? Code = null,
+    string? Message = null)
+{
+    internal static SandboxHostCallReply Success(string? value = null) =>
+        new(true, Value: value);
+
+    internal static SandboxHostCallReply Failure(string code, string? message = null) =>
+        new(false, Code: code, Message: message);
+
+    internal SandboxChannelError? Validate(SandboxChannelLimits? limits = null)
+    {
+        var effective = limits ?? SandboxChannelLimits.Default;
+        if (Succeeded)
+        {
+            if (Code is not null || Message is not null)
+                return new(
+                    SandboxChannelErrorReason.InvalidFrame,
+                    "successful host call reply must not carry a code or message");
+            if (Value is not null &&
+                !SandboxFieldValidation.IsBoundedString(Value, effective.MaxStringBytes))
+            {
+                return new(
+                    SandboxChannelErrorReason.StringTooLarge,
+                    "host call value exceeds the string limit or is not valid Unicode");
+            }
+
+            return null;
+        }
+
+        if (string.IsNullOrEmpty(Code))
+            return new(
+                SandboxChannelErrorReason.InvalidFrame,
+                "failed host call reply requires a code");
+        var codeError = SandboxFrameRules.ValidateField(
+            Code,
+            "host call code",
+            effective.MaxFieldBytes);
+        if (codeError is not null)
+            return codeError;
+        if (Value is not null)
+            return new(
+                SandboxChannelErrorReason.InvalidFrame,
+                "failed host call reply must not carry a value");
+        if (Message is not null &&
+            !SandboxFieldValidation.IsBoundedString(Message, effective.MaxStringBytes))
+        {
+            return new(
+                SandboxChannelErrorReason.StringTooLarge,
+                "host call message exceeds the string limit or is not valid Unicode");
+        }
+
+        return null;
+    }
+}

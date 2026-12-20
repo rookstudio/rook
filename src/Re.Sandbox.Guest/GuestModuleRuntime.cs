@@ -1,0 +1,1048 @@
+using System.Reflection;
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Re.Abi;
+using Re.Accounts;
+using Re.Contracts.Commands;
+using Re.Host;
+using Re.Platform;
+using Re.Module.Sdk;
+using Re.Product;
+using Re.Product.Sharing;
+
+namespace Re.Sandbox.Guest;
+
+/// <summary>Options for one guest module runtime. The host assigns trust; a module never claims
+/// it.</summary>
+public sealed record GuestModuleRuntimeOptions
+{
+    /// <summary>Trust tier assigned to every plugin the module registers. Defaults to
+    /// <see cref="TrustLevel.Signed"/>.</summary>
+    public TrustLevel PluginTrust { get; init; } = TrustLevel.Signed;
+
+    /// <summary>Optional logger for plugin host and guest service diagnostics.</summary>
+    public ILogger? Logger { get; init; }
+
+    /// <summary>Per-request HTTP timeout enforced by the host-proxied handler.</summary>
+    public TimeSpan HttpRequestTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>Maximum request body bytes accepted for one proxied HTTP request.</summary>
+    public int HttpMaxRequestBodyBytes { get; init; } = 24 * 1024;
+
+    /// <summary>Maximum response body bytes accepted from one proxied HTTP request.</summary>
+    public int HttpMaxResponseBodyBytes { get; init; } = 32 * 1024;
+}
+
+/// <summary>A loaded guest module: its services, configured plugins and command/game status
+/// operations. Start it from a host bootstrap document and talk to the host only through the
+/// supplied <see cref="IGuestHostTransport"/>.</summary>
+public sealed class GuestModuleRuntime : IAsyncDisposable
+{
+    private const int MaxCommandInputBytes = 48 * 1024;
+    private const int MaxResultBytes = 48 * 1024;
+
+    private readonly string _moduleId;
+    private readonly IReadOnlyList<ModuleCommandGroup> _groups;
+    private readonly IReadOnlyDictionary<string, IGameStatus> _games;
+    private readonly IReadOnlyList<GuestGameSummary> _gameSummaries;
+    private readonly GuestModuleConfiguration _configuration;
+    private readonly PluginHost _host;
+    private readonly List<(PluginId Id, IPlugin Plugin)> _plugins;
+    private readonly TrustLevel _pluginTrust;
+    private readonly ILogger _logger;
+    private readonly HttpClient _httpClient;
+    private readonly GuestModuleLoadContext _loadContext;
+    private readonly object _gate = new();
+    private bool _deactivated;
+
+    private GuestModuleRuntime(
+        string moduleId,
+        IReadOnlyList<ModuleCommandGroup> groups,
+        IReadOnlyDictionary<string, IGameStatus> games,
+        IReadOnlyList<GuestGameSummary> gameSummaries,
+        GuestModuleConfiguration configuration,
+        PluginHost host,
+        HttpClient httpClient,
+        GuestModuleLoadContext loadContext,
+        TrustLevel pluginTrust,
+        ILogger logger)
+    {
+        _moduleId = moduleId;
+        _groups = groups;
+        _games = games;
+        _gameSummaries = gameSummaries;
+        _configuration = configuration;
+        _host = host;
+        _plugins = configuration.Plugins;
+        _httpClient = httpClient;
+        _loadContext = loadContext;
+        _pluginTrust = pluginTrust;
+        _logger = logger;
+    }
+
+    /// <summary>The module identity loaded from bootstrap.</summary>
+    public string ModuleId => _moduleId;
+
+    /// <summary>The command groups the loaded module declares.</summary>
+    public IReadOnlyList<ModuleCommandGroup> Groups => _groups;
+
+    /// <summary>Plugin identities the module registered, in registration order.</summary>
+    public IReadOnlyList<PluginId> PluginIds => [.. _plugins.Select(plugin => plugin.Id)];
+
+    /// <summary>Contributions recorded into guest-owned registries.</summary>
+    public IReadOnlyList<GuestContributionSummary> RecordedContributions =>
+        [.. _configuration.Recorded];
+
+    /// <summary>Contributions the guest recorded but cannot execute (probes, daemon handlers).</summary>
+    public IReadOnlyList<GuestContributionSummary> UnsupportedContributions =>
+        [.. _configuration.Unsupported];
+
+    /// <summary>Starts a runtime from a strict bootstrap JSON document.</summary>
+    public static Task<GuestModuleRuntime> StartAsync(
+        string bootstrapJson,
+        IGuestHostTransport transport,
+        CancellationToken ct = default) =>
+        StartAsync(bootstrapJson, transport, options: null, ct);
+
+    /// <summary>Starts a runtime from a strict bootstrap JSON document with explicit runtime
+    /// options.</summary>
+    public static Task<GuestModuleRuntime> StartAsync(
+        string bootstrapJson,
+        IGuestHostTransport transport,
+        GuestModuleRuntimeOptions? options,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(transport);
+        var config = GuestBootstrapConfig.Parse(bootstrapJson);
+        return StartAsync(config, transport, options, ct);
+    }
+
+    /// <summary>Starts a runtime from an already-constructed bootstrap configuration.</summary>
+    public static async Task<GuestModuleRuntime> StartAsync(
+        GuestBootstrapConfig bootstrap,
+        IGuestHostTransport transport,
+        GuestModuleRuntimeOptions? options = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(bootstrap);
+        ArgumentNullException.ThrowIfNull(transport);
+        options ??= new GuestModuleRuntimeOptions();
+        var config = bootstrap.ValidateAndNormalize();
+        var logger = options.Logger ?? NullLogger.Instance;
+        var assemblyPath = config.ResolveAssemblyPath();
+        var context = new GuestModuleLoadContext(config.ModulePath, assemblyPath, config.ModuleId);
+        HttpClient? httpClient = null;
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            var assembly = context.LoadFromAssemblyPath(assemblyPath);
+            var module = LoadModule(assembly, config, assemblyPath);
+            var (runtime, client) = await CreateRuntimeAsync(
+                config, transport, options, logger, context, module, ct).ConfigureAwait(false);
+            httpClient = client;
+            return runtime;
+        }
+        catch
+        {
+            httpClient?.Dispose();
+            context.Unload();
+            throw;
+        }
+    }
+
+    private static ILauncherModule LoadModule(
+        Assembly assembly,
+        GuestBootstrapConfig config,
+        string assemblyPath)
+    {
+        var contract = assembly.GetCustomAttribute<LauncherModuleContractAttribute>();
+        if (contract is null)
+        {
+            throw new GuestModuleLoadException(
+                $"Module assembly '{Path.GetFileName(assemblyPath)}' has no "
+                + $"[assembly: LauncherModuleContract(ModuleContract.Version)] stamp; this host "
+                + $"speaks contract {ModuleContract.Version}.");
+        }
+
+        if (contract.Version != ModuleContract.Version)
+        {
+            throw new GuestModuleLoadException(
+                $"Module '{config.ModuleId}' speaks module contract version {contract.Version}; "
+                + $"this host speaks {ModuleContract.Version}.");
+        }
+
+        var entry = assembly.GetType(config.Entry, throwOnError: false);
+        if (entry is null)
+        {
+            throw new GuestModuleLoadException(
+                $"Module '{config.ModuleId}' entry type '{config.Entry}' was not found in "
+                + $"'{Path.GetFileName(assemblyPath)}'.");
+        }
+
+        if (!entry.IsClass || entry.IsAbstract || entry.IsInterface
+            || !typeof(ILauncherModule).IsAssignableFrom(entry))
+        {
+            throw new GuestModuleLoadException(
+                $"Module '{config.ModuleId}' entry '{config.Entry}' is not a constructible "
+                + $"{nameof(ILauncherModule)}.");
+        }
+
+        if (entry.GetConstructor(Type.EmptyTypes) is null)
+        {
+            throw new GuestModuleLoadException(
+                $"Module '{config.ModuleId}' entry '{config.Entry}' needs a public parameterless constructor.");
+        }
+
+        ILauncherModule? module;
+        try
+        {
+            module = Activator.CreateInstance(entry) as ILauncherModule;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            var inner = exception is TargetInvocationException { InnerException: { } invocation }
+                ? invocation.Message
+                : exception.Message;
+            throw new GuestModuleLoadException(
+                $"Module '{config.ModuleId}' entry '{config.Entry}' could not be constructed: {inner}",
+                exception);
+        }
+
+        if (module is null)
+        {
+            throw new GuestModuleLoadException(
+                $"Module '{config.ModuleId}' entry '{config.Entry}' did not produce an "
+                + $"{nameof(ILauncherModule)}.");
+        }
+
+        if (!string.Equals(module.Id, config.ModuleId, StringComparison.Ordinal))
+        {
+            throw new GuestModuleLoadException(
+                $"Module manifest id '{config.ModuleId}' does not match loaded module id '{module.Id}'.");
+        }
+
+        return module;
+    }
+
+    private static async Task<(GuestModuleRuntime Runtime, HttpClient Client)> CreateRuntimeAsync(
+        GuestBootstrapConfig config,
+        IGuestHostTransport transport,
+        GuestModuleRuntimeOptions options,
+        ILogger logger,
+        GuestModuleLoadContext context,
+        ILauncherModule module,
+        CancellationToken ct)
+    {
+        if (options.HttpRequestTimeout <= TimeSpan.Zero
+            || options.HttpRequestTimeout == Timeout.InfiniteTimeSpan)
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), "HTTP timeout must be positive.");
+        }
+
+        var caller = new GuestHostCaller(transport);
+        var store = new GuestStore(config.StateRoot);
+        var events = new GuestEvents(logger);
+        var jobs = new GuestJobs();
+        var secrets = new GuestSecretVault();
+        var prompt = new GuestPrompt(caller, config.ModuleOptions.PromptBridge);
+        var conflictDemand = new GuestConflictDemand();
+        var handler = new GuestHttpMessageHandler(
+            caller,
+            options.HttpRequestTimeout,
+            options.HttpMaxRequestBodyBytes,
+            options.HttpMaxResponseBodyBytes);
+        var httpClient = new HttpClient(handler, disposeHandler: true);
+        try
+        {
+        var services = new ModuleServices();
+        var accountProviders = new AccountProviderRegistry();
+        var shareGames = services.Find<ShareGameRegistry>() ?? new ShareGameRegistry();
+        if (services.Find<ShareGameRegistry>() is null)
+            services.Provide(shareGames);
+        var contentSortProviders = new ContentSortProviderRegistry();
+        var launchExtensions = services.Find<LaunchExtensionRegistry>() ?? new LaunchExtensionRegistry();
+        if (services.Find<LaunchExtensionRegistry>() is null)
+            services.Provide(launchExtensions);
+        var storeIntegrations = services.Find<StoreIntegrationRegistry>() ?? new StoreIntegrationRegistry();
+        if (services.Find<StoreIntegrationRegistry>() is null)
+            services.Provide(storeIntegrations);
+        var partyInvites = new PartyInviteRegistry();
+        var serverBrowsers = new ServerBrowserRegistry();
+        var dynamicSources = new DynamicCommandSourceRegistry();
+        var gameStatuses = new GuestGameStatusRegistry();
+
+        var moduleOptions = new ModuleOptions(
+            config.ModuleOptions.MachineReadable,
+            Progress: null,
+            config.ModuleOptions.Configuration)
+        {
+            PromptBridge = config.ModuleOptions.PromptBridge,
+            IsDaemon = config.ModuleOptions.IsDaemon,
+            GameProgress = null,
+        }.WithSettings(config.ModuleOptions.DeclaredSettings);
+
+        services.Provide<IStore>(store);
+        services.Provide<IEvents>(events);
+        services.Provide<IJobs>(jobs);
+        services.Provide<ISecretVault>(secrets);
+        services.Provide<IPrompt>(prompt);
+        services.Provide<IConflictDemand>(conflictDemand);
+        services.Provide<ILogger>(logger);
+        services.Provide<ModuleOptions>(moduleOptions);
+        services.Provide<HttpClient>(httpClient);
+        services.Provide<IPlatformEnvironment>(new GuestPlatformEnvironment(config.Platform));
+        services.Provide<IPlatformPaths>(new GuestPlatformPaths(config.Paths));
+        services.Provide<IHostInfo>(new GuestHostInfo(config.HostInfo));
+        services.Provide<TimeProvider>(TimeProvider.System);
+        services.Provide<IProcessQuery>(new GuestProcessQuery(caller));
+        services.Provide<IGameLaunchGate>(new GuestLaunchGate(caller));
+        services.Provide<IGameUpdateGate>(new GuestUpdateGate(caller));
+        services.Provide<IExternalPlaySessions>(new GuestExternalPlaySessions(caller));
+        services.Provide<IAccountDirectory>(new GuestAccountDirectory(caller));
+        services.Provide<IAccountSessionBroker>(new GuestAccountSessionBroker(caller));
+        services.Provide<IJavaRuntimeProbe>(new GuestJavaRuntimeProbe(caller));
+        services.Provide(accountProviders);
+        services.Provide(contentSortProviders);
+        services.Provide(partyInvites);
+        services.Provide(serverBrowsers);
+        services.Provide(dynamicSources);
+        services.Provide<IGameStatusRegistry>(gameStatuses);
+
+        var host = new PluginHost(
+            store, events, jobs, secrets, conflictDemand, logger, prompt);
+        var origin = new ModuleOrigin(
+            config.ModuleId,
+            config.Origin?.ManifestVersion ?? "0.0.0",
+            config.Origin?.SchemaVersion ?? ModuleContract.Version,
+            config.Origin?.GenerationId ?? "guest",
+            config.ModulePath,
+            config.Origin?.Verification ?? "Guest");
+
+        var configuration = new GuestModuleConfiguration(services);
+        try
+        {
+            module.Configure(configuration);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            throw new GuestModuleLoadException(
+                $"Module '{config.ModuleId}' configure failed: {exception.Message}",
+                exception);
+        }
+
+        try
+        {
+            foreach (var (id, plugin) in configuration.Plugins)
+                host.AddPlugin(id, plugin, options.PluginTrust, origin);
+
+            foreach (var provider in configuration.AccountProviders)
+                accountProviders.Register(provider);
+            foreach (var game in configuration.ShareGames)
+                shareGames.Add(game);
+            foreach (var provider in configuration.ContentSortProviders)
+                contentSortProviders.Add(provider);
+            foreach (var extension in configuration.LaunchExtensions)
+                launchExtensions.Add(extension);
+            foreach (var integration in configuration.StoreIntegrations)
+                storeIntegrations.Add(integration);
+            foreach (var (game, _) in configuration.Games)
+                gameStatuses.Add(game);
+            foreach (var (pluginId, attachment) in configuration.Attachments)
+                host.Attach(pluginId, attachment);
+        }
+        catch (Exception exception)
+        {
+            throw new GuestModuleLoadException(
+                $"Module '{config.ModuleId}' registration failed: {exception.Message}",
+                exception);
+        }
+
+        await host.BuildAsync(ct).ConfigureAwait(false);
+
+        var failures = new List<string>();
+        foreach (var (id, _) in configuration.Plugins)
+        {
+            var state = host.State(id);
+            if (state is not (PluginState.Failed or PluginState.Quarantined))
+                continue;
+            var reasons = host.Diagnostics(id)
+                .Where(status => status.Verdict == ContributionVerdict.Misconfigured)
+                .Select(status => status.Reason ?? status.Point.Value)
+                .ToArray();
+            failures.Add(
+                $"plugin '{id.Value}' is {state}"
+                + (reasons.Length > 0 ? $" ({string.Join("; ", reasons)})" : string.Empty));
+        }
+
+        if (failures.Count > 0)
+            throw new GuestModuleLoadException(
+                $"Module '{config.ModuleId}' plugin activation failed: {string.Join("; ", failures)}.");
+
+        var games = new Dictionary<string, IGameStatus>(StringComparer.Ordinal);
+        var summaries = new List<GuestGameSummary>(configuration.Games.Count);
+        foreach (var (game, owner) in configuration.Games)
+        {
+            games[game.Id] = game;
+            summaries.Add(new GuestGameSummary(game.Id, game.DisplayName, owner?.Value));
+        }
+
+        var groups = module.Groups is null
+            ? Array.Empty<ModuleCommandGroup>()
+            : [.. module.Groups];
+        var runtime = new GuestModuleRuntime(
+            config.ModuleId,
+            groups,
+            games,
+            summaries,
+            configuration,
+            host,
+            httpClient,
+            context,
+            options.PluginTrust,
+            logger);
+        return (runtime, httpClient);
+        }
+        catch
+        {
+            httpClient.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>Builds the registration snapshot with the module identity, groups, game metadata,
+    /// plugin states and each active plugin's command declarations.</summary>
+    public GuestRegistrationSnapshot GetRegistrationSnapshot()
+    {
+        var installed = _host.InstalledPlugins.ToDictionary(plugin => plugin.Id);
+        var plugins = new List<GuestPluginSnapshot>(_plugins.Count);
+        foreach (var (id, _) in _plugins)
+        {
+            var state = _host.State(id);
+            var trust = installed.TryGetValue(id, out var descriptor) ? descriptor.Trust : _pluginTrust;
+            plugins.Add(new GuestPluginSnapshot(
+                id.Value,
+                state,
+                trust,
+                [.. _host.Declarations(id)]));
+        }
+
+        return new GuestRegistrationSnapshot(
+            _moduleId,
+            _groups,
+            _gameSummaries,
+            plugins,
+            [.. _configuration.Recorded],
+            [.. _configuration.Unsupported]);
+    }
+
+    /// <summary>Serializes the registration snapshot as camelCase JSON. Command declarations use
+    /// the contract shape from <see cref="CommandDeclaration"/> so the host deserializes them
+    /// with the same options.</summary>
+    public string GetRegistrationSnapshotJson() =>
+        JsonSerializer.Serialize(GetRegistrationSnapshot(), GuestJson.Options);
+
+    /// <summary>Invokes a registered command and returns a reply envelope JSON string
+    /// (<c>ok</c>/<c>value</c> or <c>ok</c>/<c>errorCode</c>/<c>errorMessage</c>).</summary>
+    public async Task<string> InvokeCommandAsync(
+        GuestCommandRequest request,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        try
+        {
+            var (pluginId, commandId, descriptor) = ResolveCommand(request.CommandId, request.PluginId);
+            object input;
+            if (request.Values.HasValue)
+            {
+                if (!string.IsNullOrWhiteSpace(request.InputJson))
+                {
+                    return ErrorReply("request.invalid", "Command request cannot carry both 'input' and 'values'.");
+                }
+
+                if (!GuestCommandInputBinder.TryBind(
+                        request.Values.Value,
+                        request.RawTokens,
+                        descriptor.TIn,
+                        descriptor.Declaration,
+                        out var bound,
+                        out var bindError))
+                {
+                    throw new GuestCommandFailure("input.invalid", bindError ?? "Command values could not be bound.");
+                }
+
+                input = bound!;
+            }
+            else
+            {
+                if (request.RawTokens is { Count: > 0 })
+                {
+                    return ErrorReply("request.invalid", "Command request 'rawTokens' requires 'values'.");
+                }
+
+                input = DeserializeInput(request.InputJson, descriptor.TIn);
+            }
+
+            object? output;
+            try
+            {
+                output = await _host.DispatchObjectAsync(pluginId, commandId, input, ct)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (GuestHostCallException exception)
+            {
+                return ErrorReply("host.call-failed", exception.Message);
+            }
+            catch (Exception exception)
+            {
+                return ErrorReply("command.failed", exception.Message);
+            }
+
+            JsonElement value;
+            try
+            {
+                value = GuestResultJson.BuildCommandOutput(commandId.Value, pluginId.Value, output);
+                EnsureResultSize(value);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (GuestResultTooLargeException exception)
+            {
+                return ErrorReply("result.too-large", exception.Message);
+            }
+            catch (Exception exception) when (exception is JsonException or NotSupportedException or InvalidOperationException)
+            {
+                return ErrorReply("result.serialization-failed", exception.Message);
+            }
+
+            return SuccessReply(value);
+        }
+        catch (GuestCommandFailure failure)
+        {
+            return ErrorReply(failure.Code, failure.Message);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+    }
+
+    /// <summary>Invokes a command from a JSON request object
+    /// <c>{"commandId":"...","pluginId":"...","input":{...}}</c> or the dynamic-command form
+    /// <c>{"commandId":"...","pluginId":"...","values":{"game-dir":"...","allow-launch":true},"rawTokens":["..."]}</c>.
+    /// <c>pluginId</c>, <c>input</c>/<c>values</c> and <c>rawTokens</c> are optional; <c>input</c> and <c>values</c> are mutually exclusive.</summary>
+    public async Task<string> InvokeCommandJsonAsync(
+        string requestJson,
+        CancellationToken ct = default)
+    {
+        if (!TryReadCommandRequest(requestJson, out var request, out var error))
+            return ErrorReply("request.invalid", error ?? "The command request is invalid.");
+        return await InvokeCommandAsync(request!, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Reads one registered game's status through its <see cref="IGameStatus.InspectAsync"/>.</summary>
+    public async Task<GameStatus> InspectGameAsync(string gameId, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(gameId) || gameId.Length > 256 || GuestJson.HasControl(gameId))
+            throw new ArgumentException("Game id is invalid.", nameof(gameId));
+        if (!_games.TryGetValue(gameId, out var game))
+        {
+            throw new KeyNotFoundException(
+                $"Game status '{gameId}' is not registered by module '{_moduleId}'.");
+        }
+
+        var status = await game.InspectAsync(ct).ConfigureAwait(false)
+            ?? throw new InvalidOperationException(
+                $"Game status '{gameId}' returned null from InspectAsync.");
+        return status;
+    }
+
+    /// <summary>Returns a reply envelope JSON string whose value is the serialized
+    /// <see cref="GameStatus"/>.</summary>
+    public async Task<string> InvokeGameStatusAsync(string gameId, CancellationToken ct = default)
+    {
+        try
+        {
+            var status = await InspectGameAsync(gameId, ct).ConfigureAwait(false);
+            var value = JsonSerializer.SerializeToElement(status, GuestJson.Options);
+            EnsureResultSize(value);
+            return SuccessReply(value);
+        }
+        catch (KeyNotFoundException exception)
+        {
+            return ErrorReply("game.not-found", exception.Message);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (GuestResultTooLargeException exception)
+        {
+            return ErrorReply("result.too-large", exception.Message);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            return ErrorReply("game.inspect-failed", exception.Message);
+        }
+    }
+
+    /// <summary>Reads one game status from a JSON request object <c>{"gameId":"..."}</c>.</summary>
+    public async Task<string> InvokeGameStatusJsonAsync(
+        string requestJson,
+        CancellationToken ct = default)
+    {
+        if (!TryReadGameStatusRequest(requestJson, out var gameId, out var error))
+            return ErrorReply("request.invalid", error ?? "The game status request is invalid.");
+        return await InvokeGameStatusAsync(gameId!, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Deactivates every activated plugin. Idempotent.</summary>
+    public async Task DeactivateAsync(CancellationToken ct = default)
+    {
+        lock (_gate)
+        {
+            if (_deactivated)
+                return;
+            _deactivated = true;
+        }
+
+        await _host.DeactivateAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            await DeactivateAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        finally
+        {
+            _httpClient.Dispose();
+            _loadContext.Unload();
+        }
+    }
+
+    private (PluginId PluginId, CommandId CommandId, Re.Host.CommandDescriptor Descriptor) ResolveCommand(
+        string commandId,
+        string? pluginId)
+    {
+        if (string.IsNullOrWhiteSpace(commandId) || commandId.Length > 256 || GuestJson.HasControl(commandId))
+            throw new GuestCommandFailure("command.invalid", "Command id is empty, too long or contains control characters.");
+
+        var id = new CommandId(commandId);
+        if (!string.IsNullOrWhiteSpace(pluginId))
+        {
+            if (pluginId.Length > 256 || GuestJson.HasControl(pluginId))
+                throw new GuestCommandFailure("plugin.not-found", "Plugin id is invalid.");
+            var found = false;
+            var registered = default((PluginId Id, IPlugin Plugin));
+            foreach (var candidate in _plugins)
+            {
+                if (!string.Equals(candidate.Id.Value, pluginId, StringComparison.Ordinal))
+                    continue;
+                registered = candidate;
+                found = true;
+                break;
+            }
+
+            if (!found)
+                throw new GuestCommandFailure("plugin.not-found", $"Plugin '{pluginId}' is not registered by this module.");
+            if (_host.State(registered.Id) != PluginState.Active)
+            {
+                throw new GuestCommandFailure(
+                    "plugin.not-active",
+                    $"Plugin '{pluginId}' is {_host.State(registered.Id)}; commands only route while active.");
+            }
+
+            try
+            {
+                var descriptor = _host.CommandDescriptor(registered.Id, id);
+                return (registered.Id, id, descriptor);
+            }
+            catch (KeyNotFoundException exception)
+            {
+                throw new GuestCommandFailure("command.not-found", exception.Message);
+            }
+        }
+
+        var matches = new List<(PluginId Id, Re.Host.CommandDescriptor Descriptor)>();
+        foreach (var (idCandidate, _) in _plugins)
+        {
+            if (_host.State(idCandidate) != PluginState.Active)
+                continue;
+            if (!_host.CommandIds(idCandidate).Any(candidate => string.Equals(candidate.Value, commandId, StringComparison.Ordinal)))
+                continue;
+            try
+            {
+                matches.Add((idCandidate, _host.CommandDescriptor(idCandidate, id)));
+            }
+            catch (KeyNotFoundException exception)
+            {
+                throw new GuestCommandFailure("command.not-found", exception.Message);
+            }
+        }
+
+        if (matches.Count == 0)
+            throw new GuestCommandFailure("command.not-found", $"Command '{commandId}' is not registered by an active plugin.");
+        if (matches.Count > 1)
+        {
+            throw new GuestCommandFailure(
+                "command.ambiguous",
+                $"Command '{commandId}' is registered by multiple plugins ({string.Join(", ", matches.Select(match => match.Id.Value))}); specify pluginId.");
+        }
+
+        return (matches[0].Id, id, matches[0].Descriptor);
+    }
+
+    private static object DeserializeInput(string? inputJson, Type inputType)
+    {
+        if (inputType is null)
+            throw new GuestCommandFailure("input.invalid", "The command has no input type.");
+        var json = string.IsNullOrWhiteSpace(inputJson) ? "{}" : inputJson;
+        if (!GuestJson.TryGetUtf8ByteCount(json, out var bytes) || bytes > MaxCommandInputBytes)
+            throw new GuestCommandFailure("input.invalid", $"Command input exceeds {MaxCommandInputBytes} bytes.");
+        JsonDocument document;
+        try
+        {
+            document = GuestJson.ParseStrict(json, MaxCommandInputBytes, maxDepth: 32);
+        }
+        catch (JsonException exception)
+        {
+            throw new GuestCommandFailure("input.invalid", $"Command input is not valid strict JSON: {exception.Message}");
+        }
+
+        using (document)
+        {
+            var element = document.RootElement.ValueKind == JsonValueKind.Null
+                ? default
+                : document.RootElement.Clone();
+            object? input;
+            try
+            {
+                input = element.ValueKind == JsonValueKind.Undefined
+                    ? JsonSerializer.Deserialize("{}", inputType, GuestJson.Options)
+                    : JsonSerializer.Deserialize(element, inputType, GuestJson.Options);
+            }
+            catch (JsonException exception)
+            {
+                throw new GuestCommandFailure("input.invalid", $"Command input is not valid for {inputType.Name}: {exception.Message}");
+            }
+
+            if (input is null)
+            {
+                if (!inputType.IsValueType)
+                    throw new GuestCommandFailure("input.invalid", $"Command input for {inputType.Name} must be a JSON object.");
+                input = Activator.CreateInstance(inputType)
+                    ?? throw new GuestCommandFailure("input.invalid", $"Command input for {inputType.Name} could not be created.");
+            }
+
+            return input;
+        }
+    }
+
+    private static bool TryReadCommandRequest(
+        string? requestJson,
+        out GuestCommandRequest? request,
+        out string? error)
+    {
+        request = null;
+        error = null;
+        if (requestJson is null)
+        {
+            error = "Command request JSON is missing.";
+            return false;
+        }
+
+        JsonDocument document;
+        try
+        {
+            document = GuestJson.ParseStrict(requestJson, MaxCommandInputBytes + 4096, maxDepth: 32);
+        }
+        catch (JsonException)
+        {
+            error = "Command request is not valid strict JSON or exceeds the bounded size.";
+            return false;
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                error = "Command request must be a JSON object.";
+                return false;
+            }
+
+            if (GuestJson.FindDuplicateProperty(root) is not null)
+            {
+                error = "Command request contains a duplicate property.";
+                return false;
+            }
+
+            foreach (var property in root.EnumerateObject())
+            {
+                if (property.Name is not ("commandId" or "pluginId" or "input" or "values" or "rawTokens"))
+                {
+                    error = $"Command request contains unknown field '{property.Name}'.";
+                    return false;
+                }
+            }
+
+            if (!root.TryGetProperty("commandId", out var commandIdElement)
+                || commandIdElement.ValueKind != JsonValueKind.String)
+            {
+                error = "Command request requires a string 'commandId'.";
+                return false;
+            }
+
+            var commandId = commandIdElement.GetString()!;
+            if (string.IsNullOrWhiteSpace(commandId) || commandId.Length > 256 || GuestJson.HasControl(commandId))
+            {
+                error = "Command request 'commandId' is invalid.";
+                return false;
+            }
+
+            string? pluginId = null;
+            if (root.TryGetProperty("pluginId", out var pluginIdElement)
+                && pluginIdElement.ValueKind != JsonValueKind.Null)
+            {
+                if (pluginIdElement.ValueKind != JsonValueKind.String)
+                {
+                    error = "Command request 'pluginId' must be a string or null.";
+                    return false;
+                }
+
+                pluginId = pluginIdElement.GetString();
+                if (string.IsNullOrWhiteSpace(pluginId) || pluginId.Length > 256 || GuestJson.HasControl(pluginId))
+                {
+                    error = "Command request 'pluginId' is invalid.";
+                    return false;
+                }
+            }
+
+            string? inputJson = null;
+            var hasInput = false;
+            if (root.TryGetProperty("input", out var inputElement)
+                && inputElement.ValueKind != JsonValueKind.Null)
+            {
+                hasInput = true;
+                inputJson = inputElement.GetRawText();
+                if (!GuestJson.TryGetUtf8ByteCount(inputJson, out var bytes) || bytes > MaxCommandInputBytes)
+                {
+                    error = $"Command request 'input' exceeds {MaxCommandInputBytes} bytes.";
+                    return false;
+                }
+            }
+
+            JsonElement? values = null;
+            if (root.TryGetProperty("values", out var valuesElement)
+                && valuesElement.ValueKind != JsonValueKind.Null)
+            {
+                if (valuesElement.ValueKind != JsonValueKind.Object)
+                {
+                    error = "Command request 'values' must be a JSON object or null.";
+                    return false;
+                }
+
+                var valuesJson = valuesElement.GetRawText();
+                if (!GuestJson.TryGetUtf8ByteCount(valuesJson, out var bytes) || bytes > MaxCommandInputBytes)
+                {
+                    error = $"Command request 'values' exceeds {MaxCommandInputBytes} bytes.";
+                    return false;
+                }
+
+                values = valuesElement.Clone();
+            }
+
+            List<string>? rawTokens = null;
+            if (root.TryGetProperty("rawTokens", out var tokensElement)
+                && tokensElement.ValueKind != JsonValueKind.Null)
+            {
+                if (tokensElement.ValueKind != JsonValueKind.Array)
+                {
+                    error = "Command request 'rawTokens' must be a JSON array of strings or null.";
+                    return false;
+                }
+
+                if (tokensElement.GetArrayLength() > GuestCommandInputBinder.MaxRawTokens)
+                {
+                    error = $"Command request 'rawTokens' has more than {GuestCommandInputBinder.MaxRawTokens} entries.";
+                    return false;
+                }
+
+                rawTokens = [];
+                var total = 0;
+                foreach (var tokenElement in tokensElement.EnumerateArray())
+                {
+                    if (tokenElement.ValueKind != JsonValueKind.String)
+                    {
+                        error = "Command request 'rawTokens' entries must be strings.";
+                        return false;
+                    }
+
+                    var token = tokenElement.GetString()!;
+                    if (token.Length > GuestCommandInputBinder.MaxRawTokenChars
+                        || token.Contains('\0', StringComparison.Ordinal)
+                        || !GuestJson.TryGetUtf8ByteCount(token, out var bytes)
+                        || total + bytes > GuestCommandInputBinder.MaxRawTokenBytes)
+                    {
+                        error = "Command request contains an invalid or oversized raw token.";
+                        return false;
+                    }
+
+                    total += bytes;
+                    rawTokens.Add(token);
+                }
+            }
+
+            if (hasInput && values.HasValue)
+            {
+                error = "Command request cannot carry both 'input' and 'values'.";
+                return false;
+            }
+
+            if (rawTokens is { Count: > 0 } && !values.HasValue)
+            {
+                error = "Command request 'rawTokens' requires 'values'.";
+                return false;
+            }
+
+            request = new GuestCommandRequest(commandId, inputJson, pluginId)
+            {
+                Values = values,
+                RawTokens = rawTokens,
+            };
+            return true;
+        }
+    }
+
+    private static bool TryReadGameStatusRequest(
+        string? requestJson,
+        out string? gameId,
+        out string? error)
+    {
+        gameId = null;
+        error = null;
+        if (requestJson is null)
+        {
+            error = "Game status request JSON is missing.";
+            return false;
+        }
+
+        JsonDocument document;
+        try
+        {
+            document = GuestJson.ParseStrict(requestJson, 4096, maxDepth: 8);
+        }
+        catch (JsonException)
+        {
+            error = "Game status request is not valid strict JSON.";
+            return false;
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || GuestJson.FindDuplicateProperty(root) is not null)
+            {
+                error = "Game status request must be a JSON object without duplicate fields.";
+                return false;
+            }
+
+            foreach (var property in root.EnumerateObject())
+            {
+                if (property.Name != "gameId")
+                {
+                    error = $"Game status request contains unknown field '{property.Name}'.";
+                    return false;
+                }
+            }
+
+            if (!root.TryGetProperty("gameId", out var idElement)
+                || idElement.ValueKind != JsonValueKind.String)
+            {
+                error = "Game status request requires a string 'gameId'.";
+                return false;
+            }
+
+            var value = idElement.GetString()!;
+            if (string.IsNullOrWhiteSpace(value) || value.Length > 256 || GuestJson.HasControl(value))
+            {
+                error = "Game status request 'gameId' is invalid.";
+                return false;
+            }
+
+            gameId = value;
+            return true;
+        }
+    }
+
+    private static string SuccessReply(JsonElement value) =>
+        GuestHostReplyCodec.Serialize(new GuestHostCallReply(true, value));
+
+    private static string ErrorReply(string code, string? message)
+    {
+        var boundedCode = TruncateUtf8(string.IsNullOrWhiteSpace(code) ? "operation.failed" : code, GuestHostReplyCodec.MaxErrorCodeBytes);
+        var boundedMessage = TruncateUtf8(message ?? string.Empty, GuestHostReplyCodec.MaxErrorMessageBytes);
+        return GuestHostReplyCodec.Serialize(new GuestHostCallReply(false, null, boundedCode, boundedMessage));
+    }
+
+    private static string TruncateUtf8(string value, int maxBytes)
+    {
+        if (GuestJson.TryGetUtf8ByteCount(value, out var bytes) && bytes <= maxBytes)
+            return value;
+        var builder = new System.Text.StringBuilder(value.Length);
+        var used = 0;
+        foreach (var rune in value.EnumerateRunes())
+        {
+            var runeBytes = rune.Utf8SequenceLength;
+            if (used + runeBytes > maxBytes)
+                break;
+            builder.Append(rune.ToString());
+            used += runeBytes;
+        }
+
+        return builder.ToString();
+    }
+
+    private static void EnsureResultSize(JsonElement value)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(value, GuestJson.Options);
+        if (bytes.Length > MaxResultBytes)
+            throw new GuestResultTooLargeException(
+                $"Command result exceeds {MaxResultBytes} bytes.");
+    }
+
+    private sealed class GuestCommandFailure(string code, string message) : Exception(message)
+    {
+        public string Code { get; } = code;
+    }
+
+    private sealed class GuestResultTooLargeException(string message) : Exception(message);
+}
+
+/// <summary>One command invocation request. <see cref="InputJson"/> is the raw JSON input value
+/// (null or empty means <c>{}</c>); <see cref="Values"/> is the host dynamic-command map keyed by
+/// wire parameter name and is mutually exclusive with <see cref="InputJson"/>.</summary>
+public sealed record GuestCommandRequest(
+    string CommandId,
+    string? InputJson = null,
+    string? PluginId = null)
+{
+    /// <summary>Dynamic-command values keyed by wire parameter name, in JSON object form.</summary>
+    public JsonElement? Values { get; init; }
+
+    /// <summary>Unparsed tail tokens after <c>--</c> for a command with a passthrough property.</summary>
+    public IReadOnlyList<string>? RawTokens { get; init; }
+}

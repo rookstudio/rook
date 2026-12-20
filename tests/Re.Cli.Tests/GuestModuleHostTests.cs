@@ -1,0 +1,402 @@
+using System.Collections.Immutable;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using FluentAssertions;
+using Re.Abi;
+using Re.Contracts.Commands;
+using Re.LauncherHost;
+using Re.Module.Sdk;
+using Re.Modules;
+using Re.Platform;
+using Re.Platform.Local;
+using Re.Platform.Local.Sandbox;
+using Re.Product;
+using Re.Sandbox.Guest;
+
+namespace Re.Cli.Tests;
+
+public sealed class GuestModuleHostTests
+{
+    private static readonly JsonSerializerOptions Json = CreateJson();
+
+    [Fact]
+    public async Task RegistryModuleWithSandboxGrantsRunsThroughGuestShimAndRealGuestRuntime()
+    {
+        var root = Directory.CreateTempSubdirectory("rook-guest-host-").FullName;
+        try
+        {
+            var moduleRoot = Path.Combine(root, "modules");
+            var moduleDirectory = Path.Combine(moduleRoot, "fixture");
+            Directory.CreateDirectory(moduleDirectory);
+            var fixtureAssembly = Path.Combine(
+                AppContext.BaseDirectory,
+                "Re.Sandbox.Guest.Fixture.dll");
+            File.Exists(fixtureAssembly).Should().BeTrue(
+                "the guest fixture module reference must copy its assembly to the test output");
+            File.Copy(
+                fixtureAssembly,
+                Path.Combine(moduleDirectory, "Re.Sandbox.Guest.Fixture.dll"));
+            File.WriteAllText(Path.Combine(moduleDirectory, "module.json"), """
+                {
+                  "schemaVersion": 5,
+                  "kind": "game",
+                  "contributes": {
+                    "games": [
+                      { "id": "eco:fixture", "name": "Fixture Game", "roots": ["fixture"] },
+                      { "id": "eco:fixture-extra", "name": "Fixture Extra", "roots": ["fixture"] }
+                    ]
+                  },
+                  "distribution": "registry",
+                  "version": "1.0.0",
+                  "id": "fixture",
+                  "assembly": "Re.Sandbox.Guest.Fixture.dll",
+                  "entry": "Re.Sandbox.Guest.Fixture.FixtureModule",
+                  "minHostApi": 5,
+                  "settings": ["fixture.greeting"],
+                  "packageFormat": 2
+                }
+                """);
+            File.WriteAllText(Path.Combine(moduleDirectory, "sandbox.grants.json"), """
+                {
+                  "schemaVersion": 1,
+                  "state": [{ "name": "data", "maxBytes": 1048576 }],
+                  "cache": [{ "name": "scratch", "maxBytes": 1048576 }]
+                }
+                """);
+
+            var data = Path.Combine(root, "data");
+            var config = Path.Combine(root, "config");
+            var cache = Path.Combine(root, "cache");
+            var runtime = Path.Combine(root, "runtime");
+            Directory.CreateDirectory(data);
+            Directory.CreateDirectory(config);
+            Directory.CreateDirectory(cache);
+            Directory.CreateDirectory(runtime);
+            var paths = new ProductPaths(data, config, cache, runtime);
+            var services = new ModuleServices();
+            services.Provide(new DynamicCommandSourceRegistry());
+            services.Provide(new ModuleOptions(
+                true,
+                null,
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["fixture.greeting"] = "hello",
+                    ["fixture.undeclared"] = "hidden",
+                }));
+            services.Provide<IPlatformEnvironment>(new FakePlatformEnvironment());
+            services.Provide<IPlatformPaths>(new FakePlatformPaths(root));
+            services.Provide<IHostInfo>(new FakeHostInfo(paths, root));
+
+            var dispatcher = new InProcessGuestDispatcher();
+            var guestHost = new GuestModuleHost(dispatcher, services, paths);
+            using var loaded = LauncherModuleLoader.Load(
+                moduleRoot,
+                services,
+                authority: null,
+                trustPolicy: ModuleTrustPolicy.Permissive,
+                snapshotCacheRoot: null,
+                guestHost: guestHost);
+
+            loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
+            loaded.Modules.Should().ContainSingle();
+            loaded.Modules[0].Module.Should().BeOfType<GuestModuleShim>();
+            loaded.Modules[0].Module.GetType().Assembly.GetName().Name
+                .Should().NotBe("Re.Sandbox.Guest.Fixture");
+            loaded.Errors.Should().BeEmpty();
+
+            loaded.Games.Should().HaveCount(2);
+            loaded.Games.Select(game => game.Id)
+                .Should().BeEquivalentTo(["eco:fixture", "eco:fixture-extra"]);
+            var game = loaded.Games.Single(entry => entry.Id == "eco:fixture");
+            loaded.GameOwners.Should().ContainKey(game);
+            loaded.GameOwners[game].Value.Should().Be("fixture.plugin");
+            var status = await game.InspectAsync();
+            status.Id.Should().Be("eco:fixture");
+            status.DisplayName.Should().Be("Fixture Game");
+            status.Ready.Should().BeTrue();
+            status.Summary.Should().Be("ready:hello");
+            status.SelectedInstanceId.Should().Be("default");
+            status.Facts["setting"].Should().Be("hello");
+
+            loaded.Plugins.Should().ContainSingle();
+            loaded.Plugins[0].Id.Value.Should().Be("fixture.plugin");
+
+            var source = loaded.AdmittedDynamicSources.Should().ContainSingle().Subject;
+            source.CommandRoot.Should().Be("re.product");
+            var declarations = await source.GetCommandsAsync();
+            declarations.Select(declaration => declaration.Id.Value)
+                .Should().Contain("re.product/fixture.echo")
+                .And.Contain("re.product/fixture.bind");
+
+            var echo = await source.ExecuteAsync(new DynamicCommandInvocation(
+                "re.product/fixture.echo",
+                new Dictionary<string, object?>
+                {
+                    ["message"] = "hello",
+                    ["fail"] = false,
+                    ["undeclared"] = false,
+                },
+                [],
+                MachineReadable: false));
+            var echoResult = echo.Should().BeOfType<ProductCommandResult>().Subject;
+            echoResult.Succeeded.Should().BeTrue();
+            echoResult.Fields.Should().Contain(field =>
+                field.Label == "Message" && field.Value == "hello");
+            echoResult.Fields.Should().Contain(field =>
+                field.Label == "Setting" && field.Value == "hello");
+            var echoPayload = echoResult.Payload.Should().BeOfType<JsonElement>().Subject;
+            echoPayload.GetProperty("message").GetString().Should().Be("hello");
+            echoPayload.GetProperty("setting").GetString().Should().Be("hello");
+            echoPayload.GetProperty("configurationCount").GetInt32().Should().Be(1);
+
+            var bind = await source.ExecuteAsync(new DynamicCommandInvocation(
+                "re.product/fixture.bind",
+                new Dictionary<string, object?>
+                {
+                    ["target"] = "custom",
+                    ["game-dir"] = "/games/foo",
+                    ["allow-launch"] = true,
+                    ["mode"] = "safe",
+                    ["plugin"] = "fixture.plugin",
+                    ["count"] = 7,
+                },
+                ["--raw", "x=y"],
+                MachineReadable: false));
+            var bindResult = bind.Should().BeOfType<ProductCommandResult>().Subject;
+            bindResult.Succeeded.Should().BeTrue();
+            var bindPayload = bindResult.Payload.Should().BeOfType<JsonElement>().Subject;
+            bindPayload.GetProperty("target").GetString().Should().Be("custom");
+            bindPayload.GetProperty("gameDirectory").GetString().Should().Be("/games/foo");
+            bindPayload.GetProperty("allowLaunch").GetBoolean().Should().BeTrue();
+            bindPayload.GetProperty("mode").GetString().Should().Be("Safe");
+            bindPayload.GetProperty("plugin").GetString().Should().Be("fixture.plugin");
+            bindPayload.GetProperty("count").GetInt32().Should().Be(7);
+            bindPayload.GetProperty("raw").EnumerateArray()
+                .Select(item => item.GetString())
+                .Should().Equal("--raw", "x=y");
+
+            var failed = await source.ExecuteAsync(new DynamicCommandInvocation(
+                "re.product/fixture.throw",
+                new Dictionary<string, object?>(),
+                [],
+                MachineReadable: false));
+            var failedResult = failed.Should().BeOfType<ProductCommandResult>().Subject;
+            failedResult.Succeeded.Should().BeFalse();
+            failedResult.Error.Should().NotBeNull();
+            failedResult.Error!.Code.Should().NotBeNullOrWhiteSpace();
+
+            dispatcher.Operations.Should().Equal(
+                SandboxGuestOperations.Register,
+                SandboxGuestOperations.Command,
+                SandboxGuestOperations.Command,
+                SandboxGuestOperations.Command);
+            dispatcher.DispatchCount.Should().Be(4);
+            dispatcher.LastBootstrap.Should().NotBeNull();
+            var bootstrap = dispatcher.LastBootstrap!.Value;
+            bootstrap.GetProperty("moduleId").GetString().Should().Be("fixture");
+            bootstrap.GetProperty("moduleOptions").GetProperty("declaredSettings")
+                .EnumerateArray().Select(item => item.GetString())
+                .Should().Equal("fixture.greeting");
+            bootstrap.GetProperty("moduleOptions").GetProperty("configuration")
+                .GetProperty("fixture.greeting").GetString().Should().Be("hello");
+            dispatcher.LastLaunch.Should().NotBeNull();
+            dispatcher.LastLaunch!.HostWritableRoots.Should().HaveCount(2);
+            dispatcher.LastLaunch.ResolvedWritableRoots["data"]
+                .Should().Be(dispatcher.LastLaunch.HostWritableRoots[0]);
+            dispatcher.LastLaunch.ResolvedWritableRoots["scratch"]
+                .Should().Be(dispatcher.LastLaunch.HostWritableRoots[1]);
+            Directory.Exists(dispatcher.LastLaunch.HostWritableRoots[0]).Should().BeTrue();
+            Directory.Exists(dispatcher.LastLaunch.HostWritableRoots[1]).Should().BeTrue();
+        }
+        finally
+        {
+            TryDelete(root);
+        }
+    }
+
+    private static JsonSerializerOptions CreateJson()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        {
+            MaxDepth = 64,
+        };
+        options.Converters.Add(new JsonStringEnumConverter());
+        return options;
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            Directory.Delete(path, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private sealed class FakePlatformEnvironment : IPlatformEnvironment
+    {
+        public string? GetEnvironmentVariable(string name) => null;
+
+        public string GetFolderPath(Environment.SpecialFolder folder) =>
+            folder == Environment.SpecialFolder.UserProfile ? "/home/fixture" : string.Empty;
+
+        public string ExpandEnvironmentVariables(string value) => value;
+
+        public string UserName => "fixture";
+
+        public bool IsWindows => false;
+
+        public bool IsLinux => true;
+    }
+
+    private sealed class FakePlatformPaths(string root) : IPlatformPaths
+    {
+        public string Home { get; } = Path.Combine(root, "home");
+
+        public string DataHome { get; } = Path.Combine(root, "xdg-data");
+
+        public string ConfigHome { get; } = Path.Combine(root, "xdg-config");
+
+        public string CacheHome { get; } = Path.Combine(root, "xdg-cache");
+    }
+
+    private sealed class FakeHostInfo(ProductPaths paths, string root) : IHostInfo
+    {
+        public string Executable => "rl";
+
+        public string BaseDirectory => AppContext.BaseDirectory;
+
+        public string ProductData => paths.Data;
+
+        public string? ActiveRoot => null;
+
+        public string DaemonSocket => Path.Combine(root, "run", "rook.sock");
+
+        public bool IsDaemon => false;
+    }
+
+    /// <summary>Simulates a fresh module worker process in-process by wiring the real
+    /// <see cref="GuestModuleRuntime"/> to the host-call protocol. It verifies the same channel
+    /// envelopes the real sandbox worker uses without requiring privileged helper controls.</summary>
+    private sealed class InProcessGuestDispatcher() : ISandboxModuleDispatcher
+    {
+        private readonly List<string> _operations = [];
+
+        public IReadOnlyList<string> Operations => _operations;
+
+        public int DispatchCount { get; private set; }
+
+        public JsonElement? LastBootstrap { get; private set; }
+
+        public SandboxGuestModule? LastLaunch { get; private set; }
+
+        public async Task<SandboxModuleDispatchResult> DispatchAsync(
+            SandboxModuleDispatchRequest request,
+            CancellationToken ct)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            DispatchCount++;
+            _operations.Add(request.Operation);
+            if (request.Guest is null)
+                return SandboxModuleDispatchResult.Refused("guest.missing", "no guest launch");
+            LastLaunch = request.Guest;
+            if (request.HostCallHandler is null)
+                return SandboxModuleDispatchResult.Refused("host.calls-missing", "no host calls");
+
+            var transport = new Transport(request.HostCallHandler, ct);
+            var bootstrapEnvelope = await transport.CallAsync("guest.bootstrap", null, "{}", ct);
+            var bootstrapReply = GuestHostReplyCodec.Parse(bootstrapEnvelope);
+            if (!bootstrapReply.Ok || bootstrapReply.Value is not { } bootstrapValue)
+                return SandboxModuleDispatchResult.Refused(
+                    bootstrapReply.ErrorCode ?? "bootstrap.failed",
+                    bootstrapReply.ErrorMessage ?? "bootstrap failed");
+            LastBootstrap = bootstrapValue.Clone();
+
+            await using var runtime = await GuestModuleRuntime.StartAsync(
+                bootstrapValue.GetRawText(),
+                transport,
+                ct);
+            var invokeEnvelope = await transport.CallAsync("guest.invoke", null, "{}", ct);
+            var invokeReply = GuestHostReplyCodec.Parse(invokeEnvelope);
+            if (!invokeReply.Ok || invokeReply.Value is not { } spec)
+                return SandboxModuleDispatchResult.Refused(
+                    invokeReply.ErrorCode ?? "invoke.failed",
+                    invokeReply.ErrorMessage ?? "invoke failed");
+            var kind = spec.GetProperty("kind").GetString();
+            switch (kind)
+            {
+                case "register":
+                {
+                    var snapshotJson = runtime.GetRegistrationSnapshotJson();
+                    using var snapshotDocument = JsonDocument.Parse(snapshotJson);
+                    var snapshot = snapshotDocument.RootElement.Clone();
+                    var statuses = new List<JsonElement>();
+                    foreach (var game in runtime.GetRegistrationSnapshot().Games)
+                    {
+                        var status = await runtime.InspectGameAsync(game.Id, ct);
+                        statuses.Add(JsonSerializer.SerializeToElement(status, Json));
+                    }
+                    var value = JsonSerializer.SerializeToElement(
+                        new Dictionary<string, object?>
+                        {
+                            ["registration"] = snapshot,
+                            ["statuses"] = statuses,
+                        },
+                        Json);
+                    var reply = GuestHostReplyCodec.Serialize(
+                        new GuestHostCallReply(true, value));
+                    return SandboxModuleDispatchResult.Completed(reply);
+                }
+                case "command":
+                {
+                    var requestJson = spec.GetProperty("request").GetRawText();
+                    var result = await runtime.InvokeCommandJsonAsync(requestJson, ct);
+                    return SandboxModuleDispatchResult.Completed(result);
+                }
+                case "status":
+                {
+                    var requestJson = spec.GetProperty("request").GetRawText();
+                    var result = await runtime.InvokeGameStatusJsonAsync(requestJson, ct);
+                    return SandboxModuleDispatchResult.Completed(result);
+                }
+                default:
+                    return SandboxModuleDispatchResult.Refused(
+                        "request.invalid",
+                        $"unknown guest invocation kind '{kind}'");
+            }
+        }
+
+        private sealed class Transport(
+            SandboxHostCallHandler handler,
+            CancellationToken operationToken) : IGuestHostTransport
+        {
+            public async ValueTask<string> CallAsync(
+                string operation,
+                string? resourceId,
+                string arguments,
+                CancellationToken ct = default)
+            {
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(
+                    operationToken,
+                    ct);
+                var outcome = await handler(
+                    new SandboxHostCallRequest(operation, resourceId, arguments),
+                    linked.Token);
+                if (outcome.Succeeded)
+                    return outcome.Value ?? "{\"ok\":true}";
+                return GuestHostReplyCodec.Serialize(new GuestHostCallReply(
+                    false,
+                    null,
+                    string.IsNullOrWhiteSpace(outcome.Code)
+                        ? "host.call-failed"
+                        : outcome.Code,
+                    outcome.Message));
+            }
+        }
+    }
+}

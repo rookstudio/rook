@@ -8,7 +8,12 @@ internal sealed record SandboxLaunchRequest(
     string Executable,
     string PrivateRuntimeRoot,
     ImmutableArray<string> ReadOnlyRoots,
-    ImmutableDictionary<string, string> Environment);
+    ImmutableDictionary<string, string> Environment)
+{
+    /// <summary>Host-owned writable roots (module state/cache directories) mounted read-write
+    /// with no execute permission and confined by Landlock write/create/remove/read rules.</summary>
+    public ImmutableArray<string> WritableRoots { get; init; } = ImmutableArray<string>.Empty;
+}
 
 /// <summary>A validated host-side launch plan. It records the inputs and control evidence bound
 /// at plan time; it does not start a process or claim that a process is confined.</summary>
@@ -19,7 +24,11 @@ internal sealed record SandboxLaunchPlan(
     string PrivateRuntimeRoot,
     ImmutableArray<string> ReadOnlyRoots,
     ImmutableDictionary<string, string> Environment,
-    SandboxProbeResult Probe);
+    SandboxProbeResult Probe)
+{
+    /// <summary>Validated host-owned writable roots carried into the helper request.</summary>
+    public ImmutableArray<string> WritableRoots { get; init; } = ImmutableArray<string>.Empty;
+}
 
 /// <summary>Fail-closed plan result. Refusals are never accompanied by a plan.</summary>
 internal sealed record SandboxPlanResult(
@@ -135,6 +144,68 @@ internal static class LinuxSandboxPlanner
                     "private runtime root must be inside a read-only root"));
         }
 
+        var normalizedWritableRoots = new List<string>();
+        if (!request.WritableRoots.IsDefaultOrEmpty)
+        {
+            if (request.WritableRoots.Length > SandboxHelperProtocol.MaximumRootCount)
+                refusals.Add(new(
+                    SandboxRefusalReason.WritableRootInvalid,
+                    "too many writable roots"));
+
+            var seenWritable = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var root in request.WritableRoots)
+            {
+                if (!TryValidateRoot(
+                        root,
+                        out var normalizedWritable,
+                        out var writableDetail,
+                        "writable root"))
+                {
+                    refusals.Add(new(
+                        SandboxRefusalReason.WritableRootInvalid,
+                        writableDetail));
+                    continue;
+                }
+
+                if (normalizedWritable.Length > SandboxHelperProtocol.MaximumPathLength)
+                {
+                    refusals.Add(new(
+                        SandboxRefusalReason.WritableRootInvalid,
+                        "writable root path is too long"));
+                    continue;
+                }
+
+                if (!seenWritable.Add(normalizedWritable))
+                {
+                    refusals.Add(new(
+                        SandboxRefusalReason.WritableRootInvalid,
+                        "duplicate writable root"));
+                    continue;
+                }
+
+                if (runtimeValid &&
+                    IsSameOrWithin(runtimeNormalized, normalizedWritable))
+                {
+                    refusals.Add(new(
+                        SandboxRefusalReason.WritableRootInvalid,
+                        "writable root must not be inside the private runtime root"));
+                    continue;
+                }
+
+                if (normalizedRoots.Exists(readOnly =>
+                        IsSameOrWithin(readOnly, normalizedWritable) ||
+                        IsSameOrWithin(normalizedWritable, readOnly)))
+                {
+                    refusals.Add(new(
+                        SandboxRefusalReason.WritableRootInvalid,
+                        "writable root overlaps a read-only root"));
+                    continue;
+                }
+
+                normalizedWritableRoots.Add(normalizedWritable);
+            }
+        }
+
         refusals.AddRange(DotnetDiagnosticsEnvironment.Validate(
             request.Environment,
             runtimeValid ? runtimeNormalized : null));
@@ -145,6 +216,7 @@ internal static class LinuxSandboxPlanner
             return Refused(refusals.ToImmutable());
 
         normalizedRoots.Sort(StringComparer.Ordinal);
+        normalizedWritableRoots.Sort(StringComparer.Ordinal);
         var plan = new SandboxLaunchPlan(
             profile,
             profile.Limits,
@@ -152,7 +224,10 @@ internal static class LinuxSandboxPlanner
             runtimeNormalized,
             [.. normalizedRoots],
             DotnetDiagnosticsEnvironment.Copy(request.Environment),
-            probe);
+            probe)
+        {
+            WritableRoots = [.. normalizedWritableRoots],
+        };
         return new SandboxPlanResult(plan, ImmutableArray<SandboxRefusal>.Empty);
     }
 
@@ -162,7 +237,8 @@ internal static class LinuxSandboxPlanner
     private static bool TryValidateRoot(
         string? path,
         out string normalized,
-        out string detail)
+        out string detail,
+        string role = "read-only root")
     {
         normalized = string.Empty;
         if (!TryNormalizeAbsolute(path, out normalized))
@@ -173,7 +249,7 @@ internal static class LinuxSandboxPlanner
 
         if (IsForbiddenHostRoot(normalized))
         {
-            detail = "host system root is not an allowed read-only root";
+            detail = $"host system root is not an allowed {role}";
             return false;
         }
 

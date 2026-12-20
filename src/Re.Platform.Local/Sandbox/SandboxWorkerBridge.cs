@@ -38,7 +38,8 @@ internal sealed class SandboxWorkerBridge
         string invocationId,
         string sessionId,
         string operation,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Func<SandboxHostCall, CancellationToken, Task<SandboxHostCallReply>>? hostCall = null)
     {
         var handshake = new SandboxHandshake(
             profileId,
@@ -46,11 +47,12 @@ internal sealed class SandboxWorkerBridge
             descriptorDigest,
             invocationId,
             sessionId);
-        var outcome = await _executor.ExecuteChannelAsync(
+        var outcome = await _executor.ExecuteChannelWithCallsAsync(
                 plan,
                 request,
                 handshake,
                 operation,
+                hostCall,
                 ct)
             .ConfigureAwait(false);
         if (outcome.IsSuccess)

@@ -56,6 +56,14 @@ impl Refusal {
         }
     }
 
+    pub fn writable_root(detail: impl Into<String>) -> Self {
+        Self {
+            code: CODE_PLAN_ROOT,
+            reason: "writable_root_invalid",
+            detail: detail.into(),
+        }
+    }
+
     pub fn runtime(detail: impl Into<String>) -> Self {
         Self {
             code: CODE_PLAN_RUNTIME,
@@ -142,6 +150,11 @@ mod tests {
     fn refusal_codes_match_reason_helpers() {
         assert_eq!(Refusal::executable("x").line().split(' ').nth(1), Some(CODE_PLAN_EXECUTABLE));
         assert_eq!(Refusal::invalid_request("x").line().split(' ').nth(1), Some(CODE_PLAN_INVALID));
+        assert_eq!(
+            Refusal::writable_root("x").line().split(' ').nth(1),
+            Some(CODE_PLAN_ROOT)
+        );
+        assert_eq!(Refusal::writable_root("x").reason, "writable_root_invalid");
         let mut sink = Vec::new();
         write_refusal_with(&mut sink, &Refusal::root("x")).unwrap();
     }

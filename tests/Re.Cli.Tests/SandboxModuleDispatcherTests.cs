@@ -645,6 +645,55 @@ public sealed class SandboxModuleDispatcherTests
     }
 
     [Fact]
+    public async Task ProductionDispatcherPlumbsRequestHostCallsIntoWorkerAdmission()
+    {
+        var root = Directory.CreateTempSubdirectory("rook-sandbox-hostcalls-").FullName;
+        try
+        {
+            var stateRoot = Path.Combine(root, "state");
+            var hostCallsProperty = typeof(SandboxModuleDispatchRequest).GetProperty(
+                "HostCalls",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            hostCallsProperty.Should().NotBeNull();
+            var delegateType = hostCallsProperty!.PropertyType;
+            var invoke = delegateType.GetMethod("Invoke")!;
+            var callType = invoke.GetParameters()[0].ParameterType;
+            var replyType = invoke.ReturnType.GetGenericArguments()[0];
+            var factory = typeof(SandboxModuleDispatcherTests)
+                .GetMethod(
+                    nameof(CreateHostCalls),
+                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!
+                .MakeGenericMethod(callType, replyType);
+            var handler = Delegate.CreateDelegate(delegateType, factory);
+            var request = new SandboxModuleDispatchRequest(
+                "isolated.mod",
+                "worker.echo@1:6869");
+            hostCallsProperty.SetValue(request, handler);
+            var admission = CreateAdmission(request);
+            admission.HostCalls.Should().BeNull();
+            var host = new FakeWorkerHost(
+                new SandboxWorkerAdmissionResult(admission, ImmutableArray<SandboxRefusal>.Empty),
+                new SandboxWorkerBridgeResult(SandboxWorkerBridge.ResultKind, Value: "worker-ok"));
+            var dispatcher = LinuxSandboxModuleDispatcher.CreateDurable(
+                stateRoot,
+                host,
+                new FixedTimeProvider(Now),
+                () => new SandboxWorkerInvocationIdentity("inv-host", "ses-host"));
+
+            var result = await dispatcher.DispatchAsync(request, CancellationToken.None);
+
+            result.Succeeded.Should().BeTrue();
+            result.Value.Should().Be("worker-ok");
+            host.InvokedAdmission.Should().NotBeNull();
+            ReferenceEquals(host.InvokedAdmission!.HostCalls, handler).Should().BeTrue();
+        }
+        finally
+        {
+            TryDelete(root);
+        }
+    }
+
+    [Fact]
     public void ExistingSuccessMapsToTypedReplayRefusal()
     {
         var mapped = LinuxSandboxModuleDispatcher.MapSessionOutcome(
@@ -654,6 +703,11 @@ public sealed class SandboxModuleDispatcherTests
         mapped.Code.Should().Be("ledger.reuse");
         mapped.Message.Should().Contain("already completed");
     }
+
+    private static Task<TReply> CreateHostCalls<TCall, TReply>(
+        TCall call,
+        CancellationToken ct) =>
+        Task.FromResult(default(TReply)!);
 
     private static SandboxWorkerAdmission CreateAdmission(SandboxModuleDispatchRequest request)
     {

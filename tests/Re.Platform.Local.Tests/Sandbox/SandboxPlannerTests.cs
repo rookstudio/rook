@@ -28,6 +28,7 @@ public sealed class SandboxPlannerTests
             .OrderBy(path => path, StringComparer.Ordinal)
             .ToArray();
         Assert.Equal(expectedRoots, plan.ReadOnlyRoots.ToArray());
+        Assert.Empty(plan.WritableRoots);
         Assert.Equal(5, plan.Environment.Count);
         Assert.Equal(
             "0",
@@ -321,6 +322,76 @@ public sealed class SandboxPlannerTests
         Assert.Contains(linkedWorker.Refusals, refusal =>
             refusal.Reason == SandboxRefusalReason.ExecutableInvalid &&
             refusal.Code == SandboxRefusals.PlanExecutable);
+    }
+
+    [Fact]
+    public void WritableRootsAreValidatedSortedAndCarriedInThePlan()
+    {
+        using var fixture = new SandboxFixture();
+        var snapshot = SandboxTestSupport.AvailableSnapshot();
+        var state = Directory.CreateDirectory(Path.Combine(fixture.Root, "state")).FullName;
+        var cache = Directory.CreateDirectory(Path.Combine(fixture.Root, "cache")).FullName;
+
+        var result = LinuxSandboxPlanner.Plan(
+            Profile,
+            fixture.Request(writableRoots: ImmutableArray.Create(state, cache)),
+            snapshot);
+
+        Assert.True(result.IsAllowed);
+        Assert.Empty(result.Refusals);
+        var plan = Assert.IsType<SandboxLaunchPlan>(result.Plan);
+        var expected = new[] { cache, state }
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .ToArray();
+        Assert.Equal(expected, plan.WritableRoots.ToArray());
+    }
+
+    [Fact]
+    public void InvalidWritableRootsAreRefused()
+    {
+        using var fixture = new SandboxFixture();
+        var snapshot = SandboxTestSupport.AvailableSnapshot();
+        var missing = Path.Combine(fixture.Root, "missing");
+        var statusSymlink = Path.Combine(fixture.Root, "linked-state");
+        var nestedInRuntime = Directory.CreateDirectory(
+            Path.Combine(fixture.RuntimeRoot, "state")).FullName;
+        var nestedInPackage = Directory.CreateDirectory(
+            Path.Combine(fixture.PackageRoot, "state")).FullName;
+        Directory.CreateSymbolicLink(statusSymlink, fixture.PackageRoot);
+
+        SandboxLaunchRequest[] requests =
+        [
+            fixture.Request(writableRoots: ImmutableArray.Create("state")),
+            fixture.Request(writableRoots: ImmutableArray.Create(missing)),
+            fixture.Request(writableRoots: ImmutableArray.Create(statusSymlink)),
+            fixture.Request(writableRoots: ImmutableArray.Create("/")),
+            fixture.Request(writableRoots: ImmutableArray.Create("/proc")),
+            fixture.Request(writableRoots: ImmutableArray.Create("/proc/self")),
+            fixture.Request(writableRoots: ImmutableArray.Create("/sys/fs/cgroup")),
+            fixture.Request(writableRoots: ImmutableArray.Create("/dev/shm")),
+            fixture.Request(writableRoots: ImmutableArray.Create("/run/user/1000")),
+            fixture.Request(writableRoots: ImmutableArray.Create("/tmp")),
+            fixture.Request(writableRoots: ImmutableArray.Create(nestedInRuntime)),
+            fixture.Request(writableRoots: ImmutableArray.Create(fixture.RuntimeRoot)),
+            fixture.Request(writableRoots: ImmutableArray.Create(fixture.PackageRoot)),
+            fixture.Request(writableRoots: ImmutableArray.Create(nestedInPackage)),
+            fixture.Request(writableRoots: ImmutableArray.Create(fixture.Root)),
+            fixture.Request(writableRoots: ImmutableArray.Create(
+                nestedInPackage,
+                nestedInPackage)),
+            fixture.Request(writableRoots: ImmutableArray.CreateRange(
+                Enumerable.Range(0, SandboxHelperProtocol.MaximumRootCount + 1)
+                    .Select(index => Path.Combine(fixture.Root, $"writable-{index}")))),
+        ];
+        foreach (var request in requests)
+        {
+            var result = LinuxSandboxPlanner.Plan(Profile, request, snapshot);
+            Assert.False(result.IsAllowed);
+            Assert.Null(result.Plan);
+            Assert.Contains(result.Refusals, refusal =>
+                refusal.Reason == SandboxRefusalReason.WritableRootInvalid &&
+                refusal.Code == SandboxRefusals.PlanRoot);
+        }
     }
 
     [Fact]

@@ -29,6 +29,8 @@
     <Project Path="src/Re.Daemon/Re.Daemon.csproj" />
     <Project Path="src/Re.Daemon.Client/Re.Daemon.Client.csproj" />
     <Project Path="src/Re.Sandbox.Worker/Re.Sandbox.Worker.csproj" />
+    <Project Path="src/Re.Sandbox.Guest/Re.Sandbox.Guest.csproj" />
+    <Project Path="src/Re.Sandbox.ModuleWorker/Re.Sandbox.ModuleWorker.csproj" />
     <Project Path="src/Re.Accounts/Re.Accounts.csproj" />
     <Project Path="samples/Re.Sample.Mods/Re.Sample.Mods.csproj" />
     <Project Path="samples/Re.Sample.Foreign/Re.Sample.Foreign.csproj" />
@@ -62,6 +64,7 @@
     <Project Path="tests/Re.GameKit.Tests/Re.GameKit.Tests.csproj" />
     <Project Path="tests/Re.Application.Tests/Re.Application.Tests.csproj" />
     <Project Path="tests/Re.Platform.Local.Tests/Re.Platform.Local.Tests.csproj" />
+    <Project Path="tests/Re.Sandbox.Guest.Tests/Re.Sandbox.Guest.Tests.csproj" />
     <Project Path="tests/Re.Acceptance.Tests/Re.Acceptance.Tests.csproj" />
     <Project Path="tests/Re.Module.Sdk.Tests/Re.Module.Sdk.Tests.csproj" />
     <Project Path="tests/Re.Module.Analyzers.Tests/Re.Module.Analyzers.Tests.csproj" />

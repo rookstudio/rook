@@ -307,7 +307,8 @@ Initial test budgets per interactive invocation are 1 MiB per frame, depth 32, 6
 bootstrap, 30 s active wall time and 1 s cancellation grace. Use a host-owned deadline independent
 of guest progress. Bound prompt waits separately. Long transfers are host jobs with explicit byte
 and time ceilings. Test 256 MiB worker memory, 1 CPU equivalent, 64 tasks and 32 MiB scratch as
-starting limits. Measure and tune per runtime. Enforce aggregate caps across workers, queues,
+starting limits. Managed guest module workers receive 512 open files so the runtime can load the
+module and contract assemblies. Measure and tune per runtime. Enforce aggregate caps across workers, queues,
 restarts, prompt volume and broker allocations. Refuse work if capacity cannot be reserved.
 
 Maintain a host-owned policy epoch and operation ledger shared by CLI and daemon for the profile.

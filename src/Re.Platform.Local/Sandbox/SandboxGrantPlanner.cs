@@ -17,9 +17,10 @@ internal sealed record SandboxGrantCeiling(
     bool AllowStage = false);
 
 /// <summary>Production planner seam that turns a module's validated noun-scoped declaration into
-/// the host launch request's read-only roots. The current linux-x64-managed profile supports only
-/// read roots; every other noun is refused or skipped when optional. The plan is fail-closed and
-/// delegates path validation to <see cref="LinuxSandboxPlanner"/>.</summary>
+/// the host launch request's read-only roots and host-owned writable state/cache roots. State and
+/// cache grants map to writable roots under the linux-x64-managed profile; other nouns are refused
+/// or skipped when optional. The plan is fail-closed and delegates path validation to
+/// <see cref="LinuxSandboxPlanner"/>.</summary>
 internal static class SandboxGrantPlanner
 {
     internal static SandboxPlanResult Plan(
@@ -28,7 +29,8 @@ internal static class SandboxGrantPlanner
         ModuleSandboxGrants grants,
         IReadOnlyDictionary<string, string> resolvedRoots,
         SandboxGrantCeiling? ceiling = null,
-        LinuxSandboxHostSnapshot? snapshot = null)
+        LinuxSandboxHostSnapshot? snapshot = null,
+        IReadOnlyDictionary<string, string>? resolvedWritableRoots = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(resolvedRoots);
@@ -52,20 +54,34 @@ internal static class SandboxGrantPlanner
                 seenRoots.Add(root);
         }
 
+        var addedWritableRoots = new List<string>();
+        var seenWritableRoots = new HashSet<string>(StringComparer.Ordinal);
+        if (!request.WritableRoots.IsDefaultOrEmpty)
+        {
+            foreach (var root in request.WritableRoots)
+                seenWritableRoots.Add(root);
+        }
+
         foreach (var grant in grants.State)
         {
             if (ceiling is not null && !ceiling.AllowState)
+            {
                 AddDenied($"state grant '{grant.Name}' is denied by the sandbox grant ceiling");
-            else
-                AddUnsupported($"state grant '{grant.Name}' is not supported by profile '{profile.Id}'");
+                continue;
+            }
+
+            AddWritableGrant("state", grant.Name);
         }
 
         foreach (var grant in grants.Cache)
         {
             if (ceiling is not null && !ceiling.AllowCache)
+            {
                 AddDenied($"cache grant '{grant.Name}' is denied by the sandbox grant ceiling");
-            else
-                AddUnsupported($"cache grant '{grant.Name}' is not supported by profile '{profile.Id}'");
+                continue;
+            }
+
+            AddWritableGrant("cache", grant.Name);
         }
 
         foreach (var grant in grants.Roots)
@@ -111,9 +127,10 @@ internal static class SandboxGrantPlanner
                 continue;
             }
 
-            if (grant.Optional)
-                continue;
-            AddUnsupported($"origin grant '{grant.Name}' is not supported by profile '{profile.Id}'");
+            // Origins add no OS path to the Linux launch plan. The host enforces them on every
+            // http.request guest call against the module's declared grants, so a non-optional
+            // origin that passed the ceiling remains allowed here.
+            _ = grant;
         }
 
         foreach (var grant in grants.Credentials)
@@ -173,9 +190,41 @@ internal static class SandboxGrantPlanner
         var updatedRequest = addedRoots.Count == 0
             ? request
             : request with { ReadOnlyRoots = updatedRoots };
+        if (addedWritableRoots.Count > 0)
+        {
+            var updatedWritableRoots = updatedRequest.WritableRoots.IsDefaultOrEmpty
+                ? ImmutableArray.CreateRange(addedWritableRoots)
+                : updatedRequest.WritableRoots.AddRange(addedWritableRoots);
+            updatedRequest = updatedRequest with { WritableRoots = updatedWritableRoots };
+        }
+
         return snapshot is null
             ? LinuxSandboxPlanner.Plan(profile, updatedRequest)
             : LinuxSandboxPlanner.Plan(profile, updatedRequest, snapshot);
+
+        void AddWritableGrant(string noun, string name)
+        {
+            if (!string.Equals(
+                    profile.Id,
+                    SandboxProfiles.LinuxX64ManagedId,
+                    StringComparison.Ordinal))
+            {
+                AddUnsupported(
+                    $"{noun} grant '{name}' is not supported by profile '{profile.Id}'");
+                return;
+            }
+
+            if (resolvedWritableRoots is null ||
+                !resolvedWritableRoots.TryGetValue(name, out var resolvedPath))
+            {
+                AddDenied(
+                    $"{noun} grant '{name}' has no resolved writable host path");
+                return;
+            }
+
+            if (seenWritableRoots.Add(resolvedPath))
+                addedWritableRoots.Add(resolvedPath);
+        }
 
         void AddDenied(string detail) =>
             refusals.Add(new SandboxRefusal(SandboxRefusalReason.GrantDenied, detail));

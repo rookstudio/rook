@@ -54,12 +54,16 @@ internal sealed class SandboxFixture : IDisposable
         string? executable = null,
         string? runtimeRoot = null,
         ImmutableArray<string>? roots = null,
-        ImmutableDictionary<string, string>? environment = null) =>
+        ImmutableDictionary<string, string>? environment = null,
+        ImmutableArray<string>? writableRoots = null) =>
         new(
             executable ?? Executable,
             runtimeRoot ?? RuntimeRoot,
             roots ?? ImmutableArray.Create(RuntimeRoot, PackageRoot),
-            environment ?? DotnetDiagnosticsEnvironment.CreateMinimal(RuntimeRoot));
+            environment ?? DotnetDiagnosticsEnvironment.CreateMinimal(RuntimeRoot))
+        {
+            WritableRoots = writableRoots ?? ImmutableArray<string>.Empty,
+        };
 
     internal ImmutableDictionary<string, string> EnvironmentWith(
         params (string Key, string? Value)[] changes)
@@ -92,6 +96,17 @@ internal sealed class SandboxFixture : IDisposable
         var workerRoot = Path.Combine(HelperReleaseRoot, "sandbox", "worker");
         Directory.CreateDirectory(workerRoot);
         var worker = Path.Combine(workerRoot, "Re.Sandbox.Worker");
+        File.Copy(Executable, worker, overwrite: true);
+        MakeExecutable(worker);
+        return worker;
+    }
+
+    internal string PrepareModuleWorkerRelease()
+    {
+        WriteHelper("exit 0\n");
+        var workerRoot = Path.Combine(HelperReleaseRoot, "sandbox", "module-worker");
+        Directory.CreateDirectory(workerRoot);
+        var worker = Path.Combine(workerRoot, "Re.Sandbox.ModuleWorker");
         File.Copy(Executable, worker, overwrite: true);
         MakeExecutable(worker);
         return worker;

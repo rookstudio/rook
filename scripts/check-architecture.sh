@@ -94,7 +94,7 @@ legacy_desktop_paths() {
 }
 
 retired_daemon_pattern='\b(LegacyDaemonWireHost|DaemonGateway|DaemonComposition|ProcessDaemonLauncher|CommandSessionHost|OperationSessionHost|OperationEventHub|DaemonProtocol|DaemonServer|DaemonOperationRecord|DaemonCommandHistoryRecord|DaemonBackground|DaemonStartupLock|IDaemonLauncher|DaemonRecovery|CommandEnvelope)\b|\b(Argv|RunCommand|StartCommand)\b|\bDaemonFrame\b([^<]|$)|daemon\.probe'
-frozen_daemon_contract='src/Re\.Module\.Contracts/Application/DaemonContracts\.cs|src/Re\.Module\.Contracts/Application/SubmitContracts\.cs|src/Re\.Module\.Contracts/ModuleContracts\.cs|src/Re\.Module\.Contracts/ModuleConformance\.cs|src/Re\.Application/TypeForwards\.cs|src/Re\.Module\.Testing/ModuleTestHost\.cs|src/Re\.Modules/LauncherModuleLoader\.cs'
+frozen_daemon_contract='src/Re\.Module\.Contracts/Application/DaemonContracts\.cs|src/Re\.Module\.Contracts/Application/SubmitContracts\.cs|src/Re\.Module\.Contracts/ModuleContracts\.cs|src/Re\.Module\.Contracts/ModuleConformance\.cs|src/Re\.Application/TypeForwards\.cs|src/Re\.Module\.Testing/ModuleTestHost\.cs|src/Re\.Modules/LauncherModuleLoader\.cs|src/Re\.Sandbox\.Guest/GuestModuleConfiguration\.cs'
 
 # Synthetic violation check: a guard whose patterns silently stop matching would pass an unchanged
 # repository. Exercise the same scanner on throwaway files before scanning the tree: a retired

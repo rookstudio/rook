@@ -16,7 +16,14 @@ internal sealed record SandboxWorkerAdmission(
     string WorkerOperation,
     string DescriptorDigest,
     string PlanDigest,
-    string InputDigest);
+    string InputDigest)
+{
+    internal Func<SandboxHostCall, CancellationToken, Task<SandboxHostCallReply>>? HostCalls
+    {
+        get;
+        init;
+    }
+}
 
 /// <summary>Fail-closed admission result. An admitted worker always carries a plan and no
 /// refusals; every other outcome carries typed refusals and no plan.</summary>
@@ -53,6 +60,8 @@ internal sealed class LinuxSandboxWorkerHost : ISandboxWorkerHost
 {
     internal const string WorkerRelativeDirectory = "sandbox/worker";
     internal const string WorkerExecutableName = "Re.Sandbox.Worker";
+    internal const string ModuleWorkerRelativeDirectory = "sandbox/module-worker";
+    internal const string ModuleWorkerExecutableName = "Re.Sandbox.ModuleWorker";
 
     private readonly SandboxProfile _profile;
     private readonly SandboxHelperLocator _helperLocator;
@@ -81,11 +90,29 @@ internal sealed class LinuxSandboxWorkerHost : ISandboxWorkerHost
             return Refused(new SandboxRefusal(
                 SandboxRefusalReason.PlanInvalid,
                 "module id is invalid"));
-        if (!SandboxWorkerOperations.TryParse(
-                request.Operation,
-                out _,
-                out _,
-                out var failureDetail))
+        var guest = request.Guest;
+        if (guest is not null)
+        {
+            if (!string.Equals(guest.ModuleId, request.ModuleId, StringComparison.Ordinal))
+            {
+                return Refused(new SandboxRefusal(
+                    SandboxRefusalReason.PlanInvalid,
+                    "guest module identity does not match the dispatch module id"));
+            }
+
+            if (!IsGuestOperation(request.Operation))
+            {
+                return Refused(new SandboxRefusal(
+                    SandboxRefusalReason.PlanInvalid,
+                    "worker operation is not in the closed guest module catalog: "
+                    + "guest.register@1, guest.command@1 or guest.status@1"));
+            }
+        }
+        else if (!SandboxWorkerOperations.TryParse(
+                     request.Operation,
+                     out _,
+                     out _,
+                     out var failureDetail))
         {
             return Refused(new SandboxRefusal(
                 SandboxRefusalReason.PlanInvalid,
@@ -122,8 +149,18 @@ internal sealed class LinuxSandboxWorkerHost : ISandboxWorkerHost
                     : helper.Refusals);
         }
 
-        var launchRequest = BuildLaunchRequest();
-        var planned = LinuxSandboxPlanner.Plan(_profile, launchRequest, snapshot);
+        var launchRequest = guest is null
+            ? BuildLaunchRequest()
+            : BuildGuestLaunchRequest(guest);
+        var planned = guest is null
+            ? LinuxSandboxPlanner.Plan(_profile, launchRequest, snapshot)
+            : SandboxGrantPlanner.Plan(
+                _profile,
+                launchRequest,
+                guest.Grants,
+                guest.ResolvedRoots,
+                snapshot: snapshot,
+                resolvedWritableRoots: guest.ResolvedWritableRoots);
         if (!planned.IsAllowed || planned.Plan is null)
         {
             return new SandboxWorkerAdmissionResult(
@@ -135,14 +172,31 @@ internal sealed class LinuxSandboxWorkerHost : ISandboxWorkerHost
                     : planned.Refusals);
         }
 
+        var hostCalls = request.HostCalls;
+        if (request.HostCallHandler is { } hostCallHandler)
+        {
+            hostCalls = AdaptHostCallHandler(hostCallHandler);
+        }
+
+        var effectiveLaunchRequest = planned.Plan.ReadOnlyRoots.IsDefaultOrEmpty
+            && planned.Plan.WritableRoots.IsDefaultOrEmpty
+            ? launchRequest
+            : launchRequest with
+            {
+                ReadOnlyRoots = planned.Plan.ReadOnlyRoots,
+                WritableRoots = planned.Plan.WritableRoots,
+            };
         var admission = new SandboxWorkerAdmission(
             request,
             planned.Plan,
-            launchRequest,
+            effectiveLaunchRequest,
             request.Operation,
             SandboxWorkerDigests.ComputeDescriptorDigest(request.ModuleId, request.Operation),
             SandboxWorkerDigests.ComputePlanDigest(planned.Plan, request.Operation),
-            SandboxWorkerDigests.ComputeInputDigest(request.ModuleId, request.Operation));
+            SandboxWorkerDigests.ComputeInputDigest(request.ModuleId, request.Operation))
+        {
+            HostCalls = hostCalls,
+        };
         return new SandboxWorkerAdmissionResult(admission, ImmutableArray<SandboxRefusal>.Empty);
     }
 
@@ -183,7 +237,8 @@ internal sealed class LinuxSandboxWorkerHost : ISandboxWorkerHost
                 invocationId,
                 sessionId,
                 admission.WorkerOperation,
-                ct)
+                ct,
+                admission.HostCalls)
             .ConfigureAwait(false);
     }
 
@@ -209,6 +264,68 @@ internal sealed class LinuxSandboxWorkerHost : ISandboxWorkerHost
             roots.ToImmutable(),
             DotnetDiagnosticsEnvironment.CreateMinimal(runtimeRoot));
     }
+
+    private SandboxLaunchRequest BuildGuestLaunchRequest(SandboxGuestModule guest)
+    {
+        var runtimeRoot = Path.Combine(
+            _helperLocator.ReleaseRoot,
+            ModuleWorkerRelativeDirectory);
+        var executable = Path.Combine(runtimeRoot, ModuleWorkerExecutableName);
+        var roots = ImmutableArray.CreateBuilder<string>();
+        roots.Add(runtimeRoot);
+        if (!string.IsNullOrWhiteSpace(guest.SnapshotDirectory)
+            && !string.Equals(runtimeRoot, guest.SnapshotDirectory, StringComparison.Ordinal)
+            && !runtimeRoot.StartsWith(
+                guest.SnapshotDirectory + Path.DirectorySeparatorChar,
+                StringComparison.Ordinal)
+            && !guest.SnapshotDirectory.StartsWith(
+                runtimeRoot + Path.DirectorySeparatorChar,
+                StringComparison.Ordinal))
+        {
+            roots.Add(guest.SnapshotDirectory);
+        }
+
+        if (OperatingSystem.IsLinux()
+            && Directory.Exists("/usr")
+            && !string.Equals(runtimeRoot, "/usr", StringComparison.Ordinal)
+            && !runtimeRoot.StartsWith("/usr/", StringComparison.Ordinal)
+            && !string.Equals(guest.SnapshotDirectory, "/usr", StringComparison.Ordinal)
+            && !guest.SnapshotDirectory.StartsWith("/usr/", StringComparison.Ordinal))
+        {
+            roots.Add("/usr");
+        }
+
+        return new SandboxLaunchRequest(
+            executable,
+            runtimeRoot,
+            roots.ToImmutable(),
+            DotnetDiagnosticsEnvironment.CreateMinimal(runtimeRoot))
+        {
+            WritableRoots = guest.HostWritableRoots,
+        };
+    }
+
+    private static bool IsGuestOperation(string operation) =>
+        operation is SandboxGuestOperations.Register
+            or SandboxGuestOperations.Command
+            or SandboxGuestOperations.Status;
+
+    private static Func<SandboxHostCall, CancellationToken, Task<SandboxHostCallReply>>
+        AdaptHostCallHandler(SandboxHostCallHandler handler) =>
+        async (call, ct) =>
+        {
+            var outcome = await handler(
+                    new SandboxHostCallRequest(call.Operation, call.ResourceId, call.Arguments),
+                    ct)
+                .ConfigureAwait(false);
+            return outcome.Succeeded
+                ? SandboxHostCallReply.Success(outcome.Value)
+                : SandboxHostCallReply.Failure(
+                    string.IsNullOrWhiteSpace(outcome.Code)
+                        ? "host.call-failed"
+                        : outcome.Code,
+                    outcome.Message);
+        };
 
     private static SandboxWorkerAdmissionResult Refused(SandboxRefusal refusal) =>
         new(null, ImmutableArray.Create(refusal));
@@ -265,6 +382,10 @@ internal static class SandboxWorkerDigests
             writer.WriteString("privateRuntimeRoot", plan.PrivateRuntimeRoot);
             writer.WriteStartArray("readOnlyRoots");
             foreach (var root in plan.ReadOnlyRoots.OrderBy(value => value, StringComparer.Ordinal))
+                writer.WriteStringValue(root);
+            writer.WriteEndArray();
+            writer.WriteStartArray("writableRoots");
+            foreach (var root in plan.WritableRoots.OrderBy(value => value, StringComparer.Ordinal))
                 writer.WriteStringValue(root);
             writer.WriteEndArray();
             writer.WriteStartObject("environment");

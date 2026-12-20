@@ -63,6 +63,11 @@ internal static class ActiveComposition
             DateTimeOffset.UtcNow,
             runtime.StartupEnrollment,
             runtime.RevocationGate);
+        var guestHost = new GuestModuleHost(
+            runtime.SandboxModuleDispatcher,
+            moduleServices,
+            paths,
+            runtime.Prompt);
         var modules = runtime.ReleaseInventoryError is null
             ? LauncherModuleLoader.Load(
                 runtime.ModuleDeployment.LoadRoots,
@@ -73,7 +78,8 @@ internal static class ActiveComposition
                 revocationGate: runtime.RevocationGate,
                 snapshotCacheRoot: Path.Combine(paths.Cache, "module-snapshots"),
                 activeCommandRoot: ActiveCommandRoot(args),
-                officialAddonAuthority: officialAddons.Authority)
+                officialAddonAuthority: officialAddons.Authority,
+                guestHost: guestHost)
             : HostRuntime.RefusedModuleSet(runtime.ReleaseInventoryError);
         HostRuntime.RecordOfficialAddonState(modules, officialAddons);
         await using var moduleLifetime = new ActiveModuleLifetime(runtime, modules);

@@ -463,13 +463,37 @@ fn setup_mount_root(plan: &SandboxPlan) -> Result<(), Refusal> {
     )
     .map_err(|errno| mount_refusal("mount bounded scratch tmpfs", errno))?;
 
+    // Mount the bounded scratch /tmp before binding roots: host data roots may live under /tmp
+    // (tests, developer profiles, transient state), and binding its mountpoint after root binds
+    // would hide every read-only/writable root mounted beneath it.
+    let scratch_tmp = format!("{new_root}/scratch/tmp");
+    mkdir_path(&scratch_tmp).map_err(|errno| mount_refusal("create scratch tmp directory", errno))?;
+    let tmp_target = format!("{new_root}/tmp");
+    mkdir_path(&tmp_target).map_err(|errno| mount_refusal("create tmp mountpoint", errno))?;
+    mount_call(Some(&scratch_tmp), &tmp_target, None, sys::MS_BIND, None)
+        .map_err(|errno| mount_refusal("bind scratch tmp directory", errno))?;
+    mount_call(
+        None,
+        &tmp_target,
+        None,
+        sys::MS_BIND | sys::MS_REMOUNT | sys::MS_NOSUID | sys::MS_NODEV,
+        None,
+    )
+    .map_err(|errno| mount_refusal("set tmp mount flags", errno))?;
+
     // Create every bind target in the fresh root before binding any root, so no mkdir can touch a
     // host filesystem through an already active bind mount.
     let mut sorted_roots = plan.read_only_roots.clone();
     sorted_roots.sort_by_key(|root| root.matches('/').count());
+    let mut sorted_writable_roots = plan.writable_roots.clone();
+    sorted_writable_roots.sort_by_key(|root| root.matches('/').count());
     for root in &sorted_roots {
         make_directory_tree(&new_root, root)
             .map_err(|errno| mount_refusal("create read-only root mountpoint", errno))?;
+    }
+    for root in &sorted_writable_roots {
+        make_directory_tree(&new_root, root)
+            .map_err(|errno| mount_refusal("create writable root mountpoint", errno))?;
     }
     for root in &sorted_roots {
         let target = format!("{new_root}{root}");
@@ -489,6 +513,29 @@ fn setup_mount_root(plan: &SandboxPlan) -> Result<(), Refusal> {
             None,
         )
         .map_err(|errno| mount_refusal("remount read-only root", errno))?;
+    }
+    for root in &sorted_writable_roots {
+        let target = format!("{new_root}{root}");
+        mount_call(
+            Some(root),
+            &target,
+            None,
+            sys::MS_BIND,
+            None,
+        )
+        .map_err(|errno| mount_refusal("bind writable root", errno))?;
+        mount_call(
+            None,
+            &target,
+            None,
+            sys::MS_BIND
+                | sys::MS_REMOUNT
+                | sys::MS_NOSUID
+                | sys::MS_NODEV
+                | sys::MS_NOEXEC,
+            None,
+        )
+        .map_err(|errno| mount_refusal("set writable root mount flags", errno))?;
     }
 
     // A dynamically linked release runtime (glibc apphost, libstdc++) resolves its loader and
@@ -510,21 +557,6 @@ fn setup_mount_root(plan: &SandboxPlan) -> Result<(), Refusal> {
             }
         }
     }
-
-    let scratch_tmp = format!("{new_root}/scratch/tmp");
-    mkdir_path(&scratch_tmp).map_err(|errno| mount_refusal("create scratch tmp directory", errno))?;
-    let tmp_target = format!("{new_root}/tmp");
-    mkdir_path(&tmp_target).map_err(|errno| mount_refusal("create tmp mountpoint", errno))?;
-    mount_call(Some(&scratch_tmp), &tmp_target, None, sys::MS_BIND, None)
-        .map_err(|errno| mount_refusal("bind scratch tmp directory", errno))?;
-    mount_call(
-        None,
-        &tmp_target,
-        None,
-        sys::MS_BIND | sys::MS_REMOUNT | sys::MS_NOSUID | sys::MS_NODEV,
-        None,
-    )
-    .map_err(|errno| mount_refusal("set tmp mount flags", errno))?;
 
     let dev_dir = format!("{new_root}/dev");
     mkdir_path(&dev_dir).map_err(|errno| mount_refusal("create minimal dev directory", errno))?;
@@ -603,6 +635,7 @@ fn choose_staging_dir(plan: &SandboxPlan) -> Option<&'static str> {
         let collides = plan
             .read_only_roots
             .iter()
+            .chain(plan.writable_roots.iter())
             .chain(std::iter::once(&plan.private_runtime_root))
             .chain(std::iter::once(&plan.executable))
             .any(|path| is_same_or_within(candidate, path));
@@ -721,6 +754,9 @@ fn apply_restrictions(plan: &SandboxPlan, abi: u32) -> Result<(), Refusal> {
         let ruleset = landlock::Ruleset::create(abi)?;
         for root in &plan.read_only_roots {
             ruleset.add_path(root, landlock::read_execute_rights(abi))?;
+        }
+        for root in &plan.writable_roots {
+            ruleset.add_path(root, landlock::writable_rights(abi))?;
         }
         ruleset.add_path("/scratch", landlock::scratch_rights(abi))?;
         ruleset.add_path("/tmp", landlock::scratch_rights(abi))?;

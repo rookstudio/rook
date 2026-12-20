@@ -17,6 +17,18 @@ internal interface ISandboxChannelExecutor
         SandboxHandshake? handshake,
         string operation,
         CancellationToken ct = default);
+
+    /// <summary>Full-duplex channel execution where the guest may issue Request frames that the
+    /// host answers with Response frames. Implementations that do not support host calls keep the
+    /// single-direction exchange; a Request from the guest is then never answered by the fake.</summary>
+    Task<SandboxChannelExecutionResult> ExecuteChannelWithCallsAsync(
+        SandboxLaunchPlan? plan,
+        SandboxLaunchRequest? request,
+        SandboxHandshake? handshake,
+        string operation,
+        Func<SandboxHostCall, CancellationToken, Task<SandboxHostCallReply>>? hostCall,
+        CancellationToken ct = default) =>
+        ExecuteChannelAsync(plan, request, handshake, operation, ct);
 }
 
 /// <summary>Launches one fresh confined worker through the release-owned native helper. The
@@ -43,6 +55,15 @@ internal sealed class SandboxExecutor : ISandboxChannelExecutor
         string operation,
         CancellationToken ct) =>
         ExecuteChannelAsync(plan, request, handshake, operation, ct);
+
+    Task<SandboxChannelExecutionResult> ISandboxChannelExecutor.ExecuteChannelWithCallsAsync(
+        SandboxLaunchPlan? plan,
+        SandboxLaunchRequest? request,
+        SandboxHandshake? handshake,
+        string operation,
+        Func<SandboxHostCall, CancellationToken, Task<SandboxHostCallReply>>? hostCall,
+        CancellationToken ct) =>
+        ExecuteChannelWithCallsAsync(plan, request, handshake, operation, hostCall, ct);
 
     /// <summary>Propagates a planner refusal unchanged instead of looking for a helper or starting
     /// anything when the plan was not allowed.</summary>
@@ -281,11 +302,26 @@ internal sealed class SandboxExecutor : ISandboxChannelExecutor
     /// Invoke, await exactly one terminal frame, close stdin, reap, then verify no trailing frame.
     /// Missing controls, helper refusals, malformed/truncated/oversized/trailing traffic, timeout
     /// and cancellation are typed fail-closed outcomes; the worker is never run unconfined.</summary>
-    internal async Task<SandboxChannelExecutionResult> ExecuteChannelAsync(
+    internal Task<SandboxChannelExecutionResult> ExecuteChannelAsync(
         SandboxLaunchPlan? plan,
         SandboxLaunchRequest? request,
         SandboxHandshake? handshake,
         string operation,
+        CancellationToken ct = default) =>
+        ExecuteChannelWithCallsAsync(plan, request, handshake, operation, null, ct);
+
+    /// <summary>Full-duplex variant of <see cref="ExecuteChannelAsync"/>. After Invoke is written
+    /// the guest may emit strictly increasing Request frames; each is handed sequentially to
+    /// <paramref name="hostCall"/> and answered with a Response frame carrying the next host
+    /// sequence number. A terminal guest frame ends the exchange. Requests without a handler get
+    /// a bounded error response so the guest never hangs. Every other refusal, timeout,
+    /// cancellation, output-bound and trailing-frame rule matches the single-direction path.</summary>
+    internal async Task<SandboxChannelExecutionResult> ExecuteChannelWithCallsAsync(
+        SandboxLaunchPlan? plan,
+        SandboxLaunchRequest? request,
+        SandboxHandshake? handshake,
+        string operation,
+        Func<SandboxHostCall, CancellationToken, Task<SandboxHostCallReply>>? hostCall,
         CancellationToken ct = default)
     {
         var stopwatch = Stopwatch.StartNew();
@@ -442,26 +478,80 @@ internal sealed class SandboxExecutor : ISandboxChannelExecutor
                             operation,
                             sequence: 2),
                         linked.Token).ConfigureAwait(false);
-                    var terminalRead = await receiver.ReadFrameAsync(linked.Token).ConfigureAwait(false);
-                    if (terminalRead.IsEndOfStream)
+                    long hostSequence = 3;
+                    while (true)
                     {
-                        protocolError = new(
-                            SandboxChannelErrorReason.TruncatedFrame,
-                            "worker stdout ended before a terminal frame");
-                    }
-                    else if (!terminalRead.Succeeded)
-                    {
-                        protocolError = terminalRead.Error;
-                    }
-                    else if (!SandboxFrameKinds.IsTerminal(terminalRead.Frame!.Kind))
-                    {
+                        var guestRead = await receiver.ReadFrameAsync(linked.Token).ConfigureAwait(false);
+                        if (guestRead.IsEndOfStream)
+                        {
+                            protocolError = new(
+                                SandboxChannelErrorReason.TruncatedFrame,
+                                "worker stdout ended before a terminal frame");
+                            break;
+                        }
+
+                        if (!guestRead.Succeeded)
+                        {
+                            protocolError = guestRead.Error;
+                            break;
+                        }
+
+                        var guestFrame = guestRead.Frame!;
+                        if (guestFrame.Kind == SandboxFrameKind.Request &&
+                            guestFrame.Payload is SandboxRequestPayload requestPayload &&
+                            guestFrame.CallId is { } requestCallId)
+                        {
+                            var call = new SandboxHostCall(
+                                requestPayload.Operation,
+                                requestPayload.ResourceId,
+                                requestPayload.Arguments);
+                            var reply = await InvokeHostCallAsync(
+                                    hostCall,
+                                    call,
+                                    linked.Token)
+                                .ConfigureAwait(false);
+                            var encoded = SandboxHostCallCodec.Encode(
+                                reply,
+                                SandboxChannelLimits.Default);
+                            if (!encoded.Succeeded)
+                            {
+                                reply = SandboxHostCallReply.Failure(
+                                    "host_call.invalid",
+                                    "host call reply was invalid");
+                                encoded = SandboxHostCallCodec.Encode(
+                                    reply,
+                                    SandboxChannelLimits.Default);
+                            }
+
+                            if (!encoded.Succeeded || encoded.Envelope is null)
+                            {
+                                protocolError = new(
+                                    SandboxChannelErrorReason.InvalidFrame,
+                                    "host call reply could not be encoded");
+                                break;
+                            }
+
+                            await WriteFrameOrThrowAsync(
+                                stdin,
+                                SandboxFrames.Response(
+                                    handshake.InvocationId,
+                                    requestCallId,
+                                    encoded.Envelope,
+                                    sequence: hostSequence++),
+                                linked.Token).ConfigureAwait(false);
+                            continue;
+                        }
+
+                        if (SandboxFrameKinds.IsTerminal(guestFrame.Kind))
+                        {
+                            terminal = guestFrame;
+                            break;
+                        }
+
                         protocolError = new(
                             SandboxChannelErrorReason.UnexpectedFrame,
                             "worker emitted a non-terminal frame before terminal");
-                    }
-                    else
-                    {
-                        terminal = terminalRead.Frame;
+                        break;
                     }
                 }
             }
@@ -642,6 +732,45 @@ internal sealed class SandboxExecutor : ISandboxChannelExecutor
             stderr.Truncated,
             stopwatch.Elapsed,
             ImmutableArray<SandboxRefusal>.Empty);
+    }
+
+    private static async Task<SandboxHostCallReply> InvokeHostCallAsync(
+        Func<SandboxHostCall, CancellationToken, Task<SandboxHostCallReply>>? hostCall,
+        SandboxHostCall call,
+        CancellationToken ct)
+    {
+        if (hostCall is null)
+        {
+            return SandboxHostCallReply.Failure(
+                "host_call.unavailable",
+                "host calls are not enabled for this invocation");
+        }
+
+        try
+        {
+            var task = hostCall(call, ct);
+            if (task is null)
+            {
+                return SandboxHostCallReply.Failure(
+                    "host_call.invalid",
+                    "host call handler returned no reply");
+            }
+
+            var reply = await task.WaitAsync(ct).ConfigureAwait(false);
+            return reply ?? SandboxHostCallReply.Failure(
+                "host_call.invalid",
+                "host call handler returned no reply");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return SandboxHostCallReply.Failure(
+                "host_call.failed",
+                "host call handler failed");
+        }
     }
 
     private static async Task WriteFrameOrThrowAsync(
@@ -833,6 +962,7 @@ internal sealed class SandboxExecutor : ISandboxChannelExecutor
                 canonical.PrivateRuntimeRoot,
                 StringComparison.Ordinal) ||
             !SequenceEqual(supplied.ReadOnlyRoots, canonical.ReadOnlyRoots) ||
+            !SequenceEqual(supplied.WritableRoots, canonical.WritableRoots) ||
             !EnvironmentEqual(supplied.Environment, canonical.Environment))
             return false;
         return supplied.Probe.IsAvailable && canonical.Probe.IsAvailable;

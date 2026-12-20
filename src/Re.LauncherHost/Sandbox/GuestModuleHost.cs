@@ -1,0 +1,318 @@
+using System.Collections.Immutable;
+using Re.Abi;
+using Re.Module.Sdk;
+using Re.Modules;
+using Re.Platform;
+using Re.Platform.Local;
+using Re.Platform.Local.Sandbox;
+using Re.Sandbox.Guest;
+
+namespace Re.LauncherHost;
+
+/// <summary>Host-owned guest module cataloger and launcher-lifecycle bridge. It decides which
+/// admitted modules run in a sandbox worker, runs their registration worker synchronously during
+/// generation loading, resolves host-owned grant paths and produces the host shim module.</summary>
+internal sealed class GuestModuleHost : IModuleGuestHost
+{
+    private readonly ISandboxModuleDispatcher _dispatcher;
+    private readonly ModuleServices _services;
+    private readonly ProductPaths _paths;
+    private readonly IPrompt? _prompt;
+    private readonly IPlatformEnvironment _environment;
+    private readonly IPlatformPaths _platformPaths;
+    private readonly IHostInfo _hostInfo;
+    private readonly IReadOnlyDictionary<string, string> _configuration;
+    private readonly bool _machineReadable;
+    private readonly bool _promptBridge;
+    private readonly bool _isDaemon;
+
+    internal GuestModuleHost(
+        ISandboxModuleDispatcher dispatcher,
+        ModuleServices services,
+        ProductPaths paths,
+        IPrompt? prompt = null)
+    {
+        _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _services = services ?? throw new ArgumentNullException(nameof(services));
+        _paths = paths ?? throw new ArgumentNullException(nameof(paths));
+        _prompt = prompt;
+        _environment = services.Find<IPlatformEnvironment>() ?? new SystemPlatformEnvironment();
+        _platformPaths = services.Find<IPlatformPaths>() ?? SystemPlatformPaths.FromEnvironment();
+        _hostInfo = services.Find<IHostInfo>()
+            ?? throw new InvalidOperationException(
+                "The guest module host requires the host identity service.");
+        var options = services.Find<ModuleOptions>()
+            ?? new ModuleOptions(false, null, new Dictionary<string, string>(StringComparer.Ordinal));
+        _configuration = options.Configuration;
+        _machineReadable = options.MachineReadable;
+        _promptBridge = options.PromptBridge;
+        _isDaemon = options.IsDaemon;
+    }
+
+    public bool ShouldRunAsGuest(
+        ModuleManifest manifest,
+        ModuleTrustCheck trust,
+        string snapshotDirectory) =>
+        manifest.IsRegistryOnly
+        && File.Exists(Path.Combine(snapshotDirectory, ModuleSandboxGrantsFile.FileName));
+
+    public ILauncherModule CreateGuestModule(
+        ModuleManifest manifest,
+        string snapshotDirectory,
+        string snapshotAssemblyPath,
+        ModuleTrustCheck trust,
+        string generationId)
+    {
+        var session = CreateSession(
+            manifest,
+            snapshotDirectory,
+            snapshotAssemblyPath,
+            trust,
+            generationId);
+        GuestRegistrationResult registration;
+        try
+        {
+            registration = Task.Run(() => session.RegisterAsync(CancellationToken.None))
+                .GetAwaiter()
+                .GetResult();
+        }
+        catch (GuestModuleFailure exception)
+        {
+            throw new InvalidOperationException(
+                $"{exception.Code}: {exception.Message}", exception);
+        }
+        catch (OperationCanceledException exception)
+        {
+            throw new InvalidOperationException("Guest module registration was cancelled.", exception);
+        }
+        return new GuestModuleShim(manifest, session, registration);
+    }
+
+    private GuestModuleSession CreateSession(
+        ModuleManifest manifest,
+        string snapshotDirectory,
+        string snapshotAssemblyPath,
+        ModuleTrustCheck trust,
+        string generationId)
+    {
+        var moduleDirectory = Path.GetFullPath(snapshotDirectory);
+        if (!string.Equals(
+                Path.GetFullPath(snapshotAssemblyPath),
+                Path.GetFullPath(Path.Combine(moduleDirectory, manifest.Assembly)),
+                StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                "The guest module assembly path is outside its verified snapshot.");
+        }
+        if (!ModuleSandboxGrantsReader.TryRead(moduleDirectory, out var grants, out var grantsError))
+            throw new InvalidOperationException(
+                $"sandbox grants could not be read: {grantsError}");
+        grants ??= ModuleSandboxGrants.Empty;
+
+        var declaredSettings = (manifest.Settings ?? [])
+            .Where(setting => !string.IsNullOrWhiteSpace(setting))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var declaredSet = declaredSettings.ToHashSet(StringComparer.Ordinal);
+        var configuration = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var setting in declaredSettings)
+        {
+            if (_configuration.TryGetValue(setting, out var value)
+                && !string.IsNullOrWhiteSpace(value))
+            {
+                configuration[setting] = value.Trim();
+            }
+        }
+
+        var resolvedRoots = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var grant in grants.Roots)
+        {
+            if (!string.Equals(grant.Access, "read", StringComparison.Ordinal))
+                continue;
+            var resolved = ResolveRoot(grant.Name, declaredSet, configuration);
+            if (resolved is not null)
+                resolvedRoots[grant.Name] = resolved;
+        }
+
+        var stateRoot = Path.GetFullPath(
+            Path.Combine(_paths.Data, "module-state", manifest.Id));
+        var cacheRoot = Path.GetFullPath(
+            Path.Combine(_paths.Cache, "module-cache", manifest.Id));
+        Directory.CreateDirectory(stateRoot);
+        Directory.CreateDirectory(cacheRoot);
+
+        var resolvedWritableRoots = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var grant in grants.State)
+            resolvedWritableRoots[grant.Name] = stateRoot;
+        foreach (var grant in grants.Cache)
+            resolvedWritableRoots[grant.Name] = cacheRoot;
+
+        var launch = new SandboxGuestModule(
+            manifest.Id,
+            moduleDirectory,
+            manifest.Assembly,
+            manifest.Entry,
+            grants,
+            resolvedRoots,
+            resolvedWritableRoots,
+            ImmutableArray.Create(stateRoot, cacheRoot));
+
+        var specialFolders = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var folder in Enum.GetValues<Environment.SpecialFolder>())
+        {
+            var value = _environment.GetFolderPath(folder);
+            if (IsSafeAbsolutePath(value))
+                specialFolders[folder.ToString()] = Path.GetFullPath(value);
+        }
+
+        var environmentVariables = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var pair in configuration)
+        {
+            if (IsValidEnvironmentName(pair.Key))
+                environmentVariables[pair.Key] = pair.Value;
+        }
+
+        var bootstrap = new GuestBootstrapConfig
+        {
+            ModuleId = manifest.Id,
+            ModulePath = moduleDirectory,
+            Assembly = manifest.Assembly,
+            Entry = manifest.Entry,
+            StateRoot = stateRoot,
+            CacheRoot = cacheRoot,
+            ModuleOptions = new GuestModuleOptionsSnapshot
+            {
+                MachineReadable = _machineReadable,
+                PromptBridge = _promptBridge,
+                IsDaemon = _isDaemon,
+                Configuration = configuration,
+                DeclaredSettings = declaredSettings,
+            },
+            Platform = new GuestPlatformSnapshot
+            {
+                IsWindows = _environment.IsWindows,
+                IsLinux = _environment.IsLinux,
+                SpecialFolders = specialFolders,
+                EnvironmentVariables = environmentVariables,
+                UserName = _environment.UserName ?? string.Empty,
+            },
+            Paths = new GuestPathsSnapshot
+            {
+                Home = RequireAbsolutePath(_platformPaths.Home, "platform path home"),
+                DataHome = RequireAbsolutePath(_platformPaths.DataHome, "platform path data"),
+                ConfigHome = RequireAbsolutePath(_platformPaths.ConfigHome, "platform path config"),
+                CacheHome = RequireAbsolutePath(_platformPaths.CacheHome, "platform path cache"),
+            },
+            HostInfo = new GuestHostInfoSnapshot
+            {
+                Executable = RequireBounded(_hostInfo.Executable, "host executable"),
+                BaseDirectory = RequireAbsolutePath(_hostInfo.BaseDirectory, "host base directory"),
+                ProductData = RequireAbsolutePath(_hostInfo.ProductData, "host product data"),
+                ActiveRoot = _hostInfo.ActiveRoot is { Length: > 0 } activeRoot
+                    ? RequireAbsolutePath(activeRoot, "host active root")
+                    : null,
+                DaemonSocket = RequireBounded(_hostInfo.DaemonSocket, "host daemon socket"),
+                IsDaemon = _hostInfo.IsDaemon,
+            },
+            Origin = new GuestOriginSnapshot
+            {
+                ManifestVersion = manifest.Version,
+                SchemaVersion = manifest.SchemaVersion,
+                GenerationId = generationId,
+                Verification = trust.Verification.ToString(),
+            },
+        };
+
+        var ownedGameIds = (manifest.Contributes?.Games ?? [])
+            .Select(game => game.Id)
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .ToHashSet(StringComparer.Ordinal);
+        var hostServices = new GuestHostServiceBridge(
+            _services,
+            grants,
+            resolvedRoots,
+            ownedGameIds,
+            _prompt,
+            _promptBridge);
+        return new GuestModuleSession(
+            manifest,
+            bootstrap,
+            launch,
+            _dispatcher,
+            trust.Verification.ToString(),
+            hostServices);
+    }
+
+    private string? ResolveRoot(
+        string name,
+        IReadOnlySet<string> declaredSettings,
+        IReadOnlyDictionary<string, string> configuration)
+    {
+        switch (name)
+        {
+            case "home":
+                return _platformPaths.Home;
+            case "data-home":
+                return _platformPaths.DataHome;
+            case "config-home":
+                return _platformPaths.ConfigHome;
+            case "cache-home":
+                return _platformPaths.CacheHome;
+        }
+
+        var setting = "RL_" + name
+            .Replace('-', '_')
+            .ToUpperInvariant();
+        if (declaredSettings.Contains(setting)
+            && configuration.TryGetValue(setting, out var value)
+            && !string.IsNullOrWhiteSpace(value))
+        {
+            return value.Trim();
+        }
+        return null;
+    }
+
+    private static bool IsValidEnvironmentName(string key)
+    {
+        if (string.IsNullOrEmpty(key) || key.Length > 128)
+            return false;
+        if (key[0] is not ((>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or '_'))
+            return false;
+        for (var index = 1; index < key.Length; index++)
+        {
+            var character = key[index];
+            if (character is not ((>= 'A' and <= 'Z') or (>= 'a' and <= 'z')
+                or (>= '0' and <= '9') or '_'))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static bool IsSafeAbsolutePath(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)
+            || value.Contains('\0', StringComparison.Ordinal)
+            || !Path.IsPathFullyQualified(value))
+        {
+            return false;
+        }
+        var segments = value.Split(['/', '\\'], StringSplitOptions.None);
+        return !segments.Any(segment => segment is "." or "..");
+    }
+
+    private static string RequireAbsolutePath(string? value, string label)
+    {
+        if (!IsSafeAbsolutePath(value))
+            throw new InvalidOperationException($"The guest module {label} is not a safe absolute path.");
+        return Path.GetFullPath(value!);
+    }
+
+    private static string RequireBounded(string? value, string label)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Length > 4096 || value.Any(char.IsControl))
+            throw new InvalidOperationException($"The guest module {label} is empty or invalid.");
+        return value;
+    }
+}

@@ -96,6 +96,7 @@ pub struct SandboxPlan {
     pub executable: String,
     pub private_runtime_root: String,
     pub read_only_roots: Vec<String>,
+    pub writable_roots: Vec<String>,
     pub environment: Vec<(String, String)>,
     pub cgroup_parent: String,
 }
@@ -116,6 +117,7 @@ struct Decoded {
     executable: Option<String>,
     private_runtime_root: Option<String>,
     read_only_roots: Vec<String>,
+    writable_roots: Vec<String>,
     environment: Vec<(String, String)>,
     cgroup_parent: Option<String>,
 }
@@ -230,6 +232,7 @@ fn decode(input: &[u8]) -> Result<Decoded, Refusal> {
         executable: None,
         private_runtime_root: None,
         read_only_roots: Vec::new(),
+        writable_roots: Vec::new(),
         environment: Vec::new(),
         cgroup_parent: None,
     };
@@ -313,6 +316,15 @@ fn decode(input: &[u8]) -> Result<Decoded, Refusal> {
                 }
                 decoded
                     .read_only_roots
+                    .push(decode_hex_string(args[0], key)?);
+            }
+            "writable-root" => {
+                expect_args(&args, 1, key)?;
+                if decoded.writable_roots.len() >= MAX_ROOT_COUNT {
+                    return Err(Refusal::invalid_request("too many writable roots"));
+                }
+                decoded
+                    .writable_roots
                     .push(decode_hex_string(args[0], key)?);
             }
             "environment" => {
@@ -513,6 +525,29 @@ impl Decoded {
                 "private runtime root must be inside a read-only root",
             ));
         }
+        let mut seen_writable_roots = std::collections::BTreeSet::new();
+        for root in &self.writable_roots {
+            if !is_canonical_absolute_path(root) || is_forbidden_root(root) {
+                return Err(Refusal::writable_root(
+                    "writable root must be a non-host-system canonical absolute path",
+                ));
+            }
+            if !seen_writable_roots.insert(root.as_str()) {
+                return Err(Refusal::writable_root("duplicate writable root"));
+            }
+            if is_same_or_within(&private_runtime_root, root) {
+                return Err(Refusal::writable_root(
+                    "writable root must not be inside the private runtime root",
+                ));
+            }
+            if self.read_only_roots.iter().any(|read_only| {
+                is_same_or_within(read_only, root) || is_same_or_within(root, read_only)
+            }) {
+                return Err(Refusal::writable_root(
+                    "writable root overlaps a read-only root",
+                ));
+            }
+        }
         if !is_same_or_within(&private_runtime_root, &executable) {
             return Err(Refusal::executable(
                 "executable must be inside the private runtime root",
@@ -537,6 +572,7 @@ impl Decoded {
             executable,
             private_runtime_root,
             read_only_roots: self.read_only_roots,
+            writable_roots: self.writable_roots,
             environment: self.environment,
             cgroup_parent,
         })
@@ -786,6 +822,10 @@ pub fn validate_host_paths(plan: &SandboxPlan) -> Result<(), Refusal> {
         require_directory(root)
             .map_err(|detail| Refusal::root(detail))?;
     }
+    for root in &plan.writable_roots {
+        require_directory(root)
+            .map_err(|detail| Refusal::writable_root(detail))?;
+    }
     require_directory(&plan.private_runtime_root)
         .map_err(|detail| Refusal::runtime(detail))?;
 
@@ -934,8 +974,70 @@ mod tests {
         assert_eq!(plan.executable, "/opt/rook/runtime/worker");
         assert_eq!(plan.private_runtime_root, "/opt/rook/runtime");
         assert_eq!(plan.read_only_roots.len(), 2);
+        assert!(plan.writable_roots.is_empty());
         assert_eq!(plan.environment.len(), 5);
         assert_eq!(plan.cgroup_parent, "/sys/fs/cgroup/user.slice/test");
+    }
+
+    #[test]
+    fn writable_root_lines_parse_and_follow_root_rules() {
+        let base = valid_lines();
+        let with_root = |path: &str| -> Vec<String> {
+            let mut lines = base.clone();
+            lines.insert(
+                lines.len() - 1,
+                format!("writable-root {}", hex(path)),
+            );
+            lines
+        };
+
+        let plan = parse(&input_from(&with_root("/opt/rook/state")))
+            .expect("valid writable root");
+        assert_eq!(plan.writable_roots, vec!["/opt/rook/state"]);
+
+        for path in [
+            "relative/state",
+            "/opt/rook/state/../cache",
+            "/opt/rook/state/",
+            "/proc",
+            "/sys/fs/cgroup",
+            "/dev/shm",
+            "/run/user/1000",
+            "/tmp",
+            "/opt/rook/runtime",
+            "/opt/rook/runtime/state",
+            "/opt/rook/package",
+            "/opt/rook/package/state",
+            "/opt",
+        ] {
+            let refusal = refuse(&with_root(path));
+            assert_eq!(refusal.code, CODE_PLAN_ROOT, "{path}");
+            assert_eq!(refusal.reason, "writable_root_invalid", "{path}");
+        }
+
+        let duplicate = {
+            let mut lines = with_root("/opt/rook/state");
+            lines.insert(
+                lines.len() - 1,
+                format!("writable-root {}", hex("/opt/rook/state")),
+            );
+            lines
+        };
+        assert_eq!(refuse(&duplicate).reason, "writable_root_invalid");
+
+        let too_many = {
+            let mut lines = base.clone();
+            lines.retain(|line| !line.starts_with("cgroup-parent "));
+            for index in 0..=MAX_ROOT_COUNT {
+                lines.push(format!(
+                    "writable-root {}",
+                    hex(&format!("/opt/rook/state{index}"))
+                ));
+            }
+            lines.push(format!("cgroup-parent {}", hex("/sys/fs/cgroup/user.slice/test")));
+            lines
+        };
+        assert_eq!(refuse(&too_many).reason, "helper_invalid_request");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # Module isolation and trust
 
-Status: proposed design, no runtime protection shipped · Owner: rook · Read next: [Implementation roadmap](sandbox-roadmap.md), [Activation and budgets](sandbox-performance.md), [guest protocol](sandbox-protocol.md), [platform profiles](sandbox-platforms.md)
+Status: implementation in progress — Linux x86-64 guest module runtime, noun-scoped grants and host-call bridge landed; Windows and macOS guest isolation remain unqualified · Owner: rook · Read next: [Implementation roadmap](sandbox-roadmap.md), [Activation and budgets](sandbox-performance.md), [guest protocol](sandbox-protocol.md), [platform profiles](sandbox-platforms.md)
 
 [ADR 0002](adr/0002-module-isolation.md) and the [product ADR index](adr/README.md) define the
 decisions. [Vocabulary](../CONTEXT.md)

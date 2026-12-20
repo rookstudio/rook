@@ -219,7 +219,12 @@ internal static class LauncherGenerationFactory
                     revocations: revocations,
                     revocationGate: revocationGate,
                     snapshotCacheRoot: Path.Combine(paths.Cache, "module-snapshots"),
-                    officialAddonAuthority: officialAddons.Authority)
+                    officialAddonAuthority: officialAddons.Authority,
+                    guestHost: new GuestModuleHost(
+                        runtime.SandboxModuleDispatcher,
+                        services,
+                        paths,
+                        runtime.Prompt))
                 : HostRuntime.RefusedModuleSet(runtime.ReleaseInventoryError);
             HostRuntime.RecordOfficialAddonState(loaded, officialAddons);
             // Publish the load observation before diagnostics, contribution application and plugin

@@ -22,6 +22,7 @@ internal enum SandboxRefusalReason
     ProfileLimitsInvalid,
     ExecutableInvalid,
     ReadOnlyRootInvalid,
+    WritableRootInvalid,
     PrivateRuntimeInvalid,
     EnvironmentNotMinimal,
     EnvironmentUnsafe,
@@ -84,7 +85,8 @@ internal static class SandboxRefusals
         SandboxRefusalReason.ProfileLimitsInvalid => ProfileInvalid,
 
         SandboxRefusalReason.ExecutableInvalid => PlanExecutable,
-        SandboxRefusalReason.ReadOnlyRootInvalid => PlanRoot,
+        SandboxRefusalReason.ReadOnlyRootInvalid or
+        SandboxRefusalReason.WritableRootInvalid => PlanRoot,
         SandboxRefusalReason.PrivateRuntimeInvalid => PlanRuntime,
         SandboxRefusalReason.EnvironmentNotMinimal or
         SandboxRefusalReason.EnvironmentUnsafe or

@@ -28,6 +28,7 @@
     <ProjectReference Include="..\Re.Module.Contracts\Re.Module.Contracts.csproj" />
     <ProjectReference Include="..\Re.Modules\Re.Modules.csproj" />
     <ProjectReference Include="..\Re.Platform.Local\Re.Platform.Local.csproj" />
+    <ProjectReference Include="..\Re.Sandbox.Guest\Re.Sandbox.Guest.csproj" />
     <ProjectReference Include="..\Re.Product\Re.Product.csproj" />
     <ProjectReference Include="..\Re.Sharing\Re.Sharing.csproj" />
   </ItemGroup>

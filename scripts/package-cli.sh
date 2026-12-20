@@ -140,6 +140,16 @@ step 'sandbox worker bootstrap'
   fail 'sandbox worker executable must not be a symbolic link'
 [ -s "$publish_dir/sandbox/worker/Re.Sandbox.Worker.dll" ] || \
   fail 'sandbox worker assembly is missing'
+
+step 'sandbox module worker bootstrap'
+./scripts/build-sandbox-module-worker.sh "$publish_dir/sandbox/module-worker" || \
+  fail 'sandbox module worker bootstrap'
+[ -x "$publish_dir/sandbox/module-worker/Re.Sandbox.ModuleWorker" ] || \
+  fail 'sandbox module worker executable is missing or not executable'
+[ ! -L "$publish_dir/sandbox/module-worker/Re.Sandbox.ModuleWorker" ] || \
+  fail 'sandbox module worker executable must not be a symbolic link'
+[ -s "$publish_dir/sandbox/module-worker/Re.Sandbox.ModuleWorker.dll" ] || \
+  fail 'sandbox module worker assembly is missing'
 find "$publish_dir/sandbox" -type l -print -quit | grep -q . && \
   fail 'sandbox worker publish contains a symbolic link'
 

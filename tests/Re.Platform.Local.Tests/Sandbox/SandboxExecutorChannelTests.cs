@@ -317,6 +317,163 @@ public sealed class SandboxExecutorChannelTests
         Assert.False(File.Exists(fixture.TargetMarker));
     }
 
+    [Fact]
+    public async Task ChannelDispatchesGuestHostCallsSequentiallyAndWritesNumberedResponses()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var fixture = new SandboxFixture();
+        var frames = await WriteFramesAsync(
+            fixture,
+            SandboxFrames.Ready(Handshake, 1),
+            SandboxFrames.Request(
+                Handshake.InvocationId,
+                1,
+                "host.read",
+                "res-1",
+                "arg-1",
+                2),
+            SandboxFrames.Request(
+                Handshake.InvocationId,
+                2,
+                "host.write",
+                null,
+                "arg-2",
+                3),
+            SandboxFrames.Result(Handshake.InvocationId, 1, "done", 4));
+        var capturePath = Path.Combine(fixture.Root, "host-frames.bin");
+        fixture.WriteHelper(
+            "while IFS= read -r line; do\n"
+            + "  case \"$line\" in cgroup-parent*) break;; esac\n"
+            + "done\n"
+            + $"cat '{Escape(frames)}'\n"
+            + $"cat > '{Escape(capturePath)}'\n");
+        var executor = new SandboxExecutor(new SandboxHelperLocator(fixture.HelperReleaseRoot));
+        var calls = new List<SandboxHostCall>();
+        var result = await executor.ExecuteChannelWithCallsAsync(
+            Plan(fixture),
+            fixture.Request(),
+            Handshake,
+            "worker.hostcalls@1",
+            async (call, ct) =>
+            {
+                calls.Add(call);
+                await Task.Yield();
+                ct.ThrowIfCancellationRequested();
+                return calls.Count == 1
+                    ? SandboxHostCallReply.Success("first")
+                    : SandboxHostCallReply.Failure("host.denied", "no");
+            });
+
+        Assert.Equal(SandboxExecutionStatus.Exited, result.Status);
+        Assert.True(result.IsSuccess, result.ProtocolError?.Code);
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal("done", result.ResultValue);
+        Assert.Equal(
+            new[]
+            {
+                new SandboxHostCall("host.read", "res-1", "arg-1"),
+                new SandboxHostCall("host.write", null, "arg-2"),
+            },
+            calls);
+
+        var captured = await DecodeFramesAsync(File.ReadAllBytes(capturePath));
+        Assert.Equal(
+            new[]
+            {
+                SandboxFrameKind.Hello,
+                SandboxFrameKind.Invoke,
+                SandboxFrameKind.Response,
+                SandboxFrameKind.Response,
+            },
+            captured.Select(frame => frame.Kind).ToArray());
+        Assert.Equal(
+            new long[] { 1, 2, 3, 4 },
+            captured.Select(frame => frame.Sequence).ToArray());
+        Assert.Equal(
+            new long[] { 1, 2 },
+            captured.Skip(2).Select(frame => frame.CallId!.Value).ToArray());
+        var firstReply = SandboxHostCallCodec.Decode(
+            Assert.IsType<SandboxResponsePayload>(captured[2].Payload).Value);
+        Assert.True(firstReply.Succeeded, firstReply.Error?.Detail);
+        Assert.Equal(SandboxHostCallReply.Success("first"), firstReply.Reply);
+        var secondReply = SandboxHostCallCodec.Decode(
+            Assert.IsType<SandboxResponsePayload>(captured[3].Payload).Value);
+        Assert.True(secondReply.Succeeded, secondReply.Error?.Detail);
+        Assert.Equal(SandboxHostCallReply.Failure("host.denied", "no"), secondReply.Reply);
+    }
+
+    [Fact]
+    public async Task ChannelRepliesWithBoundedErrorWhenGuestCallsWithoutHostHandler()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var fixture = new SandboxFixture();
+        var frames = await WriteFramesAsync(
+            fixture,
+            SandboxFrames.Ready(Handshake, 1),
+            SandboxFrames.Request(
+                Handshake.InvocationId,
+                7,
+                "host.read",
+                null,
+                "arg",
+                2),
+            SandboxFrames.Result(Handshake.InvocationId, 1, "done", 3));
+        var capturePath = Path.Combine(fixture.Root, "host-frames-no-handler.bin");
+        fixture.WriteHelper(
+            "while IFS= read -r line; do\n"
+            + "  case \"$line\" in cgroup-parent*) break;; esac\n"
+            + "done\n"
+            + $"cat '{Escape(frames)}'\n"
+            + $"cat > '{Escape(capturePath)}'\n");
+        var executor = new SandboxExecutor(new SandboxHelperLocator(fixture.HelperReleaseRoot));
+
+        var result = await executor.ExecuteChannelAsync(
+            Plan(fixture),
+            fixture.Request(),
+            Handshake,
+            "worker.hostcalls@1");
+
+        Assert.Equal(SandboxExecutionStatus.Exited, result.Status);
+        Assert.True(result.IsSuccess, result.ProtocolError?.Code);
+        Assert.Equal("done", result.ResultValue);
+        var captured = await DecodeFramesAsync(File.ReadAllBytes(capturePath));
+        Assert.Equal(
+            new[]
+            {
+                SandboxFrameKind.Hello,
+                SandboxFrameKind.Invoke,
+                SandboxFrameKind.Response,
+            },
+            captured.Select(frame => frame.Kind).ToArray());
+        Assert.Equal(3, captured[2].Sequence);
+        Assert.Equal(7, captured[2].CallId);
+        var reply = SandboxHostCallCodec.Decode(
+            Assert.IsType<SandboxResponsePayload>(captured[2].Payload).Value);
+        Assert.True(reply.Succeeded, reply.Error?.Detail);
+        Assert.False(reply.Reply!.Succeeded);
+        Assert.Equal("host_call.unavailable", reply.Reply.Code);
+        Assert.False(string.IsNullOrEmpty(reply.Reply.Message));
+    }
+
+    private static async Task<List<SandboxFrame>> DecodeFramesAsync(byte[] data)
+    {
+        using var stream = new MemoryStream(data);
+        var frames = new List<SandboxFrame>();
+        while (true)
+        {
+            var read = await SandboxChannelCodec.ReadFrameAsync(
+                stream,
+                SandboxChannelLimits.Default,
+                CancellationToken.None);
+            if (read.IsEndOfStream)
+                return frames;
+            Assert.True(read.Succeeded, read.Error?.Detail);
+            frames.Add(read.Frame!);
+        }
+    }
+
     private static SandboxLaunchPlan Plan(
         SandboxFixture fixture,
         SandboxProfile? profile = null)

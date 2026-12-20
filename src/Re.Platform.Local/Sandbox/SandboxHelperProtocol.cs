@@ -86,6 +86,10 @@ internal static class SandboxHelperProtocol
                      value => value,
                      StringComparer.Ordinal))
             AppendHex(builder, "read-only-root", root);
+        foreach (var root in plan.WritableRoots.OrderBy(
+                     value => value,
+                     StringComparer.Ordinal))
+            AppendHex(builder, "writable-root", root);
         foreach (var pair in plan.Environment.OrderBy(
                      pair => pair.Key,
                      StringComparer.Ordinal))
@@ -137,6 +141,21 @@ internal static class SandboxHelperProtocol
         {
             foreach (var root in plan.ReadOnlyRoots)
                 CheckLength(refusals, root, MaximumPathLength, "read-only root");
+        }
+
+        if (!plan.WritableRoots.IsDefaultOrEmpty)
+        {
+            if (plan.WritableRoots.Length > MaximumRootCount)
+            {
+                refusals.Add(new(
+                    SandboxRefusalReason.PlanInvalid,
+                    "writable root count is out of range"));
+            }
+            else
+            {
+                foreach (var root in plan.WritableRoots)
+                    CheckLength(refusals, root, MaximumPathLength, "writable root");
+            }
         }
 
         CheckLength(refusals, plan.Executable, MaximumPathLength, "executable");
@@ -315,6 +334,7 @@ internal static class SandboxHelperProtocol
             ["profile_limits_invalid"] = SandboxRefusalReason.ProfileLimitsInvalid,
             ["executable_invalid"] = SandboxRefusalReason.ExecutableInvalid,
             ["read_only_root_invalid"] = SandboxRefusalReason.ReadOnlyRootInvalid,
+            ["writable_root_invalid"] = SandboxRefusalReason.WritableRootInvalid,
             ["private_runtime_invalid"] = SandboxRefusalReason.PrivateRuntimeInvalid,
             ["environment_not_minimal"] = SandboxRefusalReason.EnvironmentNotMinimal,
             ["environment_unsafe"] = SandboxRefusalReason.EnvironmentUnsafe,

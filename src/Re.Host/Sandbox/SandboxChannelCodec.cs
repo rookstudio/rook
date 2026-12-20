@@ -532,3 +532,222 @@ internal sealed class SandboxWireFailurePayload
 [JsonSerializable(typeof(SandboxWireCodePayload))]
 [JsonSerializable(typeof(SandboxWireFailurePayload))]
 internal sealed partial class SandboxWireJsonContext : JsonSerializerContext;
+
+/// <summary>Result of encoding one host call reply into a Response frame value.</summary>
+internal sealed record SandboxHostCallEncodeResult(
+    string? Envelope,
+    SandboxChannelError? Error)
+{
+    internal bool Succeeded => Envelope is not null && Error is null;
+}
+
+/// <summary>Result of decoding one Response frame value into a host call reply.</summary>
+internal sealed record SandboxHostCallDecodeResult(
+    SandboxHostCallReply? Reply,
+    SandboxChannelError? Error)
+{
+    internal bool Succeeded => Reply is not null && Error is null;
+}
+
+/// <summary>Strict codec for the bounded JSON envelope carried in a Response frame value:
+/// <c>{"ok":true,"value":"..."}</c> or <c>{"ok":false,"code":"...","message":"..."}</c>.
+/// Malformed JSON, unknown fields, duplicate fields, wrong value kinds, missing required fields
+/// and out-of-bound strings are refused.</summary>
+internal static class SandboxHostCallCodec
+{
+    private const int EnvelopeMaximumDepth = 4;
+
+    internal static SandboxHostCallEncodeResult Encode(
+        SandboxHostCallReply? reply,
+        SandboxChannelLimits? limits = null)
+    {
+        var effective = limits ?? SandboxChannelLimits.Default;
+        var limitError = effective.Validate();
+        if (limitError is not null)
+            return new(null, limitError);
+        if (reply is null)
+            return new(null, new(
+                SandboxChannelErrorReason.InvalidFrame,
+                "host call reply is null"));
+        var replyError = reply.Validate(effective);
+        if (replyError is not null)
+            return new(null, replyError);
+
+        byte[] bytes;
+        try
+        {
+            using var stream = new MemoryStream();
+            using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions
+                   {
+                       Indented = false,
+                       SkipValidation = false,
+                   }))
+            {
+                writer.WriteStartObject();
+                writer.WriteBoolean("ok", reply.Succeeded);
+                if (reply.Succeeded)
+                {
+                    if (reply.Value is not null)
+                        writer.WriteString("value", reply.Value);
+                }
+                else
+                {
+                    writer.WriteString("code", reply.Code!);
+                    if (reply.Message is not null)
+                        writer.WriteString("message", reply.Message);
+                }
+
+                writer.WriteEndObject();
+            }
+
+            bytes = stream.ToArray();
+        }
+        catch (ArgumentException)
+        {
+            return new(null, new(
+                SandboxChannelErrorReason.InvalidFrame,
+                "host call reply could not be encoded"));
+        }
+
+        if (bytes.Length > effective.MaxStringBytes)
+        {
+            return new(null, new(
+                SandboxChannelErrorReason.StringTooLarge,
+                "encoded host call reply exceeds the string limit"));
+        }
+
+        try
+        {
+            return new(SandboxProtocol.StrictUtf8.GetString(bytes), null);
+        }
+        catch (DecoderFallbackException)
+        {
+            return new(null, new(
+                SandboxChannelErrorReason.InvalidFrame,
+                "host call reply is not valid Unicode"));
+        }
+    }
+
+    internal static SandboxHostCallDecodeResult Decode(
+        string? envelope,
+        SandboxChannelLimits? limits = null)
+    {
+        var effective = limits ?? SandboxChannelLimits.Default;
+        var limitError = effective.Validate();
+        if (limitError is not null)
+            return new(null, limitError);
+        if (envelope is null)
+            return new(null, Invalid("host call reply envelope is required"));
+        if (!SandboxFieldValidation.IsBoundedString(envelope, effective.MaxStringBytes))
+        {
+            return new(null, new(
+                SandboxChannelErrorReason.StringTooLarge,
+                "host call reply envelope exceeds the string limit or is not valid Unicode"));
+        }
+
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(envelope, new JsonDocumentOptions
+            {
+                AllowTrailingCommas = false,
+                CommentHandling = JsonCommentHandling.Disallow,
+                MaxDepth = EnvelopeMaximumDepth,
+            });
+        }
+        catch (JsonException)
+        {
+            return new(null, Invalid("host call reply envelope is malformed"));
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                return new(null, Invalid("host call reply envelope must be an object"));
+
+            var seenOk = false;
+            var seenValue = false;
+            var seenCode = false;
+            var seenMessage = false;
+            bool? ok = null;
+            string? value = null;
+            string? code = null;
+            string? message = null;
+            foreach (var property in root.EnumerateObject())
+            {
+                switch (property.Name)
+                {
+                    case "ok":
+                        if (seenOk)
+                            return new(null, Duplicate("ok"));
+                        seenOk = true;
+                        if (property.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                            return new(null, Invalid("host call ok must be a boolean"));
+                        ok = property.Value.GetBoolean();
+                        break;
+                    case "value":
+                        if (seenValue)
+                            return new(null, Duplicate("value"));
+                        seenValue = true;
+                        if (property.Value.ValueKind != JsonValueKind.String)
+                            return new(null, Invalid("host call value must be a string"));
+                        value = property.Value.GetString();
+                        break;
+                    case "code":
+                        if (seenCode)
+                            return new(null, Duplicate("code"));
+                        seenCode = true;
+                        if (property.Value.ValueKind != JsonValueKind.String)
+                            return new(null, Invalid("host call code must be a string"));
+                        code = property.Value.GetString();
+                        break;
+                    case "message":
+                        if (seenMessage)
+                            return new(null, Duplicate("message"));
+                        seenMessage = true;
+                        if (property.Value.ValueKind != JsonValueKind.String)
+                            return new(null, Invalid("host call message must be a string"));
+                        message = property.Value.GetString();
+                        break;
+                    default:
+                        return new(null, Invalid("host call reply contains an unknown field"));
+                }
+            }
+
+            if (ok is null)
+                return new(null, Invalid("host call ok field is required"));
+
+            SandboxHostCallReply reply;
+            if (ok.Value)
+            {
+                if (seenCode || seenMessage)
+                {
+                    return new(null, Invalid(
+                        "successful host call reply must not carry code or message"));
+                }
+
+                reply = new SandboxHostCallReply(true, Value: value);
+            }
+            else
+            {
+                if (seenValue)
+                    return new(null, Invalid("failed host call reply must not carry a value"));
+                if (!seenCode || string.IsNullOrEmpty(code))
+                    return new(null, Invalid("failed host call reply requires a code"));
+                reply = new SandboxHostCallReply(false, Code: code, Message: message);
+            }
+
+            var replyError = reply.Validate(effective);
+            return replyError is null
+                ? new(reply, null)
+                : new(null, replyError);
+        }
+    }
+
+    private static SandboxChannelError Invalid(string detail) =>
+        new(SandboxChannelErrorReason.InvalidFrame, detail);
+
+    private static SandboxChannelError Duplicate(string field) =>
+        new(SandboxChannelErrorReason.InvalidFrame, $"host call reply field '{field}' is duplicated");
+}

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Re.Module.Sdk;
 using Re.Platform.Local.Sandbox;
 
@@ -135,15 +136,6 @@ public sealed class SandboxGrantPlannerTests
 
     [Theory]
     [InlineData("""
-        "state":[{"name":"settings","maxBytes":1024}]
-        """)]
-    [InlineData("""
-        "cache":[{"name":"cache","maxBytes":1024}]
-        """)]
-    [InlineData("""
-        "origins":[{"name":"api","host":"example.com"}]
-        """)]
-    [InlineData("""
         "origins":[{"name":"api","host":"example.com","optional":true}],
         "credentials":[{"name":"token","origins":["api"],"usage":"http"}]
         """)]
@@ -171,6 +163,23 @@ public sealed class SandboxGrantPlannerTests
         Assert.Contains(result.Refusals, refusal =>
             refusal.Reason == SandboxRefusalReason.GrantUnsupported &&
             refusal.Code == SandboxRefusals.GrantUnsupported);
+    }
+
+    [Fact]
+    public void RequiredOriginGrantIsHostSupported()
+    {
+        using var fixture = new SandboxFixture();
+        var result = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            Parse("""
+                "origins":[{"name":"api","host":"example.com"}]
+                """),
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            snapshot: SandboxTestSupport.AvailableSnapshot());
+
+        Assert.True(result.IsAllowed);
+        Assert.NotNull(result.Plan);
     }
 
     [Fact]
@@ -335,6 +344,154 @@ public sealed class SandboxGrantPlannerTests
             },
             snapshot);
         AssertDenied(endpointResult);
+    }
+
+    [Fact]
+    public void ResolvedStateAndCacheGrantsAddWritableRoots()
+    {
+        using var fixture = new SandboxFixture();
+        var state = Directory.CreateDirectory(Path.Combine(fixture.Root, "state")).FullName;
+        var cache = Directory.CreateDirectory(Path.Combine(fixture.Root, "cache")).FullName;
+        var result = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            Parse("""
+                "state":[{"name":"settings","maxBytes":1024}],
+                "cache":[{"name":"cache","maxBytes":1024}]
+                """),
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            snapshot: SandboxTestSupport.AvailableSnapshot(),
+            resolvedWritableRoots: new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["settings"] = state,
+                ["cache"] = cache,
+            });
+
+        Assert.True(result.IsAllowed);
+        Assert.Empty(result.Refusals);
+        var plan = Assert.IsType<SandboxLaunchPlan>(result.Plan);
+        Assert.Equal(
+            new[] { cache, state }.OrderBy(path => path, StringComparer.Ordinal),
+            plan.WritableRoots);
+        Assert.DoesNotContain(state, plan.ReadOnlyRoots);
+        Assert.DoesNotContain(cache, plan.ReadOnlyRoots);
+    }
+
+    [Fact]
+    public void StateAndCacheGrantsRequireResolvedWritablePaths()
+    {
+        using var fixture = new SandboxFixture();
+        var snapshot = SandboxTestSupport.AvailableSnapshot();
+
+        // Missing resolvedWritableRoots fails closed as GrantDenied, not GrantUnsupported.
+        var missingMap = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            Parse("""
+                "state":[{"name":"settings","maxBytes":1024}]
+                """),
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            snapshot: snapshot);
+        AssertDenied(missingMap);
+
+        var missingKey = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            Parse("""
+                "cache":[{"name":"cache","maxBytes":1024}]
+                """),
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            snapshot: snapshot,
+            resolvedWritableRoots: new Dictionary<string, string>(StringComparer.Ordinal));
+        AssertDenied(missingKey);
+    }
+
+    [Fact]
+    public void WritableGrantIsDeduplicatedAgainstExistingWritableRoots()
+    {
+        using var fixture = new SandboxFixture();
+        var state = Directory.CreateDirectory(Path.Combine(fixture.Root, "state")).FullName;
+        var result = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(writableRoots: ImmutableArray.Create(state)),
+            Parse("""
+                "state":[{"name":"settings","maxBytes":1024}]
+                """),
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            snapshot: SandboxTestSupport.AvailableSnapshot(),
+            resolvedWritableRoots: new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["settings"] = state,
+            });
+
+        Assert.True(result.IsAllowed);
+        var plan = Assert.IsType<SandboxLaunchPlan>(result.Plan);
+        Assert.Equal(new[] { state }, plan.WritableRoots);
+    }
+
+    [Fact]
+    public void WritableGrantOverlappingReadOnlyRootIsRefusedByThePlanner()
+    {
+        using var fixture = new SandboxFixture();
+        var result = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            Parse("""
+                "state":[{"name":"settings","maxBytes":1024}]
+                """),
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            snapshot: SandboxTestSupport.AvailableSnapshot(),
+            resolvedWritableRoots: new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["settings"] = fixture.PackageRoot,
+            });
+
+        Assert.False(result.IsAllowed);
+        Assert.Null(result.Plan);
+        Assert.Contains(result.Refusals, refusal =>
+            refusal.Reason == SandboxRefusalReason.WritableRootInvalid &&
+            refusal.Code == SandboxRefusals.PlanRoot);
+    }
+
+    [Fact]
+    public void CeilingAllowsStateAndCacheOnlyWhenExplicitlyEnabled()
+    {
+        using var fixture = new SandboxFixture();
+        var state = Directory.CreateDirectory(Path.Combine(fixture.Root, "state")).FullName;
+        var cache = Directory.CreateDirectory(Path.Combine(fixture.Root, "cache")).FullName;
+        var grants = Parse("""
+            "state":[{"name":"settings","maxBytes":1024}],
+            "cache":[{"name":"cache","maxBytes":1024}]
+            """);
+        var resolved = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["settings"] = state,
+            ["cache"] = cache,
+        };
+
+        var denied = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            grants,
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            new SandboxGrantCeiling(),
+            SandboxTestSupport.AvailableSnapshot(),
+            resolved);
+        AssertDenied(denied);
+
+        var allowed = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            grants,
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            new SandboxGrantCeiling(AllowState: true, AllowCache: true),
+            SandboxTestSupport.AvailableSnapshot(),
+            resolved);
+        Assert.True(allowed.IsAllowed);
+        var plan = Assert.IsType<SandboxLaunchPlan>(allowed.Plan);
+        Assert.Equal(
+            new[] { cache, state }.OrderBy(path => path, StringComparer.Ordinal),
+            plan.WritableRoots);
     }
 
     [Fact]

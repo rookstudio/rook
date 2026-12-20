@@ -236,6 +236,177 @@ public sealed class LinuxSandboxWorkerHostTests
         Assert.Equal("protocol.invalid", protocol.Code);
     }
 
+    [Fact]
+    public async Task GuestModuleAdmissionPlansModuleWorkerSnapshotGrantsAndHostCalls()
+    {
+        using var fixture = new SandboxFixture();
+        var moduleWorker = fixture.PrepareModuleWorkerRelease();
+        var snapshot = Directory.CreateDirectory(
+            Path.Combine(fixture.Root, "module-snapshot")).FullName;
+        var content = Directory.CreateDirectory(
+            Path.Combine(fixture.Root, "content")).FullName;
+        var state = Directory.CreateDirectory(
+            Path.Combine(fixture.Root, "module-state")).FullName;
+        var cache = Directory.CreateDirectory(
+            Path.Combine(fixture.Root, "module-cache")).FullName;
+        Assert.True(
+            Re.Module.Sdk.ModuleSandboxGrants.TryParse("""
+                {
+                  "schemaVersion": 1,
+                  "state": [{ "name": "data", "maxBytes": 1048576 }],
+                  "cache": [{ "name": "scratch", "maxBytes": 1048576 }],
+                  "roots": [{ "name": "game", "role": "game", "access": "read" }]
+                }
+                """,
+                out var grants,
+                out var grantError),
+            grantError);
+        var guest = new SandboxGuestModule(
+            "fixture",
+            snapshot,
+            "Fixture.dll",
+            "Fixture.Entry",
+            grants!,
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["game"] = content },
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["data"] = state,
+                ["scratch"] = cache,
+            },
+            ImmutableArray.Create(state, cache));
+
+        var hostCalls = new List<SandboxHostCallRequest>();
+        Task<SandboxHostCallOutcome> Handle(
+            SandboxHostCallRequest call,
+            CancellationToken ct)
+        {
+            hostCalls.Add(call);
+            return Task.FromResult(SandboxHostCallOutcome.Success("encoded-reply"));
+        }
+
+        var host = new LinuxSandboxWorkerHost(
+            fixture.HelperReleaseRoot,
+            SandboxTestSupport.AvailableSnapshot,
+            new FakeChannelExecutor(_ => throw new InvalidOperationException(
+                "admission must not invoke the executor")));
+        var request = new SandboxModuleDispatchRequest(
+            "fixture",
+            SandboxGuestOperations.Register)
+        {
+            Guest = guest,
+            HostCallHandler = Handle,
+        };
+
+        var admitted = host.Admit(request);
+        Assert.True(admitted.IsAllowed, Describe(admitted.Refusals));
+        var admission = Assert.IsType<SandboxWorkerAdmission>(admitted.Admission);
+        Assert.Equal(moduleWorker, admission.LaunchRequest.Executable);
+        Assert.Equal(Path.GetDirectoryName(moduleWorker), admission.LaunchRequest.PrivateRuntimeRoot);
+        Assert.Contains(snapshot, admission.Plan.ReadOnlyRoots);
+        Assert.Contains(content, admission.Plan.ReadOnlyRoots);
+        Assert.Contains(state, admission.Plan.WritableRoots);
+        Assert.Contains(cache, admission.Plan.WritableRoots);
+        Assert.Equal(SandboxGuestOperations.Register, admission.WorkerOperation);
+        Assert.NotNull(admission.HostCalls);
+
+        var call = new SandboxHostCall("guest.bootstrap", null, "{}");
+        var reply = await admission.HostCalls!(call, CancellationToken.None);
+        Assert.True(reply.Succeeded);
+        Assert.Equal("encoded-reply", reply.Value);
+        var seen = Assert.Single(hostCalls);
+        Assert.Equal("guest.bootstrap", seen.Operation);
+        Assert.Null(seen.ResourceId);
+        Assert.Equal("{}", seen.Arguments);
+
+        var badOperation = host.Admit(new SandboxModuleDispatchRequest(
+            "fixture",
+            "worker.echo@1:6869")
+        {
+            Guest = guest,
+        });
+        Assert.False(badOperation.IsAllowed);
+        Assert.Contains(badOperation.Refusals, refusal =>
+            refusal.Reason == SandboxRefusalReason.PlanInvalid);
+
+        var badIdentity = host.Admit(new SandboxModuleDispatchRequest(
+            "other",
+            SandboxGuestOperations.Register)
+        {
+            Guest = guest,
+        });
+        Assert.False(badIdentity.IsAllowed);
+        Assert.Contains(badIdentity.Refusals, refusal =>
+            refusal.Reason == SandboxRefusalReason.PlanInvalid);
+
+        Assert.True(Re.Module.Sdk.ModuleSandboxGrants.TryParse(
+            """{"schemaVersion":1,"roots":[{"name":"missing","role":"game","access":"read"}]}""",
+            out var requiredGrants,
+            out _));
+        var missingRequired = host.Admit(new SandboxModuleDispatchRequest(
+            "fixture",
+            SandboxGuestOperations.Register)
+        {
+            Guest = new SandboxGuestModule(
+                "fixture",
+                snapshot,
+                "Fixture.dll",
+                "Fixture.Entry",
+                requiredGrants!,
+                new Dictionary<string, string>(StringComparer.Ordinal),
+                new Dictionary<string, string>(StringComparer.Ordinal),
+                ImmutableArray.Create(state, cache)),
+        });
+        Assert.False(missingRequired.IsAllowed);
+        Assert.Contains(missingRequired.Refusals, refusal =>
+            refusal.Reason == SandboxRefusalReason.GrantDenied);
+    }
+
+    [Fact]
+    public async Task HostCallsFlowFromAdmissionThroughBridgeToExecutorOverload()
+    {
+        using var fixture = new SandboxFixture();
+        fixture.PrepareWorkerRelease();
+        var executor = new FakeHostCallExecutor();
+        var host = new LinuxSandboxWorkerHost(
+            fixture.HelperReleaseRoot,
+            SandboxTestSupport.AvailableSnapshot,
+            executor);
+        var seen = new List<SandboxHostCall>();
+        Func<SandboxHostCall, CancellationToken, Task<SandboxHostCallReply>> handler =
+            (call, ct) =>
+            {
+                seen.Add(call);
+                return Task.FromResult(SandboxHostCallReply.Success("handled"));
+            };
+
+        var admitted = host.Admit(new SandboxModuleDispatchRequest(
+            "module.alpha",
+            "worker.echo@1:6869")
+        {
+            HostCalls = handler,
+        });
+        Assert.True(admitted.IsAllowed, Describe(admitted.Refusals));
+        var admission = Assert.IsType<SandboxWorkerAdmission>(admitted.Admission);
+        Assert.Same(handler, admission.HostCalls);
+
+        var result = await host.InvokeAsync(
+            admission,
+            admission.Plan.Profile.Id,
+            admission.Plan.Profile.Version,
+            admission.DescriptorDigest,
+            "inv-host",
+            "ses-host");
+
+        Assert.Equal(SandboxWorkerBridge.ResultKind, result.Kind);
+        Assert.Equal("ok", result.Value);
+        Assert.Equal(1, executor.Calls);
+        Assert.Same(handler, executor.HostCall);
+        var call = new SandboxHostCall("host.op", "res-1", "args");
+        var reply = await executor.HostCall!(call, CancellationToken.None);
+        Assert.Equal(SandboxHostCallReply.Success("handled"), reply);
+        Assert.Equal(new SandboxHostCall("host.op", "res-1", "args"), Assert.Single(seen));
+    }
+
     private static LinuxSandboxHostSnapshot UnqualifiedSnapshot()
     {
         var baseline = SandboxTestSupport.AvailableSnapshot();
@@ -276,6 +447,38 @@ public sealed class LinuxSandboxWorkerHostTests
         refusals.IsDefaultOrEmpty
             ? "no refusals"
             : string.Join("; ", refusals.Select(refusal => refusal.Reason + ":" + refusal.Detail));
+
+    private sealed class FakeHostCallExecutor : ISandboxChannelExecutor
+    {
+        internal int Calls { get; private set; }
+        internal Func<SandboxHostCall, CancellationToken, Task<SandboxHostCallReply>>? HostCall
+        {
+            get;
+            private set;
+        }
+
+        public Task<SandboxChannelExecutionResult> ExecuteChannelAsync(
+            SandboxLaunchPlan? plan,
+            SandboxLaunchRequest? request,
+            SandboxHandshake? handshake,
+            string operation,
+            CancellationToken ct = default) =>
+            ExecuteChannelWithCallsAsync(plan, request, handshake, operation, null, ct);
+
+        public Task<SandboxChannelExecutionResult> ExecuteChannelWithCallsAsync(
+            SandboxLaunchPlan? plan,
+            SandboxLaunchRequest? request,
+            SandboxHandshake? handshake,
+            string operation,
+            Func<SandboxHostCall, CancellationToken, Task<SandboxHostCallReply>>? hostCall,
+            CancellationToken ct = default)
+        {
+            Calls++;
+            HostCall = hostCall;
+            var actual = handshake ?? throw new InvalidOperationException("handshake is missing");
+            return Task.FromResult(Success(actual, "ok"));
+        }
+    }
 
     private sealed class FakeChannelExecutor : ISandboxChannelExecutor
     {

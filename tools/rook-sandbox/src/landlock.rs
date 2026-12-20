@@ -74,6 +74,16 @@ pub fn read_rights(_abi: u32) -> u64 {
 }
 
 pub fn scratch_rights(abi: u32) -> u64 {
+    data_rights(abi)
+}
+
+/// Rights for host-owned writable roots (module state/cache): read, write, create, remove and
+/// rename regular files/directories, with no execute and no special-file creation.
+pub fn writable_rights(abi: u32) -> u64 {
+    data_rights(abi)
+}
+
+fn data_rights(abi: u32) -> u64 {
     let mut rights = ACCESS_FS_READ_FILE
         | ACCESS_FS_READ_DIR
         | ACCESS_FS_WRITE_FILE
@@ -186,7 +196,7 @@ impl Ruleset {
             return Err(Refusal::unavailable(
                 "landlock_unavailable",
                 format!(
-                    "landlock path cannot be opened (errno {})",
+                    "landlock path cannot be opened (errno {}, path {path})",
                     sys::last_errno()
                 ),
             ));
@@ -274,7 +284,9 @@ mod tests {
         for abi in 1..=6 {
             let handled = handled_fs_mask(abi);
             assert_eq!(read_execute_rights(abi) & !handled, 0);
+            assert_eq!(read_rights(abi) & !handled, 0);
             assert_eq!(scratch_rights(abi) & !handled, 0);
+            assert_eq!(writable_rights(abi) & !handled, 0);
             assert_eq!(device_rights(abi, true) & !handled, 0);
         }
         assert_eq!(
@@ -282,11 +294,24 @@ mod tests {
             0
         );
         assert_eq!(scratch_rights(4) & ACCESS_FS_EXECUTE, 0);
-        assert_eq!(scratch_rights(4) & ACCESS_FS_MAKE_CHAR, 0);
-        assert_eq!(scratch_rights(4) & ACCESS_FS_MAKE_BLOCK, 0);
-        assert_eq!(scratch_rights(4) & ACCESS_FS_MAKE_SOCK, 0);
-        assert_eq!(scratch_rights(4) & ACCESS_FS_MAKE_FIFO, 0);
-        assert_eq!(scratch_rights(4) & ACCESS_FS_MAKE_SYM, 0);
+        assert_eq!(writable_rights(4) & ACCESS_FS_EXECUTE, 0);
+        assert_eq!(writable_rights(4) & ACCESS_FS_MAKE_CHAR, 0);
+        assert_eq!(writable_rights(4) & ACCESS_FS_MAKE_BLOCK, 0);
+        assert_eq!(writable_rights(4) & ACCESS_FS_MAKE_SOCK, 0);
+        assert_eq!(writable_rights(4) & ACCESS_FS_MAKE_FIFO, 0);
+        assert_eq!(writable_rights(4) & ACCESS_FS_MAKE_SYM, 0);
+        assert_eq!(
+            writable_rights(4),
+            ACCESS_FS_READ_FILE
+                | ACCESS_FS_READ_DIR
+                | ACCESS_FS_WRITE_FILE
+                | ACCESS_FS_REMOVE_DIR
+                | ACCESS_FS_REMOVE_FILE
+                | ACCESS_FS_MAKE_DIR
+                | ACCESS_FS_MAKE_REG
+                | ACCESS_FS_REFER
+                | ACCESS_FS_TRUNCATE
+        );
         assert_eq!(device_rights(3, true) & ACCESS_FS_IOCTL_DEV, 0);
         assert_eq!(device_rights(5, true) & ACCESS_FS_IOCTL_DEV, ACCESS_FS_IOCTL_DEV);
     }

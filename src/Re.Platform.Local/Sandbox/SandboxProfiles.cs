@@ -44,7 +44,7 @@ internal static class SandboxProfiles
             CpuMillicores: 1000,
             Pids: 64,
             ScratchBytes: 32L * 1024 * 1024,
-            FileDescriptors: 64,
+            FileDescriptors: 512,
             OutputBytes: 1024 * 1024,
             WallTime: TimeSpan.FromSeconds(30)),
         MinimumLandlockAbi: LinuxX64MinimumLandlockAbi,

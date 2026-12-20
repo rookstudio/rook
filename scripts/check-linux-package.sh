@@ -28,6 +28,9 @@ run rl --version >/dev/null
 [ -x "$tmp/data/rook/cli/sandbox/worker/Re.Sandbox.Worker" ] || {
     printf 'first install has no sandbox worker bootstrap\n' >&2; exit 1;
 }
+[ -x "$tmp/data/rook/cli/sandbox/module-worker/Re.Sandbox.ModuleWorker" ] || {
+    printf 'first install has no sandbox module worker bootstrap\n' >&2; exit 1;
+}
 [ -x "$tmp/home/.local/bin/rl-complete" ] || { printf 'first install did not expose rl-complete\n' >&2; exit 1; }
 [ -f "$tmp/cache/rook/completion.json" ] || { printf 'first install wrote no completion snapshot\n' >&2; exit 1; }
 [ -f "$tmp/data/bash-completion/completions/rl" ] || { printf 'first install wrote no bash completion\n' >&2; exit 1; }

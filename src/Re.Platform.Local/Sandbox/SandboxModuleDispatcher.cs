@@ -1,9 +1,35 @@
+using Re.Host.Sandbox;
+
 namespace Re.Platform.Local.Sandbox;
 
 /// <summary>Host-to-platform request for one guest module operation. The request names only the
 /// admitted module and operation token; authority, resources and the confined worker channel are
-/// resolved inside the platform seam.</summary>
-internal sealed record SandboxModuleDispatchRequest(string ModuleId, string Operation);
+/// resolved inside the platform seam. HostCalls optionally lets the guest issue bounded
+/// service calls over the same framed channel; null keeps the channel one-way.</summary>
+internal sealed record SandboxModuleDispatchRequest(string ModuleId, string Operation)
+{
+    internal Func<SandboxHostCall, CancellationToken, Task<SandboxHostCallReply>>? HostCalls
+    {
+        get;
+        init;
+    }
+
+    /// <summary>Host-selected guest module launch declaration; non-null dispatches the
+    /// release-owned module worker instead of the closed fixture worker.</summary>
+    internal SandboxGuestModule? Guest
+    {
+        get;
+        init;
+    }
+
+    /// <summary>Host-layer guest service callback using transport-neutral types. The platform
+    /// worker host adapts it to the framed channel's host-call callback.</summary>
+    internal SandboxHostCallHandler? HostCallHandler
+    {
+        get;
+        init;
+    }
+}
 
 /// <summary>Typed outcome of one sandbox module dispatch. A refusal carries a stable typed code
 /// (a <c>sandbox.*</c> code for admission and platform refusals, or the broker/guest refusal code

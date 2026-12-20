@@ -160,6 +160,7 @@ namespace Re.Product.Api;
 [JsonSerializable(typeof(ModuleInstallRequest))]
 [JsonSerializable(typeof(ModuleInstallPlanView))]
 [JsonSerializable(typeof(ModuleInstallOutcome))]
+[JsonSerializable(typeof(ApplicationInstallTriggerSnapshot))]
 [JsonSerializable(typeof(InstanceDiagnosticsQuery))]
 [JsonSerializable(typeof(InstanceLogQuery))]
 [JsonSerializable(typeof(InstanceDiagnosticSource))]

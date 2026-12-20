@@ -284,9 +284,10 @@ public sealed record ModuleInstallOutcome(
     IReadOnlyList<ApiDiagnostic> ReloadDiagnostics,
     IReadOnlyList<string> Warnings);
 
-/// <summary>Installed module, audit, registry and typed install surface added across application
-/// API minors 1–2. Implementations without module support inherit the fail-closed default methods
-/// so additive interface growth never invents data or executes code.</summary>
+/// <summary>Installed module, audit, registry, typed install and application-install trigger
+/// surfaces added across application API minors 1–3. Implementations without module or trigger
+/// support inherit the fail-closed default methods so additive interface growth never invents
+/// data or executes code.</summary>
 public interface IModulesApi
 {
     /// <summary>Reads one bounded page of the installed module inventory, trust audit and
@@ -331,11 +332,25 @@ public interface IModulesApi
         CancellationToken ct = default) =>
         throw Unavailable();
 
-    private static ApiException Unavailable() => new(new ApiError(
-        ApiErrorCodes.CapabilityUnavailable,
-        "This application API implementation does not provide module queries or typed module installation.",
-        new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            ["capability"] = "modules",
-        }));
+    /// <summary>Reads the host's bounded, ordinal-sorted snapshot of detected closed
+    /// application-install trigger ids together with its observation time and cache flag. Triggers
+    /// are advisory discovery suggestions only and never authorize installation or execution.
+    /// <paramref name="refresh"/> bypasses a fresh host cache; the default uses the cached
+    /// observation inside its TTL.</summary>
+    Task<ApplicationInstallTriggerSnapshot> QueryApplicationInstallTriggersAsync(
+        bool refresh = false, CancellationToken ct = default) =>
+        throw Unavailable(
+            "application-triggers",
+            "This application API implementation does not provide application-install trigger snapshots.");
+
+    private static ApiException Unavailable(
+        string capability = "modules",
+        string message = "This application API implementation does not provide module queries or typed module installation.") =>
+        new(new ApiError(
+            ApiErrorCodes.CapabilityUnavailable,
+            message,
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["capability"] = capability,
+            }));
 }

@@ -21,6 +21,7 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
     public Func<ModulesQuery, CancellationToken, Task<ModulesPage>>? QueryModules { get; set; }
     public Func<string, CancellationToken, Task<ModuleDetail>>? GetModule { get; set; }
     public Func<ModuleRegistryQuery, CancellationToken, Task<ModuleRegistryPage>>? QueryModuleRegistry { get; set; }
+    public Func<bool, CancellationToken, Task<ApplicationInstallTriggerSnapshot>>? QueryApplicationInstallTriggers { get; set; }
     public Func<ModuleInstallRequest, CancellationToken, Task<ModuleInstallPlanView>>? PlanModuleInstall { get; set; }
     public Func<ModuleInstallRequest, ConsentGrant, string?, CancellationToken, Task<OperationHandle<ModuleInstallOutcome>>>? InstallModule { get; set; }
     public Func<OverviewQuery?, CancellationToken, Task<OverviewSnapshot>>? GetOverview { get; set; }
@@ -379,6 +380,11 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
         QueryModuleRegistry?.Invoke(query ?? new ModuleRegistryQuery(), ct)
         ?? throw new NotSupportedException("QueryModuleRegistryAsync is not configured.");
 
+    public Task<ApplicationInstallTriggerSnapshot> QueryApplicationInstallTriggersAsync(
+        bool refresh = false, CancellationToken ct = default) =>
+        QueryApplicationInstallTriggers?.Invoke(refresh, ct)
+        ?? throw ApplicationTriggersUnavailable();
+
     public Task<ModuleInstallPlanView> PlanModuleInstallAsync(
         ModuleInstallRequest request, CancellationToken ct = default) =>
         PlanModuleInstall?.Invoke(request, ct)
@@ -399,5 +405,14 @@ internal sealed class ScriptedApplicationApi : IApplicationApi
             new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["capability"] = "modules",
+            }));
+
+    private static ApiException ApplicationTriggersUnavailable() =>
+        new(new ApiError(
+            ApiErrorCodes.CapabilityUnavailable,
+            "Application-install trigger snapshots are not provided by this scripted application API.",
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["capability"] = "application-triggers",
             }));
 }

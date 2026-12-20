@@ -632,6 +632,7 @@ internal static class DaemonCallClassification
                 or GetSettingsCall or GetSettingCall or GetLocalIdentityCall
                 or GetOperationOutcomeCall or WatchOperationCall or WatchStateCall
                 or QueryModulesCall or GetModuleCall or QueryModuleRegistryCall
+                or QueryApplicationInstallTriggersCall
                 or PlanModuleInstallCall
                 or QueryInstanceDiagnosticsCall or GetLastInstanceDiagnosticsCall
                 or ReadInstanceLogCall

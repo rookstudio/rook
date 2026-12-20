@@ -578,6 +578,16 @@ public sealed class ProxyMappingTests
                 page);
         }
         {
+            var snapshot = ClientTestData.ApplicationInstallTriggers(fromCache: true);
+            await ReplyCaseAsync<ApplicationInstallTriggersReply, ApplicationInstallTriggerSnapshot>(
+                covered,
+                nameof(DaemonClient.QueryApplicationInstallTriggersAsync),
+                new QueryApplicationInstallTriggersCall(true),
+                new ApplicationInstallTriggersReply(snapshot),
+                client => client.QueryApplicationInstallTriggersAsync(refresh: true),
+                snapshot);
+        }
+        {
             var request = new ModuleInstallRequest(
                 "external-sample",
                 Version: "2.0.0",

@@ -1,4 +1,4 @@
-using System.Collections.Frozen;
+using Re.Product.Api;
 
 namespace Re.Platform.Local;
 
@@ -8,69 +8,29 @@ namespace Re.Platform.Local;
 public static class ApplicationTriggerIds
 {
     /// <summary>The Steam application-installed trigger.</summary>
-    public const string AppInstalledSteam = "app-installed:steam";
+    public const string AppInstalledSteam = ApplicationInstallTriggerVocabulary.AppInstalledSteam;
 
     /// <summary>The Discord application-installed trigger.</summary>
-    public const string AppInstalledDiscord = "app-installed:discord";
+    public const string AppInstalledDiscord = ApplicationInstallTriggerVocabulary.AppInstalledDiscord;
 
     /// <summary>The Epic Games Launcher application-installed trigger.</summary>
-    public const string AppInstalledEpic = "app-installed:epic";
+    public const string AppInstalledEpic = ApplicationInstallTriggerVocabulary.AppInstalledEpic;
 
     /// <summary>Maximum trigger entries a single registry offer may declare.</summary>
     public const int MaximumPerOffer = 8;
 
     /// <summary>Maximum length of one trigger token.</summary>
-    public const int MaximumLength = 64;
+    public const int MaximumLength = ApplicationInstallTriggerSnapshot.MaximumTriggerLength;
 
     /// <summary>The closed vocabulary in canonical ordinal order.</summary>
-    public static IReadOnlyList<string> All { get; } =
-    [
-        AppInstalledDiscord,
-        AppInstalledEpic,
-        AppInstalledSteam,
-    ];
-
-    private static readonly FrozenSet<string> Known = All.ToFrozenSet(StringComparer.Ordinal);
+    public static IReadOnlyList<string> All => ApplicationInstallTriggerVocabulary.All;
 
     /// <summary>True when <paramref name="trigger"/> is one of the closed known trigger tokens.</summary>
     public static bool IsKnown(string? trigger) =>
-        trigger is not null && Known.Contains(trigger);
+        ApplicationInstallTriggerVocabulary.IsKnown(trigger);
 
     /// <summary>True when <paramref name="trigger"/> follows the bounded lower-case
     /// <c>namespace:name</c> token grammar, regardless of whether it is in the known vocabulary.</summary>
-    public static bool IsValidToken(string? trigger)
-    {
-        if (trigger is null || trigger.Length is 0 or > MaximumLength)
-            return false;
-        var segmentStart = true;
-        var sawSeparator = false;
-        foreach (var character in trigger)
-        {
-            if (character == ':')
-            {
-                if (segmentStart)
-                    return false;
-                segmentStart = true;
-                sawSeparator = true;
-                continue;
-            }
-
-            if (segmentStart)
-            {
-                if (!char.IsAsciiLetterLower(character))
-                    return false;
-                segmentStart = false;
-                continue;
-            }
-
-            if (!char.IsAsciiLetterLower(character)
-                && !char.IsAsciiDigit(character)
-                && character != '-')
-            {
-                return false;
-            }
-        }
-
-        return sawSeparator && !segmentStart;
-    }
+    public static bool IsValidToken(string? trigger) =>
+        ApplicationInstallTriggerVocabulary.IsValidToken(trigger);
 }

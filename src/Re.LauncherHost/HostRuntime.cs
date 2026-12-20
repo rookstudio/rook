@@ -51,6 +51,8 @@ internal sealed class HostRuntime : IDisposable
     private bool _daemonHostPrepared;
     private bool _moduleRecoveryAttempted;
     private string? _moduleRecoveryResult;
+    private readonly object _installDetectorGate = new();
+    private ApplicationInstallDetector? _applicationInstallDetector;
 
     internal required string[] Args { get; init; }
     internal required LauncherHostOptions Options { get; init; }
@@ -688,7 +690,8 @@ internal sealed class HostRuntime : IDisposable
         ReconciliationWorkflow? moduleReconciliation = null,
         LaunchWorkflow? moduleLaunch = null,
         LaunchExtensionRegistry? moduleLaunchExtensions = null,
-        Action<ModuleServices>? configureServices = null)
+        Action<ModuleServices>? configureServices = null,
+        TimeProvider? timeProvider = null)
     {
         var services = new ModuleServices();
         if (moduleLaunchExtensions is not null)
@@ -743,13 +746,23 @@ internal sealed class HostRuntime : IDisposable
         services.Provide(new ShareHttpClient(FeedHttp));
         // Platform seams a game reads instead of calling System.Environment/Process directly. The
         // Re.Platform.Local adapters are host-owned and seeded once, like the store and job runner.
-        services.Provide<TimeProvider>(TimeProvider.System);
-        services.Provide<IPlatformEnvironment>(new SystemPlatformEnvironment());
-        services.Provide<IPlatformPaths>(Paths.ProfileRoot is not null
+        var hostTime = timeProvider ?? TimeProvider.System;
+        var platformEnvironment = new SystemPlatformEnvironment();
+        var platformPaths = Paths.ProfileRoot is not null
             ? SystemPlatformPaths.FromProfileRoot(Paths)
             : Paths.PortableRoot is null
                 ? SystemPlatformPaths.FromEnvironment()
-                : SystemPlatformPaths.FromPortableRoot(Paths));
+                : SystemPlatformPaths.FromPortableRoot(Paths);
+        services.Provide<TimeProvider>(hostTime);
+        services.Provide<IPlatformEnvironment>(platformEnvironment);
+        services.Provide<IPlatformPaths>(platformPaths);
+        // One lazy, read-only detector per host runtime. It probes only when the typed trigger
+        // query runs; constructing the service performs no filesystem or process probe.
+        var installDetector = GetOrCreateApplicationInstallDetector(
+            platformEnvironment, platformPaths, hostTime);
+        services.Provide<IApplicationInstallDetector>(installDetector);
+        services.Provide<IApplicationTriggerSource>(
+            new ApplicationInstallTriggerSource(installDetector));
         services.Provide<IHostInfo>(
             new HostInfo(ResolveCommandExecutable(), Paths, daemonMode));
         services.Provide<IProcessQuery>(ProcessQuery);
@@ -778,6 +791,18 @@ internal sealed class HostRuntime : IDisposable
         // module, but cannot replace paths, the product store, the job runner or account providers.
         services.Seal();
         return services;
+    }
+
+    private ApplicationInstallDetector GetOrCreateApplicationInstallDetector(
+        IPlatformEnvironment environment,
+        IPlatformPaths paths,
+        TimeProvider time)
+    {
+        lock (_installDetectorGate)
+        {
+            return _applicationInstallDetector ??= new ApplicationInstallDetector(
+                environment, paths, time);
+        }
     }
 
     // A module reads its own deployment key from this bag; the composition root does not enumerate

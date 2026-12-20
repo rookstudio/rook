@@ -18,8 +18,10 @@ public static class ApplicationApiVersion
     /// <summary>Minor contract version understood by this assembly. Minor 1 added the read-only
     /// typed diagnostics surface (<see cref="IDiagnosticsApi"/>); minor 2 adds the typed module
     /// install plan and operation surface over signed registry and verified official-addon
-    /// inventory authorities. Both additions are wire-compatible with earlier minor readers.</summary>
-    public const int Minor = 2;
+    /// inventory authorities; minor 3 adds the bounded application-install trigger snapshot query
+    /// over the host's lazy cached presence detector. All additions are wire-compatible with
+    /// earlier minor readers.</summary>
+    public const int Minor = 3;
 
     /// <summary>The stable contract id a daemon handshake carries.</summary>
     public const string Contract = "re.application";

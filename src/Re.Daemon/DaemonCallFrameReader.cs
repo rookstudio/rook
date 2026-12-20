@@ -73,6 +73,7 @@ internal static class DaemonCallFrameReader
             "query-modules",
             "get-module",
             "query-module-registry",
+            "query-application-install-triggers",
             "plan-module-install",
             // Operation starts.
             "select-target",

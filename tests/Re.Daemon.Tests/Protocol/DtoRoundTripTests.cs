@@ -16,7 +16,7 @@ public sealed class DtoRoundTripTests
     [Fact]
     public async Task Every_daemon_call_roundtrips_with_its_stable_discriminator()
     {
-        ProtocolTestData.Calls.Should().HaveCount(74, "68 API calls plus 6 control calls");
+        ProtocolTestData.Calls.Should().HaveCount(75, "69 API calls plus 6 control calls");
         ProtocolTestData.Calls.Select(entry => entry.Type).Should().OnlyHaveUniqueItems();
         ProtocolTestData.Calls.Select(entry => entry.Call.GetType()).Should().OnlyHaveUniqueItems();
 
@@ -35,7 +35,7 @@ public sealed class DtoRoundTripTests
     [Fact]
     public async Task Every_daemon_reply_roundtrips_with_its_stable_discriminator()
     {
-        ProtocolTestData.Replies.Should().HaveCount(45);
+        ProtocolTestData.Replies.Should().HaveCount(46);
         ProtocolTestData.Replies.Select(entry => entry.Type).Should().OnlyHaveUniqueItems();
         ProtocolTestData.Replies.Select(entry => entry.Reply.GetType()).Should().OnlyHaveUniqueItems();
 
@@ -70,6 +70,32 @@ public sealed class DtoRoundTripTests
             bodyBytes,
             frame.Payload,
             DaemonProtocolJsonContext.Default.DaemonReply);
+    }
+
+    [Fact]
+    public void Trigger_snapshot_missing_and_null_triggers_normalize_in_both_contexts()
+    {
+        foreach (var json in new[]
+                 {
+                     """{}""",
+                     """{"triggers":null,"observedAt":"2026-12-17T10:00:00+00:00","fromCache":true}""",
+                 })
+        {
+            var application = JsonSerializer.Deserialize(
+                json, ApplicationApiJsonContext.Default.ApplicationInstallTriggerSnapshot);
+            var daemon = JsonSerializer.Deserialize(
+                json, DaemonProtocolJsonContext.Default.ApplicationInstallTriggerSnapshot);
+            application.Should().NotBeNull();
+            daemon.Should().NotBeNull();
+            application!.Triggers.Should().NotBeNull().And.BeEmpty();
+            daemon!.Triggers.Should().NotBeNull().And.BeEmpty();
+            Encoding.UTF8.GetString(JsonSerializer.SerializeToUtf8Bytes(
+                    application, ApplicationApiJsonContext.Default.ApplicationInstallTriggerSnapshot))
+                .Should().Contain("\"triggers\":[]");
+            Encoding.UTF8.GetString(JsonSerializer.SerializeToUtf8Bytes(
+                    daemon, DaemonProtocolJsonContext.Default.ApplicationInstallTriggerSnapshot))
+                .Should().Contain("\"triggers\":[]");
+        }
     }
 
     [Fact]

@@ -53,6 +53,7 @@ namespace Re.Daemon.Protocol;
 [JsonDerivedType(typeof(QueryModulesCall), "query-modules")]
 [JsonDerivedType(typeof(GetModuleCall), "get-module")]
 [JsonDerivedType(typeof(QueryModuleRegistryCall), "query-module-registry")]
+[JsonDerivedType(typeof(QueryApplicationInstallTriggersCall), "query-application-install-triggers")]
 [JsonDerivedType(typeof(PlanModuleInstallCall), "plan-module-install")]
 // Operation starts, each carrying a client-supplied idempotency key.
 [JsonDerivedType(typeof(SelectTargetCall), "select-target")]
@@ -354,6 +355,10 @@ public sealed record GetModuleCall([property: JsonRequired] string ModuleId) : D
 
 /// <summary>Reads and verifies signed module registry offers without installing.</summary>
 public sealed record QueryModuleRegistryCall(ModuleRegistryQuery? Query) : DaemonCall;
+
+/// <summary>Reads the host's bounded application-install trigger snapshot.</summary>
+public sealed record QueryApplicationInstallTriggersCall(
+    [property: JsonRequired] bool Refresh) : DaemonCall;
 
 /// <summary>Plans one typed module install without committing package state.</summary>
 public sealed record PlanModuleInstallCall(

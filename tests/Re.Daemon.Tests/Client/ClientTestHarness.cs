@@ -916,6 +916,13 @@ internal static class ClientTestData
             ],
             HiddenForPlatform: 1);
 
+    internal static ApplicationInstallTriggerSnapshot ApplicationInstallTriggers(
+        bool fromCache = false) =>
+        new(
+            ["app-installed:discord", "app-installed:steam"],
+            At,
+            fromCache);
+
     internal static LaunchOutcome Launch() =>
         new(true, true, true, 0, null, "consent", null, [], null, false, [], "session-1", false);
 

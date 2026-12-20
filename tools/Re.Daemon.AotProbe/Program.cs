@@ -61,6 +61,35 @@ if (decodedCall is not QueryModulesCall { Query.IncludeHealth: false })
     return 1;
 }
 
+var triggerCall = new QueryApplicationInstallTriggersCall(true);
+var triggerCallBytes = JsonSerializer.SerializeToUtf8Bytes(
+    triggerCall, DaemonProtocolJsonContext.Default.DaemonCall);
+var decodedTriggerCall = JsonSerializer.Deserialize(
+    triggerCallBytes, DaemonProtocolJsonContext.Default.DaemonCall);
+if (decodedTriggerCall is not QueryApplicationInstallTriggersCall { Refresh: true })
+{
+    Console.Error.WriteLine("daemon-aot-probe: trigger query round-trip failed");
+    return 1;
+}
+
+var triggerSnapshot = new ApplicationInstallTriggerSnapshot(
+    ["app-installed:steam"], DateTimeOffset.UnixEpoch, FromCache: true);
+var triggerReply = new ApplicationInstallTriggersReply(triggerSnapshot);
+var triggerReplyBytes = JsonSerializer.SerializeToUtf8Bytes(
+    triggerReply, DaemonProtocolJsonContext.Default.DaemonReply);
+var decodedTriggerReply = JsonSerializer.Deserialize(
+    triggerReplyBytes, DaemonProtocolJsonContext.Default.DaemonReply);
+if (decodedTriggerReply is not ApplicationInstallTriggersReply
+    {
+        Value.Triggers: [var triggerId],
+        Value.FromCache: true,
+    }
+    || triggerId != "app-installed:steam")
+{
+    Console.Error.WriteLine("daemon-aot-probe: trigger snapshot reply round-trip failed");
+    return 1;
+}
+
 var ackCursor = new StateCursor(3, "catalog-1", "epoch-1");
 var ackCall = new AcknowledgeResyncCall(ackCursor);
 var ackCallBytes = JsonSerializer.SerializeToUtf8Bytes(

@@ -237,6 +237,114 @@ public sealed class ModulesApiTests
     }
 
     [Fact]
+    public async Task Query_application_install_triggers_canonicalizes_and_fails_closed()
+    {
+        var source = new FakeApplicationTriggerSource
+        {
+            Snapshot = new ApplicationInstallTriggerSnapshot(
+                [
+                    "app-installed:steam",
+                    " app-installed:discord ",
+                    "app-installed:steam",
+                    "app-installed:future",
+                    "",
+                    "/etc/passwd",
+                    new string('a', 65),
+                ],
+                At,
+                FromCache: true),
+        };
+        var runtime = TriggerRuntime(source);
+
+        var snapshot = await runtime.Api.QueryApplicationInstallTriggersAsync();
+
+        snapshot.Triggers.Should().Equal("app-installed:discord", "app-installed:steam");
+        snapshot.ObservedAt.Should().Be(At);
+        snapshot.FromCache.Should().BeTrue();
+        source.LastRefresh.Should().BeFalse();
+        source.Calls.Should().Be(1);
+
+        await runtime.Api.QueryApplicationInstallTriggersAsync(refresh: true);
+        source.LastRefresh.Should().BeTrue();
+        source.Calls.Should().Be(2);
+
+        var json = JsonSerializer.SerializeToUtf8Bytes(
+            snapshot, ApplicationApiJsonContext.Default.ApplicationInstallTriggerSnapshot);
+        var decoded = JsonSerializer.Deserialize(
+            json, ApplicationApiJsonContext.Default.ApplicationInstallTriggerSnapshot);
+        decoded.Should().NotBeNull();
+        decoded!.Triggers.Should().Equal(snapshot.Triggers);
+        decoded.ObservedAt.Should().Be(snapshot.ObservedAt);
+        decoded.FromCache.Should().BeTrue();
+
+        var missing = TriggerRuntime(source: null);
+        var missingError = () => missing.Api.QueryApplicationInstallTriggersAsync();
+        var unavailable = (await missingError.Should().ThrowAsync<ApiException>()).Which;
+        unavailable.Error.Code.Should().Be(ApiErrorCodes.CapabilityUnavailable);
+        unavailable.Error.Details!["capability"].Should().Be("application-triggers");
+
+        var failing = TriggerRuntime(new FakeApplicationTriggerSource
+        {
+            Error = new InvalidOperationException(
+                "probe failed /home/secret token=secret-value"),
+        });
+        var failure = () => failing.Api.QueryApplicationInstallTriggersAsync();
+        var mapped = (await failure.Should().ThrowAsync<ApiException>()).Which;
+        mapped.Error.Code.Should().Be(ApiErrorCodes.Failed);
+        mapped.Error.Message.Should().NotContain("secret-value");
+
+        var cancelSource = new FakeApplicationTriggerSource();
+        var cancelledRuntime = TriggerRuntime(cancelSource);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var cancel = () => cancelledRuntime.Api.QueryApplicationInstallTriggersAsync(ct: cts.Token);
+        await cancel.Should().ThrowAsync<OperationCanceledException>();
+        cancelSource.Calls.Should().Be(0);
+    }
+
+    [Fact]
+    public void Trigger_vocabulary_canonicalization_is_order_independent_and_bounded()
+    {
+        var allowed = Enumerable.Range(0, 40)
+            .Select(index => $"app-installed:app-{index:D2}")
+            .ToHashSet(StringComparer.Ordinal);
+        var reversed = allowed.Reverse().ToArray();
+        var permuted = allowed.Reverse().Concat(allowed).ToArray();
+        var expected = allowed
+            .Order(StringComparer.Ordinal)
+            .Take(ApplicationInstallTriggerSnapshot.MaximumTriggers)
+            .ToArray();
+
+        var first = ApplicationInstallTriggerVocabulary.Canonicalize(
+            reversed, allowed, At, false);
+        var second = ApplicationInstallTriggerVocabulary.Canonicalize(
+            permuted, allowed, At, true);
+
+        first.Triggers.Should().Equal(expected);
+        second.Triggers.Should().Equal(expected);
+        second.FromCache.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Trigger_snapshot_missing_and_null_triggers_normalize_in_application_context()
+    {
+        foreach (var json in new[]
+                 {
+                     """{}""",
+                     """{"triggers":null,"observedAt":"2026-12-17T10:00:00+00:00","fromCache":true}""",
+                 })
+        {
+            var decoded = JsonSerializer.Deserialize(
+                json, ApplicationApiJsonContext.Default.ApplicationInstallTriggerSnapshot);
+            decoded.Should().NotBeNull();
+            decoded!.Triggers.Should().NotBeNull().And.BeEmpty();
+            var serialized = JsonSerializer.Serialize(
+                decoded, ApplicationApiJsonContext.Default.ApplicationInstallTriggerSnapshot);
+            serialized.Should().Contain("\"triggers\":[]");
+        }
+    }
+
+    [Fact]
     public async Task Module_queries_preserve_domain_errors_redact_unexpected_errors_and_honor_cancellation()
     {
         var unavailable = Runtime(new FakeModuleCatalogSource
@@ -361,6 +469,15 @@ public sealed class ModulesApiTests
             configure: dependencies =>
             {
                 dependencies.Modules = source;
+                dependencies.Settings = new ApiFakeSettings();
+            });
+
+    private static ApplicationRuntime TriggerRuntime(IApplicationTriggerSource? source) =>
+        ApiFixtures.Runtime(
+            [],
+            configure: dependencies =>
+            {
+                dependencies.ApplicationTriggers = source;
                 dependencies.Settings = new ApiFakeSettings();
             });
 
@@ -800,6 +917,26 @@ public sealed class ModulesApiTests
             if (RegistryError is not null)
                 return Task.FromException<ModuleRegistryObservation>(RegistryError);
             return Task.FromResult(Registry);
+        }
+    }
+
+    private sealed class FakeApplicationTriggerSource : IApplicationTriggerSource
+    {
+        public ApplicationInstallTriggerSnapshot? Snapshot { get; set; } =
+            new([], At, FromCache: false);
+        public Exception? Error { get; set; }
+        public bool? LastRefresh { get; private set; }
+        public int Calls { get; private set; }
+
+        public ApplicationInstallTriggerSnapshot Observe(
+            bool refresh = false, CancellationToken ct = default)
+        {
+            ct.ThrowIfCancellationRequested();
+            Calls++;
+            LastRefresh = refresh;
+            if (Error is not null)
+                throw Error;
+            return Snapshot!;
         }
     }
 

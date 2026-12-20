@@ -63,6 +63,12 @@ public sealed record ApplicationApiDependencies
     /// <c>api.capability-unavailable</c>.</summary>
     public IModuleMutationSource? ModuleMutations { get; set; }
 
+    /// <summary>Host-owned bounded application-install trigger source backing
+    /// <see cref="IModulesApi.QueryApplicationInstallTriggersAsync"/>. Missing fails closed with
+    /// <c>api.capability-unavailable</c>; the host generation wires a lazy cached detector and the
+    /// result is only a discovery suggestion, never consent or authority.</summary>
+    public IApplicationTriggerSource? ApplicationTriggers { get; set; }
+
     /// <summary>The managed content-update workflow.</summary>
     public Re.Application.ContentUpdates.ContentUpdateWorkflow? ContentUpdates { get; set; }
 

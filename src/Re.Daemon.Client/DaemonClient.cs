@@ -808,6 +808,18 @@ public sealed partial class DaemonClient : IApplicationApi, IDaemonControl, IAsy
     }
 
     /// <inheritdoc />
+    public async Task<ApplicationInstallTriggerSnapshot> QueryApplicationInstallTriggersAsync(
+        bool refresh = false, CancellationToken ct = default)
+    {
+        var reply = await CallAsync<ApplicationInstallTriggersReply>(
+            new QueryApplicationInstallTriggersCall(refresh),
+            retryable: true,
+            _options.CallTimeout,
+            ct).ConfigureAwait(false);
+        return reply.Value;
+    }
+
+    /// <inheritdoc />
     public Task<OperationHandle<ModuleInstallOutcome>> InstallModuleAsync(
         ModuleInstallRequest request,
         ConsentGrant consent,

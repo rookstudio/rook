@@ -8,6 +8,7 @@
     <InternalsVisibleTo Include="Re.Cli" />
     <InternalsVisibleTo Include="Re.Module.Accounts" />
     <InternalsVisibleTo Include="Re.Cli.Tests" />
+    <InternalsVisibleTo Include="Re.Application.Tests" />
     <InternalsVisibleTo Include="Re.Modules" />
     <InternalsVisibleTo Include="Re.Modules.Tests" />
     <InternalsVisibleTo Include="rl" />

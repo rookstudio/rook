@@ -295,6 +295,10 @@ internal sealed class DaemonCallDispatcher
             case QueryModuleRegistryCall registry:
                 return Reply(new ModuleRegistryReply(
                     await api.QueryModuleRegistryAsync(registry.Query, ct).ConfigureAwait(false)));
+            case QueryApplicationInstallTriggersCall triggers:
+                return Reply(new ApplicationInstallTriggersReply(
+                    await api.QueryApplicationInstallTriggersAsync(triggers.Refresh, ct)
+                        .ConfigureAwait(false)));
             case PlanModuleInstallCall planInstall:
                 return Reply(new ModuleInstallPlanReply(
                     await api.PlanModuleInstallAsync(planInstall.Request, ct).ConfigureAwait(false)));

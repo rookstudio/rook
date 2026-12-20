@@ -43,6 +43,21 @@ public sealed partial class ApplicationApi
     }
 
     /// <inheritdoc />
+    public Task<ApplicationInstallTriggerSnapshot> QueryApplicationInstallTriggersAsync(
+        bool refresh = false,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        return GuardAsync(token =>
+        {
+            var source = Require(_deps.ApplicationTriggers, "application-triggers");
+            var observed = source.Observe(refresh, token);
+            token.ThrowIfCancellationRequested();
+            return Task.FromResult(CanonicalizeTriggerSnapshot(observed));
+        }, ct);
+    }
+
+    /// <inheritdoc />
     public Task<ModuleDetail> GetModuleAsync(
         string moduleId,
         CancellationToken ct = default)
@@ -306,5 +321,21 @@ public sealed partial class ApplicationApi
                 observation.Sources,
                 observation.HiddenForPlatform);
         }, ct);
+    }
+
+    private static ApplicationInstallTriggerSnapshot CanonicalizeTriggerSnapshot(
+        ApplicationInstallTriggerSnapshot? snapshot)
+    {
+        if (snapshot is null)
+        {
+            throw new ApiException(new ApiError(
+                ApiErrorCodes.Failed,
+                "The application-install trigger source returned no snapshot."));
+        }
+
+        return ApplicationInstallTriggerVocabulary.Canonicalize(
+            snapshot.Triggers,
+            snapshot.ObservedAt,
+            snapshot.FromCache);
     }
 }

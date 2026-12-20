@@ -1038,6 +1038,10 @@ The typed daemon application API also exposes a plan-first official module insta
 consent grant, reuses the journaled management staging/commit path and reloads the daemon
 generation. Installs accept only a module id plus optional version/range, never a local path or
 arbitrary URL.
+The same typed API exposes `IModulesApi.QueryApplicationInstallTriggersAsync`, returning a bounded,
+ordinal-sorted snapshot of detected closed trigger tokens with its observation time and cache flag;
+the host detector probes lazily only when queried or explicitly refreshed and never exposes paths,
+commands or per-probe observations over the API.
 Third-party executable packages stay guest-only and are refused from in-process activation.
 
 `check` is the publisher gate, not an install: it validates every source entry against the exact

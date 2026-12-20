@@ -784,6 +784,10 @@ internal sealed class HostGeneration : IAsyncDisposable
             ModuleRegistryQuery? query = null, CancellationToken ct = default) =>
             Call(inner => inner.QueryModuleRegistryAsync(query, ct));
 
+        public Task<ApplicationInstallTriggerSnapshot> QueryApplicationInstallTriggersAsync(
+            bool refresh = false, CancellationToken ct = default) =>
+            Call(inner => inner.QueryApplicationInstallTriggersAsync(refresh, ct));
+
         public Task<ModuleInstallPlanView> PlanModuleInstallAsync(
             ModuleInstallRequest request, CancellationToken ct = default) =>
             Call(inner => inner.PlanModuleInstallAsync(request, ct));

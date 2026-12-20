@@ -71,6 +71,7 @@ namespace Re.Daemon.Protocol;
 [JsonSerializable(typeof(QueryModulesCall))]
 [JsonSerializable(typeof(GetModuleCall))]
 [JsonSerializable(typeof(QueryModuleRegistryCall))]
+[JsonSerializable(typeof(QueryApplicationInstallTriggersCall))]
 [JsonSerializable(typeof(PlanModuleInstallCall))]
 [JsonSerializable(typeof(SelectTargetCall))]
 [JsonSerializable(typeof(CreateTargetCall))]
@@ -137,6 +138,7 @@ namespace Re.Daemon.Protocol;
 [JsonSerializable(typeof(ModulesReply))]
 [JsonSerializable(typeof(ModuleDetailReply))]
 [JsonSerializable(typeof(ModuleRegistryReply))]
+[JsonSerializable(typeof(ApplicationInstallTriggersReply))]
 [JsonSerializable(typeof(ModuleInstallPlanReply))]
 [JsonSerializable(typeof(OperationStartedReply))]
 [JsonSerializable(typeof(OperationOutcomeReply))]
@@ -313,4 +315,5 @@ namespace Re.Daemon.Protocol;
 [JsonSerializable(typeof(ModuleInstallRequest))]
 [JsonSerializable(typeof(ModuleInstallPlanView))]
 [JsonSerializable(typeof(ModuleInstallOutcome))]
+[JsonSerializable(typeof(ApplicationInstallTriggerSnapshot))]
 public sealed partial class DaemonProtocolJsonContext : JsonSerializerContext;

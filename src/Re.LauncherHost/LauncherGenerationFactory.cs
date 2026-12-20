@@ -208,7 +208,8 @@ internal static class LauncherGenerationFactory
                 moduleHost: moduleHost,
                 moduleReconciliation: moduleReconciliation,
                 moduleLaunch: launch,
-                moduleLaunchExtensions: launchExtensions);
+                moduleLaunchExtensions: launchExtensions,
+                timeProvider: time);
             loaded = runtime.ReleaseInventoryError is null
                 ? LauncherModuleLoader.Load(
                     runtime.ModuleDeployment.LoadRoots,
@@ -452,6 +453,7 @@ internal static class LauncherGenerationFactory
                 () => launcher.Core.State.Snapshot().CatalogGeneration,
                 reloadModuleInstall,
                 isModuleLoadedInCurrentGeneration),
+            ApplicationTriggers = services.Find<IApplicationTriggerSource>(),
             CatalogGeneration = generation.CatalogSnapshot.Generation,
             CatalogDigest = generation.CatalogSnapshot.Digest,
             TrustMode = generation.TrustMode,

@@ -142,6 +142,7 @@ internal static class ProtocolTestData
             (new QueryModulesCall(new ModulesQuery(true, page)), "query-modules"),
             (new GetModuleCall("external-sample"), "get-module"),
             (new QueryModuleRegistryCall(new ModuleRegistryQuery(false, page)), "query-module-registry"),
+            (new QueryApplicationInstallTriggersCall(true), "query-application-install-triggers"),
             (new PlanModuleInstallCall(new ModuleInstallRequest("external-sample", Version: "1.0.0", Range: ">=1.0.0")), "plan-module-install"),
             (new SelectTargetCall(new TargetSelectCommand("game", "target", consent), idempotency), "select-target"),
             (new CreateTargetCall(new GameTargetCreateCommand("game", "name", GameTargetKind.Profile, new Dictionary<string, string> { ["k"] = "v" }, consent), idempotency), "create-target"),
@@ -271,6 +272,7 @@ internal static class ProtocolTestData
             (new ModulesReply(ClientTestData.ModulesPage()), "modules"),
             (new ModuleDetailReply(ClientTestData.ModuleDetail()), "module-detail"),
             (new ModuleRegistryReply(ClientTestData.ModuleRegistryPage()), "module-registry"),
+            (new ApplicationInstallTriggersReply(ClientTestData.ApplicationInstallTriggers(fromCache: true)), "application-install-triggers"),
             (new ModuleInstallPlanReply(new ModuleInstallPlanView(
                 "module-plan-install:0123456789abcdef",
                 "module-plan-hash",

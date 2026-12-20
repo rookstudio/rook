@@ -47,6 +47,7 @@ namespace Re.Daemon.Protocol;
 [JsonDerivedType(typeof(ModulesReply), "modules")]
 [JsonDerivedType(typeof(ModuleDetailReply), "module-detail")]
 [JsonDerivedType(typeof(ModuleRegistryReply), "module-registry")]
+[JsonDerivedType(typeof(ApplicationInstallTriggersReply), "application-install-triggers")]
 [JsonDerivedType(typeof(ModuleInstallPlanReply), "module-install-plan")]
 // Operation start, outcome and stream-open replies.
 [JsonDerivedType(typeof(OperationStartedReply), "operation-started")]
@@ -178,6 +179,10 @@ public sealed record ModuleDetailReply([property: JsonRequired] ModuleDetail Val
 /// <summary>One bounded page of verified signed module registry offers and install/update comparison.</summary>
 public sealed record ModuleRegistryReply(
     [property: JsonRequired] ModuleRegistryPage Value) : DaemonReply;
+
+/// <summary>Bounded snapshot of detected closed application-install trigger ids.</summary>
+public sealed record ApplicationInstallTriggersReply(
+    [property: JsonRequired] ApplicationInstallTriggerSnapshot Value) : DaemonReply;
 
 /// <summary>Read-only typed module install preflight and its resolved offer identity.</summary>
 public sealed record ModuleInstallPlanReply(

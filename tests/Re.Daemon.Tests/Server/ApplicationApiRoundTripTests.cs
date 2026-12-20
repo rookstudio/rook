@@ -7,6 +7,7 @@ using Re.Daemon.Protocol;
 using Re.Daemon.Tests.Client;
 using Re.Daemon.Tests.Protocol;
 using Re.LauncherHost;
+using Re.Platform.Local;
 using Re.Product;
 using Re.Product.Api;
 
@@ -20,6 +21,10 @@ public sealed class ApplicationApiRoundTripTests
     [Fact]
     public async Task Every_closed_call_discriminator_maps_to_a_typed_reply_or_domain_error()
     {
+        var missing = Path.Combine(
+            Path.GetTempPath(), "rook-trigger-absent-" + Guid.NewGuid().ToString("N"));
+        using var triggerEnvironment = ApplicationInstallTriggerTestEnvironment.Acquire(
+            missing, missing + "-discord", missing + "-epic");
         await using var fixture = await ServerFixture.CreateAsync();
         await fixture.StartServerAsync();
         await using var raw = await RawDaemonClient.ConnectAsync(fixture.EndpointPaths);
@@ -290,6 +295,57 @@ public sealed class ApplicationApiRoundTripTests
         offer.Dependencies.Should().BeEmpty();
         registry.Sources.Should().ContainSingle(
             source => source.Name == "Fixture Registry");
+    }
+
+    [Fact]
+    public async Task Daemon_client_roundtrips_application_install_triggers_and_refresh_flag()
+    {
+        var root = Directory.CreateTempSubdirectory("rook-daemon-triggers-").FullName;
+        try
+        {
+            var steam = Directory.CreateDirectory(Path.Combine(root, "steam")).FullName;
+            using var triggerEnvironment = ApplicationInstallTriggerTestEnvironment.Acquire(
+                steam,
+                Path.Combine(root, "missing-discord"),
+                Path.Combine(root, "missing-epic"));
+            await using var fixture = await ServerFixture.CreateAsync();
+            await fixture.StartServerAsync();
+            await using var client = fixture.CreateClient();
+
+            var first = await client.QueryApplicationInstallTriggersAsync().WaitAsync(Timeout);
+            first.Triggers.Should().Equal(ApplicationTriggerIds.AppInstalledSteam);
+            first.FromCache.Should().BeFalse();
+
+            var cached = await client.QueryApplicationInstallTriggersAsync().WaitAsync(Timeout);
+            cached.Triggers.Should().Equal(ApplicationTriggerIds.AppInstalledSteam);
+            cached.FromCache.Should().BeTrue();
+            cached.ObservedAt.Should().Be(first.ObservedAt);
+
+            Directory.Delete(steam);
+            var refreshed = await client.QueryApplicationInstallTriggersAsync(refresh: true)
+                .WaitAsync(Timeout);
+            refreshed.Triggers.Should().BeEmpty();
+            refreshed.FromCache.Should().BeFalse();
+
+            await using var raw = await RawDaemonClient.ConnectAsync(fixture.EndpointPaths);
+            raw.Hello.Should().NotBeNull();
+            var rawReply = await raw.CallAsync(
+                905, new QueryApplicationInstallTriggersCall(false)).WaitAsync(Timeout);
+            rawReply.Should().BeOfType<ApplicationInstallTriggersReply>()
+                .Which.Value.Triggers.Should().BeEmpty();
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(root))
+                    Directory.Delete(root, recursive: true);
+            }
+            catch (Exception exception) when (exception is IOException
+                or UnauthorizedAccessException)
+            {
+            }
+        }
     }
 
     [Fact]

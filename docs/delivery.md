@@ -222,6 +222,14 @@ while the previous generation keeps serving; a reload failure leaves the previou
 state identity and disk catalog pointer current and returns a typed installed-but-not-activated
 outcome.
 
+**Application-install trigger snapshot.** `IModulesApi.QueryApplicationInstallTriggersAsync`
+returns the host's bounded, ordinal-sorted snapshot of detected closed application-install trigger
+tokens with its observation time and cache flag (`refresh: true` bypasses a fresh TTL cache). The
+host owns one lazy, cached, read-only detector per runtime; it never probes at startup, starts no
+process and carries no paths, commands or per-probe observations across the typed API. Triggers are
+advisory discovery suggestions only and never authorize installation or execution. A runtime
+without the trigger source fails closed with `api.capability-unavailable`.
+
 ## Version axes
 
 | Axis | Owner | Rule |

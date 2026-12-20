@@ -26,7 +26,84 @@ public static class GuestCapabilityNames
 
     /// <summary><see cref="IExternalStoreGame"/>.</summary>
     public const string ExternalStore = "externalStore";
+
+    /// <summary><see cref="IBackupGame"/>.</summary>
+    public const string Backup = "backup";
+
+    /// <summary><see cref="ISaveGame"/>.</summary>
+    public const string Save = "save";
+
+    /// <summary><see cref="IContentGame"/>.</summary>
+    public const string Content = "content";
+
+    /// <summary><see cref="IContentApply"/>.</summary>
+    public const string ContentApply = "contentApply";
+
+    /// <summary><see cref="IContentEdit"/>.</summary>
+    public const string ContentEdit = "contentEdit";
+
+    /// <summary><see cref="IContentConflictKindSource"/>.</summary>
+    public const string ContentConflict = "contentConflict";
+
+    /// <summary><see cref="IContentUpdate"/>.</summary>
+    public const string ContentUpdate = "contentUpdate";
+
+    /// <summary><see cref="IContentDeployment"/>.</summary>
+    public const string ContentDeployment = "contentDeployment";
+
+    /// <summary><see cref="IContentDeploymentIngest"/>.</summary>
+    public const string ContentDeploymentIngest = "contentDeploymentIngest";
+
+    /// <summary><see cref="IContentInstaller"/>.</summary>
+    public const string ContentInstaller = "contentInstaller";
+
+    /// <summary><see cref="IContentPackLifecycle"/>.</summary>
+    public const string ContentPack = "contentPack";
+
+    /// <summary><see cref="IGameTargetSwitch"/>.</summary>
+    public const string TargetSwitch = "targetSwitch";
+
+    /// <summary><see cref="IGameTargetLifecycle"/>.</summary>
+    public const string TargetLifecycle = "targetLifecycle";
+
+    /// <summary><see cref="IGameVersions"/>.</summary>
+    public const string GameVersions = "gameVersions";
+
+    /// <summary>Every stable capability token in registration-summary interface order.</summary>
+    public static IReadOnlyList<string> All { get; } =
+    [
+        Update,
+        Verify,
+        Diagnostics,
+        Capture,
+        ExternalStore,
+        Backup,
+        Save,
+        Content,
+        ContentApply,
+        ContentEdit,
+        ContentConflict,
+        ContentUpdate,
+        ContentDeployment,
+        ContentDeploymentIngest,
+        ContentInstaller,
+        ContentPack,
+        TargetSwitch,
+        TargetLifecycle,
+        GameVersions,
+    ];
+
+    /// <summary>True when <paramref name="capability"/> is one of the stable capability tokens.</summary>
+    public static bool IsKnown(string? capability) => capability is
+        Update or Verify or Diagnostics or Capture or ExternalStore
+        or Backup or Save or Content or ContentApply or ContentEdit or ContentConflict
+        or ContentUpdate or ContentDeployment or ContentDeploymentIngest or ContentInstaller
+        or ContentPack or TargetSwitch or TargetLifecycle or GameVersions;
 }
+
+/// <summary>One game-code to stable conflict-kind alias reported by
+/// <see cref="IContentConflictKindSource"/> in the bounded summary metadata.</summary>
+public sealed record ContentConflictAlias(string GameCode, string Kind);
 
 /// <summary>Metadata for one game contribution in the registration snapshot. The owner plugin id
 /// is the one passed to <c>AddGame(game, owner)</c>, or null for <c>AddGame(game)</c>.</summary>
@@ -45,6 +122,14 @@ public sealed record GuestGameSummary(
     /// <summary>The game's <see cref="IExternalStoreGame.ExternalStores"/> value when it
     /// implements <see cref="IExternalStoreGame"/>; empty otherwise.</summary>
     public IReadOnlyList<string> ExternalStores { get; init; } = [];
+
+    /// <summary>The game's <see cref="IContentEdit.Edits"/> value when it implements
+    /// <see cref="IContentEdit"/>; null otherwise.</summary>
+    public ContentEditView? ContentEdit { get; init; }
+
+    /// <summary>The game's <see cref="IContentConflictKindSource.ConflictKindMap"/> aliases when
+    /// it implements <see cref="IContentConflictKindSource"/>; null otherwise.</summary>
+    public IReadOnlyList<ContentConflictAlias>? ConflictKinds { get; init; }
 }
 
 /// <summary>Builds bounded game metadata from the actual registered game object.</summary>
@@ -55,9 +140,12 @@ internal static class GuestGameSummaryBuilder
 
     internal static GuestGameSummary Create(IGameStatus game, string? ownerPluginId)
     {
-        var capabilities = new List<string>(5);
+        ArgumentNullException.ThrowIfNull(game);
+        var capabilities = new List<string>(GuestCapabilityNames.All.Count);
         var requiresCurrentVersion = false;
         IReadOnlyList<string> externalStores = [];
+        ContentEditView? contentEdit = null;
+        IReadOnlyList<ContentConflictAlias>? conflictKinds = null;
         if (game is IGameUpdate update)
         {
             capabilities.Add(GuestCapabilityNames.Update);
@@ -76,12 +164,149 @@ internal static class GuestGameSummaryBuilder
             externalStores = BoundStores(externalStore.ExternalStores);
         }
 
+        if (game is IBackupGame)
+            capabilities.Add(GuestCapabilityNames.Backup);
+        if (game is ISaveGame)
+            capabilities.Add(GuestCapabilityNames.Save);
+        if (game is IContentGame)
+            capabilities.Add(GuestCapabilityNames.Content);
+        if (game is IContentApply)
+            capabilities.Add(GuestCapabilityNames.ContentApply);
+        if (game is IContentEdit edit)
+        {
+            capabilities.Add(GuestCapabilityNames.ContentEdit);
+            contentEdit = ReadContentEdit(edit, game.Id);
+        }
+
+        if (game is IContentConflictKindSource conflictSource)
+        {
+            capabilities.Add(GuestCapabilityNames.ContentConflict);
+            conflictKinds = ReadConflictKinds(conflictSource, game.Id);
+        }
+
+        if (game is IContentUpdate)
+            capabilities.Add(GuestCapabilityNames.ContentUpdate);
+        if (game is IContentDeployment)
+            capabilities.Add(GuestCapabilityNames.ContentDeployment);
+        if (game is IContentDeploymentIngest)
+            capabilities.Add(GuestCapabilityNames.ContentDeploymentIngest);
+        if (game is IContentInstaller)
+            capabilities.Add(GuestCapabilityNames.ContentInstaller);
+        if (game is IContentPackLifecycle)
+            capabilities.Add(GuestCapabilityNames.ContentPack);
+        if (game is IGameTargetSwitch)
+            capabilities.Add(GuestCapabilityNames.TargetSwitch);
+        if (game is IGameTargetLifecycle)
+            capabilities.Add(GuestCapabilityNames.TargetLifecycle);
+        if (game is IGameVersions)
+            capabilities.Add(GuestCapabilityNames.GameVersions);
+
         return new GuestGameSummary(game.Id, game.DisplayName, ownerPluginId)
         {
             Capabilities = capabilities,
             RequiresCurrentVersion = requiresCurrentVersion,
             ExternalStores = externalStores,
+            ContentEdit = contentEdit,
+            ConflictKinds = conflictKinds,
         };
+    }
+
+    private static ContentEditView ReadContentEdit(IContentEdit edit, string gameId)
+    {
+        ContentEditView? edits;
+        try
+        {
+            edits = edit.Edits;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            throw new GuestModuleLoadException(
+                $"Game '{gameId}' content edit metadata is invalid: {exception.Message}",
+                exception);
+        }
+
+        return edits ?? throw new GuestModuleLoadException(
+            $"Game '{gameId}' returned null content edit metadata.");
+    }
+
+    private static IReadOnlyList<ContentConflictAlias> ReadConflictKinds(
+        IContentConflictKindSource source,
+        string gameId)
+    {
+        ContentConflictKindMap? map;
+        try
+        {
+            map = source.ConflictKindMap;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            throw new GuestModuleLoadException(
+                $"Game '{gameId}' conflict kind metadata is invalid: {exception.Message}",
+                exception);
+        }
+
+        if (map is null)
+        {
+            throw new GuestModuleLoadException(
+                $"Game '{gameId}' returned a null conflict kind map.");
+        }
+
+        IReadOnlyDictionary<string, string>? aliases;
+        try
+        {
+            aliases = map.Aliases;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            throw new GuestModuleLoadException(
+                $"Game '{gameId}' conflict kind aliases are invalid: {exception.Message}",
+                exception);
+        }
+
+        if (aliases is null)
+        {
+            throw new GuestModuleLoadException(
+                $"Game '{gameId}' returned null conflict kind aliases.");
+        }
+
+        if (aliases.Count > GuestContributionLimits.MaxConflictKinds)
+        {
+            throw new GuestModuleLoadException(
+                $"Game '{gameId}' conflict kind map has more than "
+                + $"{GuestContributionLimits.MaxConflictKinds} aliases.");
+        }
+
+        var bounded = new List<ContentConflictAlias>(aliases.Count);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var pair in aliases)
+        {
+            if (string.IsNullOrWhiteSpace(pair.Key)
+                || pair.Key.Length > GuestContributionLimits.MaxConflictKindCodeLength
+                || GuestJson.HasControl(pair.Key))
+            {
+                throw new GuestModuleLoadException(
+                    $"Game '{gameId}' conflict kind map has an invalid game code.");
+            }
+
+            if (!seen.Add(pair.Key))
+            {
+                throw new GuestModuleLoadException(
+                    $"Game '{gameId}' conflict kind map maps code '{pair.Key}' more than once.");
+            }
+
+            if (string.IsNullOrWhiteSpace(pair.Value)
+                || pair.Value.Length > GuestContributionLimits.MaxConflictKindLength
+                || GuestJson.HasControl(pair.Value)
+                || !ContentSortConflictKinds.IsKnown(pair.Value))
+            {
+                throw new GuestModuleLoadException(
+                    $"Game '{gameId}' conflict kind map code '{pair.Key}' maps to an unknown kind.");
+            }
+
+            bounded.Add(new ContentConflictAlias(pair.Key, pair.Value));
+        }
+
+        return bounded;
     }
 
     internal static IReadOnlyList<string> BoundStores(IReadOnlyList<string>? stores)
@@ -131,11 +356,26 @@ public static class GuestContributionLimits
     /// <summary>Maximum display name length.</summary>
     public const int MaxDisplayNameLength = 256;
 
+    /// <summary>Maximum capability tokens reported for one game.</summary>
+    public const int MaxCapabilities = 19;
+
+    /// <summary>Maximum capability token length.</summary>
+    public const int MaxCapabilityTokenLength = 64;
+
     /// <summary>Maximum external stores reported for one game.</summary>
     public const int MaxExternalStores = 16;
 
     /// <summary>Maximum external store name length.</summary>
     public const int MaxExternalStoreNameLength = 128;
+
+    /// <summary>Maximum conflict-kind aliases reported for one game.</summary>
+    public const int MaxConflictKinds = 64;
+
+    /// <summary>Maximum conflict-kind game code length.</summary>
+    public const int MaxConflictKindCodeLength = 128;
+
+    /// <summary>Maximum stable conflict-kind token length.</summary>
+    public const int MaxConflictKindLength = 64;
 
     /// <summary>Maximum doctor finding code or remediation length.</summary>
     public const int MaxFindingCodeLength = 128;

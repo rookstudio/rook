@@ -14,6 +14,7 @@ internal sealed record SandboxGrantCeiling(
     IReadOnlySet<string>? AllowedEndpointNames = null,
     bool AllowState = false,
     bool AllowCache = false,
+    bool AllowWrite = false,
     bool AllowStage = false);
 
 /// <summary>Production planner seam that turns a module's validated noun-scoped declaration into
@@ -90,6 +91,36 @@ internal static class SandboxGrantPlanner
             {
                 if (!grant.Optional)
                     AddDenied($"root grant '{grant.Name}' is denied by the sandbox grant ceiling");
+                continue;
+            }
+
+            if (string.Equals(grant.Access, "write", StringComparison.Ordinal))
+            {
+                if (!string.Equals(
+                        profile.Id,
+                        SandboxProfiles.LinuxX64ManagedId,
+                        StringComparison.Ordinal))
+                {
+                    if (!grant.Optional)
+                    {
+                        AddUnsupported(
+                            $"root grant '{grant.Name}' with access '{grant.Access}' is not supported by profile '{profile.Id}'");
+                    }
+                    continue;
+                }
+
+                if (!resolvedRoots.TryGetValue(grant.Name, out var resolvedWritablePath))
+                {
+                    if (!grant.Optional)
+                    {
+                        AddDenied(
+                            $"root grant '{grant.Name}' has no resolved host path");
+                    }
+                    continue;
+                }
+
+                if (seenWritableRoots.Add(resolvedWritablePath))
+                    addedWritableRoots.Add(resolvedWritablePath);
                 continue;
             }
 
@@ -243,6 +274,11 @@ internal static class SandboxGrantPlanner
             return true;
         if (ceiling.AllowedRootRoles is { } roles && !roles.Contains(grant.Role))
             return true;
+        if (string.Equals(grant.Access, "write", StringComparison.Ordinal)
+            && !ceiling.AllowWrite)
+        {
+            return true;
+        }
         if (string.Equals(grant.Access, "stage", StringComparison.Ordinal)
             && !ceiling.AllowStage)
         {

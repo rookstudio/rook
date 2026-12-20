@@ -6,10 +6,10 @@ namespace Re.Application.Execution;
 public sealed class LaunchOperationWorkflow
 {
     private readonly OperationOrchestrator _orchestrator;
-    private readonly LaunchWorkflow _workflow;
+    private readonly ILaunchWorkflow _workflow;
 
     /// <summary>Creates a GUI-neutral operation decorator over production launch.</summary>
-    public LaunchOperationWorkflow(OperationOrchestrator orchestrator, LaunchWorkflow workflow)
+    public LaunchOperationWorkflow(OperationOrchestrator orchestrator, ILaunchWorkflow workflow)
     {
         _orchestrator = orchestrator ?? throw new ArgumentNullException(nameof(orchestrator));
         _workflow = workflow ?? throw new ArgumentNullException(nameof(workflow));

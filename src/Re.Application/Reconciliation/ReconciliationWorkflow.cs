@@ -8,7 +8,7 @@ using Re.Vocab.Core;
 namespace Re.Application.Reconciliation;
 
 /// <summary>Routes and executes ecosystem reconciliation without depending on a user surface.</summary>
-public sealed class ReconciliationWorkflow
+public sealed class ReconciliationWorkflow : IReconciliationWorkflow
 {
     private readonly PluginHost _host;
     private readonly KernelWorkspace _workspace;

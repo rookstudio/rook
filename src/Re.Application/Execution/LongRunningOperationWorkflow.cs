@@ -7,12 +7,12 @@ namespace Re.Application.Execution;
 public sealed class ReconciliationOperationWorkflow
 {
     private readonly OperationOrchestrator _orchestrator;
-    private readonly ReconciliationWorkflow _workflow;
+    private readonly IReconciliationWorkflow _workflow;
 
     /// <summary>Creates a GUI-neutral operation decorator over production reconciliation.</summary>
     public ReconciliationOperationWorkflow(
         OperationOrchestrator orchestrator,
-        ReconciliationWorkflow workflow)
+        IReconciliationWorkflow workflow)
     {
         _orchestrator = orchestrator ?? throw new ArgumentNullException(nameof(orchestrator));
         _workflow = workflow ?? throw new ArgumentNullException(nameof(workflow));

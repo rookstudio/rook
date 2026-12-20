@@ -181,7 +181,7 @@ public sealed class SandboxGrantsTests
 
     [Theory]
     [InlineData("""{"schemaVersion":1,"roots":[{"name":"r","role":"other","access":"read"}]}""")]
-    [InlineData("""{"schemaVersion":1,"roots":[{"name":"r","role":"game","access":"write"}]}""")]
+    [InlineData("""{"schemaVersion":1,"roots":[{"name":"r","role":"game","access":"read-write"}]}""")]
     [InlineData("""{"schemaVersion":1,"origins":[{"name":"api","host":"example.com"}],"credentials":[{"name":"c","origins":["api"],"usage":"browser"}]}""")]
     [InlineData("""{"schemaVersion":1,"launchables":[{"name":"l","target":"url"}]}""")]
     [InlineData("""{"schemaVersion":1,"endpoints":[{"name":"e","access":"write"}]}""")]
@@ -201,7 +201,8 @@ public sealed class SandboxGrantsTests
             + "{\"name\":\"r3\",\"role\":\"library\",\"access\":\"read\"},"
             + "{\"name\":\"r4\",\"role\":\"runtime\",\"access\":\"read\"},"
             + "{\"name\":\"r5\",\"role\":\"user-config\",\"access\":\"stage\"},"
-            + "{\"name\":\"r6\",\"role\":\"content-store\",\"access\":\"read\"}],"
+            + "{\"name\":\"r6\",\"role\":\"content-store\",\"access\":\"read\"},"
+            + "{\"name\":\"r7\",\"role\":\"instance\",\"access\":\"write\"}],"
             + "\"origins\":[{\"name\":\"api\",\"host\":\"example.com\"}],"
             + "\"credentials\":["
             + "{\"name\":\"c1\",\"origins\":[\"api\"],\"usage\":\"http\"},"
@@ -220,7 +221,7 @@ public sealed class SandboxGrantsTests
             + "{\"name\":\"x2\",\"kind\":\"blob\",\"maxBytes\":1},"
             + "{\"name\":\"x3\",\"kind\":\"root\"}]"));
 
-        grants.Roots.Should().HaveCount(6);
+        grants.Roots.Should().HaveCount(7);
         grants.Credentials.Should().HaveCount(3);
         grants.Launchables.Should().HaveCount(4);
         grants.Endpoints.Should().HaveCount(2);

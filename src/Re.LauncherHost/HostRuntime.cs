@@ -784,7 +784,9 @@ internal sealed class HostRuntime : IDisposable
         services.Provide<IJobs>(Jobs);
         services.Provide(Store);
         services.Provide(moduleReconciliation ?? Reconciliation);
+        services.Provide<IReconciliationWorkflow>(moduleReconciliation ?? Reconciliation);
         services.Provide(moduleLaunch ?? Launch);
+        services.Provide<ILaunchWorkflow>(moduleLaunch ?? Launch);
         services.Provide<IPlayStats>(PlayStats);
         services.Provide<IPlayTracker>(PlayStats);
         configureServices?.Invoke(services);

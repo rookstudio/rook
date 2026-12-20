@@ -16,15 +16,14 @@ internal sealed record GuestProcessSessionSnapshot(
 /// operation is an owner-scoped host call.</summary>
 internal sealed class GuestProcessSessions(GuestHostCaller caller) : IProcessSessions
 {
-    public async Task<IProcessSession> StartAsync(
+    public Task<IProcessSession> StartAsync(
         ProcessSessionSpec spec,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(spec);
-        var snapshot = await caller.CallValueAsync<GuestProcessSessionSnapshot>(
-                "process-session.start", null, spec, ct)
-            .ConfigureAwait(false);
-        return new GuestProcessSession(caller, snapshot);
+        return Task.FromException<IProcessSession>(
+            new NotSupportedException(
+                "Guest modules cannot create host processes; use an approved host-owned launch."));
     }
 
     public IReadOnlyList<IProcessSession> List()

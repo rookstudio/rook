@@ -56,6 +56,10 @@ public sealed record GuestBootstrapConfig
     /// <summary>Exact host product layout exposed through <see cref="ProductPaths"/>.</summary>
     public GuestProductPathsSnapshot? ProductPaths { get; init; }
 
+    /// <summary>Host kernel workspace paths exposed through <see cref="Re.Kernel.KernelWorkspace"/>.
+    /// The paths are only usable when the module's approved root grants include them.</summary>
+    public GuestWorkspaceSnapshot? Workspace { get; init; }
+
     /// <summary>Stable names of optional host services actually present in the live host
     /// composition. Null means the legacy fixture assumption that every core proxy exists.</summary>
     public IReadOnlyList<string>? AvailableServices { get; init; }
@@ -151,6 +155,7 @@ public sealed record GuestBootstrapConfig
         var paths = ValidatePaths(Paths);
         ValidateHostInfo(HostInfo);
         var productPaths = ProductPaths is null ? null : ValidateProductPaths(ProductPaths);
+        var workspace = Workspace is null ? null : ValidateWorkspace(Workspace);
         var availableServices = AvailableServices is null
             ? null
             : ValidateAvailableServices(AvailableServices);
@@ -166,6 +171,7 @@ public sealed record GuestBootstrapConfig
             CacheRoot = cacheRoot,
             Paths = paths,
             ProductPaths = productPaths,
+            Workspace = workspace,
             AvailableServices = availableServices,
         };
     }
@@ -201,7 +207,7 @@ public sealed record GuestBootstrapConfig
                 root,
                 ["moduleId", "modulePath", "assembly", "entry", "stateRoot", "cacheRoot",
                  "moduleOptions", "platform", "paths", "hostInfo", "productPaths",
-                 "availableServices", "origin"],
+                 "workspace", "availableServices", "origin"],
                 "bootstrap",
                 out error))
         {
@@ -235,6 +241,14 @@ public sealed record GuestBootstrapConfig
             && productElement.ValueKind != JsonValueKind.Null)
         {
             if (!TryReadProductPaths(productElement, out productPaths, out error))
+                return false;
+        }
+
+        GuestWorkspaceSnapshot? workspace = null;
+        if (root.TryGetProperty("workspace", out var workspaceElement)
+            && workspaceElement.ValueKind != JsonValueKind.Null)
+        {
+            if (!TryReadWorkspace(workspaceElement, out workspace, out error))
                 return false;
         }
 
@@ -282,6 +296,7 @@ public sealed record GuestBootstrapConfig
             Paths = paths,
             HostInfo = hostInfo,
             ProductPaths = productPaths,
+            Workspace = workspace,
             AvailableServices = availableServices,
             Origin = origin,
         };
@@ -344,6 +359,94 @@ public sealed record GuestBootstrapConfig
             ProfileRoot = profileRoot,
             InstallRoot = installRoot,
             ResolveEndpointFromEnvironment = resolveEndpointFromEnvironment,
+        };
+        return true;
+    }
+
+    private static bool TryReadWorkspace(
+        JsonElement element,
+        out GuestWorkspaceSnapshot? workspace,
+        out string? error)
+    {
+        workspace = null;
+        error = null;
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            error = "Bootstrap workspace must be an object.";
+            return false;
+        }
+
+        if (!EnsureOnlyFields(
+                element,
+                ["root", "storeRoot", "additionalStoreRoots", "storeCapacities"],
+                "workspace",
+                out error)
+            || !TryReadRequiredString(element, "root", 4096, "workspace", out var root, out error)
+            || !TryReadOptionalNullableString(element, "storeRoot", "workspace", out var storeRoot, out error))
+        {
+            return false;
+        }
+
+        var additionalStoreRoots = new List<string>();
+        if (element.TryGetProperty("additionalStoreRoots", out var additionalElement)
+            && additionalElement.ValueKind != JsonValueKind.Null)
+        {
+            if (additionalElement.ValueKind != JsonValueKind.Array
+                || additionalElement.GetArrayLength() > 16)
+            {
+                error = "Bootstrap workspace.additionalStoreRoots must be a bounded string array.";
+                return false;
+            }
+            foreach (var item in additionalElement.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.String
+                    || item.GetString() is not { Length: > 0 and <= 4096 } path
+                    || GuestJson.HasControl(path))
+                {
+                    error = "Bootstrap workspace.additionalStoreRoots contains an invalid path.";
+                    return false;
+                }
+                additionalStoreRoots.Add(path);
+            }
+        }
+
+        var capacities = new List<GuestStoreCapacitySnapshot>();
+        if (element.TryGetProperty("storeCapacities", out var capacitiesElement)
+            && capacitiesElement.ValueKind != JsonValueKind.Null)
+        {
+            if (capacitiesElement.ValueKind != JsonValueKind.Array
+                || capacitiesElement.GetArrayLength() > 16)
+            {
+                error = "Bootstrap workspace.storeCapacities must be a bounded object array.";
+                return false;
+            }
+            foreach (var item in capacitiesElement.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object
+                    || !EnsureOnlyFields(item, ["root", "capacityBytes"], "workspace.storeCapacities", out error)
+                    || !TryReadRequiredString(item, "root", 4096, "workspace.storeCapacities", out var capacityRoot, out error)
+                    || !item.TryGetProperty("capacityBytes", out var capacityElement)
+                    || capacityElement.ValueKind != JsonValueKind.Number
+                    || !capacityElement.TryGetInt64(out var capacityBytes)
+                    || capacityBytes < 0)
+                {
+                    error ??= "Bootstrap workspace.storeCapacities contains an invalid entry.";
+                    return false;
+                }
+                capacities.Add(new GuestStoreCapacitySnapshot
+                {
+                    Root = capacityRoot,
+                    CapacityBytes = capacityBytes,
+                });
+            }
+        }
+
+        workspace = new GuestWorkspaceSnapshot
+        {
+            Root = root,
+            StoreRoot = storeRoot,
+            AdditionalStoreRoots = additionalStoreRoots,
+            StoreCapacities = capacities,
         };
         return true;
     }
@@ -921,6 +1024,40 @@ public sealed record GuestBootstrapConfig
         };
     }
 
+    private static GuestWorkspaceSnapshot ValidateWorkspace(GuestWorkspaceSnapshot workspace)
+    {
+        var root = NormalizeAbsolutePath("workspace.root", workspace.Root);
+        var storeRoot = workspace.StoreRoot is null
+            ? null
+            : NormalizeAbsolutePath("workspace.storeRoot", workspace.StoreRoot);
+        if (workspace.AdditionalStoreRoots.Count > 16)
+            throw new GuestBootstrapException("Bootstrap workspace.additionalStoreRoots has too many entries.");
+        var additional = workspace.AdditionalStoreRoots
+            .Select(path => NormalizeAbsolutePath("workspace.additionalStoreRoots", path))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        if (workspace.StoreCapacities.Count > 16)
+            throw new GuestBootstrapException("Bootstrap workspace.storeCapacities has too many entries.");
+        var capacities = new List<GuestStoreCapacitySnapshot>(workspace.StoreCapacities.Count);
+        foreach (var capacity in workspace.StoreCapacities)
+        {
+            if (capacity.CapacityBytes < 0)
+                throw new GuestBootstrapException("Bootstrap workspace.storeCapacities has a negative capacity.");
+            capacities.Add(new GuestStoreCapacitySnapshot
+            {
+                Root = NormalizeAbsolutePath("workspace.storeCapacities.root", capacity.Root),
+                CapacityBytes = capacity.CapacityBytes,
+            });
+        }
+        return workspace with
+        {
+            Root = root,
+            StoreRoot = storeRoot,
+            AdditionalStoreRoots = additional,
+            StoreCapacities = capacities,
+        };
+    }
+
     private static IReadOnlyList<string> ValidateAvailableServices(IReadOnlyList<string> services)
     {
         if (services.Count > 32)
@@ -1386,6 +1523,33 @@ public sealed record GuestProductPathsSnapshot
 
     /// <summary>Whether daemon endpoint resolution should honor ambient endpoint overrides.</summary>
     public bool ResolveEndpointFromEnvironment { get; init; }
+}
+
+/// <summary>Host kernel workspace layout projected into a guest worker. The module still needs an
+/// approved root grant for each path it accesses.</summary>
+public sealed record GuestWorkspaceSnapshot
+{
+    /// <summary>Host kernel workspace root.</summary>
+    public required string Root { get; init; }
+
+    /// <summary>Explicit content-store root override, when composed.</summary>
+    public string? StoreRoot { get; init; }
+
+    /// <summary>Additional content-store roots in lookup order.</summary>
+    public IReadOnlyList<string> AdditionalStoreRoots { get; init; } = [];
+
+    /// <summary>Soft byte targets for content-store roots.</summary>
+    public IReadOnlyList<GuestStoreCapacitySnapshot> StoreCapacities { get; init; } = [];
+}
+
+/// <summary>Soft byte target for one content-store root.</summary>
+public sealed record GuestStoreCapacitySnapshot
+{
+    /// <summary>Absolute content-store root path.</summary>
+    public required string Root { get; init; }
+
+    /// <summary>Soft target in bytes.</summary>
+    public long CapacityBytes { get; init; }
 }
 
 /// <summary>Optional loader provenance for the loaded module generation.</summary>

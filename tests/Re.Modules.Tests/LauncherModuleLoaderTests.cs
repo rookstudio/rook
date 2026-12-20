@@ -559,20 +559,20 @@ public sealed class LauncherModuleLoaderTests
             var modeB = LauncherModuleLoader.ModuleFingerprint(directory, new List<string>());
             modeB.Should().NotBe(modeA);
 
-            var targetA = Path.Combine(directory, "target-a.txt");
-            var targetB = Path.Combine(directory, "target-b.txt");
-            File.WriteAllBytes(targetA, [9, 9]);
-            File.WriteAllBytes(targetB, [9, 9]);
-            var fixedTime = new DateTime(2021, 5, 6, 7, 8, 9, DateTimeKind.Utc);
-            File.SetLastWriteTimeUtc(targetA, fixedTime);
-            File.SetLastWriteTimeUtc(targetB, fixedTime);
             var link = Path.Combine(directory, "link.txt");
             File.CreateSymbolicLink(link, "target-a.txt");
-            var linkA = LauncherModuleLoader.ModuleFingerprint(directory, new List<string>());
+            var linkErrors = new List<string>();
+            LauncherModuleLoader.ModuleFingerprint(directory, linkErrors).Should().BeNull(
+                "a symbolic link inside a module tree cannot be fingerprinted");
+            linkErrors.Should().NotBeEmpty();
             File.Delete(link);
-            File.CreateSymbolicLink(link, "target-b.txt");
-            var linkB = LauncherModuleLoader.ModuleFingerprint(directory, new List<string>());
-            linkB.Should().NotBe(linkA, "the symlink target string is part of the fingerprint");
+
+            var contentA = LauncherModuleLoader.ModuleFingerprint(directory, new List<string>());
+            var sameStamp = File.GetLastWriteTimeUtc(data);
+            File.WriteAllBytes(data, [1, 2, 3, 5]);
+            File.SetLastWriteTimeUtc(data, sameStamp);
+            var contentB = LauncherModuleLoader.ModuleFingerprint(directory, new List<string>());
+            contentB.Should().NotBe(contentA, "file contents are part of the fingerprint");
 
             var outside = tree.PathFor("outside");
             Directory.CreateDirectory(outside);

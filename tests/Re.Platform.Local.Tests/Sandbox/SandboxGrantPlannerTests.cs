@@ -70,6 +70,61 @@ public sealed class SandboxGrantPlannerTests
     }
 
     [Fact]
+    public void ResolvedWriteRootAddsAConfinedWritableRoot()
+    {
+        using var fixture = new SandboxFixture();
+        var content = Directory.CreateDirectory(Path.Combine(fixture.Root, "content")).FullName;
+        var result = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            Parse("""
+                "roots":[{"name":"game-root","role":"game","access":"write"}]
+                """),
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["game-root"] = content },
+            snapshot: SandboxTestSupport.AvailableSnapshot());
+
+        Assert.True(result.IsAllowed);
+        var plan = Assert.IsType<SandboxLaunchPlan>(result.Plan);
+        Assert.Contains(content, plan.WritableRoots);
+        Assert.DoesNotContain(content, plan.ReadOnlyRoots);
+        Assert.Contains(fixture.RuntimeRoot, plan.ReadOnlyRoots);
+        Assert.Contains(fixture.PackageRoot, plan.ReadOnlyRoots);
+    }
+
+    [Fact]
+    public void WriteRootIsDeniedByDefaultCeilingAndAllowedExplicitly()
+    {
+        using var fixture = new SandboxFixture();
+        var content = Directory.CreateDirectory(Path.Combine(fixture.Root, "content")).FullName;
+        var grants = Parse("""
+            "roots":[{"name":"game-root","role":"game","access":"write"}]
+            """);
+        var resolved = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["game-root"] = content,
+        };
+
+        var denied = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            grants,
+            resolved,
+            new SandboxGrantCeiling(),
+            SandboxTestSupport.AvailableSnapshot());
+        AssertDenied(denied);
+
+        var allowed = SandboxGrantPlanner.Plan(
+            Profile,
+            fixture.Request(),
+            grants,
+            resolved,
+            new SandboxGrantCeiling(AllowWrite: true),
+            SandboxTestSupport.AvailableSnapshot());
+        Assert.True(allowed.IsAllowed);
+        Assert.Contains(content, Assert.IsType<SandboxLaunchPlan>(allowed.Plan).WritableRoots);
+    }
+
+    [Fact]
     public void OptionalMissingRootIsSkipped()
     {
         using var fixture = new SandboxFixture();

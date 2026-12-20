@@ -275,7 +275,7 @@ without echoing untrusted content.
 | List | Fields | Rules |
 |---|---|---|
 | `state`, `cache` | `name`, `maxBytes` | `maxBytes` is 1 to 1073741824 (1 GiB). |
-| `roots` | `name`, `role`, `access`, `optional?` | `role`: `game`, `instance`, `library`, `runtime`, `user-config`, `content-store`; `access`: `read`, `stage`. |
+| `roots` | `name`, `role`, `access`, `optional?` | `role`: `game`, `instance`, `library`, `runtime`, `user-config`, `content-store`; `access`: `read`, `write`, `stage`. `read` binds a read-only root; `write` binds a confined read-write root with no execute or special-file creation; `stage` is reserved and refused by current profiles. |
 | `origins` | `name`, `host`, `port?`, `pathPrefix?`, `optional?` | Implicit `https`. `host` is a lowercase DNS hostname with at least one dot and no wildcard, IP literal or `localhost` label; `port` defaults to 443; `pathPrefix` defaults to `/`, is at most 256 characters and excludes `..`, `?`, `#`, `*`, backslash, whitespace and control characters. |
 | `credentials` | `name`, `origins`, `usage`, `optional?` | `origins` is 1 to 8 unique names that exist in this document's `origins` list; `usage`: `http`, `launch`, `tool`. |
 | `launchables` | `name`, `target`, `schemes?`, `optional?` | `target`: `game`, `tool`, `store-app`, `external-uri`. `schemes` is allowed only for `external-uri` and is then required: 1 to 8 unique lowercase scheme tokens `[a-z][a-z0-9+.-]{0,31}`, excluding `file`, `http`, `https`, `javascript`, `data`, `smb`, `ftp`, `ws`, `wss` and `mailto`. |
@@ -287,8 +287,11 @@ inspection, such as `state settings (1048576 bytes)`, `origin api -> https://exa
 or `export install-root -> root`, appending `(optional)` when declared optional.
 
 Guest admission does not treat the declaration as authority. Every non-empty declaration is
-fingerprinted with the verified package snapshot, resolved read-only root paths and host-owned
-storage roots; an interactive session asks the operator to approve that exact fingerprint and
-stores the decision under the profile's `data/rook/sandbox/grant-approvals.json` with owner-only
-permissions. Non-interactive and daemon runs fail closed until the same fingerprint was approved,
-and any package, grant or resolved-path change requires a new approval.
+fingerprinted with the verified package snapshot, resolved read-only and read-write root paths
+and host-owned storage roots; an interactive session asks the operator to approve that exact
+fingerprint and stores the decision under the profile's `data/rook/sandbox/grant-approvals.json`
+with owner-only permissions. Non-interactive and daemon runs fail closed until the same
+fingerprint was approved, and any package, grant, access mode or resolved-path change requires a
+new approval. Write roots are mounted read-write only inside the worker mount namespace and
+remain constrained by Landlock (no execute, no device/socket/FIFO/symlink creation) and the
+worker's nested no-exec seccomp policy.

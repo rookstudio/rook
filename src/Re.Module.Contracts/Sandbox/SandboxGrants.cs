@@ -180,7 +180,7 @@ public sealed record ModuleSandboxGrants(
 
     private static readonly string[] RootRoles =
         ["game", "instance", "library", "runtime", "user-config", "content-store"];
-    private static readonly string[] RootAccesses = ["read", "stage"];
+    private static readonly string[] RootAccesses = ["read", "write", "stage"];
     private static readonly string[] CredentialUsages = ["http", "launch", "tool"];
     private static readonly string[] LaunchableTargets = ["game", "tool", "store-app", "external-uri"];
     private static readonly string[] EndpointAccesses = ["read", "invoke"];
@@ -1059,7 +1059,11 @@ public sealed record ModuleSandboxGrants(
 public sealed record SandboxStorageGrant(string Name, long MaxBytes);
 
 /// <summary>A declared filesystem root grant. Role and access are host-defined nouns; the
-/// declaration does not by itself open the root.</summary>
+/// declaration is bound to a host-resolved path and operator approval before admission. Access
+/// <c>read</c> maps to a read-only bind mount, <c>write</c> maps to a confined read-write root
+/// with no execute or special-file creation rights, and <c>stage</c> remains a reserved
+/// host-mediated staging access that no current profile accepts. The declaration does not by
+/// itself open the root.</summary>
 public sealed record SandboxRootGrant(string Name, string Role, string Access, bool Optional = false);
 
 /// <summary>A declared HTTPS origin grant. Origins are hostname-and-path scoped, never wildcard

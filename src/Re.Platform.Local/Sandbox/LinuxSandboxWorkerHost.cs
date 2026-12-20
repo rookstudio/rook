@@ -301,7 +301,9 @@ internal sealed class LinuxSandboxWorkerHost : ISandboxWorkerHost
             roots.ToImmutable(),
             DotnetDiagnosticsEnvironment.CreateMinimal(runtimeRoot))
         {
-            WritableRoots = guest.HostWritableRoots,
+            // State and cache roots enter the plan only through approved storage grants; the
+            // bootstrap paths by themselves never grant write access.
+            WritableRoots = ImmutableArray<string>.Empty,
         };
     }
 

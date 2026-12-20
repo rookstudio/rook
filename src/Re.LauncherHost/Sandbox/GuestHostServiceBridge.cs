@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Net;
 using System.Net.Http;
@@ -8,11 +9,15 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Re.Abi;
 using Re.Accounts;
+using Re.Application.Launching;
+using Re.Application.Reconciliation;
+using Re.Kernel.Contracts;
 using Re.Module.Sdk;
 using Re.Platform;
 using Re.Platform.Local.Sandbox;
 using Re.Product;
 using Re.Sandbox.Guest;
+using Re.Vocab.Core;
 
 namespace Re.LauncherHost;
 
@@ -83,6 +88,11 @@ internal sealed class GuestHostServiceBridge
     private readonly Dictionary<string, HttpContinuation> _httpContinuations =
         new(StringComparer.Ordinal);
     private readonly object _httpContinuationGate = new();
+    private readonly ConcurrentDictionary<string, IProcessStarter> _processStarters =
+        new(StringComparer.Ordinal);
+    private readonly string _moduleId;
+    private readonly HashSet<string> _ownedPlaySessions = new(StringComparer.Ordinal);
+    private readonly object _playSessionGate = new();
 
     internal GuestHostServiceBridge(
         ModuleServices services,
@@ -91,7 +101,8 @@ internal sealed class GuestHostServiceBridge
         IReadOnlySet<string> ownedGameIds,
         IPrompt? prompt,
         bool promptBridge,
-        HttpClient? http = null)
+        HttpClient? http = null,
+        string moduleId = "unknown")
     {
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _grants = grants ?? throw new ArgumentNullException(nameof(grants));
@@ -101,7 +112,24 @@ internal sealed class GuestHostServiceBridge
         _prompt = prompt;
         _promptBridge = promptBridge;
         _http = http ?? DefaultHttp;
+        _moduleId = string.IsNullOrWhiteSpace(moduleId) || moduleId.Length > 128
+            || moduleId.Any(char.IsControl)
+            ? "unknown"
+            : moduleId;
     }
+
+    internal string RegisterProcessStarter(IProcessStarter starter)
+    {
+        ArgumentNullException.ThrowIfNull(starter);
+        if (_processStarters.Count >= 16)
+            throw new InvalidOperationException("Too many active guest launch process boundaries.");
+        var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+        _processStarters[token] = starter;
+        return token;
+    }
+
+    internal void UnregisterProcessStarter(string token) =>
+        _processStarters.TryRemove(token, out _);
 
     internal async Task<SandboxHostCallOutcome> HandleAsync(
         SandboxHostCallRequest request,
@@ -187,6 +215,26 @@ internal sealed class GuestHostServiceBridge
                 "prompt.select" => await PromptSelectAsync(request.Arguments, ct)
                     .ConfigureAwait(false),
                 "prompt.show" => await PromptShowAsync(request.Arguments, ct).ConfigureAwait(false),
+                "launch.workflow.launch" => await LaunchWorkflowAsync(request.Arguments, ct)
+                    .ConfigureAwait(false),
+                "reconciliation.plan" => await ReconciliationPlanAsync(request.Arguments, ct)
+                    .ConfigureAwait(false),
+                "reconciliation.install" => await ReconciliationApplyAsync(
+                        request.Arguments, repair: false, ct)
+                    .ConfigureAwait(false),
+                "reconciliation.repair" => await ReconciliationApplyAsync(
+                        request.Arguments, repair: true, ct)
+                    .ConfigureAwait(false),
+                "reconciliation.stage-overrides" => await ReconciliationStageOverridesAsync(
+                        request.Arguments, ct)
+                    .ConfigureAwait(false),
+                "reconciliation.inspect" => await ReconciliationInspectAsync(request.Arguments, ct)
+                    .ConfigureAwait(false),
+                "launchable.process-start" => await LaunchableProcessStartAsync(
+                        request.ResourceId,
+                        request.Arguments,
+                        ct)
+                    .ConfigureAwait(false),
                 _ => throw Refuse(
                     "host.operation-unsupported",
                     $"Host operation '{BoundToken(request.Operation)}' is not available to guests."),
@@ -627,8 +675,34 @@ internal sealed class GuestHostServiceBridge
         if (watch.Start is null || watch.Evidence is null)
             throw Refuse("host.invalid-request", "External play watch is missing its start or evidence.");
         EnsureOwnedGame(watch.Start.GameId);
+        EnsureProcessQueryBounds(watch.Evidence);
+        if (watch.Start.GameName is { Length: > 256 } || HasControl(watch.Start.GameName ?? string.Empty))
+            throw Refuse("host.invalid-request", "External play game name is invalid.");
+        if (watch.GracePeriod is { } grace
+            && (grace < TimeSpan.Zero || grace > TimeSpan.FromDays(1)))
+        {
+            throw Refuse("host.invalid-request", "External play grace period is out of range.");
+        }
+
+        // Host-generated identity and start time: a guest can never reopen or backdate a
+        // session that belongs to another launch.
+        var safeWatch = watch with
+        {
+            Start = watch.Start with
+            {
+                SessionId = null,
+                ProcessId = null,
+                ProcessStartedAt = null,
+                StartedAt = null,
+                Source = PlaySessionSources.External,
+                Tracking = PlayTrackingModes.External,
+                NativeRichPresence = false,
+            },
+        };
         var sessions = RequireService<IExternalPlaySessions>();
-        var session = await sessions.BeginAsync(watch, ct).ConfigureAwait(false);
+        var session = await sessions.BeginAsync(safeWatch, ct).ConfigureAwait(false);
+        lock (_playSessionGate)
+            _ownedPlaySessions.Add(session.SessionId);
         return Reply(session);
     }
 
@@ -639,8 +713,20 @@ internal sealed class GuestHostServiceBridge
         var input = ReadArguments<SessionIdInput>(arguments);
         if (string.IsNullOrWhiteSpace(input.SessionId) || input.SessionId.Length > 256)
             throw Refuse("host.invalid-request", "Session id is invalid.");
+        lock (_playSessionGate)
+        {
+            if (!_ownedPlaySessions.Contains(input.SessionId))
+            {
+                throw Refuse(
+                    "host.grant-denied",
+                    "The external play session does not belong to this guest.");
+            }
+        }
+
         var sessions = RequireService<IExternalPlaySessions>();
         var stopped = await sessions.StopAsync(input.SessionId, ct).ConfigureAwait(false);
+        lock (_playSessionGate)
+            _ownedPlaySessions.Remove(input.SessionId);
         return Reply(new { stopped });
     }
 
@@ -652,18 +738,12 @@ internal sealed class GuestHostServiceBridge
         return Reply(processes.Find(query));
     }
 
-    private async Task<SandboxHostCallOutcome> ProcessSessionStartAsync(
+    private Task<SandboxHostCallOutcome> ProcessSessionStartAsync(
         string arguments,
-        CancellationToken ct)
-    {
-        var spec = ReadArguments<ProcessSessionSpec>(arguments);
-        var safe = ValidateProcessSessionSpec(spec);
-        var sessions = RequireService<IProcessSessions>();
-        var session = await sessions.StartAsync(safe, ct).ConfigureAwait(false);
-        lock (_processSessionGate)
-            _ownedProcessSessions.Add(session.Id);
-        return Reply(Snapshot(session));
-    }
+        CancellationToken ct) =>
+        throw Refuse(
+            "host.grant-denied",
+            "Guests cannot create host processes; use an approved host-owned launch.");
 
     private SandboxHostCallOutcome ProcessSessionStatus(string arguments)
     {
@@ -868,18 +948,77 @@ internal sealed class GuestHostServiceBridge
 
     private static string ResolveSafePath(string path)
     {
-        var full = Path.GetFullPath(path);
-        var current = new FileInfo(full);
-        if (current.LinkTarget is not null)
+        if (!TryResolveNoSymlink(path, out var full))
         {
-            var final = current.ResolveLinkTarget(returnFinalTarget: true)
-                ?? throw new HostCallRefusal(
-                    "host.grant-denied",
-                    "Process path symlink could not be resolved.");
-            return Path.GetFullPath(final.FullName);
+            throw new HostCallRefusal(
+                "host.grant-denied",
+                "Host path contains a symbolic link or is not an absolute safe path.");
+        }
+        return full;
+    }
+
+    private static bool TryResolveNoSymlink(string path, out string full)
+    {
+        full = string.Empty;
+        if (string.IsNullOrWhiteSpace(path)
+            || path.Length > 4096
+            || HasControl(path)
+            || !Path.IsPathFullyQualified(path))
+        {
+            return false;
         }
 
-        return full;
+        var normalized = Path.GetFullPath(path);
+        var root = Path.GetPathRoot(normalized);
+        if (string.IsNullOrEmpty(root))
+            return false;
+        var current = root;
+        var relative = normalized[root.Length..];
+        var parts = relative.Split(
+            [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
+            StringSplitOptions.RemoveEmptyEntries);
+        foreach (var part in parts)
+        {
+            current = Path.Combine(current, part);
+            FileSystemInfo info = Directory.Exists(current)
+                ? new DirectoryInfo(current)
+                : new FileInfo(current);
+            try
+            {
+                if (info.LinkTarget is not null)
+                    return false;
+                if (OperatingSystem.IsWindows()
+                    && info.Exists
+                    && (info.Attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    return false;
+                }
+            }
+            catch (Exception exception) when (
+                exception is IOException or UnauthorizedAccessException or NotSupportedException)
+            {
+                return false;
+            }
+
+            if (!info.Exists)
+            {
+                // The remaining components do not exist, so no symlink can be traversed further.
+                break;
+            }
+        }
+
+        full = normalized;
+        return true;
+    }
+
+    private static bool IsContainedUnder(string root, string path)
+    {
+        var relative = Path.GetRelativePath(root, path);
+        return relative != ".."
+            && !relative.StartsWith(
+                ".." + Path.DirectorySeparatorChar,
+                StringComparison.Ordinal)
+            && !Path.IsPathRooted(relative);
     }
 
     private static bool IsProcessEnvironmentKey(string? key)
@@ -988,57 +1127,35 @@ internal sealed class GuestHostServiceBridge
         IReadOnlyCollection<string>? allowedRoles = null,
         bool directory = false)
     {
-        try
-        {
-            var full = Path.GetFullPath(path);
-            var resolved = ResolveLinkPath(full, directory);
-            if (!directory && !File.Exists(resolved))
-                return false;
-            if (directory && !Directory.Exists(resolved))
-                return false;
+        if (!TryResolveNoSymlink(path, out var full))
+            return false;
+        if (!directory && !File.Exists(full))
+            return false;
+        if (directory && !Directory.Exists(full))
+            return false;
 
-            foreach (var (name, root) in _resolvedRoots)
+        foreach (var (name, root) in _resolvedRoots)
+        {
+            var grant = _grants.Roots.FirstOrDefault(item =>
+                string.Equals(item.Name, name, StringComparison.Ordinal));
+            if (grant is null
+                || (string.Equals(grant.Access, "read", StringComparison.Ordinal) is false
+                    && string.Equals(grant.Access, "write", StringComparison.Ordinal) is false)
+                || (allowedRoles is not null && !allowedRoles.Contains(grant.Role)))
             {
-                var grant = _grants.Roots.FirstOrDefault(item =>
-                    string.Equals(item.Name, name, StringComparison.Ordinal));
-                if (grant is null
-                    || !string.Equals(grant.Access, "read", StringComparison.Ordinal)
-                    || (allowedRoles is not null && !allowedRoles.Contains(grant.Role)))
-                {
-                    continue;
-                }
-
-                var fullRoot = ResolveLinkPath(Path.GetFullPath(root), directory: true);
-                var relative = Path.GetRelativePath(fullRoot, resolved);
-                if (relative == ".."
-                    || relative.StartsWith(
-                        ".." + Path.DirectorySeparatorChar,
-                        StringComparison.Ordinal)
-                    || Path.IsPathRooted(relative))
-                {
-                    continue;
-                }
-
-                return true;
+                continue;
             }
-        }
-        catch (Exception exception) when (
-            exception is IOException or UnauthorizedAccessException or ArgumentException)
-        {
+
+            if (!TryResolveNoSymlink(root, out var fullRoot)
+                || !Directory.Exists(fullRoot))
+            {
+                continue;
+            }
+            if (IsContainedUnder(fullRoot, full))
+                return true;
         }
 
         return false;
-    }
-
-    private static string ResolveLinkPath(string fullPath, bool directory)
-    {
-        FileSystemInfo entry = directory
-            ? new DirectoryInfo(fullPath)
-            : new FileInfo(fullPath);
-        if (entry.LinkTarget is null)
-            return fullPath;
-        var final = entry.ResolveLinkTarget(returnFinalTarget: true);
-        return final is null ? fullPath : Path.GetFullPath(final.FullName);
     }
 
     private async Task<SandboxHostCallOutcome> PlayStatsCurrentAsync(
@@ -1047,9 +1164,13 @@ internal sealed class GuestHostServiceBridge
     {
         var input = ReadArguments<OptionalGameInput>(arguments);
         ValidateOptionalEntityId(input.GameId, "gameId");
+        if (input.GameId is not null)
+            EnsureOwnedGame(input.GameId);
         var stats = RequireService<IPlayStats>();
-        return OptionalReply(
-            await stats.CurrentAsync(input.GameId, ct).ConfigureAwait(false));
+        var current = await stats.CurrentAsync(input.GameId, ct).ConfigureAwait(false);
+        if (input.GameId is null && current is not null && !OwnsGame(current.GameId))
+            current = null;
+        return OptionalReply(current);
     }
 
     private async Task<SandboxHostCallOutcome> PlayStatsRunningAsync(
@@ -1058,7 +1179,8 @@ internal sealed class GuestHostServiceBridge
     {
         _ = ReadArguments<EmptyInput>(arguments);
         var stats = RequireService<IPlayStats>();
-        return Reply(await stats.RunningAsync(ct).ConfigureAwait(false));
+        var running = await stats.RunningAsync(ct).ConfigureAwait(false);
+        return Reply(running.Where(session => OwnsGame(session.GameId)).ToArray());
     }
 
     private async Task<SandboxHostCallOutcome> PlayStatsRunningForAsync(
@@ -1066,7 +1188,7 @@ internal sealed class GuestHostServiceBridge
         CancellationToken ct)
     {
         var input = ReadArguments<RunningForInput>(arguments);
-        RequireText(input.GameId, "gameId", 256);
+        EnsureOwnedGame(input.GameId);
         ValidateOptionalEntityId(input.InstanceId, "instanceId");
         var stats = RequireService<IPlayStats>();
         return OptionalReply(
@@ -1080,8 +1202,8 @@ internal sealed class GuestHostServiceBridge
         var input = ReadArguments<SessionIdInput>(arguments);
         RequireText(input.SessionId, "sessionId", 256);
         var stats = RequireService<IPlayStats>();
-        return OptionalReply(
-            await stats.GetSessionAsync(input.SessionId, ct).ConfigureAwait(false));
+        var session = await stats.GetSessionAsync(input.SessionId, ct).ConfigureAwait(false);
+        return OptionalReply(session is not null && OwnsGame(session.GameId) ? session : null);
     }
 
     private async Task<SandboxHostCallOutcome> PlayStatsSessionsAsync(
@@ -1089,8 +1211,21 @@ internal sealed class GuestHostServiceBridge
         CancellationToken ct)
     {
         var query = ReadArguments<PlaySessionQuery>(arguments);
+        if (!string.IsNullOrWhiteSpace(query.GameId))
+            EnsureOwnedGame(query.GameId);
+        if (query.Limit is <= 0 or > 1000)
+            throw Refuse("host.invalid-request", "Play-session query limit is out of range.");
         var stats = RequireService<IPlayStats>();
-        return Reply(await stats.SessionsAsync(query, ct).ConfigureAwait(false));
+        var limit = query.Limit;
+        var result = await stats.SessionsAsync(
+                query with { GameId = null, Limit = 1000 },
+                ct)
+            .ConfigureAwait(false);
+        var filtered = result.Sessions
+            .Where(session => OwnsGame(session.GameId))
+            .Take(limit)
+            .ToArray();
+        return Reply(new PlaySessionList(filtered));
     }
 
     private async Task<SandboxHostCallOutcome> PlayStatsGameAsync(
@@ -1098,7 +1233,7 @@ internal sealed class GuestHostServiceBridge
         CancellationToken ct)
     {
         var input = ReadArguments<GameIdInput>(arguments);
-        RequireText(input.GameId, "gameId", 256);
+        EnsureOwnedGame(input.GameId);
         var stats = RequireService<IPlayStats>();
         return OptionalReply(
             await stats.GetGameAsync(input.GameId, ct).ConfigureAwait(false));
@@ -1110,7 +1245,8 @@ internal sealed class GuestHostServiceBridge
     {
         _ = ReadArguments<EmptyInput>(arguments);
         var stats = RequireService<IPlayStats>();
-        return Reply(await stats.ListGamesAsync(ct).ConfigureAwait(false));
+        var games = await stats.ListGamesAsync(ct).ConfigureAwait(false);
+        return Reply(games.Where(game => OwnsGame(game.GameId)).ToArray());
     }
 
     private async Task<SandboxHostCallOutcome> PlayStatsSummaryAsync(
@@ -1119,7 +1255,20 @@ internal sealed class GuestHostServiceBridge
     {
         _ = ReadArguments<EmptyInput>(arguments);
         var stats = RequireService<IPlayStats>();
-        return Reply(await stats.SummaryAsync(ct).ConfigureAwait(false));
+        var summary = await stats.SummaryAsync(ct).ConfigureAwait(false);
+        var games = summary.Games.Where(game => OwnsGame(game.GameId)).ToArray();
+        var running = summary.Running.Where(session => OwnsGame(session.GameId)).ToArray();
+        return Reply(summary with
+        {
+            TotalSeconds = games.Sum(game => game.TotalSeconds),
+            TodaySeconds = 0,
+            WeekSeconds = 0,
+            MonthSeconds = 0,
+            GameCount = games.Length,
+            SessionCount = games.Sum(game => game.SessionCount),
+            Games = games,
+            Running = running,
+        });
     }
 
     private async Task<SandboxHostCallOutcome> SettingsListAsync(
@@ -1128,7 +1277,14 @@ internal sealed class GuestHostServiceBridge
     {
         _ = ReadArguments<EmptyInput>(arguments);
         var settings = RequireService<ISettingsService>();
-        return Reply(await settings.ListAsync(ct).ConfigureAwait(false));
+        var list = await settings.ListAsync(ct).ConfigureAwait(false);
+        var allowed = list.Settings
+            .Where(setting => string.Equals(
+                setting.Key,
+                ProductSettingKeys.TrustMode,
+                StringComparison.Ordinal))
+            .ToArray();
+        return Reply(new LauncherSettingsList(allowed));
     }
 
     private async Task<SandboxHostCallOutcome> SettingsGetAsync(
@@ -1137,6 +1293,8 @@ internal sealed class GuestHostServiceBridge
     {
         var input = ReadArguments<SettingsKeyInput>(arguments);
         RequireText(input.Key, "key", 128);
+        if (!string.Equals(input.Key, ProductSettingKeys.TrustMode, StringComparison.Ordinal))
+            throw Refuse("host.grant-denied", "The guest may read only the public trust-mode setting.");
         var settings = RequireService<ISettingsService>();
         return Reply(await settings.GetAsync(input.Key, ct).ConfigureAwait(false));
     }
@@ -1146,7 +1304,7 @@ internal sealed class GuestHostServiceBridge
         CancellationToken ct)
     {
         var input = ReadArguments<RunningForInput>(arguments);
-        RequireText(input.GameId, "gameId", 256);
+        EnsureOwnedGame(input.GameId);
         ValidateOptionalEntityId(input.InstanceId, "instanceId");
         var outputs = RequireService<ILaunchSessionOutputs>();
         return OptionalReply(
@@ -1174,6 +1332,9 @@ internal sealed class GuestHostServiceBridge
     {
         var input = ReadArguments<AccountIdInput>(arguments);
         RequireText(input.AccountId, "accountId", 256);
+        var allowed = await AllowedAccountIdsAsync(ct).ConfigureAwait(false);
+        if (!allowed.Contains(input.AccountId))
+            return OptionalReply<Account>(null);
         var directory = RequireService<IAccountDirectory>();
         return OptionalReply(await directory.GetAsync(input.AccountId, ct).ConfigureAwait(false));
     }
@@ -1185,8 +1346,9 @@ internal sealed class GuestHostServiceBridge
         var input = ReadArguments<AccountReferenceInput>(arguments);
         RequireText(input.Reference, "reference", 512);
         var directory = RequireService<IAccountDirectory>();
-        return OptionalReply(
-            await directory.ResolveAsync(input.Reference, ct).ConfigureAwait(false));
+        var resolved = await directory.ResolveAsync(input.Reference, ct).ConfigureAwait(false);
+        var allowed = await AllowedAccountIdsAsync(ct).ConfigureAwait(false);
+        return OptionalReply(resolved is not null && allowed.Contains(resolved.Id) ? resolved : null);
     }
 
     private async Task<SandboxHostCallOutcome> AccountListAsync(
@@ -1195,7 +1357,9 @@ internal sealed class GuestHostServiceBridge
     {
         _ = ReadArguments<EmptyInput>(arguments);
         var directory = RequireService<IAccountDirectory>();
-        return Reply(await directory.ListAsync(ct).ConfigureAwait(false));
+        var allowed = await AllowedAccountIdsAsync(ct).ConfigureAwait(false);
+        var accounts = await directory.ListAsync(ct).ConfigureAwait(false);
+        return Reply(accounts.Where(account => allowed.Contains(account.Id)).ToArray());
     }
 
     private async Task<SandboxHostCallOutcome> AccountSelectedAsync(
@@ -1205,6 +1369,8 @@ internal sealed class GuestHostServiceBridge
         var input = ReadArguments<ConsumerInput>(arguments);
         var consumerId = input.ConsumerId ?? string.Empty;
         RequireText(consumerId, "consumerId", 256);
+        if (!AllowedAccountConsumers().Contains(consumerId))
+            return OptionalReply<Account>(null);
         var directory = RequireService<IAccountDirectory>();
         return OptionalReply(
             await directory.GetSelectedAsync(consumerId, ct).ConfigureAwait(false));
@@ -1217,6 +1383,8 @@ internal sealed class GuestHostServiceBridge
         var input = ReadArguments<ConsumerInput>(arguments);
         var consumerId = input.ConsumerId ?? string.Empty;
         RequireText(consumerId, "consumerId", 256);
+        if (!AllowedAccountConsumers().Contains(consumerId))
+            return OptionalReply<AccountBinding>(null);
         var directory = RequireService<IAccountDirectory>();
         return OptionalReply(
             await directory.GetBindingAsync(consumerId, ct).ConfigureAwait(false));
@@ -1228,7 +1396,9 @@ internal sealed class GuestHostServiceBridge
     {
         _ = ReadArguments<EmptyInput>(arguments);
         var directory = RequireService<IAccountDirectory>();
-        return Reply(await directory.ListBindingsAsync(ct).ConfigureAwait(false));
+        var consumers = AllowedAccountConsumers();
+        var bindings = await directory.ListBindingsAsync(ct).ConfigureAwait(false);
+        return Reply(bindings.Where(binding => consumers.Contains(binding.ConsumerId)).ToArray());
     }
 
     private SandboxHostCallOutcome AccountSessionSupports(string arguments)
@@ -1260,7 +1430,10 @@ internal sealed class GuestHostServiceBridge
         var prompt = RequirePrompt();
         var input = ReadArguments<PromptConfirmInput>(arguments);
         RequireText(input.Question, "question", 4096);
-        var answer = await prompt.ConfirmAsync(input.Question, input.DefaultValue, ct)
+        var answer = await prompt.ConfirmAsync(
+                PromptOriginPrefix() + input.Question,
+                defaultValue: false,
+                ct)
             .ConfigureAwait(false);
         return Reply(answer);
     }
@@ -1274,20 +1447,16 @@ internal sealed class GuestHostServiceBridge
         RequireText(input.Label, "label", 4096);
         ValidateOptionalText(input.DefaultValue, "defaultValue", 4096);
         return OptionalReply(
-            await prompt.AskAsync(input.Label, input.DefaultValue, ct).ConfigureAwait(false));
+            await prompt.AskAsync(PromptOriginPrefix() + input.Label, null, ct)
+                .ConfigureAwait(false));
     }
 
-    private async Task<SandboxHostCallOutcome> PromptSecretAsync(
+    private Task<SandboxHostCallOutcome> PromptSecretAsync(
         string arguments,
-        CancellationToken ct)
-    {
-        var prompt = RequirePrompt();
-        var input = ReadArguments<PromptTextInput>(arguments);
-        RequireText(input.Label, "label", 4096);
-        ValidateOptionalText(input.DefaultValue, "defaultValue", 4096);
-        return OptionalReply(
-            await prompt.AskSecretAsync(input.Label, input.DefaultValue, ct).ConfigureAwait(false));
-    }
+        CancellationToken ct) =>
+        throw Refuse(
+            "host.grant-denied",
+            "Guest modules cannot collect secrets through the host prompt; secrets stay host-owned.");
 
     private async Task<SandboxHostCallOutcome> PromptSelectAsync(
         string arguments,
@@ -1304,7 +1473,10 @@ internal sealed class GuestHostServiceBridge
             throw Refuse("host.invalid-request", "Prompt options are invalid.");
         }
 
-        var selected = await prompt.SelectAsync(input.Label, input.Options, ct)
+        var selected = await prompt.SelectAsync(
+                PromptOriginPrefix() + input.Label,
+                input.Options,
+                ct)
             .ConfigureAwait(false);
         return OptionalIntReply(selected);
     }
@@ -1323,9 +1495,12 @@ internal sealed class GuestHostServiceBridge
             throw Refuse("host.invalid-request", "Prompt lines are invalid.");
         }
 
-        await prompt.ShowAsync(input.Title, input.Lines, ct).ConfigureAwait(false);
+        await prompt.ShowAsync(PromptOriginPrefix() + input.Title, input.Lines, ct)
+            .ConfigureAwait(false);
         return ReplyElement(null);
     }
+
+    private string PromptOriginPrefix() => $"[Sandboxed module '{_moduleId}'] ";
 
     private IPrompt RequirePrompt()
     {
@@ -1341,15 +1516,59 @@ internal sealed class GuestHostServiceBridge
             "host.service-unavailable",
             $"Host service '{typeof(T).Name}' is not available in this composition.");
 
+    private bool OwnsGame(string? gameId) =>
+        gameId is not null && _ownedGameIds.Contains(gameId);
+
     private void EnsureOwnedGame(string? gameId)
     {
         RequireText(gameId, "gameId", 256);
-        if (!_ownedGameIds.Contains(gameId!))
+        if (!OwnsGame(gameId))
         {
             throw Refuse(
                 "host.grant-denied",
                 "The game does not belong to this module.");
         }
+    }
+
+    private HashSet<string> AllowedAccountConsumers()
+    {
+        var consumers = new HashSet<string>(StringComparer.Ordinal);
+        if (_ownedGameIds.Count == 0)
+            return consumers;
+        consumers.Add("default");
+        foreach (var gameId in _ownedGameIds)
+        {
+            consumers.Add(gameId);
+            if (gameId.StartsWith("eco:", StringComparison.Ordinal))
+                consumers.Add(gameId["eco:".Length..]);
+        }
+        return consumers;
+    }
+
+    private async Task<HashSet<string>> AllowedAccountIdsAsync(CancellationToken ct)
+    {
+        var consumers = AllowedAccountConsumers();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        if (consumers.Count == 0)
+            return ids;
+        var directory = RequireService<IAccountDirectory>();
+        var bindings = await directory.ListBindingsAsync(ct).ConfigureAwait(false);
+        foreach (var binding in bindings ?? [])
+        {
+            if (binding is not null
+                && consumers.Contains(binding.ConsumerId)
+                && !string.IsNullOrWhiteSpace(binding.AccountId))
+            {
+                ids.Add(binding.AccountId);
+            }
+        }
+        foreach (var consumer in consumers)
+        {
+            var selected = await directory.GetSelectedAsync(consumer, ct).ConfigureAwait(false);
+            if (selected is not null && !string.IsNullOrWhiteSpace(selected.Id))
+                ids.Add(selected.Id);
+        }
+        return ids;
     }
 
     private T ReadArguments<T>(string arguments) where T : class
@@ -1392,6 +1611,226 @@ internal sealed class GuestHostServiceBridge
                 throw Refuse("host.invalid-request", "Host call arguments have an invalid shape.");
             }
         }
+    }
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record LaunchWorkflowInput(ApplicationLaunchRequest? Request);
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record ReconciliationTargetInput(ReconciliationTarget? Target);
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record ReconciliationApplyInput(ReconciliationApplyRequest? Request);
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record ReconciliationStageInput(
+        ReconciliationTarget? Target,
+        string? ArchivePath,
+        IReadOnlyList<Re.Vocab.Core.PlannedStep>? Steps);
+
+    private async Task<SandboxHostCallOutcome> LaunchWorkflowAsync(
+        string arguments,
+        CancellationToken ct)
+    {
+        var input = ReadArguments<LaunchWorkflowInput>(arguments);
+        var request = input.Request
+            ?? throw Refuse("host.invalid-request", "Launch request is missing.");
+        EnsureLaunchTargetAllowed(request.Target);
+        if (request.AllowLaunch)
+        {
+            throw Refuse(
+                "host.grant-denied",
+                "Guest modules cannot start host processes; launch must be initiated by a host-owned action.");
+        }
+        if (request.Executable is { } executable
+            && (executable.Length > 4096 || HasControl(executable)))
+        {
+            throw Refuse("host.invalid-request", "Launch executable is invalid.");
+        }
+        var workflow = RequireService<ILaunchWorkflow>();
+        var result = await workflow.LaunchAsync(request, ct).ConfigureAwait(false);
+        return Reply(result);
+    }
+
+    private async Task<SandboxHostCallOutcome> ReconciliationPlanAsync(
+        string arguments,
+        CancellationToken ct)
+    {
+        var input = ReadArguments<ReconciliationTargetInput>(arguments);
+        var target = input.Target
+            ?? throw Refuse("host.invalid-request", "Reconciliation target is missing.");
+        EnsureReconciliationTargetAllowed(target);
+        var workflow = RequireService<IReconciliationWorkflow>();
+        return Reply(await workflow.PlanAsync(target, ct).ConfigureAwait(false));
+    }
+
+    private async Task<SandboxHostCallOutcome> ReconciliationApplyAsync(
+        string arguments,
+        bool repair,
+        CancellationToken ct)
+    {
+        var input = ReadArguments<ReconciliationApplyInput>(arguments);
+        var request = input.Request
+            ?? throw Refuse("host.invalid-request", "Reconciliation request is missing.");
+        EnsureReconciliationTargetAllowed(request.Target);
+        if (request.ApprovedIrreversibleStages is null)
+            throw Refuse("host.invalid-request", "Reconciliation approved stages are missing.");
+        if (request.Sources is null || request.Sources.Prefixes is null)
+            throw Refuse("host.invalid-request", "Reconciliation source consent is missing.");
+        var workflow = RequireService<IReconciliationWorkflow>();
+        var result = repair
+            ? await workflow.RepairAsync(request, ct).ConfigureAwait(false)
+            : await workflow.InstallAsync(request, ct).ConfigureAwait(false);
+        return Reply(result);
+    }
+
+    private async Task<SandboxHostCallOutcome> ReconciliationStageOverridesAsync(
+        string arguments,
+        CancellationToken ct)
+    {
+        var input = ReadArguments<ReconciliationStageInput>(arguments);
+        var target = input.Target
+            ?? throw Refuse("host.invalid-request", "Reconciliation target is missing.");
+        EnsureReconciliationTargetAllowed(target);
+        if (string.IsNullOrWhiteSpace(input.ArchivePath)
+            || input.ArchivePath.Length > 4096
+            || HasControl(input.ArchivePath)
+            || !Path.IsPathFullyQualified(input.ArchivePath))
+        {
+            throw Refuse("host.invalid-request", "Reconciliation archive path is invalid.");
+        }
+        var archivePath = ResolveSafePath(input.ArchivePath!);
+        if (!File.Exists(archivePath) || !IsUnderGrantedReadOrWriteRoot(archivePath))
+        {
+            throw Refuse(
+                "host.grant-denied",
+                "Reconciliation archive must be inside a granted root.");
+        }
+        if (input.Steps is null || input.Steps.Count > 64)
+            throw Refuse("host.invalid-request", "Reconciliation steps are missing or exceed the bound.");
+        EnsureReconciliationStepsAllowed(input.Steps);
+        var workflow = RequireService<IReconciliationWorkflow>();
+        var result = await workflow.StageOverridesAsync(target, archivePath, input.Steps, ct)
+            .ConfigureAwait(false);
+        return Reply(result);
+    }
+
+    private async Task<SandboxHostCallOutcome> ReconciliationInspectAsync(
+        string arguments,
+        CancellationToken ct)
+    {
+        var input = ReadArguments<ReconciliationTargetInput>(arguments);
+        var target = input.Target
+            ?? throw Refuse("host.invalid-request", "Reconciliation target is missing.");
+        EnsureReconciliationTargetAllowed(target);
+        var workflow = RequireService<IReconciliationWorkflow>();
+        return Reply(await workflow.InspectAsync(target, ct).ConfigureAwait(false));
+    }
+
+    private async Task<SandboxHostCallOutcome> LaunchableProcessStartAsync(
+        string? resourceId,
+        string arguments,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(resourceId)
+            || resourceId.Length > 64
+            || HasControl(resourceId)
+            || !_processStarters.TryGetValue(resourceId, out var starter))
+        {
+            throw Refuse("host.invalid-request", "Process starter token is invalid or expired.");
+        }
+
+        var spec = ReadArguments<ProcessSpec>(arguments);
+        var outcome = await starter.StartAsync(spec, ct).ConfigureAwait(false);
+        return Reply(outcome);
+    }
+
+    private void EnsureLaunchTargetAllowed(LaunchTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        EnsureOwnedTarget(target.Subject, target.Kind);
+    }
+
+    private void EnsureReconciliationTargetAllowed(ReconciliationTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        EnsureOwnedTarget(target.Subject, target.Kind);
+    }
+
+    private void EnsureOwnedTarget(string subject, string? kind)
+    {
+        RequireText(subject, "target subject", 512);
+        if (kind is not null)
+            RequireText(kind, "target kind", 256);
+        if (_ownedGameIds.Count == 0)
+        {
+            throw Refuse(
+                "host.grant-denied",
+                "The module declares no game targets it may launch or reconcile.");
+        }
+
+        foreach (var gameId in _ownedGameIds)
+        {
+            if (string.Equals(subject, gameId, StringComparison.Ordinal)
+                || subject.StartsWith(gameId + "@", StringComparison.Ordinal)
+                || (kind is not null
+                    && kind.StartsWith(gameId + "/", StringComparison.Ordinal)))
+            {
+                return;
+            }
+        }
+
+        throw Refuse(
+            "host.grant-denied",
+            "The target does not belong to this module's declared games.");
+    }
+
+    private void EnsureReconciliationStepsAllowed(IReadOnlyList<Re.Vocab.Core.PlannedStep> steps)
+    {
+        foreach (var step in steps)
+        {
+            if (step is null || step.Step is null || step.Expected is null)
+                throw Refuse("host.invalid-request", "Reconciliation step is incomplete.");
+            if (step.Step.Effects is { } effects)
+            {
+                foreach (var effect in effects)
+                {
+                    if (!string.Equals(effect.Kind, "fs", StringComparison.Ordinal))
+                        continue;
+                    if (string.IsNullOrWhiteSpace(effect.Target)
+                        || effect.Target.Length > 4096
+                        || HasControl(effect.Target)
+                        || !Path.IsPathFullyQualified(effect.Target))
+                    {
+                        throw Refuse(
+                            "host.invalid-request",
+                            "Reconciliation step has an invalid filesystem target.");
+                    }
+                    var resolved = ResolveSafePath(effect.Target);
+                    if (!IsUnderGrantedReadOrWriteRoot(resolved))
+                    {
+                        throw Refuse(
+                            "host.grant-denied",
+                            "Reconciliation step target is outside granted roots.");
+                    }
+                }
+            }
+        }
+    }
+
+    private bool IsUnderGrantedReadOrWriteRoot(string path)
+    {
+        if (!TryResolveNoSymlink(path, out var full))
+            return false;
+        foreach (var root in _resolvedRoots.Values)
+        {
+            if (!TryResolveNoSymlink(root, out var fullRoot))
+                continue;
+            if (IsContainedUnder(fullRoot, full))
+                return true;
+        }
+
+        return false;
     }
 
     private static string? FindDuplicateProperty(JsonElement element)

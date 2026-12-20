@@ -5,6 +5,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Re.Abi;
 using Re.Accounts;
 using Re.Application.Doctor;
+using Re.Application.Launching;
+using Re.Application.Reconciliation;
 using Re.Contracts.Commands;
 using Re.Host;
 using Re.Platform;
@@ -42,7 +44,9 @@ public sealed record GuestModuleRuntimeOptions
 public sealed class GuestModuleRuntime : IAsyncDisposable
 {
     private const int MaxCommandInputBytes = 48 * 1024;
-    private const int MaxResultBytes = 48 * 1024;
+    // Keep the result bound below the reply envelope bound so a successful result always fits.
+    private const int MaxResultBytes = GuestHostReplyCodec.MaxReplyBytes - 16 * 1024;
+    private const int MaxCapabilityArguments = 16;
 
     private const int MaxProviderTypeNameLength = 128;
 
@@ -250,6 +254,7 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         ILauncherModule module,
         CancellationToken ct)
     {
+        GuestProcessEnvironment.Apply(config);
         if (options.HttpRequestTimeout <= TimeSpan.Zero
             || options.HttpRequestTimeout == Timeout.InfiniteTimeSpan)
         {
@@ -299,6 +304,23 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         }.WithSettings(config.ModuleOptions.DeclaredSettings);
 
         services.Provide<IStore>(store);
+        if (config.Workspace is { } workspace)
+        {
+            services.Provide(new Re.Kernel.KernelWorkspace(workspace.Root)
+            {
+                StoreRoot = workspace.StoreRoot,
+                AdditionalStoreRoots = workspace.AdditionalStoreRoots.Count == 0
+                    ? null
+                    : workspace.AdditionalStoreRoots,
+                StoreCapacities = workspace.StoreCapacities.Count == 0
+                    ? null
+                    : workspace.StoreCapacities
+                        .Select(capacity => new Re.Kernel.ContentStoreRootCapacity(
+                            capacity.Root,
+                            capacity.CapacityBytes))
+                        .ToArray(),
+            });
+        }
         if (config.ProductPaths is { } productPaths)
         {
             services.Provide(ProductPaths.RestoreForGuest(
@@ -339,6 +361,10 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
             services.Provide<IGameLaunchGate>(new GuestLaunchGate(caller));
         if (config.HasService("game-update-gate"))
             services.Provide<IGameUpdateGate>(new GuestUpdateGate(caller));
+        if (config.HasService("launch-workflow"))
+            services.Provide<ILaunchWorkflow>(new GuestLaunchWorkflow(caller));
+        if (config.HasService("reconciliation-workflow"))
+            services.Provide<IReconciliationWorkflow>(new GuestReconciliationWorkflow(caller));
         if (config.HasService("external-play-sessions"))
             services.Provide<IExternalPlaySessions>(new GuestExternalPlaySessions(caller));
         if (config.HasService("account.directory"))
@@ -1219,20 +1245,16 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
                     request.Arguments,
                     ct)
                 .ConfigureAwait(false);
-            if (result is null)
-            {
-                return ErrorReply(
-                    "game.capability-failed",
-                    $"Game capability '{request.Capability}.{request.Method}' returned no result.");
-            }
 
             JsonElement value;
             try
             {
-                value = JsonSerializer.SerializeToElement(
-                    result,
-                    result.GetType(),
-                    GuestJson.Options);
+                value = result is null
+                    ? JsonSerializer.SerializeToElement<object?>(null, GuestJson.Options)
+                    : JsonSerializer.SerializeToElement(
+                        result,
+                        result.GetType(),
+                        GuestJson.Options);
                 EnsureResultSize(value);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -1249,7 +1271,17 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
                 return ErrorReply("result.serialization-failed", exception.Message);
             }
 
-            return SuccessReply(value);
+            try
+            {
+                return SuccessReply(value);
+            }
+            catch (ArgumentException)
+            {
+                return ErrorReply(
+                    "result.too-large",
+                    $"Game capability '{request.Capability}.{request.Method}' result exceeds "
+                    + "the bounded reply size.");
+            }
         }
         catch (GuestGameCapabilityFailure failure)
         {
@@ -1266,6 +1298,30 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         catch (CaptureException exception)
         {
             return ErrorReply(exception.Code, exception.Message);
+        }
+        catch (ContentCapabilityException exception)
+        {
+            return ErrorReply(exception.Code, exception.Message);
+        }
+        catch (ContentUpdateException exception)
+        {
+            return ErrorReply(exception.Code, exception.Message);
+        }
+        catch (ContentPackException exception)
+        {
+            return ErrorReply(exception.Code, exception.Message);
+        }
+        catch (SaveException exception)
+        {
+            return ErrorReply(exception.Code, exception.Message);
+        }
+        catch (GameTargetException exception)
+        {
+            return ErrorReply(exception.Code, exception.Message);
+        }
+        catch (GuestHostCallException exception)
+        {
+            return ErrorReply(exception.ErrorCode, exception.ErrorMessage);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -1761,11 +1817,7 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
             }
 
             var capability = capabilityElement.GetString()!;
-            if (capability is not (GuestCapabilityNames.Update
-                or GuestCapabilityNames.Verify
-                or GuestCapabilityNames.Diagnostics
-                or GuestCapabilityNames.Capture
-                or GuestCapabilityNames.ExternalStore))
+            if (!GuestCapabilityNames.IsKnown(capability))
             {
                 throw new GuestGameCapabilityFailure(
                     "game.capability-unknown",
@@ -1798,7 +1850,7 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
                         "Game capability request 'arguments' must be a JSON array.");
                 }
 
-                if (argumentsElement.GetArrayLength() > 8)
+                if (argumentsElement.GetArrayLength() > MaxCapabilityArguments)
                 {
                     throw new GuestGameCapabilityFailure(
                         "request.invalid",
@@ -1839,6 +1891,34 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
             GuestCapabilityNames.Capture =>
                 await InvokeCaptureCapabilityAsync(game, method, arguments, ct).ConfigureAwait(false),
             GuestCapabilityNames.ExternalStore => InvokeExternalStoreCapability(game, method, arguments),
+            GuestCapabilityNames.Backup =>
+                await InvokeBackupCapabilityAsync(game, method, arguments, ct).ConfigureAwait(false),
+            GuestCapabilityNames.Save =>
+                await InvokeSaveCapabilityAsync(game, method, arguments, ct).ConfigureAwait(false),
+            GuestCapabilityNames.Content =>
+                await InvokeContentCapabilityAsync(game, method, arguments, ct).ConfigureAwait(false),
+            GuestCapabilityNames.ContentApply =>
+                await InvokeContentApplyCapabilityAsync(game, method, arguments, ct).ConfigureAwait(false),
+            GuestCapabilityNames.ContentEdit =>
+                await InvokeContentEditCapabilityAsync(game, method, arguments, ct).ConfigureAwait(false),
+            GuestCapabilityNames.ContentConflict =>
+                InvokeContentConflictCapability(game, method, arguments),
+            GuestCapabilityNames.ContentUpdate =>
+                await InvokeContentUpdateCapabilityAsync(game, method, arguments, ct).ConfigureAwait(false),
+            GuestCapabilityNames.ContentDeployment =>
+                await InvokeContentDeploymentCapabilityAsync(game, method, arguments, ct).ConfigureAwait(false),
+            GuestCapabilityNames.ContentDeploymentIngest =>
+                await InvokeContentDeploymentIngestCapabilityAsync(game, method, arguments, ct).ConfigureAwait(false),
+            GuestCapabilityNames.ContentInstaller =>
+                await InvokeContentInstallerCapabilityAsync(game, method, arguments, ct).ConfigureAwait(false),
+            GuestCapabilityNames.ContentPack =>
+                await InvokeContentPackCapabilityAsync(game, method, arguments, ct).ConfigureAwait(false),
+            GuestCapabilityNames.TargetSwitch =>
+                await InvokeTargetSwitchCapabilityAsync(game, method, arguments, ct).ConfigureAwait(false),
+            GuestCapabilityNames.TargetLifecycle =>
+                await InvokeTargetLifecycleCapabilityAsync(game, method, arguments, ct).ConfigureAwait(false),
+            GuestCapabilityNames.GameVersions =>
+                await InvokeGameVersionsCapabilityAsync(game, method, arguments, ct).ConfigureAwait(false),
             _ => throw new GuestGameCapabilityFailure(
                 "game.capability-unknown",
                 $"Game capability '{capability}' is not supported."),
@@ -1915,7 +1995,7 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
             $"Game status '{gameId}' is not returned by module '{_moduleId}'.");
     }
 
-    private static async Task<object> InvokeUpdateCapabilityAsync(
+    private static async Task<object?> InvokeUpdateCapabilityAsync(
         IGameStatus game,
         string method,
         IReadOnlyList<JsonElement> arguments,
@@ -1938,7 +2018,7 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         }
     }
 
-    private static async Task<object> InvokeVerifyCapabilityAsync(
+    private static async Task<object?> InvokeVerifyCapabilityAsync(
         IGameStatus game,
         string method,
         IReadOnlyList<JsonElement> arguments,
@@ -1961,7 +2041,7 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         }
     }
 
-    private static async Task<object> InvokeDiagnosticsCapabilityAsync(
+    private static async Task<object?> InvokeDiagnosticsCapabilityAsync(
         IGameStatus game,
         string method,
         IReadOnlyList<JsonElement> arguments,
@@ -1984,7 +2064,7 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         }
     }
 
-    private static async Task<object> InvokeCaptureCapabilityAsync(
+    private static async Task<object?> InvokeCaptureCapabilityAsync(
         IGameStatus game,
         string method,
         IReadOnlyList<JsonElement> arguments,
@@ -2003,7 +2083,7 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         }
     }
 
-    private static object InvokeExternalStoreCapability(
+    private static object? InvokeExternalStoreCapability(
         IGameStatus game,
         string method,
         IReadOnlyList<JsonElement> arguments)
@@ -2017,6 +2097,339 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
                 return GuestGameSummaryBuilder.BoundStores(externalStore.ExternalStores);
             default:
                 throw UnsupportedCapabilityMethod(GuestCapabilityNames.ExternalStore, method);
+        }
+    }
+
+    private static async Task<object?> InvokeBackupCapabilityAsync(
+        IGameStatus game,
+        string method,
+        IReadOnlyList<JsonElement> arguments,
+        CancellationToken ct)
+    {
+        if (game is not IBackupGame backup)
+            throw MissingCapability(game.Id, GuestCapabilityNames.Backup);
+        switch (method)
+        {
+            case "describe":
+                RequireArgumentCount(arguments, 0, GuestCapabilityNames.Backup, method);
+                return await backup.DescribeBackupAsync(ct).ConfigureAwait(false);
+            case "restore":
+                RequireArgumentCount(arguments, 1, GuestCapabilityNames.Backup, method);
+                var context = ReadRequired<BackupRestoreContext>(arguments[0], method, "context");
+                return await backup.RestoreAsync(context, ct).ConfigureAwait(false);
+            default:
+                throw UnsupportedCapabilityMethod(GuestCapabilityNames.Backup, method);
+        }
+    }
+
+    private static async Task<object?> InvokeSaveCapabilityAsync(
+        IGameStatus game,
+        string method,
+        IReadOnlyList<JsonElement> arguments,
+        CancellationToken ct)
+    {
+        if (game is not ISaveGame save)
+            throw MissingCapability(game.Id, GuestCapabilityNames.Save);
+        switch (method)
+        {
+            case "list":
+                RequireArgumentCount(arguments, 0, GuestCapabilityNames.Save, method);
+                return await save.ListAsync(ct).ConfigureAwait(false);
+            case "get":
+                RequireArgumentCount(arguments, 1, GuestCapabilityNames.Save, method);
+                var instanceId = ReadRequiredString(arguments[0], method, "instanceId");
+                return await save.GetAsync(instanceId, ct).ConfigureAwait(false);
+            default:
+                throw UnsupportedCapabilityMethod(GuestCapabilityNames.Save, method);
+        }
+    }
+
+    private static async Task<object?> InvokeContentCapabilityAsync(
+        IGameStatus game,
+        string method,
+        IReadOnlyList<JsonElement> arguments,
+        CancellationToken ct)
+    {
+        if (game is not IContentGame content)
+            throw MissingCapability(game.Id, GuestCapabilityNames.Content);
+        switch (method)
+        {
+            case "listProfiles":
+                RequireArgumentCount(arguments, 0, GuestCapabilityNames.Content, method);
+                return await content.ListProfilesAsync(ct).ConfigureAwait(false);
+            case "search":
+                RequireArgumentCount(arguments, 1, GuestCapabilityNames.Content, method);
+                var query = ReadRequired<ContentQuery>(arguments[0], method, "query");
+                return await content.SearchAsync(query, ct).ConfigureAwait(false);
+            case "resolve":
+                RequireArgumentCount(arguments, 1, GuestCapabilityNames.Content, method);
+                var request = ReadRequired<ContentPlanRequest>(arguments[0], method, "request");
+                return await content.ResolveAsync(request, ct).ConfigureAwait(false);
+            default:
+                throw UnsupportedCapabilityMethod(GuestCapabilityNames.Content, method);
+        }
+    }
+
+    private static async Task<object?> InvokeContentApplyCapabilityAsync(
+        IGameStatus game,
+        string method,
+        IReadOnlyList<JsonElement> arguments,
+        CancellationToken ct)
+    {
+        if (game is not IContentApply apply)
+            throw MissingCapability(game.Id, GuestCapabilityNames.ContentApply);
+        switch (method)
+        {
+            case "apply":
+                RequireArgumentCount(arguments, 1, GuestCapabilityNames.ContentApply, method);
+                var request = ReadRequired<ContentApplyRequest>(arguments[0], method, "request");
+                return await apply.ApplyAsync(request, progress: null, ct).ConfigureAwait(false);
+            default:
+                throw UnsupportedCapabilityMethod(GuestCapabilityNames.ContentApply, method);
+        }
+    }
+
+    private static async Task<object?> InvokeContentEditCapabilityAsync(
+        IGameStatus game,
+        string method,
+        IReadOnlyList<JsonElement> arguments,
+        CancellationToken ct)
+    {
+        if (game is not IContentEdit edit)
+            throw MissingCapability(game.Id, GuestCapabilityNames.ContentEdit);
+        switch (method)
+        {
+            case "setEnabled":
+                RequireArgumentCount(arguments, 1, GuestCapabilityNames.ContentEdit, method);
+                var toggle = ReadRequired<ContentToggleRequest>(arguments[0], method, "request");
+                return await edit.SetEnabledAsync(toggle, ct).ConfigureAwait(false);
+            case "reorder":
+                RequireArgumentCount(arguments, 1, GuestCapabilityNames.ContentEdit, method);
+                var order = ReadRequired<ContentOrderRequest>(arguments[0], method, "request");
+                return await edit.ReorderAsync(order, ct).ConfigureAwait(false);
+            case "sort":
+                RequireArgumentCount(arguments, 1, GuestCapabilityNames.ContentEdit, method);
+                var sort = ReadRequired<ContentSortRequest>(arguments[0], method, "request");
+                return await edit.SortAsync(sort, ct).ConfigureAwait(false);
+            default:
+                throw UnsupportedCapabilityMethod(GuestCapabilityNames.ContentEdit, method);
+        }
+    }
+
+    private static object? InvokeContentConflictCapability(
+        IGameStatus game,
+        string method,
+        IReadOnlyList<JsonElement> arguments)
+    {
+        if (game is not IContentConflictKindSource)
+            throw MissingCapability(game.Id, GuestCapabilityNames.ContentConflict);
+        // The conflict map is synchronous metadata carried by the registration summary; this
+        // capability exposes no dispatch methods of its own.
+        _ = arguments;
+        throw UnsupportedCapabilityMethod(GuestCapabilityNames.ContentConflict, method);
+    }
+
+    private static async Task<object?> InvokeContentUpdateCapabilityAsync(
+        IGameStatus game,
+        string method,
+        IReadOnlyList<JsonElement> arguments,
+        CancellationToken ct)
+    {
+        if (game is not IContentUpdate update)
+            throw MissingCapability(game.Id, GuestCapabilityNames.ContentUpdate);
+        switch (method)
+        {
+            case "check":
+                RequireArgumentCount(arguments, 1, GuestCapabilityNames.ContentUpdate, method);
+                var instanceId = ReadNullableString(arguments[0], method, "instanceId");
+                return await update.CheckAsync(instanceId, ct).ConfigureAwait(false);
+            case "apply":
+                RequireArgumentCount(arguments, 1, GuestCapabilityNames.ContentUpdate, method);
+                var request = ReadRequired<ContentUpdateApplyRequest>(arguments[0], method, "request");
+                return await update.ApplyAsync(request, progress: null, ct).ConfigureAwait(false);
+            default:
+                throw UnsupportedCapabilityMethod(GuestCapabilityNames.ContentUpdate, method);
+        }
+    }
+
+    private static async Task<object?> InvokeContentDeploymentCapabilityAsync(
+        IGameStatus game,
+        string method,
+        IReadOnlyList<JsonElement> arguments,
+        CancellationToken ct)
+    {
+        if (game is not IContentDeployment deployment)
+            throw MissingCapability(game.Id, GuestCapabilityNames.ContentDeployment);
+        switch (method)
+        {
+            case "inspect":
+                RequireArgumentCount(arguments, 2, GuestCapabilityNames.ContentDeployment, method);
+                var inspectInstanceId = ReadRequiredString(arguments[0], method, "instanceId");
+                var deep = ReadRequiredBool(arguments[1], method, "deep");
+                return await deployment.InspectAsync(inspectInstanceId, deep, ct).ConfigureAwait(false);
+            case "plan":
+                RequireArgumentCount(arguments, 2, GuestCapabilityNames.ContentDeployment, method);
+                var planInstanceId = ReadRequiredString(arguments[0], method, "instanceId");
+                var planMethod = ReadRequiredString(arguments[1], method, "method");
+                return await deployment.PlanAsync(planInstanceId, planMethod, ct).ConfigureAwait(false);
+            case "apply":
+                RequireArgumentCount(arguments, 1, GuestCapabilityNames.ContentDeployment, method);
+                var applyRequest = ReadRequired<ContentDeploymentRequest>(arguments[0], method, "request");
+                return await deployment.ApplyAsync(applyRequest, progress: null, ct).ConfigureAwait(false);
+            case "recover":
+                RequireArgumentCount(arguments, 1, GuestCapabilityNames.ContentDeployment, method);
+                var recoverInstanceId = ReadRequiredString(arguments[0], method, "instanceId");
+                return await deployment.RecoverAsync(recoverInstanceId, ct).ConfigureAwait(false);
+            case "purge":
+                RequireArgumentCount(arguments, 1, GuestCapabilityNames.ContentDeployment, method);
+                var purgeRequest = ReadRequired<ContentDeploymentPurgeRequest>(arguments[0], method, "request");
+                return await deployment.PurgeAsync(purgeRequest, progress: null, ct).ConfigureAwait(false);
+            default:
+                throw UnsupportedCapabilityMethod(GuestCapabilityNames.ContentDeployment, method);
+        }
+    }
+
+    private static async Task<object?> InvokeContentDeploymentIngestCapabilityAsync(
+        IGameStatus game,
+        string method,
+        IReadOnlyList<JsonElement> arguments,
+        CancellationToken ct)
+    {
+        if (game is not IContentDeploymentIngest ingest)
+            throw MissingCapability(game.Id, GuestCapabilityNames.ContentDeploymentIngest);
+        switch (method)
+        {
+            case "ingest":
+                RequireArgumentCount(arguments, 1, GuestCapabilityNames.ContentDeploymentIngest, method);
+                var request = ReadRequired<ContentDeploymentIngestRequest>(arguments[0], method, "request");
+                return await ingest.IngestAsync(request, ct).ConfigureAwait(false);
+            default:
+                throw UnsupportedCapabilityMethod(GuestCapabilityNames.ContentDeploymentIngest, method);
+        }
+    }
+
+    private static async Task<object?> InvokeContentInstallerCapabilityAsync(
+        IGameStatus game,
+        string method,
+        IReadOnlyList<JsonElement> arguments,
+        CancellationToken ct)
+    {
+        if (game is not IContentInstaller installer)
+            throw MissingCapability(game.Id, GuestCapabilityNames.ContentInstaller);
+        switch (method)
+        {
+            case "plan":
+                RequireArgumentCount(arguments, 4, GuestCapabilityNames.ContentInstaller, method);
+                var instanceId = ReadRequiredString(arguments[0], method, "instanceId");
+                var archivePath = ReadRequiredString(arguments[1], method, "archivePath");
+                var mappings = ReadRequiredArray<ContentArchiveMapping>(arguments[2], method, "mappings");
+                var choices = ReadRequired<ContentInstallChoices>(arguments[3], method, "choices");
+                return await installer.PlanAsync(instanceId, archivePath, mappings, choices, ct)
+                    .ConfigureAwait(false);
+            case "apply":
+                RequireArgumentCount(arguments, 1, GuestCapabilityNames.ContentInstaller, method);
+                var request = ReadRequired<ContentArchiveInstallRequest>(arguments[0], method, "request");
+                return await installer.ApplyAsync(request, progress: null, ct).ConfigureAwait(false);
+            default:
+                throw UnsupportedCapabilityMethod(GuestCapabilityNames.ContentInstaller, method);
+        }
+    }
+
+    private static async Task<object?> InvokeContentPackCapabilityAsync(
+        IGameStatus game,
+        string method,
+        IReadOnlyList<JsonElement> arguments,
+        CancellationToken ct)
+    {
+        if (game is not IContentPackLifecycle pack)
+            throw MissingCapability(game.Id, GuestCapabilityNames.ContentPack);
+        switch (method)
+        {
+            case "listGenerations":
+                RequireArgumentCount(arguments, 1, GuestCapabilityNames.ContentPack, method);
+                var listInstanceId = ReadNullableString(arguments[0], method, "instanceId");
+                return await pack.ListGenerationsAsync(listInstanceId, ct).ConfigureAwait(false);
+            case "check":
+                RequireArgumentCount(arguments, 2, GuestCapabilityNames.ContentPack, method);
+                var checkInstanceId = ReadNullableString(arguments[0], method, "instanceId");
+                var packId = ReadRequiredString(arguments[1], method, "packId");
+                return await pack.CheckAsync(checkInstanceId, packId, ct).ConfigureAwait(false);
+            case "pin":
+                RequireArgumentCount(arguments, 1, GuestCapabilityNames.ContentPack, method);
+                var pinRequest = ReadRequired<ContentPackPinRequest>(arguments[0], method, "request");
+                return await pack.PinAsync(pinRequest, ct).ConfigureAwait(false);
+            case "apply":
+                RequireArgumentCount(arguments, 1, GuestCapabilityNames.ContentPack, method);
+                var applyRequest = ReadRequired<ContentPackApplyRequest>(arguments[0], method, "request");
+                return await pack.ApplyAsync(applyRequest, progress: null, ct).ConfigureAwait(false);
+            case "rollback":
+                RequireArgumentCount(arguments, 1, GuestCapabilityNames.ContentPack, method);
+                var rollbackRequest = ReadRequired<ContentPackRollbackRequest>(arguments[0], method, "request");
+                return await pack.RollbackAsync(rollbackRequest, progress: null, ct).ConfigureAwait(false);
+            default:
+                throw UnsupportedCapabilityMethod(GuestCapabilityNames.ContentPack, method);
+        }
+    }
+
+    private static async Task<object?> InvokeTargetSwitchCapabilityAsync(
+        IGameStatus game,
+        string method,
+        IReadOnlyList<JsonElement> arguments,
+        CancellationToken ct)
+    {
+        if (game is not IGameTargetSwitch targetSwitch)
+            throw MissingCapability(game.Id, GuestCapabilityNames.TargetSwitch);
+        switch (method)
+        {
+            case "select":
+                RequireArgumentCount(arguments, 1, GuestCapabilityNames.TargetSwitch, method);
+                var targetId = ReadRequiredString(arguments[0], method, "targetId");
+                return await targetSwitch.SelectTargetAsync(targetId, ct).ConfigureAwait(false);
+            default:
+                throw UnsupportedCapabilityMethod(GuestCapabilityNames.TargetSwitch, method);
+        }
+    }
+
+    private static async Task<object?> InvokeTargetLifecycleCapabilityAsync(
+        IGameStatus game,
+        string method,
+        IReadOnlyList<JsonElement> arguments,
+        CancellationToken ct)
+    {
+        if (game is not IGameTargetLifecycle lifecycle)
+            throw MissingCapability(game.Id, GuestCapabilityNames.TargetLifecycle);
+        switch (method)
+        {
+            case "create":
+                RequireArgumentCount(arguments, 1, GuestCapabilityNames.TargetLifecycle, method);
+                var request = ReadRequired<GameTargetCreateRequest>(arguments[0], method, "request");
+                return await lifecycle.CreateTargetAsync(request, ct).ConfigureAwait(false);
+            case "delete":
+                RequireArgumentCount(arguments, 1, GuestCapabilityNames.TargetLifecycle, method);
+                var targetId = ReadRequiredString(arguments[0], method, "targetId");
+                await lifecycle.DeleteTargetAsync(targetId, ct).ConfigureAwait(false);
+                return null;
+            default:
+                throw UnsupportedCapabilityMethod(GuestCapabilityNames.TargetLifecycle, method);
+        }
+    }
+
+    private static async Task<object?> InvokeGameVersionsCapabilityAsync(
+        IGameStatus game,
+        string method,
+        IReadOnlyList<JsonElement> arguments,
+        CancellationToken ct)
+    {
+        if (game is not IGameVersions versions)
+            throw MissingCapability(game.Id, GuestCapabilityNames.GameVersions);
+        switch (method)
+        {
+            case "list":
+                RequireArgumentCount(arguments, 1, GuestCapabilityNames.GameVersions, method);
+                var instanceId = ReadNullableString(arguments[0], method, "instanceId");
+                return await versions.ListAsync(instanceId, ct).ConfigureAwait(false);
+            default:
+                throw UnsupportedCapabilityMethod(GuestCapabilityNames.GameVersions, method);
         }
     }
 
@@ -2115,14 +2528,71 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
             $"Game capability method '{method}' argument '{name}' is missing.");
     }
 
+    private static bool ReadRequiredBool(JsonElement element, string method, string name)
+    {
+        if (element.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        {
+            throw new GuestGameCapabilityFailure(
+                "game.argument-invalid",
+                $"Game capability method '{method}' argument '{name}' must be a boolean.");
+        }
+
+        return element.GetBoolean();
+    }
+
+    private static IReadOnlyList<T> ReadRequiredArray<T>(
+        JsonElement element,
+        string method,
+        string name)
+        where T : class
+    {
+        if (element.ValueKind != JsonValueKind.Array)
+        {
+            throw new GuestGameCapabilityFailure(
+                "game.argument-invalid",
+                $"Game capability method '{method}' argument '{name}' must be a JSON array.");
+        }
+
+        List<T>? value;
+        try
+        {
+            value = element.Deserialize<List<T>>(GuestJson.Options);
+        }
+        catch (Exception exception) when (exception is JsonException or NotSupportedException)
+        {
+            throw new GuestGameCapabilityFailure(
+                "game.argument-invalid",
+                $"Game capability method '{method}' argument '{name}' is invalid: {exception.Message}");
+        }
+
+        if (value is null || value.Any(item => item is null))
+        {
+            throw new GuestGameCapabilityFailure(
+                "game.argument-invalid",
+                $"Game capability method '{method}' argument '{name}' contains an invalid entry.");
+        }
+
+        return value;
+    }
+
     private static string SuccessReply(JsonElement value) =>
         GuestHostReplyCodec.Serialize(new GuestHostCallReply(true, value));
 
     private static string ErrorReply(string code, string? message)
     {
-        var boundedCode = TruncateUtf8(string.IsNullOrWhiteSpace(code) ? "operation.failed" : code, GuestHostReplyCodec.MaxErrorCodeBytes);
+        var boundedCode = BoundErrorCode(code);
         var boundedMessage = TruncateUtf8(message ?? string.Empty, GuestHostReplyCodec.MaxErrorMessageBytes);
         return GuestHostReplyCodec.Serialize(new GuestHostCallReply(false, null, boundedCode, boundedMessage));
+    }
+
+    private static string BoundErrorCode(string? code)
+    {
+        var candidate = TruncateUtf8(
+            string.IsNullOrWhiteSpace(code) ? "operation.failed" : code,
+            GuestHostReplyCodec.MaxErrorCodeBytes);
+        return GuestHostReplyCodec.IsValidToken(candidate, GuestHostReplyCodec.MaxErrorCodeBytes)
+            ? candidate
+            : "operation.failed";
     }
 
     private static string TruncateUtf8(string value, int maxBytes)

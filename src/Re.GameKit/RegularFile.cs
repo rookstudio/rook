@@ -105,16 +105,25 @@ public static class RegularFile
         }
     }
 
-    /// <summary>Refuses a path that is not a regular file, or is larger than
-    /// <paramref name="limit"/> when that is positive.</summary>
-    public static void EnsureRegular(string path, long limit = 0)
+    /// <summary>Refuses a path that is not a regular file, follows symlinks only when the target is
+    /// regular, or is larger than <paramref name="limit"/> when that is positive.</summary>
+    public static void EnsureRegular(string path, long limit = 0) =>
+        EnsureRegularCore(path, limit, noFollow: false);
+
+    /// <summary>Refuses any symbolic link at the final component as well as non-regular files.
+    /// Used by admission and snapshot code that must never copy through a link.</summary>
+    public static void EnsureRegularNoFollow(string path, long limit = 0) =>
+        EnsureRegularCore(path, limit, noFollow: true);
+
+    private static void EnsureRegularCore(string path, long limit, bool noFollow)
     {
         ArgumentNullException.ThrowIfNull(path);
         if (!OperatingSystem.IsLinux())
             return;
 
         var buffer = new byte[256];
-        if (Statx(ATFdcwd, path, 0, StatxType | StatxSize, buffer) != 0)
+        var flags = noFollow ? AtSymlinkNoFollow : 0;
+        if (Statx(ATFdcwd, path, flags, StatxType | StatxSize, buffer) != 0)
             throw StatFailure(path, Marshal.GetLastPInvokeError());
         ValidateStat(buffer, path, limit);
     }
@@ -168,6 +177,7 @@ public static class RegularFile
 
     private const int ATFdcwd = -100;
     private const int AtEmptyPath = 0x1000;
+    private const int AtSymlinkNoFollow = 0x100;
     private const uint StatxType = 0x1;
     private const uint StatxSize = 0x2;
     private const int ENoEnt = 2;

@@ -156,26 +156,31 @@ internal sealed class GuestModuleShim(
                     throw new InvalidOperationException(
                         $"Guest command '{id}' is outside its registered command groups.");
                 }
-                if (declaredRoots.Count > 0 && !declaredRoots.Contains(first))
+                if (!declaredRoots.Contains(first))
                 {
                     throw new InvalidOperationException(
                         $"Guest command '{id}' is outside the roots the manifest declares.");
                 }
-                if (!byPrefix.TryGetValue(prefix, out var commands))
+                var key = prefix + "\0" + first;
+                if (!byPrefix.TryGetValue(key, out var commands))
                 {
                     commands = [];
-                    byPrefix[prefix] = commands;
+                    byPrefix[key] = commands;
                 }
                 commands.Add((plugin.Id, declaration));
             }
         }
 
-        foreach (var (prefix, commands) in byPrefix.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        foreach (var (key, commands) in byPrefix.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
+            var separator = key.IndexOf('\0');
+            var prefix = separator < 0 ? key : key[..separator];
+            var root = separator < 0 ? prefix : key[(separator + 1)..];
             var source = new GuestDynamicCommandSource(
                 _session,
                 _manifest.Id,
                 prefix,
+                root,
                 commands);
             dynamicRegistry.Add(source);
         }
@@ -270,6 +275,7 @@ internal sealed class GuestGameCapabilityCore
     private readonly string _gameId;
     private readonly int? _providerIndex;
     private readonly GameStatus? _initialStatus;
+    private ContentConflictKindMap? _conflictKindMap;
 
     internal GuestGameCapabilityCore(
         GuestModuleSession session,
@@ -287,6 +293,8 @@ internal sealed class GuestGameCapabilityCore
         ExternalStores = summary.ExternalStores is { Count: > 0 } stores
             ? [.. stores]
             : [];
+        ContentEdit = summary.ContentEdit;
+        ConflictKinds = summary.ConflictKinds;
     }
 
     internal string GameId => _gameId;
@@ -296,6 +304,32 @@ internal sealed class GuestGameCapabilityCore
     internal bool RequiresCurrentVersion { get; }
 
     internal IReadOnlyList<string> ExternalStores { get; }
+
+    internal ContentEditView? ContentEdit { get; }
+
+    internal IReadOnlyList<ContentConflictAlias>? ConflictKinds { get; }
+
+    internal ContentConflictKindMap ConflictKindMap
+    {
+        get
+        {
+            if (_conflictKindMap is not null)
+                return _conflictKindMap;
+            var aliases = ConflictKinds ?? throw new GuestModuleFailure(
+                "guest.invalid-result",
+                "The guest game summary has no conflict-kind metadata.");
+            var pairs = new KeyValuePair<string, string>[aliases.Count];
+            for (var index = 0; index < aliases.Count; index++)
+            {
+                pairs[index] = new KeyValuePair<string, string>(
+                    aliases[index].GameCode,
+                    aliases[index].Kind);
+            }
+
+            _conflictKindMap = new ContentConflictKindMap(pairs);
+            return _conflictKindMap;
+        }
+    }
 
     internal GameStatus InspectCached() =>
         _initialStatus ?? _session.StatusOrPlaceholder(_gameId);
@@ -312,20 +346,213 @@ internal sealed class GuestGameCapabilityCore
     internal Task<GameVerifyResult> RepairAsync(GameRepairRequest request, CancellationToken ct) =>
         InvokeAsync<GameVerifyResult>(GuestCapabilityNames.Verify, "repair", ct, request);
 
-    internal Task<IReadOnlyList<DiagnosticSource>> ListSourcesAsync(
+    internal async Task<IReadOnlyList<DiagnosticSource>> ListSourcesAsync(
         string instanceId,
-        CancellationToken ct) =>
-        InvokeAsync<IReadOnlyList<DiagnosticSource>>(
-            GuestCapabilityNames.Diagnostics, "listSources", ct, instanceId);
+        CancellationToken ct)
+    {
+        var sources = await InvokeAsync<IReadOnlyList<DiagnosticSource>>(
+                GuestCapabilityNames.Diagnostics, "listSources", ct, instanceId)
+            .ConfigureAwait(false);
+        foreach (var source in sources ?? [])
+        {
+            if (source is null)
+                throw new GuestModuleFailure("guest.invalid-result", "The guest diagnostic source is null.");
+            _session.EnsureGrantedReadablePath(source.Path, directory: false, "diagnostic source");
+            if (!string.IsNullOrWhiteSpace(source.Root))
+            {
+                _session.EnsureGrantedReadablePath(source.Root, directory: true, "diagnostic root");
+                var fullRoot = Path.GetFullPath(source.Root);
+                var fullPath = Path.GetFullPath(source.Path);
+                if (!GuestModuleSession.IsContainedUnder(fullRoot, fullPath))
+                {
+                    throw new GuestModuleFailure(
+                        "guest.invalid-result",
+                        "The guest diagnostic source path is outside its declared root.");
+                }
+            }
+        }
+        return sources ?? [];
+    }
 
     internal Task<DiagnosticReport> DiagnoseAsync(DiagnosticRequest request, CancellationToken ct) =>
         InvokeAsync<DiagnosticReport>(GuestCapabilityNames.Diagnostics, "diagnose", ct, request);
 
-    internal Task<IReadOnlyList<CaptureRoot>> ListRootsAsync(
+    internal async Task<IReadOnlyList<CaptureRoot>> ListRootsAsync(
         CaptureSourceRequest request,
+        CancellationToken ct)
+    {
+        var roots = await InvokeAsync<IReadOnlyList<CaptureRoot>>(
+                GuestCapabilityNames.Capture, "listRoots", ct, request)
+            .ConfigureAwait(false);
+        foreach (var root in roots ?? [])
+        {
+            if (root is null)
+                throw new GuestModuleFailure("guest.invalid-result", "The guest capture root is null.");
+            _session.EnsureGrantedReadablePath(root.Path, directory: true, "capture root");
+        }
+        return roots ?? [];
+    }
+
+    internal Task<IReadOnlyList<BackupSet>> DescribeBackupAsync(CancellationToken ct) =>
+        InvokeAsync<IReadOnlyList<BackupSet>>(GuestCapabilityNames.Backup, "describe", ct);
+
+    internal Task<BackupRestoreResult> RestoreBackupAsync(
+        BackupRestoreContext context,
         CancellationToken ct) =>
-        InvokeAsync<IReadOnlyList<CaptureRoot>>(
-            GuestCapabilityNames.Capture, "listRoots", ct, request);
+        InvokeAsync<BackupRestoreResult>(GuestCapabilityNames.Backup, "restore", ct, context);
+
+    internal Task<IReadOnlyList<SaveSet>> ListSavesAsync(CancellationToken ct) =>
+        InvokeAsync<IReadOnlyList<SaveSet>>(GuestCapabilityNames.Save, "list", ct);
+
+    internal Task<SaveSet?> GetSaveAsync(string instanceId, CancellationToken ct) =>
+        InvokeOptionalAsync<SaveSet>(GuestCapabilityNames.Save, "get", ct, instanceId);
+
+    internal Task<IReadOnlyList<ContentProfile>> ListContentProfilesAsync(CancellationToken ct) =>
+        InvokeAsync<IReadOnlyList<ContentProfile>>(GuestCapabilityNames.Content, "listProfiles", ct);
+
+    internal Task<IReadOnlyList<ContentPackage>> SearchContentAsync(
+        ContentQuery query,
+        CancellationToken ct) =>
+        InvokeAsync<IReadOnlyList<ContentPackage>>(GuestCapabilityNames.Content, "search", ct, query);
+
+    internal Task<ContentResolution> ResolveContentAsync(
+        ContentPlanRequest request,
+        CancellationToken ct) =>
+        InvokeAsync<ContentResolution>(GuestCapabilityNames.Content, "resolve", ct, request);
+
+    internal Task<ContentApplyResult> ApplyContentAsync(
+        ContentApplyRequest request,
+        CancellationToken ct) =>
+        InvokeAsync<ContentApplyResult>(GuestCapabilityNames.ContentApply, "apply", ct, request);
+
+    internal Task<ContentProfile> ContentSetEnabledAsync(
+        ContentToggleRequest request,
+        CancellationToken ct) =>
+        InvokeAsync<ContentProfile>(GuestCapabilityNames.ContentEdit, "setEnabled", ct, request);
+
+    internal Task<ContentProfile> ContentReorderAsync(
+        ContentOrderRequest request,
+        CancellationToken ct) =>
+        InvokeAsync<ContentProfile>(GuestCapabilityNames.ContentEdit, "reorder", ct, request);
+
+    internal Task<ContentProfile> ContentSortAsync(
+        ContentSortRequest request,
+        CancellationToken ct) =>
+        InvokeAsync<ContentProfile>(GuestCapabilityNames.ContentEdit, "sort", ct, request);
+
+    internal Task<ContentUpdateCheck> ContentUpdateCheckAsync(
+        string? instanceId,
+        CancellationToken ct) =>
+        InvokeAsync<ContentUpdateCheck>(GuestCapabilityNames.ContentUpdate, "check", ct, instanceId);
+
+    internal Task<ContentUpdateResult> ContentUpdateApplyAsync(
+        ContentUpdateApplyRequest request,
+        CancellationToken ct) =>
+        InvokeAsync<ContentUpdateResult>(GuestCapabilityNames.ContentUpdate, "apply", ct, request);
+
+    internal Task<ContentDeploymentState> DeploymentInspectAsync(
+        string instanceId,
+        bool deep,
+        CancellationToken ct) =>
+        InvokeAsync<ContentDeploymentState>(
+            GuestCapabilityNames.ContentDeployment, "inspect", ct, instanceId, deep);
+
+    internal Task<ContentDeploymentPlan> DeploymentPlanAsync(
+        string instanceId,
+        string method,
+        CancellationToken ct) =>
+        InvokeAsync<ContentDeploymentPlan>(
+            GuestCapabilityNames.ContentDeployment, "plan", ct, instanceId, method);
+
+    internal Task<ContentDeploymentResult> DeploymentApplyAsync(
+        ContentDeploymentRequest request,
+        CancellationToken ct) =>
+        InvokeAsync<ContentDeploymentResult>(
+            GuestCapabilityNames.ContentDeployment, "apply", ct, request);
+
+    internal Task<ContentDeploymentRecovery> DeploymentRecoverAsync(
+        string instanceId,
+        CancellationToken ct) =>
+        InvokeAsync<ContentDeploymentRecovery>(
+            GuestCapabilityNames.ContentDeployment, "recover", ct, instanceId);
+
+    internal Task<ContentDeploymentResult> DeploymentPurgeAsync(
+        ContentDeploymentPurgeRequest request,
+        CancellationToken ct) =>
+        InvokeAsync<ContentDeploymentResult>(
+            GuestCapabilityNames.ContentDeployment, "purge", ct, request);
+
+    internal Task<ContentDeploymentIngestResult> DeploymentIngestAsync(
+        ContentDeploymentIngestRequest request,
+        CancellationToken ct) =>
+        InvokeAsync<ContentDeploymentIngestResult>(
+            GuestCapabilityNames.ContentDeploymentIngest, "ingest", ct, request);
+
+    internal Task<ContentArchiveInstallPlan> InstallerPlanAsync(
+        string instanceId,
+        string archivePath,
+        IReadOnlyList<ContentArchiveMapping> mappings,
+        ContentInstallChoices choices,
+        CancellationToken ct) =>
+        InvokeAsync<ContentArchiveInstallPlan>(
+            GuestCapabilityNames.ContentInstaller,
+            "plan",
+            ct,
+            instanceId,
+            archivePath,
+            mappings,
+            choices);
+
+    internal Task<ContentArchiveInstallResult> InstallerApplyAsync(
+        ContentArchiveInstallRequest request,
+        CancellationToken ct) =>
+        InvokeAsync<ContentArchiveInstallResult>(
+            GuestCapabilityNames.ContentInstaller, "apply", ct, request);
+
+    internal Task<IReadOnlyList<ContentPackGeneration>> PackListGenerationsAsync(
+        string? instanceId,
+        CancellationToken ct) =>
+        InvokeAsync<IReadOnlyList<ContentPackGeneration>>(
+            GuestCapabilityNames.ContentPack, "listGenerations", ct, instanceId);
+
+    internal Task<ContentPackCheck> PackCheckAsync(
+        string? instanceId,
+        string packId,
+        CancellationToken ct) =>
+        InvokeAsync<ContentPackCheck>(
+            GuestCapabilityNames.ContentPack, "check", ct, instanceId, packId);
+
+    internal Task<ContentPackResult> PackPinAsync(
+        ContentPackPinRequest request,
+        CancellationToken ct) =>
+        InvokeAsync<ContentPackResult>(GuestCapabilityNames.ContentPack, "pin", ct, request);
+
+    internal Task<ContentPackResult> PackApplyAsync(
+        ContentPackApplyRequest request,
+        CancellationToken ct) =>
+        InvokeAsync<ContentPackResult>(GuestCapabilityNames.ContentPack, "apply", ct, request);
+
+    internal Task<ContentPackResult> PackRollbackAsync(
+        ContentPackRollbackRequest request,
+        CancellationToken ct) =>
+        InvokeAsync<ContentPackResult>(GuestCapabilityNames.ContentPack, "rollback", ct, request);
+
+    internal Task<GameTarget> TargetSelectAsync(string targetId, CancellationToken ct) =>
+        InvokeAsync<GameTarget>(GuestCapabilityNames.TargetSwitch, "select", ct, targetId);
+
+    internal Task<GameTarget> TargetCreateAsync(
+        GameTargetCreateRequest request,
+        CancellationToken ct) =>
+        InvokeAsync<GameTarget>(GuestCapabilityNames.TargetLifecycle, "create", ct, request);
+
+    internal Task TargetDeleteAsync(string targetId, CancellationToken ct) =>
+        InvokeVoidAsync(GuestCapabilityNames.TargetLifecycle, "delete", ct, targetId);
+
+    internal Task<IReadOnlyList<GameVersionInfo>> ListGameVersionsAsync(
+        string? instanceId,
+        CancellationToken ct) =>
+        InvokeAsync<IReadOnlyList<GameVersionInfo>>(
+            GuestCapabilityNames.GameVersions, "list", ct, instanceId);
 
     private async Task<T> InvokeAsync<T>(
         string capability,
@@ -333,6 +560,45 @@ internal sealed class GuestGameCapabilityCore
         CancellationToken ct,
         params object?[] arguments)
         where T : class
+    {
+        var value = await InvokeRawAsync(capability, method, ct, arguments).ConfigureAwait(false);
+        if (value is null)
+        {
+            throw new GuestModuleFailure(
+                "guest.invalid-result",
+                $"The guest game capability '{capability}.{method}' returned no result.");
+        }
+
+        return DeserializeResult<T>(capability, method, value.Value);
+    }
+
+    private async Task<T?> InvokeOptionalAsync<T>(
+        string capability,
+        string method,
+        CancellationToken ct,
+        params object?[] arguments)
+        where T : class
+    {
+        var value = await InvokeRawAsync(capability, method, ct, arguments).ConfigureAwait(false);
+        if (value is null)
+            return null;
+        return DeserializeResult<T>(capability, method, value.Value);
+    }
+
+    private async Task InvokeVoidAsync(
+        string capability,
+        string method,
+        CancellationToken ct,
+        params object?[] arguments)
+    {
+        _ = await InvokeRawAsync(capability, method, ct, arguments).ConfigureAwait(false);
+    }
+
+    private async Task<JsonElement?> InvokeRawAsync(
+        string capability,
+        string method,
+        CancellationToken ct,
+        params object?[] arguments)
     {
         var elements = new JsonElement[arguments.Length];
         for (var index = 0; index < arguments.Length; index++)
@@ -354,12 +620,16 @@ internal sealed class GuestGameCapabilityCore
         if (!reply.Ok)
             throw MapFailure(reply, capability);
         if (reply.Value is not { } value || value.ValueKind == JsonValueKind.Null)
-        {
-            throw new GuestModuleFailure(
-                "guest.invalid-result",
-                $"The guest game capability '{capability}.{method}' returned no result.");
-        }
+            return null;
+        return value;
+    }
 
+    private static T DeserializeResult<T>(
+        string capability,
+        string method,
+        JsonElement value)
+        where T : class
+    {
         try
         {
             return value.Deserialize<T>(GuestModuleSession.JsonOptions)
@@ -383,8 +653,10 @@ internal sealed class GuestGameCapabilityCore
         var message = string.IsNullOrWhiteSpace(reply.ErrorMessage)
             ? "The guest game capability failed."
             : reply.ErrorMessage;
-        if ((capability is GuestCapabilityNames.Update or GuestCapabilityNames.Verify)
-            && code.StartsWith("game-update.", StringComparison.Ordinal))
+        if (code.StartsWith("game-update.", StringComparison.Ordinal)
+            && capability is GuestCapabilityNames.Update
+                or GuestCapabilityNames.Verify
+                or GuestCapabilityNames.GameVersions)
         {
             return new GameUpdateException(code, message);
         }
@@ -398,6 +670,16 @@ internal sealed class GuestGameCapabilityCore
         {
             return new CaptureException(code, message);
         }
+        if (code.StartsWith("content.", StringComparison.Ordinal))
+            return new ContentCapabilityException(code, message);
+        if (code.StartsWith("updates.", StringComparison.Ordinal))
+            return new ContentUpdateException(code, message);
+        if (code.StartsWith("pack.", StringComparison.Ordinal))
+            return new ContentPackException(code, message);
+        if (code.StartsWith("save.", StringComparison.Ordinal))
+            return new SaveException(code, message);
+        if (code.StartsWith("target.", StringComparison.Ordinal))
+            return new GameTargetException(code, message);
         return new GuestModuleFailure(code, message);
     }
 }
@@ -474,6 +756,256 @@ internal interface IGuestCaptureProxy : ICaptureSource, IGuestCapabilityProxy
 internal interface IGuestExternalStoreProxy : IExternalStoreGame, IGuestCapabilityProxy
 {
     IReadOnlyList<string> IExternalStoreGame.ExternalStores => Core.ExternalStores;
+}
+
+internal interface IGuestBackupProxy : IBackupGame, IGuestCapabilityProxy
+{
+    string IBackupGame.GameId => Core.GameId;
+
+    Task<IReadOnlyList<BackupSet>> IBackupGame.DescribeBackupAsync(CancellationToken ct) =>
+        Core.DescribeBackupAsync(ct);
+
+    Task<BackupRestoreResult> IBackupGame.RestoreAsync(
+        BackupRestoreContext context,
+        CancellationToken ct) =>
+        Core.RestoreBackupAsync(context, ct);
+}
+
+internal interface IGuestSaveProxy : ISaveGame, IGuestCapabilityProxy
+{
+    string ISaveGame.GameId => Core.GameId;
+
+    Task<IReadOnlyList<SaveSet>> ISaveGame.ListAsync(CancellationToken ct) =>
+        Core.ListSavesAsync(ct);
+
+    Task<SaveSet?> ISaveGame.GetAsync(string instanceId, CancellationToken ct) =>
+        Core.GetSaveAsync(instanceId, ct);
+}
+
+internal interface IGuestContentProxy : IContentGame, IGuestCapabilityProxy
+{
+    string IContentGame.GameId => Core.GameId;
+
+    Task<IReadOnlyList<ContentProfile>> IContentGame.ListProfilesAsync(CancellationToken ct) =>
+        Core.ListContentProfilesAsync(ct);
+
+    Task<IReadOnlyList<ContentPackage>> IContentGame.SearchAsync(
+        ContentQuery query,
+        CancellationToken ct) =>
+        Core.SearchContentAsync(query, ct);
+
+    Task<ContentResolution> IContentGame.ResolveAsync(
+        ContentPlanRequest request,
+        CancellationToken ct) =>
+        Core.ResolveContentAsync(request, ct);
+}
+
+internal interface IGuestContentApplyProxy : IContentApply, IGuestCapabilityProxy
+{
+    string IContentApply.GameId => Core.GameId;
+
+    Task<ContentApplyResult> IContentApply.ApplyAsync(
+        ContentApplyRequest request,
+        IProgress<ContentApplyProgress>? progress,
+        CancellationToken ct)
+    {
+        // Progress updates are not streamed across the worker boundary; the result still returns.
+        _ = progress;
+        return Core.ApplyContentAsync(request, ct);
+    }
+}
+
+internal interface IGuestContentEditProxy : IContentEdit, IGuestCapabilityProxy
+{
+    string IContentEdit.GameId => Core.GameId;
+
+    ContentEditView IContentEdit.Edits =>
+        Core.ContentEdit ?? throw new GuestModuleFailure(
+            "guest.invalid-result",
+            "The guest game summary has no content edit metadata.");
+
+    Task<ContentProfile> IContentEdit.SetEnabledAsync(
+        ContentToggleRequest request,
+        CancellationToken ct) =>
+        Core.ContentSetEnabledAsync(request, ct);
+
+    Task<ContentProfile> IContentEdit.ReorderAsync(
+        ContentOrderRequest request,
+        CancellationToken ct) =>
+        Core.ContentReorderAsync(request, ct);
+
+    Task<ContentProfile> IContentEdit.SortAsync(
+        ContentSortRequest request,
+        CancellationToken ct) =>
+        Core.ContentSortAsync(request, ct);
+}
+
+internal interface IGuestContentConflictProxy : IContentConflictKindSource, IGuestCapabilityProxy
+{
+    ContentConflictKindMap IContentConflictKindSource.ConflictKindMap => Core.ConflictKindMap;
+}
+
+internal interface IGuestContentUpdateProxy : IContentUpdate, IGuestCapabilityProxy
+{
+    string IContentUpdate.GameId => Core.GameId;
+
+    Task<ContentUpdateCheck> IContentUpdate.CheckAsync(
+        string? instanceId,
+        CancellationToken ct) =>
+        Core.ContentUpdateCheckAsync(instanceId, ct);
+
+    Task<ContentUpdateResult> IContentUpdate.ApplyAsync(
+        ContentUpdateApplyRequest request,
+        IProgress<ContentUpdateProgress>? progress,
+        CancellationToken ct)
+    {
+        // Progress updates are not streamed across the worker boundary; the result still returns.
+        _ = progress;
+        return Core.ContentUpdateApplyAsync(request, ct);
+    }
+}
+
+internal interface IGuestContentDeploymentProxy : IContentDeployment, IGuestCapabilityProxy
+{
+    string IContentDeployment.GameId => Core.GameId;
+
+    Task<ContentDeploymentState> IContentDeployment.InspectAsync(
+        string instanceId,
+        bool deep,
+        CancellationToken ct) =>
+        Core.DeploymentInspectAsync(instanceId, deep, ct);
+
+    Task<ContentDeploymentPlan> IContentDeployment.PlanAsync(
+        string instanceId,
+        string method,
+        CancellationToken ct) =>
+        Core.DeploymentPlanAsync(instanceId, method, ct);
+
+    Task<ContentDeploymentResult> IContentDeployment.ApplyAsync(
+        ContentDeploymentRequest request,
+        IProgress<ContentApplyProgress>? progress,
+        CancellationToken ct)
+    {
+        // Progress updates are not streamed across the worker boundary; the result still returns.
+        _ = progress;
+        return Core.DeploymentApplyAsync(request, ct);
+    }
+
+    Task<ContentDeploymentRecovery> IContentDeployment.RecoverAsync(
+        string instanceId,
+        CancellationToken ct) =>
+        Core.DeploymentRecoverAsync(instanceId, ct);
+
+    Task<ContentDeploymentResult> IContentDeployment.PurgeAsync(
+        ContentDeploymentPurgeRequest request,
+        IProgress<ContentApplyProgress>? progress,
+        CancellationToken ct)
+    {
+        // Progress updates are not streamed across the worker boundary; the result still returns.
+        _ = progress;
+        return Core.DeploymentPurgeAsync(request, ct);
+    }
+}
+
+internal interface IGuestContentDeploymentIngestProxy : IContentDeploymentIngest, IGuestCapabilityProxy
+{
+    string IContentDeploymentIngest.GameId => Core.GameId;
+
+    Task<ContentDeploymentIngestResult> IContentDeploymentIngest.IngestAsync(
+        ContentDeploymentIngestRequest request,
+        CancellationToken ct) =>
+        Core.DeploymentIngestAsync(request, ct);
+}
+
+internal interface IGuestContentInstallerProxy : IContentInstaller, IGuestCapabilityProxy
+{
+    string IContentInstaller.GameId => Core.GameId;
+
+    Task<ContentArchiveInstallPlan> IContentInstaller.PlanAsync(
+        string instanceId,
+        string archivePath,
+        IReadOnlyList<ContentArchiveMapping> mappings,
+        ContentInstallChoices choices,
+        CancellationToken ct) =>
+        Core.InstallerPlanAsync(instanceId, archivePath, mappings, choices, ct);
+
+    Task<ContentArchiveInstallResult> IContentInstaller.ApplyAsync(
+        ContentArchiveInstallRequest request,
+        IProgress<ContentApplyProgress>? progress,
+        CancellationToken ct)
+    {
+        // Progress updates are not streamed across the worker boundary; the result still returns.
+        _ = progress;
+        return Core.InstallerApplyAsync(request, ct);
+    }
+}
+
+internal interface IGuestContentPackProxy : IContentPackLifecycle, IGuestCapabilityProxy
+{
+    string IContentPackLifecycle.GameId => Core.GameId;
+
+    Task<IReadOnlyList<ContentPackGeneration>> IContentPackLifecycle.ListGenerationsAsync(
+        string? instanceId,
+        CancellationToken ct) =>
+        Core.PackListGenerationsAsync(instanceId, ct);
+
+    Task<ContentPackCheck> IContentPackLifecycle.CheckAsync(
+        string? instanceId,
+        string packId,
+        CancellationToken ct) =>
+        Core.PackCheckAsync(instanceId, packId, ct);
+
+    Task<ContentPackResult> IContentPackLifecycle.PinAsync(
+        ContentPackPinRequest request,
+        CancellationToken ct) =>
+        Core.PackPinAsync(request, ct);
+
+    Task<ContentPackResult> IContentPackLifecycle.ApplyAsync(
+        ContentPackApplyRequest request,
+        IProgress<ContentUpdateProgress>? progress,
+        CancellationToken ct)
+    {
+        // Progress updates are not streamed across the worker boundary; the result still returns.
+        _ = progress;
+        return Core.PackApplyAsync(request, ct);
+    }
+
+    Task<ContentPackResult> IContentPackLifecycle.RollbackAsync(
+        ContentPackRollbackRequest request,
+        IProgress<ContentUpdateProgress>? progress,
+        CancellationToken ct)
+    {
+        // Progress updates are not streamed across the worker boundary; the result still returns.
+        _ = progress;
+        return Core.PackRollbackAsync(request, ct);
+    }
+}
+
+internal interface IGuestTargetSwitchProxy : IGameTargetSwitch, IGuestCapabilityProxy
+{
+    Task<GameTarget> IGameTargetSwitch.SelectTargetAsync(string targetId, CancellationToken ct) =>
+        Core.TargetSelectAsync(targetId, ct);
+}
+
+internal interface IGuestTargetLifecycleProxy : IGameTargetLifecycle, IGuestCapabilityProxy
+{
+    Task<GameTarget> IGameTargetLifecycle.CreateTargetAsync(
+        GameTargetCreateRequest request,
+        CancellationToken ct) =>
+        Core.TargetCreateAsync(request, ct);
+
+    Task IGameTargetLifecycle.DeleteTargetAsync(string targetId, CancellationToken ct) =>
+        Core.TargetDeleteAsync(targetId, ct);
+}
+
+internal interface IGuestGameVersionsProxy : IGameVersions, IGuestCapabilityProxy
+{
+    string IGameVersions.GameId => Core.GameId;
+
+    Task<IReadOnlyList<GameVersionInfo>> IGameVersions.ListAsync(
+        string? instanceId,
+        CancellationToken ct) =>
+        Core.ListGameVersionsAsync(instanceId, ct);
 }
 
 internal sealed class GuestGameStatusProxyU(GuestGameCapabilityCore core)
@@ -638,10 +1170,117 @@ internal sealed class GuestGameStatusProxyUVDCE(GuestGameCapabilityCore core)
 {
 }
 
+/// <summary>Combination shape: verify, diagnostics, backup.</summary>
+internal sealed class GuestGameStatusProxyVDB(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestVerifyProxy, IGuestDiagnosticsProxy, IGuestBackupProxy
+{
+}
+
+/// <summary>Combination shape: diagnostics, capture, externalStore, backup, save, content,
+/// contentApply, contentEdit, contentConflict, contentUpdate.</summary>
+internal sealed class GuestGameStatusProxyDCEBSGAIKW(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestDiagnosticsProxy, IGuestCaptureProxy,
+      IGuestExternalStoreProxy, IGuestBackupProxy, IGuestSaveProxy, IGuestContentProxy,
+      IGuestContentApplyProxy, IGuestContentEditProxy, IGuestContentConflictProxy,
+      IGuestContentUpdateProxy
+{
+}
+
+/// <summary>Combination shape: diagnostics, capture, backup, save, content, contentEdit,
+/// contentConflict, targetSwitch, targetLifecycle.</summary>
+internal sealed class GuestGameStatusProxyDCBSGIKXY(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestDiagnosticsProxy, IGuestCaptureProxy,
+      IGuestBackupProxy, IGuestSaveProxy, IGuestContentProxy, IGuestContentEditProxy,
+      IGuestContentConflictProxy, IGuestTargetSwitchProxy, IGuestTargetLifecycleProxy
+{
+}
+
+/// <summary>Combination shape: diagnostics, capture, externalStore, backup, save, content,
+/// contentApply, contentEdit, contentConflict, contentUpdate, targetSwitch, targetLifecycle.</summary>
+internal sealed class GuestGameStatusProxyDCEBSGAIKWXY(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestDiagnosticsProxy, IGuestCaptureProxy,
+      IGuestExternalStoreProxy, IGuestBackupProxy, IGuestSaveProxy, IGuestContentProxy,
+      IGuestContentApplyProxy, IGuestContentEditProxy, IGuestContentConflictProxy,
+      IGuestContentUpdateProxy, IGuestTargetSwitchProxy, IGuestTargetLifecycleProxy
+{
+}
+
+/// <summary>Combination shape: diagnostics, capture, backup, save, content, contentApply,
+/// contentEdit, contentConflict, contentUpdate, contentDeployment,
+/// contentDeploymentIngest, contentInstaller, contentPack, targetSwitch, targetLifecycle,
+/// gameVersions.</summary>
+internal sealed class GuestGameStatusProxyDCBSGAIKWPQNLXYZ(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestDiagnosticsProxy, IGuestCaptureProxy,
+      IGuestBackupProxy, IGuestSaveProxy, IGuestContentProxy, IGuestContentApplyProxy,
+      IGuestContentEditProxy, IGuestContentConflictProxy, IGuestContentUpdateProxy,
+      IGuestContentDeploymentProxy, IGuestContentDeploymentIngestProxy,
+      IGuestContentInstallerProxy, IGuestContentPackProxy, IGuestTargetSwitchProxy,
+      IGuestTargetLifecycleProxy, IGuestGameVersionsProxy
+{
+}
+
+/// <summary>Combination shape: update, verify, diagnostics, capture, externalStore, backup,
+/// save, content, contentApply, contentEdit, contentConflict, contentUpdate,
+/// contentDeployment, contentDeploymentIngest, targetSwitch, targetLifecycle, gameVersions.</summary>
+internal sealed class GuestGameStatusProxyUVDCEBSGAIKWPQXYZ(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestUpdateProxy, IGuestVerifyProxy,
+      IGuestDiagnosticsProxy, IGuestCaptureProxy, IGuestExternalStoreProxy,
+      IGuestBackupProxy, IGuestSaveProxy, IGuestContentProxy, IGuestContentApplyProxy,
+      IGuestContentEditProxy, IGuestContentConflictProxy, IGuestContentUpdateProxy,
+      IGuestContentDeploymentProxy, IGuestContentDeploymentIngestProxy,
+      IGuestTargetSwitchProxy, IGuestTargetLifecycleProxy, IGuestGameVersionsProxy
+{
+}
+
+/// <summary>Combination shape: externalStore, backup, content, contentApply, contentConflict,
+/// contentUpdate, contentDeployment, contentDeploymentIngest, targetSwitch, targetLifecycle.</summary>
+internal sealed class GuestGameStatusProxyEBGAKWPQXY(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestExternalStoreProxy, IGuestBackupProxy,
+      IGuestContentProxy, IGuestContentApplyProxy, IGuestContentConflictProxy,
+      IGuestContentUpdateProxy, IGuestContentDeploymentProxy,
+      IGuestContentDeploymentIngestProxy, IGuestTargetSwitchProxy, IGuestTargetLifecycleProxy
+{
+}
+
+/// <summary>Combination shape: verify, diagnostics, capture, backup, content, contentApply,
+/// contentEdit, contentConflict, contentUpdate.</summary>
+internal sealed class GuestGameStatusProxyVDCBGAIKW(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestVerifyProxy, IGuestDiagnosticsProxy,
+      IGuestCaptureProxy, IGuestBackupProxy, IGuestContentProxy, IGuestContentApplyProxy,
+      IGuestContentEditProxy, IGuestContentConflictProxy, IGuestContentUpdateProxy
+{
+}
+
+/// <summary>Combination shape: every capability token in canonical interface order.</summary>
+internal sealed class GuestGameStatusProxyAll(GuestGameCapabilityCore core)
+    : GuestGameStatusProxy(core), IGuestUpdateProxy, IGuestVerifyProxy,
+      IGuestDiagnosticsProxy, IGuestCaptureProxy, IGuestExternalStoreProxy,
+      IGuestBackupProxy, IGuestSaveProxy, IGuestContentProxy, IGuestContentApplyProxy,
+      IGuestContentEditProxy, IGuestContentConflictProxy, IGuestContentUpdateProxy,
+      IGuestContentDeploymentProxy, IGuestContentDeploymentIngestProxy,
+      IGuestContentInstallerProxy, IGuestContentPackProxy, IGuestTargetSwitchProxy,
+      IGuestTargetLifecycleProxy, IGuestGameVersionsProxy
+{
+}
+
 /// <summary>Creates the one host proxy shape that implements exactly the guest game's
-/// registration-snapshot capabilities.</summary>
+/// registration-snapshot capabilities. Capability sets are matched by a canonical sorted-token
+/// key; an undeclared or unrepresentable combination fails closed instead of advertising a
+/// broader shape.</summary>
 internal static class GuestGameStatusProxyFactory
 {
+    private static readonly string[] LegacyTokens =
+    [
+        GuestCapabilityNames.Update,
+        GuestCapabilityNames.Verify,
+        GuestCapabilityNames.Diagnostics,
+        GuestCapabilityNames.Capture,
+        GuestCapabilityNames.ExternalStore,
+    ];
+
+    private static readonly IReadOnlyDictionary<string, Func<GuestGameCapabilityCore, IGameStatus>> Shapes =
+        BuildShapes();
+
     internal static IGameStatus Create(
         GuestModuleSession session,
         GuestGameSummary summary,
@@ -650,22 +1289,205 @@ internal static class GuestGameStatusProxyFactory
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(summary);
-        var mask = 0;
-        foreach (var capability in summary.Capabilities ?? [])
+        GuestModuleSession.ValidateSummary(summary);
+        var capabilities = summary.Capabilities!;
+        var key = CanonicalKey(capabilities);
+        if (!Shapes.TryGetValue(key, out var create))
         {
-            mask |= capability switch
-            {
-                GuestCapabilityNames.Update => 1,
-                GuestCapabilityNames.Verify => 2,
-                GuestCapabilityNames.Diagnostics => 4,
-                GuestCapabilityNames.Capture => 8,
-                GuestCapabilityNames.ExternalStore => 16,
-                _ => 0,
-            };
+            var ordered = capabilities.OrderBy(token => token, StringComparer.Ordinal);
+            throw new GuestModuleFailure(
+                "guest.capability-combination",
+                $"Game '{summary.Id}' declares an unsupported capability combination "
+                + $"({string.Join(", ", ordered)}); the host has no proxy shape for it.");
         }
 
         var core = new GuestGameCapabilityCore(session, summary, providerIndex, initialStatus);
-        return mask switch
+        return create(core);
+    }
+
+    private static Dictionary<string, Func<GuestGameCapabilityCore, IGameStatus>> BuildShapes()
+    {
+        var shapes = new Dictionary<string, Func<GuestGameCapabilityCore, IGameStatus>>(
+            StringComparer.Ordinal);
+
+        // Every combination of the five original capability tokens keeps its exact shape.
+        for (var mask = 0; mask < (1 << 5); mask++)
+        {
+            var captured = mask;
+            var tokens = new List<string>(LegacyTokens.Length);
+            for (var bit = 0; bit < LegacyTokens.Length; bit++)
+            {
+                if ((captured & (1 << bit)) != 0)
+                    tokens.Add(LegacyTokens[bit]);
+            }
+
+            AddShape(shapes, tokens, core => CreateLegacyProxy(captured, core));
+        }
+
+        AddShape(
+            shapes,
+            [
+                GuestCapabilityNames.Verify,
+                GuestCapabilityNames.Diagnostics,
+                GuestCapabilityNames.Backup,
+            ],
+            core => new GuestGameStatusProxyVDB(core));
+
+        AddShape(
+            shapes,
+            [
+                GuestCapabilityNames.Diagnostics,
+                GuestCapabilityNames.Capture,
+                GuestCapabilityNames.ExternalStore,
+                GuestCapabilityNames.Backup,
+                GuestCapabilityNames.Save,
+                GuestCapabilityNames.Content,
+                GuestCapabilityNames.ContentApply,
+                GuestCapabilityNames.ContentEdit,
+                GuestCapabilityNames.ContentConflict,
+                GuestCapabilityNames.ContentUpdate,
+            ],
+            core => new GuestGameStatusProxyDCEBSGAIKW(core));
+
+        AddShape(
+            shapes,
+            [
+                GuestCapabilityNames.Diagnostics,
+                GuestCapabilityNames.Capture,
+                GuestCapabilityNames.Backup,
+                GuestCapabilityNames.Save,
+                GuestCapabilityNames.Content,
+                GuestCapabilityNames.ContentEdit,
+                GuestCapabilityNames.ContentConflict,
+                GuestCapabilityNames.TargetSwitch,
+                GuestCapabilityNames.TargetLifecycle,
+            ],
+            core => new GuestGameStatusProxyDCBSGIKXY(core));
+
+        AddShape(
+            shapes,
+            [
+                GuestCapabilityNames.Diagnostics,
+                GuestCapabilityNames.Capture,
+                GuestCapabilityNames.ExternalStore,
+                GuestCapabilityNames.Backup,
+                GuestCapabilityNames.Save,
+                GuestCapabilityNames.Content,
+                GuestCapabilityNames.ContentApply,
+                GuestCapabilityNames.ContentEdit,
+                GuestCapabilityNames.ContentConflict,
+                GuestCapabilityNames.ContentUpdate,
+                GuestCapabilityNames.TargetSwitch,
+                GuestCapabilityNames.TargetLifecycle,
+            ],
+            core => new GuestGameStatusProxyDCEBSGAIKWXY(core));
+
+        AddShape(
+            shapes,
+            [
+                GuestCapabilityNames.Diagnostics,
+                GuestCapabilityNames.Capture,
+                GuestCapabilityNames.Backup,
+                GuestCapabilityNames.Save,
+                GuestCapabilityNames.Content,
+                GuestCapabilityNames.ContentApply,
+                GuestCapabilityNames.ContentEdit,
+                GuestCapabilityNames.ContentConflict,
+                GuestCapabilityNames.ContentUpdate,
+                GuestCapabilityNames.ContentDeployment,
+                GuestCapabilityNames.ContentDeploymentIngest,
+                GuestCapabilityNames.ContentInstaller,
+                GuestCapabilityNames.ContentPack,
+                GuestCapabilityNames.TargetSwitch,
+                GuestCapabilityNames.TargetLifecycle,
+                GuestCapabilityNames.GameVersions,
+            ],
+            core => new GuestGameStatusProxyDCBSGAIKWPQNLXYZ(core));
+
+        AddShape(
+            shapes,
+            [
+                GuestCapabilityNames.Update,
+                GuestCapabilityNames.Verify,
+                GuestCapabilityNames.Diagnostics,
+                GuestCapabilityNames.Capture,
+                GuestCapabilityNames.ExternalStore,
+                GuestCapabilityNames.Backup,
+                GuestCapabilityNames.Save,
+                GuestCapabilityNames.Content,
+                GuestCapabilityNames.ContentApply,
+                GuestCapabilityNames.ContentEdit,
+                GuestCapabilityNames.ContentConflict,
+                GuestCapabilityNames.ContentUpdate,
+                GuestCapabilityNames.ContentDeployment,
+                GuestCapabilityNames.ContentDeploymentIngest,
+                GuestCapabilityNames.TargetSwitch,
+                GuestCapabilityNames.TargetLifecycle,
+                GuestCapabilityNames.GameVersions,
+            ],
+            core => new GuestGameStatusProxyUVDCEBSGAIKWPQXYZ(core));
+
+        AddShape(
+            shapes,
+            [
+                GuestCapabilityNames.ExternalStore,
+                GuestCapabilityNames.Backup,
+                GuestCapabilityNames.Content,
+                GuestCapabilityNames.ContentApply,
+                GuestCapabilityNames.ContentConflict,
+                GuestCapabilityNames.ContentUpdate,
+                GuestCapabilityNames.ContentDeployment,
+                GuestCapabilityNames.ContentDeploymentIngest,
+                GuestCapabilityNames.TargetSwitch,
+                GuestCapabilityNames.TargetLifecycle,
+            ],
+            core => new GuestGameStatusProxyEBGAKWPQXY(core));
+
+        AddShape(
+            shapes,
+            [
+                GuestCapabilityNames.Verify,
+                GuestCapabilityNames.Diagnostics,
+                GuestCapabilityNames.Capture,
+                GuestCapabilityNames.Backup,
+                GuestCapabilityNames.Content,
+                GuestCapabilityNames.ContentApply,
+                GuestCapabilityNames.ContentEdit,
+                GuestCapabilityNames.ContentConflict,
+                GuestCapabilityNames.ContentUpdate,
+            ],
+            core => new GuestGameStatusProxyVDCBGAIKW(core));
+
+        AddShape(
+            shapes,
+            GuestCapabilityNames.All,
+            core => new GuestGameStatusProxyAll(core));
+
+        return shapes;
+    }
+
+    private static void AddShape(
+        Dictionary<string, Func<GuestGameCapabilityCore, IGameStatus>> shapes,
+        IEnumerable<string> capabilities,
+        Func<GuestGameCapabilityCore, IGameStatus> create)
+    {
+        var key = CanonicalKey(capabilities);
+        if (!shapes.TryAdd(key, create))
+        {
+            throw new InvalidOperationException(
+                $"Duplicate guest game capability combination shape '{key}'.");
+        }
+    }
+
+    private static string CanonicalKey(IEnumerable<string> capabilities)
+    {
+        var tokens = capabilities.ToArray();
+        Array.Sort(tokens, StringComparer.Ordinal);
+        return string.Join(",", tokens);
+    }
+
+    private static IGameStatus CreateLegacyProxy(int mask, GuestGameCapabilityCore core) =>
+        mask switch
         {
             0 => new GuestGameStatusProxy(core),
             1 => new GuestGameStatusProxyU(core),
@@ -698,9 +1520,11 @@ internal static class GuestGameStatusProxyFactory
             28 => new GuestGameStatusProxyDCE(core),
             29 => new GuestGameStatusProxyUDCE(core),
             30 => new GuestGameStatusProxyVDCE(core),
-            _ => new GuestGameStatusProxyUVDCE(core),
+            31 => new GuestGameStatusProxyUVDCE(core),
+            _ => throw new GuestModuleFailure(
+                "guest.capability-combination",
+                $"The legacy capability mask '{mask}' has no proxy shape."),
         };
-    }
 }
 
 /// <summary>Dynamic command source for one guest module command-prefix group. It keeps the
@@ -711,6 +1535,7 @@ internal sealed class GuestDynamicCommandSource : IGuestDynamicCommandSource
     private readonly GuestModuleSession _session;
     private readonly string _moduleId;
     private readonly string _prefix;
+    private readonly string _commandRoot;
     private readonly IReadOnlyList<CommandDeclaration> _declarations;
     private readonly Dictionary<string, (string PluginId, CommandDeclaration Declaration)> _byId;
 
@@ -718,21 +1543,23 @@ internal sealed class GuestDynamicCommandSource : IGuestDynamicCommandSource
         GuestModuleSession session,
         string moduleId,
         string prefix,
+        string commandRoot,
         IReadOnlyList<(string PluginId, CommandDeclaration Declaration)> commands)
     {
         _session = session;
         _moduleId = moduleId;
         _prefix = prefix;
+        _commandRoot = commandRoot;
         _declarations = [.. commands.Select(command => command.Declaration)];
         _byId = new Dictionary<string, (string, CommandDeclaration)>(StringComparer.Ordinal);
         foreach (var command in commands)
             _byId[command.Declaration.Id.Value] = command;
-        Id = $"{moduleId}.guest.{prefix}";
+        Id = $"{moduleId}.guest.{prefix}.{commandRoot}";
     }
 
     public string Id { get; }
 
-    public string CommandRoot => _prefix;
+    public string CommandRoot => _commandRoot;
 
     public string ModuleId => _moduleId;
 

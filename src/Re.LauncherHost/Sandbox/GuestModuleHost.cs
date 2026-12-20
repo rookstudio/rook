@@ -1,12 +1,15 @@
 using System.Collections.Immutable;
 using Re.Abi;
 using Re.Accounts;
+using Re.Application.Launching;
+using Re.Application.Reconciliation;
 using Re.Module.Sdk;
 using Re.Modules;
 using Re.Platform;
 using Re.Product;
 using Re.Platform.Local;
 using Re.Platform.Local.Sandbox;
+using Re.Kernel;
 using Re.Sandbox.Guest;
 
 namespace Re.LauncherHost;
@@ -134,8 +137,11 @@ internal sealed class GuestModuleHost : IModuleGuestHost
         var resolvedRoots = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var grant in grants.Roots)
         {
-            if (!string.Equals(grant.Access, "read", StringComparison.Ordinal))
+            if (!string.Equals(grant.Access, "read", StringComparison.Ordinal)
+                && !string.Equals(grant.Access, "write", StringComparison.Ordinal))
+            {
                 continue;
+            }
             var resolved = ResolveRoot(grant.Name, declaredSet, configuration);
             if (resolved is not null)
                 resolvedRoots[grant.Name] = resolved;
@@ -253,6 +259,7 @@ internal sealed class GuestModuleHost : IModuleGuestHost
                     : null,
                 ResolveEndpointFromEnvironment = _paths.ResolveEndpointFromEnvironment,
             },
+            Workspace = BuildWorkspaceSnapshot(),
             AvailableServices = DescribeAvailableServices(),
             Origin = new GuestOriginSnapshot
             {
@@ -273,7 +280,8 @@ internal sealed class GuestModuleHost : IModuleGuestHost
             resolvedRoots,
             ownedGameIds,
             _prompt,
-            _promptBridge);
+            _promptBridge,
+            moduleId: manifest.Id);
         return new GuestModuleSession(
             manifest,
             bootstrap,
@@ -281,6 +289,30 @@ internal sealed class GuestModuleHost : IModuleGuestHost
             _dispatcher,
             trust.Verification.ToString(),
             hostServices);
+    }
+
+    private GuestWorkspaceSnapshot? BuildWorkspaceSnapshot()
+    {
+        if (_services.Find<KernelWorkspace>() is not { } workspace)
+            return null;
+        return new GuestWorkspaceSnapshot
+        {
+            Root = RequireAbsolutePath(workspace.Root, "workspace root"),
+            StoreRoot = workspace.StoreRoot is { Length: > 0 } storeRoot
+                ? RequireAbsolutePath(storeRoot, "workspace store root")
+                : null,
+            AdditionalStoreRoots = (workspace.AdditionalStoreRoots ?? [])
+                .Where(path => !string.IsNullOrWhiteSpace(path))
+                .Select(path => RequireAbsolutePath(path, "workspace additional store root"))
+                .ToArray(),
+            StoreCapacities = (workspace.StoreCapacities ?? [])
+                .Select(capacity => new GuestStoreCapacitySnapshot
+                {
+                    Root = RequireAbsolutePath(capacity.Root, "workspace store capacity root"),
+                    CapacityBytes = capacity.CapacityBytes,
+                })
+                .ToArray(),
+        };
     }
 
     private IReadOnlyList<string> DescribeAvailableServices()
@@ -310,6 +342,10 @@ internal sealed class GuestModuleHost : IModuleGuestHost
             services.Add("account.session-broker");
         if (_services.Find<IJavaRuntimeProbe>() is not null)
             services.Add("java-runtime-probe");
+        if (_services.Find<ILaunchWorkflow>() is not null)
+            services.Add("launch-workflow");
+        if (_services.Find<IReconciliationWorkflow>() is not null)
+            services.Add("reconciliation-workflow");
         return services;
     }
 
@@ -318,6 +354,37 @@ internal sealed class GuestModuleHost : IModuleGuestHost
         IReadOnlySet<string> declaredSettings,
         IReadOnlyDictionary<string, string> configuration)
     {
+        switch (name)
+        {
+            case "product-data":
+                return _paths.Data;
+            case "product-config":
+                return _paths.Config;
+            case "product-cache":
+                return _paths.Cache;
+            case "product-runtime":
+                return _paths.RuntimeRoot;
+            case "product-profile":
+                return _paths.ProfileRoot;
+            case "product-install":
+                return _paths.InstallRoot;
+        }
+
+        if (_services.Find<KernelWorkspace>() is { } workspace)
+        {
+            switch (name)
+            {
+                case "kernel-workspace":
+                    return workspace.Root;
+                case "kernel-world":
+                    return workspace.World;
+                case "kernel-stage":
+                    return workspace.Stage;
+                case "kernel-store":
+                    return workspace.Store;
+            }
+        }
+
         switch (name)
         {
             case "home":
@@ -339,9 +406,9 @@ internal sealed class GuestModuleHost : IModuleGuestHost
                 return EnvironmentFolder(Environment.SpecialFolder.ProgramFilesX86);
         }
 
-        var setting = "RL_" + name
-            .Replace('-', '_')
-            .ToUpperInvariant();
+        var setting = name.StartsWith("relib-", StringComparison.Ordinal)
+            ? "RELIB_" + name[6..].Replace('-', '_').ToUpperInvariant()
+            : "RL_" + name.Replace('-', '_').ToUpperInvariant();
         if (declaredSettings.Contains(setting)
             && configuration.TryGetValue(setting, out var value)
             && !string.IsNullOrWhiteSpace(value))

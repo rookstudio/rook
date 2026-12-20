@@ -89,6 +89,109 @@ internal sealed class GuestModuleSession
                 $"The guest registration snapshot is invalid: {exception.Message}");
         }
 
+        if (snapshot.Games is null
+            || snapshot.Groups is null
+            || snapshot.Plugins is null
+            || snapshot.StatusProviders is null
+            || snapshot.DoctorProbes is null
+            || snapshot.RecordedContributions is null
+            || snapshot.UnsupportedContributions is null)
+        {
+            throw new GuestModuleFailure(
+                "registration.invalid",
+                "The guest registration snapshot is missing a required collection.");
+        }
+        if (!string.Equals(snapshot.ModuleId, Manifest.Id, StringComparison.Ordinal))
+        {
+            throw new GuestModuleFailure(
+                "registration.invalid",
+                "The guest registration snapshot module identity does not match the manifest.");
+        }
+
+        var declaredGameIds = (Manifest.Contributes?.Games ?? [])
+            .Select(game => game.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        var snapshotGameIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var game in snapshot.Games)
+        {
+            if (game is null)
+            {
+                throw new GuestModuleFailure(
+                    "guest.invalid-result",
+                    "The guest registration snapshot contains a null game.");
+            }
+            if (!snapshotGameIds.Add(game.Id))
+            {
+                throw new GuestModuleFailure(
+                    "guest.invalid-result",
+                    "The guest registration snapshot contains a duplicate game id.");
+            }
+            ValidateSummary(game);
+        }
+        if (!snapshotGameIds.SetEquals(declaredGameIds))
+        {
+            throw new GuestModuleFailure(
+                "registration.invalid",
+                "The guest registration snapshot game list does not match the manifest declarations.");
+        }
+
+        var groupNames = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var group in snapshot.Groups)
+        {
+            if (group is null
+                || string.IsNullOrWhiteSpace(group.Name)
+                || group.Name.Length > 128
+                || HasControl(group.Name)
+                || !groupNames.Add(group.Name))
+            {
+                throw new GuestModuleFailure(
+                    "registration.invalid",
+                    "The guest registration snapshot contains an invalid command group.");
+            }
+        }
+
+        var pluginIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var plugin in snapshot.Plugins)
+        {
+            if (plugin is null
+                || string.IsNullOrWhiteSpace(plugin.Id)
+                || plugin.Id.Length > 256
+                || HasControl(plugin.Id)
+                || !pluginIds.Add(plugin.Id)
+                || plugin.Commands is null)
+            {
+                throw new GuestModuleFailure(
+                    "registration.invalid",
+                    "The guest registration snapshot contains an invalid plugin descriptor.");
+            }
+            foreach (var command in plugin.Commands)
+            {
+                if (command is null
+                    || string.IsNullOrWhiteSpace(command.Id.Value)
+                    || command.Id.Value.Length > 512)
+                {
+                    throw new GuestModuleFailure(
+                        "registration.invalid",
+                        "The guest registration snapshot contains an invalid command declaration.");
+                }
+            }
+        }
+
+        var probeIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var probe in snapshot.DoctorProbes)
+        {
+            if (probe is null
+                || string.IsNullOrWhiteSpace(probe.Id)
+                || probe.Id.Length > GuestContributionLimits.MaxIdentityLength
+                || HasControl(probe.Id)
+                || !probeIds.Add(probe.Id))
+            {
+                throw new GuestModuleFailure(
+                    "registration.invalid",
+                    "The guest registration snapshot contains an invalid doctor probe descriptor.");
+            }
+        }
+
         var statuses = new Dictionary<string, GameStatus>(StringComparer.Ordinal);
         if (value.TryGetProperty("statuses", out var statusList)
             && statusList.ValueKind == JsonValueKind.Array)
@@ -112,6 +215,22 @@ internal sealed class GuestModuleSession
                         "registration.invalid-status",
                         "The guest module returned a game status without an identity.");
                 }
+                if (!snapshotGameIds.Contains(status.Id))
+                {
+                    throw new GuestModuleFailure(
+                        "registration.invalid-status",
+                        "The guest module returned a status for an undeclared game.");
+                }
+                if (status.DisplayName is { Length: > GuestContributionLimits.MaxDisplayNameLength }
+                    || status.DisplayName?.Any(char.IsControl) == true
+                    || status.Summary is { Length: > 1024 }
+                    || status.Summary?.Any(char.IsControl) == true
+                    || status.Steps is { Count: > 64 })
+                {
+                    throw new GuestModuleFailure(
+                        "registration.invalid-status",
+                        "The guest module returned an oversized or invalid game status.");
+                }
                 statuses[status.Id] = status;
                 _statuses[status.Id] = status;
             }
@@ -131,6 +250,111 @@ internal sealed class GuestModuleSession
         }
 
         return new GuestRegistrationResult(snapshot, statuses);
+    }
+
+    internal void EnsureGrantedReadablePath(
+        string? path,
+        bool directory,
+        string label)
+    {
+        if (string.IsNullOrWhiteSpace(path)
+            || path.Length > 4096
+            || HasControl(path)
+            || !Path.IsPathFullyQualified(path))
+        {
+            throw new GuestModuleFailure(
+                "guest.invalid-result",
+                $"The guest {label} path is missing or not absolute.");
+        }
+
+        var full = Path.GetFullPath(path);
+        if (!TryResolveNoSymlink(full))
+        {
+            throw new GuestModuleFailure(
+                "guest.invalid-result",
+                $"The guest {label} path contains a symbolic link.");
+        }
+        if (!directory && !File.Exists(full) && !Directory.Exists(full))
+        {
+            throw new GuestModuleFailure(
+                "guest.invalid-result",
+                $"The guest {label} path does not exist.");
+        }
+        if (directory && !Directory.Exists(full))
+        {
+            throw new GuestModuleFailure(
+                "guest.invalid-result",
+                $"The guest {label} path is not an existing directory.");
+        }
+
+        foreach (var grant in Launch.Grants.Roots)
+        {
+            if (!string.Equals(grant.Access, "read", StringComparison.Ordinal)
+                && !string.Equals(grant.Access, "write", StringComparison.Ordinal))
+            {
+                continue;
+            }
+            if (!Launch.ResolvedRoots.TryGetValue(grant.Name, out var root)
+                || string.IsNullOrWhiteSpace(root)
+                || !TryResolveNoSymlink(root))
+            {
+                continue;
+            }
+            var fullRoot = Path.GetFullPath(root);
+            if (Directory.Exists(fullRoot) && IsContainedUnder(fullRoot, full))
+                return;
+        }
+
+        throw new GuestModuleFailure(
+            "guest.invalid-result",
+            $"The guest {label} path is outside the module's granted roots.");
+    }
+
+    internal static bool IsContainedUnder(string root, string path)
+    {
+        var relative = Path.GetRelativePath(root, path);
+        return relative != ".."
+            && !relative.StartsWith(
+                ".." + Path.DirectorySeparatorChar,
+                StringComparison.Ordinal)
+            && !Path.IsPathRooted(relative);
+    }
+
+    private static bool TryResolveNoSymlink(string path)
+    {
+        var root = Path.GetPathRoot(path);
+        if (string.IsNullOrEmpty(root))
+            return false;
+        var current = root;
+        var parts = path[root.Length..].Split(
+            [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
+            StringSplitOptions.RemoveEmptyEntries);
+        foreach (var part in parts)
+        {
+            current = Path.Combine(current, part);
+            FileSystemInfo info = Directory.Exists(current)
+                ? new DirectoryInfo(current)
+                : new FileInfo(current);
+            try
+            {
+                if (info.LinkTarget is not null)
+                    return false;
+                if (OperatingSystem.IsWindows()
+                    && info.Exists
+                    && (info.Attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    return false;
+                }
+            }
+            catch (Exception exception) when (
+                exception is IOException or UnauthorizedAccessException or NotSupportedException)
+            {
+                return false;
+            }
+            if (!info.Exists)
+                break;
+        }
+        return true;
     }
 
     internal GameStatus StatusOrPlaceholder(string gameId)
@@ -404,7 +628,7 @@ internal sealed class GuestModuleSession
         return findings;
     }
 
-    private static void ValidateSummary(GuestGameSummary summary)
+    internal static void ValidateSummary(GuestGameSummary summary)
     {
         if (string.IsNullOrWhiteSpace(summary.Id)
             || summary.Id.Length > GuestContributionLimits.MaxIdentityLength
@@ -412,7 +636,7 @@ internal sealed class GuestModuleSession
         {
             throw new GuestModuleFailure(
                 "guest.invalid-result",
-                "The guest status provider returned a game with an invalid id.");
+                "The guest game summary has an invalid id.");
         }
         if (summary.DisplayName is null
             || summary.DisplayName.Length > GuestContributionLimits.MaxDisplayNameLength
@@ -420,52 +644,122 @@ internal sealed class GuestModuleSession
         {
             throw new GuestModuleFailure(
                 "guest.invalid-result",
-                $"The guest status provider returned game '{summary.Id}' with an invalid display name.");
+                $"Guest game '{summary.Id}' has an invalid display name.");
         }
         if (summary.OwnerPluginId is { Length: > GuestContributionLimits.MaxIdentityLength })
         {
             throw new GuestModuleFailure(
                 "guest.invalid-result",
-                $"The guest status provider returned game '{summary.Id}' with an invalid owner.");
+                $"Guest game '{summary.Id}' has an invalid owner.");
         }
-        if (summary.Capabilities is { } capabilities)
+        if (summary.Capabilities is null)
         {
-            if (capabilities.Count > 5)
+            throw new GuestModuleFailure(
+                "guest.invalid-result",
+                $"Guest game '{summary.Id}' has no capabilities collection.");
+        }
+        if (summary.Capabilities.Count > GuestContributionLimits.MaxCapabilities)
+        {
+            throw new GuestModuleFailure(
+                "guest.invalid-result",
+                $"Guest game '{summary.Id}' declares more than "
+                + $"{GuestContributionLimits.MaxCapabilities} capabilities.");
+        }
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var capability in summary.Capabilities)
+        {
+            if (string.IsNullOrWhiteSpace(capability)
+                || capability.Length > GuestContributionLimits.MaxCapabilityTokenLength
+                || HasControl(capability)
+                || !GuestCapabilityNames.IsKnown(capability))
             {
                 throw new GuestModuleFailure(
                     "guest.invalid-result",
-                    $"The guest status provider returned game '{summary.Id}' with too many capabilities.");
+                    $"Guest game '{summary.Id}' declares an invalid capability.");
             }
-            foreach (var capability in capabilities)
-            {
-                if (string.IsNullOrWhiteSpace(capability)
-                    || capability.Length > 64
-                    || HasControl(capability))
-                {
-                    throw new GuestModuleFailure(
-                        "guest.invalid-result",
-                        $"The guest status provider returned game '{summary.Id}' with an invalid capability.");
-                }
-            }
-        }
-        if (summary.ExternalStores is { } stores)
-        {
-            if (stores.Count > GuestContributionLimits.MaxExternalStores)
+            if (!seen.Add(capability))
             {
                 throw new GuestModuleFailure(
                     "guest.invalid-result",
-                    $"The guest status provider returned game '{summary.Id}' with too many external stores.");
+                    $"Guest game '{summary.Id}' declares capability '{capability}' more than once.");
             }
-            foreach (var store in stores)
+        }
+
+        var hasContentEdit = seen.Contains(GuestCapabilityNames.ContentEdit);
+        if (hasContentEdit != (summary.ContentEdit is not null))
+        {
+            throw new GuestModuleFailure(
+                "guest.invalid-result",
+                $"Guest game '{summary.Id}' has inconsistent content edit metadata.");
+        }
+        var hasConflictKinds = seen.Contains(GuestCapabilityNames.ContentConflict);
+        if (hasConflictKinds && summary.ConflictKinds is null)
+        {
+            throw new GuestModuleFailure(
+                "guest.invalid-result",
+                $"Guest game '{summary.Id}' has no conflict-kind metadata.");
+        }
+        if (!hasConflictKinds && summary.ConflictKinds is not null)
+        {
+            throw new GuestModuleFailure(
+                "guest.invalid-result",
+                $"Guest game '{summary.Id}' has conflict-kind metadata without the capability.");
+        }
+        if (summary.ConflictKinds is { } conflictKinds)
+        {
+            if (conflictKinds.Count > GuestContributionLimits.MaxConflictKinds)
             {
-                if (string.IsNullOrWhiteSpace(store)
-                    || store.Length > GuestContributionLimits.MaxExternalStoreNameLength
-                    || HasControl(store))
+                throw new GuestModuleFailure(
+                    "guest.invalid-result",
+                    $"Guest game '{summary.Id}' declares more than "
+                    + $"{GuestContributionLimits.MaxConflictKinds} conflict-kind aliases.");
+            }
+            var codes = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var alias in conflictKinds)
+            {
+                if (alias is null
+                    || string.IsNullOrWhiteSpace(alias.GameCode)
+                    || alias.GameCode.Length > GuestContributionLimits.MaxConflictKindCodeLength
+                    || HasControl(alias.GameCode)
+                    || !codes.Add(alias.GameCode))
                 {
                     throw new GuestModuleFailure(
                         "guest.invalid-result",
-                        $"The guest status provider returned game '{summary.Id}' with an invalid external store.");
+                        $"Guest game '{summary.Id}' declares an invalid conflict-kind game code.");
                 }
+                if (string.IsNullOrWhiteSpace(alias.Kind)
+                    || alias.Kind.Length > GuestContributionLimits.MaxConflictKindLength
+                    || HasControl(alias.Kind)
+                    || !ContentSortConflictKinds.IsKnown(alias.Kind))
+                {
+                    throw new GuestModuleFailure(
+                        "guest.invalid-result",
+                        $"Guest game '{summary.Id}' declares an invalid conflict kind.");
+                }
+            }
+        }
+
+        if (summary.ExternalStores is null)
+        {
+            throw new GuestModuleFailure(
+                "guest.invalid-result",
+                $"Guest game '{summary.Id}' has no external stores collection.");
+        }
+        if (summary.ExternalStores.Count > GuestContributionLimits.MaxExternalStores)
+        {
+            throw new GuestModuleFailure(
+                "guest.invalid-result",
+                $"Guest game '{summary.Id}' declares too many external stores.");
+        }
+        foreach (var store in summary.ExternalStores)
+        {
+            if (string.IsNullOrWhiteSpace(store)
+                || store.Length > GuestContributionLimits.MaxExternalStoreNameLength
+                || HasControl(store))
+            {
+                throw new GuestModuleFailure(
+                    "guest.invalid-result",
+                    $"Guest game '{summary.Id}' declares an invalid external store.");
             }
         }
     }
@@ -559,6 +853,7 @@ internal sealed class GuestModuleSession
         JsonElement invocationSpec,
         CancellationToken ct)
     {
+        EnsureStorageBudget();
         var hostCalls = new GuestHostCalls(this, invocationSpec);
         var request = new SandboxModuleDispatchRequest(ModuleId, operation)
         {
@@ -586,10 +881,85 @@ internal sealed class GuestModuleSession
                 result.Code ?? "sandbox.unavailable",
                 result.Message ?? "The sandbox refused the guest module operation.");
         }
+        EnsureStorageBudget();
         return result.Value
             ?? throw new GuestModuleFailure(
                 "sandbox.invalid-result",
                 "The sandboxed guest module returned no result value.");
+    }
+
+    private void EnsureStorageBudget()
+    {
+        CheckBudget(Bootstrap.StateRoot, Launch.Grants.State, "state");
+        CheckBudget(Bootstrap.CacheRoot, Launch.Grants.Cache, "cache");
+    }
+
+    private static void CheckBudget(
+        string root,
+        IReadOnlyList<Re.Module.Sdk.SandboxStorageGrant> grants,
+        string noun)
+    {
+        if (grants.Count == 0 || !Directory.Exists(root))
+            return;
+        long limit = 0;
+        try
+        {
+            foreach (var grant in grants)
+                limit = checked(limit + grant.MaxBytes);
+        }
+        catch (OverflowException)
+        {
+            throw new GuestModuleFailure(
+                "sandbox.storage-limit",
+                $"The {noun} storage budget declaration overflows.");
+        }
+
+        long total = 0;
+        var files = 0;
+        try
+        {
+            var stack = new Stack<string>();
+            stack.Push(root);
+            while (stack.Count > 0)
+            {
+                var directory = stack.Pop();
+                foreach (var entry in Directory.EnumerateFileSystemEntries(directory))
+                {
+                    var info = new FileInfo(entry);
+                    if (info.LinkTarget is not null)
+                        continue;
+                    if ((info.Attributes & FileAttributes.Directory) != 0)
+                    {
+                        stack.Push(entry);
+                        continue;
+                    }
+                    if (++files > 100_000)
+                    {
+                        throw new GuestModuleFailure(
+                            "sandbox.storage-limit",
+                            $"The {noun} storage contains too many files.");
+                    }
+                    total = checked(total + info.Length);
+                    if (total > limit)
+                    {
+                        throw new GuestModuleFailure(
+                            "sandbox.storage-limit",
+                            $"The {noun} storage exceeds its declared {limit}-byte budget.");
+                    }
+                }
+            }
+        }
+        catch (GuestModuleFailure)
+        {
+            throw;
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or OverflowException)
+        {
+            throw new GuestModuleFailure(
+                "sandbox.storage-limit",
+                $"The {noun} storage budget could not be verified: {exception.Message}");
+        }
     }
 
     private static GuestHostCallReply ParseReply(string terminal, string subject)

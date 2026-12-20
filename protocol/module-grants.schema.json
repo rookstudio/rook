@@ -116,6 +116,7 @@
           "type": "string",
           "enum": [
             "read",
+            "write",
             "stage"
           ]
         },

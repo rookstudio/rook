@@ -26,7 +26,7 @@ internal sealed record LaunchSessionStop(
 }
 
 /// <summary>Routes launchable subjects through explicit consent and kernel supervision.</summary>
-public sealed class LaunchWorkflow
+public sealed class LaunchWorkflow : ILaunchWorkflow
 {
     private readonly PluginHost _host;
     private readonly KernelWorkspace _workspace;

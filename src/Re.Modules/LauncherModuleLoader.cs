@@ -1310,11 +1310,11 @@ public static class LauncherModuleLoader
                     continue;
                 }
             }
-            if (externalGuest && !guest)
+            if ((externalGuest || manifest.IsRegistryOnly) && !guest)
             {
                 result.Errors.Add(
-                    $"Module '{manifest.Id}' is outside the release image and has no accepted "
-                    + "guest placement; external modules must be sandboxed registry packages.");
+                    $"Module '{manifest.Id}' is a registry package without accepted guest "
+                    + "placement; registry modules must run sandboxed and are never loaded in-process.");
                 LauncherModuleSet.TryDeleteDirectory(snapshot);
                 continue;
             }
@@ -1698,8 +1698,7 @@ public static class LauncherModuleLoader
                     }
 
                     var unownedDynamicRoots = addedSources
-                        .Where(source => source is not IGuestDynamicCommandSource
-                            && !groupNames.Contains(source.CommandRoot))
+                        .Where(source => !groupNames.Contains(source.CommandRoot))
                         .Select(source => $"'{source.Id}' -> '{source.CommandRoot}'")
                         .ToArray();
                     if (unownedDynamicRoots.Length > 0)
@@ -1714,7 +1713,6 @@ public static class LauncherModuleLoader
                     }
 
                     var conflictingDynamicRoots = addedSources
-                        .Where(source => source is not IGuestDynamicCommandSource)
                         .Select(source => (
                             Source: source,
                             Owner: result.DynamicRootOwner(source.CommandRoot)))
@@ -2701,11 +2699,11 @@ public static class LauncherModuleLoader
         }
     }
 
-    /// <summary>Hashes the exact directory shape and file metadata a snapshot is keyed by: relative
-    /// path, type, size, last-write ticks, symlink target and Unix mode, plus the manifest bytes.
-    /// A module update changes at least one stamp, so the next command builds a new generation. The
-    /// snapshot bytes themselves are still verified on every admission. The field order and UTF-8
-    /// NUL-separated format are the v1 contract and must stay byte-for-byte stable.</summary>
+    /// <summary>Hashes the exact directory shape, file metadata and file contents a snapshot is
+    /// keyed by: relative path, type, size, last-write ticks, symlink target, Unix mode and the
+    /// bytes of every regular file. Symbolic links anywhere in the tree are refused before the
+    /// hash is returned. The field order and UTF-8 NUL-separated format are the v2 contract and
+    /// must stay byte-for-byte stable.</summary>
     internal static string? ModuleFingerprint(string directory, List<string> errors)
     {
         try
@@ -2728,6 +2726,29 @@ public static class LauncherModuleLoader
                 AppendFingerprintNumber(hash, entry.ModifiedTicks);
                 AppendFingerprint(hash, entry.LinkTarget ?? string.Empty);
                 AppendFingerprintNumber(hash, entry.Mode);
+                if (!entry.IsDirectory)
+                {
+                    AppendFingerprintMarker(hash, "c"u8);
+                    using var content = new FileStream(
+                        Path.Combine(directory, entry.Relative),
+                        FileMode.Open,
+                        FileAccess.Read,
+                        FileShare.Read,
+                        bufferSize: 4096,
+                        FileOptions.SequentialScan);
+                    var contentBuffer = ArrayPool<byte>.Shared.Rent(4096);
+                    try
+                    {
+                        int read;
+                        while ((read = content.Read(contentBuffer, 0, 4096)) > 0)
+                            hash.AppendData(contentBuffer.AsSpan(0, read));
+                    }
+                    finally
+                    {
+                        ArrayPool<byte>.Shared.Return(contentBuffer);
+                    }
+                    hash.AppendData(FingerprintSeparator);
+                }
             }
             using var manifest = new FileStream(
                 Path.Combine(directory, ModuleManifest.FileName),
@@ -2771,18 +2792,21 @@ public static class LauncherModuleLoader
             // separate File.GetAttributes / DirectoryInfo / FileInfo stat calls per entry.
             var info = new FileInfo(entry);
             var attributes = info.Attributes;
+            if (info.LinkTarget is not null
+                || attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                throw new IOException(
+                    $"module directory contains the symbolic link '{relative}'");
+            }
             if (attributes.HasFlag(FileAttributes.Directory))
             {
-                if (info.LinkTarget is not null)
-                    throw new IOException(
-                        $"module directory contains the symlinked directory '{relative}'");
                 entries.Add(new FingerprintEntry(
                     relative, true, 0, info.LastWriteTimeUtc.Ticks, null, 0));
                 CollectFingerprintEntries(root, entry, entries);
                 continue;
             }
 
-            RegularFile.EnsureRegular(entry);
+            RegularFile.EnsureRegularNoFollow(entry);
             var mode = 0;
             if (!OperatingSystem.IsWindows())
             {
@@ -2801,7 +2825,7 @@ public static class LauncherModuleLoader
     }
 
     private static readonly byte[] FingerprintSeparator = [0];
-    private static ReadOnlySpan<byte> FingerprintHeader => "rl-module-fingerprint-v1"u8;
+    private static ReadOnlySpan<byte> FingerprintHeader => "rl-module-fingerprint-v2"u8;
 
     private static void AppendFingerprintMarker(IncrementalHash hash, ReadOnlySpan<byte> marker)
     {
@@ -2883,16 +2907,19 @@ public static class LauncherModuleLoader
             var relative = Path.GetRelativePath(source, entry);
             var target = Path.Combine(destination, relative);
             var attributes = File.GetAttributes(entry);
+            if (new FileInfo(entry).LinkTarget is not null
+                || attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                throw new IOException(
+                    $"module directory contains the symbolic link '{relative}'");
+            }
             if (attributes.HasFlag(FileAttributes.Directory))
             {
-                if (new DirectoryInfo(entry).LinkTarget is not null)
-                    throw new IOException(
-                        $"module directory contains the symlinked directory '{relative}'");
                 CopySnapshot(entry, target);
                 continue;
             }
 
-            RegularFile.EnsureRegular(entry);
+            RegularFile.EnsureRegularNoFollow(entry);
             // The snapshot is an ephemeral admission copy, deleted when the process exits; its
             // durability is irrelevant. File.Copy uses the runtime's native copy path (and can use
             // copy_file_range), avoiding a user-space buffer plus a per-file fsync. That fsync was

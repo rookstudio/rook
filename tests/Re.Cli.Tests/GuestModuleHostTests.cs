@@ -6,6 +6,7 @@ using Re.Abi;
 using Re.Accounts;
 using Re.Contracts.Commands;
 using Re.LauncherHost;
+using Re.Kernel;
 using Re.Module.Sdk;
 using Re.Modules;
 using Re.Platform;
@@ -53,7 +54,7 @@ public sealed class GuestModuleHostTests
                   "assembly": "Re.Sandbox.Guest.Fixture.dll",
                   "entry": "Re.Sandbox.Guest.Fixture.FixtureModule",
                   "minHostApi": 5,
-                  "settings": ["fixture.greeting", "RL_FIXTURE_TOKEN"],
+                  "settings": ["fixture.greeting", "RL_FIXTURE_TOKEN", "RL_FIXTURE_GAME"],
                   "packageFormat": 2
                 }
                 """);
@@ -61,7 +62,8 @@ public sealed class GuestModuleHostTests
                 {
                   "schemaVersion": 1,
                   "state": [{ "name": "data", "maxBytes": 1048576 }],
-                  "cache": [{ "name": "scratch", "maxBytes": 1048576 }]
+                  "cache": [{ "name": "scratch", "maxBytes": 1048576 }],
+                  "roots": [{ "name": "fixture-game", "role": "game", "access": "write" }]
                 }
                 """);
 
@@ -69,6 +71,8 @@ public sealed class GuestModuleHostTests
             var config = Path.Combine(root, "config");
             var cache = Path.Combine(root, "cache");
             var runtime = Path.Combine(root, "runtime");
+            var workspace = Directory.CreateDirectory(Path.Combine(root, "workspace")).FullName;
+            var gameRoot = Directory.CreateDirectory(Path.Combine(root, "game-root")).FullName;
             Directory.CreateDirectory(data);
             Directory.CreateDirectory(config);
             Directory.CreateDirectory(cache);
@@ -84,7 +88,9 @@ public sealed class GuestModuleHostTests
                     ["fixture.greeting"] = "hello",
                     ["fixture.undeclared"] = "hidden",
                     ["RL_FIXTURE_TOKEN"] = "fixture-secret-value",
+                    ["RL_FIXTURE_GAME"] = gameRoot,
                 }));
+            services.Provide(new KernelWorkspace(workspace));
             services.Provide<IPlatformEnvironment>(new FakePlatformEnvironment());
             services.Provide<IPlatformPaths>(new FakePlatformPaths(root));
             services.Provide<IHostInfo>(new FakeHostInfo(paths, root));
@@ -160,7 +166,7 @@ public sealed class GuestModuleHostTests
             var echoPayload = echoResult.Payload.Should().BeOfType<JsonElement>().Subject;
             echoPayload.GetProperty("message").GetString().Should().Be("hello");
             echoPayload.GetProperty("setting").GetString().Should().Be("hello");
-            echoPayload.GetProperty("configurationCount").GetInt32().Should().Be(1);
+            echoPayload.GetProperty("configurationCount").GetInt32().Should().Be(2);
 
             var bind = await source.ExecuteAsync(new DynamicCommandInvocation(
                 "re.product/fixture.bind",
@@ -218,7 +224,10 @@ public sealed class GuestModuleHostTests
                     dispatcher.LastLaunch.HostWritableRoots[1]));
             bootstrap.GetProperty("moduleOptions").GetProperty("declaredSettings")
                 .EnumerateArray().Select(item => item.GetString())
-                .Should().Equal("fixture.greeting", "RL_FIXTURE_TOKEN");
+                .Should().Equal("fixture.greeting", "RL_FIXTURE_TOKEN", "RL_FIXTURE_GAME");
+            dispatcher.LastLaunch!.ResolvedRoots["fixture-game"].Should().Be(gameRoot);
+            bootstrap.GetProperty("workspace").GetProperty("root").GetString()
+                .Should().Be(workspace);
             bootstrap.GetProperty("moduleOptions").GetProperty("configuration")
                 .TryGetProperty("RL_FIXTURE_TOKEN", out _).Should().BeFalse();
             bootstrap.GetProperty("platform").GetProperty("environmentVariables")

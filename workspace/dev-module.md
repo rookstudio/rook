@@ -9,8 +9,9 @@ workers, profile-owned typed daemon endpoint/token/pid, and `IHostInfo`/`TestHos
 can re-enter the same launcher and read its active profile. The optional `dev` module in `rook-modules` ships
 `dev profile`, `dev environment`, `dev doctor`, `dev inspect`, `dev diff`, `dev verify`, `dev run`,
 `dev scenario`, `dev test`, `dev audit`, `dev gui`, `dev fixture`, `dev registry`, `dev compat`,
-`dev logs`, `dev watch` and `dev bench`; it is published in the signed central registry. The
-`rook-devkit` wrappers delegate to `rl dev` instead of implementing a second development host.
+`dev logs`, `dev watch` and `dev bench`; it uses a developer-only channel and is never published
+in the normal catalog, root index, release bundle or official-addons allowlist. The `rook-devkit`
+wrappers delegate to `rl dev` instead of implementing a second development host.
 
 ## Decision
 
@@ -31,11 +32,38 @@ registration, service composition and daemon/UI behavior, then drift from produc
 ## Command surface
 
 `dev` is an extension module with `distribution: "registry"`, one command group `dev`. It is never
-bundled. Install it explicitly:
+bundled and never a normal catalog offer: both `rook-modules` and `rook-registry` keep
+`registries/dev/source.json` with `enabled: false`, `channel: "developer"` and
+`developerOnly: true` (the manifest schema stays unchanged). Normal users therefore do not see or
+install it accidentally from the default index.
+
+Developers opt in explicitly through a local package or a standalone developer feed:
 
 ```bash
-rl module registry install dev
+# Local package authoring path (unsigned unless signed separately)
+rl module pack rook-modules/modules/Re.Module.Dev --output /tmp/rook-dev
+rl --profile /tmp/rook-dev-profile module install /tmp/rook-dev/dev-0.19.0-pre.tar.gz
+
+# Explicit developer registry feed outside the normal index
+./rook-modules/scripts/build-dev-registry.sh --out /tmp/rook-dev-registry
+rl --profile /tmp/rook-dev-profile module registry list \
+  --registry /tmp/rook-dev-registry/index.json
+rl --profile /tmp/rook-dev-profile module registry install dev \
+  --registry /tmp/rook-dev-registry/index.json
+# or RL_REGISTRY=/tmp/rook-dev-registry/index.json; never the default
 ```
+
+`build-dev-registry.sh` requires an explicit `--out DIR` outside both source checkouts and never
+an ancestor of the workspace, `$HOME` or `$TMPDIR`; it packs `modules/Re.Module.Dev` with
+`rl module pack` (or consumes `--package FILE`) and emits only a standalone schema-2 root index,
+child registry and package. --force is limited to replacing a recognizable prior developer
+feed. Pass `--key PEM` to sign both documents; an unsigned feed is accepted only under permissive
+trust. A clean checkout normal build (`package-module.sh`, `sign-registry.sh`,
+`build-registry-set.py`, `verify-packages.sh`) skips disabled developer sources and rejects
+mismatched `channel`/`developerOnly`/`enabled` metadata, and `scripts/test-dev-registry.sh` proves
+the normal root index has no `dev` entry, the explicit feed contains `dev`, and normal
+packaging/signing selections skip it. Both repository gates run that check when the sibling
+checkout is present, and standalone checkouts skip the sibling-owned step.
 
 Then:
 
@@ -138,8 +166,10 @@ The registry gate stays native and independent of the optional dev module. A rel
 
 ## Acceptance
 
-- A normal `rl` installation has no `dev` command and no dev package.
-- `rl module registry install dev` makes `rl dev` available; removing it removes the command.
+- The normal catalog, root index, release bundle and official-addons allowlist never offer `dev`;
+  a clean normal installation has no `dev` command and no dev package.
+- An explicit developer feed (`--registry`/`RL_REGISTRY`) or a local package installed into an
+  isolated profile makes `rl dev` available; removing it removes the command.
 - `rl dev run` executes a target command without changing the user's module root or profile.
 - `rl dev gui` shows the target in the real desktop application against the real daemon.
 - `rl dev audit --tier publish --json` fails an unsigned, host-referencing, missing-test or
@@ -149,8 +179,8 @@ The registry gate stays native and independent of the optional dev module. A rel
 
 ## Open questions
 
-- Exact module id: `dev` versus `rook.dev`; registry namespace and official key ownership.
-- Whether the dev module should be official-only or also a community-signed module.
+- Whether the dev module should later gain a community-signed distribution path in addition to the
+  explicit developer feed.
 - Whether profile isolation belongs in `rl`, `Re.Platform.Local` or a dev-only wrapper.
 - How much of the audit policy is shared with the registry gate versus dev-only.
 - Whether fixture modules ship inside the dev package or as separate registry entries.

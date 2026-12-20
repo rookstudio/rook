@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>Re.SandboxGames.Worker</AssemblyName>
+    <RootNamespace>Re.Sandbox.GamesWorker</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
+    <PublishReadyToRun>false</PublishReadyToRun>
+    <PublishSingleFile>false</PublishSingleFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Test-only managed worker fixture. It links only the strict shared framing sources and
+         the release worker's nested no-exec seccomp filter, and references no host, product,
+         module, SDK, store or NuGet package. -->
+    <Compile Include="..\..\..\src\Re.Host\Sandbox\SandboxProtocol.cs" Link="Shared\SandboxProtocol.cs" />
+    <Compile Include="..\..\..\src\Re.Host\Sandbox\SandboxChannelFrames.cs" Link="Shared\SandboxChannelFrames.cs" />
+    <Compile Include="..\..\..\src\Re.Host\Sandbox\SandboxChannelCodec.cs" Link="Shared\SandboxChannelCodec.cs" />
+    <Compile Include="..\..\..\src\Re.Host\Sandbox\SandboxChannelReceiver.cs" Link="Shared\SandboxChannelReceiver.cs" />
+    <Compile Include="..\..\..\src\Re.Host\Sandbox\SandboxRefusals.cs" Link="Shared\SandboxRefusals.cs" />
+    <Compile Include="..\..\..\src\Re.Platform.Local\Sandbox\SandboxNoExecSeccomp.cs" Link="Shared\SandboxNoExecSeccomp.cs" />
+  </ItemGroup>
+</Project>

@@ -5,6 +5,7 @@ using Rook.Desktop.Core.Consent;
 using Rook.Desktop.Core.Diagnostics;
 using Rook.Desktop.Core.Errors;
 using Rook.Desktop.Core.GameWorkspace;
+using Rook.Desktop.Core.Library;
 using Rook.Desktop.Core.Modules;
 using Rook.Desktop.Core.Operations;
 using Rook.Desktop.Core.Overview;
@@ -15,17 +16,19 @@ using Rook.Desktop.Core.State;
 namespace Rook.Desktop.Core.Navigation;
 
 /// <summary>Toolkit-neutral shell composition: connection status, navigation, overview, selected
-/// game workspace, operation dock (including the global prompt queue), consent coordinator,
-/// diagnostics and error banner. The operation dock and prompt queue live at shell level and never
-/// depend on the current route.</summary>
+/// game workspace, library, operation dock (including the global prompt queue), consent
+/// coordinator, diagnostics and error banner. The operation dock and prompt queue live at shell
+/// level and never depend on the current route.</summary>
 public sealed class ShellViewModel : ObservableObject, IDisposable
 {
     private readonly PlanConsentCoordinator _consent;
     private readonly ApplicationStateCoordinator? _state;
+    private readonly HostActiveTriggerSource _libraryTriggerSource;
     private readonly object _gate = new();
     private PresentedError? _errorBanner;
     private Task _lastOverviewActivation = Task.CompletedTask;
     private Task _lastGameActivation = Task.CompletedTask;
+    private Task _lastLibraryActivation = Task.CompletedTask;
     private Task _lastModulesActivation = Task.CompletedTask;
     private Task _lastOperationsActivation = Task.CompletedTask;
     private Task _lastSettingsActivation = Task.CompletedTask;
@@ -56,6 +59,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         Diagnostics = new DiagnosticsViewModel();
         Overview = new OverviewViewModel(session.Api, state, navigation);
         GameWorkspace = new GameWorkspaceViewModel(session.Api, state);
+        _libraryTriggerSource = new HostActiveTriggerSource(session.Api);
+        Library = new LibraryViewModel(session.Api, state, _libraryTriggerSource);
         Modules = new ModulesViewModel(session.Api, state);
         OperationsList = new OperationsViewModel(session.Api, operations, state);
         Settings = new SettingsViewModel(session.Api, state);
@@ -102,6 +107,10 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     /// <summary>Read-only workspace for the game selected by the current route.</summary>
     public GameWorkspaceViewModel GameWorkspace { get; }
 
+    /// <summary>Read-only installed and available game library with deterministic search and
+    /// advisory host-trigger suggestions.</summary>
+    public LibraryViewModel Library { get; }
+
     /// <summary>Read-only installed modules, selected detail and registry surface.</summary>
     public ModulesViewModel Modules { get; }
 
@@ -141,6 +150,9 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     /// <summary>Whether the modules surface is the current route.</summary>
     public bool IsModulesRouteActive => CurrentRoute is ModulesRoute;
 
+    /// <summary>Whether the library surface is the current route.</summary>
+    public bool IsLibraryRouteActive => CurrentRoute is LibraryRoute;
+
     /// <summary>Whether the operations surface is the current route.</summary>
     public bool IsOperationsRouteActive => CurrentRoute is OperationsRoute;
 
@@ -166,6 +178,12 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     public Task LastModulesActivation
     {
         get { lock (_gate) return _lastModulesActivation; }
+    }
+
+    /// <summary>Latest background load started when the library route became active.</summary>
+    public Task LastLibraryActivation
+    {
+        get { lock (_gate) return _lastLibraryActivation; }
     }
 
     /// <summary>Latest background load started when the operations route became active.</summary>
@@ -240,6 +258,32 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     /// <summary>Navigates forward if possible.</summary>
     public void Forward() => Navigation.Forward();
 
+    /// <summary>Creates a plan-first module install action for an available library offer,
+    /// mapping its module id and offered version to <see cref="ModuleInstallRequest"/>. Consent
+    /// stays owned by <see cref="Consent"/> and planning/applying by <see cref="ModuleActions"/>;
+    /// the library surface itself never authorizes or executes an install.</summary>
+    public PlannedActionViewModel<ModuleInstallPlanView, ModuleInstallOutcome> CreateLibraryInstall(
+        LibraryInstallRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return ModuleActions.CreateInstall(new ModuleInstallRequest(
+            request.ModuleId,
+            Version: request.Version));
+    }
+
+    /// <summary>Navigates to the game workspace for a library row when it carries a known
+    /// navigation game id. Returns false without navigating when no known ecosystem game id is
+    /// established, such as an available registry offer with no installed mapping.</summary>
+    public bool OpenLibraryRow(LibraryGameRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        var gameId = row.NavigationGameId;
+        if (string.IsNullOrWhiteSpace(gameId))
+            return false;
+        NavigateTo(new GameRoute(gameId));
+        return true;
+    }
+
     /// <summary>Explicitly refreshes the active route's data surface, retrying a previous failure
     /// and reading fresh host state. Concurrent requests for the same active route join the route
     /// work already in flight instead of starting a duplicate load.</summary>
@@ -283,6 +327,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         GameWorkspace.Changed -= OnGameWorkspaceChanged;
         Overview.Dispose();
         GameWorkspace.Dispose();
+        Library.Dispose();
+        _libraryTriggerSource.Dispose();
         Modules.Dispose();
         OperationsList.Dispose();
         Settings.Dispose();
@@ -306,6 +352,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         switch (route)
         {
             case OverviewRoute:
+            case LibraryRoute:
             case ModulesRoute:
             case OperationsRoute:
             case SettingsRoute:
@@ -395,6 +442,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CurrentRoute));
         OnPropertyChanged(nameof(IsOverviewRouteActive));
         OnPropertyChanged(nameof(IsGameRouteActive));
+        OnPropertyChanged(nameof(IsLibraryRouteActive));
         OnPropertyChanged(nameof(IsModulesRouteActive));
         OnPropertyChanged(nameof(IsOperationsRouteActive));
         OnPropertyChanged(nameof(IsSettingsRouteActive));
@@ -454,6 +502,9 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
                 case GameRoute:
                 case GameContentRoute:
                     _lastGameActivation = task;
+                    break;
+                case LibraryRoute:
+                    _lastLibraryActivation = task;
                     break;
                 case ModulesRoute:
                     _lastModulesActivation = task;
@@ -544,6 +595,9 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
             case GameContentRoute content:
                 await ActivateGameRouteAsync(content.GameId, force, ct).ConfigureAwait(false);
                 break;
+            case LibraryRoute:
+                await ActivateLibraryRouteAsync(force, ct).ConfigureAwait(false);
+                break;
             case ModulesRoute:
                 if (force)
                     await Modules.RefreshAsync(ct).ConfigureAwait(false);
@@ -576,6 +630,26 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
             await GameWorkspace.RefreshAsync(ct).ConfigureAwait(false);
         else
             await GameWorkspace.SelectGameAsync(gameId, ct).ConfigureAwait(false);
+    }
+
+    private async Task ActivateLibraryRouteAsync(bool force, CancellationToken ct)
+    {
+        try
+        {
+            await _libraryTriggerSource.RefreshAsync(refresh: force, ct).ConfigureAwait(false);
+        }
+        catch (ApiException exception) when (
+            exception.Error.Code == ApiErrorCodes.CapabilityUnavailable)
+        {
+            // Hosts without application-install trigger support still expose the library;
+            // suggestions remain absent or keep the last committed host snapshot.
+        }
+        ct.ThrowIfCancellationRequested();
+        Library.RefreshTriggers();
+        if (force)
+            await Library.RefreshAsync(ct).ConfigureAwait(false);
+        else
+            await Library.EnsureLoadedAsync(ct).ConfigureAwait(false);
     }
 
     private void OnNavigationDiagnostic(PresentedError error)

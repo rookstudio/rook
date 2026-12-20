@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using Re.Abi;
+using Re.Application.Doctor;
 using Re.Contracts.Commands;
 using Re.Module.Sdk;
 using Re.Modules;
@@ -51,6 +52,68 @@ internal sealed class GuestModuleShim(
             else
             {
                 builder.AddGame(proxy);
+            }
+        }
+
+        if (snapshot.StatusProviders is { Count: > 0 } statusProviders)
+        {
+            if (statusProviders.Count > GuestContributionLimits.MaxStatusProviders)
+            {
+                throw new InvalidOperationException(
+                    "The guest registration snapshot declares too many status providers.");
+            }
+            var registry = builder.Services.Find<IGameStatusRegistry>()
+                ?? throw new InvalidOperationException(
+                    "The host module service bag has no game status registry for guest status providers.");
+            var seenProviderIndexes = new HashSet<int>();
+            foreach (var provider in statusProviders)
+            {
+                if (provider is null
+                    || provider.Index < 0
+                    || provider.Index >= GuestContributionLimits.MaxStatusProviders
+                    || !seenProviderIndexes.Add(provider.Index))
+                {
+                    throw new InvalidOperationException(
+                        "The guest registration snapshot contains an invalid status provider descriptor.");
+                }
+                if (provider.TypeName is null
+                    || provider.TypeName.Length > 128
+                    || provider.TypeName.Any(char.IsControl))
+                {
+                    throw new InvalidOperationException(
+                        "The guest registration snapshot contains an invalid status provider type name.");
+                }
+                registry.AddProvider(new GuestGameStatusProviderProxy(_session, provider.Index));
+            }
+        }
+
+        if (snapshot.DoctorProbes is { Count: > 0 } doctorProbes)
+        {
+            if (doctorProbes.Count > GuestContributionLimits.MaxDoctorProbes)
+            {
+                throw new InvalidOperationException(
+                    "The guest registration snapshot declares too many doctor probes.");
+            }
+            var seenProbeIndexes = new HashSet<int>();
+            foreach (var probe in doctorProbes)
+            {
+                if (probe is null
+                    || probe.Index < 0
+                    || probe.Index >= GuestContributionLimits.MaxDoctorProbes
+                    || !seenProbeIndexes.Add(probe.Index))
+                {
+                    throw new InvalidOperationException(
+                        "The guest registration snapshot contains an invalid doctor probe descriptor.");
+                }
+                if (string.IsNullOrWhiteSpace(probe.Id)
+                    || probe.Id.Length > GuestContributionLimits.MaxIdentityLength
+                    || probe.Id.Any(char.IsControl)
+                    || !Enum.IsDefined(probe.Area))
+                {
+                    throw new InvalidOperationException(
+                        "The guest registration snapshot contains an invalid doctor probe identity.");
+                }
+                builder.AddDoctorProbe(new GuestDoctorProbeProxy(_session, probe));
             }
         }
 
@@ -119,6 +182,53 @@ internal sealed class GuestModuleShim(
     }
 }
 
+/// <summary>Host proxy for one guest-supplied dynamic status provider. Every
+/// <see cref="ListAsync"/> dispatches a fresh worker invocation and returns host proxies for the
+/// provider's current games, with capability and status metadata from that same read.</summary>
+internal sealed class GuestGameStatusProviderProxy(
+    GuestModuleSession session,
+    int providerIndex) : IGameStatusProvider
+{
+    private readonly GuestModuleSession _session =
+        session ?? throw new ArgumentNullException(nameof(session));
+
+    internal int ProviderIndex { get; } = providerIndex;
+
+    public async Task<IReadOnlyList<IGameStatus>> ListAsync(CancellationToken ct = default)
+    {
+        var entries = await _session.ListStatusProviderAsync(ProviderIndex, ct).ConfigureAwait(false);
+        var games = new List<IGameStatus>(entries.Count);
+        foreach (var entry in entries)
+        {
+            games.Add(GuestGameStatusProxyFactory.Create(
+                _session,
+                entry.Game,
+                ProviderIndex,
+                entry.Status));
+        }
+        return games;
+    }
+}
+
+/// <summary>Host proxy for one guest doctor probe. Metadata comes from the registration snapshot;
+/// each <see cref="InspectAsync"/> dispatches a fresh worker invocation.</summary>
+internal sealed class GuestDoctorProbeProxy(
+    GuestModuleSession session,
+    GuestDoctorProbeSummary descriptor) : IDoctorProbe
+{
+    private readonly GuestModuleSession _session =
+        session ?? throw new ArgumentNullException(nameof(session));
+    private readonly GuestDoctorProbeSummary _descriptor =
+        descriptor ?? throw new ArgumentNullException(nameof(descriptor));
+
+    public string Id => _descriptor.Id;
+
+    public DoctorArea Area => _descriptor.Area;
+
+    public Task<IReadOnlyList<DoctorFinding>> InspectAsync(CancellationToken ct = default) =>
+        _session.InspectDoctorProbeAsync(_descriptor.Index, ct);
+}
+
 /// <summary>Host proxy for one guest plugin's activation metadata. Commands are served by the
 /// guest dynamic command source; this proxy keeps plugin state and origin visible to the host
 /// plugin lifecycle.</summary>
@@ -158,12 +268,20 @@ internal sealed class GuestGameCapabilityCore
 {
     private readonly GuestModuleSession _session;
     private readonly string _gameId;
+    private readonly int? _providerIndex;
+    private readonly GameStatus? _initialStatus;
 
-    internal GuestGameCapabilityCore(GuestModuleSession session, GuestGameSummary summary)
+    internal GuestGameCapabilityCore(
+        GuestModuleSession session,
+        GuestGameSummary summary,
+        int? providerIndex = null,
+        GameStatus? initialStatus = null)
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
         ArgumentNullException.ThrowIfNull(summary);
         _gameId = summary.Id;
+        _providerIndex = providerIndex;
+        _initialStatus = initialStatus;
         DisplayName = summary.DisplayName;
         RequiresCurrentVersion = summary.RequiresCurrentVersion;
         ExternalStores = summary.ExternalStores is { Count: > 0 } stores
@@ -179,7 +297,8 @@ internal sealed class GuestGameCapabilityCore
 
     internal IReadOnlyList<string> ExternalStores { get; }
 
-    internal GameStatus InspectCached() => _session.StatusOrPlaceholder(_gameId);
+    internal GameStatus InspectCached() =>
+        _initialStatus ?? _session.StatusOrPlaceholder(_gameId);
 
     internal Task<GameUpdateCheck> UpdateCheckAsync(string? instanceId, CancellationToken ct) =>
         InvokeAsync<GameUpdateCheck>(GuestCapabilityNames.Update, "check", ct, instanceId);
@@ -229,7 +348,8 @@ internal sealed class GuestGameCapabilityCore
                 capability,
                 method,
                 elements,
-                ct)
+                ct,
+                _providerIndex)
             .ConfigureAwait(false);
         if (!reply.Ok)
             throw MapFailure(reply, capability);
@@ -522,7 +642,11 @@ internal sealed class GuestGameStatusProxyUVDCE(GuestGameCapabilityCore core)
 /// registration-snapshot capabilities.</summary>
 internal static class GuestGameStatusProxyFactory
 {
-    internal static IGameStatus Create(GuestModuleSession session, GuestGameSummary summary)
+    internal static IGameStatus Create(
+        GuestModuleSession session,
+        GuestGameSummary summary,
+        int? providerIndex = null,
+        GameStatus? initialStatus = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(summary);
@@ -540,7 +664,7 @@ internal static class GuestGameStatusProxyFactory
             };
         }
 
-        var core = new GuestGameCapabilityCore(session, summary);
+        var core = new GuestGameCapabilityCore(session, summary, providerIndex, initialStatus);
         return mask switch
         {
             0 => new GuestGameStatusProxy(core),

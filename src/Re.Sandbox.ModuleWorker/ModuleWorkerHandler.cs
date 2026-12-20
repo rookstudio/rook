@@ -10,9 +10,14 @@ namespace Re.Sandbox.ModuleWorker;
 /// <summary>Executes one guest module invocation over the framed worker channel. The host
 /// supplies the bootstrap document and the invocation spec as bounded reply envelopes on the
 /// <c>guest.bootstrap</c> and <c>guest.invoke</c> host calls; every other guest host call is
-/// forwarded over the same channel. All terminal results are <see cref="GuestHostReplyCodec"/>
-/// envelopes and failures stay bounded so the channel never crashes on malformed or oversized
-/// guest input.</summary>
+/// forwarded over the same channel. Invocation spec shapes are
+/// <c>{"kind":"register"}</c>, <c>{"kind":"command","request":{...}}</c>,
+/// <c>{"kind":"status","request":{"gameId":"...","providerIndex":0}}</c>,
+/// <c>{"kind":"game-capability","request":{...}}</c>,
+/// <c>{"kind":"status-provider-list","request":{"providerIndex":0}}</c> and
+/// <c>{"kind":"doctor","request":{"probeIndex":0}}</c>. All terminal results are
+/// <see cref="GuestHostReplyCodec"/> envelopes and failures stay bounded so the channel never
+/// crashes on malformed or oversized guest input.</summary>
 internal static class ModuleWorkerHandler
 {
     private const string BootstrapOperation = "guest.bootstrap";
@@ -127,6 +132,34 @@ internal static class ModuleWorkerHandler
                     return await InvokeGameCapabilityAsync(
                             runtime,
                             capabilityRequest.GetRawText(),
+                            ct)
+                        .ConfigureAwait(false);
+                case "status-provider-list":
+                    if (!specElement.TryGetProperty("request", out var providerRequest)
+                        || providerRequest.ValueKind != JsonValueKind.Object)
+                    {
+                        return ErrorReply(
+                            "request.invalid",
+                            "Status provider invocation requires a 'request' object.");
+                    }
+
+                    return await InvokeStatusProviderListAsync(
+                            runtime,
+                            providerRequest.GetRawText(),
+                            ct)
+                        .ConfigureAwait(false);
+                case "doctor":
+                    if (!specElement.TryGetProperty("request", out var doctorRequest)
+                        || doctorRequest.ValueKind != JsonValueKind.Object)
+                    {
+                        return ErrorReply(
+                            "request.invalid",
+                            "Doctor probe invocation requires a 'request' object.");
+                    }
+
+                    return await InvokeDoctorProbeAsync(
+                            runtime,
+                            doctorRequest.GetRawText(),
                             ct)
                         .ConfigureAwait(false);
                 default:
@@ -278,6 +311,44 @@ internal static class ModuleWorkerHandler
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             return ErrorReply("game.capability-failed", exception.Message);
+        }
+    }
+
+    private static async ValueTask<string> InvokeStatusProviderListAsync(
+        GuestModuleRuntime runtime,
+        string requestJson,
+        CancellationToken ct)
+    {
+        try
+        {
+            return await runtime.InvokeStatusProviderListJsonAsync(requestJson, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return ErrorReply("status-provider.failed", exception.Message);
+        }
+    }
+
+    private static async ValueTask<string> InvokeDoctorProbeAsync(
+        GuestModuleRuntime runtime,
+        string requestJson,
+        CancellationToken ct)
+    {
+        try
+        {
+            return await runtime.InvokeDoctorProbeJsonAsync(requestJson, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return ErrorReply("doctor.failed", exception.Message);
         }
     }
 

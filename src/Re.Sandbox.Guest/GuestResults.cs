@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Re.Abi;
+using Re.Application.Doctor;
 using Re.Contracts.Commands;
 using Re.Module.Sdk;
 using Re.Product;
@@ -106,6 +107,76 @@ internal static class GuestGameSummaryBuilder
     }
 }
 
+/// <summary>Bounds shared by the guest registration snapshot and worker invocation results.</summary>
+public static class GuestContributionLimits
+{
+    /// <summary>Maximum status providers described in one registration snapshot.</summary>
+    public const int MaxStatusProviders = 16;
+
+    /// <summary>Maximum doctor probes described in one registration snapshot.</summary>
+    public const int MaxDoctorProbes = 16;
+
+    /// <summary>Maximum games one status provider may return in a single read.</summary>
+    public const int MaxStatusProviderGames = 16;
+
+    /// <summary>Maximum raw entries one status provider may return before dedupe.</summary>
+    public const int MaxStatusProviderRawGames = 64;
+
+    /// <summary>Maximum doctor findings one probe may return.</summary>
+    public const int MaxDoctorFindings = 64;
+
+    /// <summary>Maximum game or doctor-probe identifier length.</summary>
+    public const int MaxIdentityLength = 256;
+
+    /// <summary>Maximum display name length.</summary>
+    public const int MaxDisplayNameLength = 256;
+
+    /// <summary>Maximum external stores reported for one game.</summary>
+    public const int MaxExternalStores = 16;
+
+    /// <summary>Maximum external store name length.</summary>
+    public const int MaxExternalStoreNameLength = 128;
+
+    /// <summary>Maximum doctor finding code or remediation length.</summary>
+    public const int MaxFindingCodeLength = 128;
+
+    /// <summary>Maximum doctor finding message length.</summary>
+    public const int MaxFindingMessageLength = 1024;
+
+    /// <summary>Maximum doctor finding detail entries.</summary>
+    public const int MaxFindingDetails = 16;
+
+    /// <summary>Maximum doctor finding detail key length.</summary>
+    public const int MaxFindingDetailKeyLength = 128;
+
+    /// <summary>Maximum doctor finding detail value length.</summary>
+    public const int MaxFindingDetailValueLength = 512;
+}
+
+/// <summary>One dynamic status provider descriptor in the registration snapshot. The index is
+/// the worker-local provider ordinal used by the <c>status-provider-list</c> invocation.</summary>
+public sealed record GuestStatusProviderSummary(
+    int Index,
+    string TypeName);
+
+/// <summary>One game returned by a status provider read together with its current status.</summary>
+public sealed record GuestStatusProviderGame(
+    GuestGameSummary Game,
+    GameStatus Status);
+
+/// <summary>The <c>status-provider-list</c> result value: the provider ordinal plus the bounded
+/// deduplicated games it returned with their current statuses.</summary>
+public sealed record GuestStatusProviderListResult(
+    int ProviderIndex,
+    IReadOnlyList<GuestStatusProviderGame> Games);
+
+/// <summary>One doctor probe descriptor in the registration snapshot. The index is the
+/// worker-local probe ordinal used by the <c>doctor</c> invocation.</summary>
+public sealed record GuestDoctorProbeSummary(
+    int Index,
+    string Id,
+    DoctorArea Area);
+
 /// <summary>One plugin and its active command declarations in the registration snapshot.</summary>
 public sealed record GuestPluginSnapshot(
     string Id,
@@ -120,7 +191,14 @@ public sealed record GuestRegistrationSnapshot(
     IReadOnlyList<GuestGameSummary> Games,
     IReadOnlyList<GuestPluginSnapshot> Plugins,
     IReadOnlyList<GuestContributionSummary> RecordedContributions,
-    IReadOnlyList<GuestContributionSummary> UnsupportedContributions);
+    IReadOnlyList<GuestContributionSummary> UnsupportedContributions)
+{
+    /// <summary>Bounded status provider descriptors in registration order.</summary>
+    public IReadOnlyList<GuestStatusProviderSummary> StatusProviders { get; init; } = [];
+
+    /// <summary>Bounded doctor probe descriptors in registration order.</summary>
+    public IReadOnlyList<GuestDoctorProbeSummary> DoctorProbes { get; init; } = [];
+}
 
 /// <summary>Builds the bounded JSON representation of a command's output.</summary>
 internal static class GuestResultJson

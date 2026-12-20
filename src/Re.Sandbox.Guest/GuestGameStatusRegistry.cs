@@ -23,6 +23,16 @@ internal sealed class GuestGameStatusRegistry : IGameStatusRegistry
         }
     }
 
+    /// <summary>Providers in registration order.</summary>
+    public IReadOnlyList<IGameStatusProvider> Providers
+    {
+        get
+        {
+            lock (_gate)
+                return [.. _providers];
+        }
+    }
+
     public event EventHandler? Changed;
 
     public void Add(IGameStatus game)

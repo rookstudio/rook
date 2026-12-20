@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Re.Abi;
 using Re.Accounts;
+using Re.Application.Doctor;
 using Re.Contracts.Commands;
 using Re.Host;
 using Re.Platform;
@@ -43,10 +44,16 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
     private const int MaxCommandInputBytes = 48 * 1024;
     private const int MaxResultBytes = 48 * 1024;
 
+    private const int MaxProviderTypeNameLength = 128;
+
     private readonly string _moduleId;
     private readonly IReadOnlyList<ModuleCommandGroup> _groups;
     private readonly IReadOnlyDictionary<string, IGameStatus> _games;
     private readonly IReadOnlyList<GuestGameSummary> _gameSummaries;
+    private readonly IReadOnlyList<IGameStatusProvider> _statusProviders;
+    private readonly IReadOnlyList<GuestStatusProviderSummary> _statusProviderSummaries;
+    private readonly IReadOnlyList<IDoctorProbe> _doctorProbes;
+    private readonly IReadOnlyList<GuestDoctorProbeSummary> _doctorProbeSummaries;
     private readonly GuestModuleConfiguration _configuration;
     private readonly PluginHost _host;
     private readonly List<(PluginId Id, IPlugin Plugin)> _plugins;
@@ -62,6 +69,10 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         IReadOnlyList<ModuleCommandGroup> groups,
         IReadOnlyDictionary<string, IGameStatus> games,
         IReadOnlyList<GuestGameSummary> gameSummaries,
+        IReadOnlyList<IGameStatusProvider> statusProviders,
+        IReadOnlyList<GuestStatusProviderSummary> statusProviderSummaries,
+        IReadOnlyList<IDoctorProbe> doctorProbes,
+        IReadOnlyList<GuestDoctorProbeSummary> doctorProbeSummaries,
         GuestModuleConfiguration configuration,
         PluginHost host,
         HttpClient httpClient,
@@ -73,6 +84,10 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         _groups = groups;
         _games = games;
         _gameSummaries = gameSummaries;
+        _statusProviders = statusProviders;
+        _statusProviderSummaries = statusProviderSummaries;
+        _doctorProbes = doctorProbes;
+        _doctorProbeSummaries = doctorProbeSummaries;
         _configuration = configuration;
         _host = host;
         _plugins = configuration.Plugins;
@@ -95,7 +110,7 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
     public IReadOnlyList<GuestContributionSummary> RecordedContributions =>
         [.. _configuration.Recorded];
 
-    /// <summary>Contributions the guest recorded but cannot execute (probes, daemon handlers).</summary>
+    /// <summary>Contributions the guest recorded but cannot execute (daemon handlers).</summary>
     public IReadOnlyList<GuestContributionSummary> UnsupportedContributions =>
         [.. _configuration.Unsupported];
 
@@ -421,6 +436,31 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
             summaries.Add(GuestGameSummaryBuilder.Create(game, owner?.Value));
         }
 
+        var statusProviders = gameStatuses.Providers;
+        var statusProviderSummaries = new List<GuestStatusProviderSummary>(
+            Math.Min(statusProviders.Count, GuestContributionLimits.MaxStatusProviders));
+        for (var index = 0;
+             index < statusProviders.Count && index < GuestContributionLimits.MaxStatusProviders;
+             index++)
+        {
+            statusProviderSummaries.Add(new GuestStatusProviderSummary(
+                index,
+                BoundProviderTypeName(statusProviders[index].GetType().Name)));
+        }
+
+        var doctorProbes = configuration.DoctorProbes;
+        var doctorProbeSummaries = new List<GuestDoctorProbeSummary>(
+            Math.Min(doctorProbes.Count, GuestContributionLimits.MaxDoctorProbes));
+        for (var index = 0;
+             index < doctorProbes.Count && index < GuestContributionLimits.MaxDoctorProbes;
+             index++)
+        {
+            doctorProbeSummaries.Add(new GuestDoctorProbeSummary(
+                index,
+                doctorProbes[index].Id,
+                doctorProbes[index].Area));
+        }
+
         var groups = module.Groups is null
             ? Array.Empty<ModuleCommandGroup>()
             : [.. module.Groups];
@@ -429,6 +469,10 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
             groups,
             games,
             summaries,
+            statusProviders,
+            statusProviderSummaries,
+            doctorProbes,
+            doctorProbeSummaries,
             configuration,
             host,
             httpClient,
@@ -467,7 +511,21 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
             _gameSummaries,
             plugins,
             [.. _configuration.Recorded],
-            [.. _configuration.Unsupported]);
+            [.. _configuration.Unsupported])
+        {
+            StatusProviders = _statusProviderSummaries,
+            DoctorProbes = _doctorProbeSummaries,
+        };
+    }
+
+    private static string BoundProviderTypeName(string? typeName)
+    {
+        if (string.IsNullOrWhiteSpace(typeName))
+            return "provider";
+        var bounded = typeName.Length > MaxProviderTypeNameLength
+            ? typeName[..MaxProviderTypeNameLength]
+            : typeName;
+        return GuestJson.HasControl(bounded) ? "provider" : bounded;
     }
 
     /// <summary>Serializes the registration snapshot as camelCase JSON. Command declarations use
@@ -581,14 +639,89 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
     }
 
     /// <summary>Reads one registered game's status through its <see cref="IGameStatus.InspectAsync"/>.</summary>
-    public async Task<GameStatus> InspectGameAsync(string gameId, CancellationToken ct = default)
+    public Task<GameStatus> InspectGameAsync(string gameId, CancellationToken ct = default) =>
+        InspectGameCoreAsync(gameId, providerIndex: null, ct);
+
+    /// <summary>Reads one game's status; when <paramref name="providerIndex"/> is supplied the
+    /// module's status provider at that ordinal is re-run and the first matching game is used.</summary>
+    public Task<GameStatus> InspectGameAsync(
+        string gameId,
+        int? providerIndex,
+        CancellationToken ct = default) =>
+        InspectGameCoreAsync(gameId, providerIndex, ct);
+
+    private async Task<GameStatus> InspectGameCoreAsync(
+        string gameId,
+        int? providerIndex,
+        CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(gameId) || gameId.Length > 256 || GuestJson.HasControl(gameId))
+        if (string.IsNullOrWhiteSpace(gameId)
+            || gameId.Length > GuestContributionLimits.MaxIdentityLength
+            || GuestJson.HasControl(gameId))
+        {
             throw new ArgumentException("Game id is invalid.", nameof(gameId));
-        if (!_games.TryGetValue(gameId, out var game))
+        }
+
+        IGameStatus? game;
+        if (providerIndex is { } index)
+        {
+            if (index < 0
+                || index >= GuestContributionLimits.MaxStatusProviders
+                || index >= _statusProviders.Count)
+            {
+                throw new KeyNotFoundException(
+                    $"Game status provider {index} is not registered by module '{_moduleId}'.");
+            }
+
+            IReadOnlyList<IGameStatus> listed;
+            try
+            {
+                listed = await _statusProviders[index].ListAsync(ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                throw new InvalidOperationException(
+                    $"Game status provider {index} failed: {exception.Message}",
+                    exception);
+            }
+
+            if (listed is null)
+            {
+                throw new InvalidOperationException(
+                    $"Game status provider {index} returned null from ListAsync.");
+            }
+            if (listed.Count > GuestContributionLimits.MaxStatusProviderRawGames)
+            {
+                throw new InvalidOperationException(
+                    $"Game status provider {index} returned more than "
+                    + $"{GuestContributionLimits.MaxStatusProviderRawGames} games.");
+            }
+
+            game = null;
+            foreach (var candidate in listed)
+            {
+                if (candidate is not null
+                    && string.Equals(candidate.Id, gameId, StringComparison.Ordinal))
+                {
+                    game = candidate;
+                    break;
+                }
+            }
+        }
+        else if (!_games.TryGetValue(gameId, out game))
         {
             throw new KeyNotFoundException(
                 $"Game status '{gameId}' is not registered by module '{_moduleId}'.");
+        }
+
+        if (game is null)
+        {
+            throw new KeyNotFoundException(
+                $"Game status '{gameId}' is not returned by module '{_moduleId}'.");
         }
 
         var status = await game.InspectAsync(ct).ConfigureAwait(false)
@@ -599,11 +732,25 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
 
     /// <summary>Returns a reply envelope JSON string whose value is the serialized
     /// <see cref="GameStatus"/>.</summary>
-    public async Task<string> InvokeGameStatusAsync(string gameId, CancellationToken ct = default)
+    public Task<string> InvokeGameStatusAsync(string gameId, CancellationToken ct = default) =>
+        InvokeGameStatusCoreAsync(gameId, providerIndex: null, ct);
+
+    /// <summary>Returns a reply envelope for one game status, optionally re-running the
+    /// provider at <paramref name="providerIndex"/> to resolve a dynamic game.</summary>
+    public Task<string> InvokeGameStatusAsync(
+        string gameId,
+        int? providerIndex,
+        CancellationToken ct = default) =>
+        InvokeGameStatusCoreAsync(gameId, providerIndex, ct);
+
+    private async Task<string> InvokeGameStatusCoreAsync(
+        string gameId,
+        int? providerIndex,
+        CancellationToken ct)
     {
         try
         {
-            var status = await InspectGameAsync(gameId, ct).ConfigureAwait(false);
+            var status = await InspectGameCoreAsync(gameId, providerIndex, ct).ConfigureAwait(false);
             var value = JsonSerializer.SerializeToElement(status, GuestJson.Options);
             EnsureResultSize(value);
             return SuccessReply(value);
@@ -626,20 +773,436 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         }
     }
 
-    /// <summary>Reads one game status from a JSON request object <c>{"gameId":"..."}</c>.</summary>
+    /// <summary>Reads one game status from a JSON request object
+    /// <c>{"gameId":"..."}</c> or <c>{"gameId":"...","providerIndex":0}</c>.</summary>
     public async Task<string> InvokeGameStatusJsonAsync(
         string requestJson,
         CancellationToken ct = default)
     {
-        if (!TryReadGameStatusRequest(requestJson, out var gameId, out var error))
+        if (!TryReadGameStatusRequest(requestJson, out var gameId, out var providerIndex, out var error))
             return ErrorReply("request.invalid", error ?? "The game status request is invalid.");
-        return await InvokeGameStatusAsync(gameId!, ct).ConfigureAwait(false);
+        return await InvokeGameStatusCoreAsync(gameId!, providerIndex, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Lists the games one registered status provider returns, together with each game's
+    /// current status and capability metadata. The strict request object is
+    /// <c>{"providerIndex":0}</c>; providers are re-run on every call and the result is a reply
+    /// envelope whose value is a <see cref="GuestStatusProviderListResult"/>.</summary>
+    public async Task<string> InvokeStatusProviderListJsonAsync(
+        string requestJson,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var providerIndex = ParseIndexRequest(
+                requestJson,
+                "providerIndex",
+                "Status provider");
+            ct.ThrowIfCancellationRequested();
+            if (providerIndex < 0
+                || providerIndex >= GuestContributionLimits.MaxStatusProviders
+                || providerIndex >= _statusProviders.Count)
+            {
+                throw new GuestStatusProviderFailure(
+                    "status-provider.not-found",
+                    $"Game status provider {providerIndex} is not registered by module '{_moduleId}'.");
+            }
+
+            IReadOnlyList<IGameStatus> listed;
+            try
+            {
+                listed = await _statusProviders[providerIndex].ListAsync(ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                throw new GuestStatusProviderFailure(
+                    "status-provider.failed",
+                    exception.Message);
+            }
+
+            if (listed is null)
+            {
+                throw new GuestStatusProviderFailure(
+                    "status-provider.invalid",
+                    $"Game status provider {providerIndex} returned null from ListAsync.");
+            }
+            if (listed.Count > GuestContributionLimits.MaxStatusProviderRawGames)
+            {
+                throw new GuestStatusProviderFailure(
+                    "result.too-large",
+                    $"Game status provider {providerIndex} returned more than "
+                    + $"{GuestContributionLimits.MaxStatusProviderRawGames} games.");
+            }
+
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var games = new List<GuestStatusProviderGame>();
+            foreach (var game in listed)
+            {
+                if (game is null)
+                {
+                    throw new GuestStatusProviderFailure(
+                        "status-provider.invalid",
+                        $"Game status provider {providerIndex} returned a null game.");
+                }
+
+                var id = game.Id;
+                if (string.IsNullOrWhiteSpace(id)
+                    || id.Length > GuestContributionLimits.MaxIdentityLength
+                    || GuestJson.HasControl(id))
+                {
+                    throw new GuestStatusProviderFailure(
+                        "status-provider.invalid",
+                        $"Game status provider {providerIndex} returned a game with an invalid id.");
+                }
+
+                if (!seen.Add(id))
+                    continue;
+                if (games.Count >= GuestContributionLimits.MaxStatusProviderGames)
+                {
+                    throw new GuestStatusProviderFailure(
+                        "result.too-large",
+                        $"Game status provider {providerIndex} returned more than "
+                        + $"{GuestContributionLimits.MaxStatusProviderGames} games.");
+                }
+
+                var displayName = game.DisplayName;
+                if (displayName is null
+                    || displayName.Length > GuestContributionLimits.MaxDisplayNameLength
+                    || GuestJson.HasControl(displayName))
+                {
+                    throw new GuestStatusProviderFailure(
+                        "status-provider.invalid",
+                        $"Game status provider {providerIndex} returned game '{id}' with an invalid "
+                        + "display name.");
+                }
+
+                var summary = GuestGameSummaryBuilder.Create(game, ownerPluginId: null);
+                GameStatus? status;
+                try
+                {
+                    status = await game.InspectAsync(ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception exception) when (exception is not OutOfMemoryException)
+                {
+                    throw new GuestStatusProviderFailure(
+                        "status-provider.failed",
+                        $"InspectAsync for provider game '{id}' failed: {exception.Message}");
+                }
+
+                if (status is null)
+                {
+                    throw new GuestStatusProviderFailure(
+                        "status-provider.invalid",
+                        $"Game status '{id}' returned null from InspectAsync.");
+                }
+                if (!string.Equals(status.Id, id, StringComparison.Ordinal))
+                {
+                    throw new GuestStatusProviderFailure(
+                        "status-provider.invalid",
+                        $"Game status '{id}' returned a status with a mismatched identity.");
+                }
+
+                games.Add(new GuestStatusProviderGame(summary, status));
+            }
+
+            JsonElement value;
+            try
+            {
+                value = JsonSerializer.SerializeToElement(
+                    new GuestStatusProviderListResult(providerIndex, games),
+                    GuestJson.Options);
+                EnsureResultSize(value);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (GuestResultTooLargeException exception)
+            {
+                return ErrorReply("result.too-large", exception.Message);
+            }
+            catch (Exception exception) when (
+                exception is JsonException or NotSupportedException or InvalidOperationException)
+            {
+                return ErrorReply("result.serialization-failed", exception.Message);
+            }
+
+            try
+            {
+                return SuccessReply(value);
+            }
+            catch (ArgumentException)
+            {
+                return ErrorReply(
+                    "result.too-large",
+                    "Status provider result exceeds the bounded reply size.");
+            }
+        }
+        catch (GuestRequestFailure failure)
+        {
+            return ErrorReply("request.invalid", failure.Message);
+        }
+        catch (GuestStatusProviderFailure failure)
+        {
+            return ErrorReply(failure.Code, failure.Message);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return ErrorReply("status-provider.failed", exception.Message);
+        }
+    }
+
+    /// <summary>Invokes one registered doctor probe from the strict request object
+    /// <c>{"probeIndex":0}</c>. The reply value is a JSON array of
+    /// <see cref="Re.Application.Doctor.DoctorFinding"/> entries with string enums.</summary>
+    public async Task<string> InvokeDoctorProbeJsonAsync(
+        string requestJson,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var probeIndex = ParseIndexRequest(requestJson, "probeIndex", "Doctor probe");
+            ct.ThrowIfCancellationRequested();
+            if (probeIndex < 0
+                || probeIndex >= GuestContributionLimits.MaxDoctorProbes
+                || probeIndex >= _doctorProbes.Count)
+            {
+                throw new GuestDoctorFailure(
+                    "doctor.not-found",
+                    $"Doctor probe {probeIndex} is not registered by module '{_moduleId}'.");
+            }
+
+            IReadOnlyList<Re.Application.Doctor.DoctorFinding> findings;
+            try
+            {
+                findings = await _doctorProbes[probeIndex].InspectAsync(ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                throw new GuestDoctorFailure("doctor.failed", exception.Message);
+            }
+
+            if (findings is null)
+            {
+                throw new GuestDoctorFailure(
+                    "doctor.invalid-result",
+                    $"Doctor probe {probeIndex} returned null findings.");
+            }
+            if (findings.Count > GuestContributionLimits.MaxDoctorFindings)
+            {
+                throw new GuestDoctorFailure(
+                    "result.too-large",
+                    $"Doctor probe {probeIndex} returned more than "
+                    + $"{GuestContributionLimits.MaxDoctorFindings} findings.");
+            }
+
+            foreach (var finding in findings)
+                ValidateDoctorFinding(finding);
+
+            JsonElement value;
+            try
+            {
+                value = JsonSerializer.SerializeToElement(findings, GuestJson.Options);
+                EnsureResultSize(value);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (GuestResultTooLargeException exception)
+            {
+                return ErrorReply("result.too-large", exception.Message);
+            }
+            catch (Exception exception) when (
+                exception is JsonException or NotSupportedException or InvalidOperationException)
+            {
+                return ErrorReply("result.serialization-failed", exception.Message);
+            }
+
+            try
+            {
+                return SuccessReply(value);
+            }
+            catch (ArgumentException)
+            {
+                return ErrorReply(
+                    "result.too-large",
+                    "Doctor probe result exceeds the bounded reply size.");
+            }
+        }
+        catch (GuestRequestFailure failure)
+        {
+            return ErrorReply("request.invalid", failure.Message);
+        }
+        catch (GuestDoctorFailure failure)
+        {
+            return ErrorReply(failure.Code, failure.Message);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return ErrorReply("doctor.failed", exception.Message);
+        }
+    }
+
+    private static void ValidateDoctorFinding(Re.Application.Doctor.DoctorFinding? finding)
+    {
+        if (finding is null)
+        {
+            throw new GuestDoctorFailure(
+                "doctor.invalid-result",
+                "A doctor probe returned a null finding.");
+        }
+
+        var code = finding.Code;
+        if (string.IsNullOrWhiteSpace(code)
+            || code.Length > GuestContributionLimits.MaxFindingCodeLength
+            || GuestJson.HasControl(code))
+        {
+            if (code is null || code.Length <= GuestContributionLimits.MaxFindingCodeLength)
+                throw new GuestDoctorFailure(
+                    "doctor.invalid-result",
+                    "A doctor finding has an invalid code.");
+            throw new GuestDoctorFailure(
+                "result.too-large",
+                "A doctor finding code exceeds the bounded length.");
+        }
+
+        if (finding.Remediation is { } remediation
+            && (remediation.Length > GuestContributionLimits.MaxFindingCodeLength
+                || GuestJson.HasControl(remediation)))
+        {
+            if (remediation.Length > GuestContributionLimits.MaxFindingCodeLength)
+                throw new GuestDoctorFailure(
+                    "result.too-large",
+                    "A doctor finding remediation exceeds the bounded length.");
+            throw new GuestDoctorFailure(
+                "doctor.invalid-result",
+                "A doctor finding remediation contains control characters.");
+        }
+
+        if (finding.Message is { } message
+            && (message.Length > GuestContributionLimits.MaxFindingMessageLength
+                || GuestJson.HasControl(message)))
+        {
+            if (message.Length > GuestContributionLimits.MaxFindingMessageLength)
+                throw new GuestDoctorFailure(
+                    "result.too-large",
+                    "A doctor finding message exceeds the bounded length.");
+            throw new GuestDoctorFailure(
+                "doctor.invalid-result",
+                "A doctor finding message contains control characters.");
+        }
+
+        if (finding.Details is { Count: > 0 } details)
+        {
+            if (details.Count > GuestContributionLimits.MaxFindingDetails)
+            {
+                throw new GuestDoctorFailure(
+                    "result.too-large",
+                    "A doctor finding has too many detail entries.");
+            }
+
+            foreach (var pair in details)
+            {
+                if (string.IsNullOrWhiteSpace(pair.Key)
+                    || pair.Key.Length > GuestContributionLimits.MaxFindingDetailKeyLength
+                    || GuestJson.HasControl(pair.Key))
+                {
+                    throw new GuestDoctorFailure(
+                        "doctor.invalid-result",
+                        "A doctor finding detail has an invalid key.");
+                }
+                if (pair.Value is null)
+                {
+                    throw new GuestDoctorFailure(
+                        "doctor.invalid-result",
+                        "A doctor finding detail has a null value.");
+                }
+                if (pair.Value.Length > GuestContributionLimits.MaxFindingDetailValueLength
+                    || GuestJson.HasControl(pair.Value))
+                {
+                    if (pair.Value.Length > GuestContributionLimits.MaxFindingDetailValueLength)
+                        throw new GuestDoctorFailure(
+                            "result.too-large",
+                            "A doctor finding detail value exceeds the bounded length.");
+                    throw new GuestDoctorFailure(
+                        "doctor.invalid-result",
+                        "A doctor finding detail value contains control characters.");
+                }
+            }
+        }
+    }
+
+    private static int ParseIndexRequest(string requestJson, string propertyName, string subject)
+    {
+        JsonDocument document;
+        try
+        {
+            document = GuestJson.ParseStrict(requestJson, 4096, maxDepth: 8);
+        }
+        catch (JsonException)
+        {
+            throw new GuestRequestFailure(
+                $"{subject} request is not valid strict JSON.");
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || GuestJson.FindDuplicateProperty(root) is not null)
+            {
+                throw new GuestRequestFailure(
+                    $"{subject} request must be a JSON object without duplicate fields.");
+            }
+
+            foreach (var property in root.EnumerateObject())
+            {
+                if (!string.Equals(property.Name, propertyName, StringComparison.Ordinal))
+                {
+                    throw new GuestRequestFailure(
+                        $"{subject} request contains unknown field '{property.Name}'.");
+                }
+            }
+
+            if (!root.TryGetProperty(propertyName, out var indexElement)
+                || indexElement.ValueKind != JsonValueKind.Number
+                || !indexElement.TryGetInt32(out var index)
+                || index < 0)
+            {
+                throw new GuestRequestFailure(
+                    $"{subject} request requires a non-negative integer '{propertyName}'.");
+            }
+
+            return index;
+        }
     }
 
     /// <summary>Invokes one optional game capability method from a strict JSON request object
-    /// <c>{"gameId":"...","capability":"update|verify|diagnostics|capture|externalStore","method":"...","arguments":[...]}</c>.
-    /// Only the known capability interfaces and methods are dispatched; typed product exceptions
-    /// cross the boundary with their stable error code and message.</summary>
+    /// <c>{"gameId":"...","providerIndex":0,"capability":"update|verify|diagnostics|capture|externalStore","method":"...","arguments":[...]}</c>.
+    /// <c>providerIndex</c> is optional and resolves a game returned by a dynamic status
+    /// provider. Only the known capability interfaces and methods are dispatched; typed product
+    /// exceptions cross the boundary with their stable error code and message.</summary>
     public async Task<string> InvokeGameCapabilityJsonAsync(
         string requestJson,
         CancellationToken ct = default)
@@ -650,6 +1213,7 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
             ct.ThrowIfCancellationRequested();
             var result = await InvokeGameCapabilityAsync(
                     request.GameId,
+                    request.ProviderIndex,
                     request.Capability,
                     request.Method,
                     request.Arguments,
@@ -1037,9 +1601,11 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
     private static bool TryReadGameStatusRequest(
         string? requestJson,
         out string? gameId,
+        out int? providerIndex,
         out string? error)
     {
         gameId = null;
+        providerIndex = null;
         error = null;
         if (requestJson is null)
         {
@@ -1069,7 +1635,7 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
 
             foreach (var property in root.EnumerateObject())
             {
-                if (property.Name != "gameId")
+                if (property.Name is not ("gameId" or "providerIndex"))
                 {
                     error = $"Game status request contains unknown field '{property.Name}'.";
                     return false;
@@ -1084,10 +1650,26 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
             }
 
             var value = idElement.GetString()!;
-            if (string.IsNullOrWhiteSpace(value) || value.Length > 256 || GuestJson.HasControl(value))
+            if (string.IsNullOrWhiteSpace(value)
+                || value.Length > GuestContributionLimits.MaxIdentityLength
+                || GuestJson.HasControl(value))
             {
                 error = "Game status request 'gameId' is invalid.";
                 return false;
+            }
+
+            if (root.TryGetProperty("providerIndex", out var providerElement))
+            {
+                if (providerElement.ValueKind != JsonValueKind.Number
+                    || !providerElement.TryGetInt32(out var provider)
+                    || provider < 0
+                    || provider >= GuestContributionLimits.MaxStatusProviders)
+                {
+                    error = "Game status request 'providerIndex' is invalid.";
+                    return false;
+                }
+
+                providerIndex = provider;
             }
 
             gameId = value;
@@ -1130,12 +1712,28 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
 
             foreach (var property in root.EnumerateObject())
             {
-                if (property.Name is not ("gameId" or "capability" or "method" or "arguments"))
+                if (property.Name is not ("gameId" or "providerIndex" or "capability" or "method" or "arguments"))
                 {
                     throw new GuestGameCapabilityFailure(
                         "request.invalid",
                         $"Game capability request contains unknown field '{property.Name}'.");
                 }
+            }
+
+            int? providerIndex = null;
+            if (root.TryGetProperty("providerIndex", out var providerElement))
+            {
+                if (providerElement.ValueKind != JsonValueKind.Number
+                    || !providerElement.TryGetInt32(out var provider)
+                    || provider < 0
+                    || provider >= GuestContributionLimits.MaxStatusProviders)
+                {
+                    throw new GuestGameCapabilityFailure(
+                        "request.invalid",
+                        "Game capability request 'providerIndex' is invalid.");
+                }
+
+                providerIndex = provider;
             }
 
             if (!root.TryGetProperty("gameId", out var gameIdElement)
@@ -1211,23 +1809,24 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
                     arguments.Add(argument.Clone());
             }
 
-            return new ParsedGameCapabilityRequest(gameId, capability, method, arguments);
+            return new ParsedGameCapabilityRequest(
+                gameId,
+                providerIndex,
+                capability,
+                method,
+                arguments);
         }
     }
 
     private async Task<object?> InvokeGameCapabilityAsync(
         string gameId,
+        int? providerIndex,
         string capability,
         string method,
         IReadOnlyList<JsonElement> arguments,
         CancellationToken ct)
     {
-        if (!_games.TryGetValue(gameId, out var game))
-        {
-            throw new GuestGameCapabilityFailure(
-                "game.not-found",
-                $"Game status '{gameId}' is not registered by module '{_moduleId}'.");
-        }
+        var game = await ResolveCapabilityGameAsync(gameId, providerIndex, ct).ConfigureAwait(false);
 
         return capability switch
         {
@@ -1244,6 +1843,76 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
                 "game.capability-unknown",
                 $"Game capability '{capability}' is not supported."),
         };
+    }
+
+    private async Task<IGameStatus> ResolveCapabilityGameAsync(
+        string gameId,
+        int? providerIndex,
+        CancellationToken ct)
+    {
+        if (providerIndex is not { } index)
+        {
+            if (!_games.TryGetValue(gameId, out var staticGame))
+            {
+                throw new GuestGameCapabilityFailure(
+                    "game.not-found",
+                    $"Game status '{gameId}' is not registered by module '{_moduleId}'.");
+            }
+
+            return staticGame;
+        }
+
+        if (index < 0
+            || index >= GuestContributionLimits.MaxStatusProviders
+            || index >= _statusProviders.Count)
+        {
+            throw new GuestGameCapabilityFailure(
+                "game.not-found",
+                $"Game status provider {index} is not registered by module '{_moduleId}'.");
+        }
+
+        IReadOnlyList<IGameStatus> listed;
+        try
+        {
+            listed = await _statusProviders[index].ListAsync(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            throw new GuestGameCapabilityFailure(
+                "game.capability-failed",
+                $"Game status provider {index} failed: {exception.Message}");
+        }
+
+        if (listed is null)
+        {
+            throw new GuestGameCapabilityFailure(
+                "game.capability-failed",
+                $"Game status provider {index} returned null from ListAsync.");
+        }
+        if (listed.Count > GuestContributionLimits.MaxStatusProviderRawGames)
+        {
+            throw new GuestGameCapabilityFailure(
+                "game.capability-failed",
+                $"Game status provider {index} returned more than "
+                + $"{GuestContributionLimits.MaxStatusProviderRawGames} games.");
+        }
+
+        foreach (var candidate in listed)
+        {
+            if (candidate is not null
+                && string.Equals(candidate.Id, gameId, StringComparison.Ordinal))
+            {
+                return candidate;
+            }
+        }
+
+        throw new GuestGameCapabilityFailure(
+            "game.not-found",
+            $"Game status '{gameId}' is not returned by module '{_moduleId}'.");
     }
 
     private static async Task<object> InvokeUpdateCapabilityAsync(
@@ -1492,8 +2161,21 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         public string Code { get; } = code;
     }
 
+    private sealed class GuestStatusProviderFailure(string code, string message) : Exception(message)
+    {
+        public string Code { get; } = code;
+    }
+
+    private sealed class GuestDoctorFailure(string code, string message) : Exception(message)
+    {
+        public string Code { get; } = code;
+    }
+
+    private sealed class GuestRequestFailure(string message) : Exception(message);
+
     private sealed record ParsedGameCapabilityRequest(
         string GameId,
+        int? ProviderIndex,
         string Capability,
         string Method,
         IReadOnlyList<JsonElement> Arguments);

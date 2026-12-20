@@ -1,6 +1,6 @@
 # Module sandbox implementation roadmap
 
-Status: proposed implementation plan — Stage 0 ADRs/checks, Stage 1 passive help/library/module/status/read-model slices, Stage 2 real Linux helper + managed worker channel qualification and Stage 3 C#/WIT generator foundation and the contract-5 breaking cutover landed; remaining guest admission and platform qualification wiring stay open · Owner: rook · Read next: [Module isolation](module-sandbox.md), [ADR index](adr/README.md), [Guest protocol](sandbox-protocol.md)
+Status: implementation in progress — Stage 0 ADRs/checks, Stage 1 passive read-model slices, Stage 2 Linux helper/worker qualification and Stage 3 contract-5 cutover landed; a Linux x86-64 guest module runtime with release-owned `Re.Sandbox.ModuleWorker`, noun-scoped grants with per-profile approval, host-call service bridge and capability proxies now executes real registry modules (HoYo family and SS14 verified in confined workers); universal production-module adaptation, contribution forwarding and Windows/macOS qualification remain open · Owner: rook · Read next: [Module isolation](module-sandbox.md), [ADR index](adr/README.md), [Guest protocol](sandbox-protocol.md)
 
 This is the cross-repository work plan for bringing the implementation in line with the
 [module sandbox specification](module-sandbox.md), its [guest protocol](sandbox-protocol.md),

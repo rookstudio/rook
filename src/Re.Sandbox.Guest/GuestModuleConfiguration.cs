@@ -12,9 +12,9 @@ namespace Re.Sandbox.Guest;
 public sealed record GuestContributionSummary(string Kind, string Id);
 
 /// <summary>Captures a module's <see cref="IModuleConfiguration"/> calls. Plugins, games,
-/// attachments and the registry contributions the guest runtime can honor are retained; probes
-/// and daemon handlers that require host-owned execution are recorded as unsupported instead of
-/// failing registration.</summary>
+/// attachments, doctor probes and the registry contributions the guest runtime can honor are
+/// retained; daemon handlers that require host-owned execution are recorded as unsupported
+/// instead of failing registration.</summary>
 internal sealed class GuestModuleConfiguration(ModuleServices services) : IModuleConfiguration
 {
     private readonly HashSet<string> _gameIds = new(StringComparer.Ordinal);
@@ -127,8 +127,16 @@ internal sealed class GuestModuleConfiguration(ModuleServices services) : IModul
     {
         ArgumentNullException.ThrowIfNull(probe);
         ArgumentException.ThrowIfNullOrWhiteSpace(probe.Id);
+        if (probe.Id.Length > GuestContributionLimits.MaxIdentityLength
+            || GuestJson.HasControl(probe.Id))
+        {
+            throw new ArgumentException(
+                "Doctor probe id is too long or contains control characters.",
+                nameof(probe));
+        }
+
         DoctorProbes.Add(probe);
-        Unsupported.Add(new GuestContributionSummary("doctorProbe", probe.Id));
+        Recorded.Add(new GuestContributionSummary("doctorProbe", probe.Id));
     }
 
     public void AddDaemonHandler(

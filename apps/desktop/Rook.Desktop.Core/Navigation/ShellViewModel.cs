@@ -29,6 +29,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     private Task _lastOverviewActivation = Task.CompletedTask;
     private Task _lastGameActivation = Task.CompletedTask;
     private Task _lastLibraryActivation = Task.CompletedTask;
+    private Task _lastDiscoverActivation = Task.CompletedTask;
     private Task _lastModulesActivation = Task.CompletedTask;
     private Task _lastOperationsActivation = Task.CompletedTask;
     private Task _lastSettingsActivation = Task.CompletedTask;
@@ -107,9 +108,14 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     /// <summary>Read-only workspace for the game selected by the current route.</summary>
     public GameWorkspaceViewModel GameWorkspace { get; }
 
-    /// <summary>Read-only installed and available game library with deterministic search and
-    /// advisory host-trigger suggestions.</summary>
+    /// <summary>Read-only installed and available game library aggregate with deterministic search
+    /// and advisory host-trigger suggestions. The Library route surfaces the installed partition;
+    /// the Discover route surfaces available signed registry offers from the same snapshot.</summary>
     public LibraryViewModel Library { get; }
+
+    /// <summary>Discover projection over the same signed registry read model as
+    /// <see cref="Library"/>.</summary>
+    public LibraryViewModel Discover => Library;
 
     /// <summary>Read-only installed modules, selected detail and registry surface.</summary>
     public ModulesViewModel Modules { get; }
@@ -153,6 +159,9 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     /// <summary>Whether the library surface is the current route.</summary>
     public bool IsLibraryRouteActive => CurrentRoute is LibraryRoute;
 
+    /// <summary>Whether the discover surface is the current route.</summary>
+    public bool IsDiscoverRouteActive => CurrentRoute is DiscoverRoute;
+
     /// <summary>Whether the operations surface is the current route.</summary>
     public bool IsOperationsRouteActive => CurrentRoute is OperationsRoute;
 
@@ -184,6 +193,12 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     public Task LastLibraryActivation
     {
         get { lock (_gate) return _lastLibraryActivation; }
+    }
+
+    /// <summary>Latest background load started when the discover route became active.</summary>
+    public Task LastDiscoverActivation
+    {
+        get { lock (_gate) return _lastDiscoverActivation; }
     }
 
     /// <summary>Latest background load started when the operations route became active.</summary>
@@ -353,6 +368,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         {
             case OverviewRoute:
             case LibraryRoute:
+            case DiscoverRoute:
             case ModulesRoute:
             case OperationsRoute:
             case SettingsRoute:
@@ -443,6 +459,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsOverviewRouteActive));
         OnPropertyChanged(nameof(IsGameRouteActive));
         OnPropertyChanged(nameof(IsLibraryRouteActive));
+        OnPropertyChanged(nameof(IsDiscoverRouteActive));
         OnPropertyChanged(nameof(IsModulesRouteActive));
         OnPropertyChanged(nameof(IsOperationsRouteActive));
         OnPropertyChanged(nameof(IsSettingsRouteActive));
@@ -505,6 +522,9 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
                     break;
                 case LibraryRoute:
                     _lastLibraryActivation = task;
+                    break;
+                case DiscoverRoute:
+                    _lastDiscoverActivation = task;
                     break;
                 case ModulesRoute:
                     _lastModulesActivation = task;
@@ -596,6 +616,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
                 await ActivateGameRouteAsync(content.GameId, force, ct).ConfigureAwait(false);
                 break;
             case LibraryRoute:
+            case DiscoverRoute:
                 await ActivateLibraryRouteAsync(force, ct).ConfigureAwait(false);
                 break;
             case ModulesRoute:

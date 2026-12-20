@@ -22,6 +22,10 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
     private const int MaximumPaginationRestarts = 3;
     private const string GameKind = "game";
 
+    /// <summary>Upper bound for the optional "Found in Discover" secondary block shown in Library
+    /// when the installed search expression also matches available registry offers.</summary>
+    public const int MaximumLibraryDiscoverMatches = 5;
+
     private readonly IApplicationApi _api;
     private readonly ApplicationStateCoordinator? _state;
     private readonly IActiveTriggerSource? _triggerSource;
@@ -44,7 +48,12 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
     private IReadOnlyList<LibraryGameRow> _visibleRows = [];
     private IReadOnlyList<LibraryGameRow> _visibleInstalledRows = [];
     private IReadOnlyList<LibraryGameRow> _visibleAvailableRows = [];
+    private IReadOnlyList<LibraryGameRow> _visibleSuggestedRows = [];
+    private IReadOnlyList<LibraryGameRow> _visibleOtherAvailableRows = [];
+    private IReadOnlyList<LibraryGameRow> _libraryDiscoverMatches = [];
     private string _searchText = string.Empty;
+    private string _librarySearchText = string.Empty;
+    private string _discoverSearchText = string.Empty;
     private string? _selectedKey;
     private PresentedError? _error;
     private bool _hasLoaded;
@@ -157,6 +166,69 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>Whether a loaded snapshot has no installed rows (cards or installed offers), no
+    /// load error and no in-flight load. This is the Library route empty state even when available
+    /// registry offers exist.</summary>
+    public bool IsInstalledEmpty
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _hasLoaded
+                    && _installedRows.Count == 0
+                    && _error is null
+                    && !_isLoading;
+            }
+        }
+    }
+
+    /// <summary>Whether loaded installed rows exist but the Library search expression matches
+    /// none of them.</summary>
+    public bool HasNoInstalledMatches
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _hasLoaded
+                    && _installedRows.Count > 0
+                    && _visibleInstalledRows.Count == 0;
+            }
+        }
+    }
+
+    /// <summary>Whether a loaded snapshot has no available signed registry game offers, no load
+    /// error and no in-flight load. This is the Discover no-offers state.</summary>
+    public bool IsAvailableEmpty
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _hasLoaded
+                    && _availableRows.Count == 0
+                    && _error is null
+                    && !_isLoading;
+            }
+        }
+    }
+
+    /// <summary>Whether loaded available offers exist but the Discover search expression matches
+    /// none of them.</summary>
+    public bool HasNoAvailableMatches
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _hasLoaded
+                    && _availableRows.Count > 0
+                    && _visibleAvailableRows.Count == 0;
+            }
+        }
+    }
+
     /// <summary>Last presented load or refresh refusal, cleared by a new load.</summary>
     public PresentedError? Error
     {
@@ -231,9 +303,31 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
         get { lock (_gate) return _visibleAvailableRows; }
     }
 
+    /// <summary>Visible available offers marked by at least one active host trigger.</summary>
+    public IReadOnlyList<LibraryGameRow> SuggestedGames
+    {
+        get { lock (_gate) return _visibleSuggestedRows; }
+    }
+
+    /// <summary>Visible available offers not marked by any active host trigger.</summary>
+    public IReadOnlyList<LibraryGameRow> OtherAvailableGames
+    {
+        get { lock (_gate) return _visibleOtherAvailableRows; }
+    }
+
+    /// <summary>Bounded available offers matching the non-empty Library search expression so the
+    /// installed-only Library surface can show a secondary "Found in Discover" block without ever
+    /// dumping the registry catalog into Library when the search is empty.</summary>
+    public IReadOnlyList<LibraryGameRow> LibraryDiscoverMatches
+    {
+        get { lock (_gate) return _libraryDiscoverMatches; }
+    }
+
     /// <summary>Search expression applied to visible rows. Empty or whitespace shows every row.
     /// Whitespace-separated terms must each match a row's identifiers, display name, summary,
-    /// tags or contribution facts using case-insensitive ordinal substring matching.</summary>
+    /// tags or contribution facts using case-insensitive ordinal substring matching. This legacy
+    /// combined query applies to both partitions in addition to the scoped
+    /// <see cref="LibrarySearchText"/> and <see cref="DiscoverSearchText"/> queries.</summary>
     public string SearchText
     {
         get { lock (_gate) return _searchText; }
@@ -246,6 +340,47 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
                 if (string.Equals(_searchText, normalized, StringComparison.Ordinal))
                     return;
                 _searchText = normalized;
+                ApplySearchLocked();
+            }
+            RaiseChanged();
+        }
+    }
+
+    /// <summary>Search expression owned by the installed-only Library surface. Terms filter the
+    /// installed partition and the bounded <see cref="LibraryDiscoverMatches"/> block; they never
+    /// filter <see cref="AvailableGames"/>.</summary>
+    public string LibrarySearchText
+    {
+        get { lock (_gate) return _librarySearchText; }
+        set
+        {
+            var normalized = value ?? string.Empty;
+            lock (_gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                if (string.Equals(_librarySearchText, normalized, StringComparison.Ordinal))
+                    return;
+                _librarySearchText = normalized;
+                ApplySearchLocked();
+            }
+            RaiseChanged();
+        }
+    }
+
+    /// <summary>Search expression owned by the Discover surface. Terms filter the available
+    /// signed registry offer partition and never filter installed rows.</summary>
+    public string DiscoverSearchText
+    {
+        get { lock (_gate) return _discoverSearchText; }
+        set
+        {
+            var normalized = value ?? string.Empty;
+            lock (_gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                if (string.Equals(_discoverSearchText, normalized, StringComparison.Ordinal))
+                    return;
+                _discoverSearchText = normalized;
                 ApplySearchLocked();
             }
             RaiseChanged();
@@ -577,6 +712,12 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
             _visibleRows = [];
             _visibleInstalledRows = [];
             _visibleAvailableRows = [];
+            _visibleSuggestedRows = [];
+            _visibleOtherAvailableRows = [];
+            _libraryDiscoverMatches = [];
+            _searchText = string.Empty;
+            _librarySearchText = string.Empty;
+            _discoverSearchText = string.Empty;
             _activeTriggers.Clear();
             _selectedKey = null;
         }
@@ -1010,6 +1151,9 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
             _visibleRows = [];
             _visibleInstalledRows = [];
             _visibleAvailableRows = [];
+            _visibleSuggestedRows = [];
+            _visibleOtherAvailableRows = [];
+            _libraryDiscoverMatches = [];
             return;
         }
         var projection = LibraryProjection.Project(
@@ -1027,35 +1171,82 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
 
     private void ApplySearchLocked()
     {
-        var terms = LibraryProjection.ParseSearchTerms(_searchText);
-        if (terms.Count == 0)
+        var globalTerms = LibraryProjection.ParseSearchTerms(_searchText);
+        var libraryTerms = LibraryProjection.ParseSearchTerms(_librarySearchText);
+        var discoverTerms = LibraryProjection.ParseSearchTerms(_discoverSearchText);
+        if (globalTerms.Count == 0 && libraryTerms.Count == 0 && discoverTerms.Count == 0)
         {
             _visibleRows = _allRows;
             _visibleInstalledRows = _installedRows;
             _visibleAvailableRows = _availableRows;
-            return;
+        }
+        else
+        {
+            var installed = new List<LibraryGameRow>();
+            var available = new List<LibraryGameRow>();
+            foreach (var entry in _allEntries)
+            {
+                if (entry.Row.Section == LibraryGameSection.Installed)
+                {
+                    if (MatchesAll(entry, globalTerms, libraryTerms))
+                        installed.Add(entry.Row);
+                }
+                else if (MatchesAll(entry, globalTerms, discoverTerms))
+                {
+                    available.Add(entry.Row);
+                }
+            }
+            _visibleInstalledRows = installed.ToArray();
+            _visibleAvailableRows = available.ToArray();
+            var visible = new LibraryGameRow[installed.Count + available.Count];
+            for (var index = 0; index < installed.Count; index++)
+                visible[index] = installed[index];
+            for (var index = 0; index < available.Count; index++)
+                visible[installed.Count + index] = available[index];
+            _visibleRows = visible;
         }
 
-        var installed = new List<LibraryGameRow>();
-        var available = new List<LibraryGameRow>();
-        foreach (var entry in _allEntries)
+        var libraryHasQuery = globalTerms.Count > 0 || libraryTerms.Count > 0;
+        if (libraryHasQuery)
         {
-            if (!LibraryProjection.Matches(entry, terms))
-                continue;
-            if (entry.Row.Section == LibraryGameSection.Installed)
-                installed.Add(entry.Row);
-            else
-                available.Add(entry.Row);
+            var matches = new List<LibraryGameRow>(
+                Math.Min(MaximumLibraryDiscoverMatches, _availableRows.Count));
+            foreach (var entry in _allEntries)
+            {
+                if (entry.Row.Section != LibraryGameSection.Available)
+                    continue;
+                if (!MatchesAll(entry, globalTerms, libraryTerms))
+                    continue;
+                matches.Add(entry.Row);
+                if (matches.Count >= MaximumLibraryDiscoverMatches)
+                    break;
+            }
+            _libraryDiscoverMatches = matches.ToArray();
         }
-        _visibleInstalledRows = installed.ToArray();
-        _visibleAvailableRows = available.ToArray();
-        var visible = new LibraryGameRow[installed.Count + available.Count];
-        for (var index = 0; index < installed.Count; index++)
-            visible[index] = installed[index];
-        for (var index = 0; index < available.Count; index++)
-            visible[installed.Count + index] = available[index];
-        _visibleRows = visible;
+        else
+        {
+            _libraryDiscoverMatches = [];
+        }
+
+        var suggested = new List<LibraryGameRow>();
+        var other = new List<LibraryGameRow>();
+        foreach (var row in _visibleAvailableRows)
+        {
+            if (row.Suggested)
+                suggested.Add(row);
+            else
+                other.Add(row);
+        }
+        _visibleSuggestedRows = suggested.ToArray();
+        _visibleOtherAvailableRows = other.ToArray();
     }
+
+    private static bool MatchesAll(
+        LibraryIndexedRow entry,
+        IReadOnlyList<string> globalTerms,
+        IReadOnlyList<string> scopedTerms) =>
+        (globalTerms.Count == 0 || LibraryProjection.Matches(entry, globalTerms))
+        && (scopedTerms.Count == 0 || LibraryProjection.Matches(entry, scopedTerms));
 
     private void ResolveSelectionLocked()
     {
@@ -1193,6 +1384,9 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
                 _visibleRows = [];
                 _visibleInstalledRows = [];
                 _visibleAvailableRows = [];
+                _visibleSuggestedRows = [];
+                _visibleOtherAvailableRows = [];
+                _libraryDiscoverMatches = [];
                 _hasLoaded = false;
                 _isLoading = false;
                 _error = null;

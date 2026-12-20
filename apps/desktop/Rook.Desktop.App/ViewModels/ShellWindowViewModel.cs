@@ -57,6 +57,7 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
     private bool _isOverviewActive;
     private bool _isGameActive;
     private bool _isLibraryActive;
+    private bool _isDiscoverActive;
     private bool _isModulesActive;
     private bool _isOperationsActive;
     private bool _isSettingsActive;
@@ -127,6 +128,14 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         Library = new LibraryScreenViewModel(
             shell.Library,
             OpenLibraryRow,
+            () => Navigate(new DiscoverRoute()),
+            () => _shell.RefreshCurrentRouteAsync(),
+            ScheduleRefresh,
+            ReportErrorAsync,
+            CreateError);
+        Discover = new DiscoverScreenViewModel(
+            shell.Library,
+            OpenLibraryRow,
             () => _shell.RefreshCurrentRouteAsync(),
             ScheduleRefresh,
             ReportErrorAsync,
@@ -153,6 +162,7 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
 
         NavigateOverviewCommand = new RelayCommand(() => Navigate(new OverviewRoute()));
         NavigateLibraryCommand = new RelayCommand(() => Navigate(new LibraryRoute()));
+        NavigateDiscoverCommand = new RelayCommand(() => Navigate(new DiscoverRoute()));
         NavigateOperationsCommand = new RelayCommand(() => Navigate(new OperationsRoute()));
         NavigateModulesCommand = new RelayCommand(() => Navigate(new ModulesRoute()));
         NavigateSettingsCommand = new RelayCommand(() => Navigate(new SettingsRoute()));
@@ -207,8 +217,11 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
     /// <summary>Game workspace screen adapter.</summary>
     public GameWorkspaceScreenViewModel Workspace { get; }
 
-    /// <summary>Library and search screen adapter.</summary>
+    /// <summary>Installed-only library screen adapter.</summary>
     public LibraryScreenViewModel Library { get; }
+
+    /// <summary>Discover screen adapter over signed registry offers and advisory suggestions.</summary>
+    public DiscoverScreenViewModel Discover { get; }
 
     /// <summary>Operations screen adapter.</summary>
     public OperationsScreenViewModel Operations { get; }
@@ -422,6 +435,13 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         private set => SetProperty(ref _isLibraryActive, value);
     }
 
+    /// <summary>Whether the discover route is active.</summary>
+    public bool IsDiscoverActive
+    {
+        get => _isDiscoverActive;
+        private set => SetProperty(ref _isDiscoverActive, value);
+    }
+
     /// <summary>Whether the modules route is active.</summary>
     public bool IsModulesActive
     {
@@ -531,6 +551,9 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
 
     /// <summary>Library/search route command.</summary>
     public RelayCommand NavigateLibraryCommand { get; }
+
+    /// <summary>Discover route command.</summary>
+    public RelayCommand NavigateDiscoverCommand { get; }
 
     /// <summary>Operations route command.</summary>
     public RelayCommand NavigateOperationsCommand { get; }
@@ -986,6 +1009,7 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         IsOverviewActive = _shell.CurrentRoute is OverviewRoute;
         IsGameActive = _shell.CurrentRoute is GameRoute or GameContentRoute;
         IsLibraryActive = _shell.CurrentRoute is LibraryRoute;
+        IsDiscoverActive = _shell.CurrentRoute is DiscoverRoute;
         IsModulesActive = _shell.CurrentRoute is ModulesRoute;
         IsOperationsActive = _shell.CurrentRoute is OperationsRoute;
         IsSettingsActive = _shell.CurrentRoute is SettingsRoute;
@@ -1010,6 +1034,7 @@ public sealed class ShellWindowViewModel : ObservableObject, IDisposable
         Overview.Refresh();
         Workspace.Refresh();
         Library.Refresh();
+        Discover.Refresh();
         Operations.Refresh();
         Modules.Refresh();
         Settings.Refresh();

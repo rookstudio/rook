@@ -922,4 +922,237 @@ public sealed class LibraryShellTests
         FluentActions.Invoking(() => shell.OpenLibraryRow(null!))
             .Should().Throw<ArgumentNullException>();
     }
+
+    [Fact]
+    public async Task Discover_route_codec_round_trips_persists_and_restores_without_game_validation()
+    {
+        ShellRouteCodec.ToToken(new DiscoverRoute()).Should().Be("discover");
+        ShellRouteCodec.TryParse("discover", out var parsed).Should().BeTrue();
+        parsed.Should().Be(new DiscoverRoute());
+        ShellRouteCodec.TryParse("Discover", out _).Should().BeFalse();
+
+        using var temp = new TempDirectory();
+        var store = new JsonDesktopPreferencesStore(temp.File("prefs.json"));
+        var gameChecks = 0;
+        Task<bool> GameExists(string gameId, CancellationToken ct)
+        {
+            gameChecks++;
+            return Task.FromResult(true);
+        }
+
+        using (var navigation = new NavigationCoordinator(store, gameExists: GameExists))
+        {
+            navigation.Navigate(new LibraryRoute());
+            await navigation.LastPersistence.TimeoutAsync();
+            navigation.Navigate(new DiscoverRoute());
+            await navigation.LastPersistence.TimeoutAsync();
+
+            navigation.CurrentRoute.Should().Be(new DiscoverRoute());
+            navigation.LastError.Should().BeNull();
+            navigation.CanGoBack.Should().BeTrue();
+            navigation.CanGoForward.Should().BeFalse();
+
+            navigation.Back();
+            await navigation.LastPersistence.TimeoutAsync();
+            navigation.CurrentRoute.Should().Be(new LibraryRoute());
+            navigation.CanGoForward.Should().BeTrue();
+
+            navigation.Forward();
+            await navigation.LastPersistence.TimeoutAsync();
+            navigation.CurrentRoute.Should().Be(new DiscoverRoute());
+        }
+
+        (await store.LoadAsync()).LastRoute.Should().Be("discover");
+
+        using (var restored = new NavigationCoordinator(store, gameExists: GameExists))
+        {
+            await restored.RestoreAsync();
+
+            restored.CurrentRoute.Should().Be(new DiscoverRoute());
+            restored.LastError.Should().BeNull();
+            (await restored.ValidateAsync()).Should().BeTrue();
+            restored.CanGoBack.Should().BeFalse();
+            restored.CanGoForward.Should().BeFalse();
+        }
+
+        gameChecks.Should().Be(0, "discover is a non-game route and never validates game existence");
+    }
+
+    [Fact]
+    public async Task Shell_activates_discover_refreshes_triggers_and_exposes_available_suggested_offers()
+    {
+        var script = new ScriptedLibraryApi(
+            [LibraryTestData.Card("eco:rimworld", displayName: "RimWorld")],
+            [LibraryTestData.Module("rimworld")],
+            [
+                LibraryTestData.GameOffer("rimworld", installed: true, installedVersion: "0.1.0"),
+                LibraryTestData.GameOffer(
+                    "steam-game",
+                    displayName: "Steam Game",
+                    triggers: ["app-installed:steam"]),
+                LibraryTestData.GameOffer(
+                    "discord-game",
+                    displayName: "Discord Game",
+                    triggers: ["app-installed:discord"]),
+            ]);
+        var triggerRefreshes = new List<bool>();
+        script.Api.QueryApplicationInstallTriggers = (refresh, ct) =>
+        {
+            ct.ThrowIfCancellationRequested();
+            triggerRefreshes.Add(refresh);
+            return Task.FromResult(new ApplicationInstallTriggerSnapshot(
+                ["app-installed:steam"],
+                TriggerObservedAt,
+                FromCache: false));
+        };
+        await using var board = new OperationBoard(script.Api);
+        using var navigation = new NavigationCoordinator();
+        using var shell = new ShellViewModel(
+            new DaemonSessionCoordinator(script.Api, new FakeDaemonControl()),
+            board,
+            navigation,
+            new PlanConsentCoordinator());
+
+        await shell.LastOverviewActivation.TimeoutAsync();
+        var propertyChanges = new List<string?>();
+        shell.PropertyChanged += (_, args) => propertyChanges.Add(args.PropertyName);
+        var libraryChanges = 0;
+        shell.Library.Changed += () => libraryChanges++;
+        LibraryInstallRequest? installRequest = null;
+        shell.Library.InstallRequested += request => installRequest = request;
+
+        shell.NavigateTo(new DiscoverRoute());
+        await shell.LastDiscoverActivation.TimeoutAsync();
+
+        shell.IsDiscoverRouteActive.Should().BeTrue();
+        shell.IsLibraryRouteActive.Should().BeFalse();
+        shell.CurrentRoute.Should().Be(new DiscoverRoute());
+        shell.LastDiscoverActivation.IsCompleted.Should().BeTrue();
+        propertyChanges.Should().Contain(nameof(ShellViewModel.IsDiscoverRouteActive));
+        libraryChanges.Should().BeGreaterThan(0);
+        triggerRefreshes.Should().Equal(false);
+        script.RegistryCalls.Should().Be(1);
+        shell.Library.HasLoaded.Should().BeTrue();
+        shell.Library.Error.Should().BeNull();
+        shell.Library.InstalledGames.Should().ContainSingle(row => row.GameId == "eco:rimworld");
+        shell.Library.AvailableGames.Select(row => row.OfferId).Should().Equal(
+            "steam-game", "discord-game");
+        shell.Library.SuggestedGames.Select(row => row.OfferId).Should().Equal("steam-game");
+        shell.Library.OtherAvailableGames.Select(row => row.OfferId).Should().Equal("discord-game");
+        shell.Library.SuggestedGames[0].Suggested.Should().BeTrue();
+        shell.Library.SuggestedGames[0].MatchedTriggers.Should().Equal("app-installed:steam");
+        shell.Library.LibraryDiscoverMatches.Should().BeEmpty("Discover search is empty");
+        shell.ErrorBanner.Should().BeNull();
+
+        var suggestedRow = shell.Library.SuggestedGames[0];
+        shell.Library.RequestInstall(suggestedRow.Key).Should().BeTrue();
+        installRequest.Should().NotBeNull();
+        installRequest!.RowKey.Should().Be(suggestedRow.Key);
+        installRequest.ModuleId.Should().Be("steam-game");
+        installRequest.WasSuggested.Should().BeTrue("the suggestion is advisory metadata only");
+        installRequest.Offer.Id.Should().Be("steam-game");
+
+        var registryCalls = script.RegistryCalls;
+        await shell.RefreshCurrentRouteAsync();
+        shell.Library.Error.Should().BeNull();
+        shell.IsDiscoverRouteActive.Should().BeTrue();
+        script.RegistryCalls.Should().Be(registryCalls + 1);
+        triggerRefreshes.Should().Equal(false, true);
+        shell.Library.SuggestedGames.Select(row => row.OfferId).Should().Equal("steam-game");
+    }
+
+    [Fact]
+    public async Task Shell_discover_skips_loads_while_session_blocked_and_loads_once_ready()
+    {
+        var stamp = LibraryTestData.DefaultStamp;
+        var triggerRefreshes = new List<bool>();
+        var libraryCalls = 0;
+        var api = new ScriptedApplicationApi
+        {
+            GetOverview = (_, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                Interlocked.Increment(ref libraryCalls);
+                return Task.FromResult(LibraryTestData.Overview(
+                    [LibraryTestData.Card("eco:test")],
+                    stamp));
+            },
+            QueryModules = (_, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                return Task.FromResult(LibraryTestData.ModulesPage([], stamp: stamp));
+            },
+            QueryModuleRegistry = (_, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                return Task.FromResult(LibraryTestData.RegistryPage(
+                    [LibraryTestData.GameOffer("hytale", displayName: "Hytale")],
+                    stamp: stamp));
+            },
+            QueryApplicationInstallTriggers = (refresh, ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                triggerRefreshes.Add(refresh);
+                return Task.FromResult(new ApplicationInstallTriggerSnapshot(
+                    [],
+                    TriggerObservedAt,
+                    FromCache: false));
+            },
+        };
+        var control = new FakeDaemonControl
+        {
+            GetStatus = _ => Task.FromResult(
+                new DaemonClientStatus(false, null, false, "/tmp/absent.sock")),
+        };
+        await using var state = new ApplicationStateCoordinator(
+            api,
+            control,
+            new ApplicationStateCoordinatorOptions
+            {
+                ReconnectBaseDelay = TimeSpan.FromMilliseconds(1),
+                ReconnectMaxDelay = TimeSpan.FromMilliseconds(5),
+                MaxReconnectAttempts = 2,
+            });
+        var session = new DaemonSessionCoordinator(api, control, state: state);
+        var initial = await session.ProbeAsync().TimeoutAsync();
+        initial.Should().Be(DaemonConnectionState.Unavailable);
+        await using var board = new OperationBoard(api);
+        using var navigation = new NavigationCoordinator();
+        using var shell = new ShellViewModel(
+            session,
+            board,
+            navigation,
+            new PlanConsentCoordinator(),
+            state: state);
+
+        shell.LastDiscoverActivation.IsCompleted.Should().BeTrue();
+        shell.NavigateTo(new DiscoverRoute());
+        shell.IsDiscoverRouteActive.Should().BeTrue();
+        shell.Library.HasLoaded.Should().BeFalse();
+        shell.Library.Error.Should().BeNull();
+        shell.LastDiscoverActivation.IsCompleted.Should().BeTrue();
+        triggerRefreshes.Should().BeEmpty();
+        libraryCalls.Should().Be(0);
+
+        await shell.RefreshCurrentRouteAsync();
+
+        triggerRefreshes.Should().BeEmpty();
+        libraryCalls.Should().Be(0);
+        shell.Library.HasLoaded.Should().BeFalse();
+        shell.ErrorBanner.Should().BeNull();
+
+        control.GetStatus = _ => Task.FromResult(TestStatus.Running());
+        var ready = await session.ProbeAsync().TimeoutAsync();
+
+        ready.Should().Be(DaemonConnectionState.Ready);
+        await shell.LastRouteRefresh.TimeoutAsync();
+
+        shell.IsDiscoverRouteActive.Should().BeTrue();
+        shell.Library.HasLoaded.Should().BeTrue();
+        shell.Library.Error.Should().BeNull();
+        shell.Library.AvailableGames.Select(row => row.OfferId).Should().Equal("hytale");
+        triggerRefreshes.Should().Equal(true);
+        libraryCalls.Should().Be(1);
+        shell.ErrorBanner.Should().BeNull();
+    }
 }

@@ -1065,4 +1065,165 @@ public sealed class LibraryViewModelTests
         library.SelectedGame.Should().BeNull();
         library.SelectedOffer.Should().BeNull();
     }
+
+    [Fact]
+    public async Task Separate_library_and_discover_search_filter_partitions_and_bound_discover_matches()
+    {
+        var offers = new List<ModuleOffer>
+        {
+            LibraryTestData.GameOffer("rimworld", installed: true, installedVersion: "0.1.0"),
+            LibraryTestData.GameOffer("hytale", displayName: "Hytale", tags: ["fantasy"]),
+        };
+        for (var index = 1; index <= 7; index++)
+        {
+            offers.Add(LibraryTestData.GameOffer(
+                $"match-{index}",
+                displayName: $"Match {index}",
+                summary: "match offer"));
+        }
+        var script = new ScriptedLibraryApi(
+            [LibraryTestData.Card("eco:rimworld", displayName: "RimWorld")],
+            [LibraryTestData.Module("rimworld")],
+            offers);
+        using var library = new LibraryViewModel(script.Api);
+        await library.EnsureLoadedAsync();
+
+        library.InstalledGames.Select(row => row.Key).Should().Equal("game:eco:rimworld");
+        library.AvailableGames.Select(row => row.OfferId).Should().Equal(
+            "hytale",
+            "match-1",
+            "match-2",
+            "match-3",
+            "match-4",
+            "match-5",
+            "match-6",
+            "match-7");
+        library.SuggestedGames.Should().BeEmpty();
+        library.OtherAvailableGames.Select(row => row.OfferId).Should().Equal(
+            "hytale",
+            "match-1",
+            "match-2",
+            "match-3",
+            "match-4",
+            "match-5",
+            "match-6",
+            "match-7");
+        library.LibraryDiscoverMatches.Should().BeEmpty(
+            "an empty Library search must never dump available offers into Library");
+
+        library.LibrarySearchText = "hytale";
+        library.InstalledGames.Should().BeEmpty();
+        library.HasNoInstalledMatches.Should().BeTrue();
+        library.IsInstalledEmpty.Should().BeFalse();
+        library.AvailableGames.Should().HaveCount(8, "the Library query filters only installed rows");
+        library.LibraryDiscoverMatches.Select(row => row.OfferId).Should().Equal("hytale");
+
+        library.LibrarySearchText = "match";
+        library.InstalledGames.Should().BeEmpty();
+        library.HasNoInstalledMatches.Should().BeTrue();
+        library.LibraryDiscoverMatches.Select(row => row.OfferId).Should().Equal(
+            "match-1",
+            "match-2",
+            "match-3",
+            "match-4",
+            "match-5");
+        library.LibraryDiscoverMatches.Should().HaveCount(LibraryViewModel.MaximumLibraryDiscoverMatches);
+
+        library.DiscoverSearchText = "match-7";
+        library.AvailableGames.Select(row => row.OfferId).Should().Equal("match-7");
+        library.SuggestedGames.Should().BeEmpty();
+        library.OtherAvailableGames.Select(row => row.OfferId).Should().Equal("match-7");
+        library.InstalledGames.Should().BeEmpty();
+        library.LibraryDiscoverMatches.Select(row => row.OfferId).Should().Equal(
+            "match-1",
+            "match-2",
+            "match-3",
+            "match-4",
+            "match-5");
+
+        library.DiscoverSearchText = "not-found";
+        library.AvailableGames.Should().BeEmpty();
+        library.HasNoAvailableMatches.Should().BeTrue();
+        library.IsAvailableEmpty.Should().BeFalse();
+
+        var changed = 0;
+        library.Changed += () => changed++;
+        library.LibrarySearchText = string.Empty;
+        library.InstalledGames.Select(row => row.Key).Should().Equal("game:eco:rimworld");
+        library.LibraryDiscoverMatches.Should().BeEmpty(
+            "clearing the Library query hides the Found in Discover block again");
+        library.DiscoverSearchText = string.Empty;
+        library.AvailableGames.Should().HaveCount(8);
+        library.HasNoAvailableMatches.Should().BeFalse();
+        changed.Should().BeGreaterThanOrEqualTo(2);
+    }
+
+    [Fact]
+    public async Task Suggested_games_and_other_available_games_partition_trigger_suggestions()
+    {
+        var source = new MutableTriggerSource();
+        source.Triggers.Add("app-installed:steam");
+        var script = new ScriptedLibraryApi(
+            [],
+            [],
+            [
+                LibraryTestData.GameOffer(
+                    "steam-game",
+                    displayName: "Steam Game",
+                    triggers: ["app-installed:steam"]),
+                LibraryTestData.GameOffer(
+                    "discord-game",
+                    displayName: "Discord Game",
+                    triggers: ["app-installed:discord"]),
+                LibraryTestData.GameOffer("no-trigger", displayName: "No Trigger"),
+            ]);
+        using var library = new LibraryViewModel(script.Api, activeTriggerSource: source);
+        await library.EnsureLoadedAsync();
+
+        library.AvailableGames.Select(row => row.OfferId).Should().Equal(
+            "steam-game",
+            "discord-game",
+            "no-trigger");
+        library.SuggestedGames.Select(row => row.OfferId).Should().Equal("steam-game");
+        library.OtherAvailableGames.Select(row => row.OfferId).Should().Equal(
+            "discord-game",
+            "no-trigger");
+        library.SuggestedGames[0].Suggested.Should().BeTrue();
+        library.SuggestedGames[0].MatchedTriggers.Should().Equal("app-installed:steam");
+        library.OtherAvailableGames.Should().OnlyContain(row => !row.Suggested);
+        library.IsAvailableEmpty.Should().BeFalse();
+        library.IsInstalledEmpty.Should().BeTrue("no installed games exist even though available offers do");
+        library.IsEmpty.Should().BeFalse("the aggregate library still has available rows");
+    }
+
+    [Fact]
+    public async Task Installed_and_available_empty_states_are_partition_specific()
+    {
+        var onlyAvailable = new ScriptedLibraryApi([], [], [LibraryTestData.GameOffer("hytale")]);
+        using (var library = new LibraryViewModel(onlyAvailable.Api))
+        {
+            await library.EnsureLoadedAsync();
+            library.IsInstalledEmpty.Should().BeTrue();
+            library.HasNoInstalledMatches.Should().BeFalse();
+            library.IsAvailableEmpty.Should().BeFalse();
+            library.HasNoAvailableMatches.Should().BeFalse();
+            library.IsEmpty.Should().BeFalse();
+            library.InstalledGames.Should().BeEmpty();
+            library.AvailableGames.Select(row => row.OfferId).Should().Equal("hytale");
+        }
+
+        var onlyInstalled = new ScriptedLibraryApi(
+            [LibraryTestData.Card("eco:rimworld", displayName: "RimWorld")],
+            [LibraryTestData.Module("rimworld")],
+            [LibraryTestData.GameOffer("rimworld", installed: true, installedVersion: "0.1.0")]);
+        using (var library = new LibraryViewModel(onlyInstalled.Api))
+        {
+            await library.EnsureLoadedAsync();
+            library.IsInstalledEmpty.Should().BeFalse();
+            library.IsAvailableEmpty.Should().BeTrue();
+            library.AvailableGames.Should().BeEmpty();
+            library.OtherAvailableGames.Should().BeEmpty();
+            library.SuggestedGames.Should().BeEmpty();
+        }
+    }
 }

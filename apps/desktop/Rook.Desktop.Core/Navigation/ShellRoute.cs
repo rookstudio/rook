@@ -25,8 +25,11 @@ public sealed record DiagnosticsRoute : ShellRoute;
 /// <summary>Installed modules and catalog surface (reserved for the typed modules slice).</summary>
 public sealed record ModulesRoute : ShellRoute;
 
-/// <summary>Installed and available games library and search surface.</summary>
+/// <summary>Installed games library and search surface.</summary>
 public sealed record LibraryRoute : ShellRoute;
+
+/// <summary>Discover surface for signed registry game offers and advisory suggestions.</summary>
+public sealed record DiscoverRoute : ShellRoute;
 
 /// <summary>Encodes semantic routes as stable preference tokens and parses them back.</summary>
 public static class ShellRouteCodec
@@ -43,6 +46,7 @@ public static class ShellRouteCodec
             DiagnosticsRoute => "diagnostics",
             ModulesRoute => "modules",
             LibraryRoute => "library",
+            DiscoverRoute => "discover",
             GameRoute game => "game:" + Uri.EscapeDataString(Require(game.GameId, "game id")),
             GameContentRoute content => "game-content:"
                 + Uri.EscapeDataString(Require(content.GameId, "game id"))
@@ -81,6 +85,9 @@ public static class ShellRouteCodec
                     return true;
                 case "library":
                     route = new LibraryRoute();
+                    return true;
+                case "discover":
+                    route = new DiscoverRoute();
                     return true;
             }
 

@@ -1,12 +1,12 @@
 using System.Windows.Input;
-using Re.Product.Api;
 using Rook.Desktop.Core.Errors;
 using Rook.Desktop.Core.Library;
 
 namespace Rook.Desktop.App.ViewModels;
 
-/// <summary>One library row projected for the UI thread. Actions only forward intent to Core;
-/// installing still goes through the plan/consent dialog owned by <c>ShellWindowViewModel</c>.</summary>
+/// <summary>One library/discover row projected for the UI thread. Actions only forward intent to
+/// Core; installing still goes through the plan/consent dialog owned by
+/// <c>ShellWindowViewModel</c>.</summary>
 public sealed class LibraryRowViewModel
 {
     /// <summary>Creates a row projection with its Open/Install commands.</summary>
@@ -90,41 +90,38 @@ public sealed class LibraryRowViewModel
     public ICommand InstallCommand { get; }
 }
 
-/// <summary>UI-thread adapter for the toolkit-neutral library/search surface. It projects rows,
-/// forwards search and refresh to Core, and opens the shared plan/consent flow for available
-/// offers through Core's install request seam.</summary>
+/// <summary>UI-thread adapter for the installed-only Library surface. It projects installed rows,
+/// forwards the installed search and refresh to Core, exposes Core's bounded "Found in Discover"
+/// secondary matches for non-empty searches, and navigates to Discover through the shell route
+/// command. It never projects the available registry catalog by default.</summary>
 public sealed class LibraryScreenViewModel : ObservableObject
 {
     private readonly LibraryViewModel _core;
     private readonly Func<LibraryGameRow, bool> _openRow;
+    private readonly Action _findGames;
     private readonly Func<Task> _refreshRoute;
     private readonly Action _requestRefresh;
     private readonly Func<Exception, Task> _reportError;
     private readonly Func<PresentedError?, ErrorViewModel?> _errorFactory;
     private IReadOnlyList<LibraryRowViewModel> _installed = [];
-    private IReadOnlyList<LibraryRowViewModel> _available = [];
+    private IReadOnlyList<LibraryRowViewModel> _discoverMatches = [];
     private ErrorViewModel? _error;
     private string _searchText = string.Empty;
     private string _snapshotStamp = string.Empty;
-    private string _registryText = string.Empty;
-    private string _registryWarning = string.Empty;
-    private string _activeTriggersText = string.Empty;
     private bool _hasLoaded;
     private bool _isLoading;
+    private bool _isInitialLoading;
     private bool _isRefreshing;
     private bool _isEmpty;
     private bool _hasNoMatches;
     private bool _hasInstalledGames;
-    private bool _hasAvailableGames;
-    private bool _hasRegistryWarning;
-    private bool _hasActiveTriggers;
-    private bool _hasSuggestions;
-    private int _suggestedCount;
+    private bool _hasDiscoverMatches;
 
     /// <summary>Creates the library adapter.</summary>
     public LibraryScreenViewModel(
         LibraryViewModel core,
         Func<LibraryGameRow, bool> openRow,
+        Action findGames,
         Func<Task> refreshRoute,
         Action requestRefresh,
         Func<Exception, Task> reportError,
@@ -132,35 +129,55 @@ public sealed class LibraryScreenViewModel : ObservableObject
     {
         ArgumentNullException.ThrowIfNull(core);
         ArgumentNullException.ThrowIfNull(openRow);
+        ArgumentNullException.ThrowIfNull(findGames);
         ArgumentNullException.ThrowIfNull(refreshRoute);
         ArgumentNullException.ThrowIfNull(requestRefresh);
         ArgumentNullException.ThrowIfNull(reportError);
         ArgumentNullException.ThrowIfNull(errorFactory);
         _core = core;
         _openRow = openRow;
+        _findGames = findGames;
         _refreshRoute = refreshRoute;
         _requestRefresh = requestRefresh;
         _reportError = reportError;
         _errorFactory = errorFactory;
         RefreshCommand = new AsyncRelayCommand(RefreshAsync);
+        FindGamesCommand = new RelayCommand(_findGames);
         Refresh();
     }
 
-    /// <summary>Installed game rows after search filtering.</summary>
+    /// <summary>Installed game rows after Library search filtering.</summary>
     public IReadOnlyList<LibraryRowViewModel> InstalledGames
     {
         get => _installed;
-        private set => SetProperty(ref _installed, value);
+        private set
+        {
+            if (SetProperty(ref _installed, value))
+                HasInstalledGames = value.Count > 0;
+        }
     }
 
-    /// <summary>Available signed registry game offers after search filtering.</summary>
-    public IReadOnlyList<LibraryRowViewModel> AvailableGames
+    /// <summary>Bounded available offers matching a non-empty Library search, projected for the
+    /// secondary "Found in Discover" block. Empty when the search is empty.</summary>
+    public IReadOnlyList<LibraryRowViewModel> DiscoverMatches
     {
-        get => _available;
-        private set => SetProperty(ref _available, value);
+        get => _discoverMatches;
+        private set
+        {
+            if (SetProperty(ref _discoverMatches, value))
+                HasDiscoverMatches = value.Count > 0;
+        }
     }
 
-    /// <summary>Search expression; writes immediately filter Core rows.</summary>
+    /// <summary>Whether the Library search matched any available Discover offer.</summary>
+    public bool HasDiscoverMatches
+    {
+        get => _hasDiscoverMatches;
+        private set => SetProperty(ref _hasDiscoverMatches, value);
+    }
+
+    /// <summary>Search expression for installed games; writes immediately filter Core's installed
+    /// partition.</summary>
     public string SearchText
     {
         get => _searchText;
@@ -169,7 +186,7 @@ public sealed class LibraryScreenViewModel : ObservableObject
             var normalized = value ?? string.Empty;
             if (!SetProperty(ref _searchText, normalized))
                 return;
-            _core.SearchText = normalized;
+            _core.LibrarySearchText = normalized;
             Refresh();
         }
     }
@@ -202,6 +219,13 @@ public sealed class LibraryScreenViewModel : ObservableObject
         private set => SetProperty(ref _isLoading, value);
     }
 
+    /// <summary>Whether the initial library load is in flight before any snapshot loaded.</summary>
+    public bool IsInitialLoading
+    {
+        get => _isInitialLoading;
+        private set => SetProperty(ref _isInitialLoading, value);
+    }
+
     /// <summary>Whether a loaded library is refreshing in place.</summary>
     public bool IsRefreshing
     {
@@ -209,14 +233,15 @@ public sealed class LibraryScreenViewModel : ObservableObject
         private set => SetProperty(ref _isRefreshing, value);
     }
 
-    /// <summary>Whether a loaded library is empty.</summary>
+    /// <summary>Whether the installed partition is empty, driving the Library empty state and
+    /// Find games call to action.</summary>
     public bool IsEmpty
     {
         get => _isEmpty;
         private set => SetProperty(ref _isEmpty, value);
     }
 
-    /// <summary>Whether search matches nothing.</summary>
+    /// <summary>Whether installed games exist but the search matches none.</summary>
     public bool HasNoMatches
     {
         get => _hasNoMatches;
@@ -230,13 +255,6 @@ public sealed class LibraryScreenViewModel : ObservableObject
         private set => SetProperty(ref _hasInstalledGames, value);
     }
 
-    /// <summary>Whether any available offer row is visible.</summary>
-    public bool HasAvailableGames
-    {
-        get => _hasAvailableGames;
-        private set => SetProperty(ref _hasAvailableGames, value);
-    }
-
     /// <summary>Snapshot stamp text.</summary>
     public string SnapshotStamp
     {
@@ -244,61 +262,11 @@ public sealed class LibraryScreenViewModel : ObservableObject
         private set => SetProperty(ref _snapshotStamp, value);
     }
 
-    /// <summary>Registry source text.</summary>
-    public string RegistryText
-    {
-        get => _registryText;
-        private set => SetProperty(ref _registryText, value);
-    }
-
-    /// <summary>Registry warning text.</summary>
-    public string RegistryWarning
-    {
-        get => _registryWarning;
-        private set
-        {
-            if (SetProperty(ref _registryWarning, value))
-                HasRegistryWarning = value.Length > 0;
-        }
-    }
-
-    /// <summary>Whether a registry warning is present.</summary>
-    public bool HasRegistryWarning
-    {
-        get => _hasRegistryWarning;
-        private set => SetProperty(ref _hasRegistryWarning, value);
-    }
-
-    /// <summary>Detected host trigger summary.</summary>
-    public string ActiveTriggersText
-    {
-        get => _activeTriggersText;
-        private set => SetProperty(ref _activeTriggersText, value);
-    }
-
-    /// <summary>Whether any active host trigger is detected.</summary>
-    public bool HasActiveTriggers
-    {
-        get => _hasActiveTriggers;
-        private set => SetProperty(ref _hasActiveTriggers, value);
-    }
-
-    /// <summary>Whether any row is suggested by an active host trigger.</summary>
-    public bool HasSuggestions
-    {
-        get => _hasSuggestions;
-        private set => SetProperty(ref _hasSuggestions, value);
-    }
-
-    /// <summary>Number of suggested available offers.</summary>
-    public int SuggestedCount
-    {
-        get => _suggestedCount;
-        private set => SetProperty(ref _suggestedCount, value);
-    }
-
     /// <summary>Refresh command routed through Core's active-route refresh.</summary>
     public AsyncRelayCommand RefreshCommand { get; }
+
+    /// <summary>Navigates to Discover's top-level route.</summary>
+    public RelayCommand FindGamesCommand { get; }
 
     /// <summary>Forces a fresh library load through the shell route refresh.</summary>
     public async Task RefreshAsync()
@@ -322,30 +290,18 @@ public sealed class LibraryScreenViewModel : ObservableObject
         InstalledGames = _core.InstalledGames
             .Select(row => new LibraryRowViewModel(row, open, install))
             .ToArray();
-        AvailableGames = _core.AvailableGames
+        DiscoverMatches = _core.LibraryDiscoverMatches
             .Select(row => new LibraryRowViewModel(row, open, install))
             .ToArray();
         Error = _errorFactory(_core.Error);
         HasLoaded = _core.HasLoaded;
         IsLoading = _core.IsLoading;
+        IsInitialLoading = _core.IsLoading && !_core.HasLoaded;
         IsRefreshing = _core.IsRefreshing;
-        IsEmpty = _core.IsEmpty;
-        HasNoMatches = _core.HasNoMatches;
-        HasInstalledGames = InstalledGames.Count > 0;
-        HasAvailableGames = AvailableGames.Count > 0;
+        IsEmpty = _core.IsInstalledEmpty;
+        HasNoMatches = _core.HasNoInstalledMatches;
         SnapshotStamp = _core.Stamp is { } stamp
             ? $"{stamp.CatalogGeneration} r{stamp.Revision}"
             : string.Empty;
-        RegistryText = _core.RegistrySource is { Length: > 0 } source
-            ? $"Registry: {source}"
-            : string.Empty;
-        RegistryWarning = _core.RegistryWarning ?? string.Empty;
-        ActiveTriggersText = _core.ActiveTriggers.Count == 0
-            ? string.Empty
-            : "Detected: " + string.Join(", ", _core.ActiveTriggers);
-        HasActiveTriggers = _core.ActiveTriggers.Count > 0;
-        var suggested = AvailableGames.Count(row => row.IsSuggested);
-        SuggestedCount = suggested;
-        HasSuggestions = suggested > 0;
     }
 }

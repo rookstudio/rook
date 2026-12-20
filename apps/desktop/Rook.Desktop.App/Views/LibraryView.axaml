@@ -38,38 +38,40 @@
         <Button DockPanel.Dock="Right" Content="Refresh" Command="{Binding RefreshCommand}" />
         <TextBlock Text="Library" Classes="rook-heading" />
       </DockPanel>
-      <TextBlock Text="Search installed games and signed registry offers. Installing a game asks for the required module plan and consent before any download or activation."
+      <TextBlock Text="Installed games on this device. Search filters your installed games only; use Discover to browse signed registry game offers."
                  Classes="rook-muted" TextWrapping="Wrap" />
       <TextBox Text="{Binding SearchText, Mode=TwoWay}"
-               PlaceholderText="Search games, offers and tags..." />
-      <StackPanel Orientation="Horizontal" Spacing="12">
-        <TextBlock Text="{Binding SnapshotStamp}" Classes="rook-muted" />
-        <TextBlock Text="{Binding RegistryText}" Classes="rook-muted" />
-      </StackPanel>
-      <TextBlock Text="{Binding RegistryWarning}" IsVisible="{Binding HasRegistryWarning}"
-                 TextWrapping="Wrap" />
-      <TextBlock Text="{Binding ActiveTriggersText}" IsVisible="{Binding HasActiveTriggers}"
-                 Classes="rook-muted" TextWrapping="Wrap" />
+               PlaceholderText="Search installed games..." />
+      <TextBlock Text="{Binding SnapshotStamp}" Classes="rook-muted" />
       <Border Classes="rook-subtle" IsVisible="{Binding HasError}">
         <views:ErrorDetailView DataContext="{Binding Error}" />
       </Border>
-      <TextBlock Text="Loading library..." IsVisible="{Binding IsLoading}" />
-      <TextBlock Text="No games are installed yet. Refresh to load available signed registry offers."
-                 IsVisible="{Binding IsEmpty}" Classes="rook-muted" TextWrapping="Wrap" />
-      <TextBlock Text="No games match the current search." IsVisible="{Binding HasNoMatches}"
+      <TextBlock Text="Loading library..." IsVisible="{Binding IsInitialLoading}" />
+      <TextBlock Text="Refreshing library..." Classes="rook-muted" IsVisible="{Binding IsRefreshing}" />
+      <Border Classes="rook-subtle" IsVisible="{Binding IsEmpty}">
+        <StackPanel Spacing="6">
+          <TextBlock Text="No installed games yet." FontWeight="SemiBold" />
+          <TextBlock Text="Find games in Discover to install a signed registry game offer with a reviewed plan and explicit consent."
+                     Classes="rook-muted" TextWrapping="Wrap" />
+          <Button Content="Find games" Command="{Binding FindGamesCommand}" />
+        </StackPanel>
+      </Border>
+      <TextBlock Text="No installed games match the current search." IsVisible="{Binding HasNoMatches}"
                  Classes="rook-muted" />
 
-      <TextBlock Text="Installed" FontWeight="SemiBold" FontSize="16" />
-      <TextBlock Text="No installed games yet." IsVisible="{Binding !HasInstalledGames}"
-                 Classes="rook-muted" />
-      <ItemsControl ItemsSource="{Binding InstalledGames}"
-                    ItemTemplate="{StaticResource LibraryRowTemplate}" />
+      <StackPanel Spacing="4" IsVisible="{Binding HasInstalledGames}">
+        <TextBlock Text="Installed games" FontWeight="SemiBold" FontSize="16" />
+        <ItemsControl ItemsSource="{Binding InstalledGames}"
+                      ItemTemplate="{StaticResource LibraryRowTemplate}" />
+      </StackPanel>
 
-      <TextBlock Text="Available games" FontWeight="SemiBold" FontSize="16" Margin="0,8,0,0" />
-      <TextBlock Text="No available game offers." IsVisible="{Binding !HasAvailableGames}"
-                 Classes="rook-muted" />
-      <ItemsControl ItemsSource="{Binding AvailableGames}"
-                    ItemTemplate="{StaticResource LibraryRowTemplate}" />
+      <StackPanel Spacing="4" IsVisible="{Binding HasDiscoverMatches}">
+        <TextBlock Text="Found in Discover" FontWeight="SemiBold" FontSize="16" Margin="0,8,0,0" />
+        <TextBlock Text="Matching signed registry offers that are not installed yet. Review the offer and confirm the install plan before anything is downloaded or activated."
+                   Classes="rook-muted" TextWrapping="Wrap" />
+        <ItemsControl ItemsSource="{Binding DiscoverMatches}"
+                      ItemTemplate="{StaticResource LibraryRowTemplate}" />
+      </StackPanel>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

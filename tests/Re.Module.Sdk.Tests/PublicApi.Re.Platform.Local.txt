@@ -38,6 +38,9 @@ type Re.Platform.Local.ApplicationInstallObservation
   property System.Boolean Detected
   property System.String Detail
   property System.String TriggerId
+type Re.Platform.Local.ApplicationInstallTriggerSource
+  ctor(Re.Platform.Local.IApplicationInstallDetector)
+  method Re.Product.Api.ApplicationInstallTriggerSnapshot Observe(System.Boolean, System.Threading.CancellationToken)
 type Re.Platform.Local.ApplicationTriggerIds
   field System.Int32 MaximumLength = 64
   field System.Int32 MaximumPerOffer = 8

@@ -213,6 +213,7 @@ type Re.Product.Api.ApplicationApiJsonContext
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ApiDiagnostic> ApiDiagnostic
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ApiError> ApiError
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ApiSeverity> ApiSeverity
+  property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.ApplicationInstallTriggerSnapshot> ApplicationInstallTriggerSnapshot
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.CancelResult> CancelResult
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.CatalogChangedEvent> CatalogChangedEvent
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<Re.Product.Api.CheckpointCreateCommand> CheckpointCreateCommand
@@ -437,8 +438,30 @@ type Re.Product.Api.ApplicationApiJsonContext
   property System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.UInt16> UInt16
 type Re.Product.Api.ApplicationApiVersion
   field System.Int32 Major = 2
-  field System.Int32 Minor = 2
+  field System.Int32 Minor = 3
   field System.String Contract = re.application
+type Re.Product.Api.ApplicationInstallTriggerSnapshot
+  ctor(System.Collections.Generic.IReadOnlyList<System.String>, System.DateTimeOffset, System.Boolean)
+  field System.Int32 MaximumTriggerLength = 64
+  field System.Int32 MaximumTriggers = 32
+  method Re.Product.Api.ApplicationInstallTriggerSnapshot <Clone>$()
+  method System.Boolean Equals(Re.Product.Api.ApplicationInstallTriggerSnapshot)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Api.ApplicationInstallTriggerSnapshot, Re.Product.Api.ApplicationInstallTriggerSnapshot)
+  method System.Boolean op_Inequality(Re.Product.Api.ApplicationInstallTriggerSnapshot, Re.Product.Api.ApplicationInstallTriggerSnapshot)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  property System.Boolean FromCache
+  property System.Collections.Generic.IReadOnlyList<System.String> Triggers
+  property System.DateTimeOffset ObservedAt
+type Re.Product.Api.ApplicationInstallTriggerVocabulary
+  field System.String AppInstalledDiscord = app-installed:discord
+  field System.String AppInstalledEpic = app-installed:epic
+  field System.String AppInstalledSteam = app-installed:steam
+  method Re.Product.Api.ApplicationInstallTriggerSnapshot Canonicalize(System.Collections.Generic.IEnumerable<System.String>, System.DateTimeOffset, System.Boolean)
+  method System.Boolean IsKnown(System.String)
+  method System.Boolean IsValidToken(System.String)
+  property System.Collections.Generic.IReadOnlyList<System.String> All
 type Re.Product.Api.CancelResult
   ctor(System.Boolean, System.String, System.String)
   method Re.Product.Api.CancelResult <Clone>$()
@@ -1019,6 +1042,7 @@ type Re.Product.Api.IGamesApi
   method System.Threading.Tasks.Task<Re.Product.Api.Page<Re.Product.GameTargetCheckpoint>> QueryCheckpointsAsync(Re.Product.Api.CheckpointQuery, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.GameTarget> GetTargetAsync(System.String, System.String, System.Threading.CancellationToken)
 type Re.Product.Api.IModulesApi
+  method System.Threading.Tasks.Task<Re.Product.Api.ApplicationInstallTriggerSnapshot> QueryApplicationInstallTriggersAsync(System.Boolean, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.ModuleDetail> GetModuleAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.ModuleInstallPlanView> PlanModuleInstallAsync(Re.Product.Api.ModuleInstallRequest, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.ModuleRegistryPage> QueryModuleRegistryAsync(Re.Product.Api.ModuleRegistryQuery, System.Threading.CancellationToken)
@@ -2071,6 +2095,8 @@ type Re.Product.DaemonEndpointPaths
   method Re.Product.DaemonEndpointPathInfo ResolveFromEnvironment(System.Nullable<System.Boolean>, System.String, System.String, System.Func<System.String, System.String>)
 type Re.Product.IAccountListing
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.CompletionCandidate>> ListAsync(System.Threading.CancellationToken)
+type Re.Product.IApplicationTriggerSource
+  method Re.Product.Api.ApplicationInstallTriggerSnapshot Observe(System.Boolean, System.Threading.CancellationToken)
 type Re.Product.ICompatibilityRuntime
   method System.Threading.Tasks.Task<Re.Product.CompatibilityRunner> FindRunnerAsync(System.String, System.Threading.CancellationToken)
 type Re.Product.ILibraryImportSource

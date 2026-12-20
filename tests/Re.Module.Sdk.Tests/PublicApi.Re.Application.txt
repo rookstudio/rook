@@ -4,6 +4,7 @@ type Re.Application.Api.ApplicationApi
   method System.Threading.Tasks.Task<Re.Accounts.AccountBinding> SetAccountBindingAsync(System.String, System.String, Re.Product.Api.ConsentGrant, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Application.Doctor.DoctorReport> GetDoctorReportAsync(System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.AccountsState> QueryAccountsAsync(Re.Product.Api.AccountsQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.Api.ApplicationInstallTriggerSnapshot> QueryApplicationInstallTriggersAsync(System.Boolean, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.CancelResult> CancelOperationAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.ContentDeploymentPlanView> PlanDeploymentAsync(Re.Product.Api.DeploymentQuery, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Api.ContentPlanView> PlanContentAsync(Re.Product.Api.ContentPlanCommand, System.Threading.CancellationToken)
@@ -84,6 +85,7 @@ type Re.Application.Api.ApplicationApiDependencies
   property Re.Application.ContentUpdates.ContentUpdateWorkflow ContentUpdates
   property Re.Application.Doctor.IProductDoctor Doctor
   property Re.Application.Launching.LaunchWorkflow Launch
+  property Re.Product.IApplicationTriggerSource ApplicationTriggers
   property Re.Product.IGameStatusRegistry Games
   property Re.Product.IGameTargetCheckpoints Checkpoints
   property Re.Product.IGameTargetRegistry Targets

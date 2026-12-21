@@ -5,8 +5,8 @@ using Re.Vocab.Core;
 
 namespace Re.Sandbox.Guest.Fixture;
 
-/// <summary>A module that registers one dynamic status provider and one doctor probe through the
-/// guest configuration seams.</summary>
+/// <summary>A module that registers one dynamic status provider, one doctor probe and one
+/// content-sort provider through the guest configuration seams.</summary>
 public sealed class ContributionFixtureModule : ILauncherModule
 {
     /// <inheritdoc />
@@ -22,6 +22,25 @@ public sealed class ContributionFixtureModule : ILauncherModule
         builder.AddGame(new ContributionStaticGame());
         builder.Services.Require<IGameStatusRegistry>().AddProvider(new ContributionStatusProvider());
         builder.AddDoctorProbe(new ContributionDoctorProbe());
+        builder.AddContentSortProvider(new ContributionSortProvider());
+    }
+}
+
+/// <summary>A module whose content-sort provider returns deliberately malformed plans selected by
+/// the request instance id, used to verify guest fail-closed result validation.</summary>
+public sealed class DiagnosticSortFixtureModule : ILauncherModule
+{
+    /// <inheritdoc />
+    public string Id => "fixture-sort-modes";
+
+    /// <inheritdoc />
+    public IReadOnlyList<ModuleCommandGroup> Groups => [];
+
+    /// <inheritdoc />
+    public void Configure(IModuleConfiguration builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.AddContentSortProvider(new DiagnosticSortProvider());
     }
 }
 
@@ -215,4 +234,100 @@ internal sealed class FailingDoctorProbe : IDoctorProbe
     public Task<IReadOnlyList<DoctorFinding>> InspectAsync(CancellationToken ct = default) =>
         Task.FromException<IReadOnlyList<DoctorFinding>>(
             new InvalidOperationException("fixture probe boom"));
+}
+
+internal sealed class ContributionSortProvider : IContentSortProvider
+{
+    public string GameId => "eco:fixture-static";
+
+    public Task<ContentSortPlan> PlanAsync(
+        ContentSortProviderRequest request,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var order = new List<string>();
+        foreach (var entry in request.Entries)
+        {
+            if (entry.Enabled && !string.IsNullOrWhiteSpace(entry.Id) && seen.Add(entry.Id))
+                order.Add(entry.Id);
+        }
+        return Task.FromResult(new ContentSortPlan(request.InstanceId, order, [], []));
+    }
+}
+
+internal sealed class DiagnosticSortProvider : IContentSortProvider
+{
+    public string GameId => "eco:fixture-sort-modes";
+
+    public Task<ContentSortPlan> PlanAsync(
+        ContentSortProviderRequest request,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var order = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in request.Entries)
+        {
+            if (entry.Enabled && !string.IsNullOrWhiteSpace(entry.Id) && seen.Add(entry.Id))
+                order.Add(entry.Id);
+        }
+
+        switch (request.InstanceId)
+        {
+            case "bad-instance":
+                return Task.FromResult(new ContentSortPlan("other", order, [], []));
+            case "bad-order":
+                order.Add("missing");
+                return Task.FromResult(new ContentSortPlan(request.InstanceId, order, [], []));
+            case "duplicate-order":
+                if (order.Count > 0)
+                    order.Add(order[0]);
+                return Task.FromResult(new ContentSortPlan(request.InstanceId, order, [], []));
+            case "disabled-order":
+                return Task.FromResult(new ContentSortPlan(request.InstanceId, ["off"], [], []));
+            case "bad-conflict":
+                return Task.FromResult(new ContentSortPlan(
+                    request.InstanceId,
+                    order,
+                    [new ContentSortConflict("bogus", [order.FirstOrDefault() ?? "a"], "bad")],
+                    []));
+            case "missing-ref":
+                return Task.FromResult(new ContentSortPlan(
+                    request.InstanceId,
+                    order,
+                    [
+                        new ContentSortConflict(
+                            ContentSortConflictKinds.MissingMaster,
+                            [order.FirstOrDefault() ?? "a", "absent"],
+                            "missing master"),
+                    ],
+                    []));
+            case "too-many-conflicts":
+                return Task.FromResult(new ContentSortPlan(
+                    request.InstanceId,
+                    order,
+                    // Mirrors GuestContributionLimits.MaxContentSortConflicts + 1; the fixture
+                    // project intentionally does not reference Re.Sandbox.Guest.
+                    Enumerable.Range(0, 65537)
+                        .Select(_ => new ContentSortConflict(
+                            ContentSortConflictKinds.Other,
+                            [],
+                            "conflict"))
+                        .ToArray(),
+                    []));
+            case "oversized":
+                return Task.FromResult(new ContentSortPlan(
+                    request.InstanceId,
+                    order,
+                    [],
+                    Enumerable.Repeat(new string('w', 1024), 64).ToArray()));
+            case "throw":
+                throw new InvalidOperationException("fixture sort boom");
+            case "null":
+                return Task.FromResult<ContentSortPlan>(null!);
+            default:
+                return Task.FromResult(new ContentSortPlan(request.InstanceId, order, [], []));
+        }
+    }
 }

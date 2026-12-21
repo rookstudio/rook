@@ -55,6 +55,29 @@ internal sealed class GuestUpdateGate(GuestHostCaller caller) : IGameUpdateGate
     }
 }
 
+/// <summary>Host-proxied content update gate: <c>gate.content-update</c> with
+/// <c>{gameId, instanceId}</c> and a <see cref="ContentUpdateGate"/> JSON value.</summary>
+internal sealed class GuestContentUpdateGate(GuestHostCaller caller) : IContentUpdateGate
+{
+    public async Task<ContentUpdateGate> PrepareLaunchAsync(
+        string gameId,
+        string? instanceId,
+        CancellationToken ct = default)
+    {
+        Validate(gameId, nameof(gameId));
+        if (instanceId is not null)
+            Validate(instanceId, nameof(instanceId));
+        return await caller.CallValueAsync<ContentUpdateGate>(
+            "gate.content-update", null, new { gameId, instanceId }, ct).ConfigureAwait(false);
+    }
+
+    private static void Validate(string value, string label)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Length > 256 || GuestJson.HasControl(value))
+            throw new ArgumentException($"The {label} is empty, too long or contains control characters.", label);
+    }
+}
+
 /// <summary>Host-proxied external play session seam: <c>external-play.begin</c> and
 /// <c>external-play.stop</c>.</summary>
 internal sealed class GuestExternalPlaySessions(GuestHostCaller caller) : IExternalPlaySessions

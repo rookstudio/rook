@@ -117,6 +117,45 @@ internal sealed class GuestModuleShim(
             }
         }
 
+        var contentSortProviders = snapshot.ContentSortProviders;
+        if (contentSortProviders is null)
+        {
+            throw new InvalidOperationException(
+                "The guest registration snapshot has no content-sort provider collection.");
+        }
+        if (contentSortProviders.Count > GuestContributionLimits.MaxContentSortProviders)
+        {
+            throw new InvalidOperationException(
+                "The guest registration snapshot declares too many content-sort providers.");
+        }
+        var seenSortIndexes = new HashSet<int>();
+        var seenSortGameIds = new HashSet<string>(StringComparer.Ordinal);
+        var sortProxies = new List<GuestContentSortProviderProxy>(contentSortProviders.Count);
+        for (var index = 0; index < contentSortProviders.Count; index++)
+        {
+            var provider = contentSortProviders[index];
+            if (provider is null
+                || provider.Index != index
+                || provider.Index < 0
+                || provider.Index >= GuestContributionLimits.MaxContentSortProviders
+                || !seenSortIndexes.Add(provider.Index))
+            {
+                throw new InvalidOperationException(
+                    "The guest registration snapshot contains an invalid content-sort provider descriptor.");
+            }
+            if (string.IsNullOrWhiteSpace(provider.GameId)
+                || provider.GameId.Length > GuestContributionLimits.MaxIdentityLength
+                || provider.GameId.Any(char.IsControl)
+                || !seenSortGameIds.Add(provider.GameId))
+            {
+                throw new InvalidOperationException(
+                    "The guest registration snapshot contains an invalid content-sort provider game id.");
+            }
+            sortProxies.Add(new GuestContentSortProviderProxy(_session, provider));
+        }
+        foreach (var proxy in sortProxies)
+            builder.AddContentSortProvider(proxy);
+
         var dynamicRegistry = builder.Services.Find<DynamicCommandSourceRegistry>()
             ?? throw new InvalidOperationException(
                 "The host module service bag has no dynamic command source registry.");
@@ -212,6 +251,28 @@ internal sealed class GuestGameStatusProviderProxy(
                 entry.Status));
         }
         return games;
+    }
+}
+
+/// <summary>Host proxy for one guest content-sort provider. Metadata comes from the registration
+/// snapshot; each <see cref="PlanAsync"/> dispatches a fresh worker invocation.</summary>
+internal sealed class GuestContentSortProviderProxy(
+    GuestModuleSession session,
+    GuestContentSortProviderSummary descriptor) : IContentSortProvider
+{
+    private readonly GuestModuleSession _session =
+        session ?? throw new ArgumentNullException(nameof(session));
+    private readonly GuestContentSortProviderSummary _descriptor =
+        descriptor ?? throw new ArgumentNullException(nameof(descriptor));
+
+    public string GameId => _descriptor.GameId;
+
+    public Task<ContentSortPlan> PlanAsync(
+        ContentSortProviderRequest request,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return _session.PlanContentSortAsync(_descriptor.Index, request, ct);
     }
 }
 

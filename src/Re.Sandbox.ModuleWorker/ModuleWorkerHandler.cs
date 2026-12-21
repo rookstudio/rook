@@ -14,10 +14,11 @@ namespace Re.Sandbox.ModuleWorker;
 /// <c>{"kind":"register"}</c>, <c>{"kind":"command","request":{...}}</c>,
 /// <c>{"kind":"status","request":{"gameId":"...","providerIndex":0}}</c>,
 /// <c>{"kind":"game-capability","request":{...}}</c>,
-/// <c>{"kind":"status-provider-list","request":{"providerIndex":0}}</c> and
-/// <c>{"kind":"doctor","request":{"probeIndex":0}}</c>. All terminal results are
-/// <see cref="GuestHostReplyCodec"/> envelopes and failures stay bounded so the channel never
-/// crashes on malformed or oversized guest input.</summary>
+/// <c>{"kind":"status-provider-list","request":{"providerIndex":0}}</c>,
+/// <c>{"kind":"doctor","request":{"probeIndex":0}}</c> and
+/// <c>{"kind":"content-sort-provider-plan","request":{"providerIndex":0,"request":{...}}}</c>.
+/// All terminal results are <see cref="GuestHostReplyCodec"/> envelopes and failures stay
+/// bounded so the channel never crashes on malformed or oversized guest input.</summary>
 internal static class ModuleWorkerHandler
 {
     private const string BootstrapOperation = "guest.bootstrap";
@@ -160,6 +161,20 @@ internal static class ModuleWorkerHandler
                     return await InvokeDoctorProbeAsync(
                             runtime,
                             doctorRequest.GetRawText(),
+                            ct)
+                        .ConfigureAwait(false);
+                case "content-sort-provider-plan":
+                    if (!specElement.TryGetProperty("request", out var sortRequest)
+                        || sortRequest.ValueKind != JsonValueKind.Object)
+                    {
+                        return ErrorReply(
+                            "request.invalid",
+                            "Content-sort provider invocation requires a 'request' object.");
+                    }
+
+                    return await InvokeContentSortProviderPlanAsync(
+                            runtime,
+                            sortRequest.GetRawText(),
                             ct)
                         .ConfigureAwait(false);
                 default:
@@ -349,6 +364,26 @@ internal static class ModuleWorkerHandler
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             return ErrorReply("doctor.failed", exception.Message);
+        }
+    }
+
+    private static async ValueTask<string> InvokeContentSortProviderPlanAsync(
+        GuestModuleRuntime runtime,
+        string requestJson,
+        CancellationToken ct)
+    {
+        try
+        {
+            return await runtime.InvokeContentSortProviderPlanJsonAsync(requestJson, ct)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return ErrorReply("content-sort.failed", exception.Message);
         }
     }
 

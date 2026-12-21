@@ -341,6 +341,38 @@ public static class GuestContributionLimits
     /// <summary>Maximum doctor probes described in one registration snapshot.</summary>
     public const int MaxDoctorProbes = 16;
 
+    /// <summary>Maximum content-sort providers described in one registration snapshot.</summary>
+    public const int MaxContentSortProviders = 16;
+
+    /// <summary>Maximum entries one content-sort request may carry.</summary>
+    public const int MaxContentSortEntries = 256;
+
+    /// <summary>Maximum ordering references one content-sort entry may carry in a single list.</summary>
+    public const int MaxContentSortReferences = 64;
+
+    /// <summary>Maximum conflicts one content-sort plan may report. This covers all conflict
+    /// references a bounded request can generate (masters, forced before/after, incompatibilities
+    /// and duplicates); the serialized reply bound still caps what can cross the worker seam.</summary>
+    public const int MaxContentSortConflicts =
+        MaxContentSortEntries * MaxContentSortReferences * 4;
+
+    /// <summary>Maximum warnings one content-sort plan may report. This covers all soft
+    /// before/after references a bounded request can generate; the reply bound caps the wire
+    /// size.</summary>
+    public const int MaxContentSortWarnings =
+        MaxContentSortEntries * MaxContentSortReferences * 2;
+
+    /// <summary>Maximum entry ids one content-sort conflict may reference.</summary>
+    public const int MaxContentSortConflictEntryIds = 256;
+
+    /// <summary>Maximum content-sort conflict or warning message length. Long cycle summaries from
+    /// the canonical planner fit up to the protocol reply bound; the total serialized plan is
+    /// bounded by the existing reply-size checks.</summary>
+    public const int MaxContentSortMessageLength = GuestHostReplyCodec.MaxReplyBytes;
+
+    /// <summary>Maximum strict content-sort request JSON size in UTF-8 bytes.</summary>
+    public const int MaxContentSortRequestBytes = 48 * 1024;
+
     /// <summary>Maximum games one status provider may return in a single read.</summary>
     public const int MaxStatusProviderGames = 16;
 
@@ -417,6 +449,12 @@ public sealed record GuestDoctorProbeSummary(
     string Id,
     DoctorArea Area);
 
+/// <summary>One content-sort provider descriptor in the registration snapshot. The index is the
+/// worker-local provider ordinal used by the <c>content-sort-provider-plan</c> invocation.</summary>
+public sealed record GuestContentSortProviderSummary(
+    int Index,
+    string GameId);
+
 /// <summary>One plugin and its active command declarations in the registration snapshot.</summary>
 public sealed record GuestPluginSnapshot(
     string Id,
@@ -438,6 +476,9 @@ public sealed record GuestRegistrationSnapshot(
 
     /// <summary>Bounded doctor probe descriptors in registration order.</summary>
     public IReadOnlyList<GuestDoctorProbeSummary> DoctorProbes { get; init; } = [];
+
+    /// <summary>Bounded content-sort provider descriptors in registration order.</summary>
+    public IReadOnlyList<GuestContentSortProviderSummary> ContentSortProviders { get; init; } = [];
 }
 
 /// <summary>Builds the bounded JSON representation of a command's output.</summary>

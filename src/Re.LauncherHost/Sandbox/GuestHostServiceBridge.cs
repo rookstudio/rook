@@ -146,6 +146,8 @@ internal sealed class GuestHostServiceBridge
                 "http.close" => HttpClose(request.Arguments),
                 "gate.launch" => await LaunchGateAsync(request.Arguments, ct).ConfigureAwait(false),
                 "gate.update" => await UpdateGateAsync(request.Arguments, ct).ConfigureAwait(false),
+                "gate.content-update" => await ContentUpdateGateAsync(request.Arguments, ct)
+                    .ConfigureAwait(false),
                 "external-play.begin" => await ExternalPlayBeginAsync(request.Arguments, ct)
                     .ConfigureAwait(false),
                 "external-play.stop" => await ExternalPlayStopAsync(request.Arguments, ct)
@@ -665,6 +667,20 @@ internal sealed class GuestHostServiceBridge
             .PrepareLaunchAsync(input.GameId, input.InstanceId, ct)
             .ConfigureAwait(false);
         return Reply(decision);
+    }
+
+    private async Task<SandboxHostCallOutcome> ContentUpdateGateAsync(
+        string arguments,
+        CancellationToken ct)
+    {
+        var input = ReadArguments<GameGateInput>(arguments);
+        EnsureOwnedGame(input.GameId);
+        ValidateBoundedText(input.InstanceId, "instanceId");
+        var gate = RequireService<IContentUpdateGate>();
+        var result = await gate
+            .PrepareLaunchAsync(input.GameId, input.InstanceId, ct)
+            .ConfigureAwait(false);
+        return Reply(result);
     }
 
     private async Task<SandboxHostCallOutcome> ExternalPlayBeginAsync(

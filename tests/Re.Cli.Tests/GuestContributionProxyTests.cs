@@ -295,6 +295,353 @@ public sealed class GuestContributionProxyTests
         oversized.Which.Code.Should().Be("guest.invalid-result");
     }
 
+    [Fact]
+    public async Task ContentSortProviderProxy_DispatchesFreshWorkersAndMapsFailures()
+    {
+        var plan = new ContentSortPlan(
+            "main",
+            ["a", "b"],
+            [
+                new ContentSortConflict(
+                    ContentSortConflictKinds.MissingReference,
+                    ["a", "absent"],
+                    "missing reference"),
+            ],
+            ["warn"]);
+        var fail = false;
+        var dispatcher = new ContributionGuestDispatcher((kind, _) =>
+        {
+            if (kind != "content-sort-provider-plan")
+                return Failure("request.invalid", $"unexpected kind '{kind}'");
+            return fail ? Failure("content-sort.failed", "fixture sort boom") : Success(plan);
+        });
+        var session = CreateSession(dispatcher);
+        var builder = new CapturingModuleConfiguration();
+        var snapshot = new GuestRegistrationSnapshot(
+            Manifest.Id,
+            [],
+            [],
+            [],
+            [],
+            [])
+        {
+            ContentSortProviders =
+            [
+                new GuestContentSortProviderSummary(0, "eco:fixture-static"),
+            ],
+        };
+        var shim = new GuestModuleShim(
+            Manifest,
+            session,
+            new GuestRegistrationResult(snapshot, new Dictionary<string, GameStatus>()));
+        shim.Configure(builder);
+
+        var provider = builder.ContentSortProviders.Should().ContainSingle().Subject;
+        provider.Should().BeOfType<GuestContentSortProviderProxy>();
+        provider.GameId.Should().Be("eco:fixture-static");
+
+        var request = new ContentSortProviderRequest(
+            "main",
+            [
+                new ContentSortEntry("a"),
+                new ContentSortEntry("b"),
+                new ContentSortEntry("off", Enabled: false),
+            ]);
+        var first = await provider.PlanAsync(request);
+        first.InstanceId.Should().Be("main");
+        first.Order.Should().Equal("a", "b");
+        first.Conflicts.Should().ContainSingle();
+        first.Conflicts[0].Kind.Should().Be(ContentSortConflictKinds.MissingReference);
+        first.Conflicts[0].EntryIds.Should().Equal("a", "absent");
+        first.Warnings.Should().Equal("warn");
+        dispatcher.DispatchCount.Should().Be(1);
+        dispatcher.Operations.Should().OnlyContain(
+            operation => operation == SandboxGuestOperations.Status);
+        var invocation = dispatcher.Invocations[0];
+        invocation.Kind.Should().Be("content-sort-provider-plan");
+        invocation.Request.GetProperty("providerIndex").GetInt32().Should().Be(0);
+        var sent = invocation.Request.GetProperty("request");
+        sent.GetProperty("instanceId").GetString().Should().Be("main");
+        sent.GetProperty("entries")[0].GetProperty("id").GetString().Should().Be("a");
+
+        var second = await provider.PlanAsync(request);
+        second.InstanceId.Should().Be("main");
+        dispatcher.DispatchCount.Should().Be(2);
+
+        await FluentActions.Awaiting(() => provider.PlanAsync(null!))
+            .Should().ThrowAsync<ArgumentNullException>();
+        dispatcher.DispatchCount.Should().Be(2);
+
+        var tooMany = new ContentSortProviderRequest(
+            "main",
+            Enumerable.Range(0, GuestContributionLimits.MaxContentSortEntries + 1)
+                .Select(index => new ContentSortEntry($"e{index}"))
+                .ToArray());
+        var requestFailure = await FluentActions.Awaiting(() => provider.PlanAsync(tooMany))
+            .Should().ThrowAsync<GuestModuleFailure>();
+        requestFailure.Which.Code.Should().Be("request.invalid");
+        dispatcher.DispatchCount.Should().Be(2);
+
+        fail = true;
+        var failure = await FluentActions.Awaiting(() => provider.PlanAsync(request))
+            .Should().ThrowAsync<GuestModuleFailure>();
+        failure.Which.Should().BeAssignableTo<InvalidOperationException>();
+        failure.Which.Code.Should().Be("content-sort.failed");
+        failure.Which.Message.Should().Be("fixture sort boom");
+
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        await FluentActions.Awaiting(() => provider.PlanAsync(request, cancelled.Token))
+            .Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public void ContentSortProviderShim_RejectsInvalidDescriptors()
+    {
+        var dispatcher = new ContributionGuestDispatcher(
+            (_, _) => Failure("request.invalid", "unexpected"));
+        var session = CreateSession(dispatcher);
+        foreach (var providers in InvalidContentSortDescriptors())
+        {
+            var builder = new CapturingModuleConfiguration();
+            var snapshot = new GuestRegistrationSnapshot(
+                Manifest.Id,
+                [],
+                [],
+                [],
+                [],
+                [])
+            {
+                ContentSortProviders = providers,
+            };
+            var shim = new GuestModuleShim(
+                Manifest,
+                session,
+                new GuestRegistrationResult(snapshot, new Dictionary<string, GameStatus>()));
+            FluentActions.Invoking(() => shim.Configure(builder))
+                .Should().Throw<InvalidOperationException>();
+            builder.ContentSortProviders.Should().BeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task ContentSortProvider_AcceptsConstrainedOrderAndPlannerSizedConflictLists()
+    {
+        var constrainedRequest = new ContentSortProviderRequest(
+            "main",
+            [new ContentSortEntry("a", Masters: ["b"]), new ContentSortEntry("b")]);
+        var constrainedPlan = new ContentSortPlan("main", ["b", "a"], [], []);
+        var constrainedDispatcher = new ContributionGuestDispatcher((kind, _) =>
+            kind == "content-sort-provider-plan"
+                ? Success(constrainedPlan)
+                : Failure("request.invalid", $"unexpected kind '{kind}'"));
+        var constrainedProvider = new GuestContentSortProviderProxy(
+            CreateSession(constrainedDispatcher),
+            new GuestContentSortProviderSummary(0, "eco:fixture-static"));
+
+        var constrained = await constrainedProvider.PlanAsync(constrainedRequest);
+
+        constrained.CanApply.Should().BeTrue();
+        constrained.Order.Should().Equal("b", "a");
+
+        var manyRequest = new ContentSortProviderRequest(
+            "main",
+            Enumerable.Range(0, 65)
+                .Select(index => new ContentSortEntry($"e{index}", Masters: ["missing"]))
+                .ToArray());
+        var manyPlan = new ContentSortPlan(
+            "main",
+            manyRequest.Entries.Select(entry => entry.Id).ToArray(),
+            manyRequest.Entries
+                .Select(entry => new ContentSortConflict(
+                    ContentSortConflictKinds.MissingMaster,
+                    [entry.Id, "missing"],
+                    "missing master"))
+                .ToArray(),
+            []);
+        var manyDispatcher = new ContributionGuestDispatcher((kind, _) =>
+            kind == "content-sort-provider-plan"
+                ? Success(manyPlan)
+                : Failure("request.invalid", $"unexpected kind '{kind}'"));
+        var manyProvider = new GuestContentSortProviderProxy(
+            CreateSession(manyDispatcher),
+            new GuestContentSortProviderSummary(0, "eco:fixture-static"));
+
+        var many = await manyProvider.PlanAsync(manyRequest);
+
+        many.Conflicts.Should().HaveCount(65);
+        many.CanApply.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ContentSortProvider_MalformedMismatchedOrOversizedPlansFailClosed()
+    {
+        var request = new ContentSortProviderRequest("main", [new ContentSortEntry("a")]);
+
+        static async Task AssertInvalid(ContentSortPlan plan, ContentSortProviderRequest request)
+        {
+            var dispatcher = new ContributionGuestDispatcher((kind, _) =>
+                kind == "content-sort-provider-plan"
+                    ? Success(plan)
+                    : Failure("request.invalid", $"unexpected kind '{kind}'"));
+            var session = CreateSession(dispatcher);
+            var provider = new GuestContentSortProviderProxy(
+                session,
+                new GuestContentSortProviderSummary(0, "eco:fixture-static"));
+            var failure = await FluentActions.Awaiting(() => provider.PlanAsync(request))
+                .Should().ThrowAsync<GuestModuleFailure>();
+            failure.Which.Code.Should().Be("guest.invalid-result");
+        }
+
+        await AssertInvalid(new ContentSortPlan("other", ["a"], [], []), request);
+        await AssertInvalid(new ContentSortPlan("main", ["a", "missing"], [], []), request);
+        await AssertInvalid(new ContentSortPlan("main", ["a", "a"], [], []), request);
+        await AssertInvalid(new ContentSortPlan("main", ["off"], [], []), request);
+        await AssertInvalid(
+            new ContentSortPlan(
+                "main",
+                ["a"],
+                [new ContentSortConflict("bogus", ["a"], "bad")],
+                []),
+            request);
+        await AssertInvalid(
+            new ContentSortPlan(
+                "main",
+                ["a"],
+                [],
+                ["bad\nwarning"]),
+            request);
+        await AssertInvalid(
+            new ContentSortPlan("main", ["a", "b"], [], []),
+            new ContentSortProviderRequest(
+                "main",
+                [
+                    new ContentSortEntry("a", Masters: ["b"]),
+                    new ContentSortEntry("b"),
+                ]));
+        await AssertInvalid(
+            new ContentSortPlan("main", ["a", "b"], [], []),
+            new ContentSortProviderRequest(
+                "main",
+                [
+                    new ContentSortEntry("a") { ForceAfter = ["absent"] },
+                    new ContentSortEntry("b"),
+                ]));
+        await AssertInvalid(
+            new ContentSortPlan("main", ["a"], [], []),
+            new ContentSortProviderRequest(
+                "main",
+                [new ContentSortEntry("a", Masters: ["absent"])]));
+        await AssertInvalid(
+            new ContentSortPlan(
+                "main",
+                ["b", "a"],
+                [
+                    new ContentSortConflict(
+                        ContentSortConflictKinds.MissingMaster,
+                        ["a", "missing"],
+                        "missing master"),
+                ],
+                []),
+            new ContentSortProviderRequest(
+                "main",
+                [
+                    new ContentSortEntry("a", Masters: ["missing"]),
+                    new ContentSortEntry("b", Masters: ["a"]),
+                ]));
+
+        var malformedDispatcher = new ContributionGuestDispatcher((kind, _) =>
+            kind == "content-sort-provider-plan"
+                ? Raw("{\"ok\":true,\"value\":{\"instanceId\":\"main\",\"order\":[123],\"conflicts\":[],\"warnings\":[]}}")
+                : Failure("request.invalid", $"unexpected kind '{kind}'"));
+        var malformedProvider = new GuestContentSortProviderProxy(
+            CreateSession(malformedDispatcher),
+            new GuestContentSortProviderSummary(0, "eco:fixture-static"));
+        var malformed = await FluentActions.Awaiting(() => malformedProvider.PlanAsync(request))
+            .Should().ThrowAsync<GuestModuleFailure>();
+        malformed.Which.Code.Should().Be("guest.invalid-result");
+
+        var oversizedDispatcher = new ContributionGuestDispatcher((_, _) =>
+            "{\"ok\":true,\"value\":\"" + new string('x', GuestHostReplyCodec.MaxReplyBytes + 1024) + "\"}");
+        var oversizedProvider = new GuestContentSortProviderProxy(
+            CreateSession(oversizedDispatcher),
+            new GuestContentSortProviderSummary(0, "eco:fixture-static"));
+        var oversized = await FluentActions.Awaiting(() => oversizedProvider.PlanAsync(request))
+            .Should().ThrowAsync<GuestModuleFailure>();
+        oversized.Which.Code.Should().Be("guest.invalid-result");
+
+        var failureDispatcher = new ContributionGuestDispatcher((kind, _) =>
+            kind == "content-sort-provider-plan"
+                ? Failure("result.too-large", "The content-sort plan is too large.")
+                : Failure("request.invalid", $"unexpected kind '{kind}'"));
+        var failedProvider = new GuestContentSortProviderProxy(
+            CreateSession(failureDispatcher),
+            new GuestContentSortProviderSummary(0, "eco:fixture-static"));
+        var forwarded = await FluentActions.Awaiting(() => failedProvider.PlanAsync(request))
+            .Should().ThrowAsync<GuestModuleFailure>();
+        forwarded.Which.Code.Should().Be("result.too-large");
+        forwarded.Which.Message.Should().Be("The content-sort plan is too large.");
+    }
+
+    [Fact]
+    public async Task SessionRegistration_ValidatesContentSortDescriptors()
+    {
+        foreach (var providers in InvalidContentSortDescriptors())
+        {
+            var session = CreateSession(new RegistrationDispatcher(Snapshot(providers)));
+            var failure = await FluentActions.Awaiting(() => session.RegisterAsync(default))
+                .Should().ThrowAsync<GuestModuleFailure>();
+            failure.Which.Code.Should().Be("registration.invalid");
+        }
+
+        var nullSnapshot = Snapshot([new GuestContentSortProviderSummary(0, "eco:a")]);
+        nullSnapshot = nullSnapshot with { ContentSortProviders = null! };
+        var nullSession = CreateSession(new RegistrationDispatcher(nullSnapshot));
+        var nullFailure = await FluentActions.Awaiting(() => nullSession.RegisterAsync(default))
+            .Should().ThrowAsync<GuestModuleFailure>();
+        nullFailure.Which.Code.Should().Be("registration.invalid");
+
+        var validSession = CreateSession(new RegistrationDispatcher(
+            Snapshot([new GuestContentSortProviderSummary(0, "eco:a")])));
+        var result = await validSession.RegisterAsync(default);
+        result.Snapshot.ContentSortProviders.Should().ContainSingle()
+            .Which.GameId.Should().Be("eco:a");
+    }
+
+    private static GuestRegistrationSnapshot Snapshot(
+        IReadOnlyList<GuestContentSortProviderSummary> providers) =>
+        new(Manifest.Id, [], [], [], [], [])
+        {
+            ContentSortProviders = providers,
+        };
+
+    private static IReadOnlyList<GuestContentSortProviderSummary>[] InvalidContentSortDescriptors() =>
+    [
+        [new GuestContentSortProviderSummary(-1, "eco:a")],
+        [new GuestContentSortProviderSummary(1, "eco:a")],
+        [new GuestContentSortProviderSummary(GuestContributionLimits.MaxContentSortProviders, "eco:a")],
+        [
+            new GuestContentSortProviderSummary(0, "eco:a"),
+            new GuestContentSortProviderSummary(0, "eco:b"),
+        ],
+        [
+            new GuestContentSortProviderSummary(0, "eco:a"),
+            new GuestContentSortProviderSummary(1, "eco:a"),
+        ],
+        [
+            new GuestContentSortProviderSummary(1, "eco:a"),
+            new GuestContentSortProviderSummary(0, "eco:b"),
+        ],
+        [new GuestContentSortProviderSummary(0, " ")],
+        [new GuestContentSortProviderSummary(0, "eco:bad\nid")],
+        [new GuestContentSortProviderSummary(
+            0,
+            new string('x', GuestContributionLimits.MaxIdentityLength + 1))],
+        Enumerable.Range(0, GuestContributionLimits.MaxContentSortProviders + 1)
+            .Select(index => new GuestContentSortProviderSummary(index, $"eco:{index}"))
+            .ToArray(),
+    ];
+
     private static GuestModuleSession CreateSession(ISandboxModuleDispatcher dispatcher)
     {
         var bootstrap = new GuestBootstrapConfig
@@ -456,6 +803,27 @@ public sealed class GuestContributionProxyTests
         }
     }
 
+    private sealed class RegistrationDispatcher(GuestRegistrationSnapshot snapshot)
+        : ISandboxModuleDispatcher
+    {
+        public Task<SandboxModuleDispatchResult> DispatchAsync(
+            SandboxModuleDispatchRequest request,
+            CancellationToken ct)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            ct.ThrowIfCancellationRequested();
+            var value = JsonSerializer.SerializeToElement(
+                new
+                {
+                    registration = snapshot,
+                    statuses = Array.Empty<object>(),
+                },
+                GuestModuleSession.JsonOptions);
+            return Task.FromResult(SandboxModuleDispatchResult.Completed(
+                GuestHostReplyCodec.Serialize(new GuestHostCallReply(true, value))));
+        }
+    }
+
     private sealed class CapturingGameStatusRegistry : IGameStatusRegistry
     {
         private readonly GameStatusRegistry _inner = new();
@@ -502,6 +870,8 @@ public sealed class GuestContributionProxyTests
 
         public List<IDoctorProbe> DoctorProbes { get; } = [];
 
+        public List<IContentSortProvider> ContentSortProviders { get; } = [];
+
         public void AddGame(IGameStatus game) => Games.Add(game);
 
         public void AddAccountProvider(IAccountProvider provider)
@@ -512,9 +882,8 @@ public sealed class GuestContributionProxyTests
         {
         }
 
-        public void AddContentSortProvider(IContentSortProvider provider)
-        {
-        }
+        public void AddContentSortProvider(IContentSortProvider provider) =>
+            ContentSortProviders.Add(provider);
 
         public void AddPlugin(PluginId id, IPlugin plugin)
         {

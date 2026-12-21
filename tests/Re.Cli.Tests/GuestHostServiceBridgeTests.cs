@@ -47,6 +47,174 @@ public sealed class GuestHostServiceBridgeTests
     }
 
     [Fact]
+    public async Task ContentUpdateGateForwardsOwnedGameAndSerializesResult()
+    {
+        var gate = new FakeContentUpdateGate
+        {
+            Result = new ContentUpdateGate(true, true, "policy warning", "1.0", "2.0"),
+        };
+        var services = new ModuleServices();
+        services.Provide<IContentUpdateGate>(gate);
+        var bridge = CreateBridge(
+            services,
+            grantsJson: """{"schemaVersion":1}""",
+            ownedGames: ["eco:test"]);
+
+        var outcome = await Call(
+            bridge,
+            "gate.content-update",
+            """{"gameId":"eco:test","instanceId":"default"}""");
+
+        outcome.Succeeded.Should().BeTrue();
+        var reply = GuestHostReplyCodec.Parse(outcome.Value!);
+        reply.Ok.Should().BeTrue();
+        var value = reply.Value!.Value;
+        value.GetProperty("attempted").GetBoolean().Should().BeTrue();
+        value.GetProperty("updated").GetBoolean().Should().BeTrue();
+        value.GetProperty("warning").GetString().Should().Be("policy warning");
+        value.GetProperty("fromVersion").GetString().Should().Be("1.0");
+        value.GetProperty("toVersion").GetString().Should().Be("2.0");
+        gate.CallCount.Should().Be(1);
+        gate.LastGameId.Should().Be("eco:test");
+        gate.LastInstanceId.Should().Be("default");
+
+        var denied = await Call(
+            bridge,
+            "gate.content-update",
+            """{"gameId":"eco:other","instanceId":null}""");
+        denied.Succeeded.Should().BeFalse();
+        denied.Code.Should().Be("host.grant-denied");
+        gate.CallCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ContentUpdateGateRejectsInvalidArgumentsAndExtraFields()
+    {
+        var gate = new FakeContentUpdateGate();
+        var services = new ModuleServices();
+        services.Provide<IContentUpdateGate>(gate);
+        var bridge = CreateBridge(
+            services,
+            grantsJson: """{"schemaVersion":1}""",
+            ownedGames: ["eco:test"]);
+
+        var overlongGame = JsonSerializer.Serialize(new
+        {
+            gameId = new string('g', 257),
+            instanceId = (string?)null,
+        });
+        var overlongInstance = JsonSerializer.Serialize(new
+        {
+            gameId = "eco:test",
+            instanceId = new string('i', 4097),
+        });
+        var invalidArguments = new[]
+        {
+            "{}",
+            """{"gameId":null,"instanceId":null}""",
+            """{"gameId":"","instanceId":null}""",
+            """{"gameId":"   ","instanceId":null}""",
+            """{"gameId":"eco:\u0001test","instanceId":null}""",
+            """{"gameId":"eco:test","instanceId":"bad\u0001"}""",
+            """{"gameId":"eco:test","instanceId":null,"target":"other"}""",
+            """{"gameId":"eco:test","gameId":"eco:test","instanceId":null}""",
+            "[]",
+            overlongGame,
+            overlongInstance,
+        };
+
+        foreach (var arguments in invalidArguments)
+        {
+            var outcome = await Call(bridge, "gate.content-update", arguments);
+            outcome.Succeeded.Should().BeFalse(arguments);
+            outcome.Code.Should().Be("host.invalid-request", arguments);
+        }
+
+        gate.CallCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ContentUpdateGateReportsMissingServiceAndAdapterFailure()
+    {
+        var emptyServices = new ModuleServices();
+        var missingBridge = CreateBridge(
+            emptyServices,
+            grantsJson: """{"schemaVersion":1}""",
+            ownedGames: ["eco:test"]);
+        var missing = await Call(
+            missingBridge,
+            "gate.content-update",
+            """{"gameId":"eco:test","instanceId":null}""");
+        missing.Succeeded.Should().BeFalse();
+        missing.Code.Should().Be("host.service-unavailable");
+
+        var failing = new FakeContentUpdateGate
+        {
+            Failure = new InvalidOperationException("content adapter boom"),
+        };
+        var failingServices = new ModuleServices();
+        failingServices.Provide<IContentUpdateGate>(failing);
+        var failingBridge = CreateBridge(
+            failingServices,
+            grantsJson: """{"schemaVersion":1}""",
+            ownedGames: ["eco:test"]);
+        var failed = await Call(
+            failingBridge,
+            "gate.content-update",
+            """{"gameId":"eco:test","instanceId":null}""");
+        failed.Succeeded.Should().BeFalse();
+        failed.Code.Should().Be("host.operation-failed");
+        failed.Message.Should().Contain("content adapter boom");
+    }
+
+    [Fact]
+    public async Task ContentUpdateGatePropagatesCancellation()
+    {
+        using var cts = new CancellationTokenSource();
+        var gate = new FakeContentUpdateGate
+        {
+            OnPrepareLaunch = token =>
+            {
+                cts.Cancel();
+                token.ThrowIfCancellationRequested();
+            },
+        };
+        var services = new ModuleServices();
+        services.Provide<IContentUpdateGate>(gate);
+        var bridge = CreateBridge(
+            services,
+            grantsJson: """{"schemaVersion":1}""",
+            ownedGames: ["eco:test"]);
+
+        await FluentActions.Awaiting(() => bridge.HandleAsync(
+                new SandboxHostCallRequest(
+                    "gate.content-update",
+                    null,
+                    """{"gameId":"eco:test","instanceId":null}"""),
+                cts.Token))
+            .Should().ThrowAsync<OperationCanceledException>();
+        gate.CallCount.Should().Be(1);
+
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        var skippedGate = new FakeContentUpdateGate();
+        var skippedServices = new ModuleServices();
+        skippedServices.Provide<IContentUpdateGate>(skippedGate);
+        var skippedBridge = CreateBridge(
+            skippedServices,
+            grantsJson: """{"schemaVersion":1}""",
+            ownedGames: ["eco:test"]);
+        await FluentActions.Awaiting(() => skippedBridge.HandleAsync(
+                new SandboxHostCallRequest(
+                    "gate.content-update",
+                    null,
+                    """{"gameId":"eco:test","instanceId":null}"""),
+                cancelled.Token))
+            .Should().ThrowAsync<OperationCanceledException>();
+        skippedGate.CallCount.Should().Be(0);
+    }
+
+    [Fact]
     public async Task HttpRequestEnforcesOriginPathAndForbiddenHeaders()
     {
         var handler = new RecordingHttpHandler();
@@ -764,6 +932,35 @@ public sealed class GuestHostServiceBridgeTests
                 Allowed: false,
                 BlockingReason: "blocked",
                 Next: "rl test update"));
+        }
+    }
+
+    private sealed class FakeContentUpdateGate : IContentUpdateGate
+    {
+        public ContentUpdateGate Result { get; set; } = new(true, false);
+
+        public Exception? Failure { get; set; }
+
+        public Action<CancellationToken>? OnPrepareLaunch { get; set; }
+
+        public int CallCount { get; private set; }
+
+        public string? LastGameId { get; private set; }
+
+        public string? LastInstanceId { get; private set; }
+
+        public Task<ContentUpdateGate> PrepareLaunchAsync(
+            string gameId,
+            string? instanceId,
+            CancellationToken ct = default)
+        {
+            CallCount++;
+            LastGameId = gameId;
+            LastInstanceId = instanceId;
+            OnPrepareLaunch?.Invoke(ct);
+            return Failure is not null
+                ? Task.FromException<ContentUpdateGate>(Failure)
+                : Task.FromResult(Result);
         }
     }
 

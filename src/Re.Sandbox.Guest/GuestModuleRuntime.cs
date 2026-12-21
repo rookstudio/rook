@@ -58,6 +58,8 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
     private readonly IReadOnlyList<GuestStatusProviderSummary> _statusProviderSummaries;
     private readonly IReadOnlyList<IDoctorProbe> _doctorProbes;
     private readonly IReadOnlyList<GuestDoctorProbeSummary> _doctorProbeSummaries;
+    private readonly IReadOnlyList<IContentSortProvider> _contentSortProviders;
+    private readonly IReadOnlyList<GuestContentSortProviderSummary> _contentSortProviderSummaries;
     private readonly GuestModuleConfiguration _configuration;
     private readonly PluginHost _host;
     private readonly List<(PluginId Id, IPlugin Plugin)> _plugins;
@@ -77,6 +79,8 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         IReadOnlyList<GuestStatusProviderSummary> statusProviderSummaries,
         IReadOnlyList<IDoctorProbe> doctorProbes,
         IReadOnlyList<GuestDoctorProbeSummary> doctorProbeSummaries,
+        IReadOnlyList<IContentSortProvider> contentSortProviders,
+        IReadOnlyList<GuestContentSortProviderSummary> contentSortProviderSummaries,
         GuestModuleConfiguration configuration,
         PluginHost host,
         HttpClient httpClient,
@@ -92,6 +96,8 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         _statusProviderSummaries = statusProviderSummaries;
         _doctorProbes = doctorProbes;
         _doctorProbeSummaries = doctorProbeSummaries;
+        _contentSortProviders = contentSortProviders;
+        _contentSortProviderSummaries = contentSortProviderSummaries;
         _configuration = configuration;
         _host = host;
         _plugins = configuration.Plugins;
@@ -361,6 +367,8 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
             services.Provide<IGameLaunchGate>(new GuestLaunchGate(caller));
         if (config.HasService("game-update-gate"))
             services.Provide<IGameUpdateGate>(new GuestUpdateGate(caller));
+        if (config.HasService("content-update-gate"))
+            services.Provide<IContentUpdateGate>(new GuestContentUpdateGate(caller));
         if (config.HasService("launch-workflow"))
             services.Provide<ILaunchWorkflow>(new GuestLaunchWorkflow(caller));
         if (config.HasService("reconciliation-workflow"))
@@ -406,6 +414,35 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
                 exception);
         }
 
+        var contentSortProviderList = configuration.ContentSortProviders;
+        if (contentSortProviderList.Count > GuestContributionLimits.MaxContentSortProviders)
+        {
+            throw new GuestModuleLoadException(
+                $"Module '{config.ModuleId}' registers more than "
+                + $"{GuestContributionLimits.MaxContentSortProviders} content-sort providers.");
+        }
+        var contentSortProviderSummaries = new List<GuestContentSortProviderSummary>(
+            contentSortProviderList.Count);
+        var contentSortGameIds = new HashSet<string>(StringComparer.Ordinal);
+        for (var index = 0; index < contentSortProviderList.Count; index++)
+        {
+            var gameId = contentSortProviderList[index]?.GameId;
+            if (string.IsNullOrWhiteSpace(gameId)
+                || gameId.Length > GuestContributionLimits.MaxIdentityLength
+                || GuestJson.HasControl(gameId))
+            {
+                throw new GuestModuleLoadException(
+                    $"Module '{config.ModuleId}' content-sort provider {index} has an invalid game id.");
+            }
+            if (!contentSortGameIds.Add(gameId))
+            {
+                throw new GuestModuleLoadException(
+                    $"Module '{config.ModuleId}' registers content-sort provider game '{gameId}' "
+                    + "more than once.");
+            }
+            contentSortProviderSummaries.Add(new GuestContentSortProviderSummary(index, gameId));
+        }
+
         try
         {
             foreach (var (id, plugin) in configuration.Plugins)
@@ -415,7 +452,7 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
                 accountProviders.Register(provider);
             foreach (var game in configuration.ShareGames)
                 shareGames.Add(game);
-            foreach (var provider in configuration.ContentSortProviders)
+            foreach (var provider in contentSortProviderList)
                 contentSortProviders.Add(provider);
             foreach (var extension in configuration.LaunchExtensions)
                 launchExtensions.Add(extension);
@@ -499,6 +536,8 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
             statusProviderSummaries,
             doctorProbes,
             doctorProbeSummaries,
+            contentSortProviderList,
+            contentSortProviderSummaries,
             configuration,
             host,
             httpClient,
@@ -541,6 +580,7 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         {
             StatusProviders = _statusProviderSummaries,
             DoctorProbes = _doctorProbeSummaries,
+            ContentSortProviders = _contentSortProviderSummaries,
         };
     }
 
@@ -1087,6 +1127,456 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             return ErrorReply("doctor.failed", exception.Message);
+        }
+    }
+
+    /// <summary>Invokes one registered content-sort provider from the strict request object
+    /// <c>{"providerIndex":n,"request":{"instanceId":"...","entries":[...],"confirmed":false}}</c>.
+    /// The reply value is the provider's validated <see cref="ContentSortPlan"/> JSON.</summary>
+    public async Task<string> InvokeContentSortProviderPlanJsonAsync(
+        string requestJson,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var (providerIndex, request) = ParseContentSortRequest(requestJson);
+            ct.ThrowIfCancellationRequested();
+            if (providerIndex >= GuestContributionLimits.MaxContentSortProviders
+                || providerIndex >= _contentSortProviders.Count)
+            {
+                throw new GuestContentSortFailure(
+                    "request.invalid",
+                    $"Content-sort provider {providerIndex} is not registered by module '{_moduleId}'.");
+            }
+
+            ContentSortPlan? plan;
+            try
+            {
+                plan = await _contentSortProviders[providerIndex].PlanAsync(request, ct)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                throw new GuestContentSortFailure("content-sort.failed", exception.Message);
+            }
+
+            ValidateContentSortPlan(plan, request);
+
+            JsonElement value;
+            try
+            {
+                value = JsonSerializer.SerializeToElement(plan!, GuestJson.Options);
+                EnsureResultSize(value);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (GuestResultTooLargeException exception)
+            {
+                return ErrorReply("result.too-large", exception.Message);
+            }
+            catch (Exception exception) when (
+                exception is JsonException or NotSupportedException or InvalidOperationException)
+            {
+                return ErrorReply("result.serialization-failed", exception.Message);
+            }
+
+            try
+            {
+                return SuccessReply(value);
+            }
+            catch (ArgumentException)
+            {
+                return ErrorReply(
+                    "result.too-large",
+                    "Content-sort plan result exceeds the bounded reply size.");
+            }
+        }
+        catch (GuestRequestFailure failure)
+        {
+            return ErrorReply("request.invalid", failure.Message);
+        }
+        catch (GuestContentSortFailure failure)
+        {
+            return ErrorReply(failure.Code, failure.Message);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return ErrorReply("content-sort.failed", exception.Message);
+        }
+    }
+
+    private static (int ProviderIndex, ContentSortProviderRequest Request) ParseContentSortRequest(
+        string requestJson)
+    {
+        JsonDocument document;
+        try
+        {
+            document = GuestJson.ParseStrict(
+                requestJson,
+                GuestContributionLimits.MaxContentSortRequestBytes,
+                maxDepth: 16);
+        }
+        catch (JsonException)
+        {
+            throw new GuestRequestFailure("Content-sort request is not valid strict JSON.");
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || GuestJson.FindDuplicateProperty(root) is not null)
+            {
+                throw new GuestRequestFailure(
+                    "Content-sort request must be a JSON object without duplicate fields.");
+            }
+
+            foreach (var property in root.EnumerateObject())
+            {
+                if (!string.Equals(property.Name, "providerIndex", StringComparison.Ordinal)
+                    && !string.Equals(property.Name, "request", StringComparison.Ordinal))
+                {
+                    throw new GuestRequestFailure(
+                        $"Content-sort request contains unknown field '{property.Name}'.");
+                }
+            }
+
+            if (!root.TryGetProperty("providerIndex", out var indexElement)
+                || indexElement.ValueKind != JsonValueKind.Number
+                || !indexElement.TryGetInt32(out var providerIndex)
+                || providerIndex < 0)
+            {
+                throw new GuestRequestFailure(
+                    "Content-sort request requires a non-negative integer 'providerIndex'.");
+            }
+            if (!root.TryGetProperty("request", out var requestElement)
+                || requestElement.ValueKind != JsonValueKind.Object)
+            {
+                throw new GuestRequestFailure(
+                    "Content-sort request requires a 'request' object.");
+            }
+
+            ValidateContentSortRequestShape(requestElement);
+            ContentSortProviderRequest? request;
+            try
+            {
+                request = requestElement.Deserialize<ContentSortProviderRequest>(GuestJson.Options);
+            }
+            catch (Exception exception) when (exception is JsonException or NotSupportedException)
+            {
+                throw new GuestRequestFailure($"Content-sort request is invalid: {exception.Message}");
+            }
+            if (request is null)
+                throw new GuestRequestFailure("Content-sort request is missing.");
+
+            ValidateContentSortRequest(request);
+            return (providerIndex, request);
+        }
+    }
+
+    private static void ValidateContentSortRequestShape(JsonElement requestElement)
+    {
+        foreach (var property in requestElement.EnumerateObject())
+        {
+            if (!string.Equals(property.Name, "instanceId", StringComparison.Ordinal)
+                && !string.Equals(property.Name, "entries", StringComparison.Ordinal)
+                && !string.Equals(property.Name, "confirmed", StringComparison.Ordinal))
+            {
+                throw new GuestRequestFailure(
+                    $"Content-sort request contains unknown field '{property.Name}'.");
+            }
+        }
+        if (!requestElement.TryGetProperty("instanceId", out var instanceId)
+            || instanceId.ValueKind != JsonValueKind.String)
+        {
+            throw new GuestRequestFailure("Content-sort request requires a string 'instanceId'.");
+        }
+        if (!requestElement.TryGetProperty("entries", out var entries)
+            || entries.ValueKind != JsonValueKind.Array)
+        {
+            throw new GuestRequestFailure("Content-sort request requires an 'entries' array.");
+        }
+        if (entries.GetArrayLength() > GuestContributionLimits.MaxContentSortEntries)
+        {
+            throw new GuestRequestFailure(
+                $"Content-sort request carries more than "
+                + $"{GuestContributionLimits.MaxContentSortEntries} entries.");
+        }
+        foreach (var entry in entries.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object)
+            {
+                throw new GuestRequestFailure("Content-sort request entries must be objects.");
+            }
+            foreach (var property in entry.EnumerateObject())
+            {
+                if (!IsKnownContentSortEntryField(property.Name))
+                {
+                    throw new GuestRequestFailure(
+                        $"Content-sort entry contains unknown field '{property.Name}'.");
+                }
+            }
+        }
+        if (requestElement.TryGetProperty("confirmed", out var confirmed)
+            && confirmed.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        {
+            throw new GuestRequestFailure("Content-sort request 'confirmed' must be a boolean.");
+        }
+    }
+
+    private static bool IsKnownContentSortEntryField(string name) => name is
+        "id" or "masters" or "after" or "before" or "enabled" or "tier"
+        or "forceAfter" or "forceBefore" or "incompatibleWith" or "framework";
+
+    private static void ValidateContentSortRequest(ContentSortProviderRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.InstanceId)
+            || request.InstanceId.Length > GuestContributionLimits.MaxIdentityLength
+            || GuestJson.HasControl(request.InstanceId))
+        {
+            throw new GuestRequestFailure(
+                "Content-sort request instance id is empty, too long or contains control characters.");
+        }
+        if (request.Entries is null)
+        {
+            throw new GuestRequestFailure("Content-sort request has no entries collection.");
+        }
+        if (request.Entries.Count > GuestContributionLimits.MaxContentSortEntries)
+        {
+            throw new GuestRequestFailure(
+                $"Content-sort request carries more than "
+                + $"{GuestContributionLimits.MaxContentSortEntries} entries.");
+        }
+        foreach (var entry in request.Entries)
+        {
+            if (entry is null)
+                throw new GuestRequestFailure("Content-sort request contains a null entry.");
+            if (entry.Id is null
+                || entry.Id.Length > GuestContributionLimits.MaxIdentityLength
+                || GuestJson.HasControl(entry.Id))
+            {
+                throw new GuestRequestFailure("Content-sort request contains an invalid entry id.");
+            }
+            ValidateContentSortReferences(entry.Masters, "masters");
+            ValidateContentSortReferences(entry.After, "after");
+            ValidateContentSortReferences(entry.Before, "before");
+            ValidateContentSortReferences(entry.ForceAfter, "forceAfter");
+            ValidateContentSortReferences(entry.ForceBefore, "forceBefore");
+            ValidateContentSortReferences(entry.IncompatibleWith, "incompatibleWith");
+        }
+    }
+
+    private static void ValidateContentSortReferences(
+        IReadOnlyList<string>? references,
+        string name)
+    {
+        if (references is null)
+            return;
+        if (references.Count > GuestContributionLimits.MaxContentSortReferences)
+        {
+            throw new GuestRequestFailure(
+                $"Content-sort entry '{name}' carries more than "
+                + $"{GuestContributionLimits.MaxContentSortReferences} references.");
+        }
+        foreach (var reference in references)
+        {
+            if (reference is null
+                || reference.Length > GuestContributionLimits.MaxIdentityLength
+                || GuestJson.HasControl(reference))
+            {
+                throw new GuestRequestFailure(
+                    $"Content-sort entry '{name}' contains an invalid reference.");
+            }
+        }
+    }
+
+    private static void ValidateContentSortPlan(
+        ContentSortPlan? plan,
+        ContentSortProviderRequest request)
+    {
+        if (plan is null)
+        {
+            throw new GuestContentSortFailure(
+                "guest.invalid-result",
+                "The content-sort provider returned a null plan.");
+        }
+        if (!string.Equals(plan.InstanceId, request.InstanceId, StringComparison.Ordinal))
+        {
+            throw new GuestContentSortFailure(
+                "guest.invalid-result",
+                "The content-sort plan instance id does not match the request.");
+        }
+
+        var expected = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in request.Entries)
+        {
+            if (entry.Enabled && !string.IsNullOrWhiteSpace(entry.Id))
+                expected.Add(entry.Id);
+        }
+        if (plan.Order is null)
+        {
+            throw new GuestContentSortFailure(
+                "guest.invalid-result",
+                "The content-sort plan has no order collection.");
+        }
+        if (plan.Order.Count != expected.Count)
+        {
+            throw new GuestContentSortFailure(
+                "guest.invalid-result",
+                "The content-sort plan order does not account for the active request entries.");
+        }
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var id in plan.Order)
+        {
+            if (id is null
+                || id.Length > GuestContributionLimits.MaxIdentityLength
+                || GuestJson.HasControl(id)
+                || !seen.Add(id)
+                || !expected.Contains(id))
+            {
+                throw new GuestContentSortFailure(
+                    "guest.invalid-result",
+                    "The content-sort plan order contains a duplicate, invalid or unknown entry id.");
+            }
+        }
+
+        if (plan.Conflicts is null)
+        {
+            throw new GuestContentSortFailure(
+                "guest.invalid-result",
+                "The content-sort plan has no conflicts collection.");
+        }
+        if (plan.Conflicts.Count > GuestContributionLimits.MaxContentSortConflicts)
+        {
+            throw new GuestContentSortFailure(
+                "result.too-large",
+                $"The content-sort plan reports more than "
+                + $"{GuestContributionLimits.MaxContentSortConflicts} conflicts.");
+        }
+        foreach (var conflict in plan.Conflicts)
+        {
+            if (conflict is null)
+            {
+                throw new GuestContentSortFailure(
+                    "guest.invalid-result",
+                    "The content-sort plan contains a null conflict.");
+            }
+            var kind = conflict.Kind;
+            if (string.IsNullOrWhiteSpace(kind)
+                || kind.Length > GuestContributionLimits.MaxConflictKindLength
+                || GuestJson.HasControl(kind)
+                || !ContentSortConflictKinds.IsKnown(kind))
+            {
+                if (kind is not null && kind.Length > GuestContributionLimits.MaxConflictKindLength)
+                {
+                    throw new GuestContentSortFailure(
+                        "result.too-large",
+                        "A content-sort conflict kind exceeds the bounded length.");
+                }
+                throw new GuestContentSortFailure(
+                    "guest.invalid-result",
+                    "The content-sort plan contains an invalid conflict kind.");
+            }
+            if (conflict.EntryIds is null)
+            {
+                throw new GuestContentSortFailure(
+                    "guest.invalid-result",
+                    "A content-sort conflict has no entry ids collection.");
+            }
+            if (conflict.EntryIds.Count > GuestContributionLimits.MaxContentSortConflictEntryIds)
+            {
+                throw new GuestContentSortFailure(
+                    "result.too-large",
+                    "A content-sort conflict references too many entries.");
+            }
+            foreach (var entryId in conflict.EntryIds)
+            {
+                if (entryId is null
+                    || entryId.Length > GuestContributionLimits.MaxIdentityLength
+                    || GuestJson.HasControl(entryId))
+                {
+                    if (entryId is not null && entryId.Length > GuestContributionLimits.MaxIdentityLength)
+                    {
+                        throw new GuestContentSortFailure(
+                            "result.too-large",
+                            "A content-sort conflict entry id exceeds the bounded length.");
+                    }
+                    throw new GuestContentSortFailure(
+                        "guest.invalid-result",
+                        "The content-sort plan contains an invalid conflict entry id.");
+                }
+            }
+            var message = conflict.Message;
+            if (message is null)
+            {
+                throw new GuestContentSortFailure(
+                    "guest.invalid-result",
+                    "A content-sort conflict has no message.");
+            }
+            if (message.Length > GuestContributionLimits.MaxContentSortMessageLength
+                || GuestJson.HasControl(message))
+            {
+                if (message.Length > GuestContributionLimits.MaxContentSortMessageLength)
+                {
+                    throw new GuestContentSortFailure(
+                        "result.too-large",
+                        "A content-sort conflict message exceeds the bounded length.");
+                }
+                throw new GuestContentSortFailure(
+                    "guest.invalid-result",
+                    "A content-sort conflict message contains control characters.");
+            }
+        }
+
+        if (plan.Warnings is null)
+        {
+            throw new GuestContentSortFailure(
+                "guest.invalid-result",
+                "The content-sort plan has no warnings collection.");
+        }
+        if (plan.Warnings.Count > GuestContributionLimits.MaxContentSortWarnings)
+        {
+            throw new GuestContentSortFailure(
+                "result.too-large",
+                $"The content-sort plan reports more than "
+                + $"{GuestContributionLimits.MaxContentSortWarnings} warnings.");
+        }
+        foreach (var warning in plan.Warnings)
+        {
+            if (warning is null)
+            {
+                throw new GuestContentSortFailure(
+                    "guest.invalid-result",
+                    "The content-sort plan contains a null warning.");
+            }
+            if (warning.Length > GuestContributionLimits.MaxContentSortMessageLength
+                || GuestJson.HasControl(warning))
+            {
+                if (warning.Length > GuestContributionLimits.MaxContentSortMessageLength)
+                {
+                    throw new GuestContentSortFailure(
+                        "result.too-large",
+                        "A content-sort warning exceeds the bounded length.");
+                }
+                throw new GuestContentSortFailure(
+                    "guest.invalid-result",
+                    "The content-sort plan contains a warning with control characters.");
+            }
+        }
+
+        if (GuestContentSortPlanVerifier.FindViolation(request, plan) is { } violation)
+        {
+            throw new GuestContentSortFailure("guest.invalid-result", violation);
         }
     }
 
@@ -2637,6 +3127,11 @@ public sealed class GuestModuleRuntime : IAsyncDisposable
     }
 
     private sealed class GuestDoctorFailure(string code, string message) : Exception(message)
+    {
+        public string Code { get; } = code;
+    }
+
+    private sealed class GuestContentSortFailure(string code, string message) : Exception(message)
     {
         public string Code { get; } = code;
     }

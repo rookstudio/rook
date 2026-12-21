@@ -96,6 +96,7 @@ public sealed class GuestModuleHostTests
             services.Provide<IHostInfo>(new FakeHostInfo(paths, root));
             services.Provide<IGameLaunchGate>(new StubLaunchGate());
             services.Provide<IGameUpdateGate>(new StubUpdateGate());
+            services.Provide<IContentUpdateGate>(new StubContentUpdateGate());
             services.Provide<IExternalPlaySessions>(new StubExternalPlays());
             services.Provide<IProcessQuery>(new StubProcessQuery());
             services.Provide<IAccountDirectory>(new StubAccountDirectory());
@@ -215,7 +216,7 @@ public sealed class GuestModuleHostTests
             bootstrap.GetProperty("moduleId").GetString().Should().Be("fixture");
             bootstrap.GetProperty("availableServices").EnumerateArray()
                 .Select(item => item.GetString())
-                .Should().Contain(["game-launch-gate", "account.directory", "java-runtime-probe"]);
+                .Should().Contain(["game-launch-gate", "account.directory", "java-runtime-probe", "content-update-gate"]);
             bootstrap.GetProperty("productPaths").GetProperty("data").GetString()
                 .Should().Be(Path.GetDirectoryName(
                     dispatcher.LastLaunch!.HostWritableRoots[0]));
@@ -290,6 +291,15 @@ public sealed class GuestModuleHostTests
             string? instanceId,
             CancellationToken ct = default) =>
             Task.FromResult(new GameUpdateGate(false, true));
+    }
+
+    private sealed class StubContentUpdateGate : IContentUpdateGate
+    {
+        public Task<ContentUpdateGate> PrepareLaunchAsync(
+            string gameId,
+            string? instanceId,
+            CancellationToken ct = default) =>
+            Task.FromResult(new ContentUpdateGate(false, false));
     }
 
     private sealed class StubExternalPlays : IExternalPlaySessions

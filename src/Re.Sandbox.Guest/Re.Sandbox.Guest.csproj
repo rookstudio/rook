@@ -6,6 +6,9 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Re.LauncherHost" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Re.Host\Re.Host.csproj" />
     <ProjectReference Include="..\Re.Module.Contracts\Re.Module.Contracts.csproj" />
     <ProjectReference Include="..\Re.Module.Sdk\Re.Module.Sdk.csproj" />

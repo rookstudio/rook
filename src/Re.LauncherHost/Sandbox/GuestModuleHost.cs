@@ -334,6 +334,8 @@ internal sealed class GuestModuleHost : IModuleGuestHost
             services.Add("game-launch-gate");
         if (_services.Find<IGameUpdateGate>() is not null)
             services.Add("game-update-gate");
+        if (_services.Find<IContentUpdateGate>() is not null)
+            services.Add("content-update-gate");
         if (_services.Find<IExternalPlaySessions>() is not null)
             services.Add("external-play-sessions");
         if (_services.Find<IAccountDirectory>() is not null)

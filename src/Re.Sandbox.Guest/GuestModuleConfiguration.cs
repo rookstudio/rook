@@ -11,10 +11,13 @@ namespace Re.Sandbox.Guest;
 /// <summary>One module contribution recorded by the guest registration seam.</summary>
 public sealed record GuestContributionSummary(string Kind, string Id);
 
-/// <summary>Captures a module's <see cref="IModuleConfiguration"/> calls. Plugins, games,
-/// attachments, doctor probes and the registry contributions the guest runtime can honor are
-/// retained; daemon handlers that require host-owned execution are recorded as unsupported
-/// instead of failing registration.</summary>
+/// <summary>Captures a module's <see cref="IModuleConfiguration"/> calls. Supported registry
+/// contributions are retained and recorded as diagnostics, while contributions the guest cannot
+/// replay safely across the fresh-worker boundary are also listed in
+/// <see cref="Unsupported"/> with a stable kind and id. Content-sort providers and doctor probes
+/// remain supported and recorded-only; attachments, account providers, share games, launch
+/// extensions, store integrations and daemon handlers are recorded as unsupported instead of
+/// failing registration.</summary>
 internal sealed class GuestModuleConfiguration(ModuleServices services) : IModuleConfiguration
 {
     private readonly HashSet<string> _gameIds = new(StringComparer.Ordinal);
@@ -81,6 +84,7 @@ internal sealed class GuestModuleConfiguration(ModuleServices services) : IModul
             throw new ArgumentException("Plugin id must be non-empty.", nameof(plugin));
         Attachments.Add((plugin, attachment));
         Recorded.Add(new GuestContributionSummary("attachment", plugin.Value));
+        RecordUnsupported("attachment", plugin.Value);
     }
 
     public void AddAccountProvider(IAccountProvider provider)
@@ -89,6 +93,7 @@ internal sealed class GuestModuleConfiguration(ModuleServices services) : IModul
         ArgumentException.ThrowIfNullOrWhiteSpace(provider.Id);
         AccountProviders.Add(provider);
         Recorded.Add(new GuestContributionSummary("accountProvider", provider.Id));
+        RecordUnsupported("accountProvider", provider.Id);
     }
 
     public void AddShareGame(IShareGame game)
@@ -97,6 +102,7 @@ internal sealed class GuestModuleConfiguration(ModuleServices services) : IModul
         ArgumentException.ThrowIfNullOrWhiteSpace(game.GameId);
         ShareGames.Add(game);
         Recorded.Add(new GuestContributionSummary("shareGame", game.GameId));
+        RecordUnsupported("shareGame", game.GameId);
     }
 
     public void AddContentSortProvider(IContentSortProvider provider)
@@ -113,6 +119,7 @@ internal sealed class GuestModuleConfiguration(ModuleServices services) : IModul
         ArgumentException.ThrowIfNullOrWhiteSpace(extension.Id);
         LaunchExtensions.Add(extension);
         Recorded.Add(new GuestContributionSummary("launchExtension", extension.Id));
+        RecordUnsupported("launchExtension", extension.Id);
     }
 
     public void AddStoreIntegration(IStoreIntegration integration)
@@ -121,6 +128,7 @@ internal sealed class GuestModuleConfiguration(ModuleServices services) : IModul
         ArgumentException.ThrowIfNullOrWhiteSpace(integration.Kind);
         StoreIntegrations.Add(integration);
         Recorded.Add(new GuestContributionSummary("storeIntegration", integration.Kind));
+        RecordUnsupported("storeIntegration", integration.Kind);
     }
 
     public void AddDoctorProbe(IDoctorProbe probe)
@@ -148,6 +156,13 @@ internal sealed class GuestModuleConfiguration(ModuleServices services) : IModul
         if (DaemonHandlers.Any(existing => string.Equals(existing.Kind, kind, StringComparison.Ordinal)))
             throw new InvalidOperationException($"Daemon operation kind '{kind}' is claimed twice.");
         DaemonHandlers.Add((kind, handler));
-        Unsupported.Add(new GuestContributionSummary("daemonHandler", kind));
+        RecordUnsupported("daemonHandler", kind);
+    }
+
+    private void RecordUnsupported(string kind, string id)
+    {
+        var summary = new GuestContributionSummary(kind, id);
+        if (!Unsupported.Contains(summary))
+            Unsupported.Add(summary);
     }
 }

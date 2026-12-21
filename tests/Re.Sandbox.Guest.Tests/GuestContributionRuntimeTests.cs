@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentAssertions;
 using Re.Application.Doctor;
+using Re.Product;
 using Re.Sandbox.Guest;
 
 namespace Re.Sandbox.Guest.Tests;
@@ -18,6 +19,12 @@ public sealed class GuestContributionRuntimeTests
             temp,
             entry: "Re.Sandbox.Guest.Fixture.FailingProbeFixtureModule",
             moduleId: "fixture-doctor-fail");
+
+    private static GuestBootstrapConfig SortModesConfig(TempRoot temp) =>
+        TestSupport.Config(
+            temp,
+            entry: "Re.Sandbox.Guest.Fixture.DiagnosticSortFixtureModule",
+            moduleId: "fixture-sort-modes");
 
     [Fact]
     public async Task Snapshot_ReportsStatusProviderAndDoctorProbeDescriptors()
@@ -37,16 +44,28 @@ public sealed class GuestContributionRuntimeTests
         probe.Id.Should().Be("fixture.doctor");
         probe.Area.Should().Be(DoctorArea.Ecosystem);
 
+        var sortProvider = snapshot.ContentSortProviders.Should().ContainSingle().Subject;
+        sortProvider.Index.Should().Be(0);
+        sortProvider.GameId.Should().Be("eco:fixture-static");
+
         snapshot.Games.Should().ContainSingle(game => game.Id == "eco:fixture-static");
         runtime.RecordedContributions.Should().Contain(item =>
             item.Kind == "doctorProbe" && item.Id == "fixture.doctor");
+        runtime.RecordedContributions.Should().Contain(item =>
+            item.Kind == "contentSortProvider" && item.Id == "eco:fixture-static");
         runtime.UnsupportedContributions.Should().NotContain(item => item.Kind == "doctorProbe");
+        runtime.UnsupportedContributions.Should().NotContain(item =>
+            item.Kind == "contentSortProvider");
 
         using var document = JsonDocument.Parse(runtime.GetRegistrationSnapshotJson());
         var root = document.RootElement;
         root.GetProperty("statusProviders").GetArrayLength().Should().Be(1);
         root.GetProperty("doctorProbes")[0].GetProperty("id").GetString().Should().Be("fixture.doctor");
         root.GetProperty("doctorProbes")[0].GetProperty("area").GetString().Should().Be("Ecosystem");
+        root.GetProperty("contentSortProviders").GetArrayLength().Should().Be(1);
+        root.GetProperty("contentSortProviders")[0].GetProperty("index").GetInt32().Should().Be(0);
+        root.GetProperty("contentSortProviders")[0].GetProperty("gameId").GetString()
+            .Should().Be("eco:fixture-static");
     }
 
     [Fact]
@@ -182,5 +201,123 @@ public sealed class GuestContributionRuntimeTests
             "doctor.failed");
         TestSupport.Reply(await failing.InvokeDoctorProbeJsonAsync("""{"probeIndex":0}"""))
             .ErrorMessage.Should().Contain("fixture probe boom");
+    }
+
+    [Fact]
+    public async Task ContentSortProvider_PlansAndValidatesRequestsAndCancellation()
+    {
+        using var temp = new TempRoot();
+        await using var runtime = await GuestModuleRuntime.StartAsync(
+            ContributionConfig(temp).ToJson(),
+            new FakeHostTransport());
+
+        var plan = TestSupport.SuccessValue(
+            await runtime.InvokeContentSortProviderPlanJsonAsync(
+                """{"providerIndex":0,"request":{"instanceId":"main","entries":[{"id":"b"},{"id":"off","enabled":false},{"id":"a"}]}}"""));
+        plan.GetProperty("instanceId").GetString().Should().Be("main");
+        plan.GetProperty("order").EnumerateArray().Select(item => item.GetString())
+            .Should().Equal("b", "a");
+        plan.GetProperty("conflicts").GetArrayLength().Should().Be(0);
+        plan.GetProperty("warnings").GetArrayLength().Should().Be(0);
+
+        TestSupport.ShouldFail(
+            await runtime.InvokeContentSortProviderPlanJsonAsync("not json"),
+            "request.invalid");
+        TestSupport.ShouldFail(
+            await runtime.InvokeContentSortProviderPlanJsonAsync("""{"providerIndex":0}"""),
+            "request.invalid");
+        TestSupport.ShouldFail(
+            await runtime.InvokeContentSortProviderPlanJsonAsync(
+                """{"providerIndex":0,"request":{"instanceId":"main","entries":[]},"extra":true}"""),
+            "request.invalid");
+        TestSupport.ShouldFail(
+            await runtime.InvokeContentSortProviderPlanJsonAsync(
+                """{"providerIndex":0,"providerIndex":0,"request":{"instanceId":"main","entries":[]}}"""),
+            "request.invalid");
+        TestSupport.ShouldFail(
+            await runtime.InvokeContentSortProviderPlanJsonAsync(
+                """{"providerIndex":1,"request":{"instanceId":"main","entries":[]}}"""),
+            "request.invalid");
+        TestSupport.ShouldFail(
+            await runtime.InvokeContentSortProviderPlanJsonAsync(
+                """{"providerIndex":0,"request":{"instanceId":"","entries":[]}}"""),
+            "request.invalid");
+        TestSupport.ShouldFail(
+            await runtime.InvokeContentSortProviderPlanJsonAsync(
+                """{"providerIndex":0,"request":{"instanceId":"main","entries":[],"bogus":1}}"""),
+            "request.invalid");
+        TestSupport.ShouldFail(
+            await runtime.InvokeContentSortProviderPlanJsonAsync(
+                """{"providerIndex":0,"request":{"instanceId":"main","entries":[{"id":"a","bogus":1}]}}"""),
+            "request.invalid");
+        TestSupport.ShouldFail(
+            await runtime.InvokeContentSortProviderPlanJsonAsync(
+                """{"providerIndex":0,"request":{"instanceId":"main","entries":[{"id":"bad\nid"}]}}"""),
+            "request.invalid");
+
+        var tooManyEntries = string.Join(
+            ",",
+            Enumerable.Range(0, GuestContributionLimits.MaxContentSortEntries + 1)
+                .Select(index => $"{{\"id\":\"e{index}\"}}"));
+        TestSupport.ShouldFail(
+            await runtime.InvokeContentSortProviderPlanJsonAsync(
+                $"{{\"providerIndex\":0,\"request\":{{\"instanceId\":\"main\",\"entries\":[{tooManyEntries}]}}}}"),
+            "request.invalid");
+
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        await FluentActions.Awaiting(() => runtime.InvokeContentSortProviderPlanJsonAsync(
+                """{"providerIndex":0,"request":{"instanceId":"main","entries":[]}}""",
+                cancelled.Token))
+            .Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task ContentSortProvider_RejectsMalformedPlansFailClosed()
+    {
+        using var temp = new TempRoot();
+        await using var runtime = await GuestModuleRuntime.StartAsync(
+            SortModesConfig(temp).ToJson(),
+            new FakeHostTransport());
+
+        var snapshot = runtime.GetRegistrationSnapshot();
+        snapshot.ContentSortProviders.Should().ContainSingle().Which.GameId
+            .Should().Be("eco:fixture-sort-modes");
+
+        static string Request(string mode) =>
+            "{\"providerIndex\":0,\"request\":{\"instanceId\":\"" + mode
+            + "\",\"entries\":[{\"id\":\"a\"}]}}";
+
+        foreach (var mode in new[]
+                 {
+                     "bad-instance",
+                     "bad-order",
+                     "duplicate-order",
+                     "disabled-order",
+                     "bad-conflict",
+                     "null",
+                 })
+        {
+            TestSupport.ShouldFail(
+                await runtime.InvokeContentSortProviderPlanJsonAsync(Request(mode)),
+                "guest.invalid-result");
+        }
+
+        TestSupport.ShouldFail(
+            await runtime.InvokeContentSortProviderPlanJsonAsync(Request("too-many-conflicts")),
+            "result.too-large");
+        TestSupport.ShouldFail(
+            await runtime.InvokeContentSortProviderPlanJsonAsync(Request("oversized")),
+            "result.too-large");
+        TestSupport.ShouldFail(
+            await runtime.InvokeContentSortProviderPlanJsonAsync(Request("throw")),
+            "content-sort.failed");
+
+        var missingRef = TestSupport.SuccessValue(
+            await runtime.InvokeContentSortProviderPlanJsonAsync(Request("missing-ref")));
+        missingRef.GetProperty("conflicts")[0].GetProperty("kind").GetString()
+            .Should().Be(ContentSortConflictKinds.MissingMaster);
+        missingRef.GetProperty("conflicts")[0].GetProperty("entryIds")[1].GetString()
+            .Should().Be("absent");
     }
 }

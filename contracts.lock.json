@@ -3,14 +3,14 @@
   "contracts": {
     "Re.Module.Contracts": {
       "state": "unstable",
-      "version": 28,
+      "version": 29,
       "file": "tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Contracts.txt",
-      "sha256": "a711eff440e700acf707d8d41c99161088d261e8238b76c1f1d899c0f453d67a",
+      "sha256": "90a74e8d3ed6c1690f56b380c6e9034099e26e9024c4b45a7d4ffacc3e293b22",
       "lastDecision": {
-        "date": "2026-12-19",
-        "reason": "Add DiagnosticSource.Root containment property for bounded rule-pack sources",
+        "date": "2026-12-21",
+        "reason": "Add noun-scoped sandbox grants contract and planner public surface",
         "adr": "",
-        "version": 28
+        "version": 29
       }
     }
   }

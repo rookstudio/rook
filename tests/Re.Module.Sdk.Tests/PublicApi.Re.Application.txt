@@ -363,7 +363,7 @@ type Re.Application.Doctor.StorageCapacityDoctorProbe
   property Re.Application.Doctor.DoctorArea Area
   property System.String Id
 type Re.Application.Execution.LaunchOperationWorkflow
-  ctor(Re.Application.Execution.OperationOrchestrator, Re.Application.Launching.LaunchWorkflow)
+  ctor(Re.Application.Execution.OperationOrchestrator, Re.Application.Launching.ILaunchWorkflow)
   method System.Threading.Tasks.Task<Re.Application.OperationResult<Re.Application.Launching.ApplicationLaunchResult>> LaunchAsync(System.String, Re.Application.Launching.ApplicationLaunchRequest, Re.Application.Launching.LaunchSecretMaterial, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Application.OperationResult<Re.Application.Launching.ApplicationLaunchResult>> LaunchAsync(System.String, Re.Application.Launching.ApplicationLaunchRequest, System.Collections.Generic.IReadOnlyList<Re.Application.Launching.LaunchSecretMaterial>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Application.OperationResult<Re.Application.Launching.ApplicationLaunchResult>> LaunchAsync(System.String, Re.Application.Launching.ApplicationLaunchRequest, System.Threading.CancellationToken)
@@ -398,7 +398,7 @@ type Re.Application.Execution.OperationWorkResult<T>
   property Re.Application.OperationStatus Status
   property T Value
 type Re.Application.Execution.ReconciliationOperationWorkflow
-  ctor(Re.Application.Execution.OperationOrchestrator, Re.Application.Reconciliation.ReconciliationWorkflow)
+  ctor(Re.Application.Execution.OperationOrchestrator, Re.Application.Reconciliation.IReconciliationWorkflow)
   method System.Threading.Tasks.Task<Re.Application.OperationResult<Re.Application.Reconciliation.ReconciliationApplyResult>> InstallAsync(System.String, Re.Application.Reconciliation.ReconciliationApplyRequest, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Application.OperationResult<Re.Application.Reconciliation.ReconciliationApplyResult>> RepairAsync(System.String, Re.Application.Reconciliation.ReconciliationApplyRequest, System.Threading.CancellationToken)
 type Re.Application.GameTargetCheckpoints
@@ -549,6 +549,10 @@ type Re.Application.Launching.ApplicationLaunchResult
 type Re.Application.Launching.ContentDeploymentRecoveryGate
   ctor(Re.Product.IGameStatusRegistry)
   method System.Threading.Tasks.Task<Re.Product.LaunchGateDecision> PrepareLaunchAsync(System.String, System.String, System.Threading.CancellationToken)
+type Re.Application.Launching.ILaunchWorkflow
+  method System.Threading.Tasks.Task<Re.Application.Launching.ApplicationLaunchResult> LaunchAsync(Re.Application.Launching.ApplicationLaunchRequest, Re.Application.Launching.LaunchSecretMaterial, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Application.Launching.ApplicationLaunchResult> LaunchAsync(Re.Application.Launching.ApplicationLaunchRequest, System.Collections.Generic.IReadOnlyList<Re.Application.Launching.LaunchSecretMaterial>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Application.Launching.ApplicationLaunchResult> LaunchAsync(Re.Application.Launching.ApplicationLaunchRequest, System.Threading.CancellationToken)
 type Re.Application.Launching.LaunchPreview
   ctor(Re.Abi.PluginId, Re.Abi.EntityRef, Re.Vocab.Core.LaunchDescription, System.Collections.Generic.IReadOnlyList<Re.Kernel.Contracts.Effect>, System.String, System.String)
   method Re.Application.Launching.LaunchPreview <Clone>$()
@@ -779,6 +783,12 @@ type Re.Application.Product.GameStatusProjectionResult
   property Re.Product.GameStatus Status
   property Re.Product.LauncherPlayGameStatsView Stats
   property System.String InspectionError
+type Re.Application.Reconciliation.IReconciliationWorkflow
+  method System.Threading.Tasks.Task<Re.Application.Reconciliation.ReconciliationApplyResult> InstallAsync(Re.Application.Reconciliation.ReconciliationApplyRequest, System.Threading.CancellationToken, System.IProgress<Re.Kernel.ReconcileProgress>)
+  method System.Threading.Tasks.Task<Re.Application.Reconciliation.ReconciliationApplyResult> RepairAsync(Re.Application.Reconciliation.ReconciliationApplyRequest, System.Threading.CancellationToken, System.IProgress<Re.Kernel.ReconcileProgress>)
+  method System.Threading.Tasks.Task<Re.Application.Reconciliation.ReconciliationApplyResult> StageOverridesAsync(Re.Application.Reconciliation.ReconciliationTarget, System.String, System.Collections.Generic.IReadOnlyList<Re.Vocab.Core.PlannedStep>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Application.Reconciliation.ReconciliationInspection> InspectAsync(Re.Application.Reconciliation.ReconciliationTarget, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Application.Reconciliation.ReconciliationPlan> PlanAsync(Re.Application.Reconciliation.ReconciliationTarget, System.Threading.CancellationToken)
 type Re.Application.Reconciliation.ReconciliationApplyRequest
   ctor(Re.Application.Reconciliation.ReconciliationTarget, Re.Application.Reconciliation.ReconciliationSourceConsent, System.Collections.Generic.IReadOnlyList<System.Int32>)
   method Re.Application.Reconciliation.ReconciliationApplyRequest <Clone>$()

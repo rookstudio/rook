@@ -1140,6 +1140,7 @@ type Re.GameKit.RegularFile
   method System.Threading.Tasks.Task<System.Byte[]> ReadAllBytesAsync(System.String, System.Threading.CancellationToken, System.Int64)
   method System.Threading.Tasks.Task<System.String> ReadAllTextAsync(System.String, System.Threading.CancellationToken, System.Int32)
   method System.Void EnsureRegular(System.String, System.Int64)
+  method System.Void EnsureRegularNoFollow(System.String, System.Int64)
 type Re.GameKit.SignedManifestVerifier
   ctor(System.Collections.Generic.IReadOnlyList<System.String>)
   method System.Boolean Verify(System.ReadOnlySpan<System.Byte>, System.String, System.String, System.String)
